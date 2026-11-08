@@ -1223,6 +1223,18 @@ static void clear_entry_analysis(TuiHistoryEntry *entry) {
   free(entry->static_moves_saved);
   entry->static_moves_saved = NULL;
   entry->static_moves_saved_count = 0;
+  if (entry->inference != NULL) {
+    inference_results_destroy(entry->inference);
+    entry->inference = NULL;
+  }
+  entry->inference_summary.valid = false;
+  free(entry->other_analysis_snapshot);
+  entry->other_analysis_snapshot = NULL;
+  if (entry->other_sim_results_saved != NULL) {
+    sim_results_destroy(entry->other_sim_results_saved);
+    entry->other_sim_results_saved = NULL;
+  }
+  entry->analysis_inferred = false;
 }
 
 // Sets `entry`'s saved position (board, on-turn rack, CGP and bag size)
