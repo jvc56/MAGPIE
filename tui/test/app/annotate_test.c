@@ -5,6 +5,7 @@
 // data/).
 // Build and run: make magpie_tui_app_test && ./bin/magpie_tui_app_test
 
+#include "../../../src/ent/bag.h"
 #include "../../../src/ent/game.h"
 #include "../../../src/ent/player.h"
 #include "../../../src/ent/rack.h"
@@ -103,6 +104,10 @@ static void test_exchange_then_pass(TuiGameState *state) {
   const Rack *exchanger_rack = player_get_rack(game_get_player(state->game, 0));
   check_int(rack_get_total_letters(exchanger_rack), 2,
             "exchanger keeps only the leave");
+  // The replay sets racks without drawing them, so the bag still holds
+  // every tile, and must not take in the exchanged ones again.
+  check(bag_get_letters(game_get_bag(state->game)) <= 100,
+        "the bag holds no more than the 100 tiles");
   const char *reason =
       tui_analysis_unavailable_reason(state, 0, TUI_ANALYSIS_SIM);
   check(reason == NULL ||
