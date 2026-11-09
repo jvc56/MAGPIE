@@ -783,9 +783,10 @@ static bool run_sim(TuiGameState *state, double budget_sec, Move *out_move) {
 
   // The analysis panel reads state->sim_results in real time while the
   // sim is running. Flip the active flag and stamp the current turn
-  // index BEFORE the simmer kicks off so the renderer doesn't show
-  // stale data from a previous turn.
-  atomic_store(&state->sim_results_turn_idx, state->history_count);
+  // index (the pending History entry the bot appended last) BEFORE the
+  // simmer kicks off so the renderer doesn't show stale data from a
+  // previous turn.
+  atomic_store(&state->sim_results_turn_idx, state->history_count - 1);
   atomic_store(&state->sim_results_active, true);
 
   SimResults *results = state->sim_results;
@@ -1115,11 +1116,12 @@ static bool run_endgame_on(TuiGameState *state, const Game *position,
   return got_move;
 }
 
-// Bot-turn wrapper: solve the live game, stamped as the live turn.
+// Bot-turn wrapper: solve the live game, stamped as the live turn, the
+// pending History entry the bot appended last.
 static bool run_endgame(TuiGameState *state, double budget_sec,
                         Move *out_move) {
-  return run_endgame_on(state, state->game, state->history_count, budget_sec,
-                        &state->bot_stop, out_move);
+  return run_endgame_on(state, state->game, state->history_count - 1,
+                        budget_sec, &state->bot_stop, out_move);
 }
 
 // Inner-peg stage schedule when nested lookahead is on — same
@@ -1206,9 +1208,10 @@ static bool run_peg_on(TuiGameState *state, const Game *position,
   return got_move;
 }
 
-// Bot-turn wrapper: PEG-solve the live game, stamped as the live turn.
+// Bot-turn wrapper: PEG-solve the live game, stamped as the live turn, the
+// pending History entry the bot appended last.
 static bool run_peg(TuiGameState *state, double budget_sec, Move *out_move) {
-  return run_peg_on(state, state->game, state->history_count, budget_sec,
+  return run_peg_on(state, state->game, state->history_count - 1, budget_sec,
                     &state->bot_stop, out_move);
 }
 

@@ -9,17 +9,20 @@
 #include "../../../src/ent/game.h"
 #include "../../../src/ent/player.h"
 #include "../../../src/ent/rack.h"
+#include "../../../src/ent/sim_results.h"
 #include "../../analysis_rows.h"
 #include "../../bot_worker.h"
 #include "../../game_state.h"
 #include "../../input_cell_editor.h"
 #include "../../tui_ui_types.h"
 #include <notcurses/notcurses.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 enum { TEST_SEED = 7 };
 
@@ -202,6 +205,44 @@ static void test_chosen_exchange_is_entered(TuiGameState *state) {
   check_int(state->history_count, 2, "the chosen exchange appends turn 2");
 }
 
+// A played turn with no analysis of its own shows only its played move,
+// not the analysis of the last turn analyzed.
+static void test_other_turn_shows_only_its_play(TuiGameState *state) {
+  start_annotation(state);
+  type_text(state, "8D GRAZE");
+  press(state, NCKEY_ENTER);
+  type_text(state, "OT");
+  press(state, NCKEY_ENTER);
+  type_text(state, "pass");
+  press(state, NCKEY_ENTER);
+  press(state, NCKEY_ENTER);
+  check_int(state->history_count, 3, "two turns played");
+  state->history_cursor = 0;
+  check(tui_analysis_worker_start(state, 0, TUI_ANALYSIS_SIM),
+        "turn 1's sim starts");
+  const struct timespec sim_time = {0, 300000000};
+  nanosleep(&sim_time, NULL);
+  tui_analysis_worker_stop_and_join(state);
+  state->history_cursor = 0;
+  populate_frame_analysis_rows(state);
+  check(state->last_rendered_analysis_row_count > 1, "turn 1 shows its sim");
+  // Leave turn 1's sim live, as the computer leaves its last search
+  // after the game.
+  TuiHistoryEntry *first = &state->history[0];
+  check(first->sim_results_saved != NULL, "turn 1 keeps its sim");
+  struct SimResults *shared_results = state->sim_results;
+  state->sim_results = first->sim_results_saved;
+  atomic_store(&state->sim_results_turn_idx, 0);
+  state->history_cursor = 1;
+  populate_frame_analysis_rows(state);
+  check_int(state->last_rendered_analysis_row_count, 1,
+            "turn 2 shows one play");
+  check_str(state->last_rendered_analysis_rows[0].move, "pass",
+            "turn 2 shows its played move");
+  state->sim_results = shared_results;
+  atomic_store(&state->sim_results_turn_idx, -1);
+}
+
 int main(void) {
   TuiGameState *state = calloc(1, sizeof(*state));
   if (state == NULL) {
@@ -218,6 +259,7 @@ int main(void) {
   test_placement_position_has_rack(state);
   test_rack_only_turn_can_be_analyzed(state);
   test_chosen_exchange_is_entered(state);
+  test_other_turn_shows_only_its_play(state);
   tui_game_state_destroy(state);
   free(state);
   if (failures > 0) {

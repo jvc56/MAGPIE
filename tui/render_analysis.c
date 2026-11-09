@@ -1554,15 +1554,20 @@ void render_analysis_panel(struct ncplane *plane, const Theme *theme,
       src_game != NULL && bag_get_letters(game_get_bag(src_game)) == 0;
   // A "/kibitz" static ranking: move, leave, score, and equity.
   const bool use_static = snap != NULL && snap->is_static;
-  const bool use_endgame = snap != NULL
-                               ? (!use_static && !snap->is_sim && !snap->is_peg)
-                               : (bag_empty && state->endgame_snapshot.valid &&
-                                  state->endgame_snapshot.num_entries > 0);
+  const bool use_endgame =
+      snap != NULL
+          ? (!use_static && !snap->is_sim && !snap->is_peg)
+          : (bag_empty && state->endgame_snapshot.valid &&
+             state->endgame_snapshot.num_entries > 0 &&
+             live_analysis_for_cursor(
+                 state, atomic_load(&state->endgame_results_turn_idx)));
   const bool use_peg =
       snap != NULL ? (!use_static && snap->is_peg)
                    : (!use_endgame && tui_position_in_peg_range(src_game) &&
                       state->peg_poll != NULL &&
-                      atomic_load(&state->peg_results_turn_idx) >= 0);
+                      atomic_load(&state->peg_results_turn_idx) >= 0 &&
+                      live_analysis_for_cursor(
+                          state, atomic_load(&state->peg_results_turn_idx)));
 
   // Title varies by mode.
   char title[64];
@@ -1668,7 +1673,9 @@ void render_analysis_panel(struct ncplane *plane, const Theme *theme,
     } else {
       (void)snprintf(title, sizeof(title), "Sim");
     }
-  } else if (state->sim_results != NULL) {
+  } else if (state->sim_results != NULL &&
+             live_analysis_for_cursor(
+                 state, atomic_load(&state->sim_results_turn_idx))) {
     const int sim_turn_idx_title = atomic_load(&state->sim_results_turn_idx);
     const int plies = sim_results_get_num_plies(state->sim_results);
     const uint64_t iters = sim_results_get_iteration_count(state->sim_results);
@@ -1716,7 +1723,8 @@ void render_analysis_panel(struct ncplane *plane, const Theme *theme,
   // ply/iteration counters are still non-zero from a prior run.
   const int sim_turn_idx = atomic_load(&state->sim_results_turn_idx);
   const bool sim_has_data =
-      sim_turn_idx >= 0 && state->sim_results != NULL &&
+      sim_turn_idx >= 0 && live_analysis_for_cursor(state, sim_turn_idx) &&
+      state->sim_results != NULL &&
       sim_results_get_num_plies(state->sim_results) > 0 &&
       sim_results_get_iteration_count(state->sim_results) > 0;
   const bool play_only_fallback =
