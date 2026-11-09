@@ -200,9 +200,14 @@ const Move *pick_analysis_preview_move(const TuiGameState *state,
   // While "/resume" is recomputing the cursored turn, the panel shows
   // the live (ticking) results rather than the entry's saved ones, and
   // a fresh sim's results only land on the entry once it stops, so
-  // preview from the live results as the panel does.
+  // preview from the live results as the panel does. A turn being
+  // annotated, analyzed from its rack, previews its saved analysis the
+  // same way.
   const TuiHistoryEntry *hist_entry =
       resume_active_for_cursor(state) ? NULL : pick_history_view(state);
+  if (hist_entry == NULL) {
+    hist_entry = cursor_saved_analysis_entry(state);
+  }
   if (hist_entry != NULL && hist_entry->analysis_snapshot.valid &&
       hist_entry->analysis_snapshot.is_static) {
     // A "/kibitz" ranking is on screen; preview its rows.
