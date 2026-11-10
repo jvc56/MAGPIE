@@ -9,17 +9,24 @@ void tui_console_clear(TuiConsole *console) {
   console->first = 0;
   console->count = 0;
   console->scroll = 0;
+  console->selected = -1;
+  console->reveal_selected = false;
+  console->view_row_count = 0;
 }
 
 static void add_line(TuiConsole *console, TuiConsoleLineKind kind,
-                     const char *text, size_t len) {
+                     const char *text, size_t len, int turn_idx) {
   int slot = 0;
   if (console->count < TUI_CONSOLE_MAX_LINES) {
     slot = (console->first + console->count) % TUI_CONSOLE_MAX_LINES;
     console->count++;
   } else {
+    // The oldest line goes, and every line's index moves down one.
     slot = console->first;
     console->first = (console->first + 1) % TUI_CONSOLE_MAX_LINES;
+    if (console->selected >= 0) {
+      console->selected--;
+    }
   }
   TuiConsoleLine *line = &console->lines[slot];
   if (len >= sizeof(line->text)) {
@@ -28,21 +35,61 @@ static void add_line(TuiConsole *console, TuiConsoleLineKind kind,
   memcpy(line->text, text, len);
   line->text[len] = '\0';
   line->kind = kind;
+  line->turn_idx = turn_idx;
 }
 
-void tui_console_add(TuiConsole *console, TuiConsoleLineKind kind,
-                     const char *text) {
+void tui_console_add_link(TuiConsole *console, TuiConsoleLineKind kind,
+                          const char *text, int turn_idx) {
   const char *start = text;
   for (;;) {
     const char *newline = strchr(start, '\n');
     if (newline == NULL) {
-      add_line(console, kind, start, strlen(start));
+      add_line(console, kind, start, strlen(start), turn_idx);
       break;
     }
-    add_line(console, kind, start, (size_t)(newline - start));
+    add_line(console, kind, start, (size_t)(newline - start), turn_idx);
     start = newline + 1;
   }
   console->scroll = 0;
+}
+
+void tui_console_add(TuiConsole *console, TuiConsoleLineKind kind,
+                     const char *text) {
+  tui_console_add_link(console, kind, text, -1);
+}
+
+void tui_console_set_last(TuiConsole *console, TuiConsoleLineKind kind,
+                          const char *text) {
+  if (console->count == 0) {
+    tui_console_add(console, kind, text);
+    return;
+  }
+  TuiConsoleLine *line = &console->lines[(console->first + console->count - 1) %
+                                         TUI_CONSOLE_MAX_LINES];
+  (void)snprintf(line->text, sizeof(line->text), "%s", text);
+  line->kind = kind;
+  line->turn_idx = -1;
+}
+
+bool tui_console_select_link(TuiConsole *console, int delta) {
+  int line_idx = console->selected;
+  if (line_idx < 0) {
+    line_idx = delta > 0 ? -1 : console->count;
+  }
+  for (line_idx += delta; line_idx >= 0 && line_idx < console->count;
+       line_idx += delta) {
+    if (tui_console_line(console, line_idx)->turn_idx >= 0) {
+      console->selected = line_idx;
+      console->reveal_selected = true;
+      return true;
+    }
+  }
+  return false;
+}
+
+int tui_console_selected_turn(const TuiConsole *console) {
+  const TuiConsoleLine *line = tui_console_line(console, console->selected);
+  return line != NULL ? line->turn_idx : -1;
 }
 
 const TuiConsoleLine *tui_console_line(const TuiConsole *console,
