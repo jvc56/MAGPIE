@@ -55,7 +55,7 @@ int tui_game_panel_at(struct ncplane *plane, const TuiGameState *state, int y,
       x >= L.analysis_left && x <= L.analysis_right) {
     return TUI_FOCUS_ANALYSIS;
   }
-  // The Console sits at the bottom of the left column.
+  // The Console sits below the analysis panel.
   if (L.has_console && y >= L.console_top && y <= L.console_bottom &&
       x >= L.console_left && x <= L.console_right) {
     return TUI_FOCUS_CONSOLE;
