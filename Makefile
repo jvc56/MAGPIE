@@ -795,6 +795,7 @@ pgo_workload: pgo_toolchain_check
 -include $(OBJ_TEST:.o=.d)
 -include $(TUI_OBJ_SRC:.o=.d)
 -include $(TUI_OBJ_TUI:.o=.d)
+-include $(TUI_APP_TEST_OBJ:.o=.d)
 -include $(TUI_TEST_OBJ:.o=.d)
 -include $(TUI_MINIAUDIO_OBJ:.o=.d)
 -include $(PGO_TRAIN_OBJ:.o=.d)
