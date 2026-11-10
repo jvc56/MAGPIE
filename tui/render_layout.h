@@ -157,9 +157,8 @@ typedef struct {
   bool has_analysis;
   int analysis_top, analysis_bottom, analysis_left, analysis_right;
 
-  // Console panel: the left column below the bag, which shrinks to its
-  // content. With ANALYSIS_BELOW_BAG it shares that space with the
-  // analysis panel, below it. has_console is false when there's no room.
+  // Console panel: the bottom of the analysis panel's space, at its
+  // width. has_console is false when there's no room.
   bool has_console;
   int console_top, console_bottom, console_left, console_right;
 } Layout;
