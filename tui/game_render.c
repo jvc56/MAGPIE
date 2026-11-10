@@ -15,6 +15,7 @@
 #include "render_bag.h"
 #include "render_bars.h"
 #include "render_board.h"
+#include "render_console.h"
 #include "render_history.h"
 #include "render_hit_test.h"
 #include "render_layout.h"
@@ -490,6 +491,7 @@ void tui_game_render(struct ncplane *plane, const Theme *theme,
 
   render_rack_panel(plane, theme, state, &L);
   render_bag_panel(plane, theme, state, &L);
+  render_console_panel(plane, theme, state, &L);
 
   (void)time_per_side_seconds; // now read from state->time_per_side_seconds
   if (L.combined_pills_history) {
