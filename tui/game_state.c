@@ -34,6 +34,7 @@
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "config.h"
+#include "console.h"
 #include "console_data.h"
 #include "glyph_cache.h"
 #include "tile_input.h"
@@ -312,6 +313,7 @@ bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
   out_state->edit_preview_move = move_create();
   out_state->edit_preview_move_valid = false;
 
+  tui_console_clear(&out_state->console);
   tui_console_add_data_report(out_state);
 
   error_stack_destroy(err);
@@ -1735,6 +1737,7 @@ void tui_game_state_reset_game(TuiGameState *state, uint64_t seed) {
   if (state == NULL || state->game == NULL) {
     return;
   }
+  state->game_review_started = false;
   game_reset(state->game);
   game_seed(state->game, seed);
   draw_starting_racks(state->game);
@@ -2001,6 +2004,7 @@ bool tui_game_state_branch_at(TuiGameState *state, int idx) {
   }
   state->board_entry_active = false;
   state->edit_history_idx = -1;
+  state->game_review_started = false;
   atomic_fetch_add(&state->render_version, 1);
   return true;
 }

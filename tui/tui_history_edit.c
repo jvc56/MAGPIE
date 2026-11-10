@@ -1,6 +1,7 @@
 #include "tui_history_edit.h"
 
 #include "game_state.h"
+#include "tui_ui_types.h"
 #include <stdbool.h>
 #include <stdio.h>
 
@@ -85,4 +86,15 @@ bool tui_history_entry_editable(const TuiGameState *state, int idx) {
   const TuiHistoryEntry *entry = &state->history[idx];
   return idx == state->history_count - 1 && entry->pending &&
          entry->player_idx == state->human_player_idx;
+}
+
+void tui_history_select_entry(TuiGameState *state, int idx) {
+  state->history_cursor = idx;
+  state->analysis_cursor = 0;
+  state->analysis_cursor_column = TUI_ANALYSIS_COLUMN_RANK;
+  state->analysis_anchored_move[0] = '\0';
+  if (state->edit_history_idx >= 0 && state->edit_history_idx != idx) {
+    tui_commit_edit_and_revalidate(state);
+  }
+  state->edit_history_idx = -1;
 }

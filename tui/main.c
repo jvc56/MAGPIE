@@ -696,6 +696,8 @@ static void auto_analyze_on_cursor_move(TuiGameState *state, int *last_cursor,
   const bool reviewing = !state->bot_started || tui_game_state_play_over(state);
   const int variant_version = state->inference_variant_version;
   const int analysis_turn_idx = state->analysis_resume_turn_idx;
+  const bool reviewing_game = atomic_load(&state->analysis_running) &&
+                              state->analysis_request == TUI_ANALYSIS_REVIEW;
   pthread_mutex_unlock(&state->mutex);
   if (cursor == *last_cursor && variant_version == *last_variant_version) {
     return;
@@ -703,6 +705,11 @@ static void auto_analyze_on_cursor_move(TuiGameState *state, int *last_cursor,
   const bool cursor_moved = cursor != *last_cursor;
   *last_cursor = cursor;
   *last_variant_version = variant_version;
+  // The post-game review works through the turns on its own, so
+  // browsing them neither stops nor replaces it.
+  if (reviewing_game) {
+    return;
+  }
   if (cursor_moved && cursor >= 0 && analysis_turn_idx != cursor &&
       atomic_load(&state->analysis_running)) {
     tui_analysis_worker_stop_and_join(state);
@@ -725,6 +732,19 @@ static void auto_analyze_on_cursor_move(TuiGameState *state, int *last_cursor,
   } else if (tui_analysis_unavailable_reason(state, cursor, TUI_ANALYSIS_SIM) ==
              NULL) {
     tui_analysis_worker_start(state, cursor, TUI_ANALYSIS_SIM);
+  }
+  pthread_mutex_unlock(&state->mutex);
+}
+
+// Once a game against the computer is over, starts its review of the
+// human's turns, once.
+static void review_finished_game(TuiGameState *state) {
+  pthread_mutex_lock(&state->mutex);
+  if (state->app_mode == TUI_APP_MODE_PLAY_VS_COMPUTER &&
+      !state->game_review_started && tui_game_state_play_over(state) &&
+      tui_analysis_unavailable_reason(state, -1, TUI_ANALYSIS_REVIEW) == NULL) {
+    state->game_review_started = true;
+    (void)tui_analysis_worker_start(state, -1, TUI_ANALYSIS_REVIEW);
   }
   pthread_mutex_unlock(&state->mutex);
 }
@@ -1087,6 +1107,7 @@ int main(int argc, char *argv[]) {
     if (tui_frame_dump_pending()) {
       tui_frame_dump_write(nc, std_plane, theme, NULL);
     }
+    review_finished_game(&game_state);
 
     // Input is polled non-blocking. Each frame, drain ALL pending
     // input before re-rendering — otherwise a paste (which arrives

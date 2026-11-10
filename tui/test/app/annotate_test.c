@@ -12,8 +12,11 @@
 #include "../../../src/ent/sim_results.h"
 #include "../../analysis_rows.h"
 #include "../../bot_worker.h"
+#include "../../console.h"
 #include "../../game_state.h"
 #include "../../input_cell_editor.h"
+#include "../../input_game.h"
+#include "../../tui_ui_state.h"
 #include "../../tui_ui_types.h"
 #include <notcurses/notcurses.h>
 #include <stdatomic.h>
@@ -243,6 +246,71 @@ static void test_other_turn_shows_only_its_play(TuiGameState *state) {
   atomic_store(&state->sim_results_turn_idx, -1);
 }
 
+// After a game against the computer, the review lists the human's
+// mistakes in the Console, each linking to its turn.
+static void test_review_lists_mistakes(TuiGameState *state) {
+  start_annotation(state);
+  // Turn 1: TA for 4 from AEGORTZ, where GRAZE scores 34.
+  type_text(state, "8G TA");
+  press(state, NCKEY_ENTER);
+  type_text(state, "EGORZ");
+  press(state, NCKEY_ENTER);
+  // Turn 2: the computer passes, and then forfeits on time.
+  type_text(state, "pass");
+  press(state, NCKEY_ENTER);
+  press(state, NCKEY_ENTER);
+  check_int(state->history_count, 3, "two turns played");
+  state->app_mode = TUI_APP_MODE_PLAY_VS_COMPUTER;
+  state->human_player_idx = 0;
+  state->time_per_side_seconds = 600;
+  state->seconds_used[1] = 1.0;
+  state->time_forfeit_player_idx = 1;
+  const int lines_before = state->console.count;
+  check(tui_analysis_worker_start(state, -1, TUI_ANALYSIS_REVIEW),
+        "the review starts");
+  for (int tick = 0; tick < 600 && atomic_load(&state->analysis_running);
+       tick++) {
+    const struct timespec wait = {0, 100000000};
+    nanosleep(&wait, NULL);
+  }
+  check(!atomic_load(&state->analysis_running), "the review finishes");
+  bool listed = false;
+  for (int line_idx = lines_before; line_idx < state->console.count;
+       line_idx++) {
+    const TuiConsoleLine *line = tui_console_line(&state->console, line_idx);
+    if (line->turn_idx == 0) {
+      listed = true;
+      check(strstr(line->text, "Turn 1") != NULL, "the mistake's turn");
+      check(strstr(line->text, "large") != NULL, "TA is a large mistake");
+    }
+  }
+  check(listed, "turn 1 is listed, linking to its turn");
+  const TuiConsoleLine *last =
+      tui_console_line(&state->console, state->console.count - 1);
+  check_str(last->text, "1 large \xc2\xb7 0 medium \xc2\xb7 0 small",
+            "the review's tally");
+  check(state->history[0].analysis_snapshot.valid,
+        "the reviewed turn keeps its sim");
+
+  // In the Console, Up selects the mistake and Enter goes to its turn.
+  TuiUiState ui;
+  memset(&ui, 0, sizeof(ui));
+  TuiSession session;
+  memset(&session, 0, sizeof(session));
+  ncinput input;
+  memset(&input, 0, sizeof(input));
+  state->focused_panel = TUI_FOCUS_CONSOLE;
+  state->history_cursor = 1;
+  (void)tui_input_game(state, &ui, &session, NCKEY_UP, input);
+  check_int(tui_console_selected_turn(&state->console), 0,
+            "Up selects the mistake");
+  (void)tui_input_game(state, &ui, &session, NCKEY_ENTER, input);
+  check_int(state->history_cursor, 0, "Enter goes to the mistake's turn");
+  check(ui.modal == TUI_MODAL_NONE, "Enter on a turn opens no menu");
+  state->time_forfeit_player_idx = -1;
+  state->app_mode = TUI_APP_MODE_ANNOTATE;
+}
+
 int main(void) {
   TuiGameState *state = calloc(1, sizeof(*state));
   if (state == NULL) {
@@ -259,6 +327,7 @@ int main(void) {
   test_placement_position_has_rack(state);
   test_rack_only_turn_can_be_analyzed(state);
   test_chosen_exchange_is_entered(state);
+  test_review_lists_mistakes(state);
   test_other_turn_shows_only_its_play(state);
   tui_game_state_destroy(state);
   free(state);

@@ -655,6 +655,10 @@ typedef struct {
   // The Console panel's log of console command output (/infer).
   // Written under state->mutex, by the analysis worker too.
   TuiConsole console;
+  // Whether this game's post-game review has started (a game against
+  // the computer is reviewed once it's over). A new game or a branch
+  // clears it.
+  bool game_review_started;
 
   // Annotation edit state. edit_history_idx == -1 means we're
   // not editing anything; otherwise it's the index of the

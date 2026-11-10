@@ -82,6 +82,21 @@ enum {
   // Grace past a bot sim's budget before the watchdog interrupts it. BAI
   // normally stops itself at the budget; this is the backstop.
   SIM_DEADLINE_GRACE_MS = 1000,
+  // Post-game review: a turn that lost this many points (see
+  // review_turn) is a small, medium or large mistake.
+  REVIEW_SMALL_POINTS = 2,
+  REVIEW_MEDIUM_POINTS = 5,
+  REVIEW_LARGE_POINTS = 10,
+  // The win% table's slope at an even score is read over this many
+  // points either side of it.
+  REVIEW_SLOPE_HALF_SPREAD = 5,
+  // How long the review gives a turn: a sim; an endgame (both its solves
+  // together); a pre-endgame with 1, 2, or 3 or 4 tiles in the bag.
+  REVIEW_SIM_SEC = 2,
+  REVIEW_ENDGAME_SEC = 5,
+  REVIEW_PEG1_SEC = 10,
+  REVIEW_PEG2_SEC = 15,
+  REVIEW_PEG_SEC = 30,
 };
 
 // Threads for an engine search (sim, endgame, PEG): the Threads setting,
@@ -1139,25 +1154,10 @@ static const int TUI_PEG_NESTED_CAND_CAPS[] = {8, 4, 2};
 // the best move on success. Generic over which position / stop flag
 // so both the live bot turn and the post-game analysis resume can
 // use it (mirrors run_endgame_on).
-static bool run_peg_on(TuiGameState *state, const Game *position,
-                       int results_turn_idx, double budget_sec,
-                       _Atomic bool *stop_flag, Move *out_move) {
-  // Create the poll lazily on the first PEG turn; reset it on reuse
-  // so a previous solve's stage history doesn't leak into this one.
-  if (state->peg_poll == NULL) {
-    state->peg_poll = peg_poll_create();
-  } else {
-    peg_poll_reset(state->peg_poll);
-  }
-
-  ThreadControl *tc = thread_control_create();
-  thread_control_set_status(tc, THREAD_CONTROL_STATUS_STARTED);
-
-  Watchdog wd = {.tc = tc, .bot_stop = stop_flag, .finished = false};
-  pthread_t wd_thread;
-  const bool wd_started =
-      (pthread_create(&wd_thread, NULL, watchdog_main, &wd) == 0);
-
+// The PEG solve settings the TUI uses for `position` within `budget_sec`,
+// controlled by `tc`, without a live poll.
+static PegArgs peg_args_for(const TuiGameState *state, const Game *position,
+                            ThreadControl *tc, double budget_sec) {
   PegArgs args = {0};
   args.game = position;
   args.thread_control = tc;
@@ -1177,6 +1177,29 @@ static bool run_peg_on(TuiGameState *state, const Game *position,
   args.nested_n_cand_caps = (int)(sizeof(TUI_PEG_NESTED_CAND_CAPS) /
                                   sizeof(TUI_PEG_NESTED_CAND_CAPS[0]));
   args.nested_stride = 0; // bag-size default
+  return args;
+}
+
+static bool run_peg_on(TuiGameState *state, const Game *position,
+                       int results_turn_idx, double budget_sec,
+                       _Atomic bool *stop_flag, Move *out_move) {
+  // Create the poll lazily on the first PEG turn; reset it on reuse
+  // so a previous solve's stage history doesn't leak into this one.
+  if (state->peg_poll == NULL) {
+    state->peg_poll = peg_poll_create();
+  } else {
+    peg_poll_reset(state->peg_poll);
+  }
+
+  ThreadControl *tc = thread_control_create();
+  thread_control_set_status(tc, THREAD_CONTROL_STATUS_STARTED);
+
+  Watchdog wd = {.tc = tc, .bot_stop = stop_flag, .finished = false};
+  pthread_t wd_thread;
+  const bool wd_started =
+      (pthread_create(&wd_thread, NULL, watchdog_main, &wd) == 0);
+
+  PegArgs args = peg_args_for(state, position, tc, budget_sec);
   args.poll = state->peg_poll;
 
   // Publish to the renderer BEFORE the solve kicks off so the panel
@@ -1640,7 +1663,8 @@ static MoveList *sim_candidates_with_played(const Game *position,
 // by the entry afterward, so the next "/sim" or "/resume" keeps adding
 // on.
 static void analysis_resume_sim(TuiGameState *state, TuiHistoryEntry *entry,
-                                int turn_idx, Game *position) {
+                                int turn_idx, Game *position,
+                                double time_limit_sec) {
   // Infer the opponent's leave first, so the sim can draw from it, and
   // show the turn's sim of the kind Sim inference asks for: that's the
   // one this sim continues.
@@ -1723,7 +1747,7 @@ static void analysis_resume_sim(TuiGameState *state, TuiHistoryEntry *entry,
   args.bai_options.threshold = BAI_THRESHOLD_NONE;
   args.bai_options.sample_limit = (uint64_t)1e15;
   args.bai_options.sample_minimum = SIM_MIN_PLAY_ITERATIONS;
-  args.bai_options.time_limit_seconds = analysis_time_limit(state);
+  args.bai_options.time_limit_seconds = time_limit_sec;
   args.bai_options.num_threads = num_threads;
   args.bai_options.cutoff = 0.005;
   args.bai_options.parent_worker_thread_index = 0;
@@ -1778,14 +1802,15 @@ static void analysis_resume_sim(TuiGameState *state, TuiHistoryEntry *entry,
 // it stops.
 static void analysis_resume_endgame(TuiGameState *state, TuiHistoryEntry *entry,
                                     int turn_idx, const Game *position,
-                                    const char *start_notice) {
+                                    const char *start_notice,
+                                    double time_limit_sec) {
   pthread_mutex_lock(&state->mutex);
   tui_game_state_notice(state, start_notice);
   state->analysis_game = (struct Game *)position;
   pthread_mutex_unlock(&state->mutex);
 
   Move *scratch = move_create();
-  run_endgame_on(state, position, turn_idx, analysis_time_limit(state),
+  run_endgame_on(state, position, turn_idx, time_limit_sec,
                  &state->analysis_stop, scratch);
   move_destroy(scratch);
 
@@ -1825,23 +1850,31 @@ static void analysis_resume_endgame(TuiGameState *state, TuiHistoryEntry *entry,
 // solve (PEG has no incremental resume), streaming into the live
 // panel through the poll; the entry's snapshot is refreshed when it
 // stops.
-static void analysis_resume_peg(TuiGameState *state, TuiHistoryEntry *entry,
+// Solves pre-endgame turn `turn_idx` for up to `time_limit_sec` and saves
+// the ranking as its analysis. The best move goes in `best` when it isn't
+// NULL; returns whether there was one.
+static bool analysis_resume_peg(TuiGameState *state, TuiHistoryEntry *entry,
                                 int turn_idx, const Game *position,
-                                const char *start_notice) {
+                                const char *start_notice, double time_limit_sec,
+                                Move *best) {
   pthread_mutex_lock(&state->mutex);
   tui_game_state_notice(state, start_notice);
   state->analysis_game = (struct Game *)position;
   pthread_mutex_unlock(&state->mutex);
 
   Move *scratch = move_create();
-  run_peg_on(state, position, turn_idx, analysis_time_limit(state),
-             &state->analysis_stop, scratch);
+  const bool solved = run_peg_on(state, position, turn_idx, time_limit_sec,
+                                 &state->analysis_stop, scratch);
+  if (solved && best != NULL) {
+    move_copy(best, scratch);
+  }
   move_destroy(scratch);
 
   pthread_mutex_lock(&state->mutex);
   tui_capture_analysis_snapshot(state, &entry->analysis_snapshot);
   tui_game_state_notice(state, "peg analysis saved");
   pthread_mutex_unlock(&state->mutex);
+  return solved;
 }
 
 // "/infer": infers the leave the opponent kept before turn `turn_idx`,
@@ -1865,6 +1898,384 @@ static void analysis_infer(TuiGameState *state, int turn_idx,
   pthread_mutex_unlock(&state->mutex);
 }
 
+// ── Post-game review ──────────────────────────────────────────────────
+
+// How much winning chances change per point of spread in an even game
+// with the tiles of `position`: the win% table's slope around a score of
+// 0. 0 without a table.
+static double review_even_slope(const TuiGameState *state,
+                                const Game *position) {
+  if (state->win_pcts == NULL) {
+    return 0.0;
+  }
+  const int on_turn = game_get_player_on_turn_index(position);
+  // The table stops short of a full bag; a position read before the
+  // opponent's rack was known can count those tiles in the bag too.
+  unsigned int bag_tiles =
+      (unsigned int)bag_get_letters(game_get_bag(position));
+  const unsigned int max_bag = win_pct_get_max_bag(state->win_pcts);
+  if (bag_tiles > max_bag) {
+    bag_tiles = max_bag;
+  }
+  const unsigned int on_turn_tiles = (unsigned int)rack_get_total_letters(
+      player_get_rack(game_get_player(position, on_turn)));
+  const unsigned int off_turn_tiles = (unsigned int)rack_get_total_letters(
+      player_get_rack(game_get_player(position, 1 - on_turn)));
+  const double ahead = win_pct_get(state->win_pcts, REVIEW_SLOPE_HALF_SPREAD,
+                                   bag_tiles, on_turn_tiles, off_turn_tiles);
+  const double behind = win_pct_get(state->win_pcts, -REVIEW_SLOPE_HALF_SPREAD,
+                                    bag_tiles, on_turn_tiles, off_turn_tiles);
+  return (ahead - behind) / (2.0 * REVIEW_SLOPE_HALF_SPREAD);
+}
+
+// A turn's mistake in points: the average of what it lost in equity and
+// what it lost in winning chances, converted to points at an even
+// game's rate (`slope`, win probability per point), so a close finish
+// weighs more and a decided game less.
+static double review_error(double equity_loss, double win_loss, double slope) {
+  if (equity_loss < 0.0) {
+    equity_loss = 0.0;
+  }
+  if (win_loss < 0.0) {
+    win_loss = 0.0;
+  }
+  if (slope <= 0.0) {
+    return equity_loss;
+  }
+  return (equity_loss + win_loss / slope) / 2.0;
+}
+
+// The mistake of turn `entry` from its finished sim: how far the played
+// move falls short of the best win% and the best equity. False when the
+// played move isn't among the simmed plays. Caller holds state->mutex.
+static bool review_sim_error(const TuiGameState *state,
+                             const TuiHistoryEntry *entry, const Game *position,
+                             double *error) {
+  const SimResults *results = entry->sim_results_saved;
+  Move played;
+  if (results == NULL || !entry_played_move(entry, position, &played)) {
+    return false;
+  }
+  double best_win = 0.0;
+  double best_equity = 0.0;
+  double played_win = 0.0;
+  double played_equity = 0.0;
+  bool found = false;
+  const int play_count = sim_results_get_number_of_plays(results);
+  for (int play_idx = 0; play_idx < play_count; play_idx++) {
+    const SimmedPlay *play = sim_results_get_simmed_play(results, play_idx);
+    const double win = stat_get_mean(simmed_play_get_win_pct_stat(play));
+    const double equity = stat_get_mean(simmed_play_get_equity_stat(play));
+    if (play_idx == 0 || win > best_win) {
+      best_win = win;
+    }
+    if (play_idx == 0 || equity > best_equity) {
+      best_equity = equity;
+    }
+    if (compare_moves_without_equity(simmed_play_get_move(play), &played,
+                                     true) == -1) {
+      played_win = win;
+      played_equity = equity;
+      found = true;
+    }
+  }
+  if (!found) {
+    return false;
+  }
+  *error = review_error(best_equity - played_equity, best_win - played_win,
+                        review_even_slope(state, position));
+  return true;
+}
+
+// The best value (the solver's spread change to the end of the game) of
+// the endgame solve that just ran, or 0 without one.
+static int review_solved_value(TuiGameState *state) {
+  pthread_mutex_lock(&state->mutex);
+  const int value = state->endgame_snapshot.valid &&
+                            state->endgame_snapshot.num_entries > 0 &&
+                            state->endgame_snapshot.values != NULL
+                        ? state->endgame_snapshot.values[0]
+                        : 0;
+  pthread_mutex_unlock(&state->mutex);
+  return value;
+}
+
+// The spread of `game` for player `player_idx`.
+static int review_spread(const Game *game, int player_idx) {
+  return equity_to_int(player_get_score(game_get_player(game, player_idx))) -
+         equity_to_int(player_get_score(game_get_player(game, 1 - player_idx)));
+}
+
+// Solves endgame turn `turn_idx` for its best play, saving that as the
+// turn's analysis, and the position after the played move for the
+// computer's best reply, splitting REVIEW_ENDGAME_SEC between them, and
+// returns the played move's mistake in `*error`. False when the played
+// move is unknown or a solve stops.
+static bool review_endgame_turn(TuiGameState *state, TuiHistoryEntry *entry,
+                                int turn_idx, const Game *position,
+                                double *error) {
+  const double budget_sec = (double)REVIEW_ENDGAME_SEC / 2.0;
+  Move played;
+  pthread_mutex_lock(&state->mutex);
+  const bool have_played = entry_played_move(entry, position, &played);
+  pthread_mutex_unlock(&state->mutex);
+  if (!have_played) {
+    return false;
+  }
+  const int mover_idx = game_get_player_on_turn_index(position);
+  const int spread_before = review_spread(position, mover_idx);
+  // The played move's value: what it scored (with the game's end, when
+  // it went out), less the computer's best from there.
+  Game *after = game_duplicate(position);
+  play_move(&played, after, NULL);
+  int played_value = review_spread(after, mover_idx) - spread_before;
+  if (!game_over(after)) {
+    Move *reply = move_create();
+    run_endgame_on(state, after, turn_idx, budget_sec, &state->analysis_stop,
+                   reply);
+    move_destroy(reply);
+    played_value -= review_solved_value(state);
+  }
+  game_destroy(after);
+  if (atomic_load(&state->analysis_stop)) {
+    return false;
+  }
+  analysis_resume_endgame(state, entry, turn_idx, position,
+                          "reviewing your endgame", budget_sec);
+  if (atomic_load(&state->analysis_stop)) {
+    return false;
+  }
+  const int best_value = review_solved_value(state);
+  // Winning chances from the final spread: a win, a tie or a loss.
+  const double best_outcome = spread_before + best_value > 0    ? 1.0
+                              : spread_before + best_value == 0 ? 0.5
+                                                                : 0.0;
+  const double played_outcome = spread_before + played_value > 0    ? 1.0
+                                : spread_before + played_value == 0 ? 0.5
+                                                                    : 0.0;
+  pthread_mutex_lock(&state->mutex);
+  *error =
+      review_error(best_value - played_value, best_outcome - played_outcome,
+                   review_even_slope(state, position));
+  pthread_mutex_unlock(&state->mutex);
+  return true;
+}
+
+static const char *review_size_name(double error) {
+  if (error >= REVIEW_LARGE_POINTS) {
+    return "large";
+  }
+  if (error >= REVIEW_MEDIUM_POINTS) {
+    return "medium";
+  }
+  return "small";
+}
+
+// How long the review gives pre-endgame turn with `bag_tiles` in the bag.
+static double review_peg_budget(int bag_tiles) {
+  if (bag_tiles <= 1) {
+    return (double)REVIEW_PEG1_SEC;
+  }
+  if (bag_tiles == 2) {
+    return (double)REVIEW_PEG2_SEC;
+  }
+  return (double)REVIEW_PEG_SEC;
+}
+
+// Solves pre-endgame turn `turn_idx` for its best play with three
+// quarters of its budget, saving that as the turn's analysis, then the
+// best and played moves alone with the rest, so both are scored at the
+// same depth, and returns the played move's mistake in `*error`. False
+// when the played move is unknown or a solve stops.
+static bool review_peg_turn(TuiGameState *state, TuiHistoryEntry *entry,
+                            int turn_idx, const Game *position, double *error) {
+  Move played;
+  pthread_mutex_lock(&state->mutex);
+  const bool have_played = entry_played_move(entry, position, &played);
+  pthread_mutex_unlock(&state->mutex);
+  if (!have_played) {
+    return false;
+  }
+  const double budget_sec =
+      review_peg_budget(tui_position_effective_bag(position));
+  Move *best = move_create();
+  const bool solved = analysis_resume_peg(state, entry, turn_idx, position,
+                                          "reviewing your pre-endgame",
+                                          budget_sec * 3.0 / 4.0, best);
+  if (!solved || atomic_load(&state->analysis_stop)) {
+    move_destroy(best);
+    return false;
+  }
+  if (compare_moves_without_equity(best, &played, true) == -1) {
+    move_destroy(best);
+    *error = 0.0;
+    return true;
+  }
+  ThreadControl *tc = thread_control_create();
+  thread_control_set_status(tc, THREAD_CONTROL_STATUS_STARTED);
+  Watchdog wd = {
+      .tc = tc, .bot_stop = &state->analysis_stop, .finished = false};
+  pthread_t wd_thread;
+  const bool wd_started =
+      (pthread_create(&wd_thread, NULL, watchdog_main, &wd) == 0);
+  const Move *const pair[2] = {best, &played};
+  PegArgs args = peg_args_for(state, position, tc, budget_sec / 4.0);
+  args.only_moves = pair;
+  args.n_only_moves = 2;
+  PegResult result = {0};
+  ErrorStack *err = error_stack_create();
+  peg_solve(&args, &result, err);
+  const bool compared = error_stack_is_empty(err);
+  error_stack_destroy(err);
+  atomic_store(&wd.finished, true);
+  if (wd_started) {
+    pthread_join(wd_thread, NULL);
+  }
+  thread_control_destroy(tc);
+  const PegRankedCand *best_cand = NULL;
+  const PegRankedCand *played_cand = NULL;
+  for (int cand_idx = 0; compared && cand_idx < result.n_top_cands;
+       cand_idx++) {
+    const PegRankedCand *cand = &result.top_cands[cand_idx];
+    if (compare_moves_without_equity(&cand->move, best, true) == -1) {
+      best_cand = cand;
+    } else if (compare_moves_without_equity(&cand->move, &played, true) == -1) {
+      played_cand = cand;
+    }
+  }
+  const bool scored = best_cand != NULL && played_cand != NULL &&
+                      !atomic_load(&state->analysis_stop);
+  if (scored) {
+    pthread_mutex_lock(&state->mutex);
+    *error = review_error(best_cand->mean_spread - played_cand->mean_spread,
+                          best_cand->win_pct - played_cand->win_pct,
+                          review_even_slope(state, position));
+    pthread_mutex_unlock(&state->mutex);
+  }
+  peg_result_destroy(&result);
+  move_destroy(best);
+  return scored;
+}
+
+// Reviews `entry`, turn `turn_idx`, rebuilding its position: sims it, or
+// solves its pre-endgame or endgame. Returns whether it has a mistake
+// size in `*error`.
+static bool review_turn(TuiGameState *state, TuiHistoryEntry *entry,
+                        int turn_idx, double *error) {
+  pthread_mutex_lock(&state->mutex);
+  state->analysis_resume_turn_idx = turn_idx;
+  Game *position = game_duplicate(state->game);
+  pthread_mutex_unlock(&state->mutex);
+  ErrorStack *err = error_stack_create();
+  game_load_cgp(position, entry->cgp_before, err);
+  const bool position_ok = error_stack_is_empty(err);
+  error_stack_destroy(err);
+  bool reviewed = false;
+  if (!position_ok) {
+    reviewed = false;
+  } else if (tui_position_effective_bag(position) <= 0) {
+    draw_to_full_rack(position, 1 - game_get_player_on_turn_index(position));
+    reviewed = review_endgame_turn(state, entry, turn_idx, position, error);
+  } else if (tui_position_in_peg_range(position)) {
+    reviewed = review_peg_turn(state, entry, turn_idx, position, error);
+  } else {
+    analysis_resume_sim(state, entry, turn_idx, position,
+                        (double)REVIEW_SIM_SEC);
+    pthread_mutex_lock(&state->mutex);
+    reviewed = !atomic_load(&state->analysis_stop) &&
+               review_sim_error(state, entry, position, error);
+    pthread_mutex_unlock(&state->mutex);
+  }
+  pthread_mutex_lock(&state->mutex);
+  state->analysis_game = NULL;
+  pthread_mutex_unlock(&state->mutex);
+  game_destroy(position);
+  return reviewed;
+}
+
+// "Review" (TUI_ANALYSIS_REVIEW): after a game against the computer,
+// analyzes each of the human's turns and lists their mistakes in the
+// Console by turn, each linking to its turn, without their sizes.
+static void analysis_review(TuiGameState *state) {
+  pthread_mutex_lock(&state->mutex);
+  const int human_idx = state->human_player_idx;
+  int turns[TUI_HISTORY_MAX];
+  int turn_count = 0;
+  for (int idx = 0; idx < state->history_count; idx++) {
+    const TuiHistoryEntry *entry = &state->history[idx];
+    if (entry->kind == TUI_HISTORY_ENTRY_MOVE && !entry->pending &&
+        !entry->challenged_off && entry->player_idx == human_idx &&
+        entry->cgp_before[0] != '\0') {
+      turns[turn_count++] = idx;
+    }
+  }
+  char line[TUI_CONSOLE_LINE_MAX];
+  tui_console_add(&state->console, TUI_CONSOLE_LINE_HEADING, "Your mistakes");
+  (void)snprintf(line, sizeof(line), "Reviewing your %d turns", turn_count);
+  tui_console_add(&state->console, TUI_CONSOLE_LINE_DIM, line);
+  pthread_mutex_unlock(&state->mutex);
+
+  double errors[TUI_HISTORY_MAX];
+  bool has_error[TUI_HISTORY_MAX];
+  int reviewed_count = 0;
+  for (int turn_pos = 0; turn_pos < turn_count; turn_pos++) {
+    if (atomic_load(&state->analysis_stop)) {
+      break;
+    }
+    pthread_mutex_lock(&state->mutex);
+    (void)snprintf(line, sizeof(line), "Reviewing turn %d (%d of %d)",
+                   turns[turn_pos] + 1, turn_pos + 1, turn_count);
+    tui_console_set_last(&state->console, TUI_CONSOLE_LINE_DIM, line);
+    atomic_fetch_add(&state->render_version, 1);
+    TuiHistoryEntry *entry = &state->history[turns[turn_pos]];
+    pthread_mutex_unlock(&state->mutex);
+    has_error[turn_pos] =
+        review_turn(state, entry, turns[turn_pos], &errors[turn_pos]);
+    if (atomic_load(&state->analysis_stop)) {
+      break;
+    }
+    reviewed_count++;
+  }
+
+  pthread_mutex_lock(&state->mutex);
+  if (reviewed_count < turn_count) {
+    (void)snprintf(line, sizeof(line), "Review stopped after %d of %d turns",
+                   reviewed_count, turn_count);
+  } else {
+    (void)snprintf(line, sizeof(line), "Reviewed your %d turns", turn_count);
+  }
+  tui_console_set_last(&state->console, TUI_CONSOLE_LINE_DIM, line);
+  int sizes[3] = {0};
+  for (int turn_pos = 0; turn_pos < reviewed_count; turn_pos++) {
+    if (!has_error[turn_pos] || errors[turn_pos] < REVIEW_SMALL_POINTS) {
+      continue;
+    }
+    const TuiHistoryEntry *entry = &state->history[turns[turn_pos]];
+    const char *size = review_size_name(errors[turn_pos]);
+    sizes[errors[turn_pos] >= REVIEW_LARGE_POINTS    ? 0
+          : errors[turn_pos] >= REVIEW_MEDIUM_POINTS ? 1
+                                                     : 2]++;
+    (void)snprintf(line, sizeof(line), "Turn %d \xc2\xb7 %s \xc2\xb7 %s",
+                   turns[turn_pos] + 1, entry->move_str, size);
+    tui_console_add_link(&state->console, TUI_CONSOLE_LINE_TEXT, line,
+                         turns[turn_pos]);
+  }
+  if (sizes[0] + sizes[1] + sizes[2] == 0) {
+    (void)snprintf(line, sizeof(line), "No mistakes of %d points or more",
+                   (int)REVIEW_SMALL_POINTS);
+  } else {
+    (void)snprintf(line, sizeof(line),
+                   "%d large \xc2\xb7 %d medium \xc2\xb7 %d small", sizes[0],
+                   sizes[1], sizes[2]);
+  }
+  tui_console_add(&state->console, TUI_CONSOLE_LINE_DIM, line);
+  tui_game_state_notice(state, reviewed_count < turn_count
+                                   ? "review stopped"
+                                   : "review in the Console [6]");
+  atomic_fetch_add(&state->render_version, 1);
+  pthread_mutex_unlock(&state->mutex);
+}
+
 static void *analysis_thread_main(void *arg) {
   TuiGameState *state = (TuiGameState *)arg;
 
@@ -1876,6 +2287,16 @@ static void *analysis_thread_main(void *arg) {
   }
   Game *position = NULL;
   const int action = state->analysis_request;
+  if (action == TUI_ANALYSIS_REVIEW) {
+    pthread_mutex_unlock(&state->mutex);
+    analysis_review(state);
+    pthread_mutex_lock(&state->mutex);
+    state->analysis_resume_turn_idx = -1;
+    atomic_fetch_add(&state->render_version, 1);
+    pthread_mutex_unlock(&state->mutex);
+    atomic_store(&state->analysis_running, false);
+    return NULL;
+  }
   bool is_sim = false;
   bool is_peg = false;
   if (entry != NULL && entry->cgp_before[0] != '\0') {
@@ -1921,19 +2342,24 @@ static void *analysis_thread_main(void *arg) {
   } else if (action == TUI_ANALYSIS_SOLVE) {
     if (endgame) {
       analysis_resume_endgame(state, entry, turn_idx, position,
-                              "solving endgame - /stop to pause");
+                              "solving endgame - /stop to pause",
+                              analysis_time_limit(state));
     } else {
-      analysis_resume_peg(state, entry, turn_idx, position,
-                          "solving pre-endgame - /stop to pause");
+      (void)analysis_resume_peg(state, entry, turn_idx, position,
+                                "solving pre-endgame - /stop to pause",
+                                analysis_time_limit(state), NULL);
     }
   } else if (action == TUI_ANALYSIS_RESUME && is_peg) {
-    analysis_resume_peg(state, entry, turn_idx, position,
-                        "resuming peg solve - /stop to pause");
+    (void)analysis_resume_peg(state, entry, turn_idx, position,
+                              "resuming peg solve - /stop to pause",
+                              analysis_time_limit(state), NULL);
   } else if (action == TUI_ANALYSIS_SIM || is_sim) {
-    analysis_resume_sim(state, entry, turn_idx, position);
+    analysis_resume_sim(state, entry, turn_idx, position,
+                        analysis_time_limit(state));
   } else {
     analysis_resume_endgame(state, entry, turn_idx, position,
-                            "resuming endgame solve - /stop to pause");
+                            "resuming endgame solve - /stop to pause",
+                            analysis_time_limit(state));
   }
 
   pthread_mutex_lock(&state->mutex);
@@ -2058,6 +2484,15 @@ const char *tui_analysis_unavailable_reason(const TuiGameState *state,
   const bool running = atomic_load(&state->analysis_running);
   if (action == TUI_ANALYSIS_STOP) {
     return running ? NULL : "no analysis is running";
+  }
+  if (action == TUI_ANALYSIS_REVIEW) {
+    if (running) {
+      return "an analysis is already running - stop it first";
+    }
+    return state->app_mode == TUI_APP_MODE_PLAY_VS_COMPUTER &&
+                   tui_game_state_play_over(state)
+               ? NULL
+               : "available once a game against the computer is over";
   }
   const bool play_over = tui_game_state_play_over(state);
   if (action == TUI_ANALYSIS_RESUME && !play_over) {

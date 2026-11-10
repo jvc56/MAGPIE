@@ -12,4 +12,9 @@ void tui_commit_edit_and_revalidate(TuiGameState *gs);
 // and desync the bag-drawn racks.
 bool tui_history_entry_editable(const TuiGameState *state, int idx);
 
+// Moves the History cursor to entry `idx` as clicking it does: the
+// Analysis panel's cursor returns to its top row, and an editor open on
+// another entry closes, keeping its text. Caller holds state->mutex.
+void tui_history_select_entry(TuiGameState *state, int idx);
+
 #endif
