@@ -3,6 +3,7 @@
 
 #include "../src/def/letter_distribution_defs.h"
 #include "config.h"
+#include "console.h"
 #include "theme.h"
 #include "tile_input.h"
 #include <pthread.h>
@@ -650,6 +651,10 @@ typedef struct {
   // within a second of expiry, so no extra invalidation is needed.
   char notice_buf[64];
   struct timespec notice_expires_at;
+
+  // The Console panel's log of console command output (/infer).
+  // Written under state->mutex, by the analysis worker too.
+  TuiConsole console;
 
   // Annotation edit state. edit_history_idx == -1 means we're
   // not editing anything; otherwise it's the index of the

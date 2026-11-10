@@ -37,6 +37,7 @@
 #include "../src/util/string_util.h"
 #include "analysis_rows.h"
 #include "config.h"
+#include "console_infer.h"
 #include "game_state.h"
 #include "sound.h"
 #include "turn_inference.h"
@@ -555,19 +556,20 @@ static bool entry_played_move(const TuiHistoryEntry *entry,
 // `turn_idx`, as seen by the player on turn there holding `mover_rack`,
 // and attaches it to the turn, unless Inference is off, the turn already
 // has one, or none applies: that move was a bingo or the opening play
-// (or see tui_turn_inference_applies). Takes state->mutex itself, so call
-// it without; `stop` interrupts it. Returns whether the turn has an
-// inference afterward.
+// (or see tui_turn_inference_applies). `force` ("/infer") infers with
+// Inference off too, and with the mover's rack unknown. Takes
+// state->mutex itself, so call it without; `stop` interrupts it. Returns
+// whether the turn has an inference afterward.
 static bool infer_turn(TuiGameState *state, int turn_idx,
-                       const Rack *mover_rack, _Atomic bool *stop) {
+                       const Rack *mover_rack, _Atomic bool *stop, bool force) {
   pthread_mutex_lock(&state->mutex);
   if (turn_idx < 0 || turn_idx >= state->history_count) {
     pthread_mutex_unlock(&state->mutex);
     return false;
   }
-  if (state->history[turn_idx].inference != NULL || !state->infer ||
-      !tui_turn_inference_applies(state, turn_idx) ||
-      rack_is_empty(mover_rack)) {
+  if (state->history[turn_idx].inference != NULL ||
+      (!force && (!state->infer || rack_is_empty(mover_rack))) ||
+      !tui_turn_inference_applies(state, turn_idx)) {
     const bool has_inference = state->history[turn_idx].inference != NULL;
     pthread_mutex_unlock(&state->mutex);
     return has_inference;
@@ -700,7 +702,8 @@ static bool run_sim(TuiGameState *state, double budget_sec, Move *out_move) {
   struct timespec infer_start;
   clock_gettime(CLOCK_MONOTONIC, &infer_start);
   const bool has_inference =
-      infer_turn(state, turn_idx, &mover_rack, &state->bot_stop);
+      infer_turn(state, turn_idx, &mover_rack, &state->bot_stop,
+                 /*force=*/false);
   budget_sec -= seconds_since(&infer_start);
   if (budget_sec < (double)MIN_BUDGET_MS / 1000.0) {
     budget_sec = (double)MIN_BUDGET_MS / 1000.0;
@@ -1644,7 +1647,7 @@ static void analysis_resume_sim(TuiGameState *state, TuiHistoryEntry *entry,
   infer_turn(state, turn_idx,
              player_get_rack(game_get_player(
                  position, game_get_player_on_turn_index(position))),
-             &state->analysis_stop);
+             &state->analysis_stop, /*force=*/false);
   pthread_mutex_lock(&state->mutex);
   const bool use_inference =
       tui_sim_inference_on(state) && entry->inference != NULL;
@@ -1841,6 +1844,27 @@ static void analysis_resume_peg(TuiGameState *state, TuiHistoryEntry *entry,
   pthread_mutex_unlock(&state->mutex);
 }
 
+// "/infer": infers the leave the opponent kept before turn `turn_idx`,
+// whatever the Inference setting, and writes it to the Console.
+static void analysis_infer(TuiGameState *state, int turn_idx,
+                           const Game *position) {
+  pthread_mutex_lock(&state->mutex);
+  tui_game_state_notice(state, "inferring - /stop to stop");
+  pthread_mutex_unlock(&state->mutex);
+  (void)infer_turn(state, turn_idx,
+                   player_get_rack(game_get_player(
+                       position, game_get_player_on_turn_index(position))),
+                   &state->analysis_stop, /*force=*/true);
+  pthread_mutex_lock(&state->mutex);
+  if (atomic_load(&state->analysis_stop)) {
+    tui_game_state_notice(state, "inference stopped");
+  } else {
+    tui_console_add_inference(state, turn_idx);
+    tui_game_state_notice(state, "inference in the Console [6]");
+  }
+  pthread_mutex_unlock(&state->mutex);
+}
+
 static void *analysis_thread_main(void *arg) {
   TuiGameState *state = (TuiGameState *)arg;
 
@@ -1892,7 +1916,9 @@ static void *analysis_thread_main(void *arg) {
     const int mover_idx = game_get_player_on_turn_index(position);
     draw_to_full_rack(position, 1 - mover_idx);
   }
-  if (action == TUI_ANALYSIS_SOLVE) {
+  if (action == TUI_ANALYSIS_INFER) {
+    analysis_infer(state, turn_idx, position);
+  } else if (action == TUI_ANALYSIS_SOLVE) {
     if (endgame) {
       analysis_resume_endgame(state, entry, turn_idx, position,
                               "solving endgame - /stop to pause");
@@ -2048,6 +2074,16 @@ const char *tui_analysis_unavailable_reason(const TuiGameState *state,
     return "select a turn in History first";
   }
   const TuiHistoryEntry *entry = &state->history[turn_idx];
+  // A turn still being decided can be inferred: the opponent's play
+  // before it is done.
+  if (action == TUI_ANALYSIS_INFER) {
+    if (entry->cgp_before[0] == '\0') {
+      return "this turn has no position to analyze";
+    }
+    return tui_turn_inference_applies(state, turn_idx)
+               ? NULL
+               : "no opponent play before this turn to infer from";
+  }
   // A turn being annotated can be analyzed once its rack is entered,
   // before its play is: the history replay saves its position then.
   if (entry->pending && state->app_mode == TUI_APP_MODE_ANNOTATE &&

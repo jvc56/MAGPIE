@@ -571,7 +571,8 @@ $(TUI_PGO_PROFILE): $(SRC) $(shell find $(SRC_DIR) -name '*.h') $(TOOLS_DIR)/pgo
 # Unit tests for the TUI's notcurses-free modules. Run from the repo root.
 TUI_TEST_SRC := $(wildcard $(TUI_DIR)/test/*.c)
 TUI_TEST_OBJ := $(TUI_TEST_SRC:$(TUI_DIR)/%.c=$(TUI_OBJ_DIR)/$(TUI_DIR)/%.o)
-TUI_TESTED_OBJ := $(TUI_OBJ_DIR)/$(TUI_DIR)/tile_input.o
+TUI_TESTED_OBJ := $(TUI_OBJ_DIR)/$(TUI_DIR)/tile_input.o \
+                  $(TUI_OBJ_DIR)/$(TUI_DIR)/console.o
 
 magpie_tui_test: $(TUI_OBJ_SRC) $(TUI_TESTED_OBJ) $(TUI_TEST_OBJ) | $(BIN_DIR)
 	$(CC) $(TUI_LDFLAGS) $^ $(LDLIBS) -o $(BIN_DIR)/$@
@@ -794,6 +795,7 @@ pgo_workload: pgo_toolchain_check
 -include $(OBJ_TEST:.o=.d)
 -include $(TUI_OBJ_SRC:.o=.d)
 -include $(TUI_OBJ_TUI:.o=.d)
+-include $(TUI_TEST_OBJ:.o=.d)
 -include $(TUI_MINIAUDIO_OBJ:.o=.d)
 -include $(PGO_TRAIN_OBJ:.o=.d)
 -include $(CONVERT_OBJ:.o=.d)

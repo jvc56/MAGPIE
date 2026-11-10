@@ -580,7 +580,7 @@ static void dispatch_input(struct notcurses *nc, struct ncplane *std_plane,
   if (key == NCKEY_BUTTON3 && ui->modal == TUI_MODAL_NONE) {
     if (state->edit_history_idx < 0) {
       const int panel = tui_game_panel_at(std_plane, state, input.y, input.x);
-      if (panel >= TUI_FOCUS_BOARD && panel <= TUI_FOCUS_ANALYSIS) {
+      if (panel >= TUI_FOCUS_BOARD && panel < TUI_FOCUS_COUNT) {
         pthread_mutex_lock(&state->mutex);
         state->focused_panel = panel;
         pthread_mutex_unlock(&state->mutex);
