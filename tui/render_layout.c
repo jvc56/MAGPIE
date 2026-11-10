@@ -439,9 +439,8 @@ Layout compute_layout(struct ncplane *plane, int user_scale,
   // Single-column history: analysis sits below the bag in the LEFT
   // column. Bag shrinks to its content height (plus borders + tally),
   // and analysis claims everything else above the status bar.
-  const int bag_height_for_content = bag_content_height(&L, state, bag_empty);
   if (L.analysis_placement == ANALYSIS_BELOW_BAG) {
-    int bag_height = bag_height_for_content;
+    int bag_height = bag_content_height(&L, state, bag_empty);
     // Floor 1 instead of 0 in case the math collapses; we still need
     // at least the bag's own row before the analysis starts.
     const int total = L.content_bottom_row - L.bag_top + 1;
@@ -464,12 +463,11 @@ Layout compute_layout(struct ncplane *plane, int user_scale,
     }
   }
 
-  // Console: below the analysis panel when that sits under the bag and
-  // has room to share, otherwise below the bag shrunk to its content.
+  // Console: the bottom of the analysis panel's space, at its width. The
+  // analysis panel has height to spare; the Console needs the width.
   L.has_console = false;
-  if (L.analysis_placement == ANALYSIS_BELOW_BAG) {
-    const int shared_rows =
-        L.has_analysis ? L.analysis_bottom - L.analysis_top + 1 : 0;
+  if (L.has_analysis) {
+    const int shared_rows = L.analysis_bottom - L.analysis_top + 1;
     if (shared_rows >= 2 * CONSOLE_MIN_ROWS) {
       int console_rows = shared_rows * 2 / 5;
       if (console_rows < CONSOLE_MIN_ROWS) {
@@ -477,21 +475,11 @@ Layout compute_layout(struct ncplane *plane, int user_scale,
       }
       L.console_top = L.analysis_bottom - console_rows + 1;
       L.console_bottom = L.analysis_bottom;
+      L.console_left = L.analysis_left;
+      L.console_right = L.analysis_right;
       L.analysis_bottom = L.console_top - 1;
       L.has_console = true;
     }
-  } else {
-    const int console_top = L.bag_top + bag_height_for_content;
-    if (L.content_bottom_row - console_top + 1 >= CONSOLE_MIN_ROWS) {
-      L.bag_bottom = console_top - 1;
-      L.console_top = console_top;
-      L.console_bottom = L.content_bottom_row;
-      L.has_console = true;
-    }
-  }
-  if (L.has_console) {
-    L.console_left = 0;
-    L.console_right = L.board_width - 1;
   }
 
   return L;
