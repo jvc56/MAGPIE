@@ -34,6 +34,7 @@
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "config.h"
+#include "console_data.h"
 #include "glyph_cache.h"
 #include "tile_input.h"
 #include <pthread.h>
@@ -310,6 +311,8 @@ bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
   // the board renderer ghosts it as the user types.
   out_state->edit_preview_move = move_create();
   out_state->edit_preview_move_valid = false;
+
+  tui_console_add_data_report(out_state);
 
   error_stack_destroy(err);
   return true;
