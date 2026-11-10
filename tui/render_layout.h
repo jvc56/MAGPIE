@@ -60,6 +60,7 @@ enum {
   ANALYSIS_MIN_WIDTH = 30,    // narrower than this and we skip the panel
   ANALYSIS_DEFAULT_ROWS = 20, // height used in "below history" mode when
                               // history overflows
+  CONSOLE_MIN_ROWS = 5,       // Console box plus three lines of output
   ANALYSIS_GUTTER = 1,        // gap between history and right-side analysis
   // Right column has to hold a 2-col history AND an analysis panel
   // alongside it before we switch to the three-column layout. The
@@ -155,6 +156,12 @@ typedef struct {
   } analysis_placement;
   bool has_analysis;
   int analysis_top, analysis_bottom, analysis_left, analysis_right;
+
+  // Console panel: the left column below the bag, which shrinks to its
+  // content. With ANALYSIS_BELOW_BAG it shares that space with the
+  // analysis panel, below it. has_console is false when there's no room.
+  bool has_console;
+  int console_top, console_bottom, console_left, console_right;
 } Layout;
 
 int compute_effective_scale(int user_pref, unsigned plane_cols,

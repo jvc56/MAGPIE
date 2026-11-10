@@ -828,6 +828,12 @@ void render_status_bar(struct ncplane *plane, const Theme *theme,
              "\xc2\xb7 Esc menu ";
       break;
     }
+    // The Console: the arrows scroll its log; Space opens its menu.
+    if (!state->slash_active && state->focused_panel == TUI_FOCUS_CONSOLE) {
+      hint = " \xe2\x86\x91\xe2\x86\x93 scroll \xc2\xb7 Space menu "
+             "\xc2\xb7 Esc menu ";
+      break;
+    }
     // History focused and browsing (not editing): the arrows walk the
     // turns and Enter opens the selected one, when it can be edited.
     if (!state->slash_active && state->focused_panel == TUI_FOCUS_HISTORY &&
