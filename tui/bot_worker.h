@@ -43,6 +43,7 @@ typedef enum {
   TUI_ANALYSIS_STOP,
   TUI_ANALYSIS_SOLVE,
   TUI_ANALYSIS_INFER,
+  TUI_ANALYSIS_REVIEW,
 } TuiAnalysisAction;
 
 // NULL when `action` can run on history entry `turn_idx` now; otherwise
@@ -62,6 +63,10 @@ const char *tui_analysis_unavailable_reason(const TuiGameState *state,
 //     from the game (its sim, PEG, or endgame) once the game is over.
 //   TUI_ANALYSIS_SOLVE ("/solve"): solve the turn exactly: the endgame
 //     solver when the bag is empty, PEG when it's nearly so.
+//   TUI_ANALYSIS_REVIEW: once a game against the computer is over,
+//     analyze each of the human's turns (sims, or solves once the bag is
+//     empty) and list their mistakes in the Console; `turn_idx` is
+//     ignored.
 //   TUI_ANALYSIS_INFER ("/infer"): infer the leave the opponent kept
 //     with their play before the turn, whatever the Inference setting,
 //     and write a summary of it to the Console.

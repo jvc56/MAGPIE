@@ -278,17 +278,7 @@ bool tui_input_mouse(TuiGameState *state, struct ncplane *std_plane,
         const int target =
             tui_history_cursor_field_at(input.y, input.x, &entry_row_off);
         if (target >= -1) {
-          state->history_cursor = target;
-          state->analysis_cursor = 0;
-          state->analysis_cursor_column = TUI_ANALYSIS_COLUMN_RANK;
-          state->analysis_anchored_move[0] = '\0';
-          // Selecting a turn closes any editor that was open on
-          // another one, keeping its text as a blur does.
-          if (state->edit_history_idx >= 0 &&
-              state->edit_history_idx != target) {
-            tui_commit_edit_and_revalidate(state);
-          }
-          state->edit_history_idx = -1;
+          tui_history_select_entry(state, target);
         }
         (void)entry_row_off;
       } else if (hit == TUI_FOCUS_ANALYSIS) {
@@ -311,6 +301,21 @@ bool tui_input_mouse(TuiGameState *state, struct ncplane *std_plane,
                            state->last_rendered_analysis_rows[target].move);
           } else {
             state->analysis_anchored_move[0] = '\0';
+          }
+        }
+      } else if (hit == TUI_FOCUS_CONSOLE) {
+        // A click on a line that links to a turn selects it and goes
+        // there.
+        state->focused_panel = TUI_FOCUS_CONSOLE;
+        TuiConsole *console = &state->console;
+        const int row_idx = input.y - console->view_top_row;
+        if (row_idx >= 0 && row_idx < console->view_row_count) {
+          const int line_idx = console->view_lines[row_idx];
+          const TuiConsoleLine *line = tui_console_line(console, line_idx);
+          if (line != NULL && line->turn_idx >= 0 &&
+              line->turn_idx < state->history_count) {
+            console->selected = line_idx;
+            tui_history_select_entry(state, line->turn_idx);
           }
         }
       } else if (hit == TUI_FOCUS_BOARD &&
