@@ -48,20 +48,6 @@ void render_console_panel(struct ncplane *plane, const Theme *theme,
     return;
   }
   theme_apply_bg(plane, theme->bg);
-  if (console->count == 0) {
-    theme_apply_fg(plane, theme->dim_fg);
-    const char *hint =
-        "/infer shows what the opponent kept on the selected turn";
-    char hint_row[TUI_CONSOLE_LINE_MAX];
-    const int hint_rows = tui_console_wrapped_rows(hint, text_width);
-    for (int row_idx = 0;
-         row_idx < hint_rows && first_row + row_idx <= last_row; row_idx++) {
-      tui_console_wrapped_row(hint, text_width, row_idx, hint_row,
-                              sizeof(hint_row));
-      ncplane_putstr_yx(plane, first_row + row_idx, text_left, hint_row);
-    }
-    return;
-  }
   // Fill from the bottom up: the newest line not scrolled past, then
   // older ones, each wrapped to the panel.
   int row = last_row;

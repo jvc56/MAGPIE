@@ -16,7 +16,8 @@
 // also has the tiles thrown back. Its account of the bag the player on turn
 // draws from is the bag a simulation's rollouts are dealt. A turn without an
 // inference has the bag's row all the same, from the tiles unseen.
-// "/infer" writes a turn's inference to the Console.
+// A new game state opens the Console with the data files it loaded, and
+// "/infer" writes a turn's inference to it.
 //
 // Run from the repository root (reads data/ and testdata/).
 // Build and run: make magpie_tui_app_test && ./bin/magpie_tui_app_test
@@ -1163,6 +1164,28 @@ static bool console_has(const TuiGameState *state, int first_line_idx,
   return false;
 }
 
+// A new game state opens the Console with its lexicon's word count and
+// the data files it loaded, each with its size: the lexicon's, and the PAT
+// weights, pre-endgame adjustments and inference temperatures when the data
+// has them.
+static void test_console_lists_data(const TuiGameState *state) {
+  check(console_has(state, 0, "CSW24 \xc2\xb7 "),
+        "the Console opens with the lexicon and its word count");
+  check(console_has(state, 0, "CSW24.kwg \xc2\xb7 "),
+        "the Console lists the lexicon's KWG with its size");
+  check(console_has(state, 0, "CSW24.klv2 \xc2\xb7 "),
+        "the Console lists the leaves");
+  check((players_data_get_pat(state->players_data, 0) != NULL) ==
+            console_has(state, 0, ".pat"),
+        "the Console lists the PAT weights when they are loaded");
+  check((players_data_get_peg_adjust(state->players_data, 0) != NULL) ==
+            console_has(state, 0, "CSW24_pegadjust"),
+        "the Console lists the pre-endgame adjustments when they are loaded");
+  check((players_data_get_inference_temperatures(state->players_data, 0) !=
+         NULL) == console_has(state, 0, "CSW24_inftemp"),
+        "the Console lists the inference temperatures when they are loaded");
+}
+
 // "/infer" writes turn `turn_idx`'s inference after 13C OI to the Console:
 // the tiles kept and how they compare with random ones, the letters made
 // more likely, and the most likely leaves. A turn with no inference gets a
@@ -1393,6 +1416,7 @@ int main(void) {
     free(state);
     return 1;
   }
+  test_console_lists_data(state);
   test_exchange_then_pass(state);
   test_second_player_exchange(state);
   test_placement_position_has_rack(state);
