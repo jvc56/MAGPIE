@@ -720,6 +720,9 @@ void game_update(Game *game, const GameArgs *game_args) {
   game->bingo_bonus = int_to_equity(game_args->bingo_bonus);
   for (int player_index = 0; player_index < 2; player_index++) {
     player_update(game_args->players_data, game->players[player_index]);
+    player_set_eqnet(game->players[player_index],
+                     game_args->eqnets[player_index], game_args->eqnet_slack,
+                     game_args->eqnet_max_bag);
   }
   for (int i = 0; i < NUMBER_OF_DATA; i++) {
     game->data_is_shared[i] =
@@ -742,6 +745,9 @@ Game *game_create(const GameArgs *game_args) {
   for (int player_index = 0; player_index < 2; player_index++) {
     game->players[player_index] =
         player_create(game_args->players_data, game_args->ld, player_index);
+    player_set_eqnet(game->players[player_index],
+                     game_args->eqnets[player_index], game_args->eqnet_slack,
+                     game_args->eqnet_max_bag);
   }
   for (int i = 0; i < NUMBER_OF_DATA; i++) {
     game->data_is_shared[i] =

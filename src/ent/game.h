@@ -6,6 +6,7 @@
 #include "bag.h"
 #include "board.h"
 #include "cross_set_cache.h"
+#include "eqnet.h"
 #include "kwg.h"
 #include "letter_distribution.h"
 #include "move_undo.h"
@@ -21,6 +22,11 @@ typedef struct GameArgs {
   game_variant_t game_variant;
   int bingo_bonus;
   uint64_t seed;
+  // Each player's equity net, its slack and max bag (see player_set_eqnet);
+  // NULL, the default, for none.
+  const EqNet *eqnets[2];
+  Equity eqnet_slack;
+  int eqnet_max_bag;
 } GameArgs;
 
 Game *game_create(const GameArgs *game_args);

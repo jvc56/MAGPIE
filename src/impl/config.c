@@ -37,6 +37,7 @@
 #include "../ent/conversion_results.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/endgame_results.h"
+#include "../ent/eqnet.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
@@ -397,6 +398,12 @@ struct Config {
   // in thousandths: what the players' data is given, except while a command
   // that trains static values runs (see config_update_pool_shift).
   int pool_shift_weights[2];
+  // Each player's equity net (see eqnet.h), owned, or NULL; the slack its
+  // correction is clamped at and the largest bag it is used at, the same
+  // for both players (see -eqnet).
+  EqNet *eqnets[2];
+  double eqnet_slack;
+  int eqnet_max_bag;
   // The full racks' values a player's exact leave values read (-poolshift
   // exact): loaded by the name of the player's leaves. The second player's
   // is the first's when both read the same.
@@ -754,6 +761,11 @@ void config_fill_game_args(const Config *config, GameArgs *game_args) {
   game_args->bingo_bonus = config->bingo_bonus;
   game_args->game_variant = config->game_variant;
   game_args->seed = config->seed;
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    game_args->eqnets[player_idx] = config->eqnets[player_idx];
+  }
+  game_args->eqnet_slack = double_to_equity(config->eqnet_slack);
+  game_args->eqnet_max_bag = config->eqnet_max_bag;
 }
 
 Game *config_game_create(const Config *config) {
@@ -774,12 +786,25 @@ void config_game_update(const Config *config, Game *game) {
 //
 // Preconditions:
 //  - The config is loaded
+// Gives each of the game's players its equity net, if any (see -eqnet).
+static void config_apply_eqnets(const Config *config) {
+  if (!config->game) {
+    return;
+  }
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    player_set_eqnet(
+        game_get_player(config->game, player_idx), config->eqnets[player_idx],
+        double_to_equity(config->eqnet_slack), config->eqnet_max_bag);
+  }
+}
+
 void config_init_game(Config *config) {
   if (!config->game) {
     config->game = config_game_create(config);
   } else {
     config_game_update(config, config->game);
   }
+  config_apply_eqnets(config);
 }
 
 void config_reset_move_list_and_invalidate_sim_results(Config *config) {
@@ -1371,6 +1396,32 @@ static void add_pat_help_arg(arg_token_t arg_token, const char **usages,
             "given when the lexicon changes, and the settings file keeps "
             "it, until auto returns the choice to the lexicon; 'default' is "
             "accepted for auto.";
+    break;
+  case ARG_TOKEN_EQNET:
+  case ARG_TOKEN_P1_EQNET:
+  case ARG_TOKEN_P2_EQNET:
+    usages[0] = "<weights_file_or_none>";
+    examples[0] = "data/strategy/CSW24.eqnet";
+    examples[1] = "none";
+    *text = "Specifies an equity net for both players ('eqnet') or for one "
+            "('eqnet1', 'eqnet2', which override 'eqnet'): a small net that "
+            "corrects a static player's equity for its move from the move "
+            "and the position. It applies only to a static player's choice "
+            "of move, while the bag holds more than 7 tiles and at most "
+            "'eqnetmaxbag'. none (the default) plays without one.";
+    break;
+  case ARG_TOKEN_EQNET_SLACK:
+    usages[0] = "<points>";
+    examples[0] = "5";
+    *text = "The most an equity net can raise a move's equity, in points "
+            "(default 5). Move generation prunes against the best move's "
+            "equity less this, so a larger slack searches more moves.";
+    break;
+  case ARG_TOKEN_EQNET_MAX_BAG:
+    usages[0] = "<tiles>";
+    examples[0] = "35";
+    *text = "The most tiles in the bag at which an equity net applies "
+            "(default 100: at every bag above 7).";
     break;
   case ARG_TOKEN_P1_PAT:
   case ARG_TOKEN_P2_PAT:
@@ -1981,6 +2032,11 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_P1_PAT_ROLLOUT_FAST:
     case ARG_TOKEN_P2_PAT_ROLLOUT_FAST:
     case ARG_TOKEN_PAT_LABEL_PLIES:
+    case ARG_TOKEN_EQNET:
+    case ARG_TOKEN_P1_EQNET:
+    case ARG_TOKEN_P2_EQNET:
+    case ARG_TOKEN_EQNET_SLACK:
+    case ARG_TOKEN_EQNET_MAX_BAG:
       add_pat_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_HELP:
@@ -14341,6 +14397,46 @@ static void config_load_sim_bag_cycle(Config *config, ErrorStack *error_stack) {
                    &config->p2_sim_bag_cycle, error_stack);
 }
 
+// Loads -eqnet, -eqnet1, -eqnet2, -eqnetslack and -eqnetmaxbag. A weights
+// file that cannot be read is an error, which leaves that player's net as it
+// was.
+static void config_load_eqnet_options(Config *config, ErrorStack *error_stack) {
+  config_load_double(config, ARG_TOKEN_EQNET_SLACK, 0, 1000,
+                     &config->eqnet_slack, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_int(config, ARG_TOKEN_EQNET_MAX_BAG, 0, INT_MAX,
+                  &config->eqnet_max_bag, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    const char *value =
+        config_get_player_arg_value(config, ARG_TOKEN_EQNET, ARG_TOKEN_P1_EQNET,
+                                    ARG_TOKEN_P2_EQNET, player_idx);
+    if (!value) {
+      continue;
+    }
+    if (strings_iequal(value, "none")) {
+      eqnet_destroy(config->eqnets[player_idx]);
+      config->eqnets[player_idx] = NULL;
+      continue;
+    }
+    if (config->eqnets[player_idx] &&
+        strings_equal(eqnet_get_path(config->eqnets[player_idx]), value)) {
+      continue;
+    }
+    EqNet *eqnet = eqnet_create(value, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+    eqnet_destroy(config->eqnets[player_idx]);
+    config->eqnets[player_idx] = eqnet;
+  }
+  config_apply_eqnets(config);
+}
+
 void config_load_data(Config *config, ErrorStack *error_stack) {
   const char *new_path = config_get_parg_value(config, ARG_TOKEN_DATA_PATH, 0);
   if (new_path) {
@@ -15439,6 +15535,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     }
     error_stack_destroy(coverage_errors);
     free(target_name);
+  }
+
+  config_load_eqnet_options(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
   }
 
   // Set the PAT weights, per player. A player's setting is the weights'
@@ -16935,6 +17036,11 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_USE_MMAP_FOR_RIT, "ritmmap", 1, 1);
   arg(ARG_TOKEN_LEAVES, "leaves", 1, 1);
   arg(ARG_TOKEN_PAT, "pat", 1, 1);
+  arg(ARG_TOKEN_EQNET, "eqnet", 1, 1);
+  arg(ARG_TOKEN_P1_EQNET, "eqnet1", 1, 1);
+  arg(ARG_TOKEN_P2_EQNET, "eqnet2", 1, 1);
+  arg(ARG_TOKEN_EQNET_SLACK, "eqnetslack", 1, 1);
+  arg(ARG_TOKEN_EQNET_MAX_BAG, "eqnetmaxbag", 1, 1);
   arg(ARG_TOKEN_PAT_CLASSES, "patclasses", 1, 1);
   arg(ARG_TOKEN_PAT_CANDIDATES, "patcand", 1, 1);
   arg(ARG_TOKEN_PAT_ROLLOUT, "patrollout", 1, 1);
@@ -17153,6 +17259,8 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->peg_scenario_stride = 0;
   config->peg_pessimistic = true;
   config->peg_nested = true;
+  config->eqnet_slack = EQNET_DEFAULT_SLACK;
+  config->eqnet_max_bag = EQNET_DEFAULT_MAX_BAG;
   config->peg_nested_cand_caps_set = false;
   config->peg_nested_depth_set = false;
   config->peg_nested_strides_set = false;
@@ -17322,6 +17430,9 @@ void config_destroy(Config *config) {
   ld_destroy(config->ld);
   config_destroy_exact_leave_values(config);
   players_data_destroy(config->players_data);
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    eqnet_destroy(config->eqnets[player_idx]);
+  }
   thread_control_destroy(config->thread_control);
   game_destroy(config->game);
   game_destroy(config->game_backup);
@@ -18128,6 +18239,24 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_PAT_LABEL_PLIES:
       config_add_int_setting_to_string_builder(config, sb, arg_token,
                                                config->pat_label_plies);
+      break;
+    case ARG_TOKEN_EQNET:
+      break;
+    case ARG_TOKEN_P1_EQNET:
+    case ARG_TOKEN_P2_EQNET: {
+      const EqNet *eqnet = config->eqnets[arg_token == ARG_TOKEN_P2_EQNET];
+      string_builder_add_formatted_string(
+          sb, " -%s %s", config->pargs[arg_token]->name,
+          eqnet ? eqnet_get_path(eqnet) : "none");
+      break;
+    }
+    case ARG_TOKEN_EQNET_SLACK:
+      config_add_double_setting_to_string_builder(config, sb, arg_token,
+                                                  config->eqnet_slack);
+      break;
+    case ARG_TOKEN_EQNET_MAX_BAG:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->eqnet_max_bag);
       break;
     case ARG_TOKEN_P1_SIM_WITH_INFERENCE:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,

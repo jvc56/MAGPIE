@@ -38,12 +38,14 @@
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
+#include "../src/ent/xoshiro.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "eqnet_features.h"
+#include "test_platform.h"
 #include "test_util.h"
 #include <math.h>
 #include <stdio.h>
@@ -462,13 +464,8 @@ void test_eqnet_games(void) {
 //   EQNET_WEIGHTS   weights file (required)
 //   EQNET_POSITIONS positions to check (default 2000)
 //   EQNET_SLACK     slack in points (default 5)
-void test_eqnet_check(void) {
-  const char *weights_path = getenv("EQNET_WEIGHTS");
-  if (weights_path == NULL || weights_path[0] == '\0') {
-    log_fatal("eqnetcheck: set EQNET_WEIGHTS");
-  }
-  const int positions = eqnet_games_env_int("EQNET_POSITIONS", 2000);
-  const int slack_points = eqnet_games_env_int("EQNET_SLACK", 5);
+static void eqnet_check_positions(const char *weights_path, int positions,
+                                  int slack_points, bool quiet) {
   EqnetNet reference = {0};
   eqnet_net_load(&reference, weights_path);
   ErrorStack *errors = error_stack_create();
@@ -618,9 +615,14 @@ void test_eqnet_check(void) {
       play_move(get_top_equity_move(game, best), game, NULL);
     }
   }
-  printf("EQNETCHECK positions %d differing_moves %d (ties) changed_by_net %d "
-         "max_value_gap %.5f\n",
-         checked, differing_moves, changed_by_net, max_value_gap);
+  if (!quiet) {
+    printf("EQNETCHECK positions %d differing_moves %d (ties) changed_by_net "
+           "%d max_value_gap %.5f\n",
+           checked, differing_moves, changed_by_net, max_value_gap);
+  }
+  if (changed_by_net == 0) {
+    log_fatal("eqnetcheck: the net changed no move, which checks nothing");
+  }
   move_list_destroy(play);
   move_list_destroy(best);
   move_list_destroy(all);
@@ -628,4 +630,66 @@ void test_eqnet_check(void) {
   eqnet_destroy(eqnet);
   eqnet_net_destroy(&reference);
   error_stack_destroy(errors);
+}
+
+void test_eqnet_check(void) {
+  const char *weights_path = getenv("EQNET_WEIGHTS");
+  if (weights_path == NULL || weights_path[0] == '\0') {
+    log_fatal("eqnetcheck: set EQNET_WEIGHTS");
+  }
+  eqnet_check_positions(weights_path,
+                        eqnet_games_env_int("EQNET_POSITIONS", 2000),
+                        eqnet_games_env_int("EQNET_SLACK", 5), false);
+}
+
+// CI: a net with seeded random weights, written to a temporary file, must
+// rank moves in movegen exactly as the brute force does (see
+// eqnet_check_positions).
+void test_eqnet(void) {
+  char *path = test_platform_temporary_path("eqnet_random_weights.txt");
+  FILE *file = fopen(path, "w");
+  if (file == NULL) {
+    log_fatal("eqnet: cannot write %s", path);
+  }
+  const int hidden = 16;
+  // Means and scales near the training inputs' (see eqnet_train.py).
+  static const double means[EQNET_CONTEXT_INPUTS] = {
+      26, 3.6, 6.5, -7, 45, 41, 20, 45, 3.5, 1.4, 0.1, 52, 0.42};
+  static const double scales[EQNET_CONTEXT_INPUTS] = {
+      17, 1.4, 11.5, 4.3, 21.6, 21.5, 67, 21.5, 1.5, 1.0, 0.31, 21, 0.06};
+  XoshiroPRNG *prng = prng_create(20261124);
+  fprintf(file, "sizes %d %d %d 1\n", EQNET_CONTEXT_INPUTS, hidden, hidden);
+  fprintf(file, "mu");
+  for (int idx = 0; idx < EQNET_CONTEXT_INPUTS; idx++) {
+    fprintf(file, " %g", means[idx]);
+  }
+  fprintf(file, "\nsd");
+  for (int idx = 0; idx < EQNET_CONTEXT_INPUTS; idx++) {
+    fprintf(file, " %g", scales[idx]);
+  }
+  fprintf(file, "\n");
+  const int rows[3] = {EQNET_CONTEXT_INPUTS * hidden, hidden * hidden, hidden};
+  const int biases[3] = {hidden, hidden, 1};
+  // Output weights large enough that the corrections change moves and reach
+  // the slack.
+  const double spreads[3] = {0.6, 0.4, 6.0};
+  for (int layer = 0; layer < 3; layer++) {
+    fprintf(file, "w");
+    for (int idx = 0; idx < rows[layer]; idx++) {
+      const double unit =
+          (double)prng_get_random_number(prng, 2000001) / 1000000.0 - 1.0;
+      fprintf(file, " %.6f", spreads[layer] * unit);
+    }
+    fprintf(file, "\nb");
+    for (int idx = 0; idx < biases[layer]; idx++) {
+      const double unit =
+          (double)prng_get_random_number(prng, 2000001) / 1000000.0 - 1.0;
+      fprintf(file, " %.6f", 0.5 * unit);
+    }
+    fprintf(file, "\n");
+  }
+  fclose(file);
+  prng_destroy(prng);
+  eqnet_check_positions(path, 150, 5, true);
+  free(path);
 }

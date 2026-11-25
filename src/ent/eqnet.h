@@ -27,6 +27,9 @@ enum {
   // The per-move inputs, in this order: score, tiles played, leave value,
   // the rest of the equity, leave size, leave vowels, leave blanks.
   EQNET_NUM_MOVE_INPUTS = 7,
+  // The defaults of -eqnetslack (points) and -eqnetmaxbag.
+  EQNET_DEFAULT_SLACK = 5,
+  EQNET_DEFAULT_MAX_BAG = 100,
 };
 
 typedef struct EqNet EqNet;
