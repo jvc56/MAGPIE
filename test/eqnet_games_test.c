@@ -43,6 +43,7 @@
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
+#include "../src/str/move_string.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "eqnet_features.h"
@@ -466,7 +467,8 @@ void test_eqnet_games(void) {
 //   EQNET_POSITIONS positions to check (default 2000)
 //   EQNET_SLACK     slack in points (default 5)
 static void eqnet_check_positions(const char *weights_path, int positions,
-                                  int slack_points, bool quiet) {
+                                  int slack_points, bool quiet,
+                                  const char *extra) {
   EqnetNet reference = {0};
   eqnet_net_load(&reference, weights_path);
   ErrorStack *errors = error_stack_create();
@@ -475,10 +477,13 @@ static void eqnet_check_positions(const char *weights_path, int positions,
     error_stack_print_and_reset(errors);
     log_fatal("eqnetcheck: cannot load %s", weights_path);
   }
-  Config *config = config_create_or_die(
+  char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-pat auto -threads 1 -numplays 1 -savesettings false "
-      "-autosavegcg false");
+      "-autosavegcg false %s",
+      extra != NULL ? extra : "");
+  Config *config = config_create_or_die(settings);
+  free(settings);
   load_and_exec_config_or_die(
       config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 "
               "-lex CSW24;");
@@ -603,6 +608,32 @@ static void eqnet_check_positions(const char *weights_path, int positions,
                 move_get_col_start(found) == move_get_col_start(brute))) {
             differing_moves++;
             if (gap > 0.01) {
+              StringBuilder *sb = string_builder_create();
+              string_builder_add_move(sb, game_get_board(game), found, ld,
+                                      true);
+              string_builder_add_string(sb, " | brute ");
+              string_builder_add_move(sb, game_get_board(game), brute, ld,
+                                      true);
+              // The found move's static equity in the brute force list.
+              double found_static = 0;
+              for (int move_idx = 0; move_idx < move_list_get_count(all);
+                   move_idx++) {
+                const Move *other = move_list_get_move(all, move_idx);
+                if (move_get_score(other) == move_get_score(found) &&
+                    move_get_row_start(other) == move_get_row_start(found) &&
+                    move_get_col_start(other) == move_get_col_start(found) &&
+                    move_get_tiles_played(other) ==
+                        move_get_tiles_played(found) &&
+                    move_get_dir(other) == move_get_dir(found) &&
+                    move_get_type(other) == move_get_type(found)) {
+                  found_static = equity_to_double(move_get_equity(other));
+                }
+              }
+              printf("EQNETCHECK MISMATCH %s found_static %.4f brute_static "
+                     "%.4f\n",
+                     string_builder_peek(sb), found_static,
+                     equity_to_double(move_get_equity(brute)));
+              string_builder_destroy(sb);
               log_fatal("eqnetcheck: position %d: movegen found value %.4f, "
                         "the best move's is %.4f",
                         checked, found_value, best_value);
@@ -638,9 +669,9 @@ void test_eqnet_check(void) {
   if (weights_path == NULL || weights_path[0] == '\0') {
     log_fatal("eqnetcheck: set EQNET_WEIGHTS");
   }
-  eqnet_check_positions(weights_path,
-                        eqnet_games_env_int("EQNET_POSITIONS", 2000),
-                        eqnet_games_env_int("EQNET_SLACK", 5), false);
+  eqnet_check_positions(
+      weights_path, eqnet_games_env_int("EQNET_POSITIONS", 2000),
+      eqnet_games_env_int("EQNET_SLACK", 5), false, getenv("EQNET_SET"));
 }
 
 // CI: a net with seeded random weights, written to a temporary file, must
@@ -691,7 +722,9 @@ void test_eqnet(void) {
   }
   fclose(file);
   prng_destroy(prng);
-  eqnet_check_positions(path, 150, 5, true);
+  eqnet_check_positions(path, 150, 5, true, NULL);
+  // Pool-shifted leave values, and every exchange recorded.
+  eqnet_check_positions(path, 150, 5, true, "-poolshift 1.2");
   free(path);
 }
 

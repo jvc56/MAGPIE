@@ -3660,7 +3660,8 @@ static void gen_shift_leaves_and_record_exchanges(MoveGen *gen,
   if (!add_exchange) {
     return;
   }
-  if (gen->move_record_type != MOVE_RECORD_BEST) {
+  // With an equity net any exchange within its slack can be the best move.
+  if (gen->move_record_type != MOVE_RECORD_BEST || gen->eqnet != NULL) {
     generate_exchange_moves_from_table(gen, &gen->leave, 0, true);
     return;
   }
@@ -3756,9 +3757,10 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
     memcpy(gen->best_leaves, rit_best_leaves,
            RACK_INFO_TABLE_BEST_LEAVES_PER_ENTRY * sizeof(Equity));
     if (add_exchange_now) {
-      if (gen->move_record_type == MOVE_RECORD_BEST) {
+      if (gen->move_record_type == MOVE_RECORD_BEST && gen->eqnet == NULL) {
         // For MOVE_RECORD_BEST, record the single precomputed best
-        // exchange from the RIT — O(1) instead of 2^RACK_SIZE walk.
+        // exchange from the RIT — O(1) instead of 2^RACK_SIZE walk. With an
+        // equity net any exchange within its slack can be the best move.
         record_best_exchange_from_table(gen);
       } else {
         generate_exchange_moves_from_table(gen, &gen->leave, 0, true);
