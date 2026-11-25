@@ -81,6 +81,11 @@ void test_eqnet_data(void) {
   const int stride = eqnet_env_int("EQNET_STRIDE", 2);
   const uint64_t seed = (uint64_t)eqnet_env_int("EQNET_SEED", 1);
   const char *extra = getenv("EQNET_SET");
+  // Positions with more tiles in the bag than EQNET_MAX_BAG, or numbered
+  // below EQNET_MIN_POSITION, are counted but not simmed or written, so a
+  // run relabels part of an earlier run's positions under the same numbers.
+  const int max_bag = eqnet_env_int("EQNET_MAX_BAG", 1000);
+  const int min_position = eqnet_env_int("EQNET_MIN_POSITION", 0);
 
   char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
@@ -146,7 +151,10 @@ void test_eqnet_data(void) {
             .target_equity = EQUITY_MAX_VALUE,
         };
         generate_moves(&gen_args);
-        if (move_list_get_count(moves) >= 2) {
+        if (move_list_get_count(moves) >= 2 &&
+            (bag_tiles > max_bag || position < min_position)) {
+          position++;
+        } else if (move_list_get_count(moves) >= 2) {
           SimArgs args;
           config_fill_sim_args(config, NULL, NULL, NULL, NULL, &args);
           args.move_list = moves;

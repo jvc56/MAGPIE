@@ -17,7 +17,12 @@ struct PegAdjust {
   // One more than the table's last index. The values from there on are 0.
   int number_of_values;
   Equity values[PEG_ADJUST_MAX_VALUES_LENGTH];
+  // Research only (lab/eqnet): a turnover value by (tiles in the bag, tiles
+  // played), added to a placement's adjustment. NULL without "t" rows.
+  Equity (*turnover)[RACK_SIZE + 1];
 };
+
+enum { PEG_ADJUST_TURNOVER_BAGS = 128 };
 
 PegAdjust *peg_adjust_create_from_values(const char *name, const Equity *values,
                                          int number_of_values) {
@@ -31,6 +36,7 @@ PegAdjust *peg_adjust_create_from_values(const char *name, const Equity *values,
   for (int index = 0; index < PEG_ADJUST_MAX_VALUES_LENGTH; index++) {
     peg_adjust->values[index] = index < number_of_values ? values[index] : 0;
   }
+  peg_adjust->turnover = NULL;
   return peg_adjust;
 }
 
@@ -39,6 +45,7 @@ void peg_adjust_destroy(PegAdjust *peg_adjust) {
     return;
   }
   free(peg_adjust->name);
+  free(peg_adjust->turnover);
   free(peg_adjust);
 }
 
@@ -59,6 +66,38 @@ static bool field_is_blank(const char *field) {
     }
   }
   return true;
+}
+
+// Reads one "t,bag_low,bag_high,tiles_played,value" row (research only): the
+// turnover value, in points, of a placement of tiles_played tiles from a bag
+// of bag_low to bag_high tiles.
+static void parse_turnover_row(const StringSplitter *fields,
+                               const char *filename, int row_number,
+                               Equity (*turnover)[RACK_SIZE + 1],
+                               ErrorStack *error_stack) {
+  if (string_splitter_get_number_of_items(fields) != 5) {
+    push_row_error(error_stack, filename, row_number,
+                   "expected t,bag_low,bag_high,tiles_played,value");
+    return;
+  }
+  const int bag_low =
+      string_to_int(string_splitter_get_item(fields, 1), error_stack);
+  const int bag_high =
+      string_to_int(string_splitter_get_item(fields, 2), error_stack);
+  const int tiles_played =
+      string_to_int(string_splitter_get_item(fields, 3), error_stack);
+  const double value =
+      string_to_double(string_splitter_get_item(fields, 4), error_stack);
+  if (!error_stack_is_empty(error_stack) || bag_low < 1 ||
+      bag_high < bag_low || bag_high >= PEG_ADJUST_TURNOVER_BAGS ||
+      tiles_played < 1 || tiles_played > RACK_SIZE || !isfinite(value) ||
+      fabs(value) > PEG_ADJUST_MAX_ABS_VALUE) {
+    push_row_error(error_stack, filename, row_number, "invalid turnover row");
+    return;
+  }
+  for (int bag = bag_low; bag <= bag_high; bag++) {
+    turnover[bag][tiles_played] = double_to_equity(value);
+  }
 }
 
 // Reads one "index,value" row into values, marking its index as given and
@@ -139,6 +178,7 @@ PegAdjust *peg_adjust_create(const char *data_paths, const char *name,
   Equity values[PEG_ADJUST_MAX_VALUES_LENGTH] = {0};
   bool given[PEG_ADJUST_MAX_VALUES_LENGTH] = {false};
   int number_of_values = 0;
+  Equity (*turnover)[RACK_SIZE + 1] = NULL;
   StringSplitter *rows = split_string_by_newline(contents, false);
   const int number_of_rows = string_splitter_get_number_of_items(rows);
   for (int row_idx = 0;
@@ -147,8 +187,18 @@ PegAdjust *peg_adjust_create(const char *data_paths, const char *name,
     char *row = string_duplicate(string_splitter_get_item(rows, row_idx));
     trim_whitespace(row);
     if (row[0] != '\0' && row[0] != '#') {
-      parse_row(row, filename, row_idx + 1, values, given, &number_of_values,
-                error_stack);
+      if (row[0] == 't' && row[1] == ',') {
+        if (turnover == NULL) {
+          turnover = calloc_or_die(PEG_ADJUST_TURNOVER_BAGS, sizeof(*turnover));
+        }
+        StringSplitter *fields = split_string(row, ',', false);
+        parse_turnover_row(fields, filename, row_idx + 1, turnover,
+                           error_stack);
+        string_splitter_destroy(fields);
+      } else {
+        parse_row(row, filename, row_idx + 1, values, given, &number_of_values,
+                  error_stack);
+      }
     }
     free(row);
   }
@@ -156,9 +206,13 @@ PegAdjust *peg_adjust_create(const char *data_paths, const char *name,
   free(contents);
   free(filename);
   if (!error_stack_is_empty(error_stack)) {
+    free(turnover);
     return NULL;
   }
-  return peg_adjust_create_from_values(name, values, number_of_values);
+  PegAdjust *peg_adjust =
+      peg_adjust_create_from_values(name, values, number_of_values);
+  peg_adjust->turnover = turnover;
+  return peg_adjust;
 }
 
 const char *peg_adjust_get_name(const PegAdjust *peg_adjust) {
@@ -179,11 +233,16 @@ Equity peg_adjust_get_placement_value(const PegAdjust *peg_adjust,
   if (!peg_adjust || number_of_tiles_in_bag == 0) {
     return 0;
   }
+  Equity turnover = 0;
+  if (peg_adjust->turnover != NULL &&
+      number_of_tiles_in_bag < PEG_ADJUST_TURNOVER_BAGS) {
+    turnover = peg_adjust->turnover[number_of_tiles_in_bag][tiles_played];
+  }
   const int index = number_of_tiles_in_bag - tiles_played + RACK_SIZE;
   if (index >= peg_adjust->number_of_values) {
-    return 0;
+    return turnover;
   }
-  return peg_adjust->values[index];
+  return peg_adjust->values[index] + turnover;
 }
 
 void peg_adjust_fill_by_tiles_played(const PegAdjust *peg_adjust,
@@ -198,6 +257,10 @@ void peg_adjust_fill_by_tiles_played(const PegAdjust *peg_adjust,
 
 int peg_adjust_get_bag_class(const PegAdjust *peg_adjust,
                              int number_of_tiles_in_bag) {
+  if (peg_adjust && peg_adjust->turnover != NULL) {
+    // A turnover table can differ at every bag.
+    return number_of_tiles_in_bag;
+  }
   // At least 1, which keeps the empty bag apart from the bags with tiles.
   int number_of_values = 1;
   if (peg_adjust && peg_adjust->number_of_values > number_of_values) {

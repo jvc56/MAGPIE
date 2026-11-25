@@ -767,16 +767,31 @@ void test_eqnet_time(void) {
     error_stack_print_and_reset(errors);
     log_fatal("eqnettime: cannot load %s", weights_path);
   }
-  Config *config = config_create_or_die(
-      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-pat auto -threads 1 -numplays 1 -savesettings false "
-      "-autosavegcg false");
+  // EQNET_TIME_SET appends settings, e.g. "-poolshift 1.2".
+  const char *extra = getenv("EQNET_TIME_SET");
+  char set_cmd[512];
+  snprintf(set_cmd, sizeof(set_cmd),
+           "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+           "-pat auto -threads 1 -numplays 1 -savesettings false "
+           "-autosavegcg false %s",
+           extra != NULL ? extra : "");
+  Config *config = config_create_or_die(set_cmd);
   load_and_exec_config_or_die(
       config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 "
               "-lex CSW24;");
   Game *game = config_get_game(config);
   MoveList *best = move_list_create(1);
   MoveList *play = move_list_create(1);
+  // EQNET_ADVANCE_NET=1: player 0 plays the net's moves, as in net-vs-prod
+  // autoplay, so the timed positions are those games' positions.
+  // EQNET_TIME_ALL=1: time every turn, not only those with the net active.
+  const bool advance_net = eqnet_games_env_int("EQNET_ADVANCE_NET", 0) != 0;
+  const bool time_all = eqnet_games_env_int("EQNET_TIME_ALL", 0) != 0;
+  // EQNET_SINGLE=1: one timed call per position, with or without the net at
+  // random, so neither arm runs on caches the other warmed.
+  const bool single = eqnet_games_env_int("EQNET_SINGLE", 0) != 0;
+  int single_calls[2] = {0, 0};
+  uint64_t single_state = UINT64_C(0x9E3779B97F4A7C15);
   double seconds[2] = {0, 0};
   int timed = 0;
   for (uint64_t game_idx = 0; timed < positions; game_idx++) {
@@ -785,11 +800,23 @@ void test_eqnet_time(void) {
     game_set_starting_player_index(game, (int)(game_idx % 2));
     draw_starting_racks(game);
     while (!game_over(game) && timed < positions) {
-      Player *player =
-          game_get_player(game, game_get_player_on_turn_index(game));
-      if (bag_get_letters(game_get_bag(game)) > RACK_SIZE &&
-          board_get_tiles_played(game_get_board(game)) > 0) {
-        for (int rep = 0; rep < reps; rep++) {
+      const int on_turn = game_get_player_on_turn_index(game);
+      Player *player = game_get_player(game, on_turn);
+      if (time_all || (bag_get_letters(game_get_bag(game)) > RACK_SIZE &&
+                       board_get_tiles_played(game_get_board(game)) > 0)) {
+        if (single) {
+          single_state ^= single_state << 13;
+          single_state ^= single_state >> 7;
+          single_state ^= single_state << 17;
+          const int with_net = (int)((single_state >> 32) & 1);
+          player_set_eqnet(player, with_net ? eqnet : NULL, slack, 100);
+          Timer timer;
+          ctimer_start(&timer);
+          (void)get_top_move_for_player_on_turn(game, play, false);
+          seconds[with_net] += ctimer_elapsed_seconds(&timer);
+          single_calls[with_net]++;
+        }
+        for (int rep = 0; rep < (single ? 0 : reps); rep++) {
           for (int with_net = 0; with_net < 2; with_net++) {
             player_set_eqnet(player, with_net ? eqnet : NULL, slack, 100);
             Timer timer;
@@ -801,15 +828,83 @@ void test_eqnet_time(void) {
         player_set_eqnet(player, NULL, 0, 0);
         timed++;
       }
-      play_move(get_top_equity_move(game, best), game, NULL);
+      const Move *move = NULL;
+      if (advance_net && on_turn == 0) {
+        player_set_eqnet(player, eqnet, slack, 100);
+        move = get_top_move_for_player_on_turn(game, best, false);
+        player_set_eqnet(player, NULL, 0, 0);
+      } else {
+        move = get_top_equity_move(game, best);
+      }
+      play_move(move, game, NULL);
     }
   }
-  printf("EQNETTIME positions %d reps %d without %.3f s with %.3f s ratio "
-         "%.4f\n",
-         timed, reps, seconds[0], seconds[1], seconds[1] / seconds[0]);
+  if (single) {
+    const double without_us = 1e6 * seconds[0] / single_calls[0];
+    const double with_us = 1e6 * seconds[1] / single_calls[1];
+    printf("EQNETTIME single positions %d (without %d, with %d) us/position "
+           "without %.3f with %.3f ratio %.4f\n",
+           timed, single_calls[0], single_calls[1], without_us, with_us,
+           with_us / without_us);
+  } else {
+    printf("EQNETTIME positions %d reps %d without %.3f s with %.3f s ratio "
+           "%.4f us/position without %.3f with %.3f\n",
+           timed, reps, seconds[0], seconds[1], seconds[1] / seconds[0],
+           1e6 * seconds[0] / (timed * reps),
+           1e6 * seconds[1] / (timed * reps));
+  }
   move_list_destroy(play);
   move_list_destroy(best);
   config_destroy(config);
   eqnet_destroy(eqnet);
   error_stack_destroy(errors);
+}
+
+// taucheck: with the settings in EQNET_TIME_SET (e.g. a turnover table for
+// both players), the best-move generation must return a move with the same
+// equity as the best of a record-all generation, on EQNET_POSITIONS
+// (default 3000) positions of static self-play, every bag included.
+void test_tau_check(void) {
+  const int positions = eqnet_games_env_int("EQNET_POSITIONS", 3000);
+  const char *extra = getenv("EQNET_TIME_SET");
+  char set_cmd[512];
+  snprintf(set_cmd, sizeof(set_cmd),
+           "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+           "-pat auto -threads 1 -numplays 1 -savesettings false "
+           "-autosavegcg false %s",
+           extra != NULL ? extra : "");
+  Config *config = config_create_or_die(set_cmd);
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 "
+              "-lex CSW24;");
+  Game *game = config_get_game(config);
+  MoveList *best = move_list_create(1);
+  MoveList *all = move_list_create(20000);
+  int checked = 0;
+  int differing = 0;
+  int with_adjustment = 0;
+  for (uint64_t game_idx = 0; checked < positions; game_idx++) {
+    game_reset(game);
+    game_seed(game, UINT64_C(4242) + game_idx);
+    game_set_starting_player_index(game, (int)(game_idx % 2));
+    draw_starting_racks(game);
+    while (!game_over(game) && checked < positions) {
+      const Move *all_best = get_top_move_for_player_on_turn(game, all, true);
+      const Equity all_equity = move_get_equity(all_best);
+      const Move *best_move = get_top_equity_move(game, best);
+      if (move_get_equity(best_move) != all_equity) {
+        differing++;
+      }
+      if (bag_get_letters(game_get_bag(game)) > 20) {
+        with_adjustment++;
+      }
+      checked++;
+      play_move(best_move, game, NULL);
+    }
+  }
+  printf("TAUCHECK positions %d (bag > 20: %d) differing %d\n", checked,
+         with_adjustment, differing);
+  move_list_destroy(all);
+  move_list_destroy(best);
+  config_destroy(config);
 }
