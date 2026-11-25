@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Research only (lab/nnue-pat): fit a correction to static equity from
-nnuedata rows, and score it by how well it picks moves on held-out positions.
+"""Research only (lab/eqnet): fit a correction to static equity from
+eqnetdata rows, and score it by how well it picks moves on held-out positions.
 
 Each candidate's target is its sim equity less its static equity. Only
 differences within a position matter (they decide the move), so targets and
@@ -11,7 +11,7 @@ Metrics on held-out positions, against the sim's values:
   top1     how often the pick is the sim's best
   r2       share of the centered residual's variance explained
 
-Usage: nnue_fit.py [--save=weights.txt] data.txt [data2.txt ...]
+Usage: eqnet_fit.py [--save=weights.txt] data.txt [data2.txt ...]
 """
 import sys
 
@@ -42,12 +42,17 @@ def load(paths):
                                          rack=counts(p[8]))
                 elif line.startswith("C "):
                     head, feats = line.split(" F ")
+                    hook = None
+                    if " X " in feats:
+                        feats, hook_text = feats.split(" X ")
+                        hook = np.array(hook_text.split(), dtype=np.float32)
                     p = head.split()
                     key = (file_idx, int(p[1]))
                     cand.append((key, int(p[2]), float(p[3]), float(p[4]),
                                  float(p[5]), float(p[6]), int(p[7]),
                                  int(p[8]), float(p[9]), counts(p[10]),
-                                 np.array(feats.split(), dtype=np.float32)))
+                                 np.array(feats.split(), dtype=np.float32),
+                                 hook))
     return pos_rows, cand
 
 
@@ -80,12 +85,15 @@ def build(pos_rows, cand):
                     leave[:, 0], unseen_total,
                     unseen[:, VOWELS].sum(1) / np.maximum(unseen_total, 1)],
                    1)
+    has_hook = all(c[11] is not None for c in cand)
     groups = {
         "context": ctx,
         "leave": leave,
         "unseen": unseen,
         "pat": np.log1p(np.maximum(pat, 0)) - np.log1p(np.maximum(-pat, 0)),
     }
+    if has_hook:
+        groups["hook"] = np.log1p(np.stack([c[11] for c in cand]))
     return dict(pid=pid, sim=sim, win=win, static=static, game=game,
                 groups=groups, npos=len(keys))
 
@@ -113,8 +121,9 @@ def evaluate(pid, sim, pick_value, npos):
     best = np.full(npos, -np.inf)
     np.maximum.at(best, pid, sim)
     present = np.bincount(pid, minlength=npos) > 0
-    regret = best[pid[picked]] - sim[picked]
-    return regret.mean(), (regret < 1e-9).mean(), present.sum()
+    regret = np.zeros(npos)
+    regret[pid[picked]] = best[pid[picked]] - sim[picked]
+    return regret
 
 
 def ridge(xtr, ytr, xte, lam):
@@ -148,13 +157,18 @@ def mlp(xtr, ytr, pid_tr, npos_tr, xte, hidden=(32, 32), epochs=30,
         for layer, (w, b) in enumerate(params):
             z = acts[-1] @ w + b
             if layer < len(params) - 1:
-                z = np.clip(z, 0, 1)  # clipped ReLU, as NNUE
+                z = np.clip(z, 0, 1)  # clipped ReLU, as EQNET
             acts.append(z)
         return acts
 
+    val_pos = rng.random(npos_tr) < 0.15
+    val_rows = val_pos[pid_tr]
+    val_new = np.unique(pid_tr[val_rows], return_inverse=True)[1]
+    nval = int(val_pos.sum())
+    best_loss, best_params = np.inf, None
     for _ in range(epochs):
-        perm = rng.permutation(npos_tr)
-        for start in range(0, npos_tr, batch_pos):
+        perm = rng.permutation(np.flatnonzero(~val_pos))
+        for start in range(0, len(perm), batch_pos):
             chosen = perm[start:start + batch_pos]
             rows = np.concatenate([order[starts[p]:starts[p + 1]]
                                    for p in chosen])
@@ -181,6 +195,12 @@ def mlp(xtr, ytr, pid_tr, npos_tr, xte, hidden=(32, 32), epochs=30,
                     mh = m[layer][idx] / (1 - 0.9 ** step)
                     vh = v[layer][idx] / (1 - 0.999 ** step)
                     params[layer][idx] -= lr * mh / (np.sqrt(vh) + 1e-8)
+        val_pred = forward(xtr[val_rows])[-1][:, 0]
+        val_loss = np.mean(center(val_pred - ytr[val_rows], val_new, nval) ** 2)
+        if val_loss < best_loss:
+            best_loss = val_loss
+            best_params = [[w.copy(), b.copy()] for w, b in params]
+    params[:] = best_params
     if save:
         with open(save, "w") as handle:
             handle.write(f"sizes {' '.join(map(str, sizes))}\n")
@@ -225,12 +245,17 @@ def main():
     sd_resid = y_te.std()
     print(f"held-out centered residual sd {sd_resid:.3f} pts")
 
+    base = evaluate(pid_te, sim[te], static[te], npos_te)
+
     def report(name, pred_te):
-        reg, top1, _ = evaluate(pid_te, sim[te], static[te] + pred_te,
-                                npos_te)
+        reg = evaluate(pid_te, sim[te], static[te] + pred_te, npos_te)
+        diff = reg - base
+        se = diff.std(ddof=1) / np.sqrt(len(diff))
         r2 = 1 - np.var(y_te - center(pred_te, pid_te, npos_te)) / np.var(y_te)
-        print(f"{name:34s} regret {reg:6.3f}  top1 {top1:.3f}  r2 {r2:6.3f}")
-        return reg
+        print(f"{name:34s} regret {reg.mean():6.3f}  vs static "
+              f"{diff.mean():+6.3f} +/- {1.96 * se:.3f}  "
+              f"top1 {(reg < 1e-9).mean():.3f}  r2 {r2:6.3f}")
+        return reg.mean()
 
     report("static", np.zeros(te.sum()))
     sets = {
@@ -240,6 +265,10 @@ def main():
         "pat": ["context", "pat"],
         "all": ["context", "leave", "unseen", "pat"],
     }
+    if "hook" in d["groups"]:
+        sets["hook"] = ["context", "hook"]
+        sets["pat+hook"] = ["context", "pat", "hook"]
+        sets["all+hook"] = ["context", "leave", "unseen", "pat", "hook"]
     for name, parts in sets.items():
         x = np.hstack([d["groups"][p] for p in parts]).astype(np.float32)
         xc_tr = center_cols(x[tr], pid_tr, npos_tr)

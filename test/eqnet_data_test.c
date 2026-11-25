@@ -1,19 +1,19 @@
-// Research only (lab/nnue-pat): nnuedata writes training rows for a small
+// Research only (lab/eqnet): eqnetdata writes training rows for a small
 // net over PAT's features. It plays static CSW24 self-play with PAT, and on
 // sampled turns sims the top candidates by static equity. For each candidate
 // it records the sim's mean equity and win%, the static equity and its parts,
 // the leave, and the PAT feature row of the board after the move.
 //
 // Environment:
-//   NNUE_OUT        output path (required)
-//   NNUE_POSITIONS  positions to sim (default 100)
-//   NNUE_SAMPLES    samples per candidate (default 128)
-//   NNUE_NUMPLAYS   candidates per sim (default 15)
-//   NNUE_SEED       game seed base (default 1)
-//   NNUE_STRIDE     sim every STRIDE-th turn with more than 7 in the bag
+//   EQNET_OUT        output path (required)
+//   EQNET_POSITIONS  positions to sim (default 100)
+//   EQNET_SAMPLES    samples per candidate (default 128)
+//   EQNET_NUMPLAYS   candidates per sim (default 15)
+//   EQNET_SEED       game seed base (default 1)
+//   EQNET_STRIDE     sim every STRIDE-th turn with more than 7 in the bag
 //                   (default 2)
-//   NNUE_SET        extra settings, e.g. "-plies 2 -threads 12"
-#include "nnue_data_test.h"
+//   EQNET_SET        extra settings, e.g. "-plies 2 -threads 12"
+#include "eqnet_data_test.h"
 #include "../src/def/bai_defs.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/pat_defs.h"
@@ -47,33 +47,33 @@
 #include <string.h>
 
 enum {
-  NNUE_RACK_CHARS = 64,
-  NNUE_MAX_TURNS = 60,
+  EQNET_RACK_CHARS = 64,
+  EQNET_MAX_TURNS = 60,
 };
 
-static int nnue_env_int(const char *name, int fallback) {
+static int eqnet_env_int(const char *name, int fallback) {
   const char *text = getenv(name);
   return text != NULL && text[0] != '\0' ? (int)strtol(text, NULL, 10)
                                          : fallback;
 }
 
 // One base-36 digit per letter of the distribution: the rack's count of it.
-static void nnue_counts(const Game *game, const Rack *rack, char *dest) {
+static void eqnet_counts(const Game *game, const Rack *rack, char *dest) {
   const int ld_size = ld_get_size(game_get_ld(game));
   static const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
-  for (int ml = 0; ml < ld_size && ml < NNUE_RACK_CHARS - 1; ml++) {
+  for (int ml = 0; ml < ld_size && ml < EQNET_RACK_CHARS - 1; ml++) {
     dest[ml] = digits[rack_get_letter(rack, (MachineLetter)ml)];
   }
-  dest[ld_size < NNUE_RACK_CHARS - 1 ? ld_size : NNUE_RACK_CHARS - 1] = '\0';
+  dest[ld_size < EQNET_RACK_CHARS - 1 ? ld_size : EQNET_RACK_CHARS - 1] = '\0';
 }
 
 enum {
-  NNUE_HOOK_FEATURES = 18,
+  EQNET_HOOK_FEATURES = 18,
 };
 
 // How many of rack's tiles cross_set admits (a blank fits any square that
 // admits some letter), and their face score.
-static void nnue_fit(const LetterDistribution *ld, uint64_t cross_set,
+static void eqnet_fit(const LetterDistribution *ld, uint64_t cross_set,
                      const Rack *rack, double *count, double *score) {
   *count = 0;
   *score = 0;
@@ -116,11 +116,11 @@ static void nnue_fit(const LetterDistribution *ld, uint64_t cross_set,
 //  15 the best an unseen tile makes on any one square
 //  16 the best a leave tile makes on any one square
 //  17 the sum over the leave tiles admitted
-static void nnue_hook_features(const Board *pre, const Board *post,
+static void eqnet_hook_features(const Board *pre, const Board *post,
                                const LetterDistribution *ld,
                                const Rack *unseen, const Rack *leave,
                                double *hook) {
-  memset(hook, 0, NNUE_HOOK_FEATURES * sizeof(double));
+  memset(hook, 0, EQNET_HOOK_FEATURES * sizeof(double));
   for (int row = 0; row < BOARD_DIM; row++) {
     for (int col = 0; col < BOARD_DIM; col++) {
       if (!board_is_empty(post, row, col)) {
@@ -141,9 +141,9 @@ static void nnue_hook_features(const Board *pre, const Board *post,
         double unseen_score;
         double leave_after;
         double leave_score;
-        nnue_fit(ld, before, unseen, &unseen_before, &unseen_score);
-        nnue_fit(ld, after, unseen, &unseen_after, &unseen_score);
-        nnue_fit(ld, after, leave, &leave_after, &leave_score);
+        eqnet_fit(ld, before, unseen, &unseen_before, &unseen_score);
+        eqnet_fit(ld, after, unseen, &unseen_after, &unseen_score);
+        eqnet_fit(ld, after, leave, &leave_after, &leave_score);
         hook[0] += 1;
         hook[1] += unseen_before;
         hook[2] += unseen_after;
@@ -196,17 +196,17 @@ static void nnue_hook_features(const Board *pre, const Board *post,
   }
 }
 
-void test_nnue_data(void) {
-  const char *out_path = getenv("NNUE_OUT");
+void test_eqnet_data(void) {
+  const char *out_path = getenv("EQNET_OUT");
   if (out_path == NULL || out_path[0] == '\0') {
-    log_fatal("nnuedata: set NNUE_OUT");
+    log_fatal("eqnetdata: set EQNET_OUT");
   }
-  const int positions = nnue_env_int("NNUE_POSITIONS", 100);
-  const int samples = nnue_env_int("NNUE_SAMPLES", 128);
-  const int num_plays = nnue_env_int("NNUE_NUMPLAYS", 15);
-  const int stride = nnue_env_int("NNUE_STRIDE", 2);
-  const uint64_t seed = (uint64_t)nnue_env_int("NNUE_SEED", 1);
-  const char *extra = getenv("NNUE_SET");
+  const int positions = eqnet_env_int("EQNET_POSITIONS", 100);
+  const int samples = eqnet_env_int("EQNET_SAMPLES", 128);
+  const int num_plays = eqnet_env_int("EQNET_NUMPLAYS", 15);
+  const int stride = eqnet_env_int("EQNET_STRIDE", 2);
+  const uint64_t seed = (uint64_t)eqnet_env_int("EQNET_SEED", 1);
+  const char *extra = getenv("EQNET_SET");
 
   char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
@@ -223,7 +223,7 @@ void test_nnue_data(void) {
 
   FILE *out = fopen(out_path, "w");
   if (out == NULL) {
-    log_fatal("nnuedata: cannot open %s", out_path);
+    log_fatal("eqnetdata: cannot open %s", out_path);
   }
   fprintf(out,
           "S positions=%d samples=%d numplays=%d stride=%d seed=%llu "
@@ -241,9 +241,9 @@ void test_nnue_data(void) {
   SimCtx *sim_ctx = NULL;
   Rack unseen;
   rack_set_dist_size_and_reset(&unseen, ld_get_size(ld));
-  char counts[NNUE_RACK_CHARS];
-  char rack_counts[NNUE_RACK_CHARS];
-  char leave_counts[NNUE_RACK_CHARS];
+  char counts[EQNET_RACK_CHARS];
+  char rack_counts[EQNET_RACK_CHARS];
+  char leave_counts[EQNET_RACK_CHARS];
   int32_t features[PAT_NUM_FEATURES];
 
   int position = 0;
@@ -253,12 +253,15 @@ void test_nnue_data(void) {
     game_set_starting_player_index(game, (int)(game_idx % 2));
     draw_starting_racks(game);
     for (int turn = 0;
-         !game_over(game) && turn < NNUE_MAX_TURNS && position < positions;
+         !game_over(game) && turn < EQNET_MAX_TURNS && position < positions;
          turn++) {
       const int bag_tiles = bag_get_letters(game_get_bag(game));
       const int mover = game_get_player_on_turn_index(game);
       const Player *mover_player = game_get_player(game, mover);
-      if (bag_tiles > RACK_SIZE && turn > 0 && turn % stride == 0) {
+      // The sampled turns' parity alternates by game, so both the first
+      // player's turns and the second's are sampled.
+      if (bag_tiles > RACK_SIZE && turn > 0 &&
+          (turn + (int)game_idx) % stride == 0) {
         const MoveGenArgs gen_args = {
             .game = game,
             .move_list = moves,
@@ -289,7 +292,7 @@ void test_nnue_data(void) {
           simulate(&args, &sim_ctx, results, errors);
           if (!error_stack_is_empty(errors)) {
             error_stack_print_and_reset(errors);
-            log_fatal("nnuedata: sim failed");
+            log_fatal("eqnetdata: sim failed");
           }
           rack_reset(&unseen);
           const Bag *bag = game_get_bag(game);
@@ -299,10 +302,19 @@ void test_nnue_data(void) {
               rack_add_letter(&unseen, (MachineLetter)ml);
             }
           }
-          rack_union(&unseen,
-                     player_get_rack(game_get_player(game, 1 - mover)));
-          nnue_counts(game, &unseen, counts);
-          nnue_counts(game, player_get_rack(mover_player), rack_counts);
+          // rack_union takes the larger count per letter; the unseen tiles
+          // are the sum of the bag and the opponent's rack.
+          const Rack *opp_rack =
+              player_get_rack(game_get_player(game, 1 - mover));
+          for (int ml = 0; ml < ld_get_size(ld); ml++) {
+            for (int count = 0;
+                 count < rack_get_letter(opp_rack, (MachineLetter)ml);
+                 count++) {
+              rack_add_letter(&unseen, (MachineLetter)ml);
+            }
+          }
+          eqnet_counts(game, &unseen, counts);
+          eqnet_counts(game, player_get_rack(mover_player), rack_counts);
           const Equity margin =
               player_get_score(mover_player) -
               player_get_score(game_get_player(game, 1 - mover));
@@ -325,7 +337,7 @@ void test_nnue_data(void) {
             play_move_without_drawing_tiles(move, after);
             const Rack *leave =
                 player_get_rack(game_get_player(after, mover));
-            nnue_counts(game, leave, leave_counts);
+            eqnet_counts(game, leave, leave_counts);
             memset(features, 0, sizeof(features));
             if (pat != NULL) {
               pat_extract_features(
@@ -348,17 +360,17 @@ void test_nnue_data(void) {
                  feature_idx++) {
               fprintf(out, " %d", features[feature_idx]);
             }
-            double hook[NNUE_HOOK_FEATURES];
-            nnue_hook_features(game_get_board(game), game_get_board(after), ld,
+            double hook[EQNET_HOOK_FEATURES];
+            eqnet_hook_features(game_get_board(game), game_get_board(after), ld,
                                &unseen, leave, hook);
             fprintf(out, " X");
-            for (int hook_idx = 0; hook_idx < NNUE_HOOK_FEATURES; hook_idx++) {
+            for (int hook_idx = 0; hook_idx < EQNET_HOOK_FEATURES; hook_idx++) {
               fprintf(out, " %.4g", hook[hook_idx]);
             }
             fprintf(out, "\n");
           }
           fflush(out);
-          fprintf(stderr, "nnuedata: position %d/%d bag %d\n", position + 1,
+          fprintf(stderr, "eqnetdata: position %d/%d bag %d\n", position + 1,
                   positions, bag_tiles);
           position++;
         }

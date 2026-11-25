@@ -1,0 +1,379 @@
+// Research only (lab/eqnet): eqnetgames plays CSW24 game pairs between the
+// static player and the static player re-ranked by a small net (see
+// scripts/eqnet_train.py). Each pair plays one seed twice with the seats
+// swapped. The net player takes the top K moves by static equity, adds the
+// net's correction to each, and plays the best, on turns with more than
+// RACK_SIZE tiles in the bag and tiles on the board (where the training rows
+// came from); otherwise it plays as the static player.
+//
+// Environment:
+//   EQNET_WEIGHTS  weights file from eqnet_train.py --set=context (required)
+//   EQNET_PAIRS    game pairs (default 1000)
+//   EQNET_SEED     seed base (default 1)
+//   EQNET_K        candidates re-ranked (default 15)
+//   EQNET_SCALE    factor on the net's correction (default 1; 0 must play
+//                 exactly as static)
+//   EQNET_SET      extra settings
+#include "eqnet_games_test.h"
+#include "../src/def/game_defs.h"
+#include "../src/def/rack_defs.h"
+#include "../src/ent/bag.h"
+#include "../src/ent/board.h"
+#include "../src/ent/equity.h"
+#include "../src/ent/game.h"
+#include "../src/ent/klv.h"
+#include "../src/ent/letter_distribution.h"
+#include "../src/ent/move.h"
+#include "../src/ent/player.h"
+#include "../src/ent/rack.h"
+#include "../src/impl/config.h"
+#include "../src/impl/gameplay.h"
+#include "../src/impl/move_gen.h"
+#include "../src/util/io_util.h"
+#include "../src/util/string_util.h"
+#include "test_util.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+  EQNET_NET_MAX_LAYERS = 4,
+  EQNET_NET_MAX_WIDTH = 64,
+  EQNET_CONTEXT_INPUTS = 13,
+};
+
+typedef struct EqnetNet {
+  int num_layers;
+  int sizes[EQNET_NET_MAX_LAYERS + 1];
+  float mu[EQNET_NET_MAX_WIDTH];
+  float sd[EQNET_NET_MAX_WIDTH];
+  float *weights[EQNET_NET_MAX_LAYERS];
+  float *biases[EQNET_NET_MAX_LAYERS];
+} EqnetNet;
+
+static int eqnet_games_env_int(const char *name, int fallback) {
+  const char *text = getenv(name);
+  return text != NULL && text[0] != '\0' ? (int)strtol(text, NULL, 10)
+                                         : fallback;
+}
+
+static void eqnet_read_floats(FILE *file, const char *label, float *dest,
+                             int count) {
+  char word[32];
+  if (fscanf(file, "%31s", word) != 1 || strcmp(word, label) != 0) {
+    log_fatal("eqnetgames: expected '%s' in the weights file", label);
+  }
+  for (int idx = 0; idx < count; idx++) {
+    if (fscanf(file, "%f", &dest[idx]) != 1) {
+      log_fatal("eqnetgames: short '%s' row", label);
+    }
+  }
+}
+
+static void eqnet_net_load(EqnetNet *net, const char *path) {
+  FILE *file = fopen(path, "r");
+  if (file == NULL) {
+    log_fatal("eqnetgames: cannot open %s", path);
+  }
+  char line[256];
+  if (fgets(line, sizeof(line), file) == NULL ||
+      strncmp(line, "sizes", 5) != 0) {
+    log_fatal("eqnetgames: no sizes row");
+  }
+  int count = 0;
+  char *cursor = line + 5;
+  char *end = NULL;
+  for (long value = strtol(cursor, &end, 10); end != cursor;
+       value = strtol(cursor, &end, 10)) {
+    if (count > EQNET_NET_MAX_LAYERS) {
+      log_fatal("eqnetgames: too many layers");
+    }
+    net->sizes[count++] = (int)value;
+    cursor = end;
+  }
+  net->num_layers = count - 1;
+  if (net->sizes[0] != EQNET_CONTEXT_INPUTS ||
+      net->sizes[net->num_layers] != 1) {
+    log_fatal("eqnetgames: expected %d inputs and 1 output",
+              EQNET_CONTEXT_INPUTS);
+  }
+  eqnet_read_floats(file, "mu", net->mu, net->sizes[0]);
+  eqnet_read_floats(file, "sd", net->sd, net->sizes[0]);
+  for (int layer = 0; layer < net->num_layers; layer++) {
+    if (net->sizes[layer + 1] > EQNET_NET_MAX_WIDTH) {
+      log_fatal("eqnetgames: layer too wide");
+    }
+    const int num_weights = net->sizes[layer] * net->sizes[layer + 1];
+    net->weights[layer] = malloc_or_die(sizeof(float) * (size_t)num_weights);
+    net->biases[layer] =
+        malloc_or_die(sizeof(float) * (size_t)net->sizes[layer + 1]);
+    eqnet_read_floats(file, "w", net->weights[layer], num_weights);
+    eqnet_read_floats(file, "b", net->biases[layer], net->sizes[layer + 1]);
+  }
+  fclose(file);
+}
+
+static void eqnet_net_destroy(EqnetNet *net) {
+  for (int layer = 0; layer < net->num_layers; layer++) {
+    free(net->weights[layer]);
+    free(net->biases[layer]);
+  }
+}
+
+// The net's correction, in points, for one candidate's inputs.
+static double eqnet_net_eval(const EqnetNet *net, const float *inputs) {
+  float acts[EQNET_NET_MAX_WIDTH];
+  float next[EQNET_NET_MAX_WIDTH];
+  for (int idx = 0; idx < net->sizes[0]; idx++) {
+    acts[idx] = (inputs[idx] - net->mu[idx]) / net->sd[idx];
+  }
+  for (int layer = 0; layer < net->num_layers; layer++) {
+    const int fan_in = net->sizes[layer];
+    const int fan_out = net->sizes[layer + 1];
+    for (int out = 0; out < fan_out; out++) {
+      float sum = net->biases[layer][out];
+      for (int in = 0; in < fan_in; in++) {
+        sum += acts[in] * net->weights[layer][in * fan_out + out];
+      }
+      if (layer < net->num_layers - 1) {
+        sum = sum < 0 ? 0 : (sum > 1 ? 1 : sum);
+      }
+      next[out] = sum;
+    }
+    memcpy(acts, next, sizeof(float) * (size_t)fan_out);
+  }
+  return acts[0];
+}
+
+// The leave a move keeps from rack.
+static void eqnet_move_leave(const Move *move, const Rack *rack, Rack *leave) {
+  rack_copy(leave, rack);
+  const int type = move_get_type(move);
+  for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
+    const MachineLetter ml = move_get_tile(move, tile_idx);
+    if (type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+      if (ml != PLAYED_THROUGH_MARKER) {
+        rack_take_letter(leave, get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
+      }
+    } else if (type == GAME_EVENT_EXCHANGE) {
+      rack_take_letter(leave, ml);
+    }
+  }
+}
+
+// Running sums of the inputs over re-ranked candidates, for checking them
+// against the training means (EQNET_DEBUG).
+static double eqnet_input_sums[EQNET_CONTEXT_INPUTS];
+static double eqnet_input_count;
+
+// CSW24 machine letters of A, E, I, O and U.
+static const int eqnet_vowels[] = {1, 5, 9, 15, 21};
+
+// The net player's move: the top K by static equity, re-ranked.
+static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
+                             const EqnetNet *net, double scale,
+                             int *changed) {
+  const int bag_tiles = bag_get_letters(game_get_bag(game));
+  const Board *board = game_get_board(game);
+  if (bag_tiles <= RACK_SIZE || board_get_tiles_played(board) == 0) {
+    return get_top_equity_move(game, best);
+  }
+  const MoveGenArgs gen_args = {
+      .game = game,
+      .move_list = moves,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&gen_args);
+  const int count = move_list_get_count(moves);
+  if (count == 0) {
+    return get_top_equity_move(game, best);
+  }
+  const int mover = game_get_player_on_turn_index(game);
+  const Player *player = game_get_player(game, mover);
+  const Rack *rack = player_get_rack(player);
+  const KLV *klv = player_get_klv(player);
+  const LetterDistribution *ld = game_get_ld(game);
+  const double margin =
+      (double)(player_get_score(player) -
+               player_get_score(game_get_player(game, 1 - mover))) /
+      1000.0;
+  // The mover's unseen tiles: the bag and the opponent's rack.
+  const Bag *bag = game_get_bag(game);
+  const Rack *opp_rack = player_get_rack(game_get_player(game, 1 - mover));
+  double unseen_total = 0;
+  double unseen_vowels = 0;
+  for (int ml = 0; ml < ld_get_size(ld); ml++) {
+    const int held = bag_get_letter(bag, (MachineLetter)ml) +
+                     rack_get_letter(opp_rack, (MachineLetter)ml);
+    unseen_total += held;
+    for (int vowel_idx = 0; vowel_idx < 5; vowel_idx++) {
+      if (ml == eqnet_vowels[vowel_idx]) {
+        unseen_vowels += held;
+      }
+    }
+  }
+  const int board_tiles = board_get_tiles_played(board);
+  Rack leave;
+  int best_idx = 0;
+  int static_idx = 0;
+  double best_value = -1e300;
+  double static_value = -1e300;
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    const Move *move = move_list_get_move(moves, move_idx);
+    eqnet_move_leave(move, rack, &leave);
+    const double equity = (double)move_get_equity(move) / 1000.0;
+    const double score = (double)move_get_score(move) / 1000.0;
+    const double leave_value =
+        (double)klv_get_leave_value(klv, &leave) / 1000.0;
+    const int tiles = move_get_tiles_played(move);
+    double leave_vowels = 0;
+    for (int vowel_idx = 0; vowel_idx < 5; vowel_idx++) {
+      leave_vowels += rack_get_letter(&leave, (MachineLetter)eqnet_vowels[vowel_idx]);
+    }
+    const float inputs[EQNET_CONTEXT_INPUTS] = {
+        (float)score,
+        (float)tiles,
+        (float)leave_value,
+        (float)(equity - score - leave_value),
+        (float)bag_tiles,
+        (float)(bag_tiles - tiles),
+        (float)(margin + score),
+        (float)(board_tiles + tiles),
+        (float)rack_get_total_letters(&leave),
+        (float)leave_vowels,
+        (float)rack_get_letter(&leave, BLANK_MACHINE_LETTER),
+        (float)unseen_total,
+        (float)(unseen_vowels / (unseen_total > 1 ? unseen_total : 1)),
+    };
+    for (int input_idx = 0; input_idx < EQNET_CONTEXT_INPUTS; input_idx++) {
+      eqnet_input_sums[input_idx] += inputs[input_idx];
+    }
+    eqnet_input_count++;
+    const double value = equity + scale * eqnet_net_eval(net, inputs);
+    if (value > best_value) {
+      best_value = value;
+      best_idx = move_idx;
+    }
+    if (equity > static_value) {
+      static_value = equity;
+      static_idx = move_idx;
+    }
+  }
+  *changed += best_idx != static_idx;
+  if (best_idx == static_idx) {
+    return get_top_equity_move(game, best);
+  }
+  return move_list_get_move(moves, best_idx);
+}
+
+// Plays one game with the net player in seat net_seat and returns the net
+// player's final spread, in points.
+static int eqnet_play_game(Game *game, uint64_t seed, int start, int net_seat,
+                          MoveList *moves, MoveList *best, const EqnetNet *net,
+                          double scale, int *changed, int *net_turns) {
+  game_reset(game);
+  game_seed(game, seed);
+  game_set_starting_player_index(game, start);
+  draw_starting_racks(game);
+  while (!game_over(game)) {
+    const int mover = game_get_player_on_turn_index(game);
+    const Move *move = NULL;
+    if (mover == net_seat) {
+      (*net_turns)++;
+      move = eqnet_pick(game, moves, best, net, scale, changed);
+    } else {
+      move = get_top_equity_move(game, best);
+    }
+    play_move(move, game, NULL);
+  }
+  return equity_to_int(player_get_score(game_get_player(game, net_seat)) -
+                       player_get_score(game_get_player(game, 1 - net_seat)));
+}
+
+void test_eqnet_games(void) {
+  const char *weights_path = getenv("EQNET_WEIGHTS");
+  if (weights_path == NULL || weights_path[0] == '\0') {
+    log_fatal("eqnetgames: set EQNET_WEIGHTS");
+  }
+  const int pairs = eqnet_games_env_int("EQNET_PAIRS", 1000);
+  const uint64_t seed = (uint64_t)eqnet_games_env_int("EQNET_SEED", 1);
+  const int top_k = eqnet_games_env_int("EQNET_K", 15);
+  const char *scale_text = getenv("EQNET_SCALE");
+  const double scale =
+      scale_text != NULL && scale_text[0] != '\0' ? atof(scale_text) : 1.0;
+  const char *extra = getenv("EQNET_SET");
+  EqnetNet net = {0};
+  eqnet_net_load(&net, weights_path);
+
+  char *settings = get_formatted_string(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-pat auto -threads 1 -numplays 1 -savesettings false "
+      "-autosavegcg false %s",
+      extra != NULL ? extra : "");
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 "
+              "-lex CSW24;");
+  Game *game = config_get_game(config);
+  MoveList *moves = move_list_create(top_k);
+  MoveList *best = move_list_create(1);
+
+  double spread_sum = 0;
+  double spread_sq = 0;
+  double win_sum = 0;
+  double win_sq = 0;
+  int differing = 0;
+  int changed = 0;
+  int net_turns = 0;
+  for (int pair_idx = 0; pair_idx < pairs; pair_idx++) {
+    const uint64_t game_seed_value =
+        seed * UINT64_C(1000003) + (uint64_t)pair_idx;
+    const int start = pair_idx % 2;
+    const int first = eqnet_play_game(game, game_seed_value, start, 0, moves,
+                                     best, &net, scale, &changed, &net_turns);
+    const int second = eqnet_play_game(game, game_seed_value, start, 1, moves,
+                                      best, &net, scale, &changed, &net_turns);
+    // Per pair: the net player's spread summed over both seats, and its
+    // wins (a tie counts half) less one, so 0 means even.
+    const double pair_spread = first + second;
+    const double pair_wins = (first > 0) + 0.5 * (first == 0) +
+                             (second > 0) + 0.5 * (second == 0) - 1.0;
+    spread_sum += pair_spread;
+    spread_sq += pair_spread * pair_spread;
+    win_sum += pair_wins;
+    win_sq += pair_wins * pair_wins;
+    differing += first != -second;
+    if ((pair_idx + 1) % 500 == 0 || pair_idx + 1 == pairs) {
+      const double count = pair_idx + 1;
+      const double spread_mean = spread_sum / count;
+      const double win_mean = win_sum / count;
+      const double spread_se =
+          sqrt((spread_sq / count - spread_mean * spread_mean) / count);
+      const double win_se =
+          sqrt((win_sq / count - win_mean * win_mean) / count);
+      printf("EQNETGAMES pairs %d spread/pair %+.3f se %.3f "
+             "wins/game %+.4f se %.4f differing %d changed_turns %d/%d\n",
+             pair_idx + 1, spread_mean, spread_se, win_mean / 2.0,
+             win_se / 2.0, differing, changed, net_turns);
+      (void)fflush(stdout);
+    }
+  }
+  if (getenv("EQNET_DEBUG") != NULL) {
+    printf("EQNETINPUTS");
+    for (int input_idx = 0; input_idx < EQNET_CONTEXT_INPUTS; input_idx++) {
+      printf(" %.4g/%.4g", eqnet_input_sums[input_idx] / eqnet_input_count,
+             net.mu[input_idx]);
+    }
+    printf("\n");
+  }
+  move_list_destroy(best);
+  move_list_destroy(moves);
+  config_destroy(config);
+  eqnet_net_destroy(&net);
+}
