@@ -26,6 +26,7 @@
 //   EQNET_SET      extra settings
 #include "eqnet_games_test.h"
 
+#include "../src/compat/ctime.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/ent/bag.h"
@@ -692,4 +693,69 @@ void test_eqnet(void) {
   prng_destroy(prng);
   eqnet_check_positions(path, 150, 5, true);
   free(path);
+}
+
+// eqnettime: on the positions of static self-play, the time the static
+// player's movegen takes with the net and without it, each REPS times.
+//   EQNET_WEIGHTS, EQNET_POSITIONS (default 3000), EQNET_SLACK (default 3),
+//   EQNET_REPS (default 5)
+void test_eqnet_time(void) {
+  const char *weights_path = getenv("EQNET_WEIGHTS");
+  if (weights_path == NULL || weights_path[0] == '\0') {
+    log_fatal("eqnettime: set EQNET_WEIGHTS");
+  }
+  const int positions = eqnet_games_env_int("EQNET_POSITIONS", 3000);
+  const Equity slack = int_to_equity(eqnet_games_env_int("EQNET_SLACK", 3));
+  const int reps = eqnet_games_env_int("EQNET_REPS", 5);
+  ErrorStack *errors = error_stack_create();
+  EqNet *eqnet = eqnet_create(weights_path, errors);
+  if (!error_stack_is_empty(errors)) {
+    error_stack_print_and_reset(errors);
+    log_fatal("eqnettime: cannot load %s", weights_path);
+  }
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-pat auto -threads 1 -numplays 1 -savesettings false "
+      "-autosavegcg false");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 "
+              "-lex CSW24;");
+  Game *game = config_get_game(config);
+  MoveList *best = move_list_create(1);
+  MoveList *play = move_list_create(1);
+  double seconds[2] = {0, 0};
+  int timed = 0;
+  for (uint64_t game_idx = 0; timed < positions; game_idx++) {
+    game_reset(game);
+    game_seed(game, UINT64_C(777) + game_idx);
+    game_set_starting_player_index(game, (int)(game_idx % 2));
+    draw_starting_racks(game);
+    while (!game_over(game) && timed < positions) {
+      Player *player =
+          game_get_player(game, game_get_player_on_turn_index(game));
+      if (bag_get_letters(game_get_bag(game)) > RACK_SIZE &&
+          board_get_tiles_played(game_get_board(game)) > 0) {
+        for (int rep = 0; rep < reps; rep++) {
+          for (int with_net = 0; with_net < 2; with_net++) {
+            player_set_eqnet(player, with_net ? eqnet : NULL, slack, 100);
+            Timer timer;
+            ctimer_start(&timer);
+            (void)get_top_move_for_player_on_turn(game, play, false);
+            seconds[with_net] += ctimer_elapsed_seconds(&timer);
+          }
+        }
+        player_set_eqnet(player, NULL, 0, 0);
+        timed++;
+      }
+      play_move(get_top_equity_move(game, best), game, NULL);
+    }
+  }
+  printf("EQNETTIME positions %d reps %d without %.3f s with %.3f s ratio "
+         "%.4f\n",
+         timed, reps, seconds[0], seconds[1], seconds[1] / seconds[0]);
+  move_list_destroy(play);
+  move_list_destroy(best);
+  config_destroy(config);
+  eqnet_destroy(eqnet);
+  error_stack_destroy(errors);
 }

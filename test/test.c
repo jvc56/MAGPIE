@@ -241,6 +241,7 @@ static TestEntry on_demand_test_table[] = {
     {"eqnetdata", test_eqnet_data},
     {"eqnetgames", test_eqnet_games},
     {"eqnetcheck", test_eqnet_check},
+    {"eqnettime", test_eqnet_time},
     {"xsdata", test_xs_data},
     {"pathmovelists", test_path_move_lists},
     {"egincremental", test_incremental_movegen_identical},

@@ -695,8 +695,8 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
                                        gen, current_move, leave_value);
     }
     if (gen->eqnet != NULL) {
-      move_equity_or_score =
-          gen_eqnet_ranking_value(gen, current_move, move_equity_or_score);
+      move_equity_or_score = gen_eqnet_ranking_value(
+          gen, current_move, move_equity_or_score, leave_value);
     }
     move_set_equity(current_move, move_equity_or_score);
     // A best move carried in from an earlier generation (see
@@ -3309,6 +3309,18 @@ static void gen_load_eqnet(MoveGen *gen, const MoveGenArgs *args,
       equity_to_double(player_get_score(player) - player_get_score(opponent)),
       board_tiles, unseen, unseen_vowels);
   rack_copy(&gen->eqnet_rack, &gen->player_rack);
+  gen->eqnet_vowel_mask = 0;
+  gen->eqnet_rack_vowels = 0;
+  for (int ml = 1; ml < ld_get_size(&gen->ld); ml++) {
+    if (ld_get_is_vowel(&gen->ld, (MachineLetter)ml)) {
+      gen->eqnet_vowel_mask |= (uint64_t)1 << ml;
+      gen->eqnet_rack_vowels += rack_get_letter(&gen->player_rack, ml);
+    }
+  }
+  gen->eqnet_rack_tiles = rack_get_total_letters(&gen->player_rack);
+  gen->eqnet_rack_blanks =
+      rack_get_letter(&gen->player_rack, BLANK_MACHINE_LETTER);
+  gen->eqnet_leave_from_klv = gen->pool_shift_table != NULL;
   gen->eqnet = eqnet;
   gen->eqnet_slack = player_get_eqnet_slack(player);
 }

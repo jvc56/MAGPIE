@@ -190,8 +190,16 @@ typedef struct MoveGen {
   const EqNet *eqnet;
   Equity eqnet_slack;
   EqNetPosition eqnet_position;
-  // The mover's whole rack, from which a move's leave is taken.
+  // The mover's whole rack, from which a move's leave is taken, and its
+  // tiles, vowels and blanks; the vowels as bits by machine letter; and
+  // whether the leave values movegen counts are pool-shifted, so that the
+  // net's must come from the KLV.
   Rack eqnet_rack;
+  int eqnet_rack_tiles;
+  int eqnet_rack_vowels;
+  int eqnet_rack_blanks;
+  uint64_t eqnet_vowel_mask;
+  bool eqnet_leave_from_klv;
   // The context in use: pat_eval_ctx, or with board-only PAT (see
   // pat_board_cache.h) the player's cached context for the board.
   PATEvalContext *pat_ctx;
@@ -544,47 +552,66 @@ static inline Equity gen_pat_contender_equity(const MoveGen *gen,
 }
 
 // A move's ranking value with an equity net (gen->eqnet, which must be set):
-// its static equity plus the net's correction clamped at eqnet_slack. A move
-// whose static equity plus eqnet_slack is below the best move's ranking value
+// its static equity plus the net's correction clamped at eqnet_slack.
+// leave_value is the move's leave value as its equity counts it. A move whose
+// static equity plus eqnet_slack is below the best move's ranking value
 // cannot reach it, so it keeps its static equity, which loses the compare all
 // the same, and the net is not evaluated.
 static inline Equity gen_eqnet_ranking_value(const MoveGen *gen,
-                                             const Move *move, Equity equity) {
+                                             const Move *move, Equity equity,
+                                             Equity leave_value) {
   const Equity best = move_get_equity(gen_get_readonly_best_move(gen));
   if (best != EQUITY_INITIAL_VALUE &&
       (int64_t)equity + gen->eqnet_slack < (int64_t)best) {
     return equity;
   }
-  Rack leave;
-  rack_copy(&leave, &gen->eqnet_rack);
+  // The leave is the rack less the tiles the move places or exchanges: count
+  // its vowels and blanks from those tiles.
   const game_event_t type = move_get_type(move);
   const int tiles_length = move_get_tiles_length(move);
-  for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
-    const MachineLetter ml = move_get_tile(move, tile_idx);
-    if (type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
-      if (ml != PLAYED_THROUGH_MARKER) {
-        rack_take_letter(&leave,
-                         get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
+  int used = 0;
+  int used_vowels = 0;
+  int used_blanks = 0;
+  if (type == GAME_EVENT_TILE_PLACEMENT_MOVE || type == GAME_EVENT_EXCHANGE) {
+    for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
+      const MachineLetter ml = move_get_tile(move, tile_idx);
+      if (ml == PLAYED_THROUGH_MARKER) {
+        continue;
       }
-    } else if (type == GAME_EVENT_EXCHANGE) {
-      rack_take_letter(&leave, ml);
+      used++;
+      const MachineLetter raw =
+          type == GAME_EVENT_TILE_PLACEMENT_MOVE && get_is_blanked(ml)
+              ? BLANK_MACHINE_LETTER
+              : ml;
+      used_blanks += raw == BLANK_MACHINE_LETTER;
+      used_vowels += (int)((gen->eqnet_vowel_mask >> raw) & 1);
     }
   }
-  int vowels = 0;
-  const int ld_size = ld_get_size(&gen->ld);
-  for (int ml = 1; ml < ld_size; ml++) {
-    if (ld_get_is_vowel(&gen->ld, (MachineLetter)ml)) {
-      vowels += rack_get_letter(&leave, (MachineLetter)ml);
+  if (gen->eqnet_leave_from_klv) {
+    // The leave values movegen counts are pool-shifted; the net reads the
+    // KLV's.
+    Rack leave;
+    rack_copy(&leave, &gen->eqnet_rack);
+    for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
+      const MachineLetter ml = move_get_tile(move, tile_idx);
+      if (ml != PLAYED_THROUGH_MARKER &&
+          (type == GAME_EVENT_TILE_PLACEMENT_MOVE ||
+           type == GAME_EVENT_EXCHANGE)) {
+        rack_take_letter(&leave, type == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+                                         get_is_blanked(ml)
+                                     ? BLANK_MACHINE_LETTER
+                                     : ml);
+      }
     }
+    leave_value = klv_get_leave_value(gen->klv, &leave);
   }
-  const Equity leave_value = klv_get_leave_value(gen->klv, &leave);
   const Equity score = move_get_score(move);
   const float correction = eqnet_eval(
       gen->eqnet, &gen->eqnet_position, (float)equity_to_double(score),
       move_get_tiles_played(move), (float)equity_to_double(leave_value),
       (float)equity_to_double(equity - score - leave_value),
-      rack_get_total_letters(&leave), vowels,
-      rack_get_letter(&leave, BLANK_MACHINE_LETTER));
+      gen->eqnet_rack_tiles - used, gen->eqnet_rack_vowels - used_vowels,
+      gen->eqnet_rack_blanks - used_blanks);
   Equity clamped = double_to_equity((double)correction);
   if (clamped > gen->eqnet_slack) {
     clamped = gen->eqnet_slack;
@@ -832,7 +859,8 @@ static inline void update_best_move_or_insert_into_movelist(
     }
     if (gen->eqnet != NULL) {
       move_equity_or_score =
-          gen_eqnet_ranking_value(gen, current_move, move_equity_or_score);
+          gen_eqnet_ranking_value(gen, current_move, move_equity_or_score,
+                                  leave_map_get_current_value(&gen->leave_map));
     }
     move_set_equity(current_move, move_equity_or_score);
     // A best move carried in from an earlier generation (see
