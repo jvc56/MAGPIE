@@ -15,4 +15,7 @@ void eqnet_hook_features(const Board *pre, const Board *post,
                          const LetterDistribution *ld, const Rack *unseen,
                          const Rack *leave, double *hook);
 
+// The -pat setting for the harnesses: $EQNET_PAT, or auto.
+const char *eqnet_pat_setting(void);
+
 #endif

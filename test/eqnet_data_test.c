@@ -83,9 +83,9 @@ void test_eqnet_data(void) {
 
   char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-pat auto -numplays %d -savesettings false "
+      "-pat %s -numplays %d -savesettings false "
       "-autosavegcg false %s",
-      num_plays, extra != NULL ? extra : "");
+      eqnet_pat_setting(), num_plays, extra != NULL ? extra : "");
   Config *config = config_create_or_die(settings);
   load_and_exec_config_or_die(
       config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 "

@@ -388,9 +388,9 @@ void test_eqnet_games(void) {
 
   char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-pat auto -threads 1 -numplays 1 -savesettings false "
+      "-pat %s -threads 1 -numplays 1 -savesettings false "
       "-autosavegcg false %s",
-      extra != NULL ? extra : "");
+      eqnet_pat_setting(), extra != NULL ? extra : "");
   Config *config = config_create_or_die(settings);
   free(settings);
   load_and_exec_config_or_die(
@@ -479,9 +479,9 @@ static void eqnet_check_positions(const char *weights_path, int positions,
   }
   char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-pat auto -threads 1 -numplays 1 -savesettings false "
+      "-pat %s -threads 1 -numplays 1 -savesettings false "
       "-autosavegcg false %s",
-      extra != NULL ? extra : "");
+      eqnet_pat_setting(), extra != NULL ? extra : "");
   Config *config = config_create_or_die(settings);
   free(settings);
   load_and_exec_config_or_die(

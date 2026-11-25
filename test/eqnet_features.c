@@ -4,6 +4,7 @@
 #include "../src/ent/bonus_square.h"
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 // How many of rack's tiles cross_set admits (a blank fits any square that
@@ -128,4 +129,9 @@ void eqnet_hook_features(const Board *pre, const Board *post,
       }
     }
   }
+}
+
+const char *eqnet_pat_setting(void) {
+  const char *pat = getenv("EQNET_PAT");
+  return pat != NULL ? pat : "auto";
 }
