@@ -93,6 +93,7 @@
 #include "rack_value_table_test.h"
 #include "random_variable_test.h"
 #include "shadow_test.h"
+#include "nnue_data_test.h"
 #include "sim_benchmark_test.h"
 #include "sim_det_sweep_test.h"
 #include "sim_quality_test.h"
@@ -235,6 +236,7 @@ static TestEntry test_table[] = {
 
 // Tests that only run when explicitly requested (not included in run_all)
 static TestEntry on_demand_test_table[] = {
+    {"nnuedata", test_nnue_data},
     {"xsdata", test_xs_data},
     {"pathmovelists", test_path_move_lists},
     {"egincremental", test_incremental_movegen_identical},
