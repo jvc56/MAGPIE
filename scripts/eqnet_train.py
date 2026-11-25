@@ -14,6 +14,7 @@ import eqnet_fit as f
 SETS = {
     "context": ["context"],
     "context+leave+unseen": ["context", "leave", "unseen"],
+    "hook": ["context", "hook"],
 }
 
 
