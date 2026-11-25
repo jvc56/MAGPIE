@@ -4,6 +4,7 @@
 #include "../def/equity_defs.h"
 #include "../util/io_util.h"
 #include <stdbool.h>
+#include <stdint.h>
 
 // An equity net: a small clipped-ReLU MLP that corrects a move's static
 // equity from the move and the position it is made in (see
@@ -30,6 +31,11 @@ enum {
   // The defaults of -eqnetslack (points) and -eqnetmaxbag.
   EQNET_DEFAULT_SLACK = 5,
   EQNET_DEFAULT_MAX_BAG = 100,
+  // A leave net (see eqnet_is_leave_net) reads 42 inputs: 6 for the
+  // position, 9 for the leave and the leave's count of each of 27 letters.
+  EQNET_LEAVE_NUM_INPUTS = 42,
+  EQNET_LEAVE_NUM_LEAVE_INPUTS = 9,
+  EQNET_LEAVE_NUM_LETTERS = 27,
 };
 
 typedef struct EqNet EqNet;
@@ -58,5 +64,26 @@ void eqnet_position_prepare(const EqNet *eqnet, EqNetPosition *position,
 float eqnet_eval(const EqNet *eqnet, const EqNetPosition *position, float score,
                  int tiles_played, float leave_value, float rest_of_equity,
                  int leave_size, int leave_vowels, int leave_blanks);
+
+// Research (lab/eqnet): a leave net corrects the leave values of a
+// pool-shifted generation from the position and the leave alone, so movegen
+// adds its correction to each leave in the leave map once per position, with
+// no slack (see scripts/leavenet_train.py for the inputs).
+bool eqnet_is_leave_net(const EqNet *eqnet);
+
+// Sets position's first-layer bias for a leave net.
+void eqnet_leave_position_prepare(const EqNet *eqnet, EqNetPosition *position,
+                                  int bag, double margin, int board_tiles,
+                                  int unseen_tiles, int unseen_vowels);
+
+// A leave net's correction, in points, for a leave of leave_size tiles of
+// which letters[idx] are the machine letters, keeping vowels vowels and
+// blanks blanks, with a KLV value (no shift) of leave_value points, from a
+// full rack with bag tiles in the bag and an unseen vowel share of
+// vowel_share.
+float eqnet_leave_eval(const EqNet *eqnet, const EqNetPosition *position,
+                       const uint8_t *letters, int leave_size, int vowels,
+                       int blanks, float leave_value, int bag,
+                       float vowel_share);
 
 #endif

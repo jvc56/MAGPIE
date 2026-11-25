@@ -3273,11 +3273,51 @@ static inline void gen_set_pool_shift(MoveGen *gen, const Game *game,
 
 // Sets up the player's equity net for this generation, or leaves it off
 // (see MoveGenArgs.use_eqnet).
+// Sets gen->leave_net for a pool-shifted generation by equity, with more
+// than RACK_SIZE tiles in the bag, a tile on the board and the 27 letters the
+// net reads.
+static void gen_load_leave_net(MoveGen *gen, const MoveGenArgs *args,
+                               const Player *player, const Player *opponent,
+                               const EqNet *eqnet) {
+  const int bag = bag_get_letters(game_get_bag(args->game));
+  const int board_tiles = board_get_tiles_played(gen->board);
+  if (gen->pool_shift_table == NULL ||
+      gen->move_sort_type != MOVE_SORT_EQUITY || bag <= RACK_SIZE ||
+      board_tiles == 0 || ld_get_size(&gen->ld) != EQNET_LEAVE_NUM_LETTERS) {
+    return;
+  }
+  uint8_t unseen_counts[MAX_ALPHABET_SIZE];
+  pat_compute_unseen_counts(gen->board_lanes, &gen->ld, &gen->player_rack,
+                            unseen_counts);
+  int unseen = 0;
+  int unseen_vowels = 0;
+  for (int ml = 0; ml < ld_get_size(&gen->ld); ml++) {
+    unseen += unseen_counts[ml];
+    if (ml != BLANK_MACHINE_LETTER &&
+        ld_get_is_vowel(&gen->ld, (MachineLetter)ml)) {
+      unseen_vowels += unseen_counts[ml];
+    }
+  }
+  eqnet_leave_position_prepare(
+      eqnet, &gen->leave_net_position, bag,
+      equity_to_double(player_get_score(player) - player_get_score(opponent)),
+      board_tiles, unseen, unseen_vowels);
+  gen->leave_net_bag = bag;
+  gen->leave_net_vowel_share =
+      (float)unseen_vowels / (float)(unseen > 1 ? unseen : 1);
+  gen->leave_net = eqnet;
+}
+
 static void gen_load_eqnet(MoveGen *gen, const MoveGenArgs *args,
                            const Player *player, const Player *opponent) {
   gen->eqnet = NULL;
   gen->eqnet_slack = 0;
+  gen->leave_net = NULL;
   const EqNet *eqnet = player_get_eqnet(player);
+  if (eqnet != NULL && eqnet_is_leave_net(eqnet)) {
+    gen_load_leave_net(gen, args, player, opponent, eqnet);
+    return;
+  }
   if (eqnet == NULL || !args->use_eqnet ||
       gen->move_record_type != MOVE_RECORD_BEST ||
       gen->move_sort_type != MOVE_SORT_EQUITY || gen->stop_on_threshold ||
@@ -3595,6 +3635,33 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
 // order of tile, and while the map is filled a set bit is a tile kept. The
 // subset that keeps k of a tile the rack has several of is at the index with
 // the lowest k of that tile's bits; no subset is at any other index.
+// A leave net's correction (gen->leave_net, which must be set) of the leave
+// of leave_size tiles at map_idx of the leave map, whose KLV value is
+// leave_value.
+static Equity gen_leave_net_correction(const MoveGen *gen, int map_idx,
+                                       int leave_size, Equity leave_value) {
+  uint8_t letters[RACK_SIZE];
+  int count = 0;
+  int vowels = 0;
+  int blanks = 0;
+  for (int bit_idx = 0; bit_idx < RACK_SIZE; bit_idx++) {
+    if ((map_idx & (1 << bit_idx)) != 0) {
+      const MachineLetter ml = gen->rack_shift->bit_tiles[bit_idx];
+      letters[count++] = ml;
+      if (ml == BLANK_MACHINE_LETTER) {
+        blanks++;
+      } else if (ld_get_is_vowel(&gen->ld, ml)) {
+        vowels++;
+      }
+    }
+  }
+  assert(count == leave_size);
+  return double_to_equity(eqnet_leave_eval(
+      gen->leave_net, &gen->leave_net_position, letters, leave_size, vowels,
+      blanks, (float)equity_to_double(leave_value), gen->leave_net_bag,
+      gen->leave_net_vowel_share));
+}
+
 static int gen_apply_pool_shift(MoveGen *gen) {
   const PoolShiftRack *rack_shift = gen->rack_shift;
   for (int leave_size = 0; leave_size <= RACK_SIZE; leave_size++) {
@@ -3609,7 +3676,11 @@ static int gen_apply_pool_shift(MoveGen *gen) {
   for (int idx = 0; idx < number_of_leaves; idx++) {
     const int map_idx = rack_shift->map_indices[idx];
     const int leave_size = rack_shift->sizes[idx];
-    const Equity shift = rack_shift->shifts[idx];
+    Equity shift = rack_shift->shifts[idx];
+    if (gen->leave_net != NULL) {
+      shift += gen_leave_net_correction(gen, map_idx, leave_size,
+                                        rack_shift->values[idx]);
+    }
     const Equity value = rack_shift->values[idx] + shift;
     gen->leave_map.leave_values[map_idx] = value;
     if (leave_size == 0) {

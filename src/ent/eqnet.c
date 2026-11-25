@@ -1,5 +1,6 @@
 #include "eqnet.h"
 
+#include "../def/rack_defs.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include <stdbool.h>
@@ -23,8 +24,23 @@ enum {
   EQNET_IN_UNSEEN_VOWEL_SHARE,
 };
 
+// A leave net's inputs: the position's, then the leave's, then the letters.
+enum {
+  EQNET_LEAVE_IN_BAG,
+  EQNET_LEAVE_IN_MARGIN,
+  EQNET_LEAVE_IN_BOARD,
+  EQNET_LEAVE_IN_UNSEEN,
+  EQNET_LEAVE_IN_UNSEEN_VOWEL_SHARE,
+  EQNET_LEAVE_IN_CAPPED_BAG,
+  EQNET_LEAVE_IN_FIRST_LEAVE,
+  EQNET_LEAVE_IN_FIRST_LETTER =
+      EQNET_LEAVE_IN_FIRST_LEAVE + EQNET_LEAVE_NUM_LEAVE_INPUTS,
+  EQNET_LEAVE_CAPPED_BAG = 40,
+};
+
 struct EqNet {
   char *path;
+  bool leave_net;
   int hidden1;
   int hidden2;
   // The first layer over the per-move inputs, normalization folded in:
@@ -38,6 +54,11 @@ struct EqNet {
   float board_weights[EQNET_MAX_HIDDEN];
   float unseen_weights[EQNET_MAX_HIDDEN];
   float unseen_vowel_share_weights[EQNET_MAX_HIDDEN];
+  // A leave net's: the capped bag's weights, the leave inputs' and each
+  // letter's.
+  float capped_bag_weights[EQNET_MAX_HIDDEN];
+  float leave_weights[EQNET_LEAVE_NUM_LEAVE_INPUTS][EQNET_MAX_HIDDEN];
+  float letter_weights[EQNET_LEAVE_NUM_LETTERS][EQNET_MAX_HIDDEN];
   // layer2[unit1][unit2], then the output layer.
   float layer2[EQNET_MAX_HIDDEN][EQNET_MAX_HIDDEN];
   float bias2[EQNET_MAX_HIDDEN];
@@ -79,11 +100,14 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
   char *cursor = text;
   float sizes[4];
   bool ok = eqnet_read_row(&cursor, "sizes", sizes, 4) &&
-            (int)sizes[0] == EQNET_NUM_INPUTS && (int)sizes[3] == 1 &&
-            sizes[1] >= 1 && sizes[1] <= EQNET_MAX_HIDDEN && sizes[2] >= 1 &&
+            ((int)sizes[0] == EQNET_NUM_INPUTS ||
+             (int)sizes[0] == EQNET_LEAVE_NUM_INPUTS) &&
+            (int)sizes[3] == 1 && sizes[1] >= 1 &&
+            sizes[1] <= EQNET_MAX_HIDDEN && sizes[2] >= 1 &&
             sizes[2] <= EQNET_MAX_HIDDEN;
-  float mu[EQNET_NUM_INPUTS];
-  float sd[EQNET_NUM_INPUTS];
+  float mu[EQNET_LEAVE_NUM_INPUTS];
+  float sd[EQNET_LEAVE_NUM_INPUTS];
+  int num_inputs = EQNET_NUM_INPUTS;
   float *layer1 = NULL;
   float *layer2 = NULL;
   float bias1[EQNET_MAX_HIDDEN];
@@ -91,15 +115,16 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
   if (ok) {
     eqnet->hidden1 = (int)sizes[1];
     eqnet->hidden2 = (int)sizes[2];
-    layer1 = malloc_or_die(sizeof(float) * EQNET_NUM_INPUTS *
+    num_inputs = (int)sizes[0];
+    eqnet->leave_net = num_inputs == EQNET_LEAVE_NUM_INPUTS;
+    layer1 = malloc_or_die(sizeof(float) * (size_t)num_inputs *
                            (size_t)eqnet->hidden1);
     layer2 = malloc_or_die(sizeof(float) * (size_t)eqnet->hidden1 *
                            (size_t)eqnet->hidden2);
     ok =
-        eqnet_read_row(&cursor, "mu", mu, EQNET_NUM_INPUTS) &&
-        eqnet_read_row(&cursor, "sd", sd, EQNET_NUM_INPUTS) &&
-        eqnet_read_row(&cursor, "w", layer1,
-                       EQNET_NUM_INPUTS * eqnet->hidden1) &&
+        eqnet_read_row(&cursor, "mu", mu, num_inputs) &&
+        eqnet_read_row(&cursor, "sd", sd, num_inputs) &&
+        eqnet_read_row(&cursor, "w", layer1, num_inputs * eqnet->hidden1) &&
         eqnet_read_row(&cursor, "b", bias1, eqnet->hidden1) &&
         eqnet_read_row(&cursor, "w", layer2, eqnet->hidden1 * eqnet->hidden2) &&
         eqnet_read_row(&cursor, "b", eqnet->bias2, eqnet->hidden2) &&
@@ -121,10 +146,29 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
 #define EQNET_W(in, unit) (layer1[(in) * hidden1 + (unit)] / sd[in])
   for (int unit = 0; unit < hidden1; unit++) {
     float bias = bias1[unit];
-    for (int in = 0; in < EQNET_NUM_INPUTS; in++) {
+    for (int in = 0; in < num_inputs; in++) {
       bias -= mu[in] * EQNET_W(in, unit);
     }
     eqnet->bias1[unit] = bias;
+    if (eqnet->leave_net) {
+      eqnet->bag_weights[unit] = EQNET_W(EQNET_LEAVE_IN_BAG, unit);
+      eqnet->margin_weights[unit] = EQNET_W(EQNET_LEAVE_IN_MARGIN, unit);
+      eqnet->board_weights[unit] = EQNET_W(EQNET_LEAVE_IN_BOARD, unit);
+      eqnet->unseen_weights[unit] = EQNET_W(EQNET_LEAVE_IN_UNSEEN, unit);
+      eqnet->unseen_vowel_share_weights[unit] =
+          EQNET_W(EQNET_LEAVE_IN_UNSEEN_VOWEL_SHARE, unit);
+      eqnet->capped_bag_weights[unit] =
+          EQNET_W(EQNET_LEAVE_IN_CAPPED_BAG, unit);
+      for (int in = 0; in < EQNET_LEAVE_NUM_LEAVE_INPUTS; in++) {
+        eqnet->leave_weights[in][unit] =
+            EQNET_W(EQNET_LEAVE_IN_FIRST_LEAVE + in, unit);
+      }
+      for (int ml = 0; ml < EQNET_LEAVE_NUM_LETTERS; ml++) {
+        eqnet->letter_weights[ml][unit] =
+            EQNET_W(EQNET_LEAVE_IN_FIRST_LETTER + ml, unit);
+      }
+      continue;
+    }
     // The margin after the move is the margin before it plus the score; the
     // bag after it is the bag less the tiles played, and the board after it
     // the board plus them.
@@ -186,6 +230,93 @@ void eqnet_position_prepare(const EqNet *eqnet, EqNetPosition *position,
 
 static inline float eqnet_clip(float value) {
   return value < 0.0F ? 0.0F : (value > 1.0F ? 1.0F : value);
+}
+
+// The output for a first layer's sums.
+static float eqnet_finish(const EqNet *eqnet, const float *hidden1) {
+  const int num_hidden2 = eqnet->hidden2;
+  float hidden2[EQNET_MAX_HIDDEN];
+  for (int unit = 0; unit < num_hidden2; unit++) {
+    hidden2[unit] = eqnet->bias2[unit];
+  }
+  for (int unit1 = 0; unit1 < eqnet->hidden1; unit1++) {
+    const float activation = eqnet_clip(hidden1[unit1]);
+    const float *weights = eqnet->layer2[unit1];
+    for (int unit2 = 0; unit2 < num_hidden2; unit2++) {
+      hidden2[unit2] += activation * weights[unit2];
+    }
+  }
+  float output = eqnet->output_bias;
+  for (int unit = 0; unit < num_hidden2; unit++) {
+    output += eqnet_clip(hidden2[unit]) * eqnet->output_weights[unit];
+  }
+  return output;
+}
+
+bool eqnet_is_leave_net(const EqNet *eqnet) { return eqnet->leave_net; }
+
+void eqnet_leave_position_prepare(const EqNet *eqnet, EqNetPosition *position,
+                                  int bag, double margin, int board_tiles,
+                                  int unseen_tiles, int unseen_vowels) {
+  const float vowel_share =
+      (float)unseen_vowels / (float)(unseen_tiles > 1 ? unseen_tiles : 1);
+  const int capped_bag =
+      bag < EQNET_LEAVE_CAPPED_BAG ? bag : EQNET_LEAVE_CAPPED_BAG;
+  for (int unit = 0; unit < eqnet->hidden1; unit++) {
+    position->bias[unit] =
+        eqnet->bias1[unit] + (float)bag * eqnet->bag_weights[unit] +
+        (float)margin * eqnet->margin_weights[unit] +
+        (float)board_tiles * eqnet->board_weights[unit] +
+        (float)unseen_tiles * eqnet->unseen_weights[unit] +
+        vowel_share * eqnet->unseen_vowel_share_weights[unit] +
+        (float)capped_bag * eqnet->capped_bag_weights[unit];
+  }
+}
+
+float eqnet_leave_eval(const EqNet *eqnet, const EqNetPosition *position,
+                       const uint8_t *letters, int leave_size, int vowels,
+                       int blanks, float leave_value, int bag,
+                       float vowel_share) {
+  const int tiles_played = RACK_SIZE - leave_size;
+  const int draws = tiles_played < bag ? tiles_played : bag;
+  int duplicated = 0;
+  for (int idx = 1; idx < leave_size; idx++) {
+    // letters are in ascending order: count each repeated letter once.
+    if (letters[idx] == letters[idx - 1] &&
+        (idx == 1 || letters[idx - 2] != letters[idx])) {
+      duplicated++;
+    }
+  }
+  const float inputs[EQNET_LEAVE_NUM_LEAVE_INPUTS] = {
+      (float)tiles_played,
+      leave_value,
+      (float)leave_size,
+      (float)vowels,
+      (float)blanks,
+      bag - tiles_played < RACK_SIZE ? 1.0F : 0.0F,
+      (float)vowels + (float)draws * vowel_share,
+      (float)draws * vowel_share * (1.0F - vowel_share),
+      (float)duplicated,
+  };
+  float hidden1[EQNET_MAX_HIDDEN];
+  const int num_hidden1 = eqnet->hidden1;
+  for (int unit = 0; unit < num_hidden1; unit++) {
+    hidden1[unit] = position->bias[unit];
+  }
+  for (int in = 0; in < EQNET_LEAVE_NUM_LEAVE_INPUTS; in++) {
+    const float value = inputs[in];
+    const float *weights = eqnet->leave_weights[in];
+    for (int unit = 0; unit < num_hidden1; unit++) {
+      hidden1[unit] += value * weights[unit];
+    }
+  }
+  for (int idx = 0; idx < leave_size; idx++) {
+    const float *weights = eqnet->letter_weights[letters[idx]];
+    for (int unit = 0; unit < num_hidden1; unit++) {
+      hidden1[unit] += weights[unit];
+    }
+  }
+  return eqnet_finish(eqnet, hidden1);
 }
 
 float eqnet_eval(const EqNet *eqnet, const EqNetPosition *position, float score,

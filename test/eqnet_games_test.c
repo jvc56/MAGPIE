@@ -112,7 +112,8 @@ static void eqnet_net_load(EqnetNet *net, const char *path) {
   }
   net->num_layers = count - 1;
   if ((net->sizes[0] != EQNET_CONTEXT_INPUTS &&
-       net->sizes[0] != EQNET_HOOK_INPUTS) ||
+       net->sizes[0] != EQNET_HOOK_INPUTS &&
+       net->sizes[0] != EQNET_LEAVE_NUM_INPUTS) ||
       net->sizes[net->num_layers] != 1) {
     log_fatal("eqnetgames: expected %d or %d inputs and 1 output",
               EQNET_CONTEXT_INPUTS, EQNET_HOOK_INPUTS);
@@ -578,9 +579,44 @@ static void eqnet_check_positions(const char *weights_path, int positions,
               (float)unseen_total,
               (float)(unseen_vowels / (unseen_total > 1 ? unseen_total : 1)),
           };
-          double correction = eqnet_net_eval(&reference, inputs);
-          if (correction > slack_points) {
-            correction = slack_points;
+          double correction = 0;
+          if (reference.sizes[0] == EQNET_LEAVE_NUM_INPUTS) {
+            // A leave net: the position and the leave (leavenet_train.py).
+            const int leave_size = rack_get_total_letters(&leave);
+            const double share =
+                unseen_vowels / (unseen_total > 1 ? unseen_total : 1);
+            const int draws = tiles < bag_tiles ? tiles : bag_tiles;
+            int duplicated = 0;
+            float leave_inputs[EQNET_LEAVE_NUM_INPUTS] = {
+                (float)bag_tiles,
+                (float)margin,
+                (float)board_tiles,
+                (float)unseen_total,
+                (float)share,
+                (float)(bag_tiles < 40 ? bag_tiles : 40),
+                (float)tiles,
+                (float)leave_value,
+                (float)leave_size,
+                (float)leave_vowels,
+                (float)rack_get_letter(&leave, BLANK_MACHINE_LETTER),
+                bag_tiles - tiles < RACK_SIZE ? 1.0F : 0.0F,
+                (float)(leave_vowels + draws * share),
+                (float)(draws * share * (1 - share)),
+                0,
+            };
+            for (int ml = 0; ml < EQNET_LEAVE_NUM_LETTERS; ml++) {
+              const int held = rack_get_letter(&leave, (MachineLetter)ml);
+              leave_inputs[EQNET_LEAVE_NUM_INPUTS - EQNET_LEAVE_NUM_LETTERS +
+                           ml] = (float)held;
+              duplicated += held > 1;
+            }
+            leave_inputs[14] = (float)duplicated;
+            correction = eqnet_net_eval(&reference, leave_inputs);
+          } else {
+            correction = eqnet_net_eval(&reference, inputs);
+            if (correction > slack_points) {
+              correction = slack_points;
+            }
           }
           if (equity + correction > best_value) {
             best_value = equity + correction;

@@ -200,6 +200,12 @@ typedef struct MoveGen {
   int eqnet_rack_blanks;
   uint64_t eqnet_vowel_mask;
   bool eqnet_leave_from_klv;
+  // A leave net (see eqnet_is_leave_net), or NULL: a pool-shifted generation
+  // adds its correction to each leave's shift (gen_apply_pool_shift).
+  const EqNet *leave_net;
+  EqNetPosition leave_net_position;
+  int leave_net_bag;
+  float leave_net_vowel_share;
   // The context in use: pat_eval_ctx, or with board-only PAT (see
   // pat_board_cache.h) the player's cached context for the board.
   PATEvalContext *pat_ctx;
