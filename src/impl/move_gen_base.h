@@ -15,6 +15,7 @@
 #include "../ent/bit_rack.h"
 #include "../ent/board.h"
 #include "../ent/bonus_square.h"
+#include "../ent/eqnet.h"
 #include "../ent/equity.h"
 #include "../ent/klv.h"
 #include "../ent/kwg.h"
@@ -178,6 +179,19 @@ typedef struct MoveGen {
   // PAT evaluation state; disabled (weights NULL) unless the player
   // has PAT weights loaded and the record/sort types use static equity.
   PATEvalContext pat_eval_ctx;
+  // The static player's equity net (see eqnet.h), or NULL, which is every
+  // generation but a static player's choice of move while the bag holds more
+  // than RACK_SIZE tiles (see MoveGenArgs.use_eqnet). With one, a move's
+  // ranking value is its static equity plus the net's correction clamped at
+  // eqnet_slack, so no move ranks above its static equity plus eqnet_slack:
+  // every comparison that prunes against the best move's ranking value
+  // prunes against that less eqnet_slack, and the generation still finds the
+  // best move by ranking value. eqnet_slack is 0 without a net.
+  const EqNet *eqnet;
+  Equity eqnet_slack;
+  EqNetPosition eqnet_position;
+  // The mover's whole rack, from which a move's leave is taken.
+  Rack eqnet_rack;
   // The context in use: pat_eval_ctx, or with board-only PAT (see
   // pat_board_cache.h) the player's cached context for the board.
   PATEvalContext *pat_ctx;
@@ -483,8 +497,10 @@ static inline Equity gen_pat_contender_equity(const MoveGen *gen,
   const Equity best_equity = move_get_equity(gen_get_readonly_best_move(gen));
   Equity floor = EQUITY_MIN_VALUE;
   if (best_equity != EQUITY_INITIAL_VALUE) {
-    // The smallest term with which the candidate still reaches the best.
-    int64_t needed = (int64_t)best_equity - equity_without_pat;
+    // The smallest term with which the candidate still reaches the best,
+    // allowing for an equity net's correction of up to eqnet_slack.
+    int64_t needed =
+        (int64_t)best_equity - gen->eqnet_slack - equity_without_pat;
     if (needed < EQUITY_MIN_VALUE) {
       needed = EQUITY_MIN_VALUE;
     } else if (needed > EQUITY_MAX_VALUE) {
@@ -525,6 +541,55 @@ static inline Equity gen_pat_contender_equity(const MoveGen *gen,
     entry->term = term;
   }
   return equity_without_pat + term;
+}
+
+// A move's ranking value with an equity net (gen->eqnet, which must be set):
+// its static equity plus the net's correction clamped at eqnet_slack. A move
+// whose static equity plus eqnet_slack is below the best move's ranking value
+// cannot reach it, so it keeps its static equity, which loses the compare all
+// the same, and the net is not evaluated.
+static inline Equity gen_eqnet_ranking_value(const MoveGen *gen,
+                                             const Move *move, Equity equity) {
+  const Equity best = move_get_equity(gen_get_readonly_best_move(gen));
+  if (best != EQUITY_INITIAL_VALUE &&
+      (int64_t)equity + gen->eqnet_slack < (int64_t)best) {
+    return equity;
+  }
+  Rack leave;
+  rack_copy(&leave, &gen->eqnet_rack);
+  const game_event_t type = move_get_type(move);
+  const int tiles_length = move_get_tiles_length(move);
+  for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
+    const MachineLetter ml = move_get_tile(move, tile_idx);
+    if (type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+      if (ml != PLAYED_THROUGH_MARKER) {
+        rack_take_letter(&leave,
+                         get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
+      }
+    } else if (type == GAME_EVENT_EXCHANGE) {
+      rack_take_letter(&leave, ml);
+    }
+  }
+  int vowels = 0;
+  const int ld_size = ld_get_size(&gen->ld);
+  for (int ml = 1; ml < ld_size; ml++) {
+    if (ld_get_is_vowel(&gen->ld, (MachineLetter)ml)) {
+      vowels += rack_get_letter(&leave, (MachineLetter)ml);
+    }
+  }
+  const Equity leave_value = klv_get_leave_value(gen->klv, &leave);
+  const Equity score = move_get_score(move);
+  const float correction = eqnet_eval(
+      gen->eqnet, &gen->eqnet_position, (float)equity_to_double(score),
+      move_get_tiles_played(move), (float)equity_to_double(leave_value),
+      (float)equity_to_double(equity - score - leave_value),
+      rack_get_total_letters(&leave), vowels,
+      rack_get_letter(&leave, BLANK_MACHINE_LETTER));
+  Equity clamped = double_to_equity((double)correction);
+  if (clamped > gen->eqnet_slack) {
+    clamped = gen->eqnet_slack;
+  }
+  return equity + clamped;
 }
 
 // The PAT bound, utility correction included, for a WMP anchor's plays:
@@ -628,8 +693,10 @@ static inline void gen_update_cutoff_equity_or_score(MoveGen *gen) {
     break;
   case MOVE_RECORD_BEST:;
     const Move *move = gen_get_readonly_best_move(gen);
+    // With an equity net, a move ranks at most eqnet_slack above its static
+    // equity, which the bounds compared with the cutoff bound.
     gen->cutoff_equity_or_score = (gen->move_sort_type == MOVE_SORT_EQUITY)
-                                      ? move_get_equity(move)
+                                      ? move_get_equity(move) - gen->eqnet_slack
                                       : move_get_score(move);
     break;
   case MOVE_RECORD_BEST_SMALL:
@@ -762,6 +829,10 @@ static inline void update_best_move_or_insert_into_movelist(
     } else {
       move_equity_or_score =
           get_move_equity_for_sort_type(gen, current_move, score);
+    }
+    if (gen->eqnet != NULL) {
+      move_equity_or_score =
+          gen_eqnet_ranking_value(gen, current_move, move_equity_or_score);
     }
     move_set_equity(current_move, move_equity_or_score);
     // A best move carried in from an earlier generation (see

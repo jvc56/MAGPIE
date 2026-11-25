@@ -1,0 +1,59 @@
+#ifndef EQNET_H
+#define EQNET_H
+
+#include "../def/equity_defs.h"
+#include "../util/io_util.h"
+#include <stdbool.h>
+
+// An equity net: a small clipped-ReLU MLP that corrects a move's static
+// equity from the move and the position it is made in (see
+// scripts/eqnet_train.py, which writes the weights file, and the "context"
+// inputs of scripts/eqnet_fit.py). The static player adds its correction,
+// clamped at a slack, to each move's equity; movegen prunes against the best
+// move less that slack, so it still finds the best move by the clamped value
+// (see MoveGen.eqnet).
+//
+// The net reads 13 inputs: the move's score, tiles played, leave value and
+// the rest of its static equity (PAT and other adjustments), the bag before
+// and after the move, the mover's margin after it, the tiles on the board
+// after it, the leave's size, vowels and blanks, and the unseen tiles' count
+// and vowel share. All but 7 are fixed for the position or follow from the
+// others, so loading folds them, and the normalization, into a first layer
+// over the 7 per-move inputs and a per-position bias.
+
+enum {
+  EQNET_NUM_INPUTS = 13,
+  EQNET_MAX_HIDDEN = 64,
+  // The per-move inputs, in this order: score, tiles played, leave value,
+  // the rest of the equity, leave size, leave vowels, leave blanks.
+  EQNET_NUM_MOVE_INPUTS = 7,
+};
+
+typedef struct EqNet EqNet;
+
+// The per-position part of the first layer (see eqnet_position_prepare).
+typedef struct EqNetPosition {
+  float bias[EQNET_MAX_HIDDEN];
+} EqNetPosition;
+
+// Reads a weights file written by eqnet_train.py with the context inputs.
+EqNet *eqnet_create(const char *path, ErrorStack *error_stack);
+void eqnet_destroy(EqNet *eqnet);
+const char *eqnet_get_path(const EqNet *eqnet);
+
+// Sets position's first-layer bias for a position with bag tiles in the bag
+// before the move, a margin (the mover's score less the opponent's) in
+// points, board_tiles on the board, and unseen_tiles unseen by the mover
+// (the bag and the opponent's rack) of which unseen_vowels are vowels.
+void eqnet_position_prepare(const EqNet *eqnet, EqNetPosition *position,
+                            int bag, double margin, int board_tiles,
+                            int unseen_tiles, int unseen_vowels);
+
+// The net's correction, in points, for a move in a prepared position: score
+// and leave_value in points, rest_of_equity the move's static equity less its
+// score and leave value, in points.
+float eqnet_eval(const EqNet *eqnet, const EqNetPosition *position, float score,
+                 int tiles_played, float leave_value, float rest_of_equity,
+                 int leave_size, int leave_vowels, int leave_blanks);
+
+#endif

@@ -2,6 +2,7 @@
 
 #include "../def/move_defs.h"
 #include "../util/io_util.h"
+#include "eqnet.h"
 #include "equity.h"
 #include "klv.h"
 #include "kwg.h"
@@ -44,6 +45,11 @@ struct Player {
   // The pool shift (see pool_shift.h): NULL and 0 for none.
   const PoolShiftTable *pool_shift_table;
   int pool_shift_weight;
+  // The static player's equity net (see eqnet.h), its slack and the largest
+  // bag it is used at: NULL when the player has none. Not owned.
+  const EqNet *eqnet;
+  Equity eqnet_slack;
+  int eqnet_max_bag;
 };
 
 void player_reset(Player *player) {
@@ -82,6 +88,9 @@ Player *player_create(const PlayersData *players_data,
   player->score = 0;
   player->rack = rack_create(ld_get_size(ld));
   player->known_rack_from_phonies = rack_create(ld_get_size(ld));
+  player->eqnet = NULL;
+  player->eqnet_slack = 0;
+  player->eqnet_max_bag = 0;
   player_update(players_data, player);
 
   return player;
@@ -107,6 +116,9 @@ Player *player_duplicate(const Player *player) {
   new_player->peg_adjust = player->peg_adjust;
   new_player->pool_shift_table = player->pool_shift_table;
   new_player->pool_shift_weight = player->pool_shift_weight;
+  new_player->eqnet = player->eqnet;
+  new_player->eqnet_slack = player->eqnet_slack;
+  new_player->eqnet_max_bag = player->eqnet_max_bag;
   return new_player;
 }
 
@@ -128,6 +140,9 @@ void player_copy(Player *dst, const Player *src) {
   dst->peg_adjust = src->peg_adjust;
   dst->pool_shift_table = src->pool_shift_table;
   dst->pool_shift_weight = src->pool_shift_weight;
+  dst->eqnet = src->eqnet;
+  dst->eqnet_slack = src->eqnet_slack;
+  dst->eqnet_max_bag = src->eqnet_max_bag;
 }
 
 void player_destroy(Player *player) {
@@ -208,6 +223,23 @@ void player_set_score(Player *player, Equity score) { player->score = score; }
 
 void player_set_pat(Player *player, const PATWeights *pat) {
   player->pat = pat;
+}
+
+void player_set_eqnet(Player *player, const EqNet *eqnet, Equity slack,
+                      int max_bag) {
+  player->eqnet = eqnet;
+  player->eqnet_slack = slack;
+  player->eqnet_max_bag = max_bag;
+}
+
+const EqNet *player_get_eqnet(const Player *player) { return player->eqnet; }
+
+Equity player_get_eqnet_slack(const Player *player) {
+  return player->eqnet_slack;
+}
+
+int player_get_eqnet_max_bag(const Player *player) {
+  return player->eqnet_max_bag;
 }
 
 void player_set_pat_usage(Player *player, bool disabled,

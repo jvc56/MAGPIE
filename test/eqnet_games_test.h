@@ -2,5 +2,6 @@
 #define EQNET_GAMES_TEST_H
 
 void test_eqnet_games(void);
+void test_eqnet_check(void);
 
 #endif

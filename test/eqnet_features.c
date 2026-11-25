@@ -1,15 +1,15 @@
 #include "eqnet_features.h"
+
 #include "../src/def/rack_defs.h"
 #include "../src/ent/bonus_square.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
-
 // How many of rack's tiles cross_set admits (a blank fits any square that
 // admits some letter), and their face score.
 static void eqnet_fit(const LetterDistribution *ld, uint64_t cross_set,
-                     const Rack *rack, double *count, double *score) {
+                      const Rack *rack, double *count, double *score) {
   *count = 0;
   *score = 0;
   bool any = false;
@@ -52,9 +52,8 @@ static void eqnet_fit(const LetterDistribution *ld, uint64_t cross_set,
 //  16 the best a leave tile makes on any one square
 //  17 the sum over the leave tiles admitted
 void eqnet_hook_features(const Board *pre, const Board *post,
-                               const LetterDistribution *ld,
-                               const Rack *unseen, const Rack *leave,
-                               double *hook) {
+                         const LetterDistribution *ld, const Rack *unseen,
+                         const Rack *leave, double *hook) {
   memset(hook, 0, EQNET_HOOK_FEATURES * sizeof(double));
   for (int row = 0; row < BOARD_DIM; row++) {
     for (int col = 0; col < BOARD_DIM; col++) {
@@ -97,9 +96,9 @@ void eqnet_hook_features(const Board *pre, const Board *post,
         double best_unseen = -1;
         double best_leave = -1;
         for (int ml = 0; ml < ld_get_size(ld); ml++) {
-          const bool fits =
-              ml == BLANK_MACHINE_LETTER ? (after & ~(uint64_t)1) != 0
-                                         : ((after >> ml) & 1) != 0;
+          const bool fits = ml == BLANK_MACHINE_LETTER
+                                ? (after & ~(uint64_t)1) != 0
+                                : ((after >> ml) & 1) != 0;
           if (!fits) {
             continue;
           }
@@ -130,4 +129,3 @@ void eqnet_hook_features(const Board *pre, const Board *post,
     }
   }
 }
-

@@ -38,6 +38,8 @@
 #include "dawg_packed_test.h"
 #include "embedding_lifecycle_test.h"
 #include "endgame_test.h"
+#include "eqnet_data_test.h"
+#include "eqnet_games_test.h"
 #include "equity_adjustment_test.h"
 #include "equity_test.h"
 #include "game_test.h"
@@ -93,8 +95,6 @@
 #include "rack_value_table_test.h"
 #include "random_variable_test.h"
 #include "shadow_test.h"
-#include "eqnet_data_test.h"
-#include "eqnet_games_test.h"
 #include "sim_benchmark_test.h"
 #include "sim_det_sweep_test.h"
 #include "sim_quality_test.h"
@@ -239,6 +239,7 @@ static TestEntry test_table[] = {
 static TestEntry on_demand_test_table[] = {
     {"eqnetdata", test_eqnet_data},
     {"eqnetgames", test_eqnet_games},
+    {"eqnetcheck", test_eqnet_check},
     {"xsdata", test_xs_data},
     {"pathmovelists", test_path_move_lists},
     {"egincremental", test_incremental_movegen_identical},

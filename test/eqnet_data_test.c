@@ -14,7 +14,7 @@
 //                   (default 2)
 //   EQNET_SET        extra settings, e.g. "-plies 2 -threads 12"
 #include "eqnet_data_test.h"
-#include "eqnet_features.h"
+
 #include "../src/def/bai_defs.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/pat_defs.h"
@@ -40,6 +40,7 @@
 #include "../src/impl/simmer.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
+#include "eqnet_features.h"
 #include "test_util.h"
 #include <assert.h>
 #include <math.h>
@@ -207,34 +208,30 @@ void test_eqnet_data(void) {
             const double weight = stat_get_total_weight(eq_stat);
             game_copy(after, game);
             play_move_without_drawing_tiles(move, after);
-            const Rack *leave =
-                player_get_rack(game_get_player(after, mover));
+            const Rack *leave = player_get_rack(game_get_player(after, mover));
             eqnet_counts(game, leave, leave_counts);
             memset(features, 0, sizeof(features));
             if (pat != NULL) {
               pat_extract_features(
-                  board_get_readonly_lanes(game_get_board(after), 0), ld,
-                  leave, pat, RACK_SIZE, features);
+                  board_get_readonly_lanes(game_get_board(after), 0), ld, leave,
+                  pat, RACK_SIZE, features);
             }
-            fprintf(out, "C %d %d %.4f %.4f %.5f %.3f %d %d %.3f %s F", position,
-                    simmed_play_get_play_index_by_sort_type(simmed),
-                    stat_get_mean(eq_stat),
-                    weight > 1 ? stat_get_stdev(eq_stat) /
-                                     sqrt(weight)
-                               : 0.0,
-                    stat_get_mean(win_stat),
-                    (double)move_get_equity(move) / 1000.0,
-                    equity_to_int(move_get_score(move)),
-                    move_get_tiles_played(move),
-                    (double)klv_get_leave_value(klv, leave) / 1000.0,
-                    leave_counts);
+            fprintf(
+                out, "C %d %d %.4f %.4f %.5f %.3f %d %d %.3f %s F", position,
+                simmed_play_get_play_index_by_sort_type(simmed),
+                stat_get_mean(eq_stat),
+                weight > 1 ? stat_get_stdev(eq_stat) / sqrt(weight) : 0.0,
+                stat_get_mean(win_stat), (double)move_get_equity(move) / 1000.0,
+                equity_to_int(move_get_score(move)),
+                move_get_tiles_played(move),
+                (double)klv_get_leave_value(klv, leave) / 1000.0, leave_counts);
             for (int feature_idx = 0; feature_idx < PAT_NUM_FEATURES;
                  feature_idx++) {
               fprintf(out, " %d", features[feature_idx]);
             }
             double hook[EQNET_HOOK_FEATURES];
             eqnet_hook_features(game_get_board(game), game_get_board(after), ld,
-                               &unseen, leave, hook);
+                                &unseen, leave, hook);
             fprintf(out, " X");
             for (int hook_idx = 0; hook_idx < EQNET_HOOK_FEATURES; hook_idx++) {
               fprintf(out, " %.4g", hook[hook_idx]);

@@ -928,6 +928,7 @@ void generate_moves_for_game_override_record_type(
       .target_equity = EQUITY_MAX_VALUE,
       .disable_pat = args->disable_pat,
       .pat_disabled_classes_mask = args->pat_disabled_classes_mask,
+      .use_eqnet = args->use_eqnet,
   };
 
   generate_moves(&args_with_overwritten_record_and_sort);
@@ -978,10 +979,13 @@ const Move *get_top_equity_move(Game *game, MoveList *move_list) {
 // turn it could and reported its lowest-ranked plays as its analysis.
 const Move *get_top_move_for_player_on_turn(Game *game, MoveList *move_list,
                                             bool record_all) {
+  // The player's equity net, if any, ranks the move it plays (see
+  // MoveGenArgs.use_eqnet); recording every move ranks by static equity.
   const MoveGenArgs args = {.game = game,
                             .move_list = move_list,
                             .eq_margin_movegen = 0,
-                            .target_equity = EQUITY_MAX_VALUE};
+                            .target_equity = EQUITY_MAX_VALUE,
+                            .use_eqnet = !record_all};
   generate_moves_for_game_override_record_type(
       &args, record_all ? MOVE_RECORD_ALL : MOVE_RECORD_BEST);
   if (record_all) {

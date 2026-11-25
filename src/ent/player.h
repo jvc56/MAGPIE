@@ -2,6 +2,7 @@
 #define PLAYER_H
 
 #include "../def/move_defs.h"
+#include "eqnet.h"
 #include "klv.h"
 #include "kwg.h"
 #include "pat.h"
@@ -70,6 +71,15 @@ void player_add_to_score(Player *player, Equity score);
 // (e.g. comparing two candidate weights files' own self-consistent
 // rollouts), not for real gameplay, which loads PAT once per position.
 void player_set_pat(Player *player, const PATWeights *pat);
+// The static player's equity net (see eqnet.h and MoveGen.eqnet): its
+// correction, clamped at slack, is added to each move's equity when the bag
+// holds more than RACK_SIZE and at most max_bag tiles. NULL for none. Not
+// owned.
+void player_set_eqnet(Player *player, const EqNet *eqnet, Equity slack,
+                      int max_bag);
+const EqNet *player_get_eqnet(const Player *player);
+Equity player_get_eqnet_slack(const Player *player);
+int player_get_eqnet_max_bag(const Player *player);
 
 // Switches whether this player's move generation uses PAT and which classes
 // it suppresses, until the next player_update. A sim sets this on its

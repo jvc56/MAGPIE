@@ -658,8 +658,9 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
     const bool has_precomputed_equity = get_wmp_equity_without_move(
         gen, score, leave_value, &precomputed_equity);
     if (has_precomputed_equity &&
-        precomputed_equity + pat_eval_utility_bound(gen->pat_ctx) <
-            move_get_equity(gen_get_readonly_best_move(gen))) {
+        (int64_t)precomputed_equity + pat_eval_utility_bound(gen->pat_ctx) +
+                gen->eqnet_slack <
+            (int64_t)move_get_equity(gen_get_readonly_best_move(gen))) {
       return;
     }
     Move *current_move = gen_get_current_move(gen);
@@ -692,6 +693,10 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
                                  ? precomputed_equity
                                  : get_move_equity_for_sort_type_wmp(
                                        gen, current_move, leave_value);
+    }
+    if (gen->eqnet != NULL) {
+      move_equity_or_score =
+          gen_eqnet_ranking_value(gen, current_move, move_equity_or_score);
     }
     move_set_equity(current_move, move_equity_or_score);
     // A best move carried in from an earlier generation (see
@@ -3266,6 +3271,48 @@ static inline void gen_set_pool_shift(MoveGen *gen, const Game *game,
   }
 }
 
+// Sets up the player's equity net for this generation, or leaves it off
+// (see MoveGenArgs.use_eqnet).
+static void gen_load_eqnet(MoveGen *gen, const MoveGenArgs *args,
+                           const Player *player, const Player *opponent) {
+  gen->eqnet = NULL;
+  gen->eqnet_slack = 0;
+  const EqNet *eqnet = player_get_eqnet(player);
+  if (eqnet == NULL || !args->use_eqnet ||
+      gen->move_record_type != MOVE_RECORD_BEST ||
+      gen->move_sort_type != MOVE_SORT_EQUITY || gen->stop_on_threshold ||
+      args->best_move_carry != NULL || args->skip_lanes != 0 ||
+      args->skip_anchor_cols != NULL || args->anchor_equity_caps != NULL) {
+    return;
+  }
+  const int bag = bag_get_letters(game_get_bag(args->game));
+  const int board_tiles = board_get_tiles_played(gen->board);
+  if (bag <= RACK_SIZE || bag > player_get_eqnet_max_bag(player) ||
+      board_tiles == 0) {
+    return;
+  }
+  // The mover's unseen tiles: everything not on the board or its rack.
+  uint8_t unseen_counts[MAX_ALPHABET_SIZE];
+  pat_compute_unseen_counts(gen->board_lanes, &gen->ld, &gen->player_rack,
+                            unseen_counts);
+  int unseen = 0;
+  int unseen_vowels = 0;
+  for (int ml = 0; ml < ld_get_size(&gen->ld); ml++) {
+    unseen += unseen_counts[ml];
+    if (ml != BLANK_MACHINE_LETTER &&
+        ld_get_is_vowel(&gen->ld, (MachineLetter)ml)) {
+      unseen_vowels += unseen_counts[ml];
+    }
+  }
+  eqnet_position_prepare(
+      eqnet, &gen->eqnet_position, bag,
+      equity_to_double(player_get_score(player) - player_get_score(opponent)),
+      board_tiles, unseen, unseen_vowels);
+  rack_copy(&gen->eqnet_rack, &gen->player_rack);
+  gen->eqnet = eqnet;
+  gen->eqnet_slack = player_get_eqnet_slack(player);
+}
+
 void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   gen->skip_anchor_cols = args->skip_anchor_cols;
   gen->anchor_equity_caps = args->anchor_equity_caps;
@@ -3517,6 +3564,7 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
       move_record_type_is_best_small(gen->move_record_type) && !gen->is_wordsmog
           ? args->lane_shadow_cache
           : NULL;
+  gen_load_eqnet(gen, args, player, opponent);
 }
 
 // Pool shift (see pool_shift.h). A pool-shifted generation fills the leave

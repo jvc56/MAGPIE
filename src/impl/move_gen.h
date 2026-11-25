@@ -102,6 +102,12 @@ typedef struct MoveGenArgs {
   const Equity *anchor_equity_caps;
   // Optional shifts already computed by the census for this exact position.
   const PoolShiftRack *rack_shift;
+  // Whether a static player's choice of move uses the player's equity net,
+  // if it has one (see MoveGen.eqnet). Only MOVE_RECORD_BEST by equity, with
+  // no target equity, carried best moves, skipped lanes or anchors, or
+  // anchor caps, while the bag holds more than RACK_SIZE tiles, at most the
+  // player's eqnet max bag, and the board has tiles. Default false.
+  bool use_eqnet;
 } MoveGenArgs;
 
 // The hash of each lane of the game's board as the best-move carry computes
