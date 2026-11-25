@@ -3,17 +3,27 @@
 
 #include "../src/ent/board.h"
 #include "../src/ent/letter_distribution.h"
+#include "../src/ent/move.h"
 #include "../src/ent/rack.h"
 
 // Research only (lab/eqnet): features shared by eqnetdata and eqnetgames.
 enum {
   EQNET_HOOK_FEATURES = 18,
+  EQNET_BINGO_FEATURES = 6,
 };
 
 // The hook features of a move: see the definition.
 void eqnet_hook_features(const Board *pre, const Board *post,
                          const LetterDistribution *ld, const Rack *unseen,
                          const Rack *leave, double *hook);
+
+// Bingo-window features of a board for a player who has not seen unseen's
+// tiles: see the definition.
+void eqnet_bingo_features(const Board *board, const LetterDistribution *ld,
+                          const Rack *unseen, double *bingo);
+
+// The leave of move from rack (tiles kept, exchanges included).
+void eqnet_move_leave(const Move *move, const Rack *rack, Rack *leave);
 
 // The -pat setting for the harnesses: $EQNET_PAT, or auto.
 const char *eqnet_pat_setting(void);

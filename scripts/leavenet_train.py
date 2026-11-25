@@ -45,14 +45,18 @@ def features(d):
 
 
 def main():
-    save, hidden, paths = None, 32, []
+    save, hidden, hidden2, paths = None, 32, None, []
     for arg in sys.argv[1:]:
         if arg.startswith("--save="):
             save = arg.split("=", 1)[1]
         elif arg.startswith("--hidden="):
             hidden = int(arg.split("=", 1)[1])
+        elif arg.startswith("--hidden2="):
+            hidden2 = int(arg.split("=", 1)[1])
         else:
             paths.append(arg)
+    if hidden2 is None:
+        hidden2 = hidden
     pos_rows, cand = f.load(paths)
     d = f.build(pos_rows, cand)
     x = features(d)
@@ -72,15 +76,15 @@ def main():
     pid_te, npos_te = remap(te)
     base = f.evaluate(pid_te, sim[te], static[te], npos_te)
     pred = f.mlp(x[tr], target[tr], pid_tr, npos_tr, x[te],
-                 hidden=(hidden, hidden))
+                 hidden=(hidden, hidden2))
     reg = f.evaluate(pid_te, sim[te], static[te] + pred, npos_te)
     diff = reg - base
-    print(f"inputs {x.shape[1]} hidden {hidden}: held-out regret "
+    print(f"inputs {x.shape[1]} hidden {hidden}x{hidden2}: held-out regret "
           f"{reg.mean():.3f} vs static {base.mean():.3f}: "
           f"{diff.mean():+.3f} +/- {1.96 * diff.std(ddof=1) / np.sqrt(len(diff)):.3f}")
     if save:
         pid_all, npos_all = remap(np.ones(len(pid), bool))
-        f.mlp(x, target, pid_all, npos_all, x[:1], hidden=(hidden, hidden),
+        f.mlp(x, target, pid_all, npos_all, x[:1], hidden=(hidden, hidden2),
               save=save)
         print(f"saved {save} from all {npos_all} positions")
 

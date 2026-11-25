@@ -41,6 +41,10 @@ def load(paths):
                                          unseen=counts(p[7]),
                                          rack=counts(p[8]))
                 elif line.startswith("C "):
+                    bingo = None
+                    if " B " in line:
+                        line, bingo_text = line.split(" B ")
+                        bingo = np.array(bingo_text.split(), dtype=np.float32)
                     head, feats = line.split(" F ")
                     hook = None
                     if " X " in feats:
@@ -52,7 +56,7 @@ def load(paths):
                                  float(p[5]), float(p[6]), int(p[7]),
                                  int(p[8]), float(p[9]), counts(p[10]),
                                  np.array(feats.split(), dtype=np.float32),
-                                 hook))
+                                 hook, bingo))
     return pos_rows, cand
 
 
@@ -94,6 +98,10 @@ def build(pos_rows, cand):
     }
     if has_hook:
         groups["hook"] = np.log1p(np.stack([c[11] for c in cand]))
+    if all(c[12] is not None for c in cand):
+        # The leave's pool shift, then 6 bingo-window features before the
+        # move and 6 after (eqnet_bingo_features).
+        groups["bingo"] = np.stack([c[12] for c in cand])
     return dict(pid=pid, sim=sim, win=win, static=static, game=game,
                 groups=groups, npos=len(keys))
 

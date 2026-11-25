@@ -29,6 +29,7 @@
 #include "../src/ent/pat.h"
 #include "../src/ent/pat_features.h"
 #include "../src/ent/player.h"
+#include "../src/ent/pool_shift.h"
 #include "../src/ent/rack.h"
 #include "../src/ent/sim_args.h"
 #include "../src/ent/sim_results.h"
@@ -208,7 +209,9 @@ void test_eqnet_data(void) {
             const double weight = stat_get_total_weight(eq_stat);
             game_copy(after, game);
             play_move_without_drawing_tiles(move, after);
-            const Rack *leave = player_get_rack(game_get_player(after, mover));
+            Rack leave_rack;
+            eqnet_move_leave(move, player_get_rack(mover_player), &leave_rack);
+            const Rack *leave = &leave_rack;
             eqnet_counts(game, leave, leave_counts);
             memset(features, 0, sizeof(features));
             if (pat != NULL) {
@@ -235,6 +238,26 @@ void test_eqnet_data(void) {
             fprintf(out, " X");
             for (int hook_idx = 0; hook_idx < EQNET_HOOK_FEATURES; hook_idx++) {
               fprintf(out, " %.4g", hook[hook_idx]);
+            }
+            // The leave's pool shift (to split PAT from it), then the
+            // bingo windows before and after the move.
+            const PoolShiftTable *shift_table =
+                player_get_pool_shift_table(mover_player);
+            const Equity shift =
+                shift_table == NULL
+                    ? 0
+                    : pool_shift_get_leave_shift(
+                          shift_table, klv,
+                          player_get_pool_shift_weight(mover_player), ld, bag,
+                          opp_rack, leave, RACK_SIZE, bag_tiles);
+            fprintf(out, " B %.3f", equity_to_double(shift));
+            double bingo[EQNET_BINGO_FEATURES];
+            for (int side = 0; side < 2; side++) {
+              eqnet_bingo_features(game_get_board(side == 0 ? game : after), ld,
+                                   &unseen, bingo);
+              for (int idx = 0; idx < EQNET_BINGO_FEATURES; idx++) {
+                fprintf(out, " %.4g", bingo[idx]);
+              }
             }
             fprintf(out, "\n");
           }

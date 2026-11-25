@@ -167,21 +167,6 @@ static double eqnet_net_eval(const EqnetNet *net, const float *inputs) {
 }
 
 // The leave a move keeps from rack.
-static void eqnet_move_leave(const Move *move, const Rack *rack, Rack *leave) {
-  rack_copy(leave, rack);
-  const int type = move_get_type(move);
-  for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
-    const MachineLetter ml = move_get_tile(move, tile_idx);
-    if (type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
-      if (ml != PLAYED_THROUGH_MARKER) {
-        rack_take_letter(leave, get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
-      }
-    } else if (type == GAME_EVENT_EXCHANGE) {
-      rack_take_letter(leave, ml);
-    }
-  }
-}
-
 // Running sums of the inputs over re-ranked candidates, for checking them
 // against the training means (EQNET_DEBUG).
 static double eqnet_input_sums[EQNET_HOOK_INPUTS];

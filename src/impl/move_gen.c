@@ -3283,7 +3283,8 @@ static void gen_load_leave_net(MoveGen *gen, const MoveGenArgs *args,
   const int board_tiles = board_get_tiles_played(gen->board);
   if (gen->pool_shift_table == NULL ||
       gen->move_sort_type != MOVE_SORT_EQUITY || bag <= RACK_SIZE ||
-      board_tiles == 0 || ld_get_size(&gen->ld) != EQNET_LEAVE_NUM_LETTERS) {
+      bag > player_get_eqnet_max_bag(player) || board_tiles == 0 ||
+      ld_get_size(&gen->ld) != EQNET_LEAVE_NUM_LETTERS) {
     return;
   }
   uint8_t unseen_counts[MAX_ALPHABET_SIZE];
