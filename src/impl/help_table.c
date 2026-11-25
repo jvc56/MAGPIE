@@ -114,6 +114,9 @@ static const HelpOptionRow pat_rows[] = {
     HELP_PLAYER_ROW(PAT_ROLLOUT_CLASSES, PAT_ROLLOUT_CLASSES),
     HELP_PLAYER_ROW(PAT_ROLLOUT_FAST, PAT_ROLLOUT_FAST),
     HELP_ROW(PAT_LABEL_PLIES),
+    HELP_PLAYER_ROW(EQNET, EQNET),
+    HELP_ROW(EQNET_SLACK),
+    HELP_ROW(EQNET_MAX_BAG),
 };
 
 static const HelpOptionRow analyze_rows[] = {

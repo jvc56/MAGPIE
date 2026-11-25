@@ -1403,12 +1403,11 @@ static void add_pat_help_arg(arg_token_t arg_token, const char **usages,
     usages[0] = "<weights_file_or_none>";
     examples[0] = "data/strategy/CSW24.eqnet";
     examples[1] = "none";
-    *text = "Specifies an equity net for both players ('eqnet') or for one "
-            "('eqnet1', 'eqnet2', which override 'eqnet'): a small net that "
-            "corrects a static player's equity for its move from the move "
-            "and the position. It applies only to a static player's choice "
-            "of move, while the bag holds more than 7 tiles and at most "
-            "'eqnetmaxbag'. none (the default) plays without one.";
+    *text = "Specifies a static player's equity net, a small net that "
+            "corrects its moves' equities. 'eqnet1' and 'eqnet2' override "
+            "'eqnet' for one player. It applies only to a static player's "
+            "choice of move, while the bag holds more than 7 tiles and at "
+            "most 'eqnetmaxbag'. none (the default) plays without one.";
     break;
   case ARG_TOKEN_EQNET_SLACK:
     usages[0] = "<points>";
