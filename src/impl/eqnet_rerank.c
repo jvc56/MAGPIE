@@ -600,7 +600,8 @@ const Move *eqnet_rerank_top_move(Game *game, const EqNet *eqnet,
     }
     move_idx++;
   }
-  if (count <= 1 || static_idx < 0) {
+  if (count <= 1 || static_idx < 0 ||
+      getenv("MAGPIE_RERANK_SKIP_SCORE") != NULL) {
     return static_best;
   }
   const int best_idx = rerank_best_index(game, eqnet, candidates, count, undo);
