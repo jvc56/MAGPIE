@@ -26,7 +26,13 @@
 
 enum {
   EQNET_RERANK_BINGO_FEATURES = 6,
+  // With the second window set (see eqnet_bingo_features2 in
+  // test/eqnet_features.c), six more per lane: fillable seven-tile and
+  // eight-letter windows, whether the lane has one, and their playability by
+  // rack, alone and times the word multiplier.
+  EQNET_RERANK_LANE_FEATURES = 12,
   EQNET_RERANK_HOOK_FEATURES = 18,
+  EQNET_RERANK_MAX_UNSEEN = 128,
 };
 
 typedef struct EqRerankPosition {
@@ -45,18 +51,26 @@ typedef struct EqRerankPosition {
   int board_tiles;
   double margin;
   bool hook_inputs;
+  // Whether the net reads the second window set, and for it the chance
+  // that a rack drawn from the unseen tiles holds one of a given number of
+  // them.
+  bool window2;
+  double rack_holds[EQNET_RERANK_MAX_UNSEEN];
   // Each lane's bingo-window features before the move, by direction and
   // row or column, and their totals.
-  double lane_features[2][BOARD_DIM][EQNET_RERANK_BINGO_FEATURES];
+  double lane_features[2][BOARD_DIM][EQNET_RERANK_LANE_FEATURES];
   // By direction and lane, the squares that hold tiles (bit = position
   // along the lane).
   uint16_t lane_tiles[2][BOARD_DIM];
-  double before[EQNET_RERANK_BINGO_FEATURES];
+  double before[EQNET_RERANK_LANE_FEATURES];
 } EqRerankPosition;
 
 // Loads the position of the player on turn.
 void eqnet_rerank_position_load(EqRerankPosition *position, const Game *game,
                                 bool hook_inputs);
+// The same for a net of num_inputs inputs (see eqnet.h).
+void eqnet_rerank_position_load_for(EqRerankPosition *position,
+                                    const Game *game, int num_inputs);
 
 // Fills the net's inputs for move, in the weights file's order. Plays the
 // move on game and takes it back, through undo.

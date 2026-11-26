@@ -40,7 +40,10 @@ enum {
   // bingo-window inputs, then, in its larger form, 18 hook inputs.
   EQNET_RERANK_WINDOW_INPUTS = 26,
   EQNET_RERANK_HOOK_INPUTS = 44,
-  EQNET_RERANK_MAX_INPUTS = 44,
+  // The second window set (fillable counts, both playabilities): 13 context
+  // inputs, 20 window inputs, 18 hook inputs.
+  EQNET_RERANK_HOOK2_INPUTS = 51,
+  EQNET_RERANK_MAX_INPUTS = 51,
   // How many of static's best moves a rerank net scores unless
   // MAGPIE_RERANK_K says otherwise.
   EQNET_RERANK_DEFAULT_TOP_K = 15,

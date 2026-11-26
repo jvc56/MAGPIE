@@ -109,7 +109,8 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
             ((int)sizes[0] == EQNET_NUM_INPUTS ||
              (int)sizes[0] == EQNET_LEAVE_NUM_INPUTS ||
              (int)sizes[0] == EQNET_RERANK_WINDOW_INPUTS ||
-             (int)sizes[0] == EQNET_RERANK_HOOK_INPUTS) &&
+             (int)sizes[0] == EQNET_RERANK_HOOK_INPUTS ||
+             (int)sizes[0] == EQNET_RERANK_HOOK2_INPUTS) &&
             (int)sizes[3] == 1 && sizes[1] >= 1 &&
             sizes[1] <= EQNET_MAX_HIDDEN && sizes[2] >= 1 &&
             sizes[2] <= EQNET_MAX_HIDDEN;
@@ -126,7 +127,8 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
     num_inputs = (int)sizes[0];
     eqnet->leave_net = num_inputs == EQNET_LEAVE_NUM_INPUTS;
     eqnet->rerank_net = num_inputs == EQNET_RERANK_WINDOW_INPUTS ||
-                        num_inputs == EQNET_RERANK_HOOK_INPUTS;
+                        num_inputs == EQNET_RERANK_HOOK_INPUTS ||
+                        num_inputs == EQNET_RERANK_HOOK2_INPUTS;
     eqnet->num_inputs = num_inputs;
     eqnet->rerank_top_k = EQNET_RERANK_DEFAULT_TOP_K;
     const char *top_k_text = getenv("MAGPIE_RERANK_K");

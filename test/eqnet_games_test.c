@@ -135,7 +135,8 @@ static void eqnet_net_load(EqnetNet *net, const char *path) {
        net->sizes[0] != EQNET_WINDOW_HOOK_INPUTS &&
        net->sizes[0] != EQNET_WINDOW2_HOOK_INPUTS &&
        net->sizes[0] != EQNET_LEAVE_NUM_INPUTS) ||
-      net->sizes[net->num_layers] != 1) {
+      (net->sizes[net->num_layers] != 1 &&
+       net->sizes[net->num_layers] != 2)) {
     log_fatal("eqnetgames: expected %d or %d inputs and 1 output",
               EQNET_CONTEXT_INPUTS, EQNET_HOOK_INPUTS);
   }
@@ -163,6 +164,14 @@ static void eqnet_net_destroy(EqnetNet *net) {
 }
 
 // The net's correction, in points, for one candidate's inputs.
+// A two-head net's second output: win probability, in percent, up to a
+// constant for the position.
+static double eqnet_net_win_output = 0;
+// With a two-head net, a candidate ranks by its win output plus its spread
+// value (static equity plus the spread output) divided by this; 0 ranks by
+// the spread value alone.
+static double eqnet_spread_per_win = 0;
+
 static double eqnet_net_eval(const EqnetNet *net, const float *inputs) {
   float acts[EQNET_NET_MAX_WIDTH];
   float next[EQNET_NET_MAX_WIDTH];
@@ -184,6 +193,7 @@ static double eqnet_net_eval(const EqnetNet *net, const float *inputs) {
     }
     memcpy(acts, next, sizeof(float) * (size_t)fan_out);
   }
+  eqnet_net_win_output = net->sizes[net->num_layers] == 2 ? acts[1] : 0;
   return acts[0];
 }
 
@@ -300,7 +310,7 @@ static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
   }
   EqRerankPosition engine_position;
   if (eqnet_compare) {
-    eqnet_rerank_position_load(&engine_position, game, hook_inputs);
+    eqnet_rerank_position_load_for(&engine_position, game, net->sizes[0]);
   }
   Rack leave;
   int best_idx = 0;
@@ -403,7 +413,10 @@ static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
       eqnet_input_sums[input_idx] += inputs[input_idx];
     }
     eqnet_input_count++;
-    const double value = equity + scale * eqnet_net_eval(net, inputs);
+    double value = equity + scale * eqnet_net_eval(net, inputs);
+    if (net->sizes[net->num_layers] == 2 && eqnet_spread_per_win > 0) {
+      value = eqnet_net_win_output + value / eqnet_spread_per_win;
+    }
     if (value > best_value) {
       best_value = value;
       best_idx = move_idx;
@@ -484,6 +497,8 @@ void test_eqnet_games(void) {
   }
   EqnetNet net = {0};
   eqnet_net_load(&net, weights_path);
+  eqnet_spread_per_win =
+      (double)eqnet_games_env_int("EQNET_SPREAD_PER_WIN", 0);
   eqnet_compare = eqnet_games_env_int("EQNET_COMPARE", 0) != 0;
   if (eqnet_compare) {
     eqnet_compare_undo = malloc_or_die(sizeof(MoveUndo));

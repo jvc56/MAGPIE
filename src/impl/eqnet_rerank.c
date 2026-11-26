@@ -30,6 +30,11 @@
 enum {
   RERANK_CONTEXT_INPUTS = 13,
   RERANK_WINDOW_INPUTS = 2 * EQNET_RERANK_BINGO_FEATURES + 1,
+  // The second window set: nine columns as change and after, then two
+  // playability-times-power terms.
+  RERANK_WINDOW2_COLUMNS = 9,
+  RERANK_WINDOW2_INPUTS = 2 * RERANK_WINDOW2_COLUMNS + 2,
+  RERANK_MAX_CHECKED_SQUARES = 4,
   RERANK_SQUARES_PER_BOARD = BOARD_DIM * BOARD_DIM,
   // CSW24 machine letters.
   RERANK_LETTER_S = 19,
@@ -37,6 +42,9 @@ enum {
 };
 
 static const int rerank_vowels[RERANK_NUM_VOWELS] = {1, 5, 9, 15, 21};
+// The lane features the second window set reads, in its order.
+static const int rerank_window2_columns[RERANK_WINDOW2_COLUMNS] = {
+    6, 1, 9, 7, 3, 10, 8, 5, 11};
 
 static inline int rerank_lowest_bit(uint64_t bits) {
 #if defined(__has_builtin) && __has_builtin(__builtin_ctzll)
@@ -70,38 +78,69 @@ static inline int rerank_admitted(const EqRerankPosition *position,
   return count;
 }
 
-// The share of the unseen tiles that a square with cross_set admits.
-static inline double rerank_share(const EqRerankPosition *position,
-                                  uint64_t cross_set) {
-  if (position->unseen_total == 0) {
-    return 0;
+// Whether distinct tiles of remaining can go on the squares with these
+// cross sets, from square_idx on: each a letter the square admits, or a
+// blank.
+static bool rerank_fillable(const EqRerankPosition *position,
+                            const uint64_t *cross_sets, int count,
+                            int square_idx, int *remaining) {
+  if (square_idx == count) {
+    return true;
   }
-  const int count = rerank_admitted(position, cross_set, position->unseen,
-                                    position->unseen_total);
-  if (count == position->unseen_total) {
-    return 1.0;
+  uint64_t letters = cross_sets[square_idx] & position->letters_mask;
+  if (letters == 0) {
+    return false;
   }
-  return (double)count / (double)position->unseen_total;
+  if (remaining[BLANK_MACHINE_LETTER] > 0) {
+    remaining[BLANK_MACHINE_LETTER]--;
+    const bool ok = rerank_fillable(position, cross_sets, count,
+                                    square_idx + 1, remaining);
+    remaining[BLANK_MACHINE_LETTER]++;
+    if (ok) {
+      return true;
+    }
+  }
+  while (letters != 0) {
+    const int ml = rerank_lowest_bit(letters);
+    letters &= letters - 1;
+    if (remaining[ml] == 0) {
+      continue;
+    }
+    remaining[ml]--;
+    const bool ok = rerank_fillable(position, cross_sets, count,
+                                    square_idx + 1, remaining);
+    remaining[ml]++;
+    if (ok) {
+      return true;
+    }
+  }
+  return false;
 }
 
-// The bingo-window features of one lane (see eqnet_bingo_features in
-// test/eqnet_features.c). squares are the lane's, in the board's squares for
-// its direction; tiles has a bit for each square of the lane that holds a
-// tile, and beside one for each that has a tile in a lane beside this one.
+// The bingo-window features of one lane (see eqnet_bingo_features and
+// eqnet_bingo_features2 in test/eqnet_features.c). squares are the lane's,
+// in the board's squares for its direction; tiles has a bit for each square
+// of the lane that holds a tile, and beside one for each that has a tile in
+// a lane beside this one. The second six are filled only for a net that
+// reads them.
 static void rerank_lane_features(const EqRerankPosition *position,
                                  const Square *squares, uint32_t tiles,
                                  uint32_t beside, double *features) {
-  memset(features, 0, EQNET_RERANK_BINGO_FEATURES * sizeof(double));
+  memset(features, 0, EQNET_RERANK_LANE_FEATURES * sizeof(double));
   // An empty square with a tile across the lane.
   const uint32_t touching = beside & ~tiles;
   if (tiles == 0 && touching == 0) {
     return;
   }
+  const bool window2 = position->window2;
+  const int total = position->unseen_total;
   double shares[BOARD_DIM];
+  int counts[BOARD_DIM];
   int word_mults[BOARD_DIM];
   // The empty squares whose share and multiplier are computed.
   uint32_t known = 0;
   bool lane_has_window = false;
+  bool lane_has_fillable = false;
   for (int length = RACK_SIZE; length <= RACK_SIZE + 1; length++) {
     const uint32_t span = ((uint32_t)1 << length) - 1;
     for (int start = 0; start + length <= BOARD_DIM; start++) {
@@ -123,7 +162,10 @@ static void rerank_lane_features(const EqRerankPosition *position,
         continue;
       }
       double playability = 1;
+      double by_rack = 1;
       int word_mult = 1;
+      uint64_t constrained[RACK_SIZE];
+      int num_constrained = 0;
       for (int pos = start; pos < end; pos++) {
         const uint32_t bit = (uint32_t)1 << pos;
         if ((tiles & bit) != 0) {
@@ -131,12 +173,23 @@ static void rerank_lane_features(const EqRerankPosition *position,
         }
         if ((known & bit) == 0) {
           known |= bit;
-          shares[pos] = rerank_share(position, squares[pos].cross_set);
+          counts[pos] =
+              total == 0 ? 0
+                         : rerank_admitted(position, squares[pos].cross_set,
+                                           position->unseen, total);
+          shares[pos] = counts[pos] == total && total > 0
+                            ? 1.0
+                            : (total == 0 ? 0
+                                          : (double)counts[pos] / (double)total);
           word_mults[pos] =
               bonus_square_get_word_multiplier(squares[pos].bonus_square);
         }
         playability *= shares[pos];
         word_mult *= word_mults[pos];
+        if (window2 && shares[pos] < 1) {
+          by_rack *= position->rack_holds[counts[pos]];
+          constrained[num_constrained++] = squares[pos].cross_set;
+        }
       }
       lane_has_window = true;
       if (length == RACK_SIZE) {
@@ -147,9 +200,27 @@ static void rerank_lane_features(const EqRerankPosition *position,
         features[3] += playability;
       }
       features[5] += playability * word_mult;
+      if (!window2 || total < RACK_SIZE || playability <= 0) {
+        continue;
+      }
+      if (num_constrained >= 2 &&
+          num_constrained <= RERANK_MAX_CHECKED_SQUARES) {
+        int remaining[MAX_ALPHABET_SIZE];
+        memcpy(remaining, position->unseen,
+               sizeof(int) * (size_t)ld_get_size(position->ld));
+        if (!rerank_fillable(position, constrained, num_constrained, 0,
+                             remaining)) {
+          continue;
+        }
+      }
+      lane_has_fillable = true;
+      features[length == RACK_SIZE ? 6 : 7] += 1;
+      features[length == RACK_SIZE ? 9 : 10] += by_rack;
+      features[11] += by_rack * word_mult;
     }
   }
   features[4] = lane_has_window ? 1 : 0;
+  features[8] = lane_has_fillable ? 1 : 0;
 }
 
 // The tiles in the lanes beside lane.
@@ -165,6 +236,14 @@ static inline const Square *rerank_sub_board(const Board *board, int dir) {
 
 void eqnet_rerank_position_load(EqRerankPosition *position, const Game *game,
                                 bool hook_inputs) {
+  eqnet_rerank_position_load_for(
+      position, game,
+      hook_inputs ? EQNET_RERANK_HOOK_INPUTS : EQNET_RERANK_WINDOW_INPUTS);
+}
+
+void eqnet_rerank_position_load_for(EqRerankPosition *position,
+                                    const Game *game, int num_inputs) {
+  const bool hook_inputs = num_inputs != EQNET_RERANK_WINDOW_INPUTS;
   const LetterDistribution *ld = game_get_ld(game);
   const int ld_size = ld_get_size(ld);
   const int mover = game_get_player_on_turn_index(game);
@@ -175,6 +254,7 @@ void eqnet_rerank_position_load(EqRerankPosition *position, const Game *game,
   const Board *board = game_get_board(game);
   position->ld = ld;
   position->hook_inputs = hook_inputs;
+  position->window2 = num_inputs == EQNET_RERANK_HOOK2_INPUTS;
   position->unseen_total = 0;
   position->letters_mask = 0;
   for (int ml = 0; ml < ld_size; ml++) {
@@ -199,6 +279,20 @@ void eqnet_rerank_position_load(EqRerankPosition *position, const Game *game,
   position->board_tiles = board_get_tiles_played(board);
   position->margin =
       (double)(player_get_score(player) - player_get_score(opponent)) / 1000.0;
+  if (position->window2) {
+    // The chance that a rack drawn from the unseen tiles holds at least one
+    // of count of them.
+    const int total = position->unseen_total;
+    for (int count = 0; count <= total && count < EQNET_RERANK_MAX_UNSEEN;
+         count++) {
+      double miss = 1;
+      for (int drawn = 0; drawn < RACK_SIZE && drawn < total; drawn++) {
+        const int others = total - count - drawn;
+        miss *= others > 0 ? (double)others / (double)(total - drawn) : 0;
+      }
+      position->rack_holds[count] = 1 - miss;
+    }
+  }
   memset(position->before, 0, sizeof(position->before));
   memset(position->lane_tiles, 0, sizeof(position->lane_tiles));
   const Square *rows = rerank_sub_board(board, 0);
@@ -218,7 +312,7 @@ void eqnet_rerank_position_load(EqRerankPosition *position, const Game *game,
                            position->lane_tiles[dir][lane],
                            rerank_beside(position->lane_tiles[dir], lane),
                            features);
-      for (int idx = 0; idx < EQNET_RERANK_BINGO_FEATURES; idx++) {
+      for (int idx = 0; idx < EQNET_RERANK_LANE_FEATURES; idx++) {
         position->before[idx] += features[idx];
       }
     }
@@ -373,15 +467,27 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
   inputs[12] = (float)((double)position->unseen_vowels /
                        (unseen_total > 1 ? unseen_total : 1));
   float *window_inputs = inputs + RERANK_CONTEXT_INPUTS;
-  float *hook_inputs = window_inputs + RERANK_WINDOW_INPUTS;
+  float *hook_inputs =
+      window_inputs +
+      (position->window2 ? RERANK_WINDOW2_INPUTS : RERANK_WINDOW_INPUTS);
   if (move_type != GAME_EVENT_TILE_PLACEMENT_MOVE) {
     // The board does not change.
-    for (int idx = 0; idx < EQNET_RERANK_BINGO_FEATURES; idx++) {
-      window_inputs[idx] = 0;
-      window_inputs[EQNET_RERANK_BINGO_FEATURES + idx] =
-          (float)position->before[idx];
+    if (position->window2) {
+      for (int idx = 0; idx < RERANK_WINDOW2_COLUMNS; idx++) {
+        window_inputs[idx] = 0;
+        window_inputs[RERANK_WINDOW2_COLUMNS + idx] =
+            (float)position->before[rerank_window2_columns[idx]];
+      }
+      window_inputs[2 * RERANK_WINDOW2_COLUMNS] = 0;
+      window_inputs[2 * RERANK_WINDOW2_COLUMNS + 1] = 0;
+    } else {
+      for (int idx = 0; idx < EQNET_RERANK_BINGO_FEATURES; idx++) {
+        window_inputs[idx] = 0;
+        window_inputs[EQNET_RERANK_BINGO_FEATURES + idx] =
+            (float)position->before[idx];
+      }
+      window_inputs[2 * EQNET_RERANK_BINGO_FEATURES] = 0;
     }
-    window_inputs[2 * EQNET_RERANK_BINGO_FEATURES] = 0;
     if (position->hook_inputs) {
       memset(hook_inputs, 0, sizeof(float) * EQNET_RERANK_HOOK_FEATURES);
     }
@@ -425,30 +531,43 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
       }
     }
   }
-  double change[EQNET_RERANK_BINGO_FEATURES] = {0};
+  double change[EQNET_RERANK_LANE_FEATURES] = {0};
   for (int dir = 0; dir < 2; dir++) {
     const Square *sub_board = rerank_sub_board(board, dir);
     uint32_t lanes = changed_lanes[dir];
     while (lanes != 0) {
       const int lane = rerank_lowest_bit(lanes);
       lanes &= lanes - 1;
-      double features[EQNET_RERANK_BINGO_FEATURES];
+      double features[EQNET_RERANK_LANE_FEATURES];
       rerank_lane_features(position, sub_board + (ptrdiff_t)lane * BOARD_DIM,
                            lane_tiles[dir][lane],
                            rerank_beside(lane_tiles[dir], lane), features);
       const double *before = position->lane_features[dir][lane];
-      for (int idx = 0; idx < EQNET_RERANK_BINGO_FEATURES; idx++) {
+      for (int idx = 0; idx < EQNET_RERANK_LANE_FEATURES; idx++) {
         change[idx] += features[idx] - before[idx];
       }
     }
   }
-  for (int idx = 0; idx < EQNET_RERANK_BINGO_FEATURES; idx++) {
-    window_inputs[idx] = (float)change[idx];
-    window_inputs[EQNET_RERANK_BINGO_FEATURES + idx] =
-        (float)(position->before[idx] + change[idx]);
+  if (position->window2) {
+    for (int idx = 0; idx < RERANK_WINDOW2_COLUMNS; idx++) {
+      const int column = rerank_window2_columns[idx];
+      window_inputs[idx] = (float)change[column];
+      window_inputs[RERANK_WINDOW2_COLUMNS + idx] =
+          (float)(position->before[column] + change[column]);
+    }
+    window_inputs[2 * RERANK_WINDOW2_COLUMNS] =
+        (float)((change[1] + change[3]) * position->power);
+    window_inputs[2 * RERANK_WINDOW2_COLUMNS + 1] =
+        (float)((change[9] + change[10]) * position->power);
+  } else {
+    for (int idx = 0; idx < EQNET_RERANK_BINGO_FEATURES; idx++) {
+      window_inputs[idx] = (float)change[idx];
+      window_inputs[EQNET_RERANK_BINGO_FEATURES + idx] =
+          (float)(position->before[idx] + change[idx]);
+    }
+    window_inputs[2 * EQNET_RERANK_BINGO_FEATURES] =
+        (float)((change[1] + change[3]) * position->power);
   }
-  window_inputs[2 * EQNET_RERANK_BINGO_FEATURES] =
-      (float)((change[1] + change[3]) * position->power);
   if (position->hook_inputs) {
     double hook[EQNET_RERANK_HOOK_FEATURES];
     rerank_hook_features(position, board, undo, leave, leave_total, hook);
@@ -465,8 +584,7 @@ static int rerank_best_index(Game *game, const EqNet *eqnet,
                              const MoveList *candidates, int count,
                              MoveUndo *undo) {
   EqRerankPosition position;
-  eqnet_rerank_position_load(
-      &position, game, eqnet_get_num_inputs(eqnet) == EQNET_RERANK_HOOK_INPUTS);
+  eqnet_rerank_position_load_for(&position, game, eqnet_get_num_inputs(eqnet));
   float inputs[EQNET_RERANK_MAX_INPUTS];
   int best_idx = 0;
   double best_value = 0;
