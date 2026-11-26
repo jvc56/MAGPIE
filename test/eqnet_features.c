@@ -340,3 +340,124 @@ const char *eqnet_pat_setting(void) {
   const char *pat = getenv("EQNET_PAT");
   return pat != NULL ? pat : "auto";
 }
+
+// The chance that RACK_SIZE tiles drawn from total unseen tiles include at
+// least one of count given tiles.
+static double eqnet_rack_holds(int count, int total) {
+  double miss = 1;
+  for (int drawn = 0; drawn < RACK_SIZE && drawn < total; drawn++) {
+    const int others = total - count - drawn;
+    miss *= others > 0 ? (double)others / (double)(total - drawn) : 0;
+  }
+  return 1 - miss;
+}
+
+// A second set of bingo-window features, for comparing definitions. The
+// first six are eqnet_bingo_features' own. The rest leave out the windows
+// that cannot be filled (a square that admits no tile, or constrained
+// squares that no distinct unseen tiles can fill together):
+//    6 seven-tile windows that can be filled
+//    7 eight-letter windows that can be filled
+//    8 lanes with such a window
+//    9 seven-tile windows' playability by rack: the product, over a
+//      window's constrained squares, of the chance that a rack drawn from
+//      the unseen tiles holds a tile the square admits
+//   10 the same for eight-letter windows
+//   11 both, times the window's word multiplier
+void eqnet_bingo_features2(const Board *board, const LetterDistribution *ld,
+                           const Rack *unseen, double *out) {
+  memset(out, 0, EQNET_BINGO_FEATURES2 * sizeof(double));
+  const int total = rack_get_total_letters(unseen);
+  const int ld_size = ld_get_size(ld);
+  for (int dir = 0; dir < 2; dir++) {
+    for (int lane = 0; lane < BOARD_DIM; lane++) {
+      bool lane_has_window = false;
+      bool lane_has_fillable = false;
+      for (int length = 7; length <= 8; length++) {
+        for (int start = 0; start + length <= BOARD_DIM; start++) {
+          const int end = start + length;
+          int tiles = 0;
+          bool connected = false;
+          bool blocked = false;
+          double playability = 1;
+          double by_rack = 1;
+          int word_mult = 1;
+          uint64_t constrained[RACK_SIZE + 1];
+          int num_constrained = 0;
+          for (int edge = 0; edge < 2; edge++) {
+            const int pos = edge == 0 ? start - 1 : end;
+            if (pos >= 0 && pos < BOARD_DIM &&
+                !board_is_empty(board, dir == 0 ? lane : pos,
+                                dir == 0 ? pos : lane)) {
+              blocked = true;
+            }
+          }
+          if (blocked) {
+            continue;
+          }
+          for (int pos = start; pos < end && tiles <= length - 7; pos++) {
+            const int row = dir == 0 ? lane : pos;
+            const int col = dir == 0 ? pos : lane;
+            if (!board_is_empty(board, row, col)) {
+              tiles++;
+              connected = true;
+              continue;
+            }
+            const int across_row = dir == 0 ? 1 : 0;
+            const int across_col = dir == 0 ? 0 : 1;
+            const bool before_empty =
+                row - across_row < 0 || col - across_col < 0 ||
+                board_is_empty(board, row - across_row, col - across_col);
+            const bool after_empty =
+                row + across_row >= BOARD_DIM ||
+                col + across_col >= BOARD_DIM ||
+                board_is_empty(board, row + across_row, col + across_col);
+            if (!before_empty || !after_empty) {
+              connected = true;
+            }
+            const uint64_t cross_set =
+                board_get_cross_set(board, row, col, dir, 0);
+            double count;
+            double score;
+            eqnet_fit(ld, cross_set, unseen, &count, &score);
+            const double share = total > 0 ? count / total : 0;
+            playability *= share;
+            if (share < 1) {
+              by_rack *= eqnet_rack_holds((int)count, total);
+              if (num_constrained <= RACK_SIZE) {
+                constrained[num_constrained++] = cross_set;
+              }
+            }
+            word_mult *= bonus_square_get_word_multiplier(
+                board_get_bonus_square(board, row, col));
+          }
+          if (tiles != length - 7 || !connected) {
+            continue;
+          }
+          lane_has_window = true;
+          out[length == 7 ? 0 : 2] += 1;
+          out[length == 7 ? 1 : 3] += playability;
+          out[5] += playability * word_mult;
+          bool fillable = total >= RACK_SIZE && playability > 0;
+          if (fillable && num_constrained >= 2 && num_constrained <= 4) {
+            int remaining[MAX_ALPHABET_SIZE];
+            for (int ml = 0; ml < ld_size; ml++) {
+              remaining[ml] = rack_get_letter(unseen, (MachineLetter)ml);
+            }
+            fillable = eqnet_bingo_fillable(constrained, num_constrained, 0,
+                                            remaining, ld_size);
+          }
+          if (!fillable) {
+            continue;
+          }
+          lane_has_fillable = true;
+          out[length == 7 ? 6 : 7] += 1;
+          out[length == 7 ? 9 : 10] += by_rack;
+          out[11] += by_rack * word_mult;
+        }
+      }
+      out[4] += lane_has_window;
+      out[8] += lane_has_fillable;
+    }
+  }
+}

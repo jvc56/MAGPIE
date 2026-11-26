@@ -11,6 +11,7 @@
 enum {
   EQNET_HOOK_FEATURES = 18,
   EQNET_BINGO_FEATURES = 6,
+  EQNET_BINGO_FEATURES2 = 12,
 };
 
 // The hook features of a move: see the definition.
@@ -22,6 +23,10 @@ void eqnet_hook_features(const Board *pre, const Board *post,
 // tiles: see the definition.
 void eqnet_bingo_features(const Board *board, const LetterDistribution *ld,
                           const Rack *unseen, double *bingo);
+
+// A second, larger set of bingo-window features: see the definition.
+void eqnet_bingo_features2(const Board *board, const LetterDistribution *ld,
+                           const Rack *unseen, double *out);
 
 // Attribution studies: see the definition.
 void eqnet_bingo_set_filter(double tight_share, int max_tight);

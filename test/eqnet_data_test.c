@@ -86,6 +86,9 @@ void test_eqnet_data(void) {
   // run relabels part of an earlier run's positions under the same numbers.
   const int max_bag = eqnet_env_int("EQNET_MAX_BAG", 1000);
   const int min_position = eqnet_env_int("EQNET_MIN_POSITION", 0);
+  // EQNET_FEATURES_ONLY=1 replays the positions without sims and writes
+  // only the second set of bingo-window features.
+  const bool features_only = eqnet_env_int("EQNET_FEATURES_ONLY", 0) != 0;
 
   char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
@@ -151,8 +154,48 @@ void test_eqnet_data(void) {
             .target_equity = EQUITY_MAX_VALUE,
         };
         generate_moves(&gen_args);
-        if (move_list_get_count(moves) >= 2 &&
-            (bag_tiles > max_bag || position < min_position)) {
+        if (features_only && move_list_get_count(moves) >= 2) {
+          // No sims: the second set of bingo-window features of each
+          // candidate, in the move list's order, with enough of the move to
+          // match the rows of an earlier run.
+          rack_reset(&unseen);
+          const Rack *other_rack =
+              player_get_rack(game_get_player(game, 1 - mover));
+          for (int ml = 0; ml < ld_get_size(ld); ml++) {
+            const int held = bag_get_letter(game_get_bag(game),
+                                            (MachineLetter)ml) +
+                             rack_get_letter(other_rack, (MachineLetter)ml);
+            for (int count = 0; count < held; count++) {
+              rack_add_letter(&unseen, (MachineLetter)ml);
+            }
+          }
+          double before2[EQNET_BINGO_FEATURES2];
+          eqnet_bingo_features2(game_get_board(game), ld, &unseen, before2);
+          fprintf(out, "P %d %llu %d %d", position,
+                  (unsigned long long)game_idx, turn, bag_tiles);
+          for (int idx = 0; idx < EQNET_BINGO_FEATURES2; idx++) {
+            fprintf(out, " %.6g", before2[idx]);
+          }
+          fprintf(out, "\n");
+          for (int move_idx = 0; move_idx < move_list_get_count(moves);
+               move_idx++) {
+            const Move *move = move_list_get_move(moves, move_idx);
+            game_copy(after, game);
+            play_move_without_drawing_tiles(move, after);
+            double after2[EQNET_BINGO_FEATURES2];
+            eqnet_bingo_features2(game_get_board(after), ld, &unseen, after2);
+            fprintf(out, "C %d %.3f %d %d", position,
+                    (double)move_get_equity(move) / 1000.0,
+                    equity_to_int(move_get_score(move)),
+                    move_get_tiles_played(move));
+            for (int idx = 0; idx < EQNET_BINGO_FEATURES2; idx++) {
+              fprintf(out, " %.6g", after2[idx]);
+            }
+            fprintf(out, "\n");
+          }
+          position++;
+        } else if (move_list_get_count(moves) >= 2 &&
+                   (bag_tiles > max_bag || position < min_position)) {
           position++;
         } else if (move_list_get_count(moves) >= 2) {
           SimArgs args;
