@@ -3,6 +3,7 @@
 
 #include "../def/static_eval_defs.h"
 #include "../ent/game.h"
+#include "../ent/sim_args.h"
 #include "../ent/thread_control.h"
 #include "../util/io_util.h"
 #include <stdbool.h>
@@ -55,6 +56,12 @@ typedef struct PegFitArgs {
   uint64_t seed;
   int number_of_threads;
   ThreadControl *thread_control;
+  // Research (lab/eqnet): when not NULL, the fit is for a static player
+  // against a simming one. The games that give the positions have player 2
+  // choose its moves by these simulations (its game, move list and seed are
+  // set here), only player 1's turns are fitted, and in every rollout the
+  // opponent's moves while the bag holds tiles come from the simulation.
+  const SimArgs *opponent_sim_args;
 } PegFitArgs;
 
 typedef struct PegFitPosition {

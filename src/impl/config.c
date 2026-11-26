@@ -6260,6 +6260,18 @@ void impl_peg_fit(Config *config, ErrorStack *error_stack) {
     return;
   }
   config_init_game(config);
+  // Research (lab/eqnet): a sixth argument, "sim", fits for a static player
+  // against an opponent that simulates with the current sim settings.
+  SimArgs opponent_sim_args;
+  const char *sim_arg = config_get_parg_value(config, ARG_TOKEN_PEG_FIT, 5);
+  const bool sim_opponent = sim_arg != NULL && strings_iequal(sim_arg, "sim");
+  if (sim_opponent) {
+    config_load_win_pcts(config, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+    config_fill_sim_args(config, NULL, NULL, NULL, NULL, &opponent_sim_args);
+  }
   const char *output_name = config_get_parg_value(config, ARG_TOKEN_PEG_FIT, 3);
   char *default_output_name = NULL;
   if (!output_name) {
@@ -6279,6 +6291,7 @@ void impl_peg_fit(Config *config, ErrorStack *error_stack) {
       .seed = config_get_seed(config),
       .number_of_threads = config_get_num_threads(config),
       .thread_control = config->thread_control,
+      .opponent_sim_args = sim_opponent ? &opponent_sim_args : NULL,
   };
   peg_fit(&args, error_stack);
   free(default_output_name);
@@ -10283,7 +10296,8 @@ static bool config_exec_trains_static_values(const Config *config) {
   return config->exec_parg_token == ARG_TOKEN_LEAVE_GEN ||
          config->exec_parg_token == ARG_TOKEN_CENSUS ||
          config->exec_parg_token == ARG_TOKEN_PAT_GEN ||
-         config->exec_parg_token == ARG_TOKEN_PEG_FIT;
+         (config->exec_parg_token == ARG_TOKEN_PEG_FIT &&
+          getenv("MAGPIE_PEGFIT_KEEP_SETTINGS") == NULL);
 }
 
 // Gives the players' data the pool shift weights and has it build or free
@@ -17012,7 +17026,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_CENSUS, "census", 1, 3, census, generic, false);
   cmd(ARG_TOKEN_LEAVE_BLEND, "leaveblend", 4, 4, leave_blend, generic, false);
   cmd(ARG_TOKEN_PAT_GEN, "patgen", 1, 2, pat_gen, generic, false);
-  cmd(ARG_TOKEN_PEG_FIT, "pegfit", 3, 5, peg_fit, generic, false);
+  cmd(ARG_TOKEN_PEG_FIT, "pegfit", 3, 6, peg_fit, generic, false);
   cmd(ARG_TOKEN_INFERENCE_TEMPERATURE_FIT, "inftempfit", 1, 2,
       inference_temperature_fit, generic, false);
   cmd(ARG_TOKEN_CREATE_DATA, "createdata", 2, 3, create_data, generic, false);

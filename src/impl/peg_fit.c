@@ -17,6 +17,8 @@
 #include "../ent/move.h"
 #include "../ent/peg_adjust.h"
 #include "../ent/player.h"
+#include "../ent/sim_args.h"
+#include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
 #include "../ent/transposition_table.h"
 #include "../util/io_util.h"
@@ -24,6 +26,7 @@
 #include "endgame.h"
 #include "gameplay.h"
 #include "move_gen.h"
+#include "simmer.h"
 #include <math.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -65,6 +68,12 @@ typedef struct PegFitWorker {
   MoveList *best_move;
   EndgameCtx *endgame_ctx;
   EndgameResults *endgame_results;
+  // For a simming opponent (PegFitArgs.opponent_sim_args).
+  SimArgs sim_args;
+  SimCtx *sim_ctx;
+  SimResults *sim_results;
+  MoveList *sim_moves;
+  ErrorStack *sim_errors;
 } PegFitWorker;
 
 static uint64_t peg_fit_mix_seed(uint64_t seed, uint64_t first,
@@ -146,6 +155,23 @@ static Equity peg_fit_solve_endgame(PegFitWorker *worker, const Game *game,
                            : -solver_spread);
 }
 
+// The simming opponent's move in game, which must be on turn.
+static const Move *peg_fit_sim_move(PegFitWorker *worker, Game *game,
+                                    uint64_t seed) {
+  worker->sim_args.game = game;
+  worker->sim_args.move_list = worker->sim_moves;
+  worker->sim_args.seed = seed;
+  bool simulated = false;
+  const Move *move = get_top_simming_move(
+      game, worker->sim_moves, &worker->sim_args, &worker->sim_ctx,
+      worker->sim_results, &simulated, worker->sim_errors);
+  if (!error_stack_is_empty(worker->sim_errors)) {
+    error_stack_print_and_reset(worker->sim_errors);
+    log_fatal("pegfit: the opponent's simulation failed");
+  }
+  return move;
+}
+
 // The mover's spread change from playing move and then playing on to the end
 // of the game, with the opponent's rack and the bag order drawn by seed.
 static Equity peg_fit_rollout(PegFitWorker *worker, const Move *move,
@@ -158,10 +184,20 @@ static Equity peg_fit_rollout(PegFitWorker *worker, const Move *move,
   game_seed(game, seed);
   draw_to_full_rack(game, 1 - mover);
   play_move(move, game, NULL);
+  uint64_t ply = 0;
   while (!game_over(game)) {
     if (worker->shared->args->endgame_plies > 0 &&
         bag_get_letters(game_get_bag(game)) == 0) {
       return peg_fit_solve_endgame(worker, game, mover, seed) - spread_before;
+    }
+    ply++;
+    if (worker->shared->args->opponent_sim_args != NULL &&
+        game_get_player_on_turn_index(game) != mover &&
+        bag_get_letters(game_get_bag(game)) > 0) {
+      play_move(peg_fit_sim_move(worker, game,
+                                 peg_fit_mix_seed(seed, ply, 0x51)),
+                game, NULL);
+      continue;
     }
     play_move(get_top_equity_move(game, worker->best_move), game, NULL);
   }
@@ -276,17 +312,35 @@ static void *peg_fit_worker_run(void *arg) {
       break;
     }
     Game *game = worker->game;
+    const bool sim_opponent = args->opponent_sim_args != NULL;
     game_reset(game);
     game_seed(game, peg_fit_mix_seed(args->seed, (uint64_t)game_idx, 0));
+    if (sim_opponent) {
+      game_set_starting_player_index(game, game_idx % 2);
+    }
     draw_starting_racks(game);
     int turn = 0;
     while (!game_over(game) && !peg_fit_interrupted(shared)) {
       const int number_of_tiles_in_bag = bag_get_letters(game_get_bag(game));
-      if (number_of_tiles_in_bag > 0 &&
+      if (sim_opponent && number_of_tiles_in_bag == 0) {
+        // Nothing left to fit in this game.
+        break;
+      }
+      const bool static_turn =
+          !sim_opponent || game_get_player_on_turn_index(game) == 0;
+      if (static_turn && number_of_tiles_in_bag > 0 &&
           number_of_tiles_in_bag < args->number_of_values) {
         peg_fit_analyze_position(worker, game_idx, turn);
       }
-      play_move(get_top_equity_move(game, worker->best_move), game, NULL);
+      if (static_turn) {
+        play_move(get_top_equity_move(game, worker->best_move), game, NULL);
+      } else {
+        play_move(peg_fit_sim_move(
+                      worker, game,
+                      peg_fit_mix_seed(args->seed, (uint64_t)game_idx,
+                                       0x1000 + (uint64_t)turn)),
+                  game, NULL);
+      }
       turn++;
     }
     peg_fit_complete_game(shared);
@@ -485,7 +539,22 @@ void peg_fit(const PegFitArgs *args, ErrorStack *error_stack) {
         .best_move = move_list_create(1),
         .endgame_ctx = NULL,
         .endgame_results = endgame_results_create(),
+        .sim_ctx = NULL,
+        .sim_results = NULL,
+        .sim_moves = NULL,
+        .sim_errors = NULL,
     };
+    if (args->opponent_sim_args != NULL) {
+      PegFitWorker *worker = &workers[thread_idx];
+      worker->sim_args = *args->opponent_sim_args;
+      worker->sim_args.num_threads = 1;
+      worker->sim_args.bai_options.num_threads = 1;
+      worker->sim_args.use_inference = false;
+      worker->sim_args.bai_options.parent_worker_thread_index = thread_idx;
+      worker->sim_results = sim_results_create(0);
+      worker->sim_moves = move_list_create(worker->sim_args.num_plays);
+      worker->sim_errors = error_stack_create();
+    }
     cpthread_create(&threads[thread_idx], peg_fit_worker_run,
                     &workers[thread_idx]);
   }
@@ -498,6 +567,12 @@ void peg_fit(const PegFitArgs *args, ErrorStack *error_stack) {
     move_list_destroy(worker->best_move);
     endgame_ctx_destroy(worker->endgame_ctx);
     endgame_results_destroy(worker->endgame_results);
+    if (args->opponent_sim_args != NULL) {
+      sim_ctx_destroy(worker->sim_ctx);
+      sim_results_destroy(worker->sim_results);
+      move_list_destroy(worker->sim_moves);
+      error_stack_destroy(worker->sim_errors);
+    }
   }
   free(threads);
   free(workers);
