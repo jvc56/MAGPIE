@@ -30,6 +30,12 @@
 // term 0; its class terms are the new table.
 
 enum {
+  PEG_FIT_TURNOVER_BINS = 7,
+  PEG_FIT_TURNOVER_CLASSES = PEG_FIT_TURNOVER_BINS * (RACK_SIZE + 1),
+  PEG_FIT_TURNOVER_LATE_BAG = 30,
+};
+
+enum {
   // A class for each index of the longest table, and the base class. A fit
   // of number_of_values values uses the first number_of_values + 1: class
   // number_of_values is its base class.
@@ -62,6 +68,17 @@ typedef struct PegFitArgs {
   // set here), only player 1's turns are fitted, and in every rollout the
   // opponent's moves while the bag holds tiles come from the simulation.
   const SimArgs *opponent_sim_args;
+  // Research (lab/eqnet): fit a turnover table instead: a term for each bag
+  // bin and number of tiles played (class bin * (RACK_SIZE + 1) + tiles), on
+  // top of static equity as played, with exchanges the base class.
+  // number_of_values must be PEG_FIT_TURNOVER_CLASSES. Positions are the
+  // turns with more than RACK_SIZE tiles in the bag: all of them below
+  // PEG_FIT_TURNOVER_LATE_BAG, one in turnover_early_stride above. A class
+  // is rolled out only when its best play is within turnover_margin of the
+  // position's best static play.
+  bool turnover_classes;
+  Equity turnover_margin;
+  int turnover_early_stride;
 } PegFitArgs;
 
 typedef struct PegFitPosition {

@@ -6251,8 +6251,12 @@ void impl_peg_fit(Config *config, ErrorStack *error_stack) {
     }
   }
   // Self-play fits the one table both players play with.
-  if (players_data_get_peg_adjust(config->players_data, 0) !=
-      players_data_get_peg_adjust(config->players_data, 1)) {
+  // Against a simming opponent the fit is player 1's, whatever table the
+  // opponent plays with.
+  const char *mode_arg = config_get_parg_value(config, ARG_TOKEN_PEG_FIT, 5);
+  if (mode_arg == NULL &&
+      players_data_get_peg_adjust(config->players_data, 0) !=
+          players_data_get_peg_adjust(config->players_data, 1)) {
     error_stack_push(error_stack, ERROR_STATUS_PEG_FIT_DIFFERENT_TABLES,
                      string_duplicate("cannot fit pre-endgame adjustments "
                                       "when the players have different "
@@ -6264,7 +6268,10 @@ void impl_peg_fit(Config *config, ErrorStack *error_stack) {
   // against an opponent that simulates with the current sim settings.
   SimArgs opponent_sim_args;
   const char *sim_arg = config_get_parg_value(config, ARG_TOKEN_PEG_FIT, 5);
-  const bool sim_opponent = sim_arg != NULL && strings_iequal(sim_arg, "sim");
+  const bool sim_turnover =
+      sim_arg != NULL && strings_iequal(sim_arg, "simturnover");
+  const bool sim_opponent =
+      sim_turnover || (sim_arg != NULL && strings_iequal(sim_arg, "sim"));
   if (sim_opponent) {
     config_load_win_pcts(config, error_stack);
     if (!error_stack_is_empty(error_stack)) {
@@ -6284,7 +6291,8 @@ void impl_peg_fit(Config *config, ErrorStack *error_stack) {
       .number_of_games = number_of_games,
       .rollouts_per_class = rollouts_per_class,
       .endgame_plies = endgame_plies,
-      .number_of_values = RACK_SIZE + tiles_left + 1,
+      .number_of_values =
+          sim_turnover ? PEG_FIT_TURNOVER_CLASSES : RACK_SIZE + tiles_left + 1,
       .tt_fraction_of_mem = config->tt_fraction_of_mem,
       .output_name = output_name,
       .data_paths = config->data_paths,
@@ -6292,6 +6300,10 @@ void impl_peg_fit(Config *config, ErrorStack *error_stack) {
       .number_of_threads = config_get_num_threads(config),
       .thread_control = config->thread_control,
       .opponent_sim_args = sim_opponent ? &opponent_sim_args : NULL,
+      .turnover_classes = sim_turnover,
+      // Within 5 points of the best static play; one early turn in 4.
+      .turnover_margin = int_to_equity(5),
+      .turnover_early_stride = 4,
   };
   peg_fit(&args, error_stack);
   free(default_output_name);

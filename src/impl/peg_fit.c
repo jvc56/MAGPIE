@@ -105,12 +105,25 @@ static void peg_fit_generate_all_moves(const Game *game, MoveList **move_list) {
   }
 }
 
+// The first bag of each turnover bin, and one past the last bin's.
+static const int peg_fit_turnover_edges[PEG_FIT_TURNOVER_BINS + 1] = {
+    8, 15, 21, 30, 41, 55, 71, 1000};
+
 // The move's class in a fit of number_of_values values: the table index a
-// tile placement reaches, or the base class, number_of_values.
+// tile placement reaches, or the base class, number_of_values. In a turnover
+// fit, the placement's bag bin and tiles played.
 static int peg_fit_get_move_class(const Move *move, int number_of_tiles_in_bag,
-                                  int number_of_values) {
+                                  int number_of_values, bool turnover) {
   if (move_get_type(move) != GAME_EVENT_TILE_PLACEMENT_MOVE) {
     return number_of_values;
+  }
+  if (turnover) {
+    int bin = 0;
+    while (bin < PEG_FIT_TURNOVER_BINS - 1 &&
+           number_of_tiles_in_bag >= peg_fit_turnover_edges[bin + 1]) {
+      bin++;
+    }
+    return bin * (RACK_SIZE + 1) + move_get_tiles_played(move);
   }
   const int index =
       number_of_tiles_in_bag - move_get_tiles_played(move) + RACK_SIZE;
@@ -235,12 +248,14 @@ static void peg_fit_analyze_position(PegFitWorker *worker, int game_idx,
     if (move_get_type(move) == GAME_EVENT_PASS) {
       continue;
     }
-    const int move_class = peg_fit_get_move_class(move, number_of_tiles_in_bag,
-                                                  args->number_of_values);
+    const int move_class =
+        peg_fit_get_move_class(move, number_of_tiles_in_bag,
+                               args->number_of_values, args->turnover_classes);
     // Without the playing table, which may reach plays the fit leaves in the
-    // base class.
+    // base class. A turnover fit is on top of the table.
     Equity static_equity = move_get_equity(move);
-    if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    if (!args->turnover_classes &&
+        move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
       static_equity -= peg_adjust_get_placement_value(
           worker->shared->table, number_of_tiles_in_bag,
           move_get_tiles_played(move));
@@ -253,6 +268,24 @@ static void peg_fit_analyze_position(PegFitWorker *worker, int game_idx,
     position.has_class[move_class] = true;
     best_static_equities[move_class] = static_equity;
     move_copy(&best_moves[move_class], move);
+  }
+  if (args->turnover_classes) {
+    // Only the classes whose best play is near the position's best.
+    Equity best_equity = EQUITY_MIN_VALUE;
+    for (int class_idx = 0; class_idx <= args->number_of_values; class_idx++) {
+      if (position.has_class[class_idx] &&
+          best_static_equities[class_idx] > best_equity) {
+        best_equity = best_static_equities[class_idx];
+      }
+    }
+    for (int class_idx = 0; class_idx <= args->number_of_values; class_idx++) {
+      if (position.has_class[class_idx] &&
+          best_static_equities[class_idx] <
+              best_equity - args->turnover_margin) {
+        position.has_class[class_idx] = false;
+        number_of_classes--;
+      }
+    }
   }
   if (number_of_classes < 2) {
     return;
@@ -328,8 +361,15 @@ static void *peg_fit_worker_run(void *arg) {
       }
       const bool static_turn =
           !sim_opponent || game_get_player_on_turn_index(game) == 0;
-      if (static_turn && number_of_tiles_in_bag > 0 &&
-          number_of_tiles_in_bag < args->number_of_values) {
+      bool fitted_turn = static_turn && number_of_tiles_in_bag > 0 &&
+                         number_of_tiles_in_bag < args->number_of_values;
+      if (args->turnover_classes) {
+        fitted_turn =
+            static_turn && number_of_tiles_in_bag > RACK_SIZE &&
+            (number_of_tiles_in_bag < PEG_FIT_TURNOVER_LATE_BAG ||
+             (turn / 2 + game_idx) % args->turnover_early_stride == 0);
+      }
+      if (fitted_turn) {
         peg_fit_analyze_position(worker, game_idx, turn);
       }
       if (static_turn) {
