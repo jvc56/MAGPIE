@@ -59,6 +59,12 @@ void play_move_incremental(const Move *move, Game *game, MoveUndo *undo);
 // cross-sets around the move stale and marks the board's cross-sets invalid.
 // Before anything reads them, update_deferred_move_into_undo must run for
 // this move and for every other deferred move still on the board.
+// Research (lab/eqnet): a tile placement's tiles and the cross sets around
+// it, tracked in undo, and their removal (see eqnet_rerank.h).
+void play_move_tiles_and_cross_sets(const Move *move, Game *game,
+                                    MoveUndo *undo);
+void unplay_move_tiles_and_cross_sets(Game *game, const MoveUndo *undo);
+
 void play_move_incremental_deferred(const Move *move, Game *game,
                                     MoveUndo *undo);
 void unplay_move_incremental(Game *game, const MoveUndo *undo);

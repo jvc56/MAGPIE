@@ -48,6 +48,9 @@ typedef struct EqRerankPosition {
   // Each lane's bingo-window features before the move, by direction and
   // row or column, and their totals.
   double lane_features[2][BOARD_DIM][EQNET_RERANK_BINGO_FEATURES];
+  // By direction and lane, the squares that hold tiles (bit = position
+  // along the lane).
+  uint16_t lane_tiles[2][BOARD_DIM];
   double before[EQNET_RERANK_BINGO_FEATURES];
 } EqRerankPosition;
 

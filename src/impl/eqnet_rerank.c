@@ -21,6 +21,7 @@
 #include "move_gen.h"
 #include <math.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,36 +85,22 @@ static inline double rerank_share(const EqRerankPosition *position,
 }
 
 // The bingo-window features of one lane (see eqnet_bingo_features in
-// test/eqnet_features.c). sub_board is the board's squares for the lane's
-// direction, in which a lane's squares are contiguous and the lanes beside
-// it hold the squares across it.
+// test/eqnet_features.c). squares are the lane's, in the board's squares for
+// its direction; tiles has a bit for each square of the lane that holds a
+// tile, and beside one for each that has a tile in a lane beside this one.
 static void rerank_lane_features(const EqRerankPosition *position,
-                                 const Square *sub_board, int lane,
-                                 double *features) {
+                                 const Square *squares, uint32_t tiles,
+                                 uint32_t beside, double *features) {
   memset(features, 0, EQNET_RERANK_BINGO_FEATURES * sizeof(double));
-  const Square *squares = sub_board + (ptrdiff_t)lane * BOARD_DIM;
-  const Square *above = lane > 0 ? squares - BOARD_DIM : NULL;
-  const Square *below = lane < BOARD_DIM - 1 ? squares + BOARD_DIM : NULL;
-  // Bit pos: the square holds a tile; an empty square has a tile across
-  // the lane.
-  uint32_t tiles = 0;
-  uint32_t touching = 0;
-  for (int pos = 0; pos < BOARD_DIM; pos++) {
-    if (squares[pos].letter != ALPHABET_EMPTY_SQUARE_MARKER) {
-      tiles |= (uint32_t)1 << pos;
-    } else if ((above != NULL &&
-                above[pos].letter != ALPHABET_EMPTY_SQUARE_MARKER) ||
-               (below != NULL &&
-                below[pos].letter != ALPHABET_EMPTY_SQUARE_MARKER)) {
-      touching |= (uint32_t)1 << pos;
-    }
-  }
+  // An empty square with a tile across the lane.
+  const uint32_t touching = beside & ~tiles;
   if (tiles == 0 && touching == 0) {
     return;
   }
   double shares[BOARD_DIM];
   int word_mults[BOARD_DIM];
-  bool have_shares = false;
+  // The empty squares whose share and multiplier are computed.
+  uint32_t known = 0;
   bool lane_has_window = false;
   for (int length = RACK_SIZE; length <= RACK_SIZE + 1; length++) {
     const uint32_t span = ((uint32_t)1 << length) - 1;
@@ -123,7 +110,8 @@ static void rerank_lane_features(const EqRerankPosition *position,
         if (window_tiles != 0 || ((touching >> start) & span) == 0) {
           continue;
         }
-      } else if (window_tiles == 0 || (window_tiles & (window_tiles - 1)) != 0) {
+      } else if (window_tiles == 0 ||
+                 (window_tiles & (window_tiles - 1)) != 0) {
         // Not exactly one tile.
         continue;
       }
@@ -134,22 +122,18 @@ static void rerank_lane_features(const EqRerankPosition *position,
       if (end < BOARD_DIM && ((tiles >> end) & 1) != 0) {
         continue;
       }
-      if (!have_shares) {
-        have_shares = true;
-        for (int pos = 0; pos < BOARD_DIM; pos++) {
-          if (((tiles >> pos) & 1) != 0) {
-            continue;
-          }
-          shares[pos] = rerank_share(position, squares[pos].cross_set);
-          word_mults[pos] =
-              bonus_square_get_word_multiplier(squares[pos].bonus_square);
-        }
-      }
       double playability = 1;
       int word_mult = 1;
       for (int pos = start; pos < end; pos++) {
-        if (((tiles >> pos) & 1) != 0) {
+        const uint32_t bit = (uint32_t)1 << pos;
+        if ((tiles & bit) != 0) {
           continue;
+        }
+        if ((known & bit) == 0) {
+          known |= bit;
+          shares[pos] = rerank_share(position, squares[pos].cross_set);
+          word_mults[pos] =
+              bonus_square_get_word_multiplier(squares[pos].bonus_square);
         }
         playability *= shares[pos];
         word_mult *= word_mults[pos];
@@ -166,6 +150,12 @@ static void rerank_lane_features(const EqRerankPosition *position,
     }
   }
   features[4] = lane_has_window ? 1 : 0;
+}
+
+// The tiles in the lanes beside lane.
+static inline uint32_t rerank_beside(const uint16_t *lane_tiles, int lane) {
+  return (uint32_t)(lane > 0 ? lane_tiles[lane - 1] : 0) |
+         (uint32_t)(lane < BOARD_DIM - 1 ? lane_tiles[lane + 1] : 0);
 }
 
 static inline const Square *rerank_sub_board(const Board *board, int dir) {
@@ -210,11 +200,24 @@ void eqnet_rerank_position_load(EqRerankPosition *position, const Game *game,
   position->margin =
       (double)(player_get_score(player) - player_get_score(opponent)) / 1000.0;
   memset(position->before, 0, sizeof(position->before));
+  memset(position->lane_tiles, 0, sizeof(position->lane_tiles));
+  const Square *rows = rerank_sub_board(board, 0);
+  for (int row = 0; row < BOARD_DIM; row++) {
+    for (int col = 0; col < BOARD_DIM; col++) {
+      if (rows[row * BOARD_DIM + col].letter != ALPHABET_EMPTY_SQUARE_MARKER) {
+        position->lane_tiles[0][row] |= (uint16_t)(1 << col);
+        position->lane_tiles[1][col] |= (uint16_t)(1 << row);
+      }
+    }
+  }
   for (int dir = 0; dir < 2; dir++) {
     const Square *sub_board = rerank_sub_board(board, dir);
     for (int lane = 0; lane < BOARD_DIM; lane++) {
       double *features = position->lane_features[dir][lane];
-      rerank_lane_features(position, sub_board, lane, features);
+      rerank_lane_features(position, sub_board + (ptrdiff_t)lane * BOARD_DIM,
+                           position->lane_tiles[dir][lane],
+                           rerank_beside(position->lane_tiles[dir], lane),
+                           features);
       for (int idx = 0; idx < EQNET_RERANK_BINGO_FEATURES; idx++) {
         position->before[idx] += features[idx];
       }
@@ -384,9 +387,23 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
     }
     return;
   }
-  move_undo_reset(undo);
-  play_move_incremental(move, game, undo);
+  play_move_tiles_and_cross_sets(move, game, undo);
   const Board *board = game_get_board(game);
+  // The tiles by lane after the move.
+  uint16_t lane_tiles[2][BOARD_DIM];
+  memcpy(lane_tiles, position->lane_tiles, sizeof(lane_tiles));
+  const int move_dir = move_get_dir(move);
+  for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
+    if (move_get_tile(move, tile_idx) == PLAYED_THROUGH_MARKER) {
+      continue;
+    }
+    const int row =
+        move_get_row_start(move) + (board_is_dir_vertical(move_dir) ? tile_idx : 0);
+    const int col =
+        move_get_col_start(move) + (board_is_dir_vertical(move_dir) ? 0 : tile_idx);
+    lane_tiles[0][row] |= (uint16_t)(1 << col);
+    lane_tiles[1][col] |= (uint16_t)(1 << row);
+  }
   // The lanes whose features may have changed: those holding a square the
   // move changed, and those beside a square it put a tile on.
   uint32_t changed_lanes[2] = {0, 0};
@@ -416,7 +433,9 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
       const int lane = rerank_lowest_bit(lanes);
       lanes &= lanes - 1;
       double features[EQNET_RERANK_BINGO_FEATURES];
-      rerank_lane_features(position, sub_board, lane, features);
+      rerank_lane_features(position, sub_board + (ptrdiff_t)lane * BOARD_DIM,
+                           lane_tiles[dir][lane],
+                           rerank_beside(lane_tiles[dir], lane), features);
       const double *before = position->lane_features[dir][lane];
       for (int idx = 0; idx < EQNET_RERANK_BINGO_FEATURES; idx++) {
         change[idx] += features[idx] - before[idx];
@@ -437,7 +456,7 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
       hook_inputs[idx] = (float)log1p(hook[idx] > 0 ? hook[idx] : 0);
     }
   }
-  unplay_move_incremental(game, undo);
+  unplay_move_tiles_and_cross_sets(game, undo);
 }
 
 // Scores the count moves of candidates and returns the index of the best
