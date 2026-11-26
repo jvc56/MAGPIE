@@ -157,6 +157,66 @@ static double eqnet_admitted_share(const LetterDistribution *ld,
 //   3 their summed playability
 //   4 lanes with a window of either kind
 //   5 summed playability of both kinds times the window's word multiplier
+// For attribution studies: a window with more than eqnet_bingo_max_tight
+// squares whose share is at most eqnet_bingo_tight_share is left out of the
+// features (by default none is), and every window is tallied in
+// eqnet_bingo_tally by its number of such squares (capped at 2): [0..2] the
+// windows, [3..5] their playability.
+static double eqnet_bingo_tight_share = 0.25;
+static int eqnet_bingo_max_tight = BOARD_DIM;
+// [6] and [7]: the windows no seven distinct unseen tiles can fill (two
+// squares that both need the last S, say), and their playability. With
+// eqnet_bingo_skip_infeasible they are left out too.
+static double eqnet_bingo_tally[9];
+static bool eqnet_bingo_skip_infeasible = false;
+
+void eqnet_bingo_set_skip_infeasible(bool skip) {
+  eqnet_bingo_skip_infeasible = skip;
+}
+
+// Whether distinct tiles of remaining can go on the constrained squares
+// from square_idx on, each tile a letter its cross set admits or a blank.
+static bool eqnet_bingo_fillable(const uint64_t *cross_sets, int count,
+                                 int square_idx, int *remaining,
+                                 int ld_size) {
+  if (square_idx == count) {
+    return true;
+  }
+  const uint64_t cross_set = cross_sets[square_idx];
+  if ((cross_set >> 1) == 0) {
+    return false;
+  }
+  if (remaining[BLANK_MACHINE_LETTER] > 0) {
+    remaining[BLANK_MACHINE_LETTER]--;
+    const bool ok = eqnet_bingo_fillable(cross_sets, count, square_idx + 1,
+                                         remaining, ld_size);
+    remaining[BLANK_MACHINE_LETTER]++;
+    if (ok) {
+      return true;
+    }
+  }
+  for (int ml = 1; ml < ld_size; ml++) {
+    if (((cross_set >> ml) & 1) == 0 || remaining[ml] == 0) {
+      continue;
+    }
+    remaining[ml]--;
+    const bool ok = eqnet_bingo_fillable(cross_sets, count, square_idx + 1,
+                                         remaining, ld_size);
+    remaining[ml]++;
+    if (ok) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void eqnet_bingo_set_filter(double tight_share, int max_tight) {
+  eqnet_bingo_tight_share = tight_share;
+  eqnet_bingo_max_tight = max_tight;
+}
+
+double *eqnet_bingo_get_tally(void) { return eqnet_bingo_tally; }
+
 void eqnet_bingo_features(const Board *board, const LetterDistribution *ld,
                           const Rack *unseen, double *bingo) {
   memset(bingo, 0, EQNET_BINGO_FEATURES * sizeof(double));
@@ -178,6 +238,9 @@ void eqnet_bingo_features(const Board *board, const LetterDistribution *ld,
             continue;
           }
           int tiles = 0;
+          int tight = 0;
+          uint64_t constrained[RACK_SIZE + 1];
+          int num_constrained = 0;
           bool connected = false;
           double playability = 1;
           int word_mult = 1;
@@ -204,13 +267,42 @@ void eqnet_bingo_features(const Board *board, const LetterDistribution *ld,
             if (!before_empty || !after_empty) {
               connected = true;
             }
-            playability *= eqnet_admitted_share(ld, cross_set, unseen);
+            const double share = eqnet_admitted_share(ld, cross_set, unseen);
+            tight += share <= eqnet_bingo_tight_share;
+            if (share < 1 && num_constrained <= RACK_SIZE) {
+              constrained[num_constrained++] = cross_set;
+            }
+            playability *= share;
             word_mult *= bonus_square_get_word_multiplier(
                 board_get_bonus_square(board, row, col));
           }
 #undef EQ_ROW
 #undef EQ_COL
           if (tiles != length - 7 || !connected) {
+            continue;
+          }
+          eqnet_bingo_tally[tight < 2 ? tight : 2] += 1;
+          eqnet_bingo_tally[3 + (tight < 2 ? tight : 2)] += playability;
+          bool feasible = rack_get_total_letters(unseen) >= RACK_SIZE;
+          if (feasible && num_constrained >= 2) {
+            int remaining[MAX_ALPHABET_SIZE];
+            for (int ml = 0; ml < ld_get_size(ld); ml++) {
+              remaining[ml] = rack_get_letter(unseen, (MachineLetter)ml);
+            }
+            feasible = eqnet_bingo_fillable(constrained, num_constrained, 0,
+                                            remaining, ld_get_size(ld));
+          } else if (feasible && num_constrained == 1) {
+            feasible = playability > 0;
+          }
+          if (!feasible) {
+            eqnet_bingo_tally[6] += 1;
+            eqnet_bingo_tally[7] += playability;
+            // [8]: of those, the ones every square of which admits some
+            // tile, so that only the tiles' counts rule them out.
+            eqnet_bingo_tally[8] += playability > 0;
+          }
+          if (tight > eqnet_bingo_max_tight ||
+              (eqnet_bingo_skip_infeasible && !feasible)) {
             continue;
           }
           lane_has_window = true;

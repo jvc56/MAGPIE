@@ -243,6 +243,8 @@ static TestEntry on_demand_test_table[] = {
     {"eqnetcheck", test_eqnet_check},
     {"eqnettime", test_eqnet_time},
     {"taucheck", test_tau_check},
+    {"rerankdump", test_rerank_dump},
+    {"bingoattrib", test_bingo_attrib},
     {"xsdata", test_xs_data},
     {"pathmovelists", test_path_move_lists},
     {"egincremental", test_incremental_movegen_identical},

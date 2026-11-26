@@ -31,6 +31,7 @@
 #include "../src/def/rack_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/board.h"
+#include "../src/ent/bonus_square.h"
 #include "../src/ent/eqnet.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
@@ -46,6 +47,7 @@
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
 #include "../src/str/move_string.h"
+#include "../src/str/rack_string.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "eqnet_features.h"
@@ -991,4 +993,415 @@ void test_tau_check(void) {
   move_list_destroy(all);
   move_list_destroy(best);
   config_destroy(config);
+}
+
+// rerankdump: positions where a rerank net (EQNET_WEIGHTS, top 3 within 3
+// points) overrules static because static's best play opens bingo windows
+// and the net's choice does not, written as JSON lines for a demonstration:
+// the board, cross sets and unseen tiles before the move and after each
+// candidate, with the net's inputs and corrections.
+static void rerank_dump_board(const Game *game) {
+  const Board *board = game_get_board(game);
+  printf("\"letters\":\"");
+  for (int row = 0; row < BOARD_DIM; row++) {
+    for (int col = 0; col < BOARD_DIM; col++) {
+      const MachineLetter ml = board_get_letter(board, row, col);
+      if (ml == ALPHABET_EMPTY_SQUARE_MARKER) {
+        printf(".");
+      } else {
+        const char letter = (char)('A' + get_unblanked_machine_letter(ml) - 1);
+        printf("%c", get_is_blanked(ml) ? (char)(letter + 32) : letter);
+      }
+    }
+  }
+  printf("\",\"cs\":[");
+  for (int dir = 0; dir < 2; dir++) {
+    printf("%s[", dir == 0 ? "" : ",");
+    for (int row = 0; row < BOARD_DIM; row++) {
+      for (int col = 0; col < BOARD_DIM; col++) {
+        printf("%s%u", row + col == 0 ? "" : ",",
+               (unsigned)(board_get_cross_set(board, row, col, dir, 0) &
+                          0x7FFFFFFU));
+      }
+    }
+    printf("]");
+  }
+  printf("]");
+}
+
+void test_rerank_dump(void) {
+  const char *weights_path = getenv("EQNET_WEIGHTS");
+  const int wanted = eqnet_games_env_int("EQNET_POSITIONS", 10);
+  const char *extra = getenv("EQNET_SET");
+  ErrorStack *errors = error_stack_create();
+  EqNet *eqnet = eqnet_create(weights_path, errors);
+  if (!error_stack_is_empty(errors)) {
+    error_stack_print_and_reset(errors);
+    log_fatal("rerankdump: cannot load the weights");
+  }
+  char *settings = get_formatted_string(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-pat auto -threads 1 -numplays 1 -savesettings false "
+      "-autosavegcg false %s",
+      extra != NULL ? extra : "");
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 "
+              "-lex CSW24;");
+  Game *game = config_get_game(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  MoveList *best = move_list_create(1);
+  MoveList *candidates = move_list_create(3);
+  MoveUndo *undo = malloc_or_die(sizeof(MoveUndo));
+  const Equity window = int_to_equity(3);
+  int found = 0;
+  for (uint64_t game_idx = 0; found < wanted; game_idx++) {
+    game_reset(game);
+    game_seed(game, UINT64_C(31337) + game_idx);
+    game_set_starting_player_index(game, (int)(game_idx % 2));
+    draw_starting_racks(game);
+    while (!game_over(game) && found < wanted) {
+      const int mover = game_get_player_on_turn_index(game);
+      Player *player = game_get_player(game, mover);
+      const int bag_tiles = bag_get_letters(game_get_bag(game));
+      if (bag_tiles >= 20 && bag_tiles <= 60 &&
+          board_get_tiles_played(game_get_board(game)) > 0) {
+        player_set_eqnet(player, eqnet, window, 100);
+        const MoveGenArgs args = {
+            .game = game,
+            .move_list = best,
+            .move_record_type = MOVE_RECORD_BEST,
+            .move_sort_type = MOVE_SORT_EQUITY,
+            .override_kwg = NULL,
+            .eq_margin_movegen = 0,
+            .target_equity = EQUITY_MAX_VALUE,
+            .use_eqnet = true,
+            .rerank_move_list = candidates,
+            .rerank_tighten = true,
+        };
+        generate_moves(&args);
+        player_set_eqnet(player, NULL, 0, 0);
+        const Move *static_best = move_list_get_move(best, 0);
+        const Equity cutoff = move_get_equity(static_best) - window;
+        int count = move_list_get_count(candidates);
+        int static_idx = -1;
+        for (int move_idx = 0; move_idx < count;) {
+          Move *move = move_list_get_move(candidates, move_idx);
+          if (move_get_equity(move) < cutoff) {
+            count--;
+            move_copy(move, move_list_get_move(candidates, count));
+            continue;
+          }
+          if (compare_moves(move, static_best, true) == -1) {
+            static_idx = move_idx;
+          }
+          move_idx++;
+        }
+        if (count == 3 && static_idx >= 0) {
+          EqRerankPosition position;
+          eqnet_rerank_position_load(&position, game, true);
+          float inputs[3][EQNET_WINDOW_HOOK_INPUTS];
+          double corrections[3];
+          int pick = 0;
+          double pick_value = 0;
+          bool placements = true;
+          for (int idx = 0; idx < 3; idx++) {
+            const Move *move = move_list_get_move(candidates, idx);
+            placements = placements &&
+                         move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE;
+            eqnet_rerank_move_inputs(&position, game, move, undo, inputs[idx]);
+            corrections[idx] = (double)eqnet_rerank_eval(eqnet, inputs[idx]);
+            const double value =
+                (double)move_get_equity(move) / 1000.0 + corrections[idx];
+            if (idx == 0 || value > pick_value) {
+              pick_value = value;
+              pick = idx;
+            }
+          }
+          const double opened_static =
+              (double)inputs[static_idx][14] + (double)inputs[static_idx][16];
+          const double opened_pick =
+              (double)inputs[pick][14] + (double)inputs[pick][16];
+          if (placements && pick != static_idx && opened_static >= 0.4 &&
+              opened_pick <= 0.05) {
+            found++;
+            const Rack *opp_rack =
+                player_get_rack(game_get_player(game, 1 - mover));
+            StringBuilder *sb = string_builder_create();
+            string_builder_add_rack(sb, player_get_rack(player), ld, false);
+            printf("{\"game\":%llu,\"bag\":%d,\"rack\":\"%s\","
+                   "\"margin\":%.0f,\"static\":%d,\"pick\":%d,\"unseen\":[",
+                   (unsigned long long)game_idx, bag_tiles,
+                   string_builder_peek(sb), position.margin, static_idx, pick);
+            string_builder_destroy(sb);
+            for (int ml = 0; ml < ld_get_size(ld); ml++) {
+              printf("%s%d", ml == 0 ? "" : ",",
+                     bag_get_letter(game_get_bag(game), (MachineLetter)ml) +
+                         rack_get_letter(opp_rack, (MachineLetter)ml));
+            }
+            printf("],\"bonus\":\"");
+            for (int row = 0; row < BOARD_DIM; row++) {
+              for (int col = 0; col < BOARD_DIM; col++) {
+                printf("%c", bonus_square_to_char(board_get_bonus_square(
+                                 game_get_board(game), row, col)));
+              }
+            }
+            printf("\",\"before6\":[");
+            for (int idx = 0; idx < 6; idx++) {
+              printf("%s%.10g", idx == 0 ? "" : ",", position.before[idx]);
+            }
+            printf("],\"before\":{");
+            rerank_dump_board(game);
+            printf("},\"moves\":[");
+            for (int idx = 0; idx < 3; idx++) {
+              const Move *move = move_list_get_move(candidates, idx);
+              StringBuilder *move_sb = string_builder_create();
+              string_builder_add_move(move_sb, game_get_board(game), move, ld,
+                                      false);
+              printf("%s{\"move\":\"%s\",\"score\":%d,\"equity\":%.3f,"
+                     "\"correction\":%.3f,\"inputs\":[",
+                     idx == 0 ? "" : ",", string_builder_peek(move_sb),
+                     equity_to_int(move_get_score(move)),
+                     (double)move_get_equity(move) / 1000.0, corrections[idx]);
+              string_builder_destroy(move_sb);
+              for (int in = 0; in < EQNET_WINDOW_HOOK_INPUTS; in++) {
+                printf("%s%.6g", in == 0 ? "" : ",", (double)inputs[idx][in]);
+              }
+              printf("],");
+              play_move_tiles_and_cross_sets(move, game, undo);
+              rerank_dump_board(game);
+              unplay_move_tiles_and_cross_sets(game, undo);
+              printf("}");
+            }
+            printf("]}\n");
+          }
+        }
+      }
+      play_move(get_top_equity_move(game, best), game, NULL);
+    }
+  }
+  free(undo);
+  move_list_destroy(candidates);
+  move_list_destroy(best);
+  config_destroy(config);
+  eqnet_destroy(eqnet);
+  error_stack_destroy(errors);
+}
+
+// bingoattrib: how much of a rerank net's correction comes from windows with
+// several unlikely squares. On self-play positions with two or more
+// candidates (top 3 within 3 points), each candidate's correction is computed
+// as played, and again with the window inputs recomputed without the windows
+// that have more than EQNET_MAX_TIGHT (default 1) squares admitting at most
+// EQNET_TIGHT_SHARE percent (default 25) of the unseen tiles.
+void test_bingo_attrib(void) {
+  const char *weights_path = getenv("EQNET_WEIGHTS");
+  const int wanted = eqnet_games_env_int("EQNET_POSITIONS", 3000);
+  const double tight_share =
+      eqnet_games_env_int("EQNET_TIGHT_SHARE", 25) / 100.0;
+  const int max_tight = eqnet_games_env_int("EQNET_MAX_TIGHT", 1);
+  const char *extra = getenv("EQNET_SET");
+  ErrorStack *errors = error_stack_create();
+  EqNet *eqnet = eqnet_create(weights_path, errors);
+  if (!error_stack_is_empty(errors)) {
+    error_stack_print_and_reset(errors);
+    log_fatal("bingoattrib: cannot load the weights");
+  }
+  char *settings = get_formatted_string(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-pat auto -threads 1 -numplays 1 -savesettings false "
+      "-autosavegcg false %s",
+      extra != NULL ? extra : "");
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 "
+              "-lex CSW24;");
+  Game *game = config_get_game(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  MoveList *best = move_list_create(1);
+  MoveList *candidates = move_list_create(3);
+  MoveUndo *undo = malloc_or_die(sizeof(MoveUndo));
+  const Equity window = int_to_equity(3);
+  Rack unseen;
+  rack_set_dist_size_and_reset(&unseen, ld_get_size(ld));
+  int positions = 0;
+  int flips = 0;
+  long pairs = 0;
+  long scored = 0;
+  double sum_sq_change = 0;
+  double sum_sq_full = 0;
+  double sum_sq_spread_full = 0;
+  double sum_sq_spread_change = 0;
+  double tally[9] = {0};
+  const bool skip_infeasible =
+      eqnet_games_env_int("EQNET_SKIP_INFEASIBLE", 0) != 0;
+  for (uint64_t game_idx = 0; positions < wanted; game_idx++) {
+    game_reset(game);
+    game_seed(game, UINT64_C(90001) + game_idx);
+    game_set_starting_player_index(game, (int)(game_idx % 2));
+    draw_starting_racks(game);
+    while (!game_over(game) && positions < wanted) {
+      const int mover = game_get_player_on_turn_index(game);
+      Player *player = game_get_player(game, mover);
+      const int bag_tiles = bag_get_letters(game_get_bag(game));
+      if (bag_tiles > RACK_SIZE &&
+          board_get_tiles_played(game_get_board(game)) > 0) {
+        player_set_eqnet(player, eqnet, window, 100);
+        const MoveGenArgs args = {
+            .game = game,
+            .move_list = best,
+            .move_record_type = MOVE_RECORD_BEST,
+            .move_sort_type = MOVE_SORT_EQUITY,
+            .override_kwg = NULL,
+            .eq_margin_movegen = 0,
+            .target_equity = EQUITY_MAX_VALUE,
+            .use_eqnet = true,
+            .rerank_move_list = candidates,
+            .rerank_tighten = true,
+        };
+        generate_moves(&args);
+        player_set_eqnet(player, NULL, 0, 0);
+        const Equity cutoff =
+            move_get_equity(move_list_get_move(best, 0)) - window;
+        int count = move_list_get_count(candidates);
+        for (int move_idx = 0; move_idx < count;) {
+          Move *move = move_list_get_move(candidates, move_idx);
+          if (move_get_equity(move) < cutoff) {
+            count--;
+            move_copy(move, move_list_get_move(candidates, count));
+            continue;
+          }
+          move_idx++;
+        }
+        if (count >= 2) {
+          positions++;
+          rack_reset(&unseen);
+          const Rack *opp_rack =
+              player_get_rack(game_get_player(game, 1 - mover));
+          for (int ml = 0; ml < ld_get_size(ld); ml++) {
+            const int held =
+                bag_get_letter(game_get_bag(game), (MachineLetter)ml) +
+                rack_get_letter(opp_rack, (MachineLetter)ml);
+            for (int idx = 0; idx < held; idx++) {
+              rack_add_letter(&unseen, (MachineLetter)ml);
+            }
+          }
+          const double power =
+              rack_get_letter(&unseen, BLANK_MACHINE_LETTER) +
+              rack_get_letter(&unseen, EQNET_S_MACHINE_LETTER);
+          EqRerankPosition position;
+          eqnet_rerank_position_load(&position, game, true);
+          // The windows of the board before the move, tallied once.
+          double *running = eqnet_bingo_get_tally();
+          memset(running, 0, 9 * sizeof(double));
+          double before_all[EQNET_BINGO_FEATURES];
+          eqnet_bingo_set_filter(tight_share, BOARD_DIM);
+          eqnet_bingo_set_skip_infeasible(false);
+          eqnet_bingo_features(game_get_board(game), ld, &unseen, before_all);
+          for (int idx = 0; idx < 9; idx++) {
+            tally[idx] += running[idx];
+          }
+          eqnet_bingo_set_skip_infeasible(skip_infeasible);
+          double before_cut[EQNET_BINGO_FEATURES];
+          eqnet_bingo_set_filter(tight_share, max_tight);
+          eqnet_bingo_features(game_get_board(game), ld, &unseen, before_cut);
+          double full[3];
+          double cut[3];
+          double values_full[3];
+          double values_cut[3];
+          for (int idx = 0; idx < count; idx++) {
+            const Move *move = move_list_get_move(candidates, idx);
+            float inputs[EQNET_WINDOW_HOOK_INPUTS];
+            eqnet_rerank_move_inputs(&position, game, move, undo, inputs);
+            full[idx] = (double)eqnet_rerank_eval(eqnet, inputs);
+            double after_cut[EQNET_BINGO_FEATURES];
+            memcpy(after_cut, before_cut, sizeof(after_cut));
+            if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+              play_move_tiles_and_cross_sets(move, game, undo);
+              eqnet_bingo_features(game_get_board(game), ld, &unseen,
+                                   after_cut);
+              unplay_move_tiles_and_cross_sets(game, undo);
+            }
+            for (int feature = 0; feature < EQNET_BINGO_FEATURES; feature++) {
+              inputs[EQNET_CONTEXT_INPUTS + feature] =
+                  (float)(after_cut[feature] - before_cut[feature]);
+              inputs[EQNET_CONTEXT_INPUTS + EQNET_BINGO_FEATURES + feature] =
+                  (float)after_cut[feature];
+            }
+            inputs[EQNET_CONTEXT_INPUTS + 2 * EQNET_BINGO_FEATURES] =
+                (float)((after_cut[1] - before_cut[1] + after_cut[3] -
+                         before_cut[3]) *
+                        power);
+            cut[idx] = (double)eqnet_rerank_eval(eqnet, inputs);
+            const double equity = (double)move_get_equity(move) / 1000.0;
+            values_full[idx] = equity + full[idx];
+            values_cut[idx] = equity + cut[idx];
+          }
+          int pick_full = 0;
+          int pick_cut = 0;
+          for (int idx = 1; idx < count; idx++) {
+            if (values_full[idx] > values_full[pick_full]) {
+              pick_full = idx;
+            }
+            if (values_cut[idx] > values_cut[pick_cut]) {
+              pick_cut = idx;
+            }
+          }
+          flips += pick_full != pick_cut;
+          scored += count;
+          for (int first = 0; first < count; first++) {
+            sum_sq_full += full[first] * full[first];
+            sum_sq_change +=
+                (full[first] - cut[first]) * (full[first] - cut[first]);
+            for (int second = first + 1; second < count; second++) {
+              const double spread_full = full[first] - full[second];
+              const double spread_cut = cut[first] - cut[second];
+              sum_sq_spread_full += spread_full * spread_full;
+              sum_sq_spread_change +=
+                  (spread_full - spread_cut) * (spread_full - spread_cut);
+              pairs++;
+            }
+          }
+        }
+      }
+      play_move(get_top_equity_move(game, best), game, NULL);
+    }
+  }
+  eqnet_bingo_set_filter(0.25, BOARD_DIM);
+  eqnet_bingo_set_skip_infeasible(false);
+  printf("BINGOATTRIB windows no seven distinct unseen tiles can fill: "
+         "%.2f per position (%.2f%% of windows), %.4f%% of playability; "
+         "%.3f per position ruled out only by tile counts\n",
+         tally[6] / positions,
+         100 * tally[6] / (tally[0] + tally[1] + tally[2]),
+         100 * tally[7] / (tally[3] + tally[4] + tally[5]),
+         tally[8] / positions);
+  const double windows = tally[0] + tally[1] + tally[2];
+  const double playability = tally[3] + tally[4] + tally[5];
+  printf("BINGOATTRIB positions %d tight share %.2f; windows per position "
+         "%.1f, by tight squares 0/1/2+: %.1f%% %.1f%% %.1f%%; playability "
+         "per position %.2f, share by tight squares 0/1/2+: %.2f%% %.2f%% "
+         "%.3f%%\n",
+         positions, tight_share, windows / positions,
+         100 * tally[0] / windows, 100 * tally[1] / windows,
+         100 * tally[2] / windows, playability / positions,
+         100 * tally[3] / playability, 100 * tally[4] / playability,
+         100 * tally[5] / playability);
+  printf("BINGOATTRIB without windows of more than %d tight squares: picks "
+         "changed %d of %d (%.2f%%); rms correction %.3f, rms change in it "
+         "%.3f; rms difference between two candidates' corrections %.3f, "
+         "rms change in that %.3f\n",
+         max_tight, flips, positions, 100.0 * flips / positions,
+         sqrt(sum_sq_full / (double)scored),
+         sqrt(sum_sq_change / (double)scored),
+         sqrt(sum_sq_spread_full / (double)pairs),
+         sqrt(sum_sq_spread_change / (double)pairs));
+  free(undo);
+  move_list_destroy(candidates);
+  move_list_destroy(best);
+  config_destroy(config);
+  eqnet_destroy(eqnet);
+  error_stack_destroy(errors);
 }

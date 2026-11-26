@@ -5,6 +5,7 @@
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/rack.h"
+#include <stdbool.h>
 
 // Research only (lab/eqnet): features shared by eqnetdata and eqnetgames.
 enum {
@@ -21,6 +22,11 @@ void eqnet_hook_features(const Board *pre, const Board *post,
 // tiles: see the definition.
 void eqnet_bingo_features(const Board *board, const LetterDistribution *ld,
                           const Rack *unseen, double *bingo);
+
+// Attribution studies: see the definition.
+void eqnet_bingo_set_filter(double tight_share, int max_tight);
+double *eqnet_bingo_get_tally(void);
+void eqnet_bingo_set_skip_infeasible(bool skip);
 
 // The leave of move from rack (tiles kept, exchanges included).
 void eqnet_move_leave(const Move *move, const Rack *rack, Rack *leave);
