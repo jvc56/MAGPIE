@@ -23,6 +23,7 @@
 #include "../ent/leave_map.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
+#include "../ent/move_undo.h"
 #include "../ent/pat_board_cache.h"
 #include "../ent/pat_eval.h"
 #include "../ent/pool_shift.h"
@@ -409,6 +410,16 @@ typedef struct MoveGen {
   // subrack_cache_epoch + 1 here. A pool-shifted generation takes such an
   // entry while the epoch is the same, and recomputes its leave values.
   uint64_t pool_shift_subrack_epochs[MOVEGEN_SUBRACK_CACHE_SIZE];
+  // Research (lab/eqnet): for a rerank net's generation, the list that
+  // collects every move within eqnet_slack of the best so far, or NULL (see
+  // MoveGenArgs.rerank_move_list).
+  MoveList *rerank_collect;
+  bool rerank_tighten;
+  Equity rerank_window;
+  // Research (lab/eqnet): this thread's scratch for a rerank net (see
+  // eqnet_rerank.h), allocated on first use.
+  MoveList *rerank_move_list;
+  MoveUndo *rerank_undo;
 } MoveGen;
 
 // Cache getter functions
@@ -563,12 +574,32 @@ static inline Equity gen_pat_contender_equity(const MoveGen *gen,
 // static equity plus eqnet_slack is below the best move's ranking value
 // cannot reach it, so it keeps its static equity, which loses the compare all
 // the same, and the net is not evaluated.
-static inline Equity gen_eqnet_ranking_value(const MoveGen *gen,
-                                             const Move *move, Equity equity,
+static inline Equity gen_eqnet_ranking_value(MoveGen *gen, const Move *move,
+                                             Equity equity,
                                              Equity leave_value) {
   const Equity best = move_get_equity(gen_get_readonly_best_move(gen));
   if (best != EQUITY_INITIAL_VALUE &&
       (int64_t)equity + gen->eqnet_slack < (int64_t)best) {
+    return equity;
+  }
+  if (gen->rerank_collect != NULL) {
+    // A rerank net scores the moves after the generation: keep this one,
+    // and rank by static equity.
+    Move *spare = move_list_get_spare_move(gen->rerank_collect);
+    move_copy(spare, move);
+    move_list_insert_spare_move(gen->rerank_collect, equity);
+    // Once the list is full, a move below its worst cannot enter it: the
+    // slack is the best move's lead over that one, at most the window. The
+    // cutoff, the best less the slack, never falls. The caller refreshes
+    // it.
+    if (gen->rerank_tighten &&
+        move_list_get_count(gen->rerank_collect) ==
+            move_list_get_capacity(gen->rerank_collect)) {
+      const Equity new_best =
+          best == EQUITY_INITIAL_VALUE || equity > best ? equity : best;
+      const Equity lead = new_best - move_list_peek_equity(gen->rerank_collect);
+      gen->eqnet_slack = lead < gen->rerank_window ? lead : gen->rerank_window;
+    }
     return equity;
   }
   // The leave is the rack less the tiles the move places or exchanges: count
@@ -867,6 +898,10 @@ static inline void update_best_move_or_insert_into_movelist(
       move_equity_or_score =
           gen_eqnet_ranking_value(gen, current_move, move_equity_or_score,
                                   leave_map_get_current_value(&gen->leave_map));
+      if (gen->rerank_collect != NULL) {
+        // The slack may have shrunk.
+        need_to_update_best_move_equity_or_score = true;
+      }
     }
     move_set_equity(current_move, move_equity_or_score);
     // A best move carried in from an earlier generation (see

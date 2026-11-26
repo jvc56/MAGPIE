@@ -64,6 +64,12 @@ struct EqNet {
   float bias2[EQNET_MAX_HIDDEN];
   float output_weights[EQNET_MAX_HIDDEN];
   float output_bias;
+  // A rerank net's first layer over all of its inputs, normalization folded
+  // in (bias1 holds the folded bias).
+  bool rerank_net;
+  int num_inputs;
+  int rerank_top_k;
+  float rerank_weights[EQNET_RERANK_MAX_INPUTS][EQNET_MAX_HIDDEN];
 };
 
 // Reads count floats after the row label from *cursor, advancing it.
@@ -101,12 +107,14 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
   float sizes[4];
   bool ok = eqnet_read_row(&cursor, "sizes", sizes, 4) &&
             ((int)sizes[0] == EQNET_NUM_INPUTS ||
-             (int)sizes[0] == EQNET_LEAVE_NUM_INPUTS) &&
+             (int)sizes[0] == EQNET_LEAVE_NUM_INPUTS ||
+             (int)sizes[0] == EQNET_RERANK_WINDOW_INPUTS ||
+             (int)sizes[0] == EQNET_RERANK_HOOK_INPUTS) &&
             (int)sizes[3] == 1 && sizes[1] >= 1 &&
             sizes[1] <= EQNET_MAX_HIDDEN && sizes[2] >= 1 &&
             sizes[2] <= EQNET_MAX_HIDDEN;
-  float mu[EQNET_LEAVE_NUM_INPUTS];
-  float sd[EQNET_LEAVE_NUM_INPUTS];
+  float mu[EQNET_RERANK_MAX_INPUTS];
+  float sd[EQNET_RERANK_MAX_INPUTS];
   int num_inputs = EQNET_NUM_INPUTS;
   float *layer1 = NULL;
   float *layer2 = NULL;
@@ -117,6 +125,17 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
     eqnet->hidden2 = (int)sizes[2];
     num_inputs = (int)sizes[0];
     eqnet->leave_net = num_inputs == EQNET_LEAVE_NUM_INPUTS;
+    eqnet->rerank_net = num_inputs == EQNET_RERANK_WINDOW_INPUTS ||
+                        num_inputs == EQNET_RERANK_HOOK_INPUTS;
+    eqnet->num_inputs = num_inputs;
+    eqnet->rerank_top_k = EQNET_RERANK_DEFAULT_TOP_K;
+    const char *top_k_text = getenv("MAGPIE_RERANK_K");
+    if (top_k_text != NULL && top_k_text[0] != '\0') {
+      const int top_k = (int)strtol(top_k_text, NULL, 10);
+      if (top_k >= 2) {
+        eqnet->rerank_top_k = top_k;
+      }
+    }
     layer1 = malloc_or_die(sizeof(float) * (size_t)num_inputs *
                            (size_t)eqnet->hidden1);
     layer2 = malloc_or_die(sizeof(float) * (size_t)eqnet->hidden1 *
@@ -150,6 +169,12 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
       bias -= mu[in] * EQNET_W(in, unit);
     }
     eqnet->bias1[unit] = bias;
+    if (eqnet->rerank_net) {
+      for (int in = 0; in < num_inputs; in++) {
+        eqnet->rerank_weights[in][unit] = EQNET_W(in, unit);
+      }
+      continue;
+    }
     if (eqnet->leave_net) {
       eqnet->bag_weights[unit] = EQNET_W(EQNET_LEAVE_IN_BAG, unit);
       eqnet->margin_weights[unit] = EQNET_W(EQNET_LEAVE_IN_MARGIN, unit);
@@ -356,6 +381,56 @@ float eqnet_eval(const EqNet *eqnet, const EqNetPosition *position, float score,
   float output = eqnet->output_bias;
   for (int unit = 0; unit < num_hidden2; unit++) {
     output += eqnet_clip(hidden2[unit]) * eqnet->output_weights[unit];
+  }
+  return output;
+}
+
+bool eqnet_is_rerank_net(const EqNet *eqnet) { return eqnet->rerank_net; }
+
+int eqnet_get_num_inputs(const EqNet *eqnet) { return eqnet->num_inputs; }
+
+int eqnet_get_rerank_top_k(const EqNet *eqnet) { return eqnet->rerank_top_k; }
+
+float eqnet_rerank_eval(const EqNet *eqnet, const float *inputs) {
+  const int hidden1 = eqnet->hidden1;
+  const int hidden2 = eqnet->hidden2;
+  float layer1[EQNET_MAX_HIDDEN];
+  memcpy(layer1, eqnet->bias1, sizeof(float) * (size_t)hidden1);
+  for (int in = 0; in < eqnet->num_inputs; in++) {
+    const float input = inputs[in];
+    if (input == 0) {
+      continue;
+    }
+    const float *weights = eqnet->rerank_weights[in];
+    for (int unit = 0; unit < hidden1; unit++) {
+      layer1[unit] += input * weights[unit];
+    }
+  }
+  float layer2[EQNET_MAX_HIDDEN];
+  memcpy(layer2, eqnet->bias2, sizeof(float) * (size_t)hidden2);
+  for (int unit1 = 0; unit1 < hidden1; unit1++) {
+    float act = layer1[unit1];
+    if (act <= 0) {
+      continue;
+    }
+    if (act > 1) {
+      act = 1;
+    }
+    const float *weights = eqnet->layer2[unit1];
+    for (int unit2 = 0; unit2 < hidden2; unit2++) {
+      layer2[unit2] += act * weights[unit2];
+    }
+  }
+  float output = eqnet->output_bias;
+  for (int unit2 = 0; unit2 < hidden2; unit2++) {
+    float act = layer2[unit2];
+    if (act <= 0) {
+      continue;
+    }
+    if (act > 1) {
+      act = 1;
+    }
+    output += act * eqnet->output_weights[unit2];
   }
   return output;
 }

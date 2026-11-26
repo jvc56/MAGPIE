@@ -8,6 +8,7 @@
 #include "../ent/kwg.h"
 #include "../ent/lane_shadow_cache.h"
 #include "../ent/move.h"
+#include "../ent/move_undo.h"
 #include "../ent/pool_shift.h"
 #include "../ent/thread_control.h"
 #include "move_gen_base.h"
@@ -108,6 +109,16 @@ typedef struct MoveGenArgs {
   // anchor caps, while the bag holds more than RACK_SIZE tiles, at most the
   // player's eqnet max bag, and the board has tiles. Default false.
   bool use_eqnet;
+  // Research (lab/eqnet): with use_eqnet and a rerank net (see
+  // eqnet_rerank.h), the list that receives the moves whose static equity is
+  // within the player's eqnet slack of the best move found before them: at
+  // least every placement within the slack of the generation's best move,
+  // and the best exchange if it is. Its best moves are kept when it fills.
+  // move_list gets the best move by static equity as usual.
+  MoveList *rerank_move_list;
+  // Whether the generation stops looking below the list's worst move once
+  // the list is full.
+  bool rerank_tighten;
 } MoveGenArgs;
 
 // The hash of each lane of the game's board as the best-move carry computes
@@ -116,6 +127,11 @@ void gen_hash_game_lanes(const Game *game, int player_index,
                          uint64_t *lane_hashes);
 
 void gen_destroy_cache(void);
+
+// Research (lab/eqnet): the calling thread's scratch for a rerank net: a
+// move list of the given capacity, and an undo record.
+MoveList *gen_get_rerank_move_list(int capacity);
+MoveUndo *gen_get_rerank_undo(void);
 
 // The move generations made in this process so far, on every thread: each
 // generate_moves call, and each generate_small_moves_in_lanes call (the

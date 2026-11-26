@@ -36,6 +36,14 @@ enum {
   EQNET_LEAVE_NUM_INPUTS = 42,
   EQNET_LEAVE_NUM_LEAVE_INPUTS = 9,
   EQNET_LEAVE_NUM_LETTERS = 27,
+  // A rerank net (see eqnet_is_rerank_net) reads the 13 inputs, then 13
+  // bingo-window inputs, then, in its larger form, 18 hook inputs.
+  EQNET_RERANK_WINDOW_INPUTS = 26,
+  EQNET_RERANK_HOOK_INPUTS = 44,
+  EQNET_RERANK_MAX_INPUTS = 44,
+  // How many of static's best moves a rerank net scores unless
+  // MAGPIE_RERANK_K says otherwise.
+  EQNET_RERANK_DEFAULT_TOP_K = 15,
 };
 
 typedef struct EqNet EqNet;
@@ -85,5 +93,17 @@ float eqnet_leave_eval(const EqNet *eqnet, const EqNetPosition *position,
                        const uint8_t *letters, int leave_size, int vowels,
                        int blanks, float leave_value, int bag,
                        float vowel_share);
+
+// Research (lab/eqnet): a rerank net scores a few of static's best moves
+// after movegen from the 13 inputs plus features of the board after each
+// move (see eqnet_rerank.h), with no clamp: the player plays the move with
+// the largest static equity plus correction.
+bool eqnet_is_rerank_net(const EqNet *eqnet);
+int eqnet_get_num_inputs(const EqNet *eqnet);
+// How many of static's best moves the net scores.
+int eqnet_get_rerank_top_k(const EqNet *eqnet);
+// The correction, in points, for the net's inputs in the weights file's
+// order, not normalized.
+float eqnet_rerank_eval(const EqNet *eqnet, const float *inputs);
 
 #endif

@@ -37,10 +37,12 @@
 #include "../src/ent/klv.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
+#include "../src/ent/move_undo.h"
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
 #include "../src/ent/xoshiro.h"
 #include "../src/impl/config.h"
+#include "../src/impl/eqnet_rerank.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
 #include "../src/str/move_string.h"
@@ -59,6 +61,13 @@ enum {
   EQNET_NET_MAX_WIDTH = 64,
   EQNET_CONTEXT_INPUTS = 13,
   EQNET_HOOK_INPUTS = EQNET_CONTEXT_INPUTS + EQNET_HOOK_FEATURES,
+  // Bingo-window inputs: the 6 features' change over the move, the 6 after
+  // it, and the 7- and 8-window playability change times the unseen blanks
+  // and S's.
+  EQNET_WINDOW_FEATURES = 2 * EQNET_BINGO_FEATURES + 1,
+  EQNET_WINDOW_INPUTS = EQNET_CONTEXT_INPUTS + EQNET_WINDOW_FEATURES,
+  EQNET_WINDOW_HOOK_INPUTS = EQNET_WINDOW_INPUTS + EQNET_HOOK_FEATURES,
+  EQNET_S_MACHINE_LETTER = 19,
 };
 
 typedef struct EqnetNet {
@@ -113,6 +122,8 @@ static void eqnet_net_load(EqnetNet *net, const char *path) {
   net->num_layers = count - 1;
   if ((net->sizes[0] != EQNET_CONTEXT_INPUTS &&
        net->sizes[0] != EQNET_HOOK_INPUTS &&
+       net->sizes[0] != EQNET_WINDOW_INPUTS &&
+       net->sizes[0] != EQNET_WINDOW_HOOK_INPUTS &&
        net->sizes[0] != EQNET_LEAVE_NUM_INPUTS) ||
       net->sizes[net->num_layers] != 1) {
     log_fatal("eqnetgames: expected %d or %d inputs and 1 output",
@@ -169,7 +180,7 @@ static double eqnet_net_eval(const EqnetNet *net, const float *inputs) {
 // The leave a move keeps from rack.
 // Running sums of the inputs over re-ranked candidates, for checking them
 // against the training means (EQNET_DEBUG).
-static double eqnet_input_sums[EQNET_HOOK_INPUTS];
+static double eqnet_input_sums[EQNET_WINDOW_HOOK_INPUTS];
 // Scratch for the board after a candidate, for the hook inputs.
 static Game *eqnet_after;
 static double eqnet_input_count;
@@ -182,6 +193,14 @@ static int eqnet_max_bag = 100;
 static int eqnet_window = 0;
 static const EqNet *eqnet_movegen_net = NULL;
 static Equity eqnet_movegen_slack = 0;
+// EQNET_COMPARE=1: every candidate's inputs are also computed by the
+// engine's rerank code (src/impl/eqnet_rerank.c) and compared.
+static bool eqnet_compare = false;
+static MoveUndo *eqnet_compare_undo = NULL;
+static long eqnet_compare_candidates = 0;
+static long eqnet_compare_mismatches = 0;
+static double eqnet_compare_max_diff = 0;
+static int eqnet_compare_worst_input = -1;
 
 static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
                               const EqnetNet *net, double scale, int *changed) {
@@ -231,9 +250,14 @@ static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
     }
   }
   const int board_tiles = board_get_tiles_played(board);
-  const bool hook_inputs = net->sizes[0] == EQNET_HOOK_INPUTS;
+  const bool hook_inputs = net->sizes[0] == EQNET_HOOK_INPUTS ||
+                           net->sizes[0] == EQNET_WINDOW_HOOK_INPUTS;
+  const bool window_inputs = net->sizes[0] == EQNET_WINDOW_INPUTS ||
+                             net->sizes[0] == EQNET_WINDOW_HOOK_INPUTS;
+  const int hook_offset =
+      window_inputs ? EQNET_WINDOW_INPUTS : EQNET_CONTEXT_INPUTS;
   Rack unseen;
-  if (hook_inputs) {
+  if (hook_inputs || window_inputs) {
     rack_set_dist_size_and_reset(&unseen, ld_get_size(ld));
     for (int ml = 0; ml < ld_get_size(ld); ml++) {
       const int held = bag_get_letter(bag, (MachineLetter)ml) +
@@ -242,6 +266,17 @@ static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
         rack_add_letter(&unseen, (MachineLetter)ml);
       }
     }
+  }
+  double bingo_before[EQNET_BINGO_FEATURES] = {0};
+  double power = 0;
+  if (window_inputs) {
+    eqnet_bingo_features(board, ld, &unseen, bingo_before);
+    power = rack_get_letter(&unseen, BLANK_MACHINE_LETTER) +
+            rack_get_letter(&unseen, EQNET_S_MACHINE_LETTER);
+  }
+  EqRerankPosition engine_position;
+  if (eqnet_compare) {
+    eqnet_rerank_position_load(&engine_position, game, hook_inputs);
   }
   Rack leave;
   int best_idx = 0;
@@ -261,7 +296,7 @@ static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
       leave_vowels +=
           rack_get_letter(&leave, (MachineLetter)eqnet_vowels[vowel_idx]);
     }
-    float inputs[EQNET_HOOK_INPUTS] = {
+    float inputs[EQNET_WINDOW_HOOK_INPUTS] = {
         (float)score,
         (float)tiles,
         (float)leave_value,
@@ -276,15 +311,51 @@ static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
         (float)unseen_total,
         (float)(unseen_vowels / (unseen_total > 1 ? unseen_total : 1)),
     };
-    if (hook_inputs) {
+    if (hook_inputs || window_inputs) {
       game_copy(eqnet_after, game);
       play_move_without_drawing_tiles(move, eqnet_after);
+    }
+    if (window_inputs) {
+      double bingo_after[EQNET_BINGO_FEATURES];
+      eqnet_bingo_features(game_get_board(eqnet_after), ld, &unseen,
+                           bingo_after);
+      for (int idx = 0; idx < EQNET_BINGO_FEATURES; idx++) {
+        inputs[EQNET_CONTEXT_INPUTS + idx] =
+            (float)(bingo_after[idx] - bingo_before[idx]);
+        inputs[EQNET_CONTEXT_INPUTS + EQNET_BINGO_FEATURES + idx] =
+            (float)bingo_after[idx];
+      }
+      inputs[EQNET_CONTEXT_INPUTS + 2 * EQNET_BINGO_FEATURES] =
+          (float)((bingo_after[1] - bingo_before[1] + bingo_after[3] -
+                   bingo_before[3]) *
+                  power);
+    }
+    if (hook_inputs) {
       double hook[EQNET_HOOK_FEATURES];
       eqnet_hook_features(board, game_get_board(eqnet_after), ld, &unseen,
                           &leave, hook);
       for (int hook_idx = 0; hook_idx < EQNET_HOOK_FEATURES; hook_idx++) {
-        inputs[EQNET_CONTEXT_INPUTS + hook_idx] = (float)log1p(hook[hook_idx]);
+        const double value = hook[hook_idx] > 0 ? hook[hook_idx] : 0;
+        inputs[hook_offset + hook_idx] = (float)log1p(value);
       }
+    }
+    if (eqnet_compare) {
+      float engine_inputs[EQNET_WINDOW_HOOK_INPUTS];
+      eqnet_rerank_move_inputs(&engine_position, game, move, eqnet_compare_undo,
+                               engine_inputs);
+      eqnet_compare_candidates++;
+      bool mismatch = false;
+      for (int input_idx = 0; input_idx < net->sizes[0]; input_idx++) {
+        const double diff =
+            fabs((double)engine_inputs[input_idx] - (double)inputs[input_idx]);
+        const double scale = fabs((double)inputs[input_idx]) + 1.0;
+        if (diff / scale > eqnet_compare_max_diff) {
+          eqnet_compare_max_diff = diff / scale;
+          eqnet_compare_worst_input = input_idx;
+        }
+        mismatch = mismatch || diff / scale > 1e-5;
+      }
+      eqnet_compare_mismatches += mismatch;
     }
     for (int input_idx = 0; input_idx < net->sizes[0]; input_idx++) {
       eqnet_input_sums[input_idx] += inputs[input_idx];
@@ -371,6 +442,10 @@ void test_eqnet_games(void) {
   }
   EqnetNet net = {0};
   eqnet_net_load(&net, weights_path);
+  eqnet_compare = eqnet_games_env_int("EQNET_COMPARE", 0) != 0;
+  if (eqnet_compare) {
+    eqnet_compare_undo = malloc_or_die(sizeof(MoveUndo));
+  }
 
   char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
@@ -426,6 +501,15 @@ void test_eqnet_games(void) {
              differing, changed, net_turns);
       (void)fflush(stdout);
     }
+  }
+  if (eqnet_compare) {
+    printf("EQNETCOMPARE candidates %ld mismatches %ld max relative diff "
+           "%.3g at input %d\n",
+           eqnet_compare_candidates, eqnet_compare_mismatches,
+           eqnet_compare_max_diff, eqnet_compare_worst_input);
+    free(eqnet_compare_undo);
+    eqnet_compare_undo = NULL;
+    eqnet_compare = false;
   }
   if (getenv("EQNET_DEBUG") != NULL) {
     printf("EQNETINPUTS");

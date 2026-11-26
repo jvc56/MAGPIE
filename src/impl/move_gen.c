@@ -101,7 +101,32 @@ void generator_destroy(MoveGen *gen) {
   if (!gen) {
     return;
   }
+  if (gen->rerank_move_list != NULL) {
+    move_list_destroy(gen->rerank_move_list);
+  }
+  free(gen->rerank_undo);
   free(gen);
+}
+
+MoveList *gen_get_rerank_move_list(int capacity) {
+  MoveGen *gen = get_movegen();
+  if (gen->rerank_move_list != NULL &&
+      move_list_get_capacity(gen->rerank_move_list) != capacity) {
+    move_list_destroy(gen->rerank_move_list);
+    gen->rerank_move_list = NULL;
+  }
+  if (gen->rerank_move_list == NULL) {
+    gen->rerank_move_list = move_list_create(capacity);
+  }
+  return gen->rerank_move_list;
+}
+
+MoveUndo *gen_get_rerank_undo(void) {
+  MoveGen *gen = get_movegen();
+  if (gen->rerank_undo == NULL) {
+    gen->rerank_undo = malloc_or_die(sizeof(MoveUndo));
+  }
+  return gen->rerank_undo;
 }
 
 // MoveGen pool keyed by a per-thread slot. Each live pthread acquires a
@@ -697,6 +722,10 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
     if (gen->eqnet != NULL) {
       move_equity_or_score = gen_eqnet_ranking_value(
           gen, current_move, move_equity_or_score, leave_value);
+      if (gen->rerank_collect != NULL) {
+        // The slack may have shrunk.
+        need_to_update_best_move_equity_or_score = true;
+      }
     }
     move_set_equity(current_move, move_equity_or_score);
     // A best move carried in from an earlier generation (see
@@ -3314,7 +3343,25 @@ static void gen_load_eqnet(MoveGen *gen, const MoveGenArgs *args,
   gen->eqnet = NULL;
   gen->eqnet_slack = 0;
   gen->leave_net = NULL;
+  gen->rerank_collect = NULL;
   const EqNet *eqnet = player_get_eqnet(player);
+  if (eqnet != NULL && eqnet_is_rerank_net(eqnet)) {
+    // A rerank net runs after the generation (see eqnet_rerank.h), on the
+    // moves this one collects within the slack of its best.
+    if (args->use_eqnet && args->rerank_move_list != NULL &&
+        gen->move_record_type == MOVE_RECORD_BEST &&
+        gen->move_sort_type == MOVE_SORT_EQUITY && !gen->stop_on_threshold &&
+        args->best_move_carry == NULL && args->skip_lanes == 0 &&
+        args->skip_anchor_cols == NULL && args->anchor_equity_caps == NULL) {
+      move_list_reset(args->rerank_move_list);
+      gen->rerank_collect = args->rerank_move_list;
+      gen->rerank_tighten = args->rerank_tighten;
+      gen->eqnet = eqnet;
+      gen->eqnet_slack = player_get_eqnet_slack(player);
+      gen->rerank_window = gen->eqnet_slack;
+    }
+    return;
+  }
   if (eqnet != NULL && eqnet_is_leave_net(eqnet)) {
     gen_load_leave_net(gen, args, player, opponent, eqnet);
     return;
@@ -3733,7 +3780,8 @@ static void gen_shift_leaves_and_record_exchanges(MoveGen *gen,
     return;
   }
   // With an equity net any exchange within its slack can be the best move.
-  if (gen->move_record_type != MOVE_RECORD_BEST || gen->eqnet != NULL) {
+  if (gen->move_record_type != MOVE_RECORD_BEST ||
+      (gen->eqnet != NULL && gen->rerank_collect == NULL)) {
     generate_exchange_moves_from_table(gen, &gen->leave, 0, true);
     return;
   }
@@ -3829,7 +3877,8 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
     memcpy(gen->best_leaves, rit_best_leaves,
            RACK_INFO_TABLE_BEST_LEAVES_PER_ENTRY * sizeof(Equity));
     if (add_exchange_now) {
-      if (gen->move_record_type == MOVE_RECORD_BEST && gen->eqnet == NULL) {
+      if (gen->move_record_type == MOVE_RECORD_BEST &&
+          (gen->eqnet == NULL || gen->rerank_collect != NULL)) {
         // For MOVE_RECORD_BEST, record the single precomputed best
         // exchange from the RIT — O(1) instead of 2^RACK_SIZE walk. With an
         // equity net any exchange within its slack can be the best move.

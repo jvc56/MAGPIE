@@ -12,6 +12,7 @@
 #include "../ent/bag.h"
 #include "../ent/best_move_carry.h"
 #include "../ent/board.h"
+#include "../ent/eqnet.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
@@ -26,6 +27,7 @@
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include "cgp.h"
+#include "eqnet_rerank.h"
 #include "move_gen.h"
 #include "rack_draw.h"
 #include <assert.h>
@@ -979,6 +981,23 @@ const Move *get_top_equity_move(Game *game, MoveList *move_list) {
 // turn it could and reported its lowest-ranked plays as its analysis.
 const Move *get_top_move_for_player_on_turn(Game *game, MoveList *move_list,
                                             bool record_all) {
+  if (!record_all) {
+    // Research (lab/eqnet): a rerank net scores a few of static's best
+    // moves after the generation.
+    const Player *player =
+        game_get_player(game, game_get_player_on_turn_index(game));
+    const EqNet *eqnet = player_get_eqnet(player);
+    if (eqnet != NULL && eqnet_is_rerank_net(eqnet)) {
+      const int bag = bag_get_letters(game_get_bag(game));
+      if (bag > RACK_SIZE && bag <= player_get_eqnet_max_bag(player) &&
+          board_get_tiles_played(game_get_board(game)) > 0) {
+        return eqnet_rerank_top_move(
+            game, eqnet, player_get_eqnet_slack(player), move_list,
+            gen_get_rerank_move_list(eqnet_get_rerank_top_k(eqnet)),
+            gen_get_rerank_undo());
+      }
+    }
+  }
   // The player's equity net, if any, ranks the move it plays (see
   // MoveGenArgs.use_eqnet); recording every move ranks by static equity.
   const MoveGenArgs args = {.game = game,
