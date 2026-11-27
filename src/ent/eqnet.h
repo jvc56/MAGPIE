@@ -108,5 +108,19 @@ int eqnet_get_rerank_top_k(const EqNet *eqnet);
 // The correction, in points, for the net's inputs in the weights file's
 // order, not normalized.
 float eqnet_rerank_eval(const EqNet *eqnet, const float *inputs);
+// A rerank net may have a second output: the move's win probability in
+// percent, known up to a constant for the position. eqnet_rerank_eval_heads
+// returns the first output, the spread correction, and sets *win to the
+// second, or to 0 for a net with one output.
+int eqnet_get_num_outputs(const EqNet *eqnet);
+float eqnet_rerank_eval_heads(const EqNet *eqnet, const float *inputs,
+                              float *win);
+// A candidate's value under a net of num_outputs outputs, from its static
+// equity in points and the net's outputs. With one output: equity plus the
+// correction. With two: the win output plus that sum divided by the points
+// of spread that count as one point of win probability (the environment
+// variable MAGPIE_RERANK_SPREAD_PER_WIN, default 2).
+double eqnet_rerank_value(const EqNet *eqnet, double equity, float spread,
+                          float win);
 
 #endif

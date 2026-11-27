@@ -45,6 +45,9 @@ static const int rerank_vowels[RERANK_NUM_VOWELS] = {1, 5, 9, 15, 21};
 // The lane features the second window set reads, in its order.
 static const int rerank_window2_columns[RERANK_WINDOW2_COLUMNS] = {
     6, 1, 9, 7, 3, 10, 8, 5, 11};
+// The lane features a net with the first set's inputs reads, by window set.
+static const int rerank_window_set_columns[3][EQNET_RERANK_BINGO_FEATURES] = {
+    {0, 1, 2, 3, 4, 5}, {6, 1, 7, 3, 8, 5}, {6, 9, 7, 10, 8, 11}};
 
 static inline int rerank_lowest_bit(uint64_t bits) {
 #if defined(__has_builtin) && __has_builtin(__builtin_ctzll)
@@ -243,6 +246,25 @@ void eqnet_rerank_position_load(EqRerankPosition *position, const Game *game,
 
 void eqnet_rerank_position_load_for(EqRerankPosition *position,
                                     const Game *game, int num_inputs) {
+  eqnet_rerank_position_load_set(position, game, num_inputs, 0);
+}
+
+int eqnet_rerank_window_set(const EqNet *eqnet) {
+  const char *path = eqnet_get_path(eqnet);
+  const char *live = getenv("MAGPIE_RERANK_LIVE");
+  if (live != NULL && strstr(path, live) != NULL) {
+    return 1;
+  }
+  const char *rack = getenv("MAGPIE_RERANK_RACK");
+  if (rack != NULL && strstr(path, rack) != NULL) {
+    return 2;
+  }
+  return 0;
+}
+
+void eqnet_rerank_position_load_set(EqRerankPosition *position,
+                                    const Game *game, int num_inputs,
+                                    int window_set) {
   const bool hook_inputs = num_inputs != EQNET_RERANK_WINDOW_INPUTS;
   const LetterDistribution *ld = game_get_ld(game);
   const int ld_size = ld_get_size(ld);
@@ -254,7 +276,10 @@ void eqnet_rerank_position_load_for(EqRerankPosition *position,
   const Board *board = game_get_board(game);
   position->ld = ld;
   position->hook_inputs = hook_inputs;
-  position->window2 = num_inputs == EQNET_RERANK_HOOK2_INPUTS;
+  position->layout2 = num_inputs == EQNET_RERANK_HOOK2_INPUTS;
+  position->window2 = position->layout2 || window_set != 0;
+  memcpy(position->columns, rerank_window_set_columns[window_set],
+         sizeof(position->columns));
   position->unseen_total = 0;
   position->letters_mask = 0;
   for (int ml = 0; ml < ld_size; ml++) {
@@ -469,10 +494,10 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
   float *window_inputs = inputs + RERANK_CONTEXT_INPUTS;
   float *hook_inputs =
       window_inputs +
-      (position->window2 ? RERANK_WINDOW2_INPUTS : RERANK_WINDOW_INPUTS);
+      (position->layout2 ? RERANK_WINDOW2_INPUTS : RERANK_WINDOW_INPUTS);
   if (move_type != GAME_EVENT_TILE_PLACEMENT_MOVE) {
     // The board does not change.
-    if (position->window2) {
+    if (position->layout2) {
       for (int idx = 0; idx < RERANK_WINDOW2_COLUMNS; idx++) {
         window_inputs[idx] = 0;
         window_inputs[RERANK_WINDOW2_COLUMNS + idx] =
@@ -484,7 +509,7 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
       for (int idx = 0; idx < EQNET_RERANK_BINGO_FEATURES; idx++) {
         window_inputs[idx] = 0;
         window_inputs[EQNET_RERANK_BINGO_FEATURES + idx] =
-            (float)position->before[idx];
+            (float)position->before[position->columns[idx]];
       }
       window_inputs[2 * EQNET_RERANK_BINGO_FEATURES] = 0;
     }
@@ -548,7 +573,7 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
       }
     }
   }
-  if (position->window2) {
+  if (position->layout2) {
     for (int idx = 0; idx < RERANK_WINDOW2_COLUMNS; idx++) {
       const int column = rerank_window2_columns[idx];
       window_inputs[idx] = (float)change[column];
@@ -561,12 +586,14 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
         (float)((change[9] + change[10]) * position->power);
   } else {
     for (int idx = 0; idx < EQNET_RERANK_BINGO_FEATURES; idx++) {
-      window_inputs[idx] = (float)change[idx];
+      const int column = position->columns[idx];
+      window_inputs[idx] = (float)change[column];
       window_inputs[EQNET_RERANK_BINGO_FEATURES + idx] =
-          (float)(position->before[idx] + change[idx]);
+          (float)(position->before[column] + change[column]);
     }
     window_inputs[2 * EQNET_RERANK_BINGO_FEATURES] =
-        (float)((change[1] + change[3]) * position->power);
+        (float)((change[position->columns[1]] + change[position->columns[3]]) *
+                position->power);
   }
   if (position->hook_inputs) {
     double hook[EQNET_RERANK_HOOK_FEATURES];
@@ -584,15 +611,18 @@ static int rerank_best_index(Game *game, const EqNet *eqnet,
                              const MoveList *candidates, int count,
                              MoveUndo *undo) {
   EqRerankPosition position;
-  eqnet_rerank_position_load_for(&position, game, eqnet_get_num_inputs(eqnet));
+  eqnet_rerank_position_load_set(&position, game, eqnet_get_num_inputs(eqnet),
+                                 eqnet_rerank_window_set(eqnet));
   float inputs[EQNET_RERANK_MAX_INPUTS];
   int best_idx = 0;
   double best_value = 0;
   for (int move_idx = 0; move_idx < count; move_idx++) {
     const Move *move = move_list_get_move(candidates, move_idx);
     eqnet_rerank_move_inputs(&position, game, move, undo, inputs);
-    const double value = (double)move_get_equity(move) / 1000.0 +
-                         (double)eqnet_rerank_eval(eqnet, inputs);
+    float win;
+    const float spread = eqnet_rerank_eval_heads(eqnet, inputs, &win);
+    const double value = eqnet_rerank_value(
+        eqnet, (double)move_get_equity(move) / 1000.0, spread, win);
     if (move_idx == 0 || value > best_value) {
       best_value = value;
       best_idx = move_idx;

@@ -89,6 +89,9 @@ void test_eqnet_data(void) {
   // EQNET_FEATURES_ONLY=1 replays the positions without sims and writes
   // only the second set of bingo-window features.
   const bool features_only = eqnet_env_int("EQNET_FEATURES_ONLY", 0) != 0;
+  // EQNET_OPENING_ONLY=1 labels only each game's opening move, on the empty
+  // board, which the other runs skip.
+  const bool opening_only = eqnet_env_int("EQNET_OPENING_ONLY", 0) != 0;
 
   char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
@@ -142,8 +145,9 @@ void test_eqnet_data(void) {
       const Player *mover_player = game_get_player(game, mover);
       // The sampled turns' parity alternates by game, so both the first
       // player's turns and the second's are sampled.
-      if (bag_tiles > RACK_SIZE && turn > 0 &&
-          (turn + (int)game_idx) % stride == 0) {
+      if (opening_only ? turn == 0
+                       : (bag_tiles > RACK_SIZE && turn > 0 &&
+                          (turn + (int)game_idx) % stride == 0)) {
         const MoveGenArgs gen_args = {
             .game = game,
             .move_list = moves,
@@ -184,10 +188,19 @@ void test_eqnet_data(void) {
             play_move_without_drawing_tiles(move, after);
             double after2[EQNET_BINGO_FEATURES2];
             eqnet_bingo_features2(game_get_board(after), ld, &unseen, after2);
+            // After the tiles played: the move's type, direction, start
+            // and length (EQNET_FEATURES_ONLY=2 only).
             fprintf(out, "C %d %.3f %d %d", position,
                     (double)move_get_equity(move) / 1000.0,
                     equity_to_int(move_get_score(move)),
                     move_get_tiles_played(move));
+            if (eqnet_env_int("EQNET_FEATURES_ONLY", 0) == 2) {
+              fprintf(out, " L %d %d %d %d %d", (int)move_get_type(move),
+                      move_get_dir(move), move_get_row_start(move),
+                      move_get_col_start(move), move_get_tiles_length(move));
+              fprintf(out, "\n");
+              continue;
+            }
             for (int idx = 0; idx < EQNET_BINGO_FEATURES2; idx++) {
               fprintf(out, " %.6g", after2[idx]);
             }
@@ -317,6 +330,10 @@ void test_eqnet_data(void) {
                   positions, bag_tiles);
           position++;
         }
+      }
+      if (opening_only) {
+        // One position a game: its opening move.
+        break;
       }
       play_move(get_top_equity_move(game, best), game, NULL);
     }

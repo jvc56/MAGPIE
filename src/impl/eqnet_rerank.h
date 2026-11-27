@@ -51,10 +51,14 @@ typedef struct EqRerankPosition {
   int board_tiles;
   double margin;
   bool hook_inputs;
-  // Whether the net reads the second window set, and for it the chance
-  // that a rack drawn from the unseen tiles holds one of a given number of
-  // them.
+  // Whether the second six lane features are computed, and for them the
+  // chance that a rack drawn from the unseen tiles holds one of a given
+  // number of them.
   bool window2;
+  // Whether the net's inputs are the second window set's 20 (see eqnet.h);
+  // otherwise the lane features its six window columns read.
+  bool layout2;
+  int columns[EQNET_RERANK_BINGO_FEATURES];
   double rack_holds[EQNET_RERANK_MAX_UNSEEN];
   // Each lane's bingo-window features before the move, by direction and
   // row or column, and their totals.
@@ -71,6 +75,18 @@ void eqnet_rerank_position_load(EqRerankPosition *position, const Game *game,
 // The same for a net of num_inputs inputs (see eqnet.h).
 void eqnet_rerank_position_load_for(EqRerankPosition *position,
                                     const Game *game, int num_inputs);
+// The same, choosing what a net with the first set's 13 window inputs
+// reads. window_set 0: counts of every window, playability by share of
+// unseen tiles. 1: counts of fillable windows only, so that a window with a
+// square that admits no tile adds to no input. 2: fillable counts and
+// playability by rack.
+void eqnet_rerank_position_load_set(EqRerankPosition *position,
+                                    const Game *game, int num_inputs,
+                                    int window_set);
+// The window set of eqnet: 1 if its path contains the text of the
+// environment variable MAGPIE_RERANK_LIVE, 2 if that of MAGPIE_RERANK_RACK,
+// else 0.
+int eqnet_rerank_window_set(const EqNet *eqnet);
 
 // Fills the net's inputs for move, in the weights file's order. Plays the
 // move on game and takes it back, through undo.

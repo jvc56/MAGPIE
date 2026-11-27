@@ -42,6 +42,7 @@
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
 #include "../src/ent/xoshiro.h"
+#include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
 #include "../src/impl/eqnet_rerank.h"
 #include "../src/impl/gameplay.h"
@@ -171,6 +172,12 @@ static double eqnet_net_win_output = 0;
 // value (static equity plus the spread output) divided by this; 0 ranks by
 // the spread value alone.
 static double eqnet_spread_per_win = 0;
+// EQNET_WINDOW_SET: which totals a net with the first set's 13 window inputs
+// reads. 0 = counts of every window with the share playability (the engine's
+// first set); 1 = counts of fillable windows only, share playability; 2 =
+// fillable counts with the rack-holds playability. In 1 and 2 a window with
+// a square that admits no tile adds nothing to any input.
+static int eqnet_window_set = 0;
 
 static double eqnet_net_eval(const EqnetNet *net, const float *inputs) {
   float acts[EQNET_NET_MAX_WIDTH];
@@ -227,7 +234,8 @@ static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
   const int bag_tiles = bag_get_letters(game_get_bag(game));
   const Board *board = game_get_board(game);
   if (bag_tiles <= RACK_SIZE || bag_tiles > eqnet_max_bag ||
-      board_get_tiles_played(board) == 0) {
+      (board_get_tiles_played(board) == 0 &&
+       getenv("MAGPIE_RERANK_OPENING") == NULL)) {
     return get_top_equity_move(game, best);
   }
   const MoveGenArgs gen_args = {
@@ -293,8 +301,12 @@ static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
       }
     }
   }
+  static const int window_set_columns[3][EQNET_BINGO_FEATURES] = {
+      {0, 1, 2, 3, 4, 5}, {6, 1, 7, 3, 8, 5}, {6, 9, 7, 10, 8, 11}};
+  const int *set_columns = window_set_columns[eqnet_window_set];
+  const bool window_alt = window_inputs && eqnet_window_set != 0;
   double bingo2_before[EQNET_BINGO_FEATURES2] = {0};
-  if (window2_inputs) {
+  if (window2_inputs || window_alt) {
     eqnet_bingo_features2(board, ld, &unseen, bingo2_before);
   }
   double bingo_before[EQNET_BINGO_FEATURES] = {0};
@@ -310,7 +322,8 @@ static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
   }
   EqRerankPosition engine_position;
   if (eqnet_compare) {
-    eqnet_rerank_position_load_for(&engine_position, game, net->sizes[0]);
+    eqnet_rerank_position_load_set(&engine_position, game, net->sizes[0],
+                                   eqnet_window_set);
   }
   Rack leave;
   int best_idx = 0;
@@ -367,7 +380,23 @@ static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
       inputs[EQNET_CONTEXT_INPUTS + 2 * EQNET_WINDOW2_COLUMNS + 1] =
           (float)((change2[9] + change2[10]) * power);
     }
-    if (window_inputs) {
+    if (window_alt) {
+      double after2[EQNET_BINGO_FEATURES2];
+      eqnet_bingo_features2(game_get_board(eqnet_after), ld, &unseen, after2);
+      for (int idx = 0; idx < EQNET_BINGO_FEATURES; idx++) {
+        const int col = set_columns[idx];
+        inputs[EQNET_CONTEXT_INPUTS + idx] =
+            (float)(after2[col] - bingo2_before[col]);
+        inputs[EQNET_CONTEXT_INPUTS + EQNET_BINGO_FEATURES + idx] =
+            (float)after2[col];
+      }
+      const int seven = set_columns[1];
+      const int eight = set_columns[3];
+      inputs[EQNET_CONTEXT_INPUTS + 2 * EQNET_BINGO_FEATURES] =
+          (float)((after2[seven] - bingo2_before[seven] + after2[eight] -
+                   bingo2_before[eight]) *
+                  power);
+    } else if (window_inputs) {
       double bingo_after[EQNET_BINGO_FEATURES];
       eqnet_bingo_features(game_get_board(eqnet_after), ld, &unseen,
                            bingo_after);
@@ -499,6 +528,10 @@ void test_eqnet_games(void) {
   eqnet_net_load(&net, weights_path);
   eqnet_spread_per_win =
       (double)eqnet_games_env_int("EQNET_SPREAD_PER_WIN", 0);
+  eqnet_window_set = eqnet_games_env_int("EQNET_WINDOW_SET", 0);
+  if (eqnet_window_set < 0 || eqnet_window_set > 2) {
+    log_fatal("EQNET_WINDOW_SET must be 0, 1 or 2");
+  }
   eqnet_compare = eqnet_games_env_int("EQNET_COMPARE", 0) != 0;
   if (eqnet_compare) {
     eqnet_compare_undo = malloc_or_die(sizeof(MoveUndo));
@@ -1110,6 +1143,18 @@ void test_rerank_dump(void) {
   MoveList *candidates = move_list_create(3);
   MoveUndo *undo = malloc_or_die(sizeof(MoveUndo));
   const Equity window = int_to_equity(3);
+  // EQNET_DUMP_OPENING=1: opening moves only (the empty board), where the
+  // net's choice differs from static's and goes back to static's when every
+  // candidate is given static's choice's window inputs.
+  const bool opening = eqnet_games_env_int("EQNET_DUMP_OPENING", 0) != 0;
+  // The bag sizes dumped otherwise; each dumped position's CGP, with the
+  // mover first, goes to stderr.
+  const int dump_min_bag = eqnet_games_env_int("EQNET_DUMP_MIN_BAG", 20);
+  const int dump_max_bag = eqnet_games_env_int("EQNET_DUMP_MAX_BAG", 60);
+  long examined = 0;
+  long overruled = 0;
+  long attributed = 0;
+  long opens_less = 0;
   int found = 0;
   for (uint64_t game_idx = 0; found < wanted; game_idx++) {
     game_reset(game);
@@ -1120,8 +1165,9 @@ void test_rerank_dump(void) {
       const int mover = game_get_player_on_turn_index(game);
       Player *player = game_get_player(game, mover);
       const int bag_tiles = bag_get_letters(game_get_bag(game));
-      if (bag_tiles >= 20 && bag_tiles <= 60 &&
-          board_get_tiles_played(game_get_board(game)) > 0) {
+      if (opening ? board_get_tiles_played(game_get_board(game)) == 0
+                  : (bag_tiles >= dump_min_bag && bag_tiles <= dump_max_bag &&
+                     board_get_tiles_played(game_get_board(game)) > 0)) {
         player_set_eqnet(player, eqnet, window, 100);
         const MoveGenArgs args = {
             .game = game,
@@ -1178,9 +1224,42 @@ void test_rerank_dump(void) {
               (double)inputs[static_idx][14] + (double)inputs[static_idx][16];
           const double opened_pick =
               (double)inputs[pick][14] + (double)inputs[pick][16];
-          if (placements && pick != static_idx && opened_static >= 0.4 &&
-              opened_pick <= 0.05) {
+          bool wanted_position = placements && pick != static_idx &&
+                                 opened_static >= 0.4 && opened_pick <= 0.05;
+          if (opening) {
+            examined++;
+            overruled += pick != static_idx;
+            // The pick when every candidate has static's choice's window
+            // inputs.
+            int pick_without = 0;
+            double value_without = 0;
+            for (int idx = 0; idx < 3; idx++) {
+              float swapped[EQNET_WINDOW_HOOK_INPUTS];
+              memcpy(swapped, inputs[idx], sizeof(swapped));
+              memcpy(swapped + EQNET_CONTEXT_INPUTS,
+                     inputs[static_idx] + EQNET_CONTEXT_INPUTS,
+                     sizeof(float) * EQNET_WINDOW_FEATURES);
+              const double value =
+                  (double)move_get_equity(move_list_get_move(candidates, idx)) /
+                      1000.0 +
+                  (double)eqnet_rerank_eval(eqnet, swapped);
+              if (idx == 0 || value > value_without) {
+                value_without = value;
+                pick_without = idx;
+              }
+            }
+            wanted_position = placements && pick != static_idx &&
+                              pick_without == static_idx;
+            if (wanted_position) {
+              attributed++;
+              opens_less += opened_pick < opened_static;
+            }
+          }
+          if (wanted_position) {
             found++;
+            char *position_cgp = game_get_cgp(game, true);
+            (void)fprintf(stderr, "RERANKCGP %s\n", position_cgp);
+            free(position_cgp);
             const Rack *opp_rack =
                 player_get_rack(game_get_player(game, 1 - mover));
             StringBuilder *sb = string_builder_create();
@@ -1233,8 +1312,19 @@ void test_rerank_dump(void) {
           }
         }
       }
+      if (opening) {
+        break;
+      }
       play_move(get_top_equity_move(game, best), game, NULL);
     }
+  }
+  if (opening) {
+    (void)fprintf(stderr,
+                  "RERANKDUMP openings with three placements within 3 "
+                  "points: %ld; net overrules static in %ld; the overrule "
+                  "goes away with equal window inputs in %ld; of those the "
+                  "net's move has less window playability in %ld\n",
+                  examined, overruled, attributed, opens_less);
   }
   free(undo);
   move_list_destroy(candidates);
@@ -1242,6 +1332,469 @@ void test_rerank_dump(void) {
   config_destroy(config);
   eqnet_destroy(eqnet);
   error_stack_destroy(errors);
+}
+
+// rerankrack: every opening move of the racks in EQNET_RACKS (separated by
+// commas) with a rerank net's correction (EQNET_WEIGHTS), as tab-separated
+// lines: rack, move, score, static equity, correction, then the six window
+// totals after the move.
+enum { RERANK_RACK_MAX_MOVES = 2000000, RERANK_RACK_MAX_LENGTH = 16 };
+
+void test_rerank_rack(void) {
+  const char *weights_path = getenv("EQNET_WEIGHTS");
+  const char *racks = getenv("EQNET_RACKS");
+  const char *extra = getenv("EQNET_SET");
+  if (racks == NULL) {
+    log_fatal("rerankrack: set EQNET_RACKS");
+  }
+  ErrorStack *errors = error_stack_create();
+  EqNet *eqnet = eqnet_create(weights_path, errors);
+  if (!error_stack_is_empty(errors)) {
+    error_stack_print_and_reset(errors);
+    log_fatal("rerankrack: cannot load the weights");
+  }
+  if (eqnet_get_num_inputs(eqnet) != EQNET_WINDOW_HOOK_INPUTS) {
+    log_fatal("rerankrack: the net must have the first window set's inputs");
+  }
+  char *settings = get_formatted_string(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-pat auto -threads 1 -numplays 1 -savesettings false "
+      "-autosavegcg false %s",
+      extra != NULL ? extra : "");
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  MoveList *moves = move_list_create(RERANK_RACK_MAX_MOVES);
+  MoveUndo *undo = malloc_or_die(sizeof(MoveUndo));
+  const char *cursor = racks;
+  while (*cursor != '\0') {
+    char rack[RERANK_RACK_MAX_LENGTH];
+    int length = 0;
+    while (*cursor != '\0' && *cursor != ',') {
+      if (length < RERANK_RACK_MAX_LENGTH - 1) {
+        rack[length++] = *cursor;
+      }
+      cursor++;
+    }
+    rack[length] = '\0';
+    if (*cursor == ',') {
+      cursor++;
+    }
+    // EQNET_SCORES: the mover's and the opponent's scores, as "120/0".
+    const char *scores = getenv("EQNET_SCORES");
+    char *cgp = get_formatted_string(
+        "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 %s/ %s 0 "
+        "-lex CSW24;",
+        rack, scores != NULL ? scores : "0/0");
+    load_and_exec_config_or_die(config, cgp);
+    free(cgp);
+    Game *game = config_get_game(config);
+    const LetterDistribution *ld = game_get_ld(game);
+    const MoveGenArgs args = {
+        .game = game,
+        .move_list = moves,
+        .move_record_type = MOVE_RECORD_ALL,
+        .move_sort_type = MOVE_SORT_EQUITY,
+        .override_kwg = NULL,
+        .eq_margin_movegen = 0,
+        .target_equity = EQUITY_MAX_VALUE,
+    };
+    generate_moves(&args);
+    EqRerankPosition position;
+    eqnet_rerank_position_load_for(&position, game,
+                                   eqnet_get_num_inputs(eqnet));
+    const int count = move_list_get_count(moves);
+    for (int move_idx = 0; move_idx < count; move_idx++) {
+      const Move *move = move_list_get_move(moves, move_idx);
+      float inputs[EQNET_WINDOW_HOOK_INPUTS];
+      eqnet_rerank_move_inputs(&position, game, move, undo, inputs);
+      StringBuilder *move_sb = string_builder_create();
+      string_builder_add_move(move_sb, game_get_board(game), move, ld, false);
+      printf("%s\t%s\t%d\t%.3f\t%.4f", rack, string_builder_peek(move_sb),
+             equity_to_int(move_get_score(move)),
+             (double)move_get_equity(move) / 1000.0,
+             (double)eqnet_rerank_eval(eqnet, inputs));
+      string_builder_destroy(move_sb);
+      for (int idx = 0; idx < EQNET_BINGO_FEATURES; idx++) {
+        printf("\t%.5g", (double)inputs[EQNET_CONTEXT_INPUTS +
+                                        EQNET_BINGO_FEATURES + idx]);
+      }
+      printf("\n");
+    }
+    (void)fprintf(stderr, "RERANKRACK %s moves %d\n", rack, count);
+  }
+  free(undo);
+  move_list_destroy(moves);
+  config_destroy(config);
+  eqnet_destroy(eqnet);
+  error_stack_destroy(errors);
+}
+
+// rerankscore: one position at several score margins. EQNET_CGP is the
+// board and racks of a CGP with the mover first ("<board> <rack>/<rack>");
+// the scores are set to each margin of EQNET_MARGINS (separated by commas)
+// around a total of EQNET_TOTAL. Static's top 15 moves are scored by a
+// one-head net (EQNET_WEIGHTS) and a two-head net (EQNET_WEIGHTS2), as
+// tab-separated lines: margin, move, score, static equity, the one-head
+// correction, the two-head spread correction and win output, and the move's
+// change in summed window playability and in window count.
+enum { RERANK_SCORE_MOVES = 15 };
+
+void test_rerank_score(void) {
+  const char *position_cgp = getenv("EQNET_CGP");
+  const char *margins = getenv("EQNET_MARGINS");
+  const char *extra = getenv("EQNET_SET");
+  const int total = eqnet_games_env_int("EQNET_TOTAL", 600);
+  if (position_cgp == NULL || margins == NULL ||
+      getenv("EQNET_WEIGHTS") == NULL || getenv("EQNET_WEIGHTS2") == NULL) {
+    log_fatal("rerankscore: set EQNET_CGP, EQNET_MARGINS, EQNET_WEIGHTS and "
+              "EQNET_WEIGHTS2");
+  }
+  EqnetNet one_head;
+  EqnetNet two_head;
+  eqnet_net_load(&one_head, getenv("EQNET_WEIGHTS"));
+  eqnet_net_load(&two_head, getenv("EQNET_WEIGHTS2"));
+  // The engine's reading of the two-head net, checked against this one.
+  ErrorStack *engine_errors = error_stack_create();
+  EqNet *engine_two_head = eqnet_create(getenv("EQNET_WEIGHTS2"), engine_errors);
+  if (!error_stack_is_empty(engine_errors)) {
+    error_stack_print_and_reset(engine_errors);
+    log_fatal("rerankscore: the engine cannot load the two-head net");
+  }
+  double engine_diff = 0;
+  long engine_checked = 0;
+  if (one_head.sizes[0] != EQNET_WINDOW_HOOK_INPUTS ||
+      two_head.sizes[0] != EQNET_WINDOW_HOOK_INPUTS) {
+    log_fatal("rerankscore: both nets must have the first window set's inputs");
+  }
+  char *settings = get_formatted_string(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-pat auto -threads 1 -numplays 1 -savesettings false "
+      "-autosavegcg false %s",
+      extra != NULL ? extra : "");
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  MoveList *moves = move_list_create(RERANK_RACK_MAX_MOVES);
+  MoveUndo *undo = malloc_or_die(sizeof(MoveUndo));
+  const char *cursor = margins;
+  while (*cursor != '\0') {
+    char *end = NULL;
+    const int margin = (int)strtol(cursor, &end, 10);
+    cursor = *end == ',' ? end + 1 : end;
+    char *cgp = get_formatted_string("cgp %s %d/%d 0 -lex CSW24;",
+                                     position_cgp, (total + margin) / 2,
+                                     (total - margin) / 2);
+    load_and_exec_config_or_die(config, cgp);
+    free(cgp);
+    Game *game = config_get_game(config);
+    const LetterDistribution *ld = game_get_ld(game);
+    const MoveGenArgs args = {
+        .game = game,
+        .move_list = moves,
+        .move_record_type = MOVE_RECORD_ALL,
+        .move_sort_type = MOVE_SORT_EQUITY,
+        .override_kwg = NULL,
+        .eq_margin_movegen = 0,
+        .target_equity = EQUITY_MAX_VALUE,
+    };
+    generate_moves(&args);
+    move_list_sort_moves(moves);
+    EqRerankPosition position;
+    eqnet_rerank_position_load(&position, game, true);
+    const int count = move_list_get_count(moves);
+    for (int move_idx = 0; move_idx < count && move_idx < RERANK_SCORE_MOVES;
+         move_idx++) {
+      const Move *move = move_list_get_move(moves, move_idx);
+      float inputs[EQNET_WINDOW_HOOK_INPUTS];
+      eqnet_rerank_move_inputs(&position, game, move, undo, inputs);
+      const double correction = eqnet_net_eval(&one_head, inputs);
+      const double spread = eqnet_net_eval(&two_head, inputs);
+      const double win = eqnet_net_win_output;
+      float engine_win;
+      const double engine_spread =
+          (double)eqnet_rerank_eval_heads(engine_two_head, inputs, &engine_win);
+      engine_diff = fmax(engine_diff, fabs(engine_spread - spread));
+      engine_diff = fmax(engine_diff, fabs((double)engine_win - win));
+      engine_checked++;
+      StringBuilder *move_sb = string_builder_create();
+      string_builder_add_move(move_sb, game_get_board(game), move, ld, false);
+      printf("%d\t%s\t%d\t%.3f\t%.4f\t%.4f\t%.4f\t%.4f\t%.0f\n", margin,
+             string_builder_peek(move_sb), equity_to_int(move_get_score(move)),
+             (double)move_get_equity(move) / 1000.0, correction, spread, win,
+             (double)inputs[EQNET_CONTEXT_INPUTS + 1] +
+                 (double)inputs[EQNET_CONTEXT_INPUTS + 3],
+             (double)inputs[EQNET_CONTEXT_INPUTS] +
+                 (double)inputs[EQNET_CONTEXT_INPUTS + 2]);
+      string_builder_destroy(move_sb);
+    }
+  }
+  free(undo);
+  move_list_destroy(moves);
+  config_destroy(config);
+  (void)fprintf(stderr,
+                "RERANKSCORE engine two-head outputs: %ld moves checked, "
+                "largest difference %.2e (outputs %d)\n",
+                engine_checked, engine_diff,
+                eqnet_get_num_outputs(engine_two_head));
+  eqnet_destroy(engine_two_head);
+  error_stack_destroy(engine_errors);
+  eqnet_net_destroy(&one_head);
+  eqnet_net_destroy(&two_head);
+}
+
+// scoredata: late-game positions for a score-aware net. The static player
+// plays games against itself; at sampled turns with EQNET_MIN_BAG to
+// EQNET_MAX_BAG tiles in the bag, each of static's top 15 moves is rolled
+// out to the end of the game EQNET_SAMPLES times by static players, with the
+// opponent's rack redrawn from the unseen tiles and the same seeds for every
+// candidate. A candidate's final spreads give its mean spread change and,
+// taking the rollouts as they are, its win probability at the real score
+// margin and at each of a fixed list of others. Static equity, which reads
+// the score, is recomputed at each margin. Lines written to EQNET_OUT:
+//   M  the number of margins after the real one, then those margins
+//   P  position, game, bag, real margin
+//   C  position, candidate, score, tiles played, mean spread change; then
+//      "I" and the net's 44 inputs at the real margin, "E" and static equity
+//      at the real margin and each listed one, "W" and the win probability
+//      at the same margins
+enum {
+  SCOREDATA_MOVES = 15,
+  SCOREDATA_MARGINS = 13,
+  SCOREDATA_MAX_SAMPLES = 1024,
+  SCOREDATA_MAX_PLIES = 80,
+  SCOREDATA_MAX_TURNS = 60,
+};
+
+static const int scoredata_margins[SCOREDATA_MARGINS] = {
+    -140, -100, -70, -45, -25, -10, 0, 10, 25, 45, 70, 100, 140};
+
+static bool scoredata_same_move(const Move *first, const Move *second) {
+  if (move_get_type(first) != move_get_type(second) ||
+      move_get_tiles_length(first) != move_get_tiles_length(second) ||
+      move_get_tiles_played(first) != move_get_tiles_played(second)) {
+    return false;
+  }
+  if (move_get_type(first) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+      (move_get_dir(first) != move_get_dir(second) ||
+       move_get_row_start(first) != move_get_row_start(second) ||
+       move_get_col_start(first) != move_get_col_start(second))) {
+    return false;
+  }
+  for (int tile_idx = 0; tile_idx < move_get_tiles_length(first); tile_idx++) {
+    if (move_get_tile(first, tile_idx) != move_get_tile(second, tile_idx)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Sets the scores of position to a margin for the player on turn, keeping
+// their total.
+static void scoredata_set_margin(const Game *game, int mover, int total,
+                                 int margin) {
+  player_set_score(game_get_player(game, mover),
+                   int_to_equity((total + margin) / 2));
+  player_set_score(game_get_player(game, 1 - mover),
+                   int_to_equity((total + margin) / 2 - margin));
+}
+
+void test_score_data(void) {
+  const char *out_path = getenv("EQNET_OUT");
+  if (out_path == NULL || out_path[0] == '\0') {
+    log_fatal("scoredata: set EQNET_OUT");
+  }
+  const int positions = eqnet_games_env_int("EQNET_POSITIONS", 100);
+  const int samples = eqnet_games_env_int("EQNET_SAMPLES", 256);
+  const int min_bag = eqnet_games_env_int("EQNET_MIN_BAG", 8);
+  const int max_bag = eqnet_games_env_int("EQNET_MAX_BAG", 40);
+  const int stride = eqnet_games_env_int("EQNET_STRIDE", 2);
+  const uint64_t seed = (uint64_t)eqnet_games_env_int("EQNET_SEED", 1);
+  const char *extra = getenv("EQNET_SET");
+  if (samples > SCOREDATA_MAX_SAMPLES) {
+    log_fatal("scoredata: at most %d samples", SCOREDATA_MAX_SAMPLES);
+  }
+  char *settings = get_formatted_string(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-pat auto -threads 1 -numplays 1 -savesettings false "
+      "-autosavegcg false %s",
+      extra != NULL ? extra : "");
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 "
+              "-lex CSW24;");
+  FILE *out = fopen(out_path, "w");
+  if (out == NULL) {
+    log_fatal("scoredata: cannot open %s", out_path);
+  }
+  (void)fprintf(out, "M %d", SCOREDATA_MARGINS);
+  for (int idx = 0; idx < SCOREDATA_MARGINS; idx++) {
+    (void)fprintf(out, " %d", scoredata_margins[idx]);
+  }
+  (void)fprintf(out, "\n");
+  Game *game = config_get_game(config);
+  Game *work = game_duplicate(game);
+  MoveList *best = move_list_create(1);
+  MoveList *candidates = move_list_create(SCOREDATA_MOVES);
+  MoveList *all = move_list_create(RERANK_RACK_MAX_MOVES);
+  MoveUndo *undo = malloc_or_die(sizeof(MoveUndo));
+  int *finals = malloc_or_die(sizeof(int) * (size_t)samples);
+  int position_idx = 0;
+  long rollouts = 0;
+  long rollout_plies = 0;
+  for (uint64_t game_idx = 0; position_idx < positions; game_idx++) {
+    game_reset(game);
+    game_seed(game, seed * UINT64_C(1000003) + game_idx);
+    game_set_starting_player_index(game, (int)(game_idx % 2));
+    draw_starting_racks(game);
+    for (int turn = 0; !game_over(game) && turn < SCOREDATA_MAX_TURNS &&
+                       position_idx < positions;
+         turn++) {
+      const int bag_tiles = bag_get_letters(game_get_bag(game));
+      const int mover = game_get_player_on_turn_index(game);
+      if (bag_tiles >= min_bag && bag_tiles <= max_bag &&
+          board_get_tiles_played(game_get_board(game)) > 0 &&
+          (turn + (int)game_idx) % stride == 0) {
+        const int mover_score =
+            equity_to_int(player_get_score(game_get_player(game, mover)));
+        const int opp_score =
+            equity_to_int(player_get_score(game_get_player(game, 1 - mover)));
+        const int total = mover_score + opp_score;
+        const int real_margin = mover_score - opp_score;
+        const MoveGenArgs args = {
+            .game = game,
+            .move_list = candidates,
+            .move_record_type = MOVE_RECORD_ALL,
+            .move_sort_type = MOVE_SORT_EQUITY,
+            .override_kwg = NULL,
+            .eq_margin_movegen = 0,
+            .target_equity = EQUITY_MAX_VALUE,
+        };
+        generate_moves(&args);
+        move_list_sort_moves(candidates);
+        const int count = move_list_get_count(candidates);
+        if (count >= 2) {
+          // Static equity of each candidate at the other margins.
+          double equities[SCOREDATA_MOVES][SCOREDATA_MARGINS + 1];
+          for (int move_idx = 0; move_idx < count; move_idx++) {
+            equities[move_idx][0] =
+                (double)move_get_equity(
+                    move_list_get_move(candidates, move_idx)) /
+                1000.0;
+          }
+          bool found_all = true;
+          for (int margin_idx = 0; margin_idx < SCOREDATA_MARGINS;
+               margin_idx++) {
+            scoredata_set_margin(game, mover, total,
+                                 scoredata_margins[margin_idx]);
+            const MoveGenArgs all_args = {
+                .game = game,
+                .move_list = all,
+                .move_record_type = MOVE_RECORD_ALL,
+                .move_sort_type = MOVE_SORT_EQUITY,
+                .override_kwg = NULL,
+                .eq_margin_movegen = 0,
+                .target_equity = EQUITY_MAX_VALUE,
+            };
+            generate_moves(&all_args);
+            const int all_count = move_list_get_count(all);
+            for (int move_idx = 0; move_idx < count; move_idx++) {
+              const Move *move = move_list_get_move(candidates, move_idx);
+              bool found = false;
+              for (int all_idx = 0; all_idx < all_count && !found; all_idx++) {
+                const Move *other = move_list_get_move(all, all_idx);
+                if (scoredata_same_move(move, other)) {
+                  equities[move_idx][margin_idx + 1] =
+                      (double)move_get_equity(other) / 1000.0;
+                  found = true;
+                }
+              }
+              found_all = found_all && found;
+            }
+          }
+          player_set_score(game_get_player(game, mover),
+                           int_to_equity(mover_score));
+          player_set_score(game_get_player(game, 1 - mover),
+                           int_to_equity(opp_score));
+          if (!found_all) {
+            log_fatal("scoredata: a candidate is missing at another margin");
+          }
+          EqRerankPosition position;
+          eqnet_rerank_position_load(&position, game, true);
+          (void)fprintf(out, "P %d %llu %d %d\n", position_idx,
+                        (unsigned long long)game_idx, bag_tiles, real_margin);
+          for (int move_idx = 0; move_idx < count; move_idx++) {
+            const Move *move = move_list_get_move(candidates, move_idx);
+            float inputs[EQNET_WINDOW_HOOK_INPUTS];
+            eqnet_rerank_move_inputs(&position, game, move, undo, inputs);
+            double sum = 0;
+            for (int sample = 0; sample < samples; sample++) {
+              game_copy(work, game);
+              game_seed(work,
+                        (seed * UINT64_C(7919) + (uint64_t)position_idx) *
+                                UINT64_C(1000003) +
+                            (uint64_t)sample);
+              // The mover does not know the opponent's rack.
+              return_rack_to_bag(work, 1 - mover);
+              draw_to_full_rack(work, 1 - mover);
+              play_move(move, work, NULL);
+              int plies = 0;
+              while (!game_over(work) && plies < SCOREDATA_MAX_PLIES) {
+                play_move(get_top_equity_move(work, best), work, NULL);
+                plies++;
+              }
+              rollouts++;
+              rollout_plies += plies;
+              finals[sample] =
+                  equity_to_int(player_get_score(game_get_player(work, mover))) -
+                  equity_to_int(
+                      player_get_score(game_get_player(work, 1 - mover))) -
+                  real_margin;
+              sum += finals[sample];
+            }
+            (void)fprintf(out, "C %d %d %d %d %.3f I", position_idx, move_idx,
+                          equity_to_int(move_get_score(move)),
+                          move_get_tiles_played(move), sum / samples);
+            for (int in = 0; in < EQNET_WINDOW_HOOK_INPUTS; in++) {
+              (void)fprintf(out, " %.6g", (double)inputs[in]);
+            }
+            (void)fprintf(out, " E");
+            for (int idx = 0; idx <= SCOREDATA_MARGINS; idx++) {
+              (void)fprintf(out, " %.3f", equities[move_idx][idx]);
+            }
+            (void)fprintf(out, " W");
+            for (int idx = 0; idx <= SCOREDATA_MARGINS; idx++) {
+              const int margin =
+                  idx == 0 ? real_margin : scoredata_margins[idx - 1];
+              int wins2 = 0;
+              for (int sample = 0; sample < samples; sample++) {
+                const int final = margin + finals[sample];
+                wins2 += final > 0 ? 2 : (final == 0 ? 1 : 0);
+              }
+              (void)fprintf(out, " %.4f", (double)wins2 / (2.0 * samples));
+            }
+            (void)fprintf(out, "\n");
+          }
+          position_idx++;
+          if (position_idx % 100 == 0) {
+            (void)fflush(out);
+          }
+        }
+      }
+      play_move(get_top_equity_move(game, best), game, NULL);
+    }
+  }
+  (void)fclose(out);
+  (void)fprintf(stderr,
+                "SCOREDATA positions %d rollouts %ld plies per rollout %.1f\n",
+                position_idx, rollouts,
+                rollouts > 0 ? (double)rollout_plies / (double)rollouts : 0.0);
+  free(finals);
+  free(undo);
+  move_list_destroy(all);
+  move_list_destroy(candidates);
+  move_list_destroy(best);
+  game_destroy(work);
+  config_destroy(config);
 }
 
 // bingoattrib: how much of a rerank net's correction comes from windows with
