@@ -247,6 +247,8 @@ static TestEntry on_demand_test_table[] = {
     {"rerankrack", test_rerank_rack},
     {"rerankscore", test_rerank_score},
     {"scoredata", test_score_data},
+    {"leavedump", test_leave_dump},
+    {"bingolift", test_bingo_lift},
     {"bingoattrib", test_bingo_attrib},
     {"xsdata", test_xs_data},
     {"pathmovelists", test_path_move_lists},

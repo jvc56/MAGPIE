@@ -125,6 +125,18 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
             sizes[1] >= 1 &&
             sizes[1] <= EQNET_MAX_HIDDEN && sizes[2] >= 1 &&
             sizes[2] <= EQNET_MAX_HIDDEN;
+  if (ok && BOARD_DIM > EQNET_RERANK_MAX_BOARD_DIM &&
+      (int)sizes[0] != EQNET_NUM_INPUTS &&
+      (int)sizes[0] != EQNET_LEAVE_NUM_INPUTS) {
+    free(text);
+    eqnet_destroy(eqnet);
+    error_stack_push(
+        error_stack, ERROR_STATUS_EQNET_INVALID_FILE,
+        get_formatted_string("the rerank net '%s' needs a board of at most %d "
+                             "squares a side; this build's is %d",
+                             path, EQNET_RERANK_MAX_BOARD_DIM, BOARD_DIM));
+    return NULL;
+  }
   float mu[EQNET_RERANK_MAX_INPUTS];
   float sd[EQNET_RERANK_MAX_INPUTS];
   int num_inputs = EQNET_NUM_INPUTS;

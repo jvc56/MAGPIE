@@ -235,7 +235,7 @@ static const Move *eqnet_pick(Game *game, MoveList *moves, MoveList *best,
   const Board *board = game_get_board(game);
   if (bag_tiles <= RACK_SIZE || bag_tiles > eqnet_max_bag ||
       (board_get_tiles_played(board) == 0 &&
-       getenv("MAGPIE_RERANK_OPENING") == NULL)) {
+       getenv("MAGPIE_RERANK_OPENING_OFF") != NULL)) {
     return get_top_equity_move(game, best);
   }
   const MoveGenArgs gen_args = {
@@ -528,7 +528,8 @@ void test_eqnet_games(void) {
   eqnet_net_load(&net, weights_path);
   eqnet_spread_per_win =
       (double)eqnet_games_env_int("EQNET_SPREAD_PER_WIN", 0);
-  eqnet_window_set = eqnet_games_env_int("EQNET_WINDOW_SET", 0);
+  eqnet_window_set = eqnet_games_env_int(
+      "EQNET_WINDOW_SET", EQNET_RERANK_DEFAULT_WINDOW_SET);
   if (eqnet_window_set < 0 || eqnet_window_set > 2) {
     log_fatal("EQNET_WINDOW_SET must be 0, 1 or 2");
   }
@@ -1201,7 +1202,10 @@ void test_rerank_dump(void) {
         }
         if (count == 3 && static_idx >= 0) {
           EqRerankPosition position;
-          eqnet_rerank_position_load(&position, game, true);
+          eqnet_rerank_position_load_set(
+        &position, game, EQNET_WINDOW_HOOK_INPUTS,
+        eqnet_games_env_int("EQNET_WINDOW_SET",
+                            EQNET_RERANK_DEFAULT_WINDOW_SET));
           float inputs[3][EQNET_WINDOW_HOOK_INPUTS];
           double corrections[3];
           int pick = 0;
@@ -1400,8 +1404,9 @@ void test_rerank_rack(void) {
     };
     generate_moves(&args);
     EqRerankPosition position;
-    eqnet_rerank_position_load_for(&position, game,
-                                   eqnet_get_num_inputs(eqnet));
+    eqnet_rerank_position_load_set(&position, game,
+                                   eqnet_get_num_inputs(eqnet),
+                                   eqnet_rerank_window_set(eqnet));
     const int count = move_list_get_count(moves);
     for (int move_idx = 0; move_idx < count; move_idx++) {
       const Move *move = move_list_get_move(moves, move_idx);
@@ -1499,7 +1504,10 @@ void test_rerank_score(void) {
     generate_moves(&args);
     move_list_sort_moves(moves);
     EqRerankPosition position;
-    eqnet_rerank_position_load(&position, game, true);
+    eqnet_rerank_position_load_set(
+        &position, game, EQNET_WINDOW_HOOK_INPUTS,
+        eqnet_games_env_int("EQNET_WINDOW_SET",
+                            EQNET_RERANK_DEFAULT_WINDOW_SET));
     const int count = move_list_get_count(moves);
     for (int move_idx = 0; move_idx < count && move_idx < RERANK_SCORE_MOVES;
          move_idx++) {
@@ -1719,7 +1727,10 @@ void test_score_data(void) {
             log_fatal("scoredata: a candidate is missing at another margin");
           }
           EqRerankPosition position;
-          eqnet_rerank_position_load(&position, game, true);
+          eqnet_rerank_position_load_set(
+        &position, game, EQNET_WINDOW_HOOK_INPUTS,
+        eqnet_games_env_int("EQNET_WINDOW_SET",
+                            EQNET_RERANK_DEFAULT_WINDOW_SET));
           (void)fprintf(out, "P %d %llu %d %d\n", position_idx,
                         (unsigned long long)game_idx, bag_tiles, real_margin);
           for (int move_idx = 0; move_idx < count; move_idx++) {
@@ -1794,6 +1805,101 @@ void test_score_data(void) {
   move_list_destroy(candidates);
   move_list_destroy(best);
   game_destroy(work);
+  config_destroy(config);
+}
+
+// leavedump: each letter of the distribution with whether it is a vowel and
+// the leave value of that one tile alone, for finding a lexicon's strongest
+// tiles without naming them.
+void test_leave_dump(void) {
+  const char *extra = getenv("EQNET_SET");
+  char *settings = get_formatted_string(
+      "set -lex %s -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1 -numplays 1 -savesettings false -autosavegcg false %s",
+      getenv("EQNET_LEX") != NULL ? getenv("EQNET_LEX") : "CSW24",
+      extra != NULL ? extra : "");
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  char *cgp = get_formatted_string(
+      "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 -lex %s;",
+      getenv("EQNET_LEX") != NULL ? getenv("EQNET_LEX") : "CSW24");
+  load_and_exec_config_or_die(config, cgp);
+  free(cgp);
+  const Game *game = config_get_game(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  const KLV *klv = player_get_klv(game_get_player(game, 0));
+  Rack rack;
+  rack_set_dist_size_and_reset(&rack, ld_get_size(ld));
+  for (int ml = 0; ml < ld_get_size(ld); ml++) {
+    rack_reset(&rack);
+    rack_add_letter(&rack, (MachineLetter)ml);
+    printf("LEAVE %d %d %d %.3f\n", ml, ld_get_dist(ld, (MachineLetter)ml),
+           ld_get_is_vowel(ld, (MachineLetter)ml) ? 1 : 0,
+           (double)klv_get_leave_value(klv, &rack) / 1000.0);
+  }
+  config_destroy(config);
+}
+
+// bingolift: which tiles make bingos, found by play alone. The static
+// player plays EQNET_PAIRS games against itself; for each letter, the share
+// of turns on which a rack holding it played all its tiles, against the
+// share for racks without it.
+void test_bingo_lift(void) {
+  const int games = eqnet_games_env_int("EQNET_PAIRS", 20000);
+  const char *lexicon = getenv("EQNET_LEX") != NULL ? getenv("EQNET_LEX")
+                                                    : "CSW24";
+  const char *extra = getenv("EQNET_SET");
+  char *settings = get_formatted_string(
+      "set -lex %s -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1 -numplays 1 -savesettings false -autosavegcg false %s",
+      lexicon, extra != NULL ? extra : "");
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  char *cgp = get_formatted_string(
+      "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 -lex %s;",
+      lexicon);
+  load_and_exec_config_or_die(config, cgp);
+  free(cgp);
+  Game *game = config_get_game(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  MoveList *best = move_list_create(1);
+  long held[MAX_ALPHABET_SIZE] = {0};
+  long held_bingos[MAX_ALPHABET_SIZE] = {0};
+  long turns = 0;
+  long bingos = 0;
+  for (int game_idx = 0; game_idx < games; game_idx++) {
+    game_reset(game);
+    game_seed(game, UINT64_C(424243) + (uint64_t)game_idx);
+    game_set_starting_player_index(game, game_idx % 2);
+    draw_starting_racks(game);
+    while (!game_over(game)) {
+      const Player *player =
+          game_get_player(game, game_get_player_on_turn_index(game));
+      const Rack *rack = player_get_rack(player);
+      const bool full_rack = rack_get_total_letters(rack) == RACK_SIZE;
+      const Move *move = get_top_equity_move(game, best);
+      const bool bingo = move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+                         move_get_tiles_played(move) == RACK_SIZE;
+      if (full_rack) {
+        turns++;
+        bingos += bingo;
+        for (int ml = 0; ml < ld_get_size(ld); ml++) {
+          if (rack_get_letter(rack, (MachineLetter)ml) > 0) {
+            held[ml]++;
+            held_bingos[ml] += bingo;
+          }
+        }
+      }
+      play_move(move, game, NULL);
+    }
+  }
+  printf("BINGOLIFT %s turns %ld bingos %ld\n", lexicon, turns, bingos);
+  for (int ml = 0; ml < ld_get_size(ld); ml++) {
+    printf("BINGOLIFT %d %d %ld %ld\n", ml,
+           ld_get_is_vowel(ld, (MachineLetter)ml) ? 1 : 0, held[ml],
+           held_bingos[ml]);
+  }
+  move_list_destroy(best);
   config_destroy(config);
 }
 
@@ -1900,7 +2006,10 @@ void test_bingo_attrib(void) {
               rack_get_letter(&unseen, BLANK_MACHINE_LETTER) +
               rack_get_letter(&unseen, EQNET_S_MACHINE_LETTER);
           EqRerankPosition position;
-          eqnet_rerank_position_load(&position, game, true);
+          eqnet_rerank_position_load_set(
+        &position, game, EQNET_WINDOW_HOOK_INPUTS,
+        eqnet_games_env_int("EQNET_WINDOW_SET",
+                            EQNET_RERANK_DEFAULT_WINDOW_SET));
           // The windows of the board before the move, tallied once.
           double *running = eqnet_bingo_get_tally();
           memset(running, 0, 9 * sizeof(double));

@@ -38,10 +38,8 @@ enum {
   RERANK_SQUARES_PER_BOARD = BOARD_DIM * BOARD_DIM,
   // CSW24 machine letters.
   RERANK_LETTER_S = 19,
-  RERANK_NUM_VOWELS = 5,
 };
 
-static const int rerank_vowels[RERANK_NUM_VOWELS] = {1, 5, 9, 15, 21};
 // The lane features the second window set reads, in its order.
 static const int rerank_window2_columns[RERANK_WINDOW2_COLUMNS] = {
     6, 1, 9, 7, 3, 10, 8, 5, 11};
@@ -246,20 +244,22 @@ void eqnet_rerank_position_load(EqRerankPosition *position, const Game *game,
 
 void eqnet_rerank_position_load_for(EqRerankPosition *position,
                                     const Game *game, int num_inputs) {
-  eqnet_rerank_position_load_set(position, game, num_inputs, 0);
+  eqnet_rerank_position_load_set(position, game, num_inputs,
+                                 EQNET_RERANK_DEFAULT_WINDOW_SET);
 }
 
 int eqnet_rerank_window_set(const EqNet *eqnet) {
   const char *path = eqnet_get_path(eqnet);
+  const char *count_all = getenv("MAGPIE_RERANK_COUNT_ALL");
+  if (count_all != NULL && count_all[0] != '\0' &&
+      strstr(path, count_all) != NULL) {
+    return 0;
+  }
   const char *live = getenv("MAGPIE_RERANK_LIVE");
-  if (live != NULL && strstr(path, live) != NULL) {
+  if (live != NULL && live[0] != '\0' && strstr(path, live) != NULL) {
     return 1;
   }
-  const char *rack = getenv("MAGPIE_RERANK_RACK");
-  if (rack != NULL && strstr(path, rack) != NULL) {
-    return 2;
-  }
-  return 0;
+  return EQNET_RERANK_DEFAULT_WINDOW_SET;
 }
 
 void eqnet_rerank_position_load_set(EqRerankPosition *position,
@@ -295,8 +295,10 @@ void eqnet_rerank_position_load_set(EqRerankPosition *position,
   }
   position->tile_scores[BLANK_MACHINE_LETTER] = 0;
   position->unseen_vowels = 0;
-  for (int vowel_idx = 0; vowel_idx < RERANK_NUM_VOWELS; vowel_idx++) {
-    position->unseen_vowels += position->unseen[rerank_vowels[vowel_idx]];
+  for (int ml = 0; ml < ld_size; ml++) {
+    if (ld_get_is_vowel(ld, (MachineLetter)ml)) {
+      position->unseen_vowels += position->unseen[ml];
+    }
   }
   position->power = position->unseen[BLANK_MACHINE_LETTER] +
                     position->unseen[RERANK_LETTER_S];
@@ -467,8 +469,10 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
     leave[ml] = rack_get_letter(&leave_rack, (MachineLetter)ml);
   }
   int leave_vowels = 0;
-  for (int vowel_idx = 0; vowel_idx < RERANK_NUM_VOWELS; vowel_idx++) {
-    leave_vowels += leave[rerank_vowels[vowel_idx]];
+  for (int ml = 0; ml < ld_size; ml++) {
+    if (ld_get_is_vowel(position->ld, (MachineLetter)ml)) {
+      leave_vowels += leave[ml];
+    }
   }
   const int leave_total = rack_get_total_letters(&leave_rack);
   const double equity = (double)move_get_equity(move) / 1000.0;

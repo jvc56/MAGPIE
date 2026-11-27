@@ -43,6 +43,17 @@ enum {
   // The second window set (fillable counts, both playabilities): 13 context
   // inputs, 20 window inputs, 18 hook inputs.
   EQNET_RERANK_HOOK2_INPUTS = 51,
+  // On the empty board the rerank scores more of static's moves: this many
+  // at most, within this many points of its best.
+  EQNET_RERANK_OPENING_TOP_K = 15,
+  EQNET_RERANK_OPENING_WINDOW = 5,
+  // What a net with the first window set's 13 window inputs reads: counts of
+  // fillable windows and playability by rack (see
+  // eqnet_rerank_position_load_set).
+  EQNET_RERANK_DEFAULT_WINDOW_SET = 2,
+  // The rerank keeps each lane's tiles in 16 bits, so a rerank net does not
+  // load on a larger board.
+  EQNET_RERANK_MAX_BOARD_DIM = 16,
   EQNET_RERANK_MAX_INPUTS = 51,
   // How many of static's best moves a rerank net scores unless
   // MAGPIE_RERANK_K says otherwise.

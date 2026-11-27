@@ -1014,28 +1014,30 @@ const Move *get_top_move_for_player_on_turn(Game *game, MoveList *move_list,
     const EqNet *eqnet = player_get_eqnet(player);
     if (eqnet != NULL && eqnet_is_rerank_net(eqnet)) {
       const int bag = bag_get_letters(game_get_bag(game));
-      // MAGPIE_RERANK_OPENING: a net whose path contains this text also
-      // runs on the empty board. One whose path contains the text of
-      // MAGPIE_RERANK_OPENING_WIDE does too, and there reranks static's top
-      // MAGPIE_RERANK_OPENING_K moves (default 15) within
-      // MAGPIE_RERANK_OPENING_WINDOW points (default 8).
+      // On the empty board the rerank scores more of static's moves (see
+      // EQNET_RERANK_OPENING_TOP_K). Research switches: a net whose path
+      // contains the text of MAGPIE_RERANK_OPENING_OFF leaves the opening
+      // move to static; MAGPIE_RERANK_OPENING_K and
+      // MAGPIE_RERANK_OPENING_WINDOW override the two numbers.
       const bool empty_board = board_get_tiles_played(game_get_board(game)) == 0;
-      const char *opening_nets = getenv("MAGPIE_RERANK_OPENING");
-      const char *wide_nets = getenv("MAGPIE_RERANK_OPENING_WIDE");
-      const bool wide = empty_board && wide_nets != NULL &&
-                        strstr(eqnet_get_path(eqnet), wide_nets) != NULL;
+      const char *opening_off = getenv("MAGPIE_RERANK_OPENING_OFF");
+      const bool skip_opening =
+          empty_board && opening_off != NULL && opening_off[0] != '\0' &&
+          strstr(eqnet_get_path(eqnet), opening_off) != NULL;
       if (bag > RACK_SIZE && bag <= player_get_eqnet_max_bag(player) &&
-          (!empty_board || wide ||
-           (opening_nets != NULL &&
-            strstr(eqnet_get_path(eqnet), opening_nets) != NULL))) {
+          !skip_opening) {
         int top_k = eqnet_get_rerank_top_k(eqnet);
         Equity window = player_get_eqnet_slack(player);
-        if (wide) {
-          const char *wide_k = getenv("MAGPIE_RERANK_OPENING_K");
-          const char *wide_window = getenv("MAGPIE_RERANK_OPENING_WINDOW");
-          top_k = wide_k == NULL ? 15 : (int)strtol(wide_k, NULL, 10);
+        if (empty_board) {
+          const char *opening_k = getenv("MAGPIE_RERANK_OPENING_K");
+          const char *opening_window = getenv("MAGPIE_RERANK_OPENING_WINDOW");
+          top_k = opening_k == NULL || opening_k[0] == '\0'
+                      ? EQNET_RERANK_OPENING_TOP_K
+                      : (int)strtol(opening_k, NULL, 10);
           window = int_to_equity(
-              wide_window == NULL ? 8 : (int)strtol(wide_window, NULL, 10));
+              opening_window == NULL || opening_window[0] == '\0'
+                  ? EQNET_RERANK_OPENING_WINDOW
+                  : (int)strtol(opening_window, NULL, 10));
         }
         return eqnet_rerank_top_move(game, eqnet, window, move_list,
                                      gen_get_rerank_move_list(top_k),

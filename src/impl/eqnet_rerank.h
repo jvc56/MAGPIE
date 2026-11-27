@@ -83,9 +83,10 @@ void eqnet_rerank_position_load_for(EqRerankPosition *position,
 void eqnet_rerank_position_load_set(EqRerankPosition *position,
                                     const Game *game, int num_inputs,
                                     int window_set);
-// The window set of eqnet: 1 if its path contains the text of the
-// environment variable MAGPIE_RERANK_LIVE, 2 if that of MAGPIE_RERANK_RACK,
-// else 0.
+// The window set of eqnet: EQNET_RERANK_DEFAULT_WINDOW_SET, unless its path
+// contains the text of the research environment variable
+// MAGPIE_RERANK_COUNT_ALL (set 0, for nets trained on counts of every
+// window) or MAGPIE_RERANK_LIVE (set 1).
 int eqnet_rerank_window_set(const EqNet *eqnet);
 
 // Fills the net's inputs for move, in the weights file's order. Plays the
