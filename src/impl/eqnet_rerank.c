@@ -248,6 +248,16 @@ void eqnet_rerank_position_load_for(EqRerankPosition *position,
                                  EQNET_RERANK_DEFAULT_WINDOW_SET);
 }
 
+void eqnet_rerank_position_set_power(EqRerankPosition *position,
+                                     const float *weights, int count) {
+  const int ld_size = ld_get_size(position->ld);
+  double power = 0;
+  for (int ml = 0; ml < ld_size && ml < count; ml++) {
+    power += (double)position->unseen[ml] * (double)weights[ml];
+  }
+  position->power = power;
+}
+
 int eqnet_rerank_window_set(const EqNet *eqnet) {
   const char *path = eqnet_get_path(eqnet);
   const char *count_all = getenv("MAGPIE_RERANK_COUNT_ALL");
@@ -617,6 +627,13 @@ static int rerank_best_index(Game *game, const EqNet *eqnet,
   EqRerankPosition position;
   eqnet_rerank_position_load_set(&position, game, eqnet_get_num_inputs(eqnet),
                                  eqnet_rerank_window_set(eqnet));
+  int num_power_weights;
+  const float *power_weights =
+      eqnet_get_power_weights(eqnet, &num_power_weights);
+  if (power_weights != NULL) {
+    eqnet_rerank_position_set_power(&position, power_weights,
+                                    num_power_weights);
+  }
   float inputs[EQNET_RERANK_MAX_INPUTS];
   int best_idx = 0;
   double best_value = 0;

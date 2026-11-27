@@ -54,6 +54,7 @@ enum {
   // The rerank keeps each lane's tiles in 16 bits, so a rerank net does not
   // load on a larger board.
   EQNET_RERANK_MAX_BOARD_DIM = 16,
+  EQNET_MAX_POWER_WEIGHTS = 64,
   EQNET_RERANK_MAX_INPUTS = 51,
   // How many of static's best moves a rerank net scores unless
   // MAGPIE_RERANK_K says otherwise.
@@ -124,6 +125,12 @@ float eqnet_rerank_eval(const EqNet *eqnet, const float *inputs);
 // returns the first output, the spread correction, and sets *win to the
 // second, or to 0 for a net with one output.
 int eqnet_get_num_outputs(const EqNet *eqnet);
+// A rerank net's weights file may have, after its sizes, a row "power" with
+// a weight for each letter of the distribution: how strong a tile it is for
+// playing a whole rack. The net's strong-tiles input is then the unseen
+// tiles' summed weights; without the row it is the unseen blanks and S's.
+// Returns NULL if the file has no such row.
+const float *eqnet_get_power_weights(const EqNet *eqnet, int *count);
 float eqnet_rerank_eval_heads(const EqNet *eqnet, const float *inputs,
                               float *win);
 // A candidate's value under a net of num_outputs outputs, from its static

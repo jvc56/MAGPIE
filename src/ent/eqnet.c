@@ -72,6 +72,9 @@ struct EqNet {
   // A two-output rerank net's second output layer, and how many points of
   // spread rank as one point of win probability.
   int num_outputs;
+  // The letters' weights for the strong-tiles input, if the file gives them.
+  int num_power_weights;
+  float power_weights[EQNET_MAX_POWER_WEIGHTS];
   float win_weights[EQNET_MAX_HIDDEN];
   float win_bias;
   double spread_per_win;
@@ -171,6 +174,21 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
       const int top_k = (int)strtol(top_k_text, NULL, 10);
       if (top_k >= 2) {
         eqnet->rerank_top_k = top_k;
+      }
+    }
+    while (*cursor == ' ' || *cursor == '\n' || *cursor == '\r') {
+      cursor++;
+    }
+    if (strncmp(cursor, "power ", 6) == 0) {
+      cursor += 5;
+      while (eqnet->num_power_weights < EQNET_MAX_POWER_WEIGHTS) {
+        char *end = NULL;
+        const float weight = strtof(cursor, &end);
+        if (end == cursor) {
+          break;
+        }
+        eqnet->power_weights[eqnet->num_power_weights++] = weight;
+        cursor = end;
       }
     }
     layer1 = malloc_or_die(sizeof(float) * (size_t)num_inputs *
@@ -435,6 +453,11 @@ int eqnet_get_num_inputs(const EqNet *eqnet) { return eqnet->num_inputs; }
 int eqnet_get_rerank_top_k(const EqNet *eqnet) { return eqnet->rerank_top_k; }
 
 int eqnet_get_num_outputs(const EqNet *eqnet) { return eqnet->num_outputs; }
+
+const float *eqnet_get_power_weights(const EqNet *eqnet, int *count) {
+  *count = eqnet->num_power_weights;
+  return eqnet->num_power_weights > 0 ? eqnet->power_weights : NULL;
+}
 
 double eqnet_rerank_value(const EqNet *eqnet, double equity, float spread,
                           float win) {

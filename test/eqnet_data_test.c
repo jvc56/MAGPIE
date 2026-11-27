@@ -158,7 +158,11 @@ void test_eqnet_data(void) {
             .target_equity = EQUITY_MAX_VALUE,
         };
         generate_moves(&gen_args);
-        if (features_only && move_list_get_count(moves) >= 2) {
+        if (features_only && move_list_get_count(moves) >= 2 &&
+            position < min_position) {
+          // Another process writes this part of a replay.
+          position++;
+        } else if (features_only && move_list_get_count(moves) >= 2) {
           // No sims: the second set of bingo-window features of each
           // candidate, in the move list's order, with enough of the move to
           // match the rows of an earlier run.
@@ -194,6 +198,35 @@ void test_eqnet_data(void) {
                     (double)move_get_equity(move) / 1000.0,
                     equity_to_int(move_get_score(move)),
                     move_get_tiles_played(move));
+            if (eqnet_env_int("EQNET_FEATURES_ONLY", 0) == 3) {
+              // The opponent's reply (EQNET_FEATURES_ONLY=3): over
+              // EQNET_SAMPLES redraws of its rack from the unseen tiles,
+              // with the same seeds for every candidate, how often static's
+              // reply plays a whole rack, and the reply's mean score.
+              long bingo_replies = 0;
+              double reply_score = 0;
+              for (int sample = 0; sample < samples; sample++) {
+                game_copy(after, game);
+                game_seed(after,
+                          (seed * UINT64_C(7919) + (uint64_t)position) *
+                                  UINT64_C(1000003) +
+                              (uint64_t)sample);
+                return_rack_to_bag(after, 1 - mover);
+                draw_to_full_rack(after, 1 - mover);
+                play_move(move, after, NULL);
+                if (game_over(after)) {
+                  continue;
+                }
+                const Move *reply = get_top_equity_move(after, best);
+                bingo_replies +=
+                    move_get_type(reply) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+                    move_get_tiles_played(reply) == RACK_SIZE;
+                reply_score += (double)equity_to_int(move_get_score(reply));
+              }
+              fprintf(out, " R %ld %d %.3f\n", bingo_replies, samples,
+                      reply_score / samples);
+              continue;
+            }
             if (eqnet_env_int("EQNET_FEATURES_ONLY", 0) == 2) {
               fprintf(out, " L %d %d %d %d %d", (int)move_get_type(move),
                       move_get_dir(move), move_get_row_start(move),

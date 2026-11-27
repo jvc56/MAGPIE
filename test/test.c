@@ -40,6 +40,7 @@
 #include "endgame_test.h"
 #include "eqnet_data_test.h"
 #include "eqnet_games_test.h"
+#include "sim_oracle_test.h"
 #include "equity_adjustment_test.h"
 #include "equity_test.h"
 #include "game_test.h"
@@ -249,6 +250,7 @@ static TestEntry on_demand_test_table[] = {
     {"scoredata", test_score_data},
     {"leavedump", test_leave_dump},
     {"bingolift", test_bingo_lift},
+    {"simoracle", test_sim_oracle},
     {"bingoattrib", test_bingo_attrib},
     {"xsdata", test_xs_data},
     {"pathmovelists", test_path_move_lists},
