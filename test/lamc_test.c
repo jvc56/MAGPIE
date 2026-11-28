@@ -75,6 +75,8 @@ enum {
   LAMC_TEST_SALT_PLAYS = 6,
   LAMC_TEST_SALT_POOL = 8,
   LAMC_TEST_SALT_SHALLOW = 3,
+  // The rollout budget of a planted round search, more than its rounds take.
+  LAMC_TEST_ROUND_BUDGET = 2000,
   LAMC_REPLAY_MAX_VARIANTS = 32,
   LAMC_REPLAY_MAX_BUDGETS = 8,
   LAMC_REPLAY_MAX_THREADS = 64,
@@ -1549,12 +1551,16 @@ static void test_lamc_sim_draws_other_seeds(void) {
 }
 
 // A planted search over JOSH2's plays, as lamc_test_planted_search's, that
-// runs max_rounds rounds with LAMC's default pool and no refinement, so that
-// every round's pool is the search's own choice. The caller destroys the
-// context and the config.
-static LamcCtx *lamc_test_round_search(const lamc_test_planted_mean_t mean_of,
-                                       const int max_rounds,
-                                       Config **config_out, SimArgs *sim_args) {
+// runs max_rounds rounds with LAMC's default pool, then with refine, as many
+// refinement rounds as the rollout budget allows, toward num_finalists
+// candidates. Returns the context, and the rounds run in *rounds_out. The
+// caller destroys the context and the config.
+static LamcCtx *lamc_test_refine_search(const lamc_test_planted_mean_t mean_of,
+                                        const int max_rounds, const bool refine,
+                                        const uint64_t rollout_budget,
+                                        const int num_finalists,
+                                        Config **config_out, SimArgs *sim_args,
+                                        int *rounds_out) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-numplays 10 -plies 2 -threads 1 -iterations 1000 -scond none "
@@ -1564,7 +1570,7 @@ static LamcCtx *lamc_test_round_search(const lamc_test_planted_mean_t mean_of,
   load_and_exec_config_or_die(config, "gen");
   config_fill_sim_args(config, NULL, NULL, NULL, NULL, sim_args);
   sim_args->lamc_args.max_rounds = max_rounds;
-  sim_args->lamc_args.refine = false;
+  sim_args->lamc_args.refine = refine;
   LamcCtx *ctx = lamc_ctx_create();
   const int num_plays = lamc_build(ctx, sim_args);
   const MoveList *universe = lamc_get_universe(ctx);
@@ -1591,19 +1597,31 @@ static LamcCtx *lamc_test_round_search(const lamc_test_planted_mean_t mean_of,
   thread_control_set_status(config_get_thread_control(config),
                             THREAD_CONTROL_STATUS_STARTED);
   const LamcSearchLimits limits = {
-      .rollout_budget = 2000,
+      .rollout_budget = rollout_budget,
       .time_budget_seconds = 0,
       .rollouts_per_sample = 1,
       .num_threads = 1,
       .parent_worker_thread_index = 0,
       .thread_control = config_get_thread_control(config),
-      .num_finalists = 0,
+      .num_finalists = num_finalists,
   };
-  const int rounds = lamc_search(ctx, &sim_args->lamc_args, table, &limits);
-  assert(rounds == max_rounds);
+  *rounds_out = lamc_search(ctx, &sim_args->lamc_args, table, &limits);
   rvs_destroy(table);
   free(samples);
   *config_out = config;
+  return ctx;
+}
+
+// A planted search (lamc_test_refine_search) of max_rounds rounds and no
+// refinement, so that every round's pool is the search's own choice.
+static LamcCtx *lamc_test_round_search(const lamc_test_planted_mean_t mean_of,
+                                       const int max_rounds,
+                                       Config **config_out, SimArgs *sim_args) {
+  int rounds = 0;
+  LamcCtx *ctx = lamc_test_refine_search(mean_of, max_rounds, false,
+                                         LAMC_TEST_ROUND_BUDGET, 0, config_out,
+                                         sim_args, &rounds);
+  assert(rounds == max_rounds);
   return ctx;
 }
 
@@ -1869,6 +1887,102 @@ static void test_lamc_rounds_keep_top_plays(void) {
   config_destroy(config);
 }
 
+// Refinement resamples the plays whose surrogate means are fewest standard
+// deviations from the cut (lamc_get_refine_cut), so that an uncertain play
+// near the cut, often one never sampled, is sampled before a well-sampled
+// play as near; the places reserved for the top static plays are left out.
+// The state refinement starts from is a one-round search's; the same search,
+// given the rollouts of one refinement round more, resamples a pool that is
+// checked against a brute-force ranking of every play by that state. Ranked
+// by distance from the cut alone, the pool would differ.
+static void test_lamc_refine_pool_nearest_cut(void) {
+  Config *config = NULL;
+  SimArgs sim_args;
+  int rounds = 0;
+  LamcCtx *ctx = lamc_test_refine_search(lamc_test_low_static_mean, 1, false,
+                                         LAMC_TEST_ROUND_BUDGET, 0, &config,
+                                         &sim_args, &rounds);
+  assert(rounds == 1);
+  const LamcArgs *args = &sim_args.lamc_args;
+  const int count = LAMC_TEST_PLANTED_FINALISTS;
+  const int pool_size = args->pool_size;
+  const int num_static = args->static_finalists;
+  assert(args->final_exchanges == 0 && num_static < count);
+  // A new play never waits for room in the surrogate.
+  assert(args->max_evaluated - lamc_get_num_evaluated(ctx) >= pool_size);
+  double cut = 0.0;
+  assert(lamc_get_refine_cut(ctx, args, count, &cut));
+  const int num_plays = move_list_get_count(lamc_get_universe(ctx));
+  assert(num_plays > num_static + pool_size);
+  double *distances = malloc_or_die(sizeof(double) * (size_t)num_plays);
+  double *mean_distances = malloc_or_die(sizeof(double) * (size_t)num_plays);
+  uint64_t *base_samples = malloc_or_die(sizeof(uint64_t) * (size_t)num_plays);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const double mean = lamc_get_predicted_mean(ctx, play_idx);
+    const double variance = lamc_get_predicted_variance(ctx, play_idx);
+    const double stdev = sqrt(variance > 0.0 ? variance : 0.0);
+    mean_distances[play_idx] = fabs(mean - cut);
+    distances[play_idx] =
+        mean_distances[play_idx] / (stdev > LAMC_TEST_MIN_COLUMN_STDEV
+                                        ? stdev
+                                        : LAMC_TEST_MIN_COLUMN_STDEV);
+    base_samples[play_idx] = lamc_get_play_samples(ctx, play_idx);
+  }
+  // The pool: the pool_size plays past the reserved ones (the first
+  // num_static, by static equity) nearest the cut in standard deviations,
+  // and the pool by distance alone.
+  bool *in_pool = calloc_or_die((size_t)num_plays, sizeof(bool));
+  bool *in_mean_pool = calloc_or_die((size_t)num_plays, sizeof(bool));
+  for (int pool_idx = 0; pool_idx < pool_size; pool_idx++) {
+    int closest = -1;
+    int mean_closest = -1;
+    for (int play_idx = num_static; play_idx < num_plays; play_idx++) {
+      if (!in_pool[play_idx] &&
+          (closest < 0 || distances[play_idx] < distances[closest])) {
+        closest = play_idx;
+      }
+      if (!in_mean_pool[play_idx] &&
+          (mean_closest < 0 ||
+           mean_distances[play_idx] < mean_distances[mean_closest])) {
+        mean_closest = play_idx;
+      }
+    }
+    in_pool[closest] = true;
+    in_mean_pool[mean_closest] = true;
+  }
+  int pools_differ = 0;
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    pools_differ += in_pool[play_idx] != in_mean_pool[play_idx] ? 1 : 0;
+  }
+  assert(pools_differ > 0);
+  const uint64_t round_rollouts = lamc_get_search_rollouts(ctx);
+  const uint64_t shallow = (uint64_t)args->shallow_samples;
+  lamc_ctx_destroy(ctx);
+  config_destroy(config);
+
+  ctx = lamc_test_refine_search(lamc_test_low_static_mean, 1, true,
+                                round_rollouts + (uint64_t)pool_size * shallow,
+                                count, &config, &sim_args, &rounds);
+  assert(rounds == 2);
+  int resampled = 0;
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const uint64_t play_samples = lamc_get_play_samples(ctx, play_idx);
+    assert(play_samples == base_samples[play_idx] ||
+           play_samples == base_samples[play_idx] + shallow);
+    const bool refined = play_samples != base_samples[play_idx];
+    assert(refined == in_pool[play_idx]);
+    resampled += refined ? 1 : 0;
+  }
+  assert(resampled == pool_size);
+  free(in_mean_pool);
+  free(in_pool);
+  free(base_samples);
+  free(mean_distances);
+  free(distances);
+  lamc_ctx_destroy(ctx);
+  config_destroy(config);
+}
+
 void test_lamc(void) {
   test_dense_linalg();
   test_table_and_subset();
@@ -1887,6 +2001,7 @@ void test_lamc(void) {
   test_lamc_refine_cut();
   test_lamc_first_pool_spreads();
   test_lamc_rounds_keep_top_plays();
+  test_lamc_refine_pool_nearest_cut();
   test_lamc_universe_keeps_pass();
   test_lamc_max_bag_counts_real_bag();
   test_lamc_finds_planted_exchanges();

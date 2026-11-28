@@ -948,6 +948,13 @@ double lamc_get_predicted_mean(LamcCtx *ctx, const int play_idx) {
   return mean;
 }
 
+double lamc_get_predicted_variance(LamcCtx *ctx, const int play_idx) {
+  double mean;
+  double variance;
+  lamc_predict(ctx, play_idx, &mean, &variance);
+  return variance;
+}
+
 double lamc_get_play_mean(const LamcCtx *ctx, const int play_idx) {
   const uint64_t count = atomic_load(&ctx->sample_counts[play_idx]);
   return count > 0 ? (double)atomic_load(&ctx->sample_sums[play_idx]) /
