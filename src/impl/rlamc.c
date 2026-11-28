@@ -857,8 +857,10 @@ static bool rlamc_horizon_is_static(const RlamcWorker *worker,
 // The key of the rest of a rollout from game, just after its candidate, when
 // the bag is empty and every play left is static (with -sfinish, to the end):
 // the finish's key (see rlamc_finish_key), which fixes the plays, with the
-// mover's spread and the candidate's leave value, which with them fix the
-// rollout's utility.
+// mover's spread, which with them fixes the rollout's utility: such a
+// rollout always ends the game, and an ended game is scored without
+// leaves. The candidate's leave value changes no utility; it only keeps
+// apart rollouts that reach one board and rack from different leaves.
 static uint64_t rlamc_rollout_key(const Game *game, const int mover,
                                   const Equity candidate_leave) {
   const Equity spread = player_get_score(game_get_player(game, mover)) -
@@ -1424,7 +1426,8 @@ static bool rlamc_paired_estimates(RlamcWorker *worker,
 // the offset, which nothing shrinks as the process shrinks every other
 // play's own deviation, mostly rewards the twin with the luckier rollouts:
 // measured at two real positions, it chose worse plays at every bag from 1
-// to 7, and better ones only at an empty bag (RLAMC_REVIEW.md, round 5).
+// to 7 (at 55430, by 2.17 win%, SE 0.15), and better ones only at an empty
+// bag.
 static void rlamc_set_twin_offsets(RlamcWorker *worker, const int num_columns) {
   const int num_evaluated = worker->num_evaluated;
   worker->max_twin_offset = 0.0;

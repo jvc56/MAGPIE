@@ -1586,7 +1586,8 @@ static char *rlamc_test_lamc_choice(const char *cgp, RlamcEval *eval,
   assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
   // The user's setting: a LAMC search whose rollouts play 5 plies, then
-  // finish (rlamc_test_play_value).
+  // finish (with -sfinish, the default), as rlamc_test_play_value values
+  // them.
   assert(args.levels[0].lamc_search);
   assert(args.levels[0].horizon_plies == 5);
   assert(!args.levels[0].skip_finish);
@@ -1596,7 +1597,7 @@ static char *rlamc_test_lamc_choice(const char *cgp, RlamcEval *eval,
       .utility_w_winpct = 1.0,
       .utility_w_spread = 0.5,
       .utility_spread_scale = 100.0,
-      .finish_endgame = false,
+      .finish_endgame = true,
       .finish_max_bag = 0,
   };
   CrossSetCache *cross_set_cache = cross_set_cache_create(16);
@@ -1671,12 +1672,11 @@ static void test_rlamc_twins_chosen_by_own_rollouts(void) {
 // With tiles in the bag, plays at one embedding row are ranked as every
 // other play is, by the surrogate alone: a twin's mean is then a few noisy
 // rollouts, and moving its posterior by them chose worse plays at every bag
-// from 1 to 7 (RLAMC_REVIEW.md, round 5). At this bag-6 position (from a
-// depth 1 rollout of NWL23 game 55430 at turn 21) the search evaluates B6
-// ARSENIC and an anagram of it on the same squares. Moving ARSENIC's
-// posterior by its own rollouts lifted it above its own mean of 12
-// rollouts, 0.471, and the search chose it over H12 CAIN, whose 8 rollouts
-// average 0.501.
+// from 1 to 7 (at 55430, by 2.17 win%, SE 0.15). At this bag-6 position
+// (from a depth 1 rollout of NWL23 game 55430 at turn 21) the search
+// evaluates B6 ARSENIC and an anagram of it on the same squares, and moving
+// ARSENIC's posterior by its own few rollouts made the search choose it
+// over H12 CAIN.
 static void test_rlamc_noisy_twins_ranked_by_surrogate(void) {
   RlamcEval eval;
   Config *config = NULL;
