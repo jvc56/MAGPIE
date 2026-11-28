@@ -42,14 +42,15 @@
 
 // Quackle's table, in test/fixtures/strategy.
 #define CENSUS_ROLLOUT_TEST_FIXTURES_PATH "./test/fixtures"
-// The recursive rollouts of the sims with them: searches of 3 candidates, of
-// 2 rollouts of 2 plies each, at the sim's first two plies; and searches at
-// the sim's first ply only, of 2 candidates, with a second level that
-// searches 2 candidates, of a rollout of 1 ply, at the first ply of each of
-// those rollouts.
-#define CENSUS_ROLLOUT_TEST_RLAMC_SPEC "plies=0+1,k=3,m=2,h=2"
+// The recursive rollouts of the sims with them: LAMC searches (the default
+// search, with its default pool, keep and rounds) whose plays get 2
+// rollouts of 2 plies a round, at the sim's first two plies; and LAMC
+// searches at the sim's first ply only, with a second level whose searches,
+// at the first ply of each of those rollouts, give each play a rollout of 1
+// ply a round.
+#define CENSUS_ROLLOUT_TEST_RLAMC_SPEC "plies=0+1,m=2,h=2"
 #define CENSUS_ROLLOUT_TEST_RLAMC_TWO_LEVEL_SPEC                               \
-  "plies=0,k=2,m=2,h=2/plies=0,k=2,m=1,h=1"
+  "plies=0,m=2,h=2/plies=0,m=1,h=1"
 // The LAMC search of the sims whose candidates it chooses: rounds of 8 plays
 // of 2 rollouts each.
 #define CENSUS_ROLLOUT_TEST_RLAMC_LAMC                                         \

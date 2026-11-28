@@ -1322,11 +1322,14 @@ what would answer it.
    treats samples as independent, though common random numbers correlate
    them. Nothing checked whether the predicted standard deviations match
    the errors. `-lamcbeta` 1 and 2 did alike, which says little either way.
-9. **Should the search spend more at large budgets?** At 3,000 and 10,000
-   rollouts it stops on stable kept plays after about 340 rollouts, 11% and
-   3% of the budget, so explore shares above that change nothing. More
-   rounds, a larger pool, or more samples per play at large budgets were
-   not tested.
+9. **Should the search spend more at large budgets?** Before refinement,
+   at 3,000 and 10,000 rollouts the search stopped on stable kept plays
+   after about 340 rollouts, 11% and 3% of the budget, so explore shares
+   above that changed nothing. With refinement (`-lamcrefine`, on by
+   default) the search spends its whole share, so `-lamcexplore` now sets
+   how much it spends and what BAI gets; whether 0.3 is the right share
+   was not tested where it binds. More rounds, a larger pool, or more
+   samples per play at large budgets were not tested either.
 10. **Which features matter, one by one?** The ablation compared groups,
     each within a standard error of the others. Whether `leavedups`,
     `equity`, `perimeter` or `premium` helps alone is unknown. Per-feature
