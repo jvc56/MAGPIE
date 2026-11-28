@@ -2012,6 +2012,64 @@ static void test_lamc_rounds_propose_by_upper_bound(void) {
   assert(mean_differs > 0);
 }
 
+// The candidates after the places reserved for the top static plays are the
+// best by the surrogate's mean among every play (-lamcfinalall, on by
+// default), not only among the plays the search sampled: a play the search
+// predicts well but never sampled reaches the sim. After one round most
+// plays are unsampled, and so are some of the candidates, which candidates
+// taken from the evaluated plays alone could not be. The candidates are
+// checked against a brute-force ranking of every play past the reserved
+// ones by the surrogate's mean.
+static void test_lamc_candidates_from_every_play(void) {
+  Config *config = NULL;
+  SimArgs sim_args;
+  LamcCtx *ctx =
+      lamc_test_round_search(lamc_test_close_mean, 1, &config, &sim_args);
+  const LamcArgs *args = &sim_args.lamc_args;
+  assert(args->finalists_from_all);
+  assert(args->final_z <= 0.0 && args->final_exchanges == 0);
+  const int count = LAMC_TEST_PLANTED_FINALISTS;
+  const int num_static = args->static_finalists;
+  assert(num_static < count);
+  const int num_plays = move_list_get_count(lamc_get_universe(ctx));
+  assert(num_plays > count + lamc_get_num_evaluated(ctx));
+  const int num_candidates = lamc_select_candidates(ctx, args, count);
+  int unsampled = 0;
+  for (int rank = num_static; rank < num_candidates; rank++) {
+    const int play_idx = lamc_get_candidate(ctx, rank);
+    unsampled += lamc_get_play_samples(ctx, play_idx) == 0 ? 1 : 0;
+  }
+  if (getenv("LAMC_TEST_DEBUG")) {
+    (void)fprintf(stderr, "FINALALL unsampled candidates %d of %d\n", unsampled,
+                  num_candidates - num_static);
+  }
+  assert(unsampled > 0);
+  assert(num_candidates == count);
+  for (int rank = 0; rank < num_static; rank++) {
+    assert(lamc_get_candidate(ctx, rank) == rank);
+  }
+  double *means = malloc_or_die(sizeof(double) * (size_t)num_plays);
+  bool *is_taken = calloc_or_die((size_t)num_plays, sizeof(bool));
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    means[play_idx] = lamc_get_predicted_mean(ctx, play_idx);
+  }
+  for (int rank = num_static; rank < count; rank++) {
+    int best = -1;
+    for (int play_idx = num_static; play_idx < num_plays; play_idx++) {
+      if (!is_taken[play_idx] && (best < 0 || means[play_idx] > means[best])) {
+        best = play_idx;
+      }
+    }
+    assert(best >= 0);
+    is_taken[best] = true;
+    assert(lamc_get_candidate(ctx, rank) == best);
+  }
+  free(is_taken);
+  free(means);
+  lamc_ctx_destroy(ctx);
+  config_destroy(config);
+}
+
 // Refinement resamples the plays whose surrogate means are fewest standard
 // deviations from the cut (lamc_get_refine_cut), so that an uncertain play
 // near the cut, often one never sampled, is sampled before a well-sampled
@@ -2127,6 +2185,7 @@ void test_lamc(void) {
   test_lamc_first_pool_spreads();
   test_lamc_rounds_keep_top_plays();
   test_lamc_rounds_propose_by_upper_bound();
+  test_lamc_candidates_from_every_play();
   test_lamc_refine_pool_nearest_cut();
   test_lamc_universe_keeps_pass();
   test_lamc_max_bag_counts_real_bag();
