@@ -1,9 +1,13 @@
 #include "render_analysis.h"
 
 #include "../src/def/letter_distribution_defs.h"
+#include "../src/def/rack_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/game.h"
+#include "../src/ent/klv.h"
 #include "../src/ent/letter_distribution.h"
+#include "../src/ent/player.h"
+#include "../src/ent/rack.h"
 #include "../src/ent/sim_results.h"
 #include "../src/impl/endgame.h"
 #include "analysis_rows.h"
@@ -1620,26 +1624,29 @@ static void put_tiles_measures_row(struct ncplane *plane, const Theme *theme,
               tiles->vowels, tiles->vowels_random);
 }
 
-// Draws the inference summary from row `top` down, between columns left
-// and right, with a rule under it, and returns the row of the rule. The
-// rows are those of `shown` (see tui_inference_summary_rows), in order:
+// Draws the rows of `shown` (see tui_inference_summary_rows) from row `top`
+// down, between columns left and right, with a rule under them, and returns
+// the row of the rule. In order:
 // - what the opponent kept or threw back, how much the move told the
 //   inference, and how it weighed their racks;
 // - for the tiles kept, the letters it makes more and less likely to be
 //   among them, and how their value as a leave, face value, and vowels
 //   compare with a random leave's;
 // - the same for the tiles an exchange threw back;
-// - how a tile of the bag the player on turn draws from compares with one
-//   of a random bag.
+// - how a tile of `bag`, the bag the player on turn draws from, compares
+//   with one of `full_bag`.
+// `summary` is the turn's inference, NULL on a turn without one: only the
+// last row does without it. `bag` may be NULL when that row isn't shown.
 static int
 render_inference_block(struct ncplane *plane, const Theme *theme,
                        const TuiGameState *state,
                        const TuiInferenceSummary *summary,
+                       const TuiBagSummary *bag, const TuiBagSummary *full_bag,
                        const bool shown[TUI_NUMBER_OF_INFERENCE_ROWS], int top,
                        int left, int right) {
   theme_apply_bg(plane, theme->bg);
   int row = top;
-  if (shown[TUI_INFERENCE_ROW_HEADER]) {
+  if (summary != NULL && shown[TUI_INFERENCE_ROW_HEADER]) {
     int col = left;
     // The header's parts, each written only if it and those before it fit.
     // " · " is U+00B7 MIDDLE DOT.
@@ -1676,21 +1683,21 @@ render_inference_block(struct ncplane *plane, const Theme *theme,
   }
   // A group's label is on its first row shown.
   const char *kept_label = "kept";
-  if (shown[TUI_INFERENCE_ROW_KEPT_LETTERS]) {
+  if (summary != NULL && shown[TUI_INFERENCE_ROW_KEPT_LETTERS]) {
     put_letters_row(
         plane, theme, state->ld, &summary->kept, row,
         put_inference_label(plane, theme, row, left, right, kept_label), right);
     kept_label = "";
     row++;
   }
-  if (shown[TUI_INFERENCE_ROW_KEPT_MEASURES]) {
+  if (summary != NULL && shown[TUI_INFERENCE_ROW_KEPT_MEASURES]) {
     put_tiles_measures_row(
         plane, theme, &summary->kept, row,
         put_inference_label(plane, theme, row, left, right, kept_label), right);
     row++;
   }
   const char *thrown_label = "threw";
-  if (shown[TUI_INFERENCE_ROW_THROWN_LETTERS]) {
+  if (summary != NULL && shown[TUI_INFERENCE_ROW_THROWN_LETTERS]) {
     put_letters_row(
         plane, theme, state->ld, &summary->thrown, row,
         put_inference_label(plane, theme, row, left, right, thrown_label),
@@ -1698,26 +1705,23 @@ render_inference_block(struct ncplane *plane, const Theme *theme,
     thrown_label = "";
     row++;
   }
-  if (shown[TUI_INFERENCE_ROW_THROWN_MEASURES]) {
+  if (summary != NULL && shown[TUI_INFERENCE_ROW_THROWN_MEASURES]) {
     put_tiles_measures_row(
         plane, theme, &summary->thrown, row,
         put_inference_label(plane, theme, row, left, right, thrown_label),
         right);
     row++;
   }
-  if (shown[TUI_INFERENCE_ROW_BAG]) {
+  if (bag != NULL && shown[TUI_INFERENCE_ROW_BAG]) {
     const int row_start =
         put_inference_label(plane, theme, row, left, right, "bag");
     int col = row_start;
     put_measure(plane, theme, row, row_start, &col, right, "tile value ",
-                "%+.2f", summary->bag_tile_value,
-                summary->bag_tile_value_random);
+                "%+.2f", bag->tile_value, full_bag->tile_value);
     put_measure(plane, theme, row, row_start, &col, right, "vowels ", "%.0f%%",
-                summary->bag_vowel_share * 100.0,
-                summary->bag_vowel_share_random * 100.0);
+                bag->vowel_share * 100.0, full_bag->vowel_share * 100.0);
     put_measure(plane, theme, row, row_start, &col, right, "points ", "%.2f",
-                summary->bag_tile_face_value,
-                summary->bag_tile_face_value_random);
+                bag->tile_face_value, full_bag->tile_face_value);
     row++;
   }
 
@@ -1951,18 +1955,40 @@ void render_analysis_panel(struct ncplane *plane, const Theme *theme,
                       (title_width > 0 ? title_width : (int)strlen(title)) + 3;
   // The inference summary goes above the candidates when there's room
   // for both. Its rule then stands in for the top border: the list's
-  // layout starts there, and the header strip can sit on it.
+  // layout starts there, and the header strip can sit on it. With
+  // Inference on, its last row is there on every turn: the bag the player
+  // on turn draws from is the turn's inference's, or, on a turn without
+  // one, a random part of the tiles unseen to them, less the opponent's
+  // rack.
   Layout list_layout = *L;
+  const TuiInferenceSummary *inference_summary =
+      inference_entry != NULL ? &inference_entry->inference_summary : NULL;
+  TuiBagSummary unseen_bag;
+  const TuiBagSummary *bag = NULL;
+  TuiBagSummary full_bag = {0};
+  if (state->infer && state->game != NULL) {
+    const KLV *klv = player_get_klv(game_get_player(state->game, 0));
+    tui_bag_summary_fill_full(state->ld, klv, &full_bag);
+    if (inference_summary != NULL) {
+      bag = &inference_summary->bag;
+    } else {
+      Rack unseen;
+      const int unseen_tiles = pick_render_unseen(state, &unseen);
+      tui_bag_summary_fill_from_pool(&unseen, unseen_tiles - (RACK_SIZE),
+                                     state->ld, klv, &unseen_bag);
+      bag = &unseen_bag;
+    }
+  }
+  const bool has_bag = bag != NULL && bag->tiles > 0;
   bool inference_rows_shown[TUI_NUMBER_OF_INFERENCE_ROWS];
   // Room for the summary's rows: the interior less the rule under them and
   // the fewest candidate rows.
-  if (inference_entry != NULL &&
-      tui_inference_summary_rows(&inference_entry->inference_summary,
+  if (tui_inference_summary_rows(inference_summary, has_bag,
                                  interior_bottom - interior_top -
                                      INFERENCE_MIN_LIST_ROWS,
                                  inference_rows_shown) > 0) {
     list_layout.analysis_top = render_inference_block(
-        plane, theme, state, &inference_entry->inference_summary,
+        plane, theme, state, inference_summary, bag, &full_bag,
         inference_rows_shown, interior_top, interior_left, interior_right);
     interior_top = list_layout.analysis_top + 1;
     title_end_col = L->analysis_left;

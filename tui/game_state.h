@@ -169,6 +169,18 @@ typedef struct {
   double vowels_random;
 } TuiInferenceTiles;
 
+// The tiles of a bag, by the tile. tiles is how many it holds, 0 when not
+// known, in which case the rest says nothing. The rest is each letter's
+// share of them, the mean value of a tile as a leave of one (points), its
+// mean face value, and the share that are vowels.
+typedef struct {
+  int tiles;
+  double letter_share[MAX_ALPHABET_SIZE];
+  double tile_value;
+  double tile_face_value;
+  double vowel_share;
+} TuiBagSummary;
+
 // What an inference of the opponent's last move says about their tiles and
 // about the bag it leaves the player on turn to draw from. Filled once when
 // the inference finishes (turn_inference.h); the Analysis panel shows it
@@ -195,20 +207,8 @@ typedef struct {
   TuiInferenceTiles thrown;
   // The bag the player on turn draws from: what is unseen to them less
   // the opponent's new rack, so the tiles thrown back are in it and the
-  // tiles kept are not. bag_tiles is how many tiles it holds, 0 when not
-  // known. The rest is per tile of it, inferred and for a bag that is a
-  // random part of the unseen tiles: each letter's share, the value of a
-  // tile as a leave of one (points), its face value, and the share that
-  // are vowels.
-  int bag_tiles;
-  double bag_letter_share[MAX_ALPHABET_SIZE];
-  double bag_letter_share_random[MAX_ALPHABET_SIZE];
-  double bag_tile_value;
-  double bag_tile_value_random;
-  double bag_tile_face_value;
-  double bag_tile_face_value_random;
-  double bag_vowel_share;
-  double bag_vowel_share_random;
+  // tiles kept are not.
+  TuiBagSummary bag;
   bool valid;
 } TuiInferenceSummary;
 

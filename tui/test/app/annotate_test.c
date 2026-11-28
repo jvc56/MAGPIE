@@ -13,7 +13,8 @@
 // where the data has one, and its summary has how much the move told it and
 // each letter's chance of having been kept. After an exchange the summary
 // also has the tiles thrown back. Its account of the bag the player on turn
-// draws from is the bag a simulation's rollouts are dealt.
+// draws from is the bag a simulation's rollouts are dealt. A turn without an
+// inference has the bag's row all the same, from the tiles unseen.
 //
 // Run from the repository root (reads data/ and testdata/).
 // Build and run: make magpie_tui_app_test && ./bin/magpie_tui_app_test
@@ -32,6 +33,7 @@
 #include "../../../src/ent/inference_args.h"
 #include "../../../src/ent/inference_results.h"
 #include "../../../src/ent/inference_temperatures.h"
+#include "../../../src/ent/klv.h"
 #include "../../../src/ent/letter_distribution.h"
 #include "../../../src/ent/move.h"
 #include "../../../src/ent/pat.h"
@@ -83,6 +85,14 @@ enum {
   LATE_EXCHANGE_TILES = 3,
   // Racks dealt to compare a summary's bag with the bags they leave.
   DEALT_RACKS = 40000,
+  // The English distribution: its tiles, how many are vowels, and their
+  // total face value. FIRST_RACK_POINTS is the face value of the rack
+  // test_bag_summaries takes from them, two Es, two Ss and the Z beside
+  // the blanks.
+  ENGLISH_TILES = 100,
+  ENGLISH_VOWELS = 42,
+  ENGLISH_POINTS = 187,
+  FIRST_RACK_POINTS = 14,
   // An inference with a temperature admits every rack: a margin in points
   // that no play's equity exceeds.
   UNLIMITED_MARGIN = 10000,
@@ -863,38 +873,41 @@ static void check_rows(const bool *shown, int number_of_rows, int want_rows,
 // one for the bag. A panel short of room for them loses the thrown tiles'
 // measures first, then the bag's row, then the thrown tiles' letters, and
 // below what is then left shows no summary. An exchange of the whole rack
-// has no kept tiles, and keeps its thrown tiles' letters to the last.
+// has no kept tiles, and keeps its thrown tiles' letters to the last. A
+// turn without an inference has the bag's row alone.
 static void test_inference_summary_rows(void) {
   TuiInferenceSummary summary;
   memset(&summary, 0, sizeof(summary));
   summary.kept.count = 5;
-  summary.bag_tiles = 30;
   bool shown[TUI_NUMBER_OF_INFERENCE_ROWS];
-  int number_of_rows = tui_inference_summary_rows(&summary, 10, shown);
+  int number_of_rows = tui_inference_summary_rows(&summary, true, 10, shown);
   check_rows(shown, number_of_rows, 4, TUI_INFERENCE_ROW_BAG, true,
              "a placement's rows with room");
-  number_of_rows = tui_inference_summary_rows(&summary, 3, shown);
+  number_of_rows = tui_inference_summary_rows(&summary, false, 10, shown);
+  check_rows(shown, number_of_rows, 3, TUI_INFERENCE_ROW_BAG, false,
+             "a placement's rows without a bag");
+  number_of_rows = tui_inference_summary_rows(&summary, true, 3, shown);
   check_rows(shown, number_of_rows, 3, TUI_INFERENCE_ROW_BAG, false,
              "a placement's rows without room for the bag's");
-  number_of_rows = tui_inference_summary_rows(&summary, 2, shown);
+  number_of_rows = tui_inference_summary_rows(&summary, true, 2, shown);
   check_rows(shown, number_of_rows, 0, TUI_INFERENCE_ROW_HEADER, false,
              "a placement's rows without room for the kept tiles'");
 
   summary.kept.count = 4;
   summary.thrown.count = 3;
-  number_of_rows = tui_inference_summary_rows(&summary, 6, shown);
+  number_of_rows = tui_inference_summary_rows(&summary, true, 6, shown);
   check_rows(shown, number_of_rows, 6, TUI_INFERENCE_ROW_THROWN_MEASURES, true,
              "an exchange's rows with room");
-  number_of_rows = tui_inference_summary_rows(&summary, 5, shown);
+  number_of_rows = tui_inference_summary_rows(&summary, true, 5, shown);
   check_rows(shown, number_of_rows, 5, TUI_INFERENCE_ROW_THROWN_MEASURES, false,
              "an exchange's rows less one");
   check(shown[TUI_INFERENCE_ROW_BAG], "the bag's row outlasts the measures");
-  number_of_rows = tui_inference_summary_rows(&summary, 4, shown);
+  number_of_rows = tui_inference_summary_rows(&summary, true, 4, shown);
   check_rows(shown, number_of_rows, 4, TUI_INFERENCE_ROW_BAG, false,
              "an exchange's rows less two");
   check(shown[TUI_INFERENCE_ROW_THROWN_LETTERS],
         "the thrown tiles' letters outlast the bag's row");
-  number_of_rows = tui_inference_summary_rows(&summary, 3, shown);
+  number_of_rows = tui_inference_summary_rows(&summary, true, 3, shown);
   check_rows(shown, number_of_rows, 3, TUI_INFERENCE_ROW_THROWN_LETTERS, false,
              "an exchange's rows less three");
   check(shown[TUI_INFERENCE_ROW_KEPT_MEASURES],
@@ -902,15 +915,96 @@ static void test_inference_summary_rows(void) {
 
   summary.kept.count = 0;
   summary.thrown.count = RACK_SIZE;
-  number_of_rows = tui_inference_summary_rows(&summary, 6, shown);
+  number_of_rows = tui_inference_summary_rows(&summary, true, 6, shown);
   check_rows(shown, number_of_rows, 4, TUI_INFERENCE_ROW_KEPT_LETTERS, false,
              "the rows of an exchange of the whole rack");
-  number_of_rows = tui_inference_summary_rows(&summary, 2, shown);
+  number_of_rows = tui_inference_summary_rows(&summary, true, 2, shown);
   check_rows(shown, number_of_rows, 2, TUI_INFERENCE_ROW_THROWN_LETTERS, true,
              "the rows of an exchange of the whole rack, short of room");
-  number_of_rows = tui_inference_summary_rows(&summary, 1, shown);
+  number_of_rows = tui_inference_summary_rows(&summary, true, 1, shown);
   check_rows(shown, number_of_rows, 0, TUI_INFERENCE_ROW_HEADER, false,
              "no rows without room for the thrown tiles' letters");
+
+  number_of_rows = tui_inference_summary_rows(NULL, true, 10, shown);
+  check_rows(shown, number_of_rows, 1, TUI_INFERENCE_ROW_BAG, true,
+             "the row of a turn without an inference");
+  check(!shown[TUI_INFERENCE_ROW_HEADER],
+        "a turn without an inference has no header");
+  number_of_rows = tui_inference_summary_rows(NULL, true, 0, shown);
+  check_rows(shown, number_of_rows, 0, TUI_INFERENCE_ROW_BAG, false,
+             "no row without room for the bag's");
+  number_of_rows = tui_inference_summary_rows(NULL, false, 10, shown);
+  check_rows(shown, number_of_rows, 0, TUI_INFERENCE_ROW_BAG, false,
+             "no row without an inference or a bag");
+}
+
+// Whether `bag`'s letter shares add up to all of it.
+static bool bag_shares_add_up(const TuiBagSummary *bag, int ld_size) {
+  double share_sum = 0.0;
+  for (int ml = 0; ml < ld_size; ml++) {
+    share_sum += bag->letter_share[ml];
+  }
+  return fabs(share_sum - 1.0) < 1e-9;
+}
+
+// A full bag is every tile of the distribution: for English, 100 tiles, 42
+// of them vowels, worth 187 points. On the first turn the player on turn
+// sees all of them but their own rack, and the bag they draw from is a
+// random part of the rest: with both blanks, both a pair of Ss and of Es,
+// and the Z on that rack, it has fewer vowels and points to the tile than a
+// full bag, and its tiles are worth less.
+static void test_bag_summaries(const TuiGameState *state) {
+  const LetterDistribution *ld = state->ld;
+  const int ld_size = ld_get_size(ld);
+  const KLV *klv = player_get_klv(game_get_player(state->game, 0));
+  TuiBagSummary full_bag;
+  tui_bag_summary_fill_full(ld, klv, &full_bag);
+  check_int(full_bag.tiles, ENGLISH_TILES, "the tiles of a full bag");
+  check(bag_shares_add_up(&full_bag, ld_size), "a full bag's letter shares");
+  check(fabs(full_bag.vowel_share -
+             (double)ENGLISH_VOWELS / (double)ENGLISH_TILES) < 1e-12,
+        "a full bag's vowels");
+  check(fabs(full_bag.tile_face_value -
+             (double)ENGLISH_POINTS / (double)ENGLISH_TILES) < 1e-12,
+        "a full bag's points");
+
+  Rack unseen;
+  rack_set_dist_size_and_reset(&unseen, ld_size);
+  for (int ml = 0; ml < ld_size; ml++) {
+    rack_add_letters(&unseen, (MachineLetter)ml,
+                     ld_get_dist(ld, (MachineLetter)ml));
+  }
+  Rack first_rack;
+  rack_set_dist_size_and_reset(&first_rack, ld_size);
+  const int first_rack_tiles = rack_set_to_string(ld, &first_rack, "??EESSZ");
+  check_int(first_rack_tiles, RACK_SIZE, "the first rack");
+  rack_subtract_using_floor_zero(&unseen, &first_rack);
+  const int unseen_tiles = ENGLISH_TILES - RACK_SIZE;
+  check_int(rack_get_total_letters(&unseen), unseen_tiles,
+            "the tiles unseen on the first turn");
+  TuiBagSummary first_bag;
+  tui_bag_summary_fill_from_pool(&unseen, unseen_tiles - RACK_SIZE, ld, klv,
+                                 &first_bag);
+  check_int(first_bag.tiles, unseen_tiles - RACK_SIZE,
+            "the bag on the first turn");
+  check(bag_shares_add_up(&first_bag, ld_size), "the first bag's shares");
+  check(first_bag.letter_share[BLANK_MACHINE_LETTER] == 0.0,
+        "a bag without the blanks");
+  check(fabs(first_bag.vowel_share -
+             (double)(ENGLISH_VOWELS - 2) / (double)unseen_tiles) < 1e-12,
+        "the first bag's vowels");
+  check(fabs(first_bag.tile_face_value -
+             (double)(ENGLISH_POINTS - FIRST_RACK_POINTS) /
+                 (double)unseen_tiles) < 1e-12,
+        "the first bag's points");
+  check(first_bag.tile_value < full_bag.tile_value,
+        "a bag without the blanks, two Ss and the Z is worth less");
+
+  TuiBagSummary no_bag;
+  tui_bag_summary_fill_from_pool(&unseen, unseen_tiles + 1, ld, klv, &no_bag);
+  check_int(no_bag.tiles, 0, "no bag of more tiles than are unseen");
+  tui_bag_summary_fill_from_pool(&unseen, 0, ld, klv, &no_bag);
+  check_int(no_bag.tiles, 0, "no bag of no tiles");
 }
 
 // The bag a summary describes is the one a simulation's rollouts are dealt:
@@ -948,7 +1042,7 @@ static void check_bag_is_the_bag_dealt(Game *game, int target_idx,
     }
     const Bag *bag = game_get_bag(game);
     bag_has_its_tiles =
-        bag_has_its_tiles && bag_get_letters(bag) == summary->bag_tiles;
+        bag_has_its_tiles && bag_get_letters(bag) == summary->bag.tiles;
     bag_increment_unseen_count(bag, bag_counts);
   }
   prng_destroy(prng);
@@ -957,15 +1051,11 @@ static void check_bag_is_the_bag_dealt(Game *game, int target_idx,
   if (!dealt) {
     return;
   }
-  double share_sum = 0.0;
-  double random_share_sum = 0.0;
   bool counts_match = true;
   for (int ml = 0; ml < ld_size; ml++) {
-    share_sum += summary->bag_letter_share[ml];
-    random_share_sum += summary->bag_letter_share_random[ml];
     const double dealt_mean = (double)bag_counts[ml] / (double)DEALT_RACKS;
     const double summary_mean =
-        summary->bag_letter_share[ml] * (double)summary->bag_tiles;
+        summary->bag.letter_share[ml] * (double)summary->bag.tiles;
     if (fabs(dealt_mean - summary_mean) > BAG_COUNT_TOLERANCE) {
       (void)fprintf(stderr,
                     "letter %d: %.4f in the bags dealt, %.4f in the summary\n",
@@ -974,9 +1064,8 @@ static void check_bag_is_the_bag_dealt(Game *game, int target_idx,
     }
   }
   check(counts_match, "the summary's bag has the letters of the bags dealt");
-  check(fabs(share_sum - 1.0) < 1e-9, "the bag's letter shares add up");
-  check(fabs(random_share_sum - 1.0) < 1e-9,
-        "a random bag's letter shares add up");
+  check(bag_shares_add_up(&summary->bag, ld_size),
+        "the bag's letter shares add up");
 }
 
 // Loads the sample game as the Load game modal does. Returns whether it
@@ -1086,7 +1175,7 @@ static void test_loaded_game_inference(TuiGameState *state) {
   // The bag the player on turn draws from, in the position the turn was
   // saved with: their rack, and the opponent's tiles in the bag.
   check(entry->bag_before_known, "the bag after 13C OI is known");
-  check_int(summary->bag_tiles, entry->bag_before, "the bag after 13C OI");
+  check_int(summary->bag.tiles, entry->bag_before, "the bag after 13C OI");
   Game *position = game_duplicate(state->game);
   ErrorStack *err = error_stack_create();
   game_load_cgp(position, entry->cgp_before, err);
@@ -1177,8 +1266,13 @@ static void check_late_exchange_summary(const TuiGameState *state,
           "Q is made more likely to have been thrown back");
     check(letters_include(less, number_less, BLANK_MACHINE_LETTER),
           "the blank is made less likely to have been thrown back");
-    check_int(summary.bag_tiles, LATE_EXCHANGE_BAG, "the bag after exchanging");
-    check(summary.bag_tile_value < summary.bag_tile_value_random,
+    check_int(summary.bag.tiles, LATE_EXCHANGE_BAG, "the bag after exchanging");
+    // A random part of the unseen tiles, as the bag is without an inference.
+    TuiBagSummary random_bag;
+    tui_bag_summary_fill_from_pool(
+        inference_results_get_bag_as_rack(results), summary.bag.tiles, ld,
+        player_get_klv(game_get_player(position, target_idx)), &random_bag);
+    check(summary.bag.tile_value < random_bag.tile_value,
           "a bag with the tiles thrown back is worth less than a random one");
     check_bag_is_the_bag_dealt(position, target_idx, results, &summary);
   }
@@ -1220,6 +1314,7 @@ int main(void) {
   test_kibitz_adjustment_cells(state);
   test_inference_tiles_letters();
   test_inference_summary_rows();
+  test_bag_summaries(state);
   test_loaded_game_inference(state);
   test_exchange_inference_summary(state);
   tui_game_state_destroy(state);
