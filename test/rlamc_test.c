@@ -186,7 +186,7 @@ static const char *rcr_tables(void) {
   return rcr_env_string("RCR_TABLES", RCR_DEFAULT_TABLES);
 }
 
-typedef struct NcrPosition {
+typedef struct RcrPosition {
   Game *game;
   int bag;
   Move chosen[2];
@@ -198,10 +198,10 @@ typedef struct NcrPosition {
   double win_diff_se;
   double spread_diff;
   double spread_diff_se;
-} NcrPosition;
+} RcrPosition;
 
-typedef struct NcrShared {
-  NcrPosition *positions;
+typedef struct RcrShared {
+  RcrPosition *positions;
   int num_positions;
   int num_threads;
   int num_conts;
@@ -217,10 +217,10 @@ typedef struct NcrShared {
   int choose_only;
   atomic_int next_position;
   atomic_int done;
-} NcrShared;
+} RcrShared;
 
-typedef struct NcrWorker {
-  NcrShared *shared;
+typedef struct RcrWorker {
+  RcrShared *shared;
   int worker_idx;
   Game *game;
   MoveList *lists[RCR_NUM_METHODS];
@@ -229,12 +229,12 @@ typedef struct NcrWorker {
   AutoplaySolverCtx *solver;
   AutoplaySolverSettings solver_settings;
   ErrorStack *error_stack;
-} NcrWorker;
+} RcrWorker;
 
 // The play method chooses in the worker's game, copied into out.
-static void rcr_choose(NcrWorker *worker, const int method, const uint64_t seed,
+static void rcr_choose(RcrWorker *worker, const int method, const uint64_t seed,
                        Move *out) {
-  NcrShared *shared = worker->shared;
+  RcrShared *shared = worker->shared;
   SimArgs sim_args = shared->base_args[method];
   sim_args.game = worker->game;
   sim_args.move_list = worker->lists[method];
@@ -256,7 +256,7 @@ static void rcr_choose(NcrWorker *worker, const int method, const uint64_t seed,
 // Plays the worker's game to its end with the continuation engine. Returns
 // the result for player mover: 1 for a win, 0.5 for a tie, 0 for a loss; and
 // the final spread for mover in *spread.
-static double rcr_play_out(NcrWorker *worker, const int mover,
+static double rcr_play_out(RcrWorker *worker, const int mover,
                            const uint64_t seed, double *spread) {
   Game *game = worker->game;
   Move move;
@@ -289,9 +289,9 @@ static double rcr_play_out(NcrWorker *worker, const int mover,
   return final_spread == 0 ? 0.5 : 0.0;
 }
 
-static void rcr_evaluate(NcrWorker *worker, NcrPosition *position,
+static void rcr_evaluate(RcrWorker *worker, RcrPosition *position,
                          const uint64_t pos_seed) {
-  const NcrShared *shared = worker->shared;
+  const RcrShared *shared = worker->shared;
   const int mover = game_get_player_on_turn_index(position->game);
   const int other = 1 - mover;
   double win_sum = 0.0;
@@ -331,14 +331,14 @@ static void rcr_evaluate(NcrWorker *worker, NcrPosition *position,
 }
 
 static void *rcr_worker_run(void *data) {
-  NcrWorker *worker = (NcrWorker *)data;
-  NcrShared *shared = worker->shared;
+  RcrWorker *worker = (RcrWorker *)data;
+  RcrShared *shared = worker->shared;
   while (true) {
     const int pos_idx = atomic_fetch_add(&shared->next_position, 1);
     if (pos_idx >= shared->num_positions) {
       break;
     }
-    NcrPosition *position = &shared->positions[pos_idx];
+    RcrPosition *position = &shared->positions[pos_idx];
     if (shared->only != NULL) {
       char *delimited = get_formatted_string(",%d,", pos_idx);
       const bool listed = has_substring(shared->only, delimited);
@@ -403,7 +403,7 @@ static void *rcr_worker_run(void *data) {
 
 // Positions from games of top static equity plays, each stopped once the bag
 // holds at most a target that varies between min_bag and max_bag.
-static int rcr_make_positions(const Game *base, NcrPosition *positions,
+static int rcr_make_positions(const Game *base, RcrPosition *positions,
                               const int num_positions, const int min_bag,
                               const int max_bag, const uint64_t first_game) {
   MoveList *move_list = move_list_create(1);
@@ -483,7 +483,7 @@ void test_rlamc_cr(void) {
                      "-tlim 0 -minplayiterations 10 -sbagcycle false"),
   };
 
-  NcrShared shared;
+  RcrShared shared;
   memset(&shared, 0, sizeof(shared));
   shared.num_threads = num_threads;
   shared.num_conts = rcr_env_int("RCR_CONTS", 32);
@@ -503,7 +503,7 @@ void test_rlamc_cr(void) {
     shared.num_plays[method] = shared.base_args[method].num_plays;
   }
   shared.tt = transposition_table_create(RCR_TT_FRACTION);
-  shared.positions = calloc_or_die(num_positions, sizeof(NcrPosition));
+  shared.positions = calloc_or_die(num_positions, sizeof(RcrPosition));
   shared.num_positions = rcr_make_positions(
       config_get_game(configs[RCR_METHOD_A]), shared.positions, num_positions,
       min_bag, max_bag, (uint64_t)rcr_env_int("RCR_FIRST_GAME", 0));
@@ -535,10 +535,10 @@ void test_rlamc_cr(void) {
   (void)fflush(stdout);
   rlamc_totals_reset();
 
-  NcrWorker *workers = calloc_or_die(num_threads, sizeof(NcrWorker));
+  RcrWorker *workers = calloc_or_die(num_threads, sizeof(RcrWorker));
   cpthread_t *threads = malloc_or_die(sizeof(cpthread_t) * num_threads);
   for (int worker_idx = 0; worker_idx < num_threads; worker_idx++) {
-    NcrWorker *worker = &workers[worker_idx];
+    RcrWorker *worker = &workers[worker_idx];
     worker->shared = &shared;
     worker->worker_idx = worker_idx;
     worker->game = game_duplicate(shared.positions[0].game);
@@ -564,7 +564,7 @@ void test_rlamc_cr(void) {
     uint64_t hash = 0;
     double total_seconds = 0.0;
     for (int pos_idx = 0; pos_idx < shared.num_positions; pos_idx++) {
-      const NcrPosition *position = &shared.positions[pos_idx];
+      const RcrPosition *position = &shared.positions[pos_idx];
       const char *chosen = position->chosen_string[shared.choose_only];
       uint64_t value = (uint64_t)pos_idx;
       for (int char_idx = 0; chosen[char_idx] != '\0'; char_idx++) {
@@ -597,7 +597,7 @@ void test_rlamc_cr(void) {
   double seconds[2] = {0.0, 0.0};
   int differ = 0;
   for (int pos_idx = 0; pos_idx < shared.num_positions; pos_idx++) {
-    const NcrPosition *position = &shared.positions[pos_idx];
+    const RcrPosition *position = &shared.positions[pos_idx];
     win_diffs[pos_idx] = position->win_diff;
     spread_diffs[pos_idx] = position->spread_diff;
     differ += position->differ ? 1 : 0;
@@ -637,7 +637,7 @@ void test_rlamc_cr(void) {
   free(spread_diffs);
   free(shared.only);
   for (int worker_idx = 0; worker_idx < num_threads; worker_idx++) {
-    NcrWorker *worker = &workers[worker_idx];
+    RcrWorker *worker = &workers[worker_idx];
     game_destroy(worker->game);
     for (int method = 0; method < RCR_NUM_METHODS; method++) {
       move_list_destroy(worker->lists[method]);
@@ -2515,7 +2515,7 @@ void test_rlamc_bench(void) {
   const int bag = rcr_env_int("RB_BAG", 0);
   if (bag > 0) {
     // A position from a game of static plays, with bag tiles in the bag.
-    NcrPosition position;
+    RcrPosition position;
     rcr_make_positions(config_get_game(config), &position, 1, bag, bag,
                        (uint64_t)rcr_env_int("RB_GAME", 0));
     // The opponent's rack is unknown to the sim.
@@ -2574,7 +2574,7 @@ void test_rlamc_bench(void) {
 // regret is the best value in the position less its own. A play outside the
 // table is counted, not scored.
 //
-// Settings (and NCR_* as above for positions and the continuation engine):
+// Settings (and RCR_* as above for positions and the continuation engine):
 //   RGT_FILE     the table (default rlamc_gt.txt)
 //   RGT_CANDS    plays valued per position (default 10)
 //   RE_METHODS   |-separated sim settings to score, each after RCR_BASE
@@ -2634,7 +2634,7 @@ static uint64_t gt_cont_seed(const int pos_id, const int cont_idx) {
 }
 
 // Plays candidate cand_idx of position out num_conts times.
-static void gt_value_candidate(NcrWorker *worker, GtPosition *position,
+static void gt_value_candidate(RcrWorker *worker, GtPosition *position,
                                const int cand_idx, const int num_conts) {
   const int mover = game_get_player_on_turn_index(position->game);
   const int other = 1 - mover;
@@ -2682,7 +2682,7 @@ static void gt_write_position(GtShared *shared, const GtPosition *position) {
 }
 
 typedef struct GtWorkerArgs {
-  NcrWorker *worker;
+  RcrWorker *worker;
   GtShared *gt;
 } GtWorkerArgs;
 
@@ -2713,11 +2713,11 @@ static void *gt_worker_run(void *data) {
 
 // The workers, each with its own game, lists and sim contexts for settings
 // base_args, and endgame solving at eg_plies.
-static NcrWorker *rcr_workers_create(NcrShared *shared, const Game *game,
+static RcrWorker *rcr_workers_create(RcrShared *shared, const Game *game,
                                      const int num_threads) {
-  NcrWorker *workers = calloc_or_die(num_threads, sizeof(NcrWorker));
+  RcrWorker *workers = calloc_or_die(num_threads, sizeof(RcrWorker));
   for (int worker_idx = 0; worker_idx < num_threads; worker_idx++) {
-    NcrWorker *worker = &workers[worker_idx];
+    RcrWorker *worker = &workers[worker_idx];
     worker->shared = shared;
     worker->worker_idx = worker_idx;
     worker->game = game_duplicate(game);
@@ -2735,9 +2735,9 @@ static NcrWorker *rcr_workers_create(NcrShared *shared, const Game *game,
   return workers;
 }
 
-static void rcr_workers_destroy(NcrWorker *workers, const int num_threads) {
+static void rcr_workers_destroy(RcrWorker *workers, const int num_threads) {
   for (int worker_idx = 0; worker_idx < num_threads; worker_idx++) {
-    NcrWorker *worker = &workers[worker_idx];
+    RcrWorker *worker = &workers[worker_idx];
     game_destroy(worker->game);
     for (int method = 0; method < RCR_NUM_METHODS; method++) {
       move_list_destroy(worker->lists[method]);
@@ -2763,7 +2763,7 @@ void test_rlamc_gt(void) {
   const char *cont_settings = rcr_env_string(
       "RCR_CONT", "-plies 2 -numplays 8 -it 300 -scond none -tlim 0 "
                   "-minplayiterations 10 -sbagcycle false");
-  NcrShared shared;
+  RcrShared shared;
   memset(&shared, 0, sizeof(shared));
   shared.num_threads = num_threads;
   shared.eg_plies = rcr_env_int("RCR_EG_PLIES", 4);
@@ -2782,7 +2782,7 @@ void test_rlamc_gt(void) {
   gt.num_cands = rcr_env_int("RGT_CANDS", 10);
   gt.num_conts = rcr_env_int("RCR_CONTS", 32);
   assert(gt.num_cands <= RGT_MAX_CANDS && gt.num_conts <= RGT_MAX_CONTS);
-  NcrPosition *made = calloc_or_die(num_positions, sizeof(NcrPosition));
+  RcrPosition *made = calloc_or_die(num_positions, sizeof(RcrPosition));
   const int first_game = rcr_env_int("RCR_FIRST_GAME", 0);
   gt.num_positions =
       rcr_make_positions(config_get_game(config), made, num_positions, min_bag,
@@ -2803,7 +2803,7 @@ void test_rlamc_gt(void) {
          gt.num_positions, min_bag, max_bag, gt.num_cands, gt.num_conts,
          num_threads, file, cont_settings);
   (void)fflush(stdout);
-  NcrWorker *workers =
+  RcrWorker *workers =
       rcr_workers_create(&shared, gt.positions[0].game, num_threads);
   GtWorkerArgs *worker_args = malloc_or_die(sizeof(GtWorkerArgs) * num_threads);
   cpthread_t *threads = malloc_or_die(sizeof(cpthread_t) * num_threads);
@@ -2846,14 +2846,14 @@ typedef struct EvalShared {
 } EvalShared;
 
 typedef struct EvalWorkerArgs {
-  NcrWorker *worker;
+  RcrWorker *worker;
   EvalShared *eval;
 } EvalWorkerArgs;
 
 static void *eval_worker_run(void *data) {
   const EvalWorkerArgs *args = (const EvalWorkerArgs *)data;
   EvalShared *eval = args->eval;
-  NcrWorker *worker = args->worker;
+  RcrWorker *worker = args->worker;
   while (true) {
     const int pos_idx = atomic_fetch_add(&eval->next_position, 1);
     if (pos_idx >= eval->num_positions) {
@@ -3026,14 +3026,14 @@ void test_rlamc_eval(void) {
     free(settings);
     thread_control_set_status(config_get_thread_control(config),
                               THREAD_CONTROL_STATUS_STARTED);
-    NcrShared shared;
+    RcrShared shared;
     memset(&shared, 0, sizeof(shared));
     for (int slot = 0; slot < RCR_NUM_METHODS; slot++) {
       config_fill_sim_args(config, NULL, NULL, NULL, NULL,
                            &shared.base_args[slot]);
       shared.num_plays[slot] = shared.base_args[slot].num_plays;
     }
-    NcrWorker *workers =
+    RcrWorker *workers =
         rcr_workers_create(&shared, eval.positions[0].game, num_threads);
     EvalWorkerArgs *worker_args =
         malloc_or_die(sizeof(EvalWorkerArgs) * num_threads);
@@ -3084,14 +3084,14 @@ void test_rlamc_eval(void) {
         best_spread = fmax(best_spread,
                            gt_mean(position, eval.num_conts, cand_idx, true));
       }
-      const double wr =
+      const double win_regret_one =
           best_win - gt_mean(position, eval.num_conts, index, false);
-      const double sr =
+      const double spread_regret_one =
           best_spread - gt_mean(position, eval.num_conts, index, true);
-      win_regret[0] += wr;
-      win_regret[1] += wr * wr;
-      spread_regret[0] += sr;
-      spread_regret[1] += sr * sr;
+      win_regret[0] += win_regret_one;
+      win_regret[1] += win_regret_one * win_regret_one;
+      spread_regret[0] += spread_regret_one;
+      spread_regret[1] += spread_regret_one * spread_regret_one;
       const double oracle = gt_oracle_regret(position, eval.num_conts, index);
       oracle_regret[0] += oracle;
       oracle_regret[1] += oracle * oracle;
@@ -3335,19 +3335,19 @@ void test_rlamc_var(void) {
 }
 
 typedef struct RlamcPegChoiceArgs {
-  NcrWorker *worker;
+  RcrWorker *worker;
 } RlamcPegChoiceArgs;
 
 // Each worker: the plays A and B choose in the positions it takes.
 static void *rpeg_choose_run(void *data) {
-  NcrWorker *worker = ((RlamcPegChoiceArgs *)data)->worker;
-  NcrShared *shared = worker->shared;
+  RcrWorker *worker = ((RlamcPegChoiceArgs *)data)->worker;
+  RcrShared *shared = worker->shared;
   while (true) {
     const int pos_idx = atomic_fetch_add(&shared->next_position, 1);
     if (pos_idx >= shared->num_positions) {
       break;
     }
-    NcrPosition *position = &shared->positions[pos_idx];
+    RcrPosition *position = &shared->positions[pos_idx];
     const uint64_t pos_seed = rcr_mix(1000003ULL * (uint64_t)(pos_idx + 1));
     for (int method = 0; method < 2; method++) {
       game_copy(worker->game, position->game);
@@ -3390,7 +3390,7 @@ void test_rlamc_peg(void) {
       rcr_env_string("RCR_A", "-it 1000"),
       rcr_env_string("RCR_B", "-it 1000 -sfinish true"),
   };
-  NcrShared shared;
+  RcrShared shared;
   memset(&shared, 0, sizeof(shared));
   shared.num_threads = num_threads;
   Config *configs[2];
@@ -3407,7 +3407,7 @@ void test_rlamc_peg(void) {
   }
   shared.base_args[RCR_METHOD_CONT] = shared.base_args[RCR_METHOD_A];
   shared.num_plays[RCR_METHOD_CONT] = shared.num_plays[RCR_METHOD_A];
-  shared.positions = calloc_or_die(num_positions, sizeof(NcrPosition));
+  shared.positions = calloc_or_die(num_positions, sizeof(RcrPosition));
   shared.num_positions = rcr_make_positions(
       config_get_game(configs[0]), shared.positions, num_positions, min_bag,
       max_bag, (uint64_t)rcr_env_int("RCR_FIRST_GAME", 0));
@@ -3418,7 +3418,7 @@ void test_rlamc_peg(void) {
   (void)fflush(stdout);
 
   // The choices, on one thread each.
-  NcrWorker *workers =
+  RcrWorker *workers =
       rcr_workers_create(&shared, shared.positions[0].game, num_threads);
   atomic_init(&shared.next_position, 0);
   RlamcPegChoiceArgs *choice_args =
@@ -3448,7 +3448,7 @@ void test_rlamc_peg(void) {
   double sum_sq = 0.0;
   int differ = 0;
   for (int pos_idx = 0; pos_idx < shared.num_positions; pos_idx++) {
-    NcrPosition *position = &shared.positions[pos_idx];
+    RcrPosition *position = &shared.positions[pos_idx];
     position->differ =
         compare_moves_without_equity(&position->chosen[0], &position->chosen[1],
                                      true) != -1;
@@ -3542,7 +3542,7 @@ void test_rlamc_peg(void) {
 // verdict is cached by the position, the play and RPEG_SETTINGS.
 
 typedef struct PegmShared {
-  NcrPosition *positions;
+  RcrPosition *positions;
   int num_positions;
   // RPEGM_FROM: positions before it are neither chosen nor solved.
   int first_position;
@@ -3554,20 +3554,20 @@ typedef struct PegmShared {
 } PegmShared;
 
 typedef struct PegmWorkerArgs {
-  NcrWorker *worker;
+  RcrWorker *worker;
   PegmShared *pegm;
 } PegmWorkerArgs;
 
 static void *pegm_choose_run(void *data) {
   const PegmWorkerArgs *args = (const PegmWorkerArgs *)data;
   PegmShared *pegm = args->pegm;
-  NcrWorker *worker = args->worker;
+  RcrWorker *worker = args->worker;
   while (true) {
     const int pos_idx = atomic_fetch_add(&pegm->next_position, 1);
     if (pos_idx >= pegm->num_positions) {
       break;
     }
-    const NcrPosition *position = &pegm->positions[pos_idx];
+    const RcrPosition *position = &pegm->positions[pos_idx];
     game_copy(worker->game, position->game);
     const double start = (double)ctimer_monotonic_ns() / 1e9;
     rcr_choose(worker, RCR_METHOD_A,
@@ -3660,7 +3660,7 @@ void test_rlamc_pegm(void) {
   Config *base_config = rcr_config(lexicon, base);
   PegmShared pegm;
   memset(&pegm, 0, sizeof(pegm));
-  pegm.positions = calloc_or_die(num_positions, sizeof(NcrPosition));
+  pegm.positions = calloc_or_die(num_positions, sizeof(RcrPosition));
   pegm.num_positions = rcr_make_positions(
       config_get_game(base_config), pegm.positions, num_positions, min_bag,
       max_bag, (uint64_t)rcr_env_int("RCR_FIRST_GAME", 0));
@@ -3682,14 +3682,14 @@ void test_rlamc_pegm(void) {
     free(settings);
     thread_control_set_status(config_get_thread_control(config),
                               THREAD_CONTROL_STATUS_STARTED);
-    NcrShared shared;
+    RcrShared shared;
     memset(&shared, 0, sizeof(shared));
     for (int slot = 0; slot < RCR_NUM_METHODS; slot++) {
       config_fill_sim_args(config, NULL, NULL, NULL, NULL,
                            &shared.base_args[slot]);
       shared.num_plays[slot] = shared.base_args[slot].num_plays;
     }
-    NcrWorker *workers =
+    RcrWorker *workers =
         rcr_workers_create(&shared, pegm.positions[0].game, num_threads);
     PegmWorkerArgs *worker_args =
         malloc_or_die(sizeof(PegmWorkerArgs) * num_threads);
@@ -3745,7 +3745,7 @@ void test_rlamc_pegm(void) {
   int solved = 0;
   for (int pos_idx = pegm.first_position; pos_idx < pegm.num_positions;
        pos_idx++) {
-    const NcrPosition *position = &pegm.positions[pos_idx];
+    const RcrPosition *position = &pegm.positions[pos_idx];
     const Move *base_move = &pegm.chosen[pos_idx];
     bool any_differ = false;
     for (int method = 1; method < num_methods; method++) {

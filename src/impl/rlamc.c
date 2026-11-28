@@ -1095,12 +1095,12 @@ typedef struct RlamcTilePriority {
 } RlamcTilePriority;
 
 static int rlamc_compare_priorities(const void *a, const void *b) {
-  const uint64_t pa = ((const RlamcTilePriority *)a)->priority;
-  const uint64_t pb = ((const RlamcTilePriority *)b)->priority;
-  if (pa < pb) {
+  const uint64_t first_priority = ((const RlamcTilePriority *)a)->priority;
+  const uint64_t second_priority = ((const RlamcTilePriority *)b)->priority;
+  if (first_priority < second_priority) {
     return -1;
   }
-  return pa > pb ? 1 : 0;
+  return first_priority > second_priority ? 1 : 0;
 }
 
 // Fills the replies of the board in the worker's game, whose player on turn
