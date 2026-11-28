@@ -80,6 +80,8 @@ enum {
   // The rounds after which the upper bound check looks at the next pool,
   // from 1 to one less than this.
   LAMC_TEST_UCB_ROUNDS = 4,
+  // The length scale multiples a fit chooses among.
+  LAMC_TEST_LENGTH_MULTIPLES = 4,
   LAMC_REPLAY_MAX_VARIANTS = 32,
   LAMC_REPLAY_MAX_BUDGETS = 8,
   LAMC_REPLAY_MAX_THREADS = 64,
@@ -1553,6 +1555,29 @@ static void test_lamc_sim_draws_other_seeds(void) {
   config_destroy(config);
 }
 
+// The samples of a planted search over universe, LAMC_TEST_PLANTED_SAMPLES a
+// play, as lamc_test_planted_search draws them: each play's mean (from
+// mean_of) plus noise of a few win%. The caller frees them.
+static double *lamc_test_planted_samples(const lamc_test_planted_mean_t mean_of,
+                                         const MoveList *universe,
+                                         const SimArgs *sim_args) {
+  const int num_plays = move_list_get_count(universe);
+  double *samples =
+      malloc_or_die(sizeof(double) * num_plays * LAMC_TEST_PLANTED_SAMPLES);
+  uint64_t noise_state = 12345;
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const double mean =
+        mean_of(move_list_get_move(universe, play_idx), play_idx, num_plays,
+                sim_args->lamc_args.static_finalists);
+    for (int sample_idx = 0; sample_idx < LAMC_TEST_PLANTED_SAMPLES;
+         sample_idx++) {
+      const double noise = (lamc_test_uniform(&noise_state) - 0.5) * 0.1;
+      samples[play_idx * LAMC_TEST_PLANTED_SAMPLES + sample_idx] = mean + noise;
+    }
+  }
+  return samples;
+}
+
 // A planted search over JOSH2's plays, as lamc_test_planted_search's, that
 // runs max_rounds rounds with LAMC's default pool, then with refine, as many
 // refinement rounds as the rollout budget allows, toward num_finalists
@@ -1576,20 +1601,8 @@ static LamcCtx *lamc_test_refine_search(const lamc_test_planted_mean_t mean_of,
   sim_args->lamc_args.refine = refine;
   LamcCtx *ctx = lamc_ctx_create();
   const int num_plays = lamc_build(ctx, sim_args);
-  const MoveList *universe = lamc_get_universe(ctx);
   double *samples =
-      malloc_or_die(sizeof(double) * num_plays * LAMC_TEST_PLANTED_SAMPLES);
-  uint64_t noise_state = 12345;
-  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
-    const double mean =
-        mean_of(move_list_get_move(universe, play_idx), play_idx, num_plays,
-                sim_args->lamc_args.static_finalists);
-    for (int sample_idx = 0; sample_idx < LAMC_TEST_PLANTED_SAMPLES;
-         sample_idx++) {
-      const double noise = (lamc_test_uniform(&noise_state) - 0.5) * 0.1;
-      samples[play_idx * LAMC_TEST_PLANTED_SAMPLES + sample_idx] = mean + noise;
-    }
-  }
+      lamc_test_planted_samples(mean_of, lamc_get_universe(ctx), sim_args);
   const RandomVariablesArgs table_args = {
       .type = RANDOM_VARIABLES_TABLE,
       .num_rvs = num_plays,
@@ -2166,6 +2179,214 @@ static void test_lamc_refine_pool_nearest_cut(void) {
   config_destroy(config);
 }
 
+// The length scale multiples a fit chooses among, as
+// lamc_length_scale_multiples in lamc.c.
+static const double lamc_test_length_multiples[LAMC_TEST_LENGTH_MULTIPLES] = {
+    0.5, 1.0, 2.0, 4.0};
+
+// The surrogate of ctx's search refit here from the search's samples, which
+// are mean_of's planted samples (lamc_test_planted_samples), as a search fits
+// them: each sampled play's mean, with the pooled rollout variance over its
+// samples as noise, less a prior line in static equity fit by precision,
+// with a Gaussian process over the embedding for the rest, its length scale
+// chosen among the num_multiples multiples by marginal likelihood. Writes
+// the refit's mean at every play of the universe to means and returns the
+// fit's log marginal likelihood.
+static double lamc_test_refit(const LamcCtx *ctx, const SimArgs *sim_args,
+                              const lamc_test_planted_mean_t mean_of,
+                              const double *multiples, const int num_multiples,
+                              double *means) {
+  const LamcArgs *args = &sim_args->lamc_args;
+  const MoveList *universe = lamc_get_universe(ctx);
+  const int num_plays = move_list_get_count(universe);
+  double *samples = lamc_test_planted_samples(mean_of, universe, sim_args);
+  int num_columns = 0;
+  double *embedding = lamc_test_embedding(sim_args, universe, &num_columns);
+  double *static_equity = malloc_or_die(sizeof(double) * (size_t)num_plays);
+  PlayFeatureCtx feature_ctx;
+  play_feature_ctx_init(&feature_ctx, sim_args->game);
+  play_feature_prepare(PLAY_FEATURE_EQUITY, &feature_ctx);
+  play_feature_extract(PLAY_FEATURE_EQUITY, &feature_ctx, universe, 1,
+                       static_equity);
+  lamc_test_standardize_column(static_equity, num_plays, 1, 0);
+  const int num_evaluated = lamc_get_num_evaluated(ctx);
+  int *evaluated = malloc_or_die(sizeof(int) * (size_t)num_evaluated);
+  double *points = malloc_or_die(sizeof(double) * (size_t)num_evaluated *
+                                 (size_t)num_columns);
+  double *values = malloc_or_die(sizeof(double) * (size_t)num_evaluated);
+  double *noise = malloc_or_die(sizeof(double) * (size_t)num_evaluated);
+  // Each sampled play's mean and the pooled variance, from the samples in
+  // the fixed point the search sums them in.
+  const double scale = (double)BAI_FIXED_POINT_SCALE;
+  double pooled_squares = 0.0;
+  double pooled_dof = 0.0;
+  int eval_count = 0;
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const uint64_t play_samples = lamc_get_play_samples(ctx, play_idx);
+    if (play_samples == 0) {
+      continue;
+    }
+    int64_t sum = 0;
+    int64_t squares = 0;
+    for (uint64_t sample_idx = 0; sample_idx < play_samples; sample_idx++) {
+      const double value =
+          samples[(ptrdiff_t)play_idx * LAMC_TEST_PLANTED_SAMPLES +
+                  (ptrdiff_t)sample_idx];
+      sum += (int64_t)llround(value * scale);
+      squares += (int64_t)llround(value * value * scale);
+    }
+    const double count = (double)play_samples;
+    const double mean = (double)sum / scale / count;
+    // The samples regenerated here are the search's.
+    assert(mean == lamc_get_play_mean(ctx, play_idx));
+    if (play_samples > 1) {
+      const double square_mean = (double)squares / scale / count;
+      const double variance =
+          (square_mean - mean * mean) * count / (count - 1.0);
+      pooled_squares += (variance > 0.0 ? variance : 0.0) * (count - 1.0);
+      pooled_dof += count - 1.0;
+    }
+    evaluated[eval_count] = play_idx;
+    values[eval_count] = mean;
+    noise[eval_count] = count;
+    memcpy(points + (ptrdiff_t)eval_count * num_columns,
+           embedding + (ptrdiff_t)play_idx * num_columns,
+           sizeof(double) * (size_t)num_columns);
+    eval_count++;
+  }
+  assert(eval_count == num_evaluated);
+  assert(pooled_dof > 0.0);
+  const double rollout_variance = pooled_squares / pooled_dof;
+  // Above the search's floor on it, which this refit leaves out.
+  assert(rollout_variance > 1e-4);
+  // The prior line, weighted by each mean's precision, its slope at least 0.
+  double weight_sum = 0.0;
+  double equity_sum = 0.0;
+  double value_sum = 0.0;
+  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+    noise[eval_idx] = rollout_variance / noise[eval_idx];
+    const double weight = 1.0 / noise[eval_idx];
+    weight_sum += weight;
+    equity_sum += weight * static_equity[evaluated[eval_idx]];
+    value_sum += weight * values[eval_idx];
+  }
+  const double equity_mean = equity_sum / weight_sum;
+  const double value_mean = value_sum / weight_sum;
+  double covariance = 0.0;
+  double equity_variance = 0.0;
+  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+    const double weight = 1.0 / noise[eval_idx];
+    const double equity_diff = static_equity[evaluated[eval_idx]] - equity_mean;
+    covariance += weight * equity_diff * (values[eval_idx] - value_mean);
+    equity_variance += weight * equity_diff * equity_diff;
+  }
+  assert(args->equity_prior_mean);
+  const double slope = equity_variance > 0.0 && covariance > 0.0
+                           ? covariance / equity_variance
+                           : 0.0;
+  const double intercept = value_mean - slope * equity_mean;
+  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+    values[eval_idx] -= intercept + slope * static_equity[evaluated[eval_idx]];
+  }
+  double inverse_length_scales[PLAY_EMBEDDING_MAX_COLUMNS] = {0};
+  for (int column = 0; column < num_columns; column++) {
+    inverse_length_scales[column] = 1.0 / args->length_scale;
+  }
+  GaussianProcess *gp = gp_create(num_evaluated, num_columns);
+  assert(gp_fit_by_likelihood(gp, args->kernel, 0.0, inverse_length_scales,
+                              multiples, num_multiples, points, values, noise,
+                              num_evaluated));
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    double residual = 0.0;
+    gp_predict(gp, embedding + (ptrdiff_t)play_idx * num_columns, &residual,
+               NULL);
+    means[play_idx] = intercept + slope * static_equity[play_idx] + residual;
+  }
+  const double log_likelihood = gp_get_log_marginal_likelihood(gp);
+  gp_destroy(gp);
+  free(noise);
+  free(values);
+  free(points);
+  free(evaluated);
+  free(static_equity);
+  free(embedding);
+  free(samples);
+  return log_likelihood;
+}
+
+// A smooth trend along one feature, the tiles a play places, which a long
+// length scale fits best.
+static double lamc_test_tiles_mean(const Move *move,
+                                   const int __attribute__((unused)) rank,
+                                   const int __attribute__((unused)) num_plays,
+                                   const int
+                                   __attribute__((unused)) static_finalists) {
+  return 0.3 + 0.04 * (double)move_get_tiles_played(move);
+}
+
+// The largest difference over the plays the search never sampled between
+// means and the search's surrogate means.
+static double lamc_test_unsampled_gap(LamcCtx *ctx, const double *means) {
+  const int num_plays = move_list_get_count(lamc_get_universe(ctx));
+  double largest = 0.0;
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    if (lamc_get_play_samples(ctx, play_idx) > 0) {
+      continue;
+    }
+    const double gap =
+        fabs(means[play_idx] - lamc_get_predicted_mean(ctx, play_idx));
+    largest = gap > largest ? gap : largest;
+  }
+  return largest;
+}
+
+// Each fit chooses its length scale among multiples of -lamclength by
+// marginal likelihood. On a smooth trend along one feature the likelihood
+// prefers the longest multiple, as it prefers 2 or 4 times in most real
+// positions, and a fit held to the configured length scale predicts the
+// plays it never sampled otherwise. The search's predictions after one
+// round, whose pool no fit chose, are checked against a refit of its samples
+// here, over the four multiples, by gp.h directly; the best multiple alone
+// by likelihood is not 1, and a fit at 1 alone differs from the search's.
+static void test_lamc_fit_chooses_length_scale(void) {
+  Config *config = NULL;
+  SimArgs sim_args;
+  LamcCtx *ctx =
+      lamc_test_round_search(lamc_test_tiles_mean, 1, &config, &sim_args);
+  const int num_plays = move_list_get_count(lamc_get_universe(ctx));
+  assert(num_plays > lamc_get_num_evaluated(ctx));
+  double *means = malloc_or_die(sizeof(double) * (size_t)num_plays);
+  (void)lamc_test_refit(ctx, &sim_args, lamc_test_tiles_mean,
+                        lamc_test_length_multiples, LAMC_TEST_LENGTH_MULTIPLES,
+                        means);
+  assert(lamc_test_unsampled_gap(ctx, means) < 1e-9);
+  int best_multiple = -1;
+  double best_likelihood = -INFINITY;
+  double configured_gap = 0.0;
+  for (int multiple_idx = 0; multiple_idx < LAMC_TEST_LENGTH_MULTIPLES;
+       multiple_idx++) {
+    const double likelihood =
+        lamc_test_refit(ctx, &sim_args, lamc_test_tiles_mean,
+                        lamc_test_length_multiples + multiple_idx, 1, means);
+    if (likelihood > best_likelihood) {
+      best_likelihood = likelihood;
+      best_multiple = multiple_idx;
+    }
+    if (lamc_test_length_multiples[multiple_idx] == 1.0) {
+      configured_gap = lamc_test_unsampled_gap(ctx, means);
+    }
+  }
+  if (getenv("LAMC_TEST_DEBUG")) {
+    (void)fprintf(stderr, "LENGTH best multiple %g, gap at 1 %g\n",
+                  lamc_test_length_multiples[best_multiple], configured_gap);
+  }
+  assert(lamc_test_length_multiples[best_multiple] > 1.0);
+  assert(configured_gap > 0.01);
+  free(means);
+  lamc_ctx_destroy(ctx);
+  config_destroy(config);
+}
+
 void test_lamc(void) {
   test_dense_linalg();
   test_table_and_subset();
@@ -2187,6 +2408,7 @@ void test_lamc(void) {
   test_lamc_rounds_propose_by_upper_bound();
   test_lamc_candidates_from_every_play();
   test_lamc_refine_pool_nearest_cut();
+  test_lamc_fit_chooses_length_scale();
   test_lamc_universe_keeps_pass();
   test_lamc_max_bag_counts_real_bag();
   test_lamc_finds_planted_exchanges();
