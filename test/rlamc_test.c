@@ -140,6 +140,11 @@ static const double RLAMC_TEST_ASSUMED_VARIANCE = 0.1;
 static const double RLAMC_TEST_VARIANCE_GAP = 0.01;
 static const double RLAMC_TEST_NOISE_TOLERANCE = 1e-9;
 
+// The relative slack of a depth 1 LAMC search's prior line refit here, and
+// how far apart two lines' intercepts or slopes must be to differ.
+static const double RLAMC_TEST_LINE_TOLERANCE = 1e-9;
+static const double RLAMC_TEST_LINE_GAP = 1e-6;
+
 // How near the gap between two depth 1 candidates' values a switch margin
 // must be to find it.
 static const double RLAMC_TEST_GAP_TOLERANCE = 1e-9;
@@ -2110,6 +2115,112 @@ static void rlamc_test_top_bounds(RlamcTestGapProbe *probe,
   free(bounds);
 }
 
+// The prior line of the probe's last LAMC search, fit here to the evaluated
+// plays' means by least squares, each weighted by its precision (1 over the
+// noise variance of the fit) with weighted, or all alike without, and with
+// the slope held at 0 or above, as rlamc_fit holds it.
+static void rlamc_test_fit_prior_line(const RlamcTestGapProbe *probe,
+                                      const bool weighted, double *intercept,
+                                      double *slope) {
+  const int num_evaluated = rlamc_get_num_evaluated(probe->worker);
+  double weight_sum = 0.0;
+  double equity_sum = 0.0;
+  double value_sum = 0.0;
+  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+    const int play_idx = rlamc_get_evaluated(probe->worker, eval_idx);
+    int count = 0;
+    double sum = 0.0;
+    double squares = 0.0;
+    rlamc_get_play_samples(probe->worker, play_idx, &count, &sum, &squares);
+    assert(count > 0);
+    const double weight =
+        weighted ? 1.0 / rlamc_get_noise(probe->worker, eval_idx) : 1.0;
+    weight_sum += weight;
+    equity_sum += weight * rlamc_get_static_equity(probe->worker, play_idx);
+    value_sum += weight * sum / count;
+  }
+  const double equity_mean = equity_sum / weight_sum;
+  const double value_mean = value_sum / weight_sum;
+  double covariance = 0.0;
+  double equity_variance = 0.0;
+  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+    const int play_idx = rlamc_get_evaluated(probe->worker, eval_idx);
+    int count = 0;
+    double sum = 0.0;
+    double squares = 0.0;
+    rlamc_get_play_samples(probe->worker, play_idx, &count, &sum, &squares);
+    const double weight =
+        weighted ? 1.0 / rlamc_get_noise(probe->worker, eval_idx) : 1.0;
+    const double equity_diff =
+        rlamc_get_static_equity(probe->worker, play_idx) - equity_mean;
+    covariance += weight * equity_diff * (sum / count - value_mean);
+    equity_variance += weight * equity_diff * equity_diff;
+  }
+  *slope = equity_variance > 0.0 && covariance > 0.0
+               ? covariance / equity_variance
+               : 0.0;
+  *intercept = value_mean - *slope * equity_mean;
+}
+
+// A depth 1 LAMC search's prior mean is a line in static equity, fit to the
+// evaluated plays' means by least squares weighted by each mean's precision,
+// so that a play kept and sampled in every round counts for more than one
+// first sampled in the last. After the search's rounds the evaluated plays'
+// rollout counts differ; at each seed the line is fit here from the
+// worker's samples and noise and compared with the search's. At some seeds
+// the line fit with every play weighted alike differs from it.
+static void test_rlamc_lamc_prior_line_weighted(void) {
+  RlamcTestGapProbe probe;
+  rlamc_test_lamc_probe_create(&probe, "cgp " JOSH2_CGP,
+                               "plies=0,lamc=1,dcache=0");
+  assert(probe.args.levels[0].rounds > 1);
+  int unweighted_differs = 0;
+  for (uint64_t seed = 1; seed <= RLAMC_TEST_LAMC_SEEDS; seed++) {
+    rlamc_choose_move(probe.worker, &probe.args, &probe.eval, probe.game, seed,
+                      NULL);
+    const int num_evaluated = rlamc_get_num_evaluated(probe.worker);
+    int fewest = 0;
+    int most = 0;
+    for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+      int count = 0;
+      double sum = 0.0;
+      double squares = 0.0;
+      rlamc_get_play_samples(probe.worker,
+                             rlamc_get_evaluated(probe.worker, eval_idx),
+                             &count, &sum, &squares);
+      fewest = eval_idx == 0 || count < fewest ? count : fewest;
+      most = count > most ? count : most;
+    }
+    assert(fewest < most);
+    double fitted_intercept = 0.0;
+    double fitted_slope = 0.0;
+    rlamc_get_prior_line(probe.worker, &fitted_intercept, &fitted_slope);
+    double intercept = 0.0;
+    double slope = 0.0;
+    rlamc_test_fit_prior_line(&probe, true, &intercept, &slope);
+    assert(fabs(intercept - fitted_intercept) <=
+           RLAMC_TEST_LINE_TOLERANCE * (1.0 + fabs(intercept)));
+    assert(fabs(slope - fitted_slope) <=
+           RLAMC_TEST_LINE_TOLERANCE * (1.0 + fabs(slope)));
+    double unweighted_intercept = 0.0;
+    double unweighted_slope = 0.0;
+    rlamc_test_fit_prior_line(&probe, false, &unweighted_intercept,
+                              &unweighted_slope);
+    if (getenv("RLAMC_TEST_DEBUG")) {
+      (void)fprintf(stderr,
+                    "WLS seed %d counts %d-%d line %g %g unweighted %g %g\n",
+                    (int)seed, fewest, most, intercept, slope,
+                    unweighted_intercept, unweighted_slope);
+    }
+    if (fabs(unweighted_intercept - intercept) > RLAMC_TEST_LINE_GAP ||
+        fabs(unweighted_slope - slope) > RLAMC_TEST_LINE_GAP) {
+      unweighted_differs++;
+    }
+  }
+  assert(unweighted_differs > 0);
+  rlamc_test_gap_probe_destroy(&probe);
+}
+
 // After a round, a depth 1 LAMC search keeps its keep best evaluated plays by
 // the surrogate's mean and fills the rest of the next pool with the
 // unevaluated plays of highest upper confidence bound (the surrogate's mean
@@ -2357,6 +2468,7 @@ void test_rlamc(void) {
   test_rlamc_lamc_first_pool_spreads();
   test_rlamc_lamc_noise_is_pooled_variance();
   test_rlamc_lamc_rounds_propose_by_upper_bound();
+  test_rlamc_lamc_prior_line_weighted();
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
   test_rlamc_autoplay_player_settings();

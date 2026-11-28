@@ -182,8 +182,10 @@ RlamcTotals rlamc_get_totals(void);
 // equity first; the plays it evaluated, in the order it first sampled them;
 // a play's rollouts (their count, sum and sum of squares); an evaluated
 // play's noise variance in the fit; the surrogate's posterior mean and
-// variance at a play (variance may be NULL); and the play embedding the
-// search used, with its number of columns.
+// variance at a play (variance may be NULL); the play embedding the search
+// used, with its number of columns; and the prior mean of the surrogate, a
+// line in the search's static equity (standardized over its plays), with a
+// play's static equity on that scale.
 const MoveList *rlamc_get_plays(const RlamcWorker *worker);
 int rlamc_get_num_evaluated(const RlamcWorker *worker);
 int rlamc_get_evaluated(const RlamcWorker *worker, int eval_idx);
@@ -194,5 +196,8 @@ void rlamc_get_posterior(RlamcWorker *worker, int play_idx, double *mean,
                          double *variance);
 int rlamc_get_num_columns(const RlamcWorker *worker);
 const double *rlamc_get_embedding_row(const RlamcWorker *worker, int play_idx);
+void rlamc_get_prior_line(const RlamcWorker *worker, double *intercept,
+                          double *slope);
+double rlamc_get_static_equity(const RlamcWorker *worker, int play_idx);
 
 #endif

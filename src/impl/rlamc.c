@@ -2011,6 +2011,16 @@ const double *rlamc_get_embedding_row(const RlamcWorker *worker,
   return worker->embedding + (ptrdiff_t)play_idx * worker->gp_num_dims;
 }
 
+void rlamc_get_prior_line(const RlamcWorker *worker, double *intercept,
+                          double *slope) {
+  *intercept = worker->mean_intercept;
+  *slope = worker->mean_slope;
+}
+
+double rlamc_get_static_equity(const RlamcWorker *worker, const int play_idx) {
+  return worker->static_equity[play_idx];
+}
+
 // The key of the decision the player on turn in game makes: its board, its
 // rack, which player it is, the spread and the scoreless turns. The unseen
 // tiles it draws other racks from follow from the board and its rack.
