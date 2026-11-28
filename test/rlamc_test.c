@@ -124,6 +124,10 @@ enum {
   RLAMC_TEST_LAMC_SEEDS = 8,
 };
 
+// The relative slack a brute-force farthest pick allows a near tie, whose
+// distances another order of sums can round otherwise.
+static const double RLAMC_TEST_DISTANCE_TOLERANCE = 1e-9;
+
 // How near the gap between two depth 1 candidates' values a switch margin
 // must be to find it.
 static const double RLAMC_TEST_GAP_TOLERANCE = 1e-9;
@@ -1774,6 +1778,75 @@ static void test_rlamc_lamc_chooses_by_posterior(void) {
   rlamc_test_gap_probe_destroy(&probe);
 }
 
+// The first pool of a depth 1 LAMC search: the top static_seeds plays by
+// static equity, then plays chosen one at a time as far as possible in the
+// play embedding from those chosen before, so that the first fit sees plays
+// unlike the top static ones. After one round the evaluated plays are that
+// pool, in the order it was chosen. Each farthest pick is checked by brute
+// force over the search's embedding: it is at least as far from the plays
+// chosen before it as any play not yet chosen.
+static void test_rlamc_lamc_first_pool_spreads(void) {
+  RlamcTestGapProbe probe;
+  rlamc_test_lamc_probe_create(&probe, "cgp " JOSH2_CGP,
+                               "plies=0,lamc=1,rounds=1,dcache=0");
+  const int pool_size = probe.args.levels[0].pool_size;
+  const int num_seeds = probe.args.levels[0].static_seeds;
+  assert(num_seeds > 1 && num_seeds < pool_size);
+  rlamc_choose_move(probe.worker, &probe.args, &probe.eval, probe.game, 1,
+                    NULL);
+  const MoveList *plays = rlamc_get_plays(probe.worker);
+  const int num_plays = move_list_get_count(plays);
+  assert(num_plays > pool_size);
+  assert(rlamc_get_num_evaluated(probe.worker) == pool_size);
+  // The seeds: the plays best by static equity, which the search numbers
+  // first.
+  for (int seed_idx = 0; seed_idx < num_seeds; seed_idx++) {
+    assert(rlamc_get_evaluated(probe.worker, seed_idx) == seed_idx);
+    for (int play_idx = num_seeds; play_idx < num_plays; play_idx++) {
+      assert(move_get_equity(move_list_get_move(plays, seed_idx)) >=
+             move_get_equity(move_list_get_move(plays, play_idx)));
+    }
+  }
+  const int num_columns = rlamc_get_num_columns(probe.worker);
+  assert(num_columns > 0);
+  bool *is_chosen = calloc_or_die((size_t)num_plays, sizeof(bool));
+  double *min_distance = malloc_or_die(sizeof(double) * (size_t)num_plays);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    min_distance[play_idx] = INFINITY;
+  }
+  for (int pick = 0; pick < pool_size; pick++) {
+    const int chosen = rlamc_get_evaluated(probe.worker, pick);
+    assert(!is_chosen[chosen]);
+    if (pick >= num_seeds) {
+      double farthest = -1.0;
+      for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+        if (!is_chosen[play_idx] && min_distance[play_idx] > farthest) {
+          farthest = min_distance[play_idx];
+        }
+      }
+      assert(min_distance[chosen] > 0.0);
+      assert(min_distance[chosen] >=
+             farthest - RLAMC_TEST_DISTANCE_TOLERANCE * (1.0 + farthest));
+    }
+    is_chosen[chosen] = true;
+    const double *chosen_row = rlamc_get_embedding_row(probe.worker, chosen);
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      const double *row = rlamc_get_embedding_row(probe.worker, play_idx);
+      double distance = 0.0;
+      for (int column = 0; column < num_columns; column++) {
+        const double diff = row[column] - chosen_row[column];
+        distance += diff * diff;
+      }
+      if (distance < min_distance[play_idx]) {
+        min_distance[play_idx] = distance;
+      }
+    }
+  }
+  free(min_distance);
+  free(is_chosen);
+  rlamc_test_gap_probe_destroy(&probe);
+}
+
 // A recursive search chooses the play at the rollout plies its spec names
 // (plies=0 for the reply to the play simulated, plies=1 for the play after
 // it), and at no other: with the search at ply 1, every play's statistics
@@ -1908,6 +1981,7 @@ void test_rlamc(void) {
   test_rlamc_twins_chosen_by_own_rollouts();
   test_rlamc_noisy_twins_ranked_by_surrogate();
   test_rlamc_lamc_chooses_by_posterior();
+  test_rlamc_lamc_first_pool_spreads();
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
   test_rlamc_autoplay_player_settings();
