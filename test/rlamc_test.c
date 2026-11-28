@@ -124,6 +124,8 @@ enum {
   RLAMC_TEST_LAMC_SEEDS = 8,
   // The rounds the depth 1 LAMC search check of its proposals runs up to.
   RLAMC_TEST_UCB_ROUNDS = 4,
+  // The empty-bag positions of the depth 1 rollout value checks.
+  RLAMC_TEST_EMPTY_BAG_CGPS = 2,
 };
 
 // The relative slack a brute-force farthest pick allows a near tie, whose
@@ -1274,6 +1276,19 @@ static double rlamc_test_reference_gap(const RlamcTestGapProbe *probe,
   return values[1] - values[0];
 }
 
+// Positions with an empty bag whose depth 1 rollouts of the top two plays
+// by static equity do not end the game within two plies after the
+// candidate.
+static const char *const rlamc_test_empty_bag_cgps[RLAMC_TEST_EMPTY_BAG_CGPS] =
+    {
+        "cgp 14C/13QI/12FIE/10VEE1R/9KIT2G/8CIG1IDE/8UTA2AS/7ST1SYPh1/6JA5A1/"
+        "5WOLD2BOBA/3PLOT1R1NU1EX/Y1VEIN1NOR1mOA1/UT1AT1N1L2FEH1/GUR2WIRER5/"
+        "SNEEZED8 ADENOOO/AHIILMM 353/236 0 -lex CSW21",
+        "cgp 15/15/15/15/14C/3L5YUAN1A/2JOW1DOYENnE1R/R2PIXIE1HI1WAB/"
+        "EF2GUV3T3O/GI5O1FAQIRs/IN1ROOTSIER4/S4KAM2DE3/T1BEE2OPUSCLES/"
+        "EMIT1DALI2O1HA/RUNAGATE3D2Z ENNTV/L 406/476 0 -lex CSW21",
+};
+
 // The value of a depth 1 rollout that stops at its horizon (fin=0), from an
 // empty bag so that no draw is random: the win% table at the spread plus the
 // leaves the last two plays keep, each with the sign of the player who keeps
@@ -1281,18 +1296,11 @@ static double rlamc_test_reference_gap(const RlamcTestGapProbe *probe,
 // mover's. With h=1 the rollout stops with the mover on turn, with h=2 with
 // the other player on turn. Checked against rlamc_test_rollout_value.
 static void test_rlamc_unfinished_rollout_values(void) {
-  const char *const cgps[2] = {
-      "cgp 14C/13QI/12FIE/10VEE1R/9KIT2G/8CIG1IDE/8UTA2AS/7ST1SYPh1/6JA5A1/"
-      "5WOLD2BOBA/3PLOT1R1NU1EX/Y1VEIN1NOR1mOA1/UT1AT1N1L2FEH1/GUR2WIRER5/"
-      "SNEEZED8 ADENOOO/AHIILMM 353/236 0 -lex CSW21",
-      "cgp 15/15/15/15/14C/3L5YUAN1A/2JOW1DOYENnE1R/R2PIXIE1HI1WAB/"
-      "EF2GUV3T3O/GI5O1FAQIRs/IN1ROOTSIER4/S4KAM2DE3/T1BEE2OPUSCLES/"
-      "EMIT1DALI2O1HA/RUNAGATE3D2Z ENNTV/L 406/476 0 -lex CSW21",
-  };
-  for (int cgp_idx = 0; cgp_idx < 2; cgp_idx++) {
+  for (int cgp_idx = 0; cgp_idx < RLAMC_TEST_EMPTY_BAG_CGPS; cgp_idx++) {
     for (int horizon = 1; horizon <= 2; horizon++) {
       RlamcTestGapProbe probe;
-      rlamc_test_gap_probe_create(&probe, cgps[cgp_idx], horizon, false);
+      rlamc_test_gap_probe_create(&probe, rlamc_test_empty_bag_cgps[cgp_idx],
+                                  horizon, false);
       assert(bag_get_letters(game_get_bag(probe.game)) == 0);
       const double gap = rlamc_test_reference_gap(&probe, NULL, false, NULL);
       assert(rlamc_test_gap_is(&probe, 1, gap));
@@ -1344,6 +1352,55 @@ static void test_rlamc_ended_rollout_values(void) {
   "cgp 7T3BOON/7R3U3/2R4O3N3/QUAG1L1O1Y1G3/2N1DITZ1IFS3/2C2M3PI4/"             \
   "1sH2A4B4/1PO2CLOVERY3/1Es2I4A4/1L1G1N4T4/1A1OWE4E4/DE1XI5SH3/"              \
   "AA2L1FUR2A3/UNVEINED3D3/T5MOSK1JETE"
+
+// Whether the game ends when, from base, the player on turn plays candidate
+// and then the players make horizon top static plays.
+static bool rlamc_test_ends_in_horizon(const Game *base, const Move *candidate,
+                                       const int horizon) {
+  Game *game = game_duplicate(base);
+  MoveList *move_list = move_list_create(1);
+  play_move(candidate, game, NULL);
+  for (int ply = 0; ply < horizon && !game_over(game); ply++) {
+    play_move(get_top_equity_move(game, move_list), game, NULL);
+  }
+  const bool ended = game_over(game);
+  move_list_destroy(move_list);
+  game_destroy(game);
+  return ended;
+}
+
+// A depth 1 rollout that finishes the game (fin=1) from an empty bag plays
+// its last horizon ply with the cross-sets updated, as every other ply: the
+// finish that follows generates its plays on the board that ply leaves.
+// With h=1 and h=2, where neither candidate's rollout ends the game inside
+// its horizon, so the finish runs after the last horizon ply. Checked
+// against rlamc_test_rollout_value, which plays every ply with its
+// cross-sets updated; a finish from the cross-sets of the board before the
+// last horizon ply would miss plays that board allows or make plays it
+// does not, and change the values.
+static void test_rlamc_finish_after_horizon_values(void) {
+  for (int cgp_idx = 0; cgp_idx < RLAMC_TEST_EMPTY_BAG_CGPS; cgp_idx++) {
+    for (int horizon = 1; horizon <= 2; horizon++) {
+      RlamcTestGapProbe probe;
+      rlamc_test_gap_probe_create(&probe, rlamc_test_empty_bag_cgps[cgp_idx],
+                                  horizon, true);
+      assert(bag_get_letters(game_get_bag(probe.game)) == 0);
+      for (int cand_idx = 0; cand_idx < 2; cand_idx++) {
+        const bool ends_early = rlamc_test_ends_in_horizon(
+            probe.game, &probe.top_two[cand_idx], horizon);
+        assert(!ends_early);
+      }
+      const double gap = rlamc_test_reference_gap(&probe, NULL, true, NULL);
+      const bool gap_matches = rlamc_test_gap_is(&probe, 1, gap);
+      if (getenv("RLAMC_TEST_DEBUG")) {
+        (void)fprintf(stderr, "STALE cgp %d h=%d gap %g matches %d\n", cgp_idx,
+                      horizon, gap, gap_matches);
+      }
+      assert(gap_matches);
+      rlamc_test_gap_probe_destroy(&probe);
+    }
+  }
+}
 
 // One check of the depth 1 finish and rollout caches (see
 // test_rlamc_caches_match_fresh): the position of cgp, with the config
@@ -2290,6 +2347,7 @@ void test_rlamc(void) {
   test_rlamc_reused_sim_ctx();
   test_rlamc_unfinished_rollout_values();
   test_rlamc_ended_rollout_values();
+  test_rlamc_finish_after_horizon_values();
   test_rlamc_rollouts_redraw_other_rack();
   test_rlamc_caches_match_fresh();
   test_rlamc_decision_cache_matches_fresh();
