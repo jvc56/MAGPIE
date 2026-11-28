@@ -128,6 +128,14 @@ enum {
 // distances another order of sums can round otherwise.
 static const double RLAMC_TEST_DISTANCE_TOLERANCE = 1e-9;
 
+// The rollout variance a depth 1 LAMC search assumes before any play has two
+// rollouts (RLAMC_DEFAULT_ROLLOUT_VARIANCE in rlamc.c), how far from it the
+// pooled variance of the noise check must be for the check to tell the two
+// apart, and the relative slack of each noise variance.
+static const double RLAMC_TEST_ASSUMED_VARIANCE = 0.1;
+static const double RLAMC_TEST_VARIANCE_GAP = 0.01;
+static const double RLAMC_TEST_NOISE_TOLERANCE = 1e-9;
+
 // How near the gap between two depth 1 candidates' values a switch margin
 // must be to find it.
 static const double RLAMC_TEST_GAP_TOLERANCE = 1e-9;
@@ -1847,6 +1855,62 @@ static void test_rlamc_lamc_first_pool_spreads(void) {
   rlamc_test_gap_probe_destroy(&probe);
 }
 
+// A depth 1 LAMC search's fit takes each evaluated play's noise variance to
+// be the rollout variance pooled over the evaluated plays (each play's
+// sample variance, weighted by its degrees of freedom) over the play's
+// rollouts. That estimate sets how far the surrogate follows the rollouts
+// rather than the line in static equity. Here it is recomputed from each
+// play's rollouts, and it is far from the variance assumed before any play
+// has two rollouts.
+static void test_rlamc_lamc_noise_is_pooled_variance(void) {
+  RlamcTestGapProbe probe;
+  rlamc_test_lamc_probe_create(&probe, "cgp " JOSH2_CGP,
+                               "plies=0,lamc=1,dcache=0");
+  assert(probe.args.levels[0].num_samples > 1);
+  for (uint64_t seed = 1; seed <= RLAMC_TEST_LAMC_SEEDS; seed++) {
+    rlamc_choose_move(probe.worker, &probe.args, &probe.eval, probe.game, seed,
+                      NULL);
+    const int num_evaluated = rlamc_get_num_evaluated(probe.worker);
+    double pooled_squares = 0.0;
+    double pooled_dof = 0.0;
+    for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+      int count = 0;
+      double sum = 0.0;
+      double squares = 0.0;
+      rlamc_get_play_samples(probe.worker,
+                             rlamc_get_evaluated(probe.worker, eval_idx),
+                             &count, &sum, &squares);
+      if (count > 1) {
+        const double mean = sum / count;
+        const double variance =
+            (squares - count * mean * mean) / (double)(count - 1);
+        pooled_squares += (variance > 0.0 ? variance : 0.0) * (count - 1);
+        pooled_dof += count - 1;
+      }
+    }
+    assert(pooled_dof > 0.0);
+    const double rollout_variance = pooled_squares / pooled_dof;
+    if (getenv("RLAMC_TEST_DEBUG")) {
+      (void)fprintf(stderr, "POOLED seed %d variance %g\n", (int)seed,
+                    rollout_variance);
+    }
+    assert(fabs(rollout_variance - RLAMC_TEST_ASSUMED_VARIANCE) >
+           RLAMC_TEST_VARIANCE_GAP);
+    for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+      int count = 0;
+      double sum = 0.0;
+      double squares = 0.0;
+      rlamc_get_play_samples(probe.worker,
+                             rlamc_get_evaluated(probe.worker, eval_idx),
+                             &count, &sum, &squares);
+      const double expected = rollout_variance / count;
+      const double noise = rlamc_get_noise(probe.worker, eval_idx);
+      assert(fabs(noise - expected) <= RLAMC_TEST_NOISE_TOLERANCE * expected);
+    }
+  }
+  rlamc_test_gap_probe_destroy(&probe);
+}
+
 // A recursive search chooses the play at the rollout plies its spec names
 // (plies=0 for the reply to the play simulated, plies=1 for the play after
 // it), and at no other: with the search at ply 1, every play's statistics
@@ -1982,6 +2046,7 @@ void test_rlamc(void) {
   test_rlamc_noisy_twins_ranked_by_surrogate();
   test_rlamc_lamc_chooses_by_posterior();
   test_rlamc_lamc_first_pool_spreads();
+  test_rlamc_lamc_noise_is_pooled_variance();
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
   test_rlamc_autoplay_player_settings();
