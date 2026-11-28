@@ -1384,16 +1384,15 @@ void test_pool_shift(void) {
   // an enum constant, which a preprocessor #if reads as 0.)
   // NOLINTNEXTLINE(misc-redundant-expression)
   const bool is_standard_board = BOARD_DIM == DEFAULT_BOARD_DIM;
-  const bool have_tables =
+  const bool have_table =
       is_standard_board &&
-      cfile_access("./data/lexica/CSW24.rit", CFILE_ACCESS_READ) &&
-      cfile_access("./data/lexica/CSW24.wit", CFILE_ACCESS_READ);
-  if (have_tables) {
+      cfile_access("./data/lexica/CSW24.rit", CFILE_ACCESS_READ);
+  if (have_table) {
     test_pool_shift_movegen(
-        "set -lex CSW24 -wmp true -rit true -wit true -s1 equity -s2 equity "
+        "set -lex CSW24 -wmp true -rit true -s1 equity -s2 equity "
         "-r1 all -r2 all -numplays 1");
     test_pool_shift_carry(
-        "set -lex CSW24 -wmp true -rit true -wit true -s1 equity -s2 equity "
+        "set -lex CSW24 -wmp true -rit true -s1 equity -s2 equity "
         "-r1 best -r2 best -numplays 1");
   }
   if (RACK_SIZE == POOL_SHIFT_EXACT_TEST_RACK_SIZE) {

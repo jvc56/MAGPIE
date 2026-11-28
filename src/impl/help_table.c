@@ -38,7 +38,6 @@ static const HelpOptionRow setup_rows[] = {
 static const HelpOptionRow tables_rows[] = {
     HELP_PLAYER_ROW(USE_WMP, USE_WMP),
     HELP_PLAYER_ROW(USE_RIT, USE_RIT),
-    HELP_PLAYER_ROW(USE_WIT, USE_WIT),
     HELP_ROW(USE_MMAP_FOR_RIT),
 };
 

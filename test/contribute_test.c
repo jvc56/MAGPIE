@@ -18,7 +18,6 @@
 #include "../src/ent/board_layout.h"
 #include "../src/ent/bonus_square.h"
 #include "../src/ent/client_state.h"
-#include "../src/ent/conversion_results.h"
 #include "../src/ent/data_filepaths.h"
 #include "../src/ent/game.h"
 #include "../src/ent/klv.h"
@@ -33,7 +32,6 @@
 #include "../src/impl/config.h"
 #include "../src/impl/contribute.h"
 #include "../src/impl/contribute_tables.h"
-#include "../src/impl/convert.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/rack_list.h"
@@ -660,12 +658,12 @@ static void assert_fixture_has_keys(const JsonValue *object,
 // birdtest sent "num_plies" and "num_plays": every simming player ran on the
 // worker's own ambient settings and nothing failed.
 // Every derived file the claim pins has to carry what
-// config_contribute_ensure_wordmap, config_contribute_ensure_rack_info_table
-// and config_contribute_ensure_word_info_table read off it. A wordmap, a rack
-// info table or a word info table is built on this machine and never shipped,
-// so this hash is the only thing that says the bytes are the ones the job means
-// -- a fixture missing a field here is a worker running unverified, which is
-// the state this whole mechanism replaces.
+// config_contribute_ensure_wordmap and config_contribute_ensure_rack_info_table
+// read off it. A wordmap or a rack info table is built on this machine and
+// never shipped, so this hash is the only thing that says the bytes are the
+// ones the job means -- a fixture missing a field here is a worker running
+// unverified, which is the state this whole mechanism replaces. The server
+// also pins a "wit", the retired word info table, which this client ignores.
 static void assert_expected_data_pins_derived_files(const JsonValue *expected) {
   assert(expected);
   const JsonValue *derived = json_object_get(expected, "derived");
@@ -1067,8 +1065,7 @@ static const JsonValue *fixture_result(const JsonValue *fixture) {
     for (int i = 0; i < json_array_length(skipped); i++) {
       const char *role = json_array_get_string(skipped, i);
       assert(role &&
-             (strings_equal(role, "wmp") || strings_equal(role, "wit") ||
-              strings_equal(role, "rit")));
+             (strings_equal(role, "wmp") || strings_equal(role, "rit")));
       assert(strcmp(previous, role) < 0);
       previous = role;
     }
@@ -1214,15 +1211,9 @@ static void test_the_result_body_carries_movegens(void) {
                                 (1U << CONTRIBUTE_TABLE_WMP) |
                                     (1U << CONTRIBUTE_TABLE_RIT));
   assert(strstr(body, "\"derived_skipped\":[\"rit\",\"wmp\"]}"));
-  free(body);
-  body = contribute_result_body("t", "{}", 0,
-                                (1U << CONTRIBUTE_TABLE_WIT) |
-                                    (1U << CONTRIBUTE_TABLE_RIT) |
-                                    (1U << CONTRIBUTE_TABLE_WMP));
-  assert(strstr(body, "\"derived_skipped\":[\"rit\",\"wit\",\"wmp\"]}"));
   parsed = json_parse(body, error_stack);
   assert(error_stack_is_empty(error_stack));
-  assert(json_array_length(json_object_get(parsed, "derived_skipped")) == 3);
+  assert(json_array_length(json_object_get(parsed, "derived_skipped")) == 2);
   json_destroy(parsed);
   free(body);
   error_stack_destroy(error_stack);
@@ -2389,15 +2380,11 @@ static void test_lexical_flags_are_set_before_the_load(void) {
   Config *config = config_create_or_die("set -lex CSW21 -wmp true");
   PlayersData *players_data = config_get_players_data(config);
   assert(players_data_get_wmp(players_data, 0));
-  // The table and the word info table flags are forced on the way a
-  // contributor's settings.txt or an earlier command would leave them (-wit
-  // itself refuses to set the flag without a file to load): a task that asks
-  // for neither must have both switched off before the load decides what to
-  // open.
+  // The table's flag is forced on the way a contributor's settings.txt or an
+  // earlier command would leave it: a task that does not ask for one must
+  // have it switched off before the load decides what to open.
   for (int player_index = 0; player_index < 2; player_index++) {
     players_data_set_use_when_available(players_data, PLAYERS_DATA_TYPE_RIT,
-                                        player_index, true);
-    players_data_set_use_when_available(players_data, PLAYERS_DATA_TYPE_WIT,
                                         player_index, true);
   }
   ErrorStack *error_stack = error_stack_create();
@@ -2407,56 +2394,20 @@ static void test_lexical_flags_are_set_before_the_load(void) {
 
   config_contribute_load_lexicon_and_variant(
       config, "CSW21", "classic", "english", layout, "CSW21", "CSW21", "CSW21",
-      "CSW21", false, false, NULL, NULL, false, false, error_stack);
+      "CSW21", false, false, NULL, NULL, error_stack);
   assert(error_stack_is_empty(error_stack));
   for (int player_index = 0; player_index < 2; player_index++) {
     assert(!players_data_get_wmp(players_data, player_index));
     assert(!players_data_get_rack_info_table(players_data, player_index));
-    assert(!players_data_get_use_when_available(
-        players_data, PLAYERS_DATA_TYPE_WIT, player_index));
   }
 
   // A task that asks for a wordmap gets it for itself, not for the next task.
   config_contribute_load_lexicon_and_variant(
       config, "CSW21", "classic", "english", layout, "CSW21", "CSW21", "CSW21",
-      "CSW21", true, false, NULL, NULL, false, false, error_stack);
+      "CSW21", true, false, NULL, NULL, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(players_data_get_wmp(players_data, 0));
   assert(!players_data_get_wmp(players_data, 1));
-
-  // And a word info table the same way, for the player that asks: built here
-  // as the worker builds it, for a lexicon small enough to take milliseconds.
-  const ConversionArgs wit_args = {
-      .conversion_type_string = "kwg2witv4",
-      .data_paths = config_get_data_paths(config),
-      .input_and_output_name = "CSW21_ab",
-      .ld_name = "english_ab",
-      .num_threads = 1,
-  };
-  ConversionResults *results = conversion_results_create();
-  convert(&wit_args, results, error_stack);
-  assert(error_stack_is_empty(error_stack));
-  config_contribute_load_lexicon_and_variant(
-      config, "CSW21_ab", "classic", "english_ab", layout, "CSW21_ab",
-      "CSW21_ab", "CSW21_ab", "CSW21_ab", false, false, NULL, NULL, true, false,
-      error_stack);
-  assert(error_stack_is_empty(error_stack));
-  assert(players_data_get_word_info_table(players_data, 0));
-  assert(!players_data_get_word_info_table(players_data, 1));
-  config_contribute_load_lexicon_and_variant(
-      config, "CSW21_ab", "classic", "english_ab", layout, "CSW21_ab",
-      "CSW21_ab", "CSW21_ab", "CSW21_ab", false, false, NULL, NULL, false,
-      false, error_stack);
-  assert(error_stack_is_empty(error_stack));
-  assert(!players_data_get_word_info_table(players_data, 0));
-  assert(!players_data_get_word_info_table(players_data, 1));
-  char *wit_path = data_filepaths_get_readable_filename(
-      config_get_data_paths(config), "CSW21_ab",
-      DATA_FILEPATH_TYPE_WORD_INFO_TABLE, error_stack);
-  assert(error_stack_is_empty(error_stack));
-  (void)remove(wit_path);
-  free(wit_path);
-  conversion_results_destroy(results);
 
   free(layout);
   error_stack_destroy(error_stack);
@@ -2638,7 +2589,7 @@ static void test_a_rewritten_klv_is_read_again(void) {
   copy_file_bytes(csw21_path, path);
   config_contribute_load_lexicon_and_variant(
       config, "CSW21", "classic", "english", layout, NULL, NULL, name, name,
-      false, false, NULL, NULL, false, false, error_stack);
+      false, false, NULL, NULL, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(klv_values_match(players_data_get_klv(players_data, 0), csw21));
   const KLV *first = players_data_get_klv(players_data, 0);
@@ -2646,7 +2597,7 @@ static void test_a_rewritten_klv_is_read_again(void) {
   // Unchanged on disk: the loaded copy is kept.
   config_contribute_load_lexicon_and_variant(
       config, "CSW21", "classic", "english", layout, NULL, NULL, name, name,
-      false, false, NULL, NULL, false, false, error_stack);
+      false, false, NULL, NULL, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(players_data_get_klv(players_data, 0) == first);
 
@@ -2654,7 +2605,7 @@ static void test_a_rewritten_klv_is_read_again(void) {
   copy_file_bytes(csw24_path, path);
   config_contribute_load_lexicon_and_variant(
       config, "CSW21", "classic", "english", layout, NULL, NULL, name, name,
-      false, false, NULL, NULL, false, false, error_stack);
+      false, false, NULL, NULL, error_stack);
   assert(error_stack_is_empty(error_stack));
   for (int player_index = 0; player_index < 2; player_index++) {
     assert(klv_values_match(players_data_get_klv(players_data, player_index),
@@ -2943,6 +2894,22 @@ static void test_an_unverifiable_assignment_is_refused(void) {
     error_stack_reset(error_stack);
     json_destroy(assignment);
   }
+  // An entry for the retired word info table, which older servers still
+  // pin, names a file no task loads: it is passed over, whatever it states.
+  const char *const accepted[] = {
+      "{\"expected_data\":{\"algorithm\":\"sha256\",\"files\":["
+      "{\"role\":\"kwg\",\"name\":\"CSW21\",\"sha256\":\"ab\"},"
+      "{\"role\":\"wit\",\"name\":\"CSW21\",\"sha256\":\"ab\"}]}}",
+      "{\"expected_data\":{\"algorithm\":\"sha256\",\"files\":["
+      "{\"role\":\"wit\",\"name\":\"CSW21\"}]}}",
+  };
+  for (size_t i = 0; i < sizeof(accepted) / sizeof(accepted[0]); i++) {
+    const JsonValue *assignment = json_parse(accepted[i], error_stack);
+    assert(error_stack_is_empty(error_stack));
+    contribute_check_expected_data(assignment, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    json_destroy(assignment);
+  }
   const char *const fixtures[] = {
       BIRDTEST_GAMES_FIXTURE, BIRDTEST_GAME_PAIRS_FIXTURE,
       BIRDTEST_OPENING_RACK_FIXTURE, BIRDTEST_LEAVE_FIXTURE};
@@ -3075,8 +3042,8 @@ static void test_the_decline_body_matches_the_decline_fixture(void) {
 
 // contribute's tasks run in a config of their own. The caller's session and
 // the settings file the REPL saves from it stay as they were: a task's
-// lexicon and derived-file flags -- a wordmap or word info table this machine
-// lacks -- never reach them, so there is nothing to snapshot or undo. (Undone
+// lexicon and derived-file flags -- a wordmap this machine lacks -- never
+// reach them, so there is nothing to snapshot or undo. (Undone
 // by replaying a snapshot, a replay that failed part way left the session
 // unable to load and, one save later, the task's lexicon in settings.txt.)
 static void test_contribute_runs_in_a_config_of_its_own(void) {
@@ -3967,8 +3934,6 @@ static void test_a_derived_files_size_is_read_from_the_claim(void) {
   assert(derived.bytes == 128361169);
   assert(contribute_find_derived(state, "rit", "NWL23.NWL23", &derived));
   assert(derived.bytes == 1885416048);
-  assert(contribute_find_derived(state, "wit", "NWL23", &derived));
-  assert(derived.bytes == 92123868);
 
   const char *sizes[] = {"", ", \"bytes\": -1", ", \"bytes\": 1.5",
                          ", \"bytes\": \"7\"", ", \"bytes\": null"};

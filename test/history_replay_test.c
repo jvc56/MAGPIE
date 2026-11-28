@@ -70,7 +70,7 @@ static bool check_snapshot(const GameHistory *game_history, const Game *game,
 }
 
 static void test_initial_position(void) {
-  Config *config = config_create_or_die("set -lex CSW24 -wmp false -wit false");
+  Config *config = config_create_or_die("set -lex CSW24 -wmp false");
   ErrorStack *error_stack = error_stack_create();
   GameHistory *history = config_get_game_history(config);
   StringBuilder *cgp = string_builder_create();
@@ -159,7 +159,7 @@ static void test_initial_position(void) {
 }
 
 static void test_initial_rack_after_exchanges(void) {
-  Config *config = config_create_or_die("set -lex CSW24 -wmp false -wit false");
+  Config *config = config_create_or_die("set -lex CSW24 -wmp false");
   ErrorStack *errors = error_stack_create();
   GameHistory *history = config_get_game_history(config);
   StringBuilder *record = string_builder_create();
@@ -262,7 +262,7 @@ static void test_initial_endgame_racks(void) {
   if (BOARD_DIM != 15) {
     return;
   }
-  Config *config = config_create_or_die("set -lex CSW24 -wmp false -wit false");
+  Config *config = config_create_or_die("set -lex CSW24 -wmp false");
   ErrorStack *errors = error_stack_create();
   GameHistory *history = config_get_game_history(config);
   const char *record =
@@ -324,7 +324,7 @@ static void test_unknown_rack_at_bag_emptying(void) {
   if (BOARD_DIM != 15) {
     return;
   }
-  Config *config = config_create_or_die("set -lex CSW24 -wmp false -wit false");
+  Config *config = config_create_or_die("set -lex CSW24 -wmp false");
   ErrorStack *errors = error_stack_create();
   const char *record =
       "#lexicon CSW24\n#player1 A Alice\n#player2 B Bob\n#cgp "
@@ -368,7 +368,7 @@ void test_history_replay(void) {
   if (BOARD_DIM != 15) {
     return; // The replay.gcg fixture below uses the standard board.
   }
-  Config *config = config_create_or_die("set -lex CSW24 -wmp false -wit false");
+  Config *config = config_create_or_die("set -lex CSW24 -wmp false");
   ErrorStack *error_stack = error_stack_create();
   GameHistory *game_history = config_get_game_history(config);
   char *gcg = fileproxy_get_string_from_filename("test/fixtures/replay.gcg",

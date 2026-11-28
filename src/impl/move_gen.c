@@ -41,7 +41,6 @@
 #include "../ent/static_eval.h"
 #include "../ent/thread_control.h"
 #include "../ent/wmp.h"
-#include "../ent/word_info_table.h"
 #include "../util/io_util.h"
 #include "move_gen_base.h"
 #include "movegen_woadwage.h"
@@ -1018,8 +1017,8 @@ static bool wordmap_gen_score_bounds_hold(const MoveGen *gen,
 // Its one call site is the subrack walk in wordmap_gen, which inlines into
 // generate_moves. Keep it the only one: a second inlined copy there costs
 // several percent of sim throughput, and with two call sites and no attribute
-// clang keeps it out of line, so the walk makes a call per subrack (about -6%
-// with WIT off).
+// clang keeps it out of line, so the walk makes a call per subrack (about
+// -6%).
 static inline __attribute__((always_inline)) bool
 wordmap_gen_record_subrack(MoveGen *gen, const Anchor *anchor, int subrack_idx,
                            bool lazy, const int64_t *score_bounds,
@@ -1109,23 +1108,6 @@ wordmap_gen_candidate_subracks(const MoveGen *gen, int first_idx, int count,
       gen_get_cutoff_equity_or_score(gen), filter_misses);
 }
 
-// Bit i of the result is set unless subrack first_idx + i holds a WIT
-// forbidden letter. Out of line: with WIT off the forbidden set is always
-// empty and this never runs.
-static __attribute__((noinline)) uint64_t wordmap_gen_allowed_subracks(
-    const WMPMoveGen *wgen, int first_idx, int count,
-    uint64_t forbidden_subrack_low, uint64_t forbidden_subrack_high) {
-  uint64_t allowed = 0;
-  for (int bit_idx = 0; bit_idx < count; bit_idx++) {
-    const BitRack *subrack =
-        wmp_move_gen_get_nonplaythrough_subrack(wgen, first_idx + bit_idx);
-    allowed |= (uint64_t)(!bit_rack_intersects_mask(
-                   subrack, forbidden_subrack_low, forbidden_subrack_high))
-               << bit_idx;
-  }
-  return allowed;
-}
-
 // Resolves the filter misses in `misses`, bits counted from subrack
 // first_idx, as wordmap_gen_record_subrack would on reaching each one: unless
 // the leave check skips it, its lookup returns NULL and that is stored. Out
@@ -1141,13 +1123,6 @@ wordmap_gen_resolve_filter_misses(MoveGen *gen, int first_idx, uint64_t misses,
       wmp_move_gen_resolve_filter_miss(&gen->wmp_move_gen, subrack_idx);
     }
   }
-}
-
-// Clears the lowest set bit, so a loop can visit each set bit in turn:
-// subtracting one flips that bit and everything below it, and the AND keeps
-// only the bits above it.
-static inline uint32_t clear_lowest_set_bit(uint32_t bitset) {
-  return bitset & (bitset - 1U);
 }
 
 static inline __attribute__((always_inline)) void
@@ -1203,10 +1178,7 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
     }
   }
 
-  wmp_move_gen_set_playthrough_bit_rack(
-      wgen, anchor, gen->row_squares,
-      gen->word_info_table != NULL ? gen->wit_row_lane : NULL,
-      gen->wit_len_lane, gen->word_info_table);
+  wmp_move_gen_set_playthrough_bit_rack(wgen, anchor, gen->row_squares);
   wmp_move_gen_playthrough_metadata_init(wgen, anchor);
 
   assert(anchor->leftmost_start_col <= anchor->rightmost_start_col);
@@ -1214,46 +1186,6 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
   assert(anchor->rightmost_start_col <= anchor->col);
   const int num_subrack_combinations =
       wmp_move_gen_get_num_subrack_combinations(wgen);
-  uint64_t forbidden_subrack_low = 0;
-  uint64_t forbidden_subrack_high = 0;
-
-  // Word info table prune, lifted entirely out of the loops below. The block
-  // scan in wmp_move_gen_set_playthrough_bit_rack already AND-folded each
-  // playthrough block's letter set at this word length into
-  // wgen->playthrough_addable: every placed tile must be one of those letters.
-  // So the rack must supply tiles_to_play tiles that are each addable (blanks
-  // are wild). Count the rack tiles that are NOT placeable -- present non-blank
-  // letters outside addable, usually just a couple of set bits -- and skip the
-  // whole anchor if too few remain. Otherwise, use the same exact condition to
-  // skip individual canonical subracks before hashing or probing the WMP. The
-  // blocks (hence addable) are the same for every start column.
-  if (gen->word_info_table != NULL && anchor->playthrough_blocks > 0) {
-    const uint32_t letter_universe =
-        (uint32_t)((1U << ld_get_size(&gen->ld)) - 1) & ~1U;
-    const uint32_t addable = wgen->playthrough_addable & letter_universe;
-    if (addable == 0) {
-      return;
-    }
-    const uint32_t rack_present =
-        (uint32_t)gen->rack_cross_set & letter_universe;
-    uint32_t forbidden = rack_present & ~addable;
-    int forbidden_count = 0;
-    while (forbidden != 0) {
-      const MachineLetter forbidden_ml =
-          (MachineLetter)lowest_set_bit_index(forbidden);
-      forbidden_count += rack_get_letter(&gen->player_rack, forbidden_ml);
-      // BitRack stores a four-bit count for each machine letter. Mask the
-      // entire lane so any positive count rejects the subrack.
-      bit_rack_add_letter_to_mask(&forbidden_subrack_low,
-                                  &forbidden_subrack_high, forbidden_ml);
-      forbidden = clear_lowest_set_bit(forbidden);
-    }
-    if (gen->number_of_letters_on_rack - forbidden_count <
-        anchor->tiles_to_play) {
-      return;
-    }
-  }
-
   // Neither whole-anchor rejection above needs combined subracks. Build
   // them sequentially once for the subrack walk below.
   wmp_move_gen_build_playthrough_subracks(wgen);
@@ -1264,12 +1196,6 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
   // candidates below it. So each miss is resolved at that point: just before
   // the next higher candidate is recorded, or after the last one. Misses past
   // a threshold return stay unresolved, as they would have.
-  //
-  // The forbidden set is the same for every subrack, so the walk tests it
-  // once per chunk and pays nothing for it when it is empty, as it always is
-  // with WIT off.
-  const bool has_forbidden =
-      bit_rack_mask_has_letters(forbidden_subrack_low, forbidden_subrack_high);
   // Upper bound on the PAT term of every move from this anchor (zero when
   // the term is off), plus their shared pre-endgame adjustment. See
   // wordmap_gen_leave_prunes_subrack.
@@ -1287,13 +1213,6 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
     uint64_t filter_misses = 0;
     uint64_t candidates = wordmap_gen_candidate_subracks(
         gen, first_idx, count, lazy, score_bounds, &filter_misses);
-    if (has_forbidden) {
-      const uint64_t allowed = wordmap_gen_allowed_subracks(
-          wgen, first_idx, count, forbidden_subrack_low,
-          forbidden_subrack_high);
-      candidates &= allowed;
-      filter_misses &= allowed;
-    }
     while (candidates != 0) {
       const int bit_idx = wmp_move_gen_get_lowest_set_bit(candidates);
       candidates &= candidates - 1;
@@ -1860,14 +1779,9 @@ void go_on_alpha(MoveGen *gen, int current_col, MachineLetter L, int leftstrip,
 }
 
 static inline __attribute__((always_inline)) void
-shadow_record_impl(MoveGen *gen, bool wmp_active, uint32_t allowed_lengths) {
+shadow_record_impl(MoveGen *gen, bool wmp_active) {
   const Equity *shadow_equities = gen->shadow_equity_by_tiles_played;
   if (wmp_active) {
-    const int final_length =
-        gen->tiles_played + gen->wmp_move_gen.num_tiles_played_through;
-    if ((allowed_lengths & (UINT32_C(1) << final_length)) == 0) {
-      return;
-    }
     if (wmp_move_gen_has_playthrough(&gen->wmp_move_gen)) {
       // RIT fast path for single-playthrough anchors: the RIT's
       // playthrough_union[leave_size] holds a uint32 bitmask of letters L
@@ -2057,18 +1971,17 @@ shadow_record_impl(MoveGen *gen, bool wmp_active, uint32_t allowed_lengths) {
   }
 }
 
-static __attribute__((noinline)) void
-shadow_record_wmp(MoveGen *gen, uint32_t allowed_lengths) {
-  shadow_record_impl(gen, true, allowed_lengths);
+static __attribute__((noinline)) void shadow_record_wmp(MoveGen *gen) {
+  shadow_record_impl(gen, true);
 }
 
 static __attribute__((noinline)) void shadow_record_recursive(MoveGen *gen) {
-  shadow_record_impl(gen, false, UINT32_MAX);
+  shadow_record_impl(gen, false);
 }
 
-static inline void shadow_record(MoveGen *gen, uint32_t allowed_lengths) {
+static inline void shadow_record(MoveGen *gen) {
   if (wmp_move_gen_is_active(&gen->wmp_move_gen)) {
-    shadow_record_wmp(gen, allowed_lengths);
+    shadow_record_wmp(gen);
   } else {
     shadow_record_recursive(gen);
   }
@@ -2256,90 +2169,7 @@ static inline bool try_restrict_tile_and_accumulate_score(
   return true;
 }
 
-// Sound shadow early-stop using the WordInfoTable. After a rightward shadow
-// step places a tile and walks through a playthrough block beginning at
-// `block_col`, every tile in the main word must be an addable letter of that
-// block for the block's containing word at its *eventual* length. Shadow does
-// not know that length yet, only a minimum (`min_word_length`), so we take the
-// cumulative "length >= min" addable set: the suffix-OR of the block's WIT row
-// from index `min_word_length - block_len`. Lengthening the word only shrinks
-// this set, so if the just-placed tile (achievable letters
-// `possible_letters_here`, including a wild blank when one is playable here)
-// cannot be in it, no rightward continuation forms a word and the caller stops.
-//
-// The blank is treated conservatively: when a blank can be placed at this
-// square (bit 0 of `possible_letters_here`), it is assumed able to realize any
-// addable letter, so we only declare the step dead when no addable letter
-// exists at all. Blank-placeability must be read from `possible_letters_here`
-// rather than the live rack, because a square restricted to a blank has already
-// consumed that blank from the rack by this point. This never prunes a legal
-// play.
-static inline bool wit_shadow_right_block_dead(const MoveGen *gen,
-                                               int block_col,
-                                               uint64_t possible_letters_here,
-                                               int min_word_length) {
-  const uint32_t *block_row = gen->wit_row_lane[block_col];
-  if (block_row == NULL) {
-    return false;
-  }
-  const int block_len = gen->wit_len_lane[block_col];
-  int min_idx = min_word_length - block_len;
-  if (min_idx < 0) {
-    min_idx = 0;
-  }
-  const bool blank_here = (possible_letters_here & 1U) != 0;
-  const uint32_t cand = (uint32_t)possible_letters_here & ~1U;
-  const int stride = BOARD_DIM - block_len + 1;
-  uint32_t geq = 0;
-  for (int idx = min_idx; idx < stride; idx++) {
-    geq |= block_row[idx];
-    if ((cand & geq) != 0 || (blank_here && geq != 0)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-// Only a complete, owned block contained in this shadow span can constrain
-// word positions. Missing, foreign, and partial cached rows remain permissive.
-static inline const uint32_t *shadow_position_row_for_block(const MoveGen *gen,
-                                                            int block_col) {
-  if (!wmp_move_gen_is_active(&gen->wmp_move_gen) || gen->is_wordsmog ||
-      gen->word_info_table == NULL || gen->wit_row_lane == NULL ||
-      gen->wit_len_lane == NULL || block_col < gen->current_left_col ||
-      block_col < 0 || block_col >= BOARD_DIM) {
-    return NULL;
-  }
-  const int block_length = gen->wit_len_lane[block_col];
-  if (block_length < WIT_POSITION_MIN_BASE_LENGTH ||
-      block_length > WIT_POSITION_MAX_BASE_LENGTH ||
-      block_col + block_length - 1 > gen->current_right_col ||
-      (block_col > 0 && gen_cache_get_letter(gen, block_col - 1) !=
-                            ALPHABET_EMPTY_SQUARE_MARKER) ||
-      (block_col + block_length < BOARD_DIM &&
-       gen_cache_get_letter(gen, block_col + block_length) !=
-           ALPHABET_EMPTY_SQUARE_MARKER)) {
-    return NULL;
-  }
-  return word_info_table_get_position_lengths(
-      gen->word_info_table, gen->wit_row_lane[block_col], block_length);
-}
-
-static inline uint32_t shadow_initial_position_lengths(const MoveGen *gen) {
-  if (gen->shadow_position_row == NULL) {
-    return UINT32_MAX;
-  }
-  const int position = gen->shadow_position_col - gen->current_left_col;
-  if (position < 0 || position > BOARD_DIM - gen->shadow_position_length) {
-    return UINT32_MAX;
-  }
-  return gen->shadow_position_row[position];
-}
-
-static inline void shadow_play_right(MoveGen *gen, bool is_unique,
-                                     uint32_t allowed_lengths) {
-  int position_base_length = gen->shadow_position_length;
-
+static inline void shadow_play_right(MoveGen *gen, bool is_unique) {
   // Save the score totals to be reset after shadowing right.
   const Equity orig_main_restricted_score =
       gen->shadow_mainword_restricted_score;
@@ -2375,15 +2205,6 @@ static inline void shadow_play_right(MoveGen *gen, bool is_unique,
 
   while (gen->current_right_col < (BOARD_DIM - 1) &&
          gen->tiles_played < gen->number_of_letters_on_rack) {
-    // The next empty square makes the word at least one letter longer.
-    // Keep this stop local to the rightward branch: extending left changes
-    // the base's position and may revive lengths excluded at this start.
-    const int next_min_length =
-        gen->current_right_col - gen->current_left_col + 2;
-    if (position_base_length != 0 &&
-        (allowed_lengths >> next_min_length) == 0) {
-      break;
-    }
     gen->current_right_col++;
     gen->tiles_played++;
 
@@ -2454,7 +2275,6 @@ static inline void shadow_play_right(MoveGen *gen, bool is_unique,
       is_unique = true;
     }
     bool found_playthrough_tile = false;
-    const int right_block_col = gen->current_right_col + 1;
     while (gen->current_right_col + 1 < BOARD_DIM) {
       const MachineLetter next_letter =
           gen_cache_get_letter(gen, gen->current_right_col + 1);
@@ -2487,34 +2307,12 @@ static inline void shadow_play_right(MoveGen *gen, bool is_unique,
       wmp_move_gen_increment_playthrough_blocks(&gen->wmp_move_gen);
     }
 
-    if (found_playthrough_tile && position_base_length == 0) {
-      const uint32_t *position_row =
-          shadow_position_row_for_block(gen, right_block_col);
-      if (position_row != NULL) {
-        position_base_length = gen->wit_len_lane[right_block_col];
-        allowed_lengths = position_row[right_block_col - gen->current_left_col];
-      }
-    }
-
-    // WordInfoTable shadow early-stop: if the tile just placed can never be an
-    // addable letter of the right playthrough block at any reachable word
-    // length, no rightward continuation forms a word, so stop shadowing right.
-    if (found_playthrough_tile && gen->word_info_table != NULL &&
-        wmp_move_gen_is_active(&gen->wmp_move_gen)) {
-      const int min_word_length =
-          gen->wmp_move_gen.num_tiles_played_through + gen->tiles_played;
-      if (wit_shadow_right_block_dead(gen, right_block_col,
-                                      possible_letters_here, min_word_length)) {
-        break;
-      }
-    }
-
     if (play_is_nonempty_and_nonduplicate(gen->tiles_played, is_unique)) {
       // word_multiplier may have changed while playing through restricted
       // squares, in which case the restricted multiplier squares would
       // be invalidated.
       maybe_recalculate_effective_multipliers(gen);
-      shadow_record(gen, allowed_lengths);
+      shadow_record(gen);
     }
   }
 
@@ -2688,7 +2486,7 @@ static inline void nonplaythrough_shadow_play_left(MoveGen *gen,
     const uint64_t possible_tiles_for_shadow_right =
         gen->anchor_right_extension_set & gen->rack_cross_set;
     if (possible_tiles_for_shadow_right != 0) {
-      shadow_play_right(gen, is_unique, UINT32_MAX);
+      shadow_play_right(gen, is_unique);
     }
     gen->anchor_right_extension_set = TRIVIAL_CROSS_SET;
     if (gen->current_left_col == 0 ||
@@ -2716,7 +2514,7 @@ static inline void nonplaythrough_shadow_play_left(MoveGen *gen,
             this_word_multiplier, gen->current_left_col)) {
       insert_unrestricted_multipliers(gen, gen->current_left_col);
     }
-    shadow_record(gen, UINT32_MAX);
+    shadow_record(gen);
   }
 }
 
@@ -2759,12 +2557,11 @@ static inline void nonplaythrough_shadow_play_left_small(MoveGen *gen,
 }
 
 static inline void playthrough_shadow_play_left(MoveGen *gen, bool is_unique) {
-  uint32_t allowed_lengths = shadow_initial_position_lengths(gen);
   for (;;) {
     const uint64_t possible_tiles_for_shadow_right =
         gen->anchor_right_extension_set & gen->rack_cross_set;
     if (possible_tiles_for_shadow_right != 0) {
-      shadow_play_right(gen, is_unique, allowed_lengths);
+      shadow_play_right(gen, is_unique);
     }
     gen->anchor_right_extension_set = TRIVIAL_CROSS_SET;
 
@@ -2825,9 +2622,8 @@ static inline void playthrough_shadow_play_left(MoveGen *gen, bool is_unique) {
       is_unique = true;
     }
 
-    allowed_lengths = shadow_initial_position_lengths(gen);
     if (play_is_nonempty_and_nonduplicate(gen->tiles_played, is_unique)) {
-      shadow_record(gen, allowed_lengths);
+      shadow_record(gen);
     }
   }
 }
@@ -2934,7 +2730,7 @@ static inline void shadow_start_nonplaythrough(MoveGen *gen) {
   if (!board_is_dir_vertical(gen->dir)) {
     // word_multiplier is always hard-coded as 0 since we are recording a
     // single tile
-    shadow_record(gen, UINT32_MAX);
+    shadow_record(gen);
   }
   gen->shadow_word_multiplier = this_word_multiplier;
   maybe_recalculate_effective_multipliers(gen);
@@ -3008,12 +2804,6 @@ static inline void shadow_start_playthrough(MoveGen *gen,
   }
   if (wmp_move_gen_is_active(&gen->wmp_move_gen)) {
     wmp_move_gen_increment_playthrough_blocks(&gen->wmp_move_gen);
-  }
-  gen->shadow_position_row =
-      shadow_position_row_for_block(gen, gen->current_left_col);
-  if (gen->shadow_position_row != NULL) {
-    gen->shadow_position_col = gen->current_left_col;
-    gen->shadow_position_length = gen->wit_len_lane[gen->current_left_col];
   }
   playthrough_shadow_play_left(gen, !board_is_dir_vertical(gen->dir));
 }
@@ -3136,10 +2926,6 @@ void shadow_play_for_anchor(MoveGen *gen, int col) {
     return;
   }
 
-  gen->shadow_position_row = NULL;
-  gen->shadow_position_col = 0;
-  gen->shadow_position_length = 0;
-
   // Set cols
   gen->current_left_col = col;
   gen->current_right_col = col;
@@ -3258,10 +3044,6 @@ static inline void shadow_lane(MoveGen *gen, int row, bool caps_apply,
   gen->last_anchor_col = INITIAL_LAST_ANCHOR_COL;
   gen->row_squares =
       board_get_row_cache(gen->board_lanes, gen->current_row_index, gen->dir);
-  gen->wit_row_lane = board_get_wit_row_lane(gen->board, gen->current_row_index,
-                                             gen->dir, gen->cross_index);
-  gen->wit_len_lane = board_get_wit_len_lane(gen->board, gen->current_row_index,
-                                             gen->dir, gen->cross_index);
   gen->pat_lane_penalty_bound = pat_eval_lane_penalty_bound(
       gen->pat_ctx, gen->dir, gen->current_row_index);
   // Gathering the anchors into a mask first replaces a branch per square,
@@ -3346,10 +3128,6 @@ shadow_lane_small(MoveGen *gen, int row) {
   gen->last_anchor_col = INITIAL_LAST_ANCHOR_COL;
   gen->row_squares =
       board_get_row_cache(gen->board_lanes, gen->current_row_index, gen->dir);
-  gen->wit_row_lane = board_get_wit_row_lane(gen->board, gen->current_row_index,
-                                             gen->dir, gen->cross_index);
-  gen->wit_len_lane = board_get_wit_len_lane(gen->board, gen->current_row_index,
-                                             gen->dir, gen->cross_index);
   for (int col = 0; col < BOARD_DIM; col++) {
     if (gen_cache_get_is_anchor(gen, col)) {
       shadow_play_for_anchor_small(gen, col);
@@ -3580,10 +3358,6 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   gen->rack_info_table = new_rit;
   gen->rit_instance_id_at_load = new_rit_instance_id;
   gen->is_woadwage = game_get_variant(game) == GAME_VARIANT_WOADWAGE;
-  // The word info table and the WMP know single words, and a woadwage word
-  // may be two.
-  gen->word_info_table =
-      gen->is_woadwage ? NULL : player_get_word_info_table(player);
   gen->board_number_of_tiles_played = board_get_tiles_played(gen->board);
   rack_copy(&gen->opponent_rack, player_get_rack(opponent));
   rack_copy(&gen->player_rack, player_get_rack(player));
@@ -3738,9 +3512,7 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   gen->is_wordsmog = game_get_variant(game) == GAME_VARIANT_WORDSMOG;
   gen->threshold_exceeded = false;
   gen->stop_on_threshold = args->target_equity != EQUITY_MAX_VALUE;
-  // Wordsmog is left out. A word info table is no input of what the cache
-  // holds: only the full shadow and WMP generation read it, and these
-  // generations run the small shadow and the small generator.
+  // Wordsmog is left out.
   gen->lane_shadow_cache =
       move_record_type_is_best_small(gen->move_record_type) && !gen->is_wordsmog
           ? args->lane_shadow_cache
@@ -4275,10 +4047,6 @@ static inline __attribute__((always_inline)) void gen_load_lane(MoveGen *gen,
   const int dir = gen->dir;
   gen->current_row_index = row;
   gen->row_squares = board_get_row_cache(gen->board_lanes, row, dir);
-  gen->wit_row_lane =
-      board_get_wit_row_lane(gen->board, row, dir, gen->cross_index);
-  gen->wit_len_lane =
-      board_get_wit_len_lane(gen->board, row, dir, gen->cross_index);
 }
 
 // Every play anchored in lane `row` of the current gen->dir, scanning the
@@ -4576,10 +4344,6 @@ gen_record_scoring_plays_impl(MoveGen *gen, bool lazy) {
       gen->dir = anchor.dir;
       gen->row_squares =
           board_get_row_cache(gen->board_lanes, anchor.row, anchor.dir);
-      gen->wit_row_lane = board_get_wit_row_lane(gen->board, anchor.row,
-                                                 anchor.dir, gen->cross_index);
-      gen->wit_len_lane = board_get_wit_len_lane(gen->board, anchor.row,
-                                                 anchor.dir, gen->cross_index);
     }
     gen->last_anchor_col = anchor.last_anchor_col;
     gen->anchor_right_extension_set =

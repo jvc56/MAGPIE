@@ -3,11 +3,11 @@
 
 // Versions of the builders that derive one data file from another.
 //
-// A wordmap, a rack info table and a word info table are never shipped: every
-// machine builds its own from files it already has. birdtest turns that into
-// something it can check by building a reference copy on the server and sending
-// its SHA-256 to workers, which build their own and refuse to use one whose
-// bytes differ (see birdtest's README.md, "MAGPIE on the server").
+// A wordmap and a rack info table are never shipped: every machine builds its
+// own from files it already has. birdtest turns that into something it can
+// check by building a reference copy on the server and sending its SHA-256 to
+// workers, which build their own and refuse to use one whose bytes differ (see
+// birdtest's README.md, "MAGPIE on the server").
 //
 // That only works while a builder's output is a function of its inputs, and a
 // builder's output is not a function of its inputs across MAGPIE versions. A
@@ -31,18 +31,10 @@
 // built from (RIT version 13), so a load refuses one built from others.
 #define RIT_BUILDER_VERSION 2
 
-// The word info table: a per-substring letter mask move generation prunes
-// with, built from the .kwg alone. Checked the same way as the other two: a
-// table built from an older lexicon, or by an older builder, prunes plays that
-// exist.
-//
-// The builder this versions is `convert kwg2witv4`, the version 4 layout,
-// which is what birdtest's server and its workers build. `convert kwg2wit`
-// writes version 5, which is that file with two header bytes changed and
-// position-length rows appended. A load derives those rows from the rest of
-// the file, so they add nothing a hash needs to check, and leaving them out
-// of the checked file keeps its bytes what builder 1 always wrote: workers
-// from before version 5 and after it build the same file.
+// The word info table was retired, and MAGPIE builds none. The `builders`
+// output keeps this key at the value it last had: birdtest's server requires
+// the field and files its existing tables under `wit-1`. It can be removed
+// once the server no longer reads it.
 #define WIT_BUILDER_VERSION 1
 
 // The KLV builder is versioned alongside them because birdtest's server now

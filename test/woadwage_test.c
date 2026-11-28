@@ -395,7 +395,7 @@ static int woadwage_test_endgame_value(Config *config, const Game *game) {
 
 static void test_woadwage_games(const KWG *gaddag_kwg) {
   const char *const options =
-      "-k1 CSW21 -k2 CSW21 -ld english -wmp false -wit false -s1 equity "
+      "-k1 CSW21 -k2 CSW21 -ld english -wmp false -s1 equity "
       "-s2 equity -r1 all -r2 all -numplays 1 -threads 1 -eplies 2 "
       "-ttfraction 0.001";
   char *woadwage_command = get_formatted_string(

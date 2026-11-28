@@ -30,7 +30,6 @@
 
 enum {
   WMP_MB = 179,
-  WIT_MB = 122,
   RIT_MB = 1885,
 };
 
@@ -53,12 +52,11 @@ static ContributeTable table(contribute_table_role_t role, const char *name,
   return result;
 }
 
-// The three tables one CSW24 player uses.
+// The two tables one CSW24 player uses.
 static int csw24_player(ContributeTable *tables) {
   tables[0] = table(CONTRIBUTE_TABLE_WMP, "CSW24", "CSW24", WMP_MB, true);
-  tables[1] = table(CONTRIBUTE_TABLE_WIT, "CSW24", "CSW24", WIT_MB, true);
-  tables[2] = table(CONTRIBUTE_TABLE_RIT, "CSW24.CSW24", "CSW24", RIT_MB, true);
-  return 3;
+  tables[1] = table(CONTRIBUTE_TABLE_RIT, "CSW24.CSW24", "CSW24", RIT_MB, true);
+  return 2;
 }
 
 // Chooses with `free_mb` of disk free beyond `reserve_mb`, `memory_mb` of
@@ -106,45 +104,36 @@ static void assert_chosen(ContributeTable *tables, int count, int64_t free_mb,
   assert_chosen_in(tables, count, free_mb, reserve_mb, -1, manifest, expected);
 }
 
-// Which tables a task keeps for the space it has: wordmaps first, then word
-// info tables, then rack info tables, each while it fits; never a rack info
-// table without its wordmap; no word info table whose wordmap was asked for
-// and skipped.
+// Which tables a task keeps for the space it has: wordmaps first, then rack
+// info tables, each while it fits; never a rack info table without its
+// wordmap.
 static void test_the_chooser_keeps_the_tables_worth_most(void) {
   ContributeTable tables[8];
   int count = csw24_player(tables);
 
-  // Room for all three, in priority order, which is not the request's.
-  assert_chosen(tables, count, 10000, 0, NULL, "012");
+  // Room for both, in priority order.
+  assert_chosen(tables, count, 10000, 0, NULL, "01");
   // A diskreserve comes off the top.
-  assert_chosen(tables, count, 10000, 8000, NULL, "01");
-  // Room for the wordmap alone: the others say what they needed.
+  assert_chosen(tables, count, 10000, 8000, NULL, "0");
+  // Room for the wordmap alone: the other says what it needed.
   assert_chosen(tables, count, 200, 0, NULL, "0");
-  assert(tables[1].needed_bytes == WIT_MB * MB);
+  assert(tables[1].needed_bytes == RIT_MB * MB);
   assert(tables[1].available_bytes == (200 - WMP_MB) * MB);
-  assert(tables[2].needed_bytes == RIT_MB * MB);
-  // The wordmap and the word info table, exactly.
-  assert_chosen(tables, count, WMP_MB + WIT_MB, 0, NULL, "01");
-  // No room for the wordmap: the word info table would fit, but does nothing
-  // without it, and the rack info table is built from it.
+  // Both, exactly.
+  assert_chosen(tables, count, WMP_MB + RIT_MB, 0, NULL, "01");
+  // No room for the wordmap: the rack info table is built from it.
   assert_chosen(tables, count, 150, 0, NULL, "");
-  assert(tables[1].needed_bytes == 0 && tables[2].needed_bytes == 0);
-  // Room for the wordmap and the rack info table but not the word info table
-  // too: the word info table comes first, and the rack info table does not
-  // fit after it.
-  assert_chosen(tables, count, WMP_MB + RIT_MB + 50, 0, NULL, "01");
+  assert(tables[1].needed_bytes == 0);
 
   // A table on disk already costs nothing, and is kept even past the
   // reserve.
   tables[0].present = true;
-  tables[1].present = true;
-  assert_chosen(tables, count, 0, 2000, NULL, "01");
+  assert_chosen(tables, count, 0, 2000, NULL, "0");
   // ...but a rack info table on disk is still not used without its wordmap.
   tables[0].present = false;
-  tables[2].present = true;
+  tables[1].present = true;
   assert_chosen(tables, count, 100, 0, NULL, "");
   tables[1].present = false;
-  tables[2].present = false;
 
   // A rack info table whose player did not ask for the wordmap still needs
   // it built, and counts its bytes; the wordmap comes before it.
@@ -160,27 +149,22 @@ static void test_the_chooser_keeps_the_tables_worth_most(void) {
   tables[1].present = true;
   assert_chosen(tables, count, RIT_MB, 0, NULL, "10");
 
-  // A word info table asked for without a wordmap is kept if it fits.
-  count = 0;
-  tables[count++] = table(CONTRIBUTE_TABLE_WIT, "CSW24", "CSW24", WIT_MB, true);
-  assert_chosen(tables, count, WIT_MB, 0, NULL, "0");
-  assert_chosen(tables, count, WIT_MB - 1, 0, NULL, "");
-
-  // Two players on two lexicons: both wordmaps before either word info
-  // table, and both word info tables before either rack info table.
+  // Two players on two lexicons: both wordmaps before either rack info
+  // table.
   count = 0;
   tables[count++] =
       table(CONTRIBUTE_TABLE_RIT, "CSW24.CSW24", "CSW24", RIT_MB, true);
-  tables[count++] = table(CONTRIBUTE_TABLE_WIT, "CSW24", "CSW24", WIT_MB, true);
   tables[count++] = table(CONTRIBUTE_TABLE_WMP, "CSW24", "CSW24", WMP_MB, true);
-  tables[count++] = table(CONTRIBUTE_TABLE_WIT, "NWL23", "NWL23", 92, true);
+  tables[count++] =
+      table(CONTRIBUTE_TABLE_RIT, "NWL23.NWL23", "NWL23", RIT_MB, true);
   tables[count++] = table(CONTRIBUTE_TABLE_WMP, "NWL23", "NWL23", 128, true);
-  assert_chosen(tables, count, WMP_MB + 128 + 92, 0, NULL, "243");
-  assert_chosen(tables, count, WMP_MB + 128 + 92 + WIT_MB, 0, NULL, "2413");
-  assert_chosen(tables, count, 10000, 0, NULL, "24130");
-  // The second wordmap does not fit: its word info table goes with it, and
-  // the first lexicon's word info table takes the room.
-  assert_chosen(tables, count, WMP_MB + 127, 0, NULL, "21");
+  assert_chosen(tables, count, WMP_MB + 128, 0, NULL, "13");
+  assert_chosen(tables, count, WMP_MB + 128 + RIT_MB, 0, NULL, "130");
+  assert_chosen(tables, count, 10000, 0, NULL, "1302");
+  // The second wordmap does not fit: its rack info table goes with it.
+  assert_chosen(tables, count, WMP_MB + 127, 0, NULL, "1");
+  assert(tables[0].skip == CONTRIBUTE_TABLE_NO_DISK);
+  assert(tables[2].skip == CONTRIBUTE_TABLE_NO_WORDMAP);
 
   // A size the server did not state is tried while anything is left, and
   // its build finds out.
@@ -211,52 +195,46 @@ static void test_the_chooser_weighs_memory_too(void) {
   // About the figures measured on CSW24's builds.
   assert(wmp_build > 700 * MB && wmp_build < 720 * MB);
   assert(rit_build > 2390 * MB && rit_build < 2410 * MB);
-  assert(contribute_table_build_memory(CONTRIBUTE_TABLE_WIT, -1) > 300 * MB);
   assert(contribute_table_hold_memory(CONTRIBUTE_TABLE_RIT, -1) ==
          CONTRIBUTE_RIT_ASSUMED_BYTES);
 
   // Plenty of both.
-  assert_chosen_in(tables, count, 10000, 0, 10000, NULL, "012");
-  // Memory only: disk for all three, but not the memory to build the rack
-  // info table.
-  assert_chosen_in(tables, count, 10000, 0, 2300, NULL, "01");
-  assert(tables[2].skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_BUILD);
-  assert(tables[2].needed_bytes == rit_build);
-  assert(tables[2].available_bytes == 2300LL * MB);
+  assert_chosen_in(tables, count, 10000, 0, 10000, NULL, "01");
+  // Memory only: disk for both, but not the memory to build the rack info
+  // table.
+  assert_chosen_in(tables, count, 10000, 0, 2300, NULL, "0");
+  assert(tables[1].skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_BUILD);
+  assert(tables[1].needed_bytes == rit_build);
+  assert(tables[1].available_bytes == 2300LL * MB);
   // Not the memory to build the wordmap: nothing that needs it either.
   assert_chosen_in(tables, count, 10000, 0, 700, NULL, "");
   assert(tables[0].skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_BUILD);
   assert(tables[1].skip == CONTRIBUTE_TABLE_NO_WORDMAP);
-  assert(tables[2].skip == CONTRIBUTE_TABLE_NO_WORDMAP);
   // Disk only: memory to spare, disk for the wordmap alone.
   assert_chosen_in(tables, count, 200, 0, 10000, NULL, "0");
   assert(tables[1].skip == CONTRIBUTE_TABLE_NO_DISK);
-  assert(tables[2].skip == CONTRIBUTE_TABLE_NO_DISK);
-  // Both together, each table its own reason: the rack info table on disk
-  // but without the memory to hold it beside the wordmap, and no disk for
-  // the word info table.
-  tables[2].present = true;
+  // The rack info table on disk, but without the memory to hold it beside
+  // the wordmap.
+  tables[1].present = true;
   assert_chosen_in(tables, count, WMP_MB + 50, 0, 1900, NULL, "0");
-  assert(tables[1].skip == CONTRIBUTE_TABLE_NO_DISK);
-  assert(tables[2].skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_HOLD);
-  assert(tables[2].needed_bytes == (int64_t)RIT_MB * MB);
-  assert(tables[2].available_bytes == (1900 - WMP_MB) * MB);
-  tables[2].present = false;
+  assert(tables[1].skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_HOLD);
+  assert(tables[1].needed_bytes == (int64_t)RIT_MB * MB);
+  assert(tables[1].available_bytes == (1900 - WMP_MB) * MB);
+  tables[1].present = false;
 
   // On disk, nothing to build: only holding counts.
   for (int table_idx = 0; table_idx < count; table_idx++) {
     tables[table_idx].present = true;
   }
-  assert_chosen_in(tables, count, 0, 0, WMP_MB + WIT_MB + RIT_MB, NULL, "012");
-  assert_chosen_in(tables, count, 0, 0, WMP_MB + WIT_MB + RIT_MB - 1, NULL,
-                   "01");
+  assert_chosen_in(tables, count, 0, 0, WMP_MB + RIT_MB, NULL, "01");
+  assert_chosen_in(tables, count, 0, 0, WMP_MB + RIT_MB - 1, NULL, "0");
   // Loaded by this process already, it costs nothing more to hold.
-  tables[2].loaded = true;
-  assert_chosen_in(tables, count, 0, 0, WMP_MB + WIT_MB, NULL, "012");
+  tables[1].loaded = true;
+  assert_chosen_in(tables, count, 0, 0, WMP_MB, NULL, "01");
   // ...but it is never used without its wordmap, which needs memory to hold.
   assert_chosen_in(tables, count, 0, 0, 0, NULL, "");
   assert(tables[0].skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_HOLD);
-  assert(tables[2].skip == CONTRIBUTE_TABLE_NO_WORDMAP);
+  assert(tables[1].skip == CONTRIBUTE_TABLE_NO_WORDMAP);
 
   // A wordmap built only for a rack info table is built, not held: the
   // table's build counts the larger of the two peaks, and its holding only
@@ -288,9 +266,9 @@ static void test_the_chooser_weighs_memory_too(void) {
       .build_memory_bytes = 3000LL * MB,
       .memory_reserve_bytes = 1000LL * MB,
   };
-  assert(contribute_choose_tables(tables, count, &budget, NULL, order) == 2);
-  assert(tables[2].skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_BUILD);
-  assert(tables[2].available_bytes == 2000LL * MB);
+  assert(contribute_choose_tables(tables, count, &budget, NULL, order) == 1);
+  assert(tables[1].skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_BUILD);
+  assert(tables[1].available_bytes == 2000LL * MB);
 
   // Building and holding are weighed apart, each with the reserve off the
   // top. Here the memory held for a search leaves too little to build the
@@ -306,10 +284,8 @@ static void test_the_chooser_weighs_memory_too(void) {
   assert(contribute_choose_tables(tables, count, &search_budget, NULL, order) ==
          1);
   assert(tables[0].chosen);
-  assert(tables[1].skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_HOLD);
-  assert(tables[1].available_bytes == 121LL * MB);
-  assert(tables[2].skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_BUILD);
-  assert(tables[2].available_bytes == 1000LL * MB);
+  assert(tables[1].skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_BUILD);
+  assert(tables[1].available_bytes == 1000LL * MB);
 }
 
 // Tables built for other jobs count as free space, since the build that
@@ -329,8 +305,8 @@ static void test_tables_built_for_other_jobs_count_as_free(void) {
   // The CSW24 wordmap is this task's, so only the other job's table counts.
   assert(contribute_table_manifest_evictable_bytes(manifest, tables, count) ==
          (int64_t)RIT_MB * MB);
-  assert_chosen(tables, count, WMP_MB + WIT_MB, 0, manifest, "012");
-  assert_chosen(tables, count, WMP_MB + WIT_MB - 1, 0, manifest, "01");
+  assert_chosen(tables, count, WMP_MB, 0, manifest, "01");
+  assert_chosen(tables, count, WMP_MB - 1, 0, manifest, "0");
   contribute_table_manifest_destroy(manifest);
 }
 
@@ -343,8 +319,8 @@ static void test_the_manifest_round_trips(void) {
                                    "data/lexica/CSW24.wmp", 300);
   contribute_table_manifest_record(manifest, "rit", "CSW24.CSW24", 1885416048,
                                    "my data/lexica/CSW24.CSW24.rit", 100);
-  contribute_table_manifest_record(manifest, "wit", "CSW24", 121972344,
-                                   "data/lexica/CSW24.wit", 200);
+  contribute_table_manifest_record(manifest, "wmp", "NWL23", 128000000,
+                                   "data/lexica/NWL23.wmp", 200);
   // Recording again updates in place.
   contribute_table_manifest_record(manifest, "wmp", "CSW24", 178929168,
                                    "data/lexica/CSW24.wmp", 400);
@@ -370,7 +346,7 @@ static void test_the_manifest_round_trips(void) {
 
   // Least recently used first, the task's own tables left out.
   int order[3];
-  ContributeTable keep = table(CONTRIBUTE_TABLE_WIT, "CSW24", "CSW24", 1, true);
+  ContributeTable keep = table(CONTRIBUTE_TABLE_WMP, "NWL23", "NWL23", 1, true);
   assert(contribute_table_manifest_evictable(manifest, &keep, 1, order) == 2);
   assert(order[0] == 1 && order[1] == 0);
   assert(contribute_table_manifest_evictable(manifest, NULL, 0, order) == 3);
@@ -381,7 +357,7 @@ static void test_the_manifest_round_trips(void) {
   contribute_table_manifest_forget(manifest, "wmp", "CSW24");
   assert(manifest->count == 2);
   assert(contribute_table_manifest_evictable(manifest, NULL, 0, order) == 2);
-  assert_strings_equal(manifest->entries[order[0]].role, "wit");
+  assert_strings_equal(manifest->entries[order[0]].name, "NWL23");
   contribute_table_manifest_destroy(manifest);
   (void)remove(path);
 }
@@ -429,7 +405,7 @@ static void test_room_is_made_from_the_manifest_alone(void) {
   (void)cfile_mkdir(TABLES_TEST_DIR);
   const char *old_path = TABLES_TEST_DIR "/OLD.rit";
   const char *newer_path = TABLES_TEST_DIR "/NEWER.wmp";
-  const char *changed_path = TABLES_TEST_DIR "/CHANGED.wit";
+  const char *changed_path = TABLES_TEST_DIR "/CHANGED.wmp";
   const char *own_path = TABLES_TEST_DIR "/OWN.wmp";
   const char *foreign_path = TABLES_TEST_DIR "/FOREIGN.wmp";
   write_bytes(old_path, 300);
@@ -448,7 +424,7 @@ static void test_room_is_made_from_the_manifest_alone(void) {
   contribute_table_manifest_record(manifest, "wmp", "NEWER", 200, newer_path,
                                    30);
   // Built at 120 bytes; something has written it since.
-  contribute_table_manifest_record(manifest, "wit", "CHANGED", 120,
+  contribute_table_manifest_record(manifest, "wmp", "CHANGED", 120,
                                    changed_path, 5);
   contribute_table_manifest_record(manifest, "wmp", "OWN", 100, own_path, 1);
   assert(contribute_table_manifest_write(manifest, TABLES_TEST_MANIFEST));
@@ -496,7 +472,7 @@ static void test_room_is_made_from_the_manifest_alone(void) {
   // What was deleted is gone from the manifest; what was not is still there.
   manifest = contribute_table_manifest_read(TABLES_TEST_MANIFEST);
   assert(manifest->count == 2);
-  assert(contribute_table_manifest_touch(manifest, "wit", "CHANGED", 1));
+  assert(contribute_table_manifest_touch(manifest, "wmp", "CHANGED", 1));
   assert(contribute_table_manifest_touch(manifest, "wmp", "OWN", 1));
   contribute_table_manifest_destroy(manifest);
 
@@ -517,7 +493,7 @@ static void test_room_is_made_from_the_manifest_alone(void) {
   free(lock);
   const char *locks[] = {TABLES_TEST_DIR "/OLD.rit.lock",
                          TABLES_TEST_DIR "/NEWER.wmp.lock",
-                         TABLES_TEST_DIR "/CHANGED.wit.lock"};
+                         TABLES_TEST_DIR "/CHANGED.wmp.lock"};
   for (size_t lock_idx = 0; lock_idx < sizeof(locks) / sizeof(locks[0]);
        lock_idx++) {
     (void)remove(locks[lock_idx]);
@@ -676,7 +652,8 @@ static void test_the_reserve_settings(void) {
 // A task's tables, end to end
 // ---------------------------------------------------------------------------
 
-// A static player on the test lexicon, asking for every table or none.
+// A static player on the test lexicon, asking for every table or none. With
+// the tables it sends use_wit too, as older servers do.
 static char *tables_test_player(bool use_tables) {
   return get_formatted_string(
       "{\"lexicon\": \"" TABLES_TEST_LEXICON "\", \"leaves\": "
@@ -717,11 +694,9 @@ static char *tables_test_path(data_filepath_t type, const char *name) {
 
 static void remove_tables_test_tables(void) {
   const data_filepath_t types[] = {DATA_FILEPATH_TYPE_WORDMAP,
-                                   DATA_FILEPATH_TYPE_WORD_INFO_TABLE,
                                    DATA_FILEPATH_TYPE_RACK_INFO_TABLE};
-  const char *names[] = {TABLES_TEST_LEXICON, TABLES_TEST_LEXICON,
-                         TABLES_TEST_RIT};
-  for (int type_idx = 0; type_idx < 3; type_idx++) {
+  const char *names[] = {TABLES_TEST_LEXICON, TABLES_TEST_RIT};
+  for (int type_idx = 0; type_idx < 2; type_idx++) {
     char *path = tables_test_path(types[type_idx], names[type_idx]);
     (void)remove(path);
     free(path);
@@ -816,8 +791,9 @@ static char *run_tables_task(const char *assignment_json, bool use_tables,
   return result_json;
 }
 
-// The assignment a claim would carry for the test lexicon's three tables,
-// each pinned to the digest of a build of it made here, with its size.
+// The assignment a claim would carry for the test lexicon's two tables, each
+// pinned to the digest of a build of it made here, with its size. It pins a
+// "wit" too, as older servers do, which no contributor builds.
 static char *tables_test_assignment(void) {
   Config *config = config_create_default_test();
   load_and_exec_config_or_die(config, "set -path " TABLES_TEST_DIR
@@ -830,17 +806,15 @@ static char *tables_test_assignment(void) {
     const char *wmp;
   } builds[] = {
       {"dawg2wordmap", TABLES_TEST_LEXICON, NULL, NULL},
-      {"kwg2witv4", TABLES_TEST_LEXICON, NULL, NULL},
       {"klvwmp2rit", TABLES_TEST_RIT, TABLES_TEST_LEXICON, TABLES_TEST_LEXICON},
   };
   const data_filepath_t types[] = {DATA_FILEPATH_TYPE_WORDMAP,
-                                   DATA_FILEPATH_TYPE_WORD_INFO_TABLE,
                                    DATA_FILEPATH_TYPE_RACK_INFO_TABLE};
-  const char *roles[] = {"wmp", "wit", "rit"};
+  const char *roles[] = {"wmp", "rit"};
   StringBuilder *sb = string_builder_create();
   string_builder_add_string(sb, "{\"expected_data\": {\"algorithm\": "
                                 "\"sha256\", \"files\": [], \"derived\": [");
-  for (int build_idx = 0; build_idx < 3; build_idx++) {
+  for (int build_idx = 0; build_idx < 2; build_idx++) {
     ConversionArgs args = {
         .conversion_type_string = builds[build_idx].conversion,
         .data_paths = config_get_data_paths(config),
@@ -868,7 +842,10 @@ static char *tables_test_assignment(void) {
     free(digest);
     free(path);
   }
-  string_builder_add_string(sb, "]}}");
+  string_builder_add_string(
+      sb, ", {\"role\": \"wit\", \"name\": \"" TABLES_TEST_LEXICON
+          "\", \"sha256\": \"00\", \"builder\": \"test\", "
+          "\"build_target\": \"test\", \"bytes\": 100}]}}");
   error_stack_destroy(error_stack);
   config_destroy(config);
   remove_tables_test_tables();
@@ -889,7 +866,7 @@ static void copy_file(const char *from, const char *to) {
   (void)fclose(out);
 }
 
-// A table is never required. A task whose players ask for all three runs the
+// A table is never required. A task whose players ask for both runs the
 // same games, with the same move generations, whether this machine has room
 // for them or not; skipped, the result names them. A disk that fills while a
 // table is written -- the rack info table's writer used to end the process
@@ -903,13 +880,10 @@ static void test_a_task_runs_without_the_tables_it_has_no_room_for(void) {
             TABLES_TEST_DIR "/lexica/" TABLES_TEST_LEXICON ".klv2");
   (void)remove(TABLES_TEST_MANIFEST);
   char *assignment = tables_test_assignment();
-  const unsigned int all_three = (1U << CONTRIBUTE_TABLE_WMP) |
-                                 (1U << CONTRIBUTE_TABLE_WIT) |
-                                 (1U << CONTRIBUTE_TABLE_RIT);
+  const unsigned int both =
+      (1U << CONTRIBUTE_TABLE_WMP) | (1U << CONTRIBUTE_TABLE_RIT);
   char *wmp_path =
       tables_test_path(DATA_FILEPATH_TYPE_WORDMAP, TABLES_TEST_LEXICON);
-  char *wit_path =
-      tables_test_path(DATA_FILEPATH_TYPE_WORD_INFO_TABLE, TABLES_TEST_LEXICON);
   char *rit_path =
       tables_test_path(DATA_FILEPATH_TYPE_RACK_INFO_TABLE, TABLES_TEST_RIT);
 
@@ -920,7 +894,7 @@ static void test_a_task_runs_without_the_tables_it_has_no_room_for(void) {
                                 &plain_movegens, &skipped);
   assert(skipped == 0 && plain_movegens > 0);
 
-  // Room for all three: built, used, recorded in the manifest.
+  // Room for both: built, used, recorded in the manifest.
   uint64_t movegens = 0;
   char *result = run_tables_task(assignment, true, "diskreserve 0\n", 0,
                                  &movegens, &skipped);
@@ -928,11 +902,11 @@ static void test_a_task_runs_without_the_tables_it_has_no_room_for(void) {
   assert_strings_equal(result, plain);
   assert(movegens == plain_movegens);
   free(result);
-  assert(file_exists(wmp_path) && file_exists(wit_path) &&
-         file_exists(rit_path));
+  assert(file_exists(wmp_path) && file_exists(rit_path));
+  assert(!file_exists(TABLES_TEST_DIR "/lexica/" TABLES_TEST_LEXICON ".wit"));
   ContributeTableManifest *manifest =
       contribute_table_manifest_read(TABLES_TEST_MANIFEST);
-  assert(manifest->count == 3);
+  assert(manifest->count == 2);
   assert(
       contribute_table_manifest_touch(manifest, "wmp", TABLES_TEST_LEXICON, 0));
   assert(contribute_table_manifest_touch(manifest, "rit", TABLES_TEST_RIT, 0));
@@ -944,16 +918,15 @@ static void test_a_task_runs_without_the_tables_it_has_no_room_for(void) {
   assert_strings_equal(result, plain);
   free(result);
 
-  // No room for any: the same games, all three named, nothing built.
+  // No room for any: the same games, both named, nothing built.
   remove_tables_test_tables();
   result = run_tables_task(assignment, true, "diskreserve 1000000\n", 0,
                            &movegens, &skipped);
-  assert(skipped == all_three);
+  assert(skipped == both);
   assert_strings_equal(result, plain);
   assert(movegens == plain_movegens);
   free(result);
-  assert(!file_exists(wmp_path) && !file_exists(wit_path) &&
-         !file_exists(rit_path));
+  assert(!file_exists(wmp_path) && !file_exists(rit_path));
 
   // Disk to spare and no memory: the same again. Where the free memory
   // cannot be found (macOS), it is taken as unconstrained, and nothing is
@@ -966,12 +939,11 @@ static void test_a_task_runs_without_the_tables_it_has_no_room_for(void) {
     result =
         run_tables_task(assignment, true, "diskreserve 0\nmemreserve 1000000\n",
                         0, &movegens, &skipped);
-    assert(skipped == all_three);
+    assert(skipped == both);
     assert_strings_equal(result, plain);
     assert(movegens == plain_movegens);
     free(result);
-    assert(!file_exists(wmp_path) && !file_exists(wit_path) &&
-           !file_exists(rit_path));
+    assert(!file_exists(wmp_path) && !file_exists(rit_path));
   }
 
   if (!test_platform_can_limit_file_size()) {
@@ -982,16 +954,15 @@ static void test_a_task_runs_without_the_tables_it_has_no_room_for(void) {
     // skipped, no partial file left.
     result = run_tables_task(assignment, true, "diskreserve 0\n", 1, &movegens,
                              &skipped);
-    assert(skipped == all_three);
+    assert(skipped == both);
     assert_strings_equal(result, plain);
     assert(movegens == plain_movegens);
     free(result);
-    assert(!file_exists(wmp_path) && !file_exists(wit_path) &&
-           !file_exists(rit_path));
+    assert(!file_exists(wmp_path) && !file_exists(rit_path));
     assert(!tables_test_has_temporaries());
 
-    // The rack info table alone fills it: the wordmap and word info table are
-    // on disk, and the table's write stops part-way, where it used to end the
+    // The rack info table alone fills it: the wordmap is on disk, and the
+    // table's write stops part-way, where it used to end the
     // process. Only it is skipped.
     free(run_tables_task(assignment, true, "diskreserve 0\n", 0, &movegens,
                          &skipped));
@@ -1015,7 +986,6 @@ static void test_a_task_runs_without_the_tables_it_has_no_room_for(void) {
       TABLES_TEST_MANIFEST,
       TABLES_TEST_MANIFEST ".lock",
       TABLES_TEST_DIR "/lexica/" TABLES_TEST_LEXICON ".wmp.lock",
-      TABLES_TEST_DIR "/lexica/" TABLES_TEST_LEXICON ".wit.lock",
       TABLES_TEST_DIR "/lexica/" TABLES_TEST_RIT ".rit.lock",
   };
   for (size_t leftover_idx = 0;
@@ -1026,7 +996,6 @@ static void test_a_task_runs_without_the_tables_it_has_no_room_for(void) {
   (void)cfile_rmdir(TABLES_TEST_DIR "/lexica");
   (void)cfile_rmdir(TABLES_TEST_DIR);
   free(wmp_path);
-  free(wit_path);
   free(rit_path);
 }
 

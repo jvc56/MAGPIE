@@ -28,7 +28,6 @@
 #include "../ent/rack.h"
 #include "../ent/rack_info_table.h"
 #include "../ent/static_eval.h"
-#include "../ent/word_info_table.h"
 #include "../util/io_util.h"
 #include "wmp_move_gen.h"
 #include <assert.h>
@@ -173,10 +172,6 @@ typedef struct MoveGen {
   // locality it bought, so move generation reads the board in place.
   const Square *board_lanes;
   const Square *row_squares;
-  // Parallel WIT block data for the current lane (see Board.wit_block_rows),
-  // set alongside row_squares. NULL when no word info table is loaded.
-  const uint32_t *const *wit_row_lane;
-  const uint8_t *wit_len_lane;
   uint8_t row_number_of_anchors_cache[(BOARD_DIM) * 2];
   Equity opening_move_word_penalties[(BOARD_DIM) * 2];
   Equity opening_move_letter_penalties[(BOARD_DIM) * 2];
@@ -238,11 +233,6 @@ typedef struct MoveGen {
   // Shadow plays
   int current_left_col;
   int current_right_col;
-  // The initial complete board block is immutable while shadow explores
-  // left starts. Each rightward branch keeps its allowed lengths locally.
-  const uint32_t *shadow_position_row;
-  int shadow_position_col;
-  int shadow_position_length;
 
   // Used to calculate the maximum score for an anchor. We don't know which
   // tiles will go in which unrestricted squares, so effective multipliers are
@@ -303,10 +293,6 @@ typedef struct MoveGen {
   // old table's entries -- unmapped, a crash; still mapped, the wrong
   // lexicon's bingos and leaves.
   uint64_t rit_instance_id_at_load;
-  // Optional precomputed word info table (loaded with -wit). When non-NULL,
-  // wmp_move_gen prunes subracks whose letters cannot appear in any word
-  // containing the playthrough blocks. NULL disables the optimization.
-  const WordInfoTable *word_info_table;
   // RIT entry for the current player_rack, looked up once in
   // gen_look_up_leaves_and_record_exchanges and cached here for the duration
   // of this move generation. NULL if rack_info_table is NULL, the rack isn't

@@ -751,19 +751,18 @@ pgo_toolchain_check:
 		echo '*** PGO needs llvm-profdata (llvm-profdata, llvm-profdata-20 .. -15, or xcrun on macOS); pass LLVM_PROFDATA=<path>.'; exit 1; \
 	fi
 
-# Validate or upgrade the production WIT with the native C converter. This
-# separate uninstrumented executable cannot load stale tables through engine
+# Create the production RIT when it is missing, with the native C converter.
+# This separate uninstrumented executable does not go through engine
 # configuration, and a conversion error exits nonzero before training begins.
 prepare_data:
 	$(MAKE) magpie_convert BUILD=no_pgo_release
-	./$(BIN_DIR)/magpie_convert kwg2witifneeded CSW24 ./data
 	@if test -f data/lexica/CSW24.rit; then \
 		echo 'Using existing data/lexica/CSW24.rit'; \
 	else \
 		./$(BIN_DIR)/magpie_convert klvwmp2rit CSW24 ./data; \
 	fi
 
-# Prepare the production RIT and WIT, discard all previous profile data,
+# Prepare the production RIT, discard all previous profile data,
 # train a freshly instrumented production engine, and replace bin/magpie with
 # the profile-guided native build. The dedicated driver contains no benchmark
 # harness; it invokes real engine workloads directly.

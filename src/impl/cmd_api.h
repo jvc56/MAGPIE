@@ -63,11 +63,11 @@ typedef enum {
 // Creates a Magpie instance loading data from the ':'-separated paths in
 // data_paths. Never returns NULL; if creation fails, the returned handle
 // carries the error (check with magpie_has_error) and all subsequent
-// commands return MAGPIE_DID_NOT_RUN. Its wordmap, word info table and rack
-// info table settings are auto, as in the command line program: each table
-// on disk is used when this machine has the memory for it (see -wmp, -wit,
-// -rit), which can take a few hundred MB, and the 1.9 GB rack info table,
-// of this process's memory. Its pre-endgame adjustments are auto too: each
+// commands return MAGPIE_DID_NOT_RUN. Its wordmap and rack info table
+// settings are auto, as in the command line program: each table on disk is
+// used when this machine has the memory for it (see -wmp, -rit), which can
+// take a few hundred MB, and the 1.9 GB rack info table, of this process's
+// memory. Its pre-endgame adjustments are auto too: each
 // player plays with its lexicon's own where the data has them (see
 // -pegadjust).
 Magpie *magpie_create(const char *data_paths);

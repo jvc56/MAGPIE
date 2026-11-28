@@ -55,7 +55,7 @@ enum {
 };
 
 // The memory -scensus auto leaves to the system and other programs, as the
-// tables -wmp, -wit and -rit auto choose do.
+// tables -wmp and -rit auto choose do.
 #define CENSUS_ROLLOUT_MEMORY_RESERVE_BYTES 1000000000ULL
 
 // Whether the census can steer the game's rollouts: a classic game whose
