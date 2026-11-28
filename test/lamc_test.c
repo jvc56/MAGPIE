@@ -43,6 +43,7 @@
 #include "../src/impl/move_gen.h"
 #include "../src/impl/play_feature_registry.h"
 #include "../src/impl/random_variable.h"
+#include "../src/impl/rlamc.h"
 #include "../src/str/move_string.h"
 #include "../src/util/dense_linalg.h"
 #include "../src/util/fnv.h"
@@ -1087,6 +1088,89 @@ static void test_lamc_with_inference(void) {
   const uint64_t without_inference = lamc_test_inference_search(config, false);
   assert(with_inference != without_inference);
   config_destroy(config);
+}
+
+// A position with 4 tiles in the bag (as test_rlamc_late_game_caches'),
+// where most rollouts of 2 plies empty the bag and the finish plays on.
+#define LAMC_TEST_BAG4_CGP                                                     \
+  "3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/2O1I1I2WRITE1/"       \
+  "2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/12NaM/12ATE/13ST/14H "  \
+  "ACEINOP/DEIINOS 361/397 0 -lex CSW24"
+
+// The recursive search spec the depth 0 search's rollouts run with -rlamc:
+// a cheap search of the top 2 static plays at the first rollout ply.
+#define LAMC_TEST_ROLLOUT_RLAMC "plies=0,lamc=0,k=2,m=1,h=1,dcache=0"
+
+// A fingerprint of a depth 0 search (lamc_choose_candidates) of
+// LAMC_TEST_BAG4_CGP, with no sim after it, whose sim takes plies rollout
+// plies, finishes from an empty bag if finish, and runs the recursive
+// searches of the -rlamc spec rlamc: every play's samples and sample mean.
+// The recursive searches the search's rollouts ran are in *rlamc_searches.
+static uint64_t lamc_test_rollout_search(const int plies, const bool finish,
+                                         const char *rlamc,
+                                         uint64_t *rlamc_searches) {
+  char *settings = get_formatted_string(
+      "set -wmp true -s1 equity -s2 equity -r1 all -r2 all -numplays 4 "
+      "-threads 1 -iterations 400 -minplayiterations 10 -scond none -tlim 0 "
+      "-seed 42 -sinfer false -lamc true -lamcpool 8 -savesettings false "
+      "-hr false -plies %d -sfinish %s -rlamc %s",
+      plies, finish ? "true" : "false", rlamc);
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  load_and_exec_config_or_die(config, "cgp " LAMC_TEST_BAG4_CGP);
+  load_and_exec_config_or_die(config, "gen");
+  // As a sim loads it, for the rollouts' horizons.
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  SimArgs sim_args;
+  config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);
+  thread_control_set_status(config_get_thread_control(config),
+                            THREAD_CONTROL_STATUS_STARTED);
+  rlamc_totals_reset();
+  LamcCtx *ctx = NULL;
+  LamcReport report;
+  const MoveList *candidates = lamc_choose_candidates(
+      &sim_args, &ctx, move_list_get_count(sim_args.move_list), &report);
+  *rlamc_searches = rlamc_get_totals().searches;
+  assert(candidates != NULL);
+  assert(report.explore_rollouts > 0);
+  uint64_t hash = FNV_64_OFFSET_BASIS;
+  for (int play_idx = 0; play_idx < report.num_universe; play_idx++) {
+    hash = fnv64a_step(hash, lamc_get_play_samples(ctx, play_idx));
+    hash = fnv64a_step(hash, lamc_test_bits(lamc_get_play_mean(ctx, play_idx)));
+  }
+  lamc_ctx_destroy(ctx);
+  config_destroy(config);
+  return hash;
+}
+
+// The depth 0 search's rollouts are the sim's: they take the sim's -plies,
+// its finish from an empty bag (-sfinish) and its recursive searches
+// (-rlamc), as BAI's rollouts do. With -rlamc, the search itself runs
+// recursive searches, and changing any one of the three settings changes
+// what the search samples. At 4 in the bag most rollouts of 2 plies end
+// with the bag empty, so the finish plays on from there; after 1 ply the
+// bag may still hold tiles, and the rollout ends at the win% table. (A third
+// ply would change nothing: the finish plays it as the rollout does.)
+static void test_lamc_search_rollouts_are_the_sims(void) {
+  uint64_t rlamc_searches = 0;
+  const uint64_t base_hash = lamc_test_rollout_search(
+      2, true, LAMC_TEST_ROLLOUT_RLAMC, &rlamc_searches);
+  assert(rlamc_searches > 0);
+  const uint64_t no_rlamc_hash =
+      lamc_test_rollout_search(2, true, "off", &rlamc_searches);
+  assert(rlamc_searches == 0);
+  assert(no_rlamc_hash != base_hash);
+  const uint64_t no_finish_hash = lamc_test_rollout_search(
+      2, false, LAMC_TEST_ROLLOUT_RLAMC, &rlamc_searches);
+  assert(rlamc_searches > 0);
+  assert(no_finish_hash != base_hash);
+  const uint64_t one_ply_hash = lamc_test_rollout_search(
+      1, true, LAMC_TEST_ROLLOUT_RLAMC, &rlamc_searches);
+  assert(rlamc_searches > 0);
+  assert(one_ply_hash != base_hash);
 }
 
 // A planted answer: in recorded rollouts where every exchange beats every
@@ -2505,6 +2589,7 @@ void test_lamc(void) {
   test_lamc_sim_draws_other_seeds();
   test_lamc_sim();
   test_lamc_with_inference();
+  test_lamc_search_rollouts_are_the_sims();
 }
 
 // The replay: rollouts of every play in a set of positions are recorded once,
