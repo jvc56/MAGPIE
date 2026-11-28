@@ -81,7 +81,9 @@ an exchange; without it an exchange uses the bag's temperature.
 `<leaves>_inftemp`, when the data has one. `-inftemps <name>` names a table,
 and `-inftemps none` turns tables off, so inference uses `-inftemp` and
 `-imargin`. `-inftemps1` and `-inftemps2` set one player's. A player with a
-table ignores `-inftemp` and `-imargin` when it infers.
+table ignores `-inftemp` and `-imargin` when it infers. The TUI infers the
+same way: with its lexicon's table when the data has one, and with a hard
+margin of 5 points otherwise.
 
 The tables shipped for the English lexica and FRA20 are the one above. It was
 fitted on CSW24 self-play between 4-ply, 100,000-rollout simulation players, by

@@ -59,8 +59,10 @@ enum {
   // kibitz's own, until it holds every move the kibitz lists.
   KIBITZ_PLAIN_LIST_GROWTH = 8,
   SIM_PLIES = 4,
-  // An inference keeps racks whose best play was within this many points
-  // of the play made (the CLI's default), and lists this many leaves.
+  // Without the leaves' temperature table (see tui_game_state_init), an
+  // inference keeps racks whose best play was within this many points of
+  // the play made, the CLI's default for that case. Either way it lists
+  // this many leaves.
   INFERENCE_EQUITY_MARGIN = 5,
   INFERENCE_LEAVE_LIST_CAPACITY = 16,
   // Rollouts every candidate gets before the sim may stop. BAI stops once
@@ -573,13 +575,15 @@ static bool entry_played_move(const TuiHistoryEntry *entry,
   return found;
 }
 
-// Infers the leave the opponent kept on the move before History turn
-// `turn_idx`, as seen by the player on turn there holding `mover_rack`,
-// and attaches it to the turn, unless Inference is off, the turn already
-// has one, or none applies: that move was a bingo or the opening play
-// (or see tui_turn_inference_applies). Takes state->mutex itself, so call
-// it without; `stop` interrupts it. Returns whether the turn has an
-// inference afterward.
+// Infers the opponent's tiles from the move before History turn
+// `turn_idx`, as seen by the player on turn there holding `mover_rack`:
+// the leave they kept and, for an exchange, the tiles they threw back.
+// Attaches it to the turn, unless Inference is off, the turn already has
+// one, or none applies: that move was a bingo or the opening play (or see
+// tui_turn_inference_applies). An exchange of the whole rack keeps no
+// tiles, but the inference still says which tiles it put in the bag.
+// Takes state->mutex itself, so call it without; `stop` interrupts it.
+// Returns whether the turn has an inference afterward.
 static bool infer_turn(TuiGameState *state, int turn_idx,
                        const Rack *mover_rack, _Atomic bool *stop) {
   pthread_mutex_lock(&state->mutex);
@@ -617,9 +621,9 @@ static bool infer_turn(TuiGameState *state, int turn_idx,
                              ? RACK_SIZE
                              : rack_get_total_letters(target_rack);
   usable = usable &&
-           (played_type == GAME_EVENT_TILE_PLACEMENT_MOVE ||
+           ((played_type == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+             move_get_tiles_played(&played) < rack_total) ||
             played_type == GAME_EVENT_EXCHANGE) &&
-           move_get_tiles_played(&played) < rack_total &&
            board_get_tiles_played(game_get_board(position)) > 0;
   if (!usable) {
     game_destroy(position);
@@ -666,6 +670,13 @@ static bool infer_turn(TuiGameState *state, int turn_idx,
                   &nontarget_known_rack);
   args.target_move =
       played_type == GAME_EVENT_TILE_PLACEMENT_MOVE ? &played : NULL;
+  // With a temperature table the inference uses it in place of the margin.
+  // Both players have the same one, so it doesn't matter that `position`
+  // numbers the players by who is on turn.
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    args.temperatures[player_idx] = players_data_get_inference_temperatures(
+        state->players_data, player_idx);
+  }
   InferenceResults *results = inference_results_create(NULL);
   err = error_stack_create();
   infer_without_ctx(&args, results, err);

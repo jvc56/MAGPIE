@@ -81,7 +81,8 @@ static const TuiSettingDef setting_defs[] = {
      TUI_SETTING_KIND_BOOL, NULL, 0, 0, 1, 1, NULL, NULL},
     {TUI_SETTING_INFER, 5, "infer", "Inference",
      "After the opponent's play or exchange (not a bingo or the opening "
-     "play), infer the tiles they kept and show it above the analysis.",
+     "play), infer the tiles they kept or threw back and show it above the "
+     "analysis.",
      TUI_SETTING_KIND_BOOL, NULL, 0, 0, 1, 1, NULL, NULL},
     {TUI_SETTING_SIM_INFERENCE, 5, "siminfer", "Sim inference",
      "Draw the opponent's racks from the inference in sims, the computer's "
