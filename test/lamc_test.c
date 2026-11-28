@@ -77,6 +77,9 @@ enum {
   LAMC_TEST_SALT_SHALLOW = 3,
   // The rollout budget of a planted round search, more than its rounds take.
   LAMC_TEST_ROUND_BUDGET = 2000,
+  // The rounds after which the upper bound check looks at the next pool,
+  // from 1 to one less than this.
+  LAMC_TEST_UCB_ROUNDS = 4,
   LAMC_REPLAY_MAX_VARIANTS = 32,
   LAMC_REPLAY_MAX_BUDGETS = 8,
   LAMC_REPLAY_MAX_THREADS = 64,
@@ -1887,6 +1890,128 @@ static void test_lamc_rounds_keep_top_plays(void) {
   config_destroy(config);
 }
 
+// Marks in is_top the count plays ctx's search never sampled with the
+// highest bound, the surrogate's mean plus beta standard deviations. Ties go
+// to the play first by static equity.
+static void lamc_test_top_unsampled_bounds(LamcCtx *ctx, const double beta,
+                                           const int count, bool *is_top) {
+  const int num_plays = move_list_get_count(lamc_get_universe(ctx));
+  double *bounds = malloc_or_die(sizeof(double) * (size_t)num_plays);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    is_top[play_idx] = false;
+    bounds[play_idx] = -INFINITY;
+    if (lamc_get_play_samples(ctx, play_idx) > 0) {
+      continue;
+    }
+    const double variance = lamc_get_predicted_variance(ctx, play_idx);
+    bounds[play_idx] = lamc_get_predicted_mean(ctx, play_idx) +
+                       beta * sqrt(variance > 0.0 ? variance : 0.0);
+  }
+  for (int rank = 0; rank < count; rank++) {
+    int best = -1;
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      if (lamc_get_play_samples(ctx, play_idx) == 0 && !is_top[play_idx] &&
+          (best < 0 || bounds[play_idx] > bounds[best])) {
+        best = play_idx;
+      }
+    }
+    assert(best >= 0);
+    is_top[best] = true;
+  }
+  free(bounds);
+}
+
+// After each round the search keeps its keep best evaluated plays by the
+// surrogate's mean and fills the rest of the next pool with the plays not
+// yet evaluated of highest upper confidence bound: the surrogate's mean plus
+// ucb_beta standard deviations. The state after r rounds is an r-round
+// search's; the plays an (r+1)-round search adds are checked against a
+// brute-force ranking of every play by that state. On this surface, where
+// the top static plays sample worst, the plays of highest lower bound (the
+// mean less ucb_beta deviations) and the plays of highest mean alone are
+// other plays after some of the rounds checked, so a search that proposed
+// by either would fail.
+static void test_lamc_rounds_propose_by_upper_bound(void) {
+  int lower_differs = 0;
+  int mean_differs = 0;
+  for (int rounds = 1; rounds < LAMC_TEST_UCB_ROUNDS; rounds++) {
+    Config *config = NULL;
+    SimArgs sim_args;
+    LamcCtx *ctx = lamc_test_round_search(lamc_test_low_static_mean, rounds,
+                                          &config, &sim_args);
+    const LamcArgs *args = &sim_args.lamc_args;
+    assert(args->proposal == LAMC_PROPOSAL_ACQUIRE && args->ucb_beta > 0.0);
+    const int keep = args->keep;
+    const int num_new = args->pool_size - keep;
+    assert(keep > 0 && num_new > 0 && keep <= LAMC_MAX_KEEP);
+    const int num_evaluated = lamc_get_num_evaluated(ctx);
+    assert(num_evaluated == args->pool_size + (rounds - 1) * num_new);
+    // A new play never waits for room in the surrogate.
+    assert(args->max_evaluated - num_evaluated >= num_new);
+    const int num_plays = move_list_get_count(lamc_get_universe(ctx));
+    assert(num_plays > num_evaluated + num_new);
+    bool *is_upper = malloc_or_die(sizeof(bool) * (size_t)num_plays);
+    bool *is_lower = malloc_or_die(sizeof(bool) * (size_t)num_plays);
+    bool *is_mean = malloc_or_die(sizeof(bool) * (size_t)num_plays);
+    uint64_t *base_samples =
+        malloc_or_die(sizeof(uint64_t) * (size_t)num_plays);
+    lamc_test_top_unsampled_bounds(ctx, args->ucb_beta, num_new, is_upper);
+    lamc_test_top_unsampled_bounds(ctx, -args->ucb_beta, num_new, is_lower);
+    lamc_test_top_unsampled_bounds(ctx, 0.0, num_new, is_mean);
+    int kept_plays[LAMC_MAX_KEEP];
+    lamc_test_top_evaluated(ctx, keep, false, kept_plays);
+    bool lower_same = true;
+    bool mean_same = true;
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      base_samples[play_idx] = lamc_get_play_samples(ctx, play_idx);
+      lower_same = lower_same && is_lower[play_idx] == is_upper[play_idx];
+      mean_same = mean_same && is_mean[play_idx] == is_upper[play_idx];
+    }
+    lower_differs += lower_same ? 0 : 1;
+    mean_differs += mean_same ? 0 : 1;
+    const uint64_t shallow = (uint64_t)args->shallow_samples;
+    lamc_ctx_destroy(ctx);
+    config_destroy(config);
+
+    // The search with one round more: the same rounds, then that one.
+    ctx = lamc_test_round_search(lamc_test_low_static_mean, rounds + 1, &config,
+                                 &sim_args);
+    assert(lamc_get_num_evaluated(ctx) == num_evaluated + num_new);
+    int added = 0;
+    int resampled = 0;
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      const uint64_t play_samples = lamc_get_play_samples(ctx, play_idx);
+      if (base_samples[play_idx] == 0) {
+        assert(play_samples == 0 || play_samples == shallow);
+        assert((play_samples == shallow) == is_upper[play_idx]);
+        added += play_samples == shallow ? 1 : 0;
+      } else if (play_samples != base_samples[play_idx]) {
+        assert(play_samples == base_samples[play_idx] + shallow);
+        resampled++;
+      }
+    }
+    assert(added == num_new);
+    assert(resampled == keep);
+    for (int rank = 0; rank < keep; rank++) {
+      const int play_idx = kept_plays[rank];
+      const uint64_t kept_samples = lamc_get_play_samples(ctx, play_idx);
+      assert(kept_samples == base_samples[play_idx] + shallow);
+    }
+    free(base_samples);
+    free(is_mean);
+    free(is_lower);
+    free(is_upper);
+    lamc_ctx_destroy(ctx);
+    config_destroy(config);
+  }
+  if (getenv("LAMC_TEST_DEBUG")) {
+    (void)fprintf(stderr, "UCB lower differs %d, mean differs %d\n",
+                  lower_differs, mean_differs);
+  }
+  assert(lower_differs > 0);
+  assert(mean_differs > 0);
+}
+
 // Refinement resamples the plays whose surrogate means are fewest standard
 // deviations from the cut (lamc_get_refine_cut), so that an uncertain play
 // near the cut, often one never sampled, is sampled before a well-sampled
@@ -2001,6 +2126,7 @@ void test_lamc(void) {
   test_lamc_refine_cut();
   test_lamc_first_pool_spreads();
   test_lamc_rounds_keep_top_plays();
+  test_lamc_rounds_propose_by_upper_bound();
   test_lamc_refine_pool_nearest_cut();
   test_lamc_universe_keeps_pass();
   test_lamc_max_bag_counts_real_bag();
