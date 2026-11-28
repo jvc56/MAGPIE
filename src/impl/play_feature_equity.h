@@ -10,7 +10,10 @@ void play_feature_extract_score(const PlayFeatureCtx *ctx, const Move *move,
 // The leave's value from the player's KLV, in points.
 void play_feature_extract_leave_value(const PlayFeatureCtx *ctx,
                                       const Move *move, double *out);
-// The play's static equity, in points; for a pass, the rack's leave value.
+// The play's static equity, in points. A pass, whose equity is a sentinel, is
+// valued at its rack's KLV leave value with tiles in the bag (0 for a full
+// rack) and, with the bag empty, as move generation values a play that does not
+// go out.
 void play_feature_extract_equity(const PlayFeatureCtx *ctx, const Move *move,
                                  double *out);
 

@@ -17,6 +17,9 @@ typedef struct LamcArgs {
   // I_shallow: samples per play per round.
   int shallow_samples;
   // The most rounds before refinement (see refine), which runs on past them.
+  // With the default pool, keep and max_evaluated (16, 4, 128) the surrogate
+  // fills in round 11, so the default of 12 binds only when max_evaluated is
+  // raised.
   int max_rounds;
   // The rounds before refinement end once the top K is unchanged for this
   // many rounds; with refine, the search then refines until its share is
