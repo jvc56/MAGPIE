@@ -122,6 +122,8 @@ enum {
   RLAMC_TEST_REUSE_RUNS = 3,
   // The seeds the depth 1 LAMC search checks search with.
   RLAMC_TEST_LAMC_SEEDS = 8,
+  // The rounds the depth 1 LAMC search check of its proposals runs up to.
+  RLAMC_TEST_UCB_ROUNDS = 4,
 };
 
 // The relative slack a brute-force farthest pick allows a near tie, whose
@@ -1911,6 +1913,151 @@ static void test_rlamc_lamc_noise_is_pooled_variance(void) {
   rlamc_test_gap_probe_destroy(&probe);
 }
 
+// The count plays of the probe's last LAMC search not marked in is_evaluated
+// with the highest bound, the surrogate's posterior mean plus beta standard
+// deviations, highest first, in top_plays. Ties go to the play first by
+// static equity.
+static void rlamc_test_top_bounds(RlamcTestGapProbe *probe,
+                                  const bool *is_evaluated, const double beta,
+                                  const int count, int *top_plays) {
+  const int num_plays = move_list_get_count(rlamc_get_plays(probe->worker));
+  double *bounds = malloc_or_die(sizeof(double) * (size_t)num_plays);
+  bool *is_taken = malloc_or_die(sizeof(bool) * (size_t)num_plays);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    is_taken[play_idx] = is_evaluated[play_idx];
+    bounds[play_idx] = -INFINITY;
+    if (is_evaluated[play_idx]) {
+      continue;
+    }
+    double mean = 0.0;
+    double variance = 0.0;
+    rlamc_get_posterior(probe->worker, play_idx, &mean, &variance);
+    bounds[play_idx] = mean + beta * sqrt(variance > 0.0 ? variance : 0.0);
+  }
+  for (int rank = 0; rank < count; rank++) {
+    int best = -1;
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      if (!is_taken[play_idx] &&
+          (best < 0 || bounds[play_idx] > bounds[best])) {
+        best = play_idx;
+      }
+    }
+    assert(best >= 0);
+    top_plays[rank] = best;
+    is_taken[best] = true;
+  }
+  free(is_taken);
+  free(bounds);
+}
+
+// After a round, a depth 1 LAMC search keeps its keep best evaluated plays by
+// the surrogate's mean and fills the rest of the next pool with the
+// unevaluated plays of highest upper confidence bound (the surrogate's mean
+// plus ucb_beta standard deviations), highest first. The state after r
+// rounds is an r-round search's; the plays an (r+1)-round search with the
+// same seed keeps and adds are checked against a brute-force ranking of
+// every play by that state, which also checks the scan that skips plays
+// whose bound cannot reach the pool. After the first round the surrogate is
+// often nearly flat, its deviation the same at every play, so later rounds
+// are checked too: at some of them, ranking by the lower bound (the mean
+// less ucb_beta deviations) would add other plays.
+static void test_rlamc_lamc_rounds_propose_by_upper_bound(void) {
+  RlamcTestGapProbe probe;
+  rlamc_test_lamc_probe_create(&probe, "cgp " JOSH2_CGP,
+                               "plies=0,lamc=1,dcache=0");
+  const RlamcLevel *level = &probe.args.levels[0];
+  const int pool_size = level->pool_size;
+  const int keep = level->keep;
+  const int num_new = pool_size - keep;
+  const int samples_each = level->num_samples;
+  assert(keep > 0 && num_new > 0 && level->ucb_beta > 0.0);
+  assert(level->stop_z == 0.0);
+  int bounds_differ = 0;
+  int *first_evaluated = malloc_or_die(sizeof(int) * RLAMC_MAX_EVALUATED);
+  int *first_counts = malloc_or_die(sizeof(int) * RLAMC_MAX_EVALUATED);
+  double *means = malloc_or_die(sizeof(double) * RLAMC_MAX_EVALUATED);
+  bool *kept = malloc_or_die(sizeof(bool) * RLAMC_MAX_EVALUATED);
+  for (uint64_t seed = 1; seed <= RLAMC_TEST_LAMC_SEEDS; seed++) {
+    for (int rounds = 1; rounds < RLAMC_TEST_UCB_ROUNDS; rounds++) {
+      probe.args.levels[0].rounds = rounds;
+      rlamc_choose_move(probe.worker, &probe.args, &probe.eval, probe.game,
+                        seed, NULL);
+      const int num_plays = move_list_get_count(rlamc_get_plays(probe.worker));
+      const int num_evaluated = rlamc_get_num_evaluated(probe.worker);
+      assert(num_evaluated == pool_size + (rounds - 1) * num_new);
+      assert(num_evaluated + num_new <= RLAMC_MAX_EVALUATED);
+      bool *is_evaluated = calloc_or_die((size_t)num_plays, sizeof(bool));
+      for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+        const int play_idx = rlamc_get_evaluated(probe.worker, eval_idx);
+        first_evaluated[eval_idx] = play_idx;
+        is_evaluated[play_idx] = true;
+        double sum = 0.0;
+        double squares = 0.0;
+        rlamc_get_play_samples(probe.worker, play_idx, &first_counts[eval_idx],
+                               &sum, &squares);
+        rlamc_get_posterior(probe.worker, play_idx, &means[eval_idx], NULL);
+        kept[eval_idx] = false;
+      }
+      // The keep best evaluated plays by the surrogate's mean.
+      for (int kept_idx = 0; kept_idx < keep; kept_idx++) {
+        int best = -1;
+        for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+          if (!kept[eval_idx] && (best < 0 || means[eval_idx] > means[best])) {
+            best = eval_idx;
+          }
+        }
+        kept[best] = true;
+      }
+      // The num_new unevaluated plays of highest upper confidence bound,
+      // highest first, and of highest lower bound, which a search that
+      // proposed by the wrong side of the bound would take.
+      int expected_new[RLAMC_MAX_POOL_SIZE];
+      rlamc_test_top_bounds(&probe, is_evaluated, level->ucb_beta, num_new,
+                            expected_new);
+      int lower_new[RLAMC_MAX_POOL_SIZE];
+      rlamc_test_top_bounds(&probe, is_evaluated, -level->ucb_beta, num_new,
+                            lower_new);
+      free(is_evaluated);
+      for (int new_idx = 0; new_idx < num_new; new_idx++) {
+        if (lower_new[new_idx] != expected_new[new_idx]) {
+          bounds_differ++;
+          break;
+        }
+      }
+
+      // The search with one round more: the same rounds, then that one.
+      probe.args.levels[0].rounds = rounds + 1;
+      rlamc_choose_move(probe.worker, &probe.args, &probe.eval, probe.game,
+                        seed, NULL);
+      assert(rlamc_get_num_evaluated(probe.worker) == num_evaluated + num_new);
+      for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+        assert(rlamc_get_evaluated(probe.worker, eval_idx) ==
+               first_evaluated[eval_idx]);
+        int count = 0;
+        double sum = 0.0;
+        double squares = 0.0;
+        rlamc_get_play_samples(probe.worker, first_evaluated[eval_idx], &count,
+                               &sum, &squares);
+        assert(count ==
+               first_counts[eval_idx] + (kept[eval_idx] ? samples_each : 0));
+      }
+      for (int new_idx = 0; new_idx < num_new; new_idx++) {
+        assert(rlamc_get_evaluated(probe.worker, num_evaluated + new_idx) ==
+               expected_new[new_idx]);
+      }
+    }
+  }
+  free(kept);
+  free(means);
+  free(first_counts);
+  free(first_evaluated);
+  if (getenv("RLAMC_TEST_DEBUG")) {
+    (void)fprintf(stderr, "BOUNDS differ at %d rounds\n", bounds_differ);
+  }
+  assert(bounds_differ > 0);
+  rlamc_test_gap_probe_destroy(&probe);
+}
+
 // A recursive search chooses the play at the rollout plies its spec names
 // (plies=0 for the reply to the play simulated, plies=1 for the play after
 // it), and at no other: with the search at ply 1, every play's statistics
@@ -2047,6 +2194,7 @@ void test_rlamc(void) {
   test_rlamc_lamc_chooses_by_posterior();
   test_rlamc_lamc_first_pool_spreads();
   test_rlamc_lamc_noise_is_pooled_variance();
+  test_rlamc_lamc_rounds_propose_by_upper_bound();
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
   test_rlamc_autoplay_player_settings();
