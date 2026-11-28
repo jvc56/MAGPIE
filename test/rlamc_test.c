@@ -120,6 +120,8 @@ enum {
   // The sims of the reused context check: a fresh context's, and those of
   // contexts reused from two earlier sims.
   RLAMC_TEST_REUSE_RUNS = 3,
+  // The seeds the depth 1 LAMC search checks search with.
+  RLAMC_TEST_LAMC_SEEDS = 8,
 };
 
 // How near the gap between two depth 1 candidates' values a switch margin
@@ -1669,6 +1671,12 @@ static void test_rlamc_twins_chosen_by_own_rollouts(void) {
   config_destroy(config);
 }
 
+// A bag-6 position from a depth 1 rollout of NWL23 game 55430 at turn 21.
+#define RLAMC_TEST_BAG6_CGP                                                    \
+  "VIRGA2O3V3/4BARITONES2/2J4D3GO2/2UMMA1I2HAW2/2D1aL1AG1ON3/2Y1C3OHO4/"       \
+  "4A3PEER3/4BARFI1YE3/4R3K2P3/4EXIT2QUIZ1/4r4WIT1OF/8LOSE1NU/9E1D1EN/13S1/"   \
+  "15 ACEINRS/AEELNTT 326/382 0 -lex NWL23;"
+
 // With tiles in the bag, plays at one embedding row are ranked as every
 // other play is, by the surrogate alone: a twin's mean is then a few noisy
 // rollouts, and moving its posterior by them chose worse plays at every bag
@@ -1680,15 +1688,90 @@ static void test_rlamc_twins_chosen_by_own_rollouts(void) {
 static void test_rlamc_noisy_twins_ranked_by_surrogate(void) {
   RlamcEval eval;
   Config *config = NULL;
-  char *choice = rlamc_test_lamc_choice(
-      "cgp VIRGA2O3V3/4BARITONES2/2J4D3GO2/2UMMA1I2HAW2/2D1aL1AG1ON3/"
-      "2Y1C3OHO4/4A3PEER3/4BARFI1YE3/4R3K2P3/4EXIT2QUIZ1/4r4WIT1OF/"
-      "8LOSE1NU/9E1D1EN/13S1/15 ACEINRS/AEELNTT 326/382 0 -lex NWL23;",
-      &eval, &config);
+  char *choice =
+      rlamc_test_lamc_choice("cgp " RLAMC_TEST_BAG6_CGP, &eval, &config);
   assert(bag_get_letters(game_get_bag(config_get_game(config))) == 6);
   assert(strcmp(choice, "H12 CAIN") == 0);
   free(choice);
   config_destroy(config);
+}
+
+// A probe for a depth 1 LAMC search (lamc=1) of the position of cgp (a cgp
+// command) with the recursive spec given, on the probe's worker. The caller
+// destroys the probe.
+static void rlamc_test_lamc_probe_create(RlamcTestGapProbe *probe,
+                                         const char *cgp, const char *spec) {
+  rlamc_test_gap_probe_create_with(probe, "", cgp, spec, false);
+  assert(probe->args.levels[0].lamc_search);
+  assert(!probe->args.levels[0].paired);
+  assert(!probe->args.levels[0].dynamic);
+  assert(!probe->args.levels[0].decision_cache);
+}
+
+// The evaluated play of the probe's last LAMC search with the best value
+// less the switch margin, which every play but the top static one (play 0)
+// gives up: by the surrogate's posterior mean, or with raw by the mean of its
+// own rollouts.
+static int rlamc_test_lamc_best(RlamcTestGapProbe *probe, const bool raw) {
+  const double switch_margin = probe->args.levels[0].switch_margin;
+  int best = -1;
+  double best_value = -INFINITY;
+  for (int eval_idx = 0; eval_idx < rlamc_get_num_evaluated(probe->worker);
+       eval_idx++) {
+    const int play_idx = rlamc_get_evaluated(probe->worker, eval_idx);
+    double value = 0.0;
+    if (raw) {
+      int count = 0;
+      double sum = 0.0;
+      double squares = 0.0;
+      rlamc_get_play_samples(probe->worker, play_idx, &count, &sum, &squares);
+      assert(count > 0);
+      value = sum / count;
+    } else {
+      rlamc_get_posterior(probe->worker, play_idx, &value, NULL);
+    }
+    if (play_idx != 0) {
+      value -= switch_margin;
+    }
+    if (value > best_value) {
+      best_value = value;
+      best = play_idx;
+    }
+  }
+  return best;
+}
+
+// A depth 1 LAMC search chooses by its surrogate: the evaluated play of best
+// posterior mean, less the switch margin, not the play whose own few
+// rollouts ran best. The surrogate's shrinkage is what keeps a play with a
+// few lucky rollouts from winning. At this bag-6 position the surrogate
+// chooses plays other than the top static one at some seeds, and the two
+// rankings choose different plays at most seeds; at every seed the search
+// chooses the surrogate's.
+static void test_rlamc_lamc_chooses_by_posterior(void) {
+  RlamcTestGapProbe probe;
+  rlamc_test_lamc_probe_create(&probe, "cgp " RLAMC_TEST_BAG6_CGP,
+                               "plies=0,lamc=1,switch=0.002,dcache=0");
+  int raw_differs = 0;
+  int switches = 0;
+  for (uint64_t seed = 1; seed <= RLAMC_TEST_LAMC_SEEDS; seed++) {
+    const Move *chosen = rlamc_choose_move(probe.worker, &probe.args,
+                                           &probe.eval, probe.game, seed, NULL);
+    const MoveList *plays = rlamc_get_plays(probe.worker);
+    const int posterior_best = rlamc_test_lamc_best(&probe, false);
+    const int raw_best = rlamc_test_lamc_best(&probe, true);
+    if (getenv("RLAMC_TEST_DEBUG")) {
+      (void)fprintf(stderr, "POSTERIOR seed %d posterior %d raw %d\n",
+                    (int)seed, posterior_best, raw_best);
+    }
+    assert(compare_moves_without_equity(
+               chosen, move_list_get_move(plays, posterior_best), true) == -1);
+    raw_differs += raw_best != posterior_best ? 1 : 0;
+    switches += posterior_best != 0 ? 1 : 0;
+  }
+  assert(raw_differs > RLAMC_TEST_LAMC_SEEDS / 2);
+  assert(switches > 0);
+  rlamc_test_gap_probe_destroy(&probe);
 }
 
 // A recursive search chooses the play at the rollout plies its spec names
@@ -1824,6 +1907,7 @@ void test_rlamc(void) {
   test_rlamc_caches_match_fresh();
   test_rlamc_twins_chosen_by_own_rollouts();
   test_rlamc_noisy_twins_ranked_by_surrogate();
+  test_rlamc_lamc_chooses_by_posterior();
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
   test_rlamc_autoplay_player_settings();

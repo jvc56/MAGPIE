@@ -1974,6 +1974,43 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   return &worker->chosen;
 }
 
+const MoveList *rlamc_get_plays(const RlamcWorker *worker) {
+  return worker->candidate_list;
+}
+
+int rlamc_get_num_evaluated(const RlamcWorker *worker) {
+  return worker->num_evaluated;
+}
+
+int rlamc_get_evaluated(const RlamcWorker *worker, const int eval_idx) {
+  return worker->evaluated[eval_idx];
+}
+
+void rlamc_get_play_samples(const RlamcWorker *worker, const int play_idx,
+                            int *count, double *sum, double *squares) {
+  *count = worker->play_counts[play_idx];
+  *sum = worker->play_sums[play_idx];
+  *squares = worker->play_squares[play_idx];
+}
+
+double rlamc_get_noise(const RlamcWorker *worker, const int eval_idx) {
+  return worker->gp_noise[eval_idx];
+}
+
+void rlamc_get_posterior(RlamcWorker *worker, const int play_idx, double *mean,
+                         double *variance) {
+  rlamc_posterior(worker, worker->gp_num_dims, play_idx, mean, variance);
+}
+
+int rlamc_get_num_columns(const RlamcWorker *worker) {
+  return worker->gp_num_dims;
+}
+
+const double *rlamc_get_embedding_row(const RlamcWorker *worker,
+                                      const int play_idx) {
+  return worker->embedding + (ptrdiff_t)play_idx * worker->gp_num_dims;
+}
+
 // The key of the decision the player on turn in game makes: its board, its
 // rack, which player it is, the spread and the scoreless turns. The unseen
 // tiles it draws other racks from follow from the board and its rack.

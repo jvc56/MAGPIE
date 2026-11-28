@@ -177,4 +177,22 @@ typedef struct RlamcTotals {
 void rlamc_totals_reset(void);
 RlamcTotals rlamc_get_totals(void);
 
+// For tests: the state of the worker's last LAMC search (lamc=1), after its
+// last fit. Its plays, numbered as the search numbers them, best by static
+// equity first; the plays it evaluated, in the order it first sampled them;
+// a play's rollouts (their count, sum and sum of squares); an evaluated
+// play's noise variance in the fit; the surrogate's posterior mean and
+// variance at a play (variance may be NULL); and the play embedding the
+// search used, with its number of columns.
+const MoveList *rlamc_get_plays(const RlamcWorker *worker);
+int rlamc_get_num_evaluated(const RlamcWorker *worker);
+int rlamc_get_evaluated(const RlamcWorker *worker, int eval_idx);
+void rlamc_get_play_samples(const RlamcWorker *worker, int play_idx, int *count,
+                            double *sum, double *squares);
+double rlamc_get_noise(const RlamcWorker *worker, int eval_idx);
+void rlamc_get_posterior(RlamcWorker *worker, int play_idx, double *mean,
+                         double *variance);
+int rlamc_get_num_columns(const RlamcWorker *worker);
+const double *rlamc_get_embedding_row(const RlamcWorker *worker, int play_idx);
+
 #endif
