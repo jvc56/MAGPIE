@@ -671,8 +671,10 @@ better, and those are the defaults now.
    step of `-lamcradius` up the gradient of the mean from each dropped play,
    snapped to the nearest unevaluated play, as in the slides).
 7. **Stop** after `-lamcrounds` (12) rounds, when the kept plays are the
-   same for `-lamcstable` (3) rounds, or when the next round would pass the
-   `-lamcexplore` (0.3) share of the sim's rollouts or time.
+   same for `-lamcstable` (3) rounds, when the surrogate is full
+   (`-lamcevaluated`, 128; the usual stop at bag 5-7, after 11 rounds at
+   the defaults), or when less than half a round's rollouts are left in the
+   `-lamcexplore` (0.3) share of the sim's rollouts, or its time is spent.
    With `-lamcrefine` (on), rollouts left in the share then go to rounds of
    `-lamcshallow` samples for the `-lamcpool` plays whose surrogate means
    are fewest standard deviations from the cut for the handoff.
