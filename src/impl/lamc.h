@@ -78,6 +78,9 @@ bool lamc_get_refine_cut(LamcCtx *ctx, const LamcArgs *args, int count,
 double lamc_get_prior_slope(const LamcCtx *ctx);
 // The surrogate's mean at the built play play_idx after a search.
 double lamc_get_predicted_mean(LamcCtx *ctx, int play_idx);
+// The mean of the samples the last search took of the built play play_idx,
+// or 0 if it took none.
+double lamc_get_play_mean(const LamcCtx *ctx, int play_idx);
 // The built play (its index) of the rank-th candidate.
 int lamc_get_candidate(const LamcCtx *ctx, int rank);
 // The samples the last search took of the built play play_idx.

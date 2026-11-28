@@ -948,6 +948,13 @@ double lamc_get_predicted_mean(LamcCtx *ctx, const int play_idx) {
   return mean;
 }
 
+double lamc_get_play_mean(const LamcCtx *ctx, const int play_idx) {
+  const uint64_t count = atomic_load(&ctx->sample_counts[play_idx]);
+  return count > 0 ? (double)atomic_load(&ctx->sample_sums[play_idx]) /
+                         (double)BAI_FIXED_POINT_SCALE / (double)count
+                   : 0.0;
+}
+
 int lamc_get_candidate(const LamcCtx *ctx, const int rank) {
   return ctx->candidates[rank];
 }

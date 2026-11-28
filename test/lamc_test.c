@@ -87,6 +87,8 @@ enum {
 // The relative slack a brute-force farthest pick allows a near tie, whose
 // distances another order of sums can round otherwise.
 #define LAMC_TEST_DISTANCE_TOLERANCE 1e-9
+// How far apart lamc_test_close_mean's planted means are at most.
+#define LAMC_TEST_CLOSE_SPREAD 0.01
 
 static void test_dense_linalg(void) {
   double matrix[9] = {4, 12, -16, 12, 37, -43, -16, -43, 98};
@@ -1767,27 +1769,86 @@ static void test_lamc_first_pool_spreads(void) {
   config_destroy(config);
 }
 
+// Means close together, at most LAMC_TEST_CLOSE_SPREAD apart, in no order
+// the embedding or static equity explains: a few samples' noise is then as
+// large as the gaps, and the surrogate's means, which shrink every play
+// toward its neighbors and the prior line, rank the plays otherwise than
+// their own sample means do.
+static double lamc_test_close_mean(const Move __attribute__((unused)) * move,
+                                   const int rank,
+                                   const int __attribute__((unused)) num_plays,
+                                   const int
+                                   __attribute__((unused)) static_finalists) {
+  uint64_t state = (uint64_t)rank + 1;
+  lamc_test_uniform(&state);
+  return 0.3 + LAMC_TEST_CLOSE_SPREAD * lamc_test_uniform(&state);
+}
+
+// The count evaluated plays (those the search sampled) of highest
+// surrogate mean, highest first, or with raw of highest sample mean, in
+// top_plays. Ties go to the play first by static equity.
+static void lamc_test_top_evaluated(LamcCtx *ctx, const int count,
+                                    const bool raw, int *top_plays) {
+  const int num_plays = move_list_get_count(lamc_get_universe(ctx));
+  bool *is_taken = calloc_or_die((size_t)num_plays, sizeof(bool));
+  for (int rank = 0; rank < count; rank++) {
+    int best = -1;
+    double best_mean = -INFINITY;
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      if (is_taken[play_idx] || lamc_get_play_samples(ctx, play_idx) == 0) {
+        continue;
+      }
+      const double mean = raw ? lamc_get_play_mean(ctx, play_idx)
+                              : lamc_get_predicted_mean(ctx, play_idx);
+      if (best < 0 || mean > best_mean) {
+        best_mean = mean;
+        best = play_idx;
+      }
+    }
+    assert(best >= 0);
+    is_taken[best] = true;
+    top_plays[rank] = best;
+  }
+  free(is_taken);
+}
+
 // Each round after the first keeps the evaluated plays best by the
 // surrogate's mean, keep of them, and samples them again with the plays it
-// proposes. After two rounds, the plays sampled in both are the first
-// round's top keep by the surrogate's mean.
+// proposes. The first round's top keep plays are found here from the
+// surrogate's predictions at every evaluated play, and they are not the
+// top keep by the plays' own sample means, so a ranking by sample means
+// would keep others. The search's ranking must be the surrogate's, and
+// after two rounds the plays sampled in both must be those.
 static void test_lamc_rounds_keep_top_plays(void) {
   Config *config = NULL;
   SimArgs sim_args;
   LamcCtx *ctx =
-      lamc_test_round_search(lamc_test_low_static_mean, 1, &config, &sim_args);
+      lamc_test_round_search(lamc_test_close_mean, 1, &config, &sim_args);
   const int keep = sim_args.lamc_args.keep;
   const int pool_size = sim_args.lamc_args.pool_size;
   assert(keep > 0 && keep < pool_size && keep <= LAMC_MAX_KEEP);
   int top_plays[LAMC_MAX_KEEP];
+  lamc_test_top_evaluated(ctx, keep, false, top_plays);
+  int raw_top_plays[LAMC_MAX_KEEP];
+  lamc_test_top_evaluated(ctx, keep, true, raw_top_plays);
+  int raw_outside = 0;
   for (int rank = 0; rank < keep; rank++) {
-    top_plays[rank] = lamc_get_ranked_play(ctx, rank);
+    assert(lamc_get_ranked_play(ctx, rank) == top_plays[rank]);
+    bool in_top = false;
+    for (int other = 0; other < keep; other++) {
+      in_top = in_top || raw_top_plays[rank] == top_plays[other];
+    }
+    raw_outside += in_top ? 0 : 1;
   }
+  if (getenv("LAMC_TEST_DEBUG")) {
+    (void)fprintf(stderr, "KEEP raw top outside the surrogate's: %d\n",
+                  raw_outside);
+  }
+  assert(raw_outside > 0);
   lamc_ctx_destroy(ctx);
   config_destroy(config);
 
-  ctx =
-      lamc_test_round_search(lamc_test_low_static_mean, 2, &config, &sim_args);
+  ctx = lamc_test_round_search(lamc_test_close_mean, 2, &config, &sim_args);
   const uint64_t shallow = (uint64_t)sim_args.lamc_args.shallow_samples;
   const int num_evaluated = lamc_get_num_evaluated(ctx);
   assert(num_evaluated == 2 * pool_size - keep);
