@@ -23,6 +23,7 @@
 #include "rack_value_table.h"
 #include "wmp.h"
 #include "word_info_table.h"
+#include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -33,7 +34,13 @@ static const char *const players_data_type_names[] = {
     "rack info table",
     "word info table",
     "positional adjustment table",
-    "pre-endgame adjustments"};
+    "pre-endgame adjustments",
+    "inference temperatures"};
+
+static_assert(sizeof(players_data_type_names) /
+                      sizeof(players_data_type_names[0]) ==
+                  NUMBER_OF_DATA,
+              "every players data type needs a name");
 
 // The PlayersData struct holds all of the
 // information that can be set during configuration.
