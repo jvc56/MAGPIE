@@ -82,6 +82,10 @@ enum {
   LAMC_TEST_UCB_ROUNDS = 4,
   // The length scale multiples a fit chooses among.
   LAMC_TEST_LENGTH_MULTIPLES = 4,
+  // The stability check's cap on the rounds, and the surrogate's capacity,
+  // which leaves room for every round's new plays.
+  LAMC_TEST_STABLE_MAX_ROUNDS = 12,
+  LAMC_TEST_STABLE_MAX_EVALUATED = 256,
   LAMC_REPLAY_MAX_VARIANTS = 32,
   LAMC_REPLAY_MAX_BUDGETS = 8,
   LAMC_REPLAY_MAX_THREADS = 64,
@@ -1581,10 +1585,12 @@ static double *lamc_test_planted_samples(const lamc_test_planted_mean_t mean_of,
 // A planted search over JOSH2's plays, as lamc_test_planted_search's, that
 // runs max_rounds rounds with LAMC's default pool, then with refine, as many
 // refinement rounds as the rollout budget allows, toward num_finalists
-// candidates. Returns the context, and the rounds run in *rounds_out. The
-// caller destroys the context and the config.
+// candidates. A max_evaluated above 0 sets the surrogate's capacity in place
+// of LAMC's default. Returns the context, and the rounds run in *rounds_out.
+// The caller destroys the context and the config.
 static LamcCtx *lamc_test_refine_search(const lamc_test_planted_mean_t mean_of,
                                         const int max_rounds, const bool refine,
+                                        const int max_evaluated,
                                         const uint64_t rollout_budget,
                                         const int num_finalists,
                                         Config **config_out, SimArgs *sim_args,
@@ -1599,6 +1605,9 @@ static LamcCtx *lamc_test_refine_search(const lamc_test_planted_mean_t mean_of,
   config_fill_sim_args(config, NULL, NULL, NULL, NULL, sim_args);
   sim_args->lamc_args.max_rounds = max_rounds;
   sim_args->lamc_args.refine = refine;
+  if (max_evaluated > 0) {
+    sim_args->lamc_args.max_evaluated = max_evaluated;
+  }
   LamcCtx *ctx = lamc_ctx_create();
   const int num_plays = lamc_build(ctx, sim_args);
   double *samples =
@@ -1634,7 +1643,7 @@ static LamcCtx *lamc_test_round_search(const lamc_test_planted_mean_t mean_of,
                                        const int max_rounds,
                                        Config **config_out, SimArgs *sim_args) {
   int rounds = 0;
-  LamcCtx *ctx = lamc_test_refine_search(mean_of, max_rounds, false,
+  LamcCtx *ctx = lamc_test_refine_search(mean_of, max_rounds, false, 0,
                                          LAMC_TEST_ROUND_BUDGET, 0, config_out,
                                          sim_args, &rounds);
   assert(rounds == max_rounds);
@@ -2095,7 +2104,7 @@ static void test_lamc_refine_pool_nearest_cut(void) {
   Config *config = NULL;
   SimArgs sim_args;
   int rounds = 0;
-  LamcCtx *ctx = lamc_test_refine_search(lamc_test_low_static_mean, 1, false,
+  LamcCtx *ctx = lamc_test_refine_search(lamc_test_low_static_mean, 1, false, 0,
                                          LAMC_TEST_ROUND_BUDGET, 0, &config,
                                          &sim_args, &rounds);
   assert(rounds == 1);
@@ -2156,7 +2165,7 @@ static void test_lamc_refine_pool_nearest_cut(void) {
   lamc_ctx_destroy(ctx);
   config_destroy(config);
 
-  ctx = lamc_test_refine_search(lamc_test_low_static_mean, 1, true,
+  ctx = lamc_test_refine_search(lamc_test_low_static_mean, 1, true, 0,
                                 round_rollouts + (uint64_t)pool_size * shallow,
                                 count, &config, &sim_args, &rounds);
   assert(rounds == 2);
@@ -2387,6 +2396,83 @@ static void test_lamc_fit_chooses_length_scale(void) {
   config_destroy(config);
 }
 
+// The rounds before refinement end once the top keep plays by the
+// surrogate's mean, taken as a set, are the same after stable_rounds rounds
+// in a row as after the round before each. Here neither the rounds' cap
+// (max_rounds), the surrogate's capacity nor the rollout budget ends them
+// first. The state after r rounds is an r-round search's, whose top plays
+// give the first round at which they have been unchanged for stable_rounds
+// rounds; on this surface it comes after the top changes in round 3, so
+// past stable_rounds + 1, the first round a count of every round since the
+// second would stop at, and before max_rounds, where a search that never
+// stopped for stability would stop. The full search runs that many rounds.
+static void test_lamc_rounds_stop_when_stable(void) {
+  int previous_top[LAMC_MAX_KEEP] = {0};
+  int stable = 0;
+  int stop_round = 0;
+  int stable_rounds = 0;
+  for (int rounds = 1; stop_round == 0; rounds++) {
+    assert(rounds < LAMC_TEST_STABLE_MAX_ROUNDS);
+    Config *config = NULL;
+    SimArgs sim_args;
+    int rounds_run = 0;
+    LamcCtx *ctx = lamc_test_refine_search(
+        lamc_test_close_mean, rounds, false, LAMC_TEST_STABLE_MAX_EVALUATED,
+        LAMC_TEST_ROUND_BUDGET, 0, &config, &sim_args, &rounds_run);
+    assert(rounds_run == rounds);
+    const LamcArgs *args = &sim_args.lamc_args;
+    const int keep = args->keep;
+    stable_rounds = args->stable_rounds;
+    assert(keep > 0 && keep <= LAMC_MAX_KEEP && stable_rounds > 0);
+    if (rounds == 1) {
+      // Nothing but the stability test can end the full search before its
+      // last round: the surrogate has room for every round's new plays,
+      // and the budget for every round.
+      const int pool_size = args->pool_size;
+      const int most_evaluated =
+          pool_size + (LAMC_TEST_STABLE_MAX_ROUNDS - 1) * (pool_size - keep);
+      assert(most_evaluated <= args->max_evaluated);
+      assert(move_list_get_count(lamc_get_universe(ctx)) > most_evaluated);
+      assert((uint64_t)LAMC_TEST_STABLE_MAX_ROUNDS * (uint64_t)pool_size *
+                 (uint64_t)args->shallow_samples <
+             LAMC_TEST_ROUND_BUDGET / 2);
+    }
+    bool unchanged = rounds > 1;
+    for (int rank = 0; rank < keep; rank++) {
+      const int play_idx = lamc_get_ranked_play(ctx, rank);
+      bool found = false;
+      for (int other = 0; other < keep && !found; other++) {
+        found = previous_top[other] == play_idx;
+      }
+      unchanged = unchanged && found;
+    }
+    for (int rank = 0; rank < keep; rank++) {
+      previous_top[rank] = lamc_get_ranked_play(ctx, rank);
+    }
+    stable = unchanged ? stable + 1 : 0;
+    if (stable >= stable_rounds) {
+      stop_round = rounds;
+    }
+    lamc_ctx_destroy(ctx);
+    config_destroy(config);
+  }
+  if (getenv("LAMC_TEST_DEBUG")) {
+    (void)fprintf(stderr, "STABLE stop round %d\n", stop_round);
+  }
+  assert(stop_round > stable_rounds + 1);
+  assert(stop_round < LAMC_TEST_STABLE_MAX_ROUNDS);
+  Config *config = NULL;
+  SimArgs sim_args;
+  int rounds_run = 0;
+  LamcCtx *ctx = lamc_test_refine_search(
+      lamc_test_close_mean, LAMC_TEST_STABLE_MAX_ROUNDS, false,
+      LAMC_TEST_STABLE_MAX_EVALUATED, LAMC_TEST_ROUND_BUDGET, 0, &config,
+      &sim_args, &rounds_run);
+  assert(rounds_run == stop_round);
+  lamc_ctx_destroy(ctx);
+  config_destroy(config);
+}
+
 void test_lamc(void) {
   test_dense_linalg();
   test_table_and_subset();
@@ -2409,6 +2495,7 @@ void test_lamc(void) {
   test_lamc_candidates_from_every_play();
   test_lamc_refine_pool_nearest_cut();
   test_lamc_fit_chooses_length_scale();
+  test_lamc_rounds_stop_when_stable();
   test_lamc_universe_keeps_pass();
   test_lamc_max_bag_counts_real_bag();
   test_lamc_finds_planted_exchanges();
