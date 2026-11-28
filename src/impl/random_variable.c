@@ -620,18 +620,6 @@ void simmer_worker_destroy(SimmerWorker *simmer_worker) {
   free(simmer_worker);
 }
 
-// The tiles left in the bag once play, not yet played, has drawn: a tile
-// placement draws as many as it places, or all the bag has; an exchange or a
-// pass leaves the count as it is.
-static int bag_letters_after_play(const Bag *bag, const Move *play) {
-  const int bag_letters = bag_get_letters(bag);
-  if (move_get_type(play) != GAME_EVENT_TILE_PLACEMENT_MOVE) {
-    return bag_letters;
-  }
-  const int tiles_played = move_get_tiles_played(play);
-  return tiles_played < bag_letters ? bag_letters - tiles_played : 0;
-}
-
 // One rollout of simmed_play from seed's shuffled bag, rotated left by
 // rotation * RACK_SIZE letters (see bag_rotate) before the opponent's rack is
 // drawn. When record is non-NULL, the rollout's contributions to its

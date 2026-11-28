@@ -945,7 +945,11 @@ static double rlamc_rollout(RlamcWorker *worker, const RlamcLevel *args,
         rlamc_ply_play(worker, eval, game, ply, sample_seed, carry);
     leaves[num_plays] = get_leftover_value_for_move(game, on_turn, play);
     players[num_plays++] = on_turn;
-    if (ply == args->horizon_plies - 1 && !finish) {
+    // As in the sim's rollouts: the last ply's cross-sets are read only by a
+    // finish, which runs only when this play's draw leaves the bag about empty.
+    if (ply == args->horizon_plies - 1 &&
+        !(finish && bag_letters_after_play(game_get_bag(game), play) <=
+                        eval->finish_max_bag)) {
       play_move_no_cross_set_update(play, game, NULL);
     } else {
       play_move(play, game, NULL);

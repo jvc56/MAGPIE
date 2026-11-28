@@ -468,6 +468,15 @@ void draw_leave_from_bag(Bag *bag, int player_draw_index, Rack *rack_to_update,
   }
 }
 
+int bag_letters_after_play(const Bag *bag, const Move *play) {
+  const int bag_letters = bag_get_letters(bag);
+  if (move_get_type(play) != GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    return bag_letters;
+  }
+  const int tiles_played = move_get_tiles_played(play);
+  return tiles_played < bag_letters ? bag_letters - tiles_played : 0;
+}
+
 void return_rack_to_bag(const Game *game, const int player_index) {
   Bag *bag = game_get_bag(game);
   Rack *player_rack = player_get_rack(game_get_player(game, player_index));
