@@ -774,23 +774,25 @@ static void test_rlamc_late_game_caches(void) {
 // A reused sim context must give what a fresh one gives: the LAMC and RLAMC
 // state it carries is reset. The context is passed to the sim directly, since
 // the CLI's sim command makes a new one each time. Before the sim compared,
-// the reused context sims another position, or the same position with
-// another seed and spread weight. A sim of the same position shares the
-// compared sim's depth 1 positions, so the decision cache would hand on
-// decisions searched with the other seed, and the finish and rollout caches
-// utilities scored with the other weight, but for their reset
-// (rlamc_worker_reset).
-static void test_rlamc_reused_sim_ctx(void) {
-  const char *settings =
+// a sim of second (a cgp command) with the recursive spec rlamc and the
+// iterations given, the reused context sims another position, or the same
+// position with another seed and spread weight. A sim of the same position
+// shares the compared sim's depth 1 positions, so the decision cache would
+// hand on decisions searched with the other seed, and the finish and rollout
+// caches utilities scored with the other weight, but for their reset
+// (rlamc_worker_reset). With inner, rlamc has two levels, whose inner level
+// must be searched.
+static void rlamc_test_reused_sim_ctx_with(const char *second,
+                                           const char *rlamc,
+                                           const int iterations,
+                                           const bool inner) {
+  char *settings = get_formatted_string(
       "set -wmp true -s1 equity -s2 equity -r1 all -r2 all -numplays 5 "
-      "-plies 3 -threads 4 -iterations 150 -minplayiterations 10 -scond none "
+      "-plies 3 -threads 4 -iterations %d -minplayiterations 10 -scond none "
       "-tlim 0 -seed 42 -sinfer false -savesettings false -hr false -lamc "
-      "true -lamcpool 8 -sfinish true -rlamc on";
+      "true -lamcpool 8 -sfinish true -rlamc %s",
+      iterations, rlamc);
   const char *first = "cgp " JOSH2_CGP;
-  const char *second =
-      "cgp BEDEL10/R1R9U2/O1IT1Q5OM2/W1BIDI4YUM2/N2XI5AT3/E3G4T1R3/"
-      "S1VOILE2OKA3/T3T1DISPACED1/9AWE1O1/9Z1s1FA/14R/13GO/13AH/"
-      "3JUVIE4UTA/INRO3FLENCHES ?ANNOPY/AEGILNS 344/368 0 -lex CSW21";
   // Per run, the position the context sims first and any settings it sims
   // it with; the first run's context is fresh.
   const char *const earlier_positions[RLAMC_TEST_REUSE_RUNS] = {NULL, first,
@@ -827,8 +829,9 @@ static void test_rlamc_reused_sim_ctx(void) {
       const RlamcTotals totals = rlamc_get_totals();
       if (getenv("RLAMC_TEST_DEBUG")) {
         (void)fprintf(stderr,
-                      "REUSE decision hits %llu rollouts %llu/%llu "
-                      "finishes %llu/%llu\n",
+                      "REUSE %s inner searches %llu decision hits %llu "
+                      "rollouts %llu/%llu finishes %llu/%llu\n",
+                      rlamc, (unsigned long long)totals.inner_searches,
                       (unsigned long long)totals.decision_hits,
                       (unsigned long long)totals.rollout_hits,
                       (unsigned long long)totals.static_rollouts,
@@ -837,6 +840,10 @@ static void test_rlamc_reused_sim_ctx(void) {
       }
       assert(totals.decision_hits > 0);
       assert(totals.rollout_hits > 0);
+      if (inner) {
+        assert(totals.inner_searches > 0);
+        assert(totals.finish_hits > 0);
+      }
     }
     uint64_t hash = FNV_64_OFFSET_BASIS;
     const int num_plays = sim_results_get_number_of_plays(sim_results);
@@ -858,6 +865,28 @@ static void test_rlamc_reused_sim_ctx(void) {
   for (int run_idx = 1; run_idx < RLAMC_TEST_REUSE_RUNS; run_idx++) {
     assert(hashes[run_idx] == hashes[0]);
   }
+  free(settings);
+}
+
+static void test_rlamc_reused_sim_ctx(void) {
+  rlamc_test_reused_sim_ctx_with(
+      "cgp BEDEL10/R1R9U2/O1IT1Q5OM2/W1BIDI4YUM2/N2XI5AT3/E3G4T1R3/"
+      "S1VOILE2OKA3/T3T1DISPACED1/9AWE1O1/9Z1s1FA/14R/13GO/13AH/"
+      "3JUVIE4UTA/INRO3FLENCHES ?ANNOPY/AEGILNS 344/368 0 -lex CSW21",
+      "on", 150, false);
+  // Two levels: the inner level, a top-2 search at the reply of each depth 1
+  // rollout, runs on a worker of its own (worker->inner), with its own sim
+  // seed and decision, finish and rollout caches, which the reset must reach
+  // too. Its decisions are cached and searched from seeds drawn from the
+  // sim's. At this bag-6 position (RLAMC_TEST_BAG6_CGP's, under CSW21, the
+  // lexicon of the context's other sims) the bag still holds tiles at most
+  // inner searches, so their seeds matter, and stale inner state changes the
+  // sim.
+  rlamc_test_reused_sim_ctx_with(
+      "cgp VIRGA2O3V3/4BARITONES2/2J4D3GO2/2UMMA1I2HAW2/2D1aL1AG1ON3/"
+      "2Y1C3OHO4/4A3PEER3/4BARFI1YE3/4R3K2P3/4EXIT2QUIZ1/4r4WIT1OF/"
+      "8LOSE1NU/9E1D1EN/13S1/15 ACEINRS/AEELNTT 326/382 0 -lex CSW21",
+      "plies=0,h=1/plies=0,lamc=0,k=2,m=2", 50, true);
 }
 
 // A fingerprint of a recursive sim of cgp, whose bag is empty, with every
