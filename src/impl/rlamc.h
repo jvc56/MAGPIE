@@ -129,6 +129,9 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
 //   twin    1 for rounds that add at most one play per embedding row with
 //           tiles in the bag, and none at a sampled play's row
 //           (RlamcLevel.skip_twins)
+//   ebm, ebpool  rollouts a play a round and pool size at an empty bag, in
+//           place of m and pool; 0 (the default) keeps m and pool
+//           (RlamcLevel.empty_bag_samples and empty_bag_pool_size)
 // For example "plies=0+1/plies=0,lamc=0,k=3,m=2" runs a LAMC search at the
 // sim's first two rollout plies, and a search of the top 3 static plays, of 2
 // samples each, at the reply of each of its recursive rollouts.

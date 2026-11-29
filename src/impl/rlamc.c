@@ -1515,10 +1515,25 @@ static int rlamc_add_untwinned(RlamcWorker *worker, const RlamcLevel *args,
 // best plays are kept and the rest of the pool is the unevaluated plays with
 // the highest upper confidence bounds.
 static const Move *rlamc_choose_lamc(RlamcWorker *worker,
-                                     const RlamcLevel *args,
+                                     const RlamcLevel *level,
                                      const RlamcEval *eval, const Game *game,
                                      const uint64_t seed,
                                      BestMoveCarry *carry) {
+  // At an empty bag, the level's empty-bag settings, if it has any, take the
+  // place of its rollouts a play and pool size.
+  const RlamcLevel *args = level;
+  RlamcLevel empty_bag_level;
+  if ((level->empty_bag_samples > 0 || level->empty_bag_pool_size > 0) &&
+      bag_get_letters(game_get_bag(game)) == 0) {
+    empty_bag_level = *level;
+    if (level->empty_bag_samples > 0) {
+      empty_bag_level.num_samples = level->empty_bag_samples;
+    }
+    if (level->empty_bag_pool_size > 0) {
+      empty_bag_level.pool_size = level->empty_bag_pool_size;
+    }
+    args = &empty_bag_level;
+  }
   const MoveList *plays = worker->candidate_list;
   const int count = move_list_get_count(plays);
   if (count <= 1) {
@@ -1940,6 +1955,15 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   }
   if (strings_iequal(key, "twin")) {
     return rlamc_parse_switch(value, &args->skip_twins);
+  }
+  if (strings_iequal(key, "ebm")) {
+    return rlamc_parse_int(value, 0, RLAMC_MAX_SAMPLES,
+                           &args->empty_bag_samples);
+  }
+  if (strings_iequal(key, "ebpool")) {
+    return rlamc_parse_int(value, 0, RLAMC_MAX_POOL_SIZE,
+                           &args->empty_bag_pool_size) &&
+           args->empty_bag_pool_size != 1;
   }
   if (strings_iequal(key, "universe")) {
     return rlamc_parse_int(value, 0, RLAMC_MAX_UNIVERSE, &args->universe);

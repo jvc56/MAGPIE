@@ -1390,11 +1390,12 @@ static void test_rlamc_parse_keys(void) {
 
   // Integer keys at both ends of their ranges, and past them.
   const RlamcTestIntKey int_keys[] = {
-      {"k", 1, RLAMC_MAX_CANDIDATES},    {"m", 1, RLAMC_MAX_SAMPLES},
-      {"h", 0, RLAMC_MAX_PLIES},         {"margin", 0, 1000},
-      {"pool", 2, RLAMC_MAX_POOL_SIZE},  {"keep", 1, RLAMC_MAX_POOL_SIZE},
-      {"rounds", 1, RLAMC_MAX_ROUNDS},   {"universe", 0, RLAMC_MAX_UNIVERSE},
-      {"seeds", 1, RLAMC_MAX_CANDIDATES}};
+      {"k", 1, RLAMC_MAX_CANDIDATES},     {"m", 1, RLAMC_MAX_SAMPLES},
+      {"h", 0, RLAMC_MAX_PLIES},          {"margin", 0, 1000},
+      {"pool", 2, RLAMC_MAX_POOL_SIZE},   {"keep", 1, RLAMC_MAX_POOL_SIZE},
+      {"rounds", 1, RLAMC_MAX_ROUNDS},    {"universe", 0, RLAMC_MAX_UNIVERSE},
+      {"seeds", 1, RLAMC_MAX_CANDIDATES}, {"ebm", 0, RLAMC_MAX_SAMPLES},
+      {"ebpool", 0, RLAMC_MAX_POOL_SIZE}};
   for (int key_idx = 0; key_idx < (int)(sizeof(int_keys) / sizeof(int_keys[0]));
        key_idx++) {
     const RlamcTestIntKey *key = &int_keys[key_idx];
@@ -1420,6 +1421,10 @@ static void test_rlamc_parse_keys(void) {
         parsed = level.rounds;
       } else if (strings_equal(key->key, "universe")) {
         parsed = level.universe;
+      } else if (strings_equal(key->key, "ebm")) {
+        parsed = level.empty_bag_samples;
+      } else if (strings_equal(key->key, "ebpool")) {
+        parsed = level.empty_bag_pool_size;
       } else {
         parsed = level.static_seeds;
       }
@@ -1449,6 +1454,11 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_parsed_level("ls4=1").length_scale_4x);
   assert(!rlamc_test_parsed_level("ls4=0").length_scale_4x);
   assert(!on.skip_twins);
+  assert(on.empty_bag_samples == 0 && on.empty_bag_pool_size == 0);
+  assert(rlamc_test_parsed_level("ebm=1").empty_bag_samples == 1);
+  assert(rlamc_test_parsed_level("ebpool=0").empty_bag_pool_size == 0);
+  assert(rlamc_test_parsed_level("ebpool=2").empty_bag_pool_size == 2);
+  assert(rlamc_test_spec_rejected("ebpool=1"));
   assert(rlamc_test_parsed_level("twin=1").skip_twins);
   assert(!rlamc_test_parsed_level("twin=0").skip_twins);
   const char *const switches[] = {"lamc",  "fin", "pair", "dcache",
@@ -2565,6 +2575,73 @@ static void test_rlamc_lamc_rounds_skip_twins(void) {
   assert(new_plays > 0 && twins_on == 0);
 }
 
+// The plays a depth 1 LAMC search of 60822's position with spec evaluates,
+// and the most rollouts it gives one, at seed 1; with empty_bag, of the
+// position after static plays from it, the other player's rack drawn, empty
+// the bag. The plays the player on turn has there are in *num_plays.
+static int rlamc_test_evaluated_plays(const char *spec, const bool empty_bag,
+                                      int *most_rollouts, int *num_plays) {
+  RlamcTestGapProbe probe;
+  rlamc_test_gap_probe_create_with(&probe, "", "cgp " RLAMC_TEST_60822_CGP,
+                                   spec, false);
+  Game *game = config_get_game(probe.config);
+  if (empty_bag) {
+    game_seed(game, 7);
+    draw_to_full_rack(game, 1 - game_get_player_on_turn_index(game));
+    MoveList *move_list = move_list_create(1);
+    while (bag_get_letters(game_get_bag(game)) > 0) {
+      play_move(get_top_equity_move(game, move_list), game, NULL);
+    }
+    move_list_destroy(move_list);
+    assert(!game_over(game));
+  }
+  rlamc_choose_move(probe.worker, &probe.args, &probe.eval, game, 1, NULL);
+  *num_plays = move_list_get_count(rlamc_get_plays(probe.worker));
+  const int num_evaluated = rlamc_get_num_evaluated(probe.worker);
+  *most_rollouts = 0;
+  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+    int count = 0;
+    double sum = 0.0;
+    double squares = 0.0;
+    rlamc_get_play_samples(probe.worker,
+                           rlamc_get_evaluated(probe.worker, eval_idx), &count,
+                           &sum, &squares);
+    if (count > *most_rollouts) {
+      *most_rollouts = count;
+    }
+  }
+  rlamc_test_gap_probe_destroy(&probe);
+  return num_evaluated;
+}
+
+// At an empty bag, ebm and ebpool take the place of m and pool. With ebm=1
+// and ebpool=32 the three rounds evaluate 32 plays, then 29 new ones each
+// (keep 3): 90 plays, none given more than one rollout a round; with
+// ebpool=16, 16 + 13 + 13 = 42. With tiles in the bag the search is
+// unchanged.
+static void test_rlamc_lamc_empty_bag_pool(void) {
+  int most_rollouts = 0;
+  int num_plays = 0;
+  const char *plain = "plies=0,lamc=1,dcache=0";
+  const char *wide = "plies=0,lamc=1,dcache=0,ebm=1,ebpool=32";
+  const int plain_empty =
+      rlamc_test_evaluated_plays(plain, true, &most_rollouts, &num_plays);
+  assert(num_plays > 90 && plain_empty <= 18 && most_rollouts > 3);
+  const int wide_empty =
+      rlamc_test_evaluated_plays(wide, true, &most_rollouts, &num_plays);
+  assert(wide_empty == 90 && most_rollouts <= 3);
+  const int narrower_empty =
+      rlamc_test_evaluated_plays("plies=0,lamc=1,dcache=0,ebm=1,ebpool=16",
+                                 true, &most_rollouts, &num_plays);
+  assert(narrower_empty == 42 && most_rollouts <= 3);
+  const int plain_tiles =
+      rlamc_test_evaluated_plays(plain, false, &most_rollouts, &num_plays);
+  const int plain_most = most_rollouts;
+  const int wide_tiles =
+      rlamc_test_evaluated_plays(wide, false, &most_rollouts, &num_plays);
+  assert(wide_tiles == plain_tiles && most_rollouts == plain_most);
+}
+
 // A probe for a depth 1 LAMC search (lamc=1) of the position of cgp (a cgp
 // command) with the recursive spec given, on the probe's worker. The caller
 // destroys the probe.
@@ -3422,6 +3499,7 @@ void test_rlamc(void) {
   test_rlamc_lamc_fit_chooses_length_scale();
   test_rlamc_lamc_fit_offers_4x_length_scale();
   test_rlamc_lamc_rounds_skip_twins();
+  test_rlamc_lamc_empty_bag_pool();
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
   test_rlamc_autoplay_player_settings();

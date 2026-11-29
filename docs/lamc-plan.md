@@ -1616,8 +1616,10 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   `lamc` (0/1, with `pool`, `keep`, `rounds`,
   `beta`), `universe`, `seeds`, `fin`, `pair`, and, experimental and
   off by default, `ls4` (1: the fits also offer 4 times the length scale)
-  and `twin` (1: with tiles in the bag, rounds add at most one play per
-  embedding row, and none at a sampled play's row).
+  `twin` (1: with tiles in the bag, rounds add at most one play per
+  embedding row, and none at a sampled play's row), and `ebm`, `ebpool`
+  (at an empty bag, the rollouts a play a round and the pool size in place
+  of `m` and `pool`; 0 keeps them).
   Levels are
   separated by `/`: each level
   starts from the settings of the one before it, and its search chooses
