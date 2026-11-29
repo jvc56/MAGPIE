@@ -155,13 +155,13 @@ void contribute_read_job_name_and_limit(const JsonValue *assignment,
 // Derived files
 // ---------------------------------------------------------------------------
 
-// A wordmap, rack info table or word info table is derived on the
-// contributor's own machine from files the job pins, and is far too large to
-// ship -- 179 MB and 1.9 GB for CSW24's wordmap and rack info table -- so
-// birdtest cannot send one. What it sends instead is the SHA-256 its own
-// pinned MAGPIE got when it built the same file from the same inputs, under
-// `expected_data.derived`. The worker builds its own and uses it only if the
-// bytes agree; a derived file the claim pins no hash for is not loaded at all.
+// A wordmap or rack info table is derived on the contributor's own machine from
+// files the job pins, and is far too large to ship -- 179 MB and 1.9 GB for
+// CSW24's wordmap and rack info table -- so birdtest cannot send one. What it
+// sends instead is the SHA-256 its own pinned MAGPIE got when it built the same
+// file from the same inputs, under `expected_data.derived`. The worker builds
+// its own and uses it only if the bytes agree; a derived file the claim pins no
+// hash for is not loaded at all.
 //
 // That is a stronger check than recording what a file was built *from*: a
 // CSW24 wordmap built in December 2025 and one built nine months later differ
@@ -169,7 +169,7 @@ void contribute_read_job_name_and_limit(const JsonValue *assignment,
 // because the builder changed underneath them. Comparing the output catches
 // that; comparing the inputs does not.
 typedef struct ContributeDerived {
-  // "wmp", "rit" or "wit".
+  // "wmp" or "rit".
   const char *role;
   // The name the file is loaded under. A wordmap's is its lexicon's, but a
   // rack info table belongs to a (.kwg, .klv2) pair, so the server names it
@@ -300,7 +300,7 @@ void contribute_state_set_assignment(ContributeState *state,
 // The body of POST /api/worker/result: the claim it answers, the task's
 // result (`result_json`, an object, as is), `movegens`, the move generations
 // this machine made computing it -- what the server credits the contributor
-// with -- and `derived_skipped`, the roles ("rit", "wit", "wmp", sorted) of
+// with -- and `derived_skipped`, the roles ("rit", "wmp", sorted) of
 // the tables the task's players asked for that this machine skipped for lack
 // of space, from a set of 1 << contribute_table_role_t: always there, [] for
 // none. The caller frees. Exposed for tests.
@@ -381,7 +381,8 @@ int contribute_defer_job(ContributeState *state, const char *job_id);
 // use an algorithm this build does not know (anything but sha256), or one
 // listing a file without a role, name or digest, or with a role this build
 // does not know: its input data could not be checked, and a task is never run
-// unverified. Exposed for tests.
+// unverified. An entry with the retired role "wit" is passed over. Exposed for
+// tests.
 void contribute_check_expected_data(const JsonValue *assignment,
                                     ErrorStack *error_stack);
 

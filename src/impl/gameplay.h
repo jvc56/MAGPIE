@@ -68,8 +68,7 @@ void update_cross_sets_after_unplay(const Move *move, const Game *game);
 // MoveUndo-based cross-set update for the move region (forward, lazy).
 // Saves the previous contents of every square it modifies into the same
 // undo, so unplay_move_incremental's square restore reverts the cross-set
-// updates exactly — no recompute is needed after unplay. This excludes the
-// parallel WIT block caches; unplay invalidates those derived entries.
+// updates exactly — no recompute is needed after unplay.
 void update_cross_set_for_move_from_undo(MoveUndo *undo, const Game *game);
 
 // Updates the anchors and cross-sets around the move recorded in move_undo,

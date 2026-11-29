@@ -69,7 +69,7 @@ The only added codec data are the six assets in
 verify their registered checksums before use. KLV/KWG aliases initially point
 to `../../lexica/…`; distribution bundles must include those targets or
 replace the aliases with the exact frozen bytes. Ordinary KLV updates must
-first preserve the old XS bytes. No WMP, WIT, RIT, separate draw table, or new
+first preserve the old XS bytes. No WMP, RIT, separate draw table, or new
 board/distribution file is required. Ranking rules embed the standard board
 and English distribution in the core codec.
 
@@ -220,7 +220,7 @@ play-throughs to `.`, and sort by:
 If enumeration reaches the 100,000-candidate limit (possible with two blanks),
 the turn is encoded explicitly; a truncated list never defines ranks.
 Identical candidates are deduplicated; ranks 0–1023 are available. There is no
-PAT, opening adjustment, endgame adjustment, win percentage, WMP, WIT, or RIT
+PAT, opening adjustment, endgame adjustment, win percentage, WMP, or RIT
 term in this profile. Engine move generation is used to enumerate candidates,
 but its ordinary output ordering is not used. Profile conformance fixtures
 must remain unchanged. If a future rule or move-generation correction changes
@@ -251,7 +251,7 @@ million-game CSW24 and NWL23 corpora. `src/impl/word_counts.c` counts each newly
 formed maximal word of length 2–15 in both directions, including crosswords.
 Existing unchanged words are not counted again; designated blanks normalize
 to uppercase. These are static-selfplay frequencies, not human frequencies.
-Both players use static equity through game end, with WMP on and WIT/RIT off.
+Both players use static equity through game end, with WMP on and RIT off.
 The tool requires a standard 15x15 / seven-tile build and KWG, KLV2 and WMP data.
 
 ```sh

@@ -288,8 +288,8 @@ void infer_match_run_spec(const char *spec) {
   string_splitter_destroy(fields);
   error_stack_destroy(errors);
   Config *config = config_create_or_die(
-      "set -lex CSW24 -leaves CSW24 -wmp true -rit true -ritmmap true -wit "
-      "true -s1 equity "
+      "set -lex CSW24 -leaves CSW24 -wmp true -rit true -ritmmap true "
+      "-s1 equity "
       "-s2 equity "
       "-r1 all -r2 all -patcand1 false -patcand2 false -patrollout false "
       "-threads 1 -numplays 15 -savesettings false -autosavegcg false");
@@ -303,15 +303,13 @@ void infer_match_run_spec(const char *spec) {
   for (int seat = 0; seat < 2; seat++) {
     const Player *player = game_get_player(config_get_game(config), seat);
     assert(player_get_rack_info_table(player) != NULL);
-    assert(player_get_word_info_table(player) != NULL);
   }
-  printf(
-      "INFMATCH_SETTINGS milliseconds=%d seed=%llu stride=%d null=%d "
-      "lex=CSW24 threads=1 bag_cycle=1 rit=1 wit=1 margin=10000 temperature=8 "
-      "candidates=15 plies=2 reserve_seconds=%.6f "
-      "inference_min_search_seconds=0.3 exchange_max_bag=30\n",
-      milliseconds, (unsigned long long)seed, stride, null_match,
-      fmin(1.0, milliseconds / 10000.0));
+  printf("INFMATCH_SETTINGS milliseconds=%d seed=%llu stride=%d null=%d "
+         "lex=CSW24 threads=1 bag_cycle=1 rit=1 margin=10000 temperature=8 "
+         "candidates=15 plies=2 reserve_seconds=%.6f "
+         "inference_min_search_seconds=0.3 exchange_max_bag=30\n",
+         milliseconds, (unsigned long long)seed, stride, null_match,
+         fmin(1.0, milliseconds / 10000.0));
   if (fflush(stdout) != 0) {
     log_fatal("infmatch output flush failed");
   }

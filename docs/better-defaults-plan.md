@@ -6,6 +6,12 @@ It describes the code after c2fad53f, with the work listed under each
 phase. Macondo is as of 461e13e8; its PEG and
 analyzer defaults have not changed since c1647df2.
 
+> **Editorial note, 28 November 2026:** the word info table (WIT) has since been
+> removed from MAGPIE. This document is kept as it was written; notes like
+> this one mark the passages that no longer describe the code. See
+> [word-info-table.md](word-info-table.md) for the table's history and the
+> measurements behind its removal.
+
 ## Status
 
 | Phase | Todo items | Status | Commits |
@@ -31,6 +37,11 @@ reached anyone with a `settings.txt`. Settings files now record
 settings in `config_stale_settings`, so their new defaults apply: `-pegpess`,
 `-w1`/`-w2`, `-rit1`/`-rit2`, `-wit1`/`-wit2` and `-ritmmap`. A later change
 of default adds its setting to that list and bumps the version.
+
+> **Editorial note, 28 November 2026:** `-wit1` and `-wit2` are no longer options and
+> are no longer in `config_stale_settings`. A settings file of any version
+> that names `-wit`, `-wit1` or `-wit2` loads, with an "ignored unknown
+> setting" notice for each.
 
 Settings files now keep only the settings in `config_saved_settings`: the
 rules, the lexica and their data, and the display settings. The tables,
@@ -369,6 +380,9 @@ depth's ordering, so its times are an upper bound.
 - `endgame_time.c/h` deleted: `endgame_compute_turn_limits` had no callers.
 - README: a Defaults section for WMP, RIT, WIT and PAT per entry point.
 
+> **Editorial note, 28 November 2026:** the README's Defaults section no longer lists
+> the WIT.
+
 ---
 
 ## Phase 3: Time limits and the analyze PEG range
@@ -482,6 +496,15 @@ rack, or after the opponent's rack as before (`snoprune ABC,8G.QI`).
 
 All three are speed structures: none changes which move is chosen.
 
+> **Editorial note, 28 November 2026:** this phase now covers two tables, the wordmap
+> and the rack info table. Everything below about the word info table is
+> history: `-wit`, `-wit1` and `-wit2` are gone, the chooser weighs wordmaps
+> and then rack info tables, no word info table is built on first use, and
+> the load report no longer names one. The WIT row's "+9% simmer" and the
+> "+49% over WMP alone" for all three were not reproduced on 28 November
+> 2026: with the table loaded, simulation was no faster on two positions and
+> 6% slower on a third.
+
 | Table | Size (CSW24) | Build peak | Gain (`tablebench`, CSW24, 4 threads) |
 |---|---|---|---|
 | WMP | 179 MB | ~710 MB | 3-4x movegens/s on its own |
@@ -557,6 +580,9 @@ All three are speed structures: none changes which move is chosen.
 | WASM, browser_game.c | WMP installed by the JS. RIT and WIT off: 32-bit address space, no available-memory figure, and the browser stopped building WITs (#829) |
 | `contribute` | Unchanged: the task decides, and `settings.txt` is ignored |
 | Tests | What each test states |
+
+> **Editorial note, 28 November 2026:** in the table above, "all three" is now the
+> wordmap and the rack info table, and the browser build has no WIT setting.
 
 ### Open
 

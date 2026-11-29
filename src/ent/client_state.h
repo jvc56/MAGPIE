@@ -32,8 +32,8 @@
 #define CONTRIBUTE_SETTINGS_HEADER                                             \
   "# magpie contribute settings; see " CONTRIBUTE_DEFAULT_SERVER
 // The disk space, in GB (10^9 bytes), `diskreserve` keeps free when it states
-// none: the wordmaps and word info and rack info tables a task's players use
-// are built only into the space beyond it.
+// none: the wordmaps and rack info tables a task's players use are built only
+// into the space beyond it.
 #define CONTRIBUTE_DEFAULT_DISK_RESERVE_GB 2
 // The memory, in GB, `memreserve` keeps available when it states none: those
 // tables are built and held only in the memory beyond it.

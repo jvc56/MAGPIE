@@ -2880,7 +2880,7 @@ void test_config_load_settings(void) {
   assert_load_settings(
       config,
       "setoptions -lex CSW21 -w1 true -rit1 false -tlim 60 -pegoutwidth 100 "
-      "-pc1 -1.000000000000000 -hr false -wit2 false -threads 4 -bb 40",
+      "-pc1 -1.000000000000000 -hr false -threads 4 -bb 40",
       no_settings_warnings, 0);
   char *saved = saved_settings_string(config);
   assert(has_substring(saved, " -l1 CSW21"));
@@ -2920,6 +2920,20 @@ void test_config_load_settings(void) {
   assert(has_substring(saved, " -bb 45"));
   assert(has_substring(saved, " -cb 5"));
   assert(has_substring(saved, " -maxnumdplays 20"));
+  free(saved);
+
+  // A settings file that still has the retired word info table's options
+  // loads: each is an unknown setting, and the settings beside it apply.
+  const char *const retired_table_warnings[] = {
+      "ignored unknown setting -wit auto", "ignored unknown setting -wit1 true",
+      "ignored unknown setting -wit2 false"};
+  assert_load_settings(
+      config,
+      "setoptions -fileversion 3 -wit auto -wit1 true -bb 46 -wit2 false",
+      retired_table_warnings, 3);
+  saved = saved_settings_string(config);
+  assert(has_substring(saved, " -bb 46"));
+  assert(!has_substring(saved, "-wit"));
   free(saved);
 
   // The lexicon settings load together, after a trial: a missing lexicon
@@ -3006,26 +3020,23 @@ static void test_config_saved_settings(void) {
   config_destroy(config);
 }
 
-// -wmp, -rit and -wit take auto beside true and false, and a settings file
+// -wmp and -rit take auto beside true and false, and a settings file
 // records auto as auto rather than what this machine's load decided.
 void test_config_table_auto_settings(void) {
   Config *config = config_create_default_test();
-  assert_config_exec_status(config, "set -lex CSW21 -wmp auto -wit auto",
+  assert_config_exec_status(config, "set -lex CSW21 -wmp auto",
                             ERROR_STATUS_SUCCESS);
   StringBuilder *sb = string_builder_create();
   config_add_settings_to_string_builder(config, sb);
   assert(strstr(string_builder_peek(sb), " -w1 auto") != NULL);
   assert(strstr(string_builder_peek(sb), " -w2 auto") != NULL);
-  assert(strstr(string_builder_peek(sb), " -wit1 auto") != NULL);
   assert(strstr(string_builder_peek(sb), " -rit1 false") != NULL);
   string_builder_destroy(sb);
-  assert_config_exec_status(config, "set -w2 true -wit false",
-                            ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "set -w2 true", ERROR_STATUS_SUCCESS);
   sb = string_builder_create();
   config_add_settings_to_string_builder(config, sb);
   assert(strstr(string_builder_peek(sb), " -w1 auto") != NULL);
   assert(strstr(string_builder_peek(sb), " -w2 true") != NULL);
-  assert(strstr(string_builder_peek(sb), " -wit1 false") != NULL);
   string_builder_destroy(sb);
   assert_config_exec_status(config, "set -wmp maybe",
                             ERROR_STATUS_CONFIG_LOAD_MALFORMED_BOOL_ARG);
@@ -3063,9 +3074,8 @@ static void exec_capturing_output(Config *config, const char *command,
 }
 
 // Where missing tables are built (data from `data fetch`), a lexicon's first
-// use builds its wordmap, word info table and rack info table, each with a
-// line naming it and the disk and memory it takes, and loads them; the next
-// use builds nothing.
+// use builds its wordmap and rack info table, each with a line naming it and
+// the disk and memory it takes, and loads them; the next use builds nothing.
 // Keeps the first `bytes` of a file: a table a build or a disk cut short.
 static void truncate_test_file(const char *path, size_t bytes) {
   FILE *stream = cfile_open(path, "rbe", false);
@@ -3162,11 +3172,11 @@ static void test_config_auto_tables_from_build_to_eviction(void) {
 // players sharing a lexicon are reported as one.
 static void test_config_auto_tables_bind_both_players(void) {
   Config *config = config_create_or_die(
-      "set -lex CSW21 -wmp auto -wit auto -rit auto -ttfraction 0.99");
+      "set -lex CSW21 -wmp auto -rit auto -ttfraction 0.99");
   const PlayersData *players_data = config_get_players_data(config);
-  const players_data_t types[3] = {PLAYERS_DATA_TYPE_WMP, PLAYERS_DATA_TYPE_WIT,
+  const players_data_t types[2] = {PLAYERS_DATA_TYPE_WMP,
                                    PLAYERS_DATA_TYPE_RIT};
-  for (int type_idx = 0; type_idx < 3; type_idx++) {
+  for (int type_idx = 0; type_idx < 2; type_idx++) {
     const bool first =
         players_data_get_data(players_data, types[type_idx], 0) != NULL;
     const bool second =
@@ -3219,20 +3229,15 @@ static void test_config_builds_missing_tables_on_first_use(void) {
     printf("config: skipped the first-use build: %s", output);
   } else {
     const char *built[] = {"building the wordmap",
-                           "building the word info table",
                            "building the rack info table"};
-    for (int line_idx = 0; line_idx < 3; line_idx++) {
+    for (int line_idx = 0; line_idx < 2; line_idx++) {
       const char *line = strstr(output, built[line_idx]);
       assert(line);
       assert(strstr(line, " on disk, and up to "));
     }
-    assert(strstr(output, "using wordmap, using word info table, using rack "
-                          "info table"));
+    assert(strstr(output, "using wordmap, using rack info table"));
     assert(strings_equal(
         players_data_get_data_name(players_data, PLAYERS_DATA_TYPE_WMP, 0),
-        lexicon));
-    assert(strings_equal(
-        players_data_get_data_name(players_data, PLAYERS_DATA_TYPE_WIT, 0),
         lexicon));
     assert(strings_equal(
         players_data_get_data_name(players_data, PLAYERS_DATA_TYPE_RIT, 0),
@@ -3255,9 +3260,8 @@ static void test_config_builds_missing_tables_on_first_use(void) {
     char *manifest_path = get_formatted_string("%s/auto_tables.txt", dir);
     ContributeTableManifest *manifest =
         contribute_table_manifest_read(manifest_path);
-    assert(manifest->count == 3);
+    assert(manifest->count == 2);
     assert(contribute_table_manifest_touch(manifest, "wmp", lexicon, 1));
-    assert(contribute_table_manifest_touch(manifest, "wit", lexicon, 1));
     assert(contribute_table_manifest_touch(manifest, "rit", rit_name, 1));
     // Eviction can run from any directory, so each path stands on its own.
     for (int entry_idx = 0; entry_idx < manifest->count; entry_idx++) {
@@ -3307,33 +3311,25 @@ static void test_config_builds_missing_tables_on_first_use(void) {
     // A file that cannot be loaded is left out under auto the same way, and
     // an error under true: an old or damaged table must not stop every
     // command.
-    const char *tables[2] = {rit_name, lexicon};
-    const char *table_types[2] = {"rit", "wit"};
-    const char *table_lines[2] = {"playing without the rack info table",
-                                  "playing without the word info table"};
-    for (int table_idx = 0; table_idx < 2; table_idx++) {
-      char *table_path = get_formatted_string(
-          "%s/%s.%s", lexica, tables[table_idx], table_types[table_idx]);
-      FILE *table_file = cfile_open(table_path, "wbe", false);
-      assert(table_file);
-      const char garbage[] = "not a table";
-      const size_t written = fwrite(garbage, 1, sizeof(garbage), table_file);
-      assert(written == sizeof(garbage));
-      (void)fclose(table_file);
-      free(table_path);
-      config_destroy(config);
-      error_stack = error_stack_create();
-      config = config_create(&args, error_stack);
-      assert(error_stack_is_empty(error_stack));
-      error_stack_destroy(error_stack);
-      exec_capturing_output(config, command, output, sizeof(output));
-      assert(strstr(output, table_lines[table_idx]));
-      exec_capturing_output(config, "set -threads 1", output, sizeof(output));
-      assert(!strstr(output, "playing without"));
-    }
+    char *table_path = get_formatted_string("%s/%s.rit", lexica, rit_name);
+    FILE *table_file = cfile_open(table_path, "wbe", false);
+    assert(table_file);
+    const char garbage[] = "not a table";
+    const size_t written = fwrite(garbage, 1, sizeof(garbage), table_file);
+    assert(written == sizeof(garbage));
+    (void)fclose(table_file);
+    free(table_path);
+    config_destroy(config);
+    error_stack = error_stack_create();
+    config = config_create(&args, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    error_stack_destroy(error_stack);
+    exec_capturing_output(config, command, output, sizeof(output));
+    assert(strstr(output, "playing without the rack info table"));
+    exec_capturing_output(config, "set -threads 1", output, sizeof(output));
+    assert(!strstr(output, "playing without"));
     players_data = config_get_players_data(config);
     assert(!players_data_get_data_name(players_data, PLAYERS_DATA_TYPE_RIT, 0));
-    assert(!players_data_get_data_name(players_data, PLAYERS_DATA_TYPE_WIT, 0));
     assert(players_data_get_data_name(players_data, PLAYERS_DATA_TYPE_WMP, 0));
 
     // A lexicon with no wordmap support says why it has no wordmap, and no

@@ -30,14 +30,12 @@ enum {
 #define MANIFEST_MODIFIED_PREFIX "modified:"
 
 static const contribute_table_role_t contribute_table_priority[] = {
-    CONTRIBUTE_TABLE_WMP, CONTRIBUTE_TABLE_WIT, CONTRIBUTE_TABLE_RIT};
+    CONTRIBUTE_TABLE_WMP, CONTRIBUTE_TABLE_RIT};
 
 const char *contribute_table_role_name(contribute_table_role_t role) {
   switch (role) {
   case CONTRIBUTE_TABLE_WMP:
     return "wmp";
-  case CONTRIBUTE_TABLE_WIT:
-    return "wit";
   case CONTRIBUTE_TABLE_RIT:
     return "rit";
   case NUMBER_OF_CONTRIBUTE_TABLE_ROLES:
@@ -50,8 +48,6 @@ const char *contribute_table_role_description(contribute_table_role_t role) {
   switch (role) {
   case CONTRIBUTE_TABLE_WMP:
     return "wordmap";
-  case CONTRIBUTE_TABLE_WIT:
-    return "word info table";
   case CONTRIBUTE_TABLE_RIT:
     return "rack info table";
   case NUMBER_OF_CONTRIBUTE_TABLE_ROLES:
@@ -357,8 +353,6 @@ static int find_wordmap(const ContributeTable *tables, int count,
 
 static int64_t assumed_bytes(contribute_table_role_t role) {
   switch (role) {
-  case CONTRIBUTE_TABLE_WIT:
-    return CONTRIBUTE_WIT_ASSUMED_BYTES;
   case CONTRIBUTE_TABLE_RIT:
     return CONTRIBUTE_RIT_ASSUMED_BYTES;
   case CONTRIBUTE_TABLE_WMP:
@@ -371,9 +365,7 @@ static int64_t assumed_bytes(contribute_table_role_t role) {
 int64_t contribute_table_build_memory(contribute_table_role_t role,
                                       int64_t bytes) {
   int64_t permille = CONTRIBUTE_WMP_BUILD_PERMILLE;
-  if (role == CONTRIBUTE_TABLE_WIT) {
-    permille = CONTRIBUTE_WIT_BUILD_PERMILLE;
-  } else if (role == CONTRIBUTE_TABLE_RIT) {
+  if (role == CONTRIBUTE_TABLE_RIT) {
     permille = CONTRIBUTE_RIT_BUILD_PERMILLE;
   }
   const int64_t size = bytes < 0 ? assumed_bytes(role) : bytes;
@@ -469,10 +461,6 @@ int contribute_choose_tables(ContributeTable *tables, int count,
                               : find_wordmap(tables, count, table->lexicon);
       const bool wordmap_skipped =
           wordmap >= 0 && !tables[wordmap].chosen && tables[wordmap].requested;
-      if (role == CONTRIBUTE_TABLE_WIT && wordmap_skipped) {
-        skip_table(table, CONTRIBUTE_TABLE_NO_WORDMAP, 0, 0);
-        continue;
-      }
       ContributeTable *dependency = NULL;
       if (role == CONTRIBUTE_TABLE_RIT) {
         if (wordmap < 0 || wordmap_skipped) {
