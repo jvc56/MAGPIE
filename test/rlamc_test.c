@@ -93,6 +93,7 @@
 #include <math.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2458,6 +2459,7 @@ static void test_rlamc_lamc_fit_chooses_length_scale(void) {
       }
     }
     free(means);
+    assert(best_multiple >= 0);
     if (getenv("RLAMC_TEST_DEBUG")) {
       (void)fprintf(stderr,
                     "LENGTH seed %d refit gap %g best multiple %g gap at 1 "
