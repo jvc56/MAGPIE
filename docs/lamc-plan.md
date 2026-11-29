@@ -564,8 +564,8 @@ gain.
 This summary records Phase 1 as it stood when it was finished. Its
 defaults have changed since: the search now considers every play
 (`-lamcfloor` 1000, `-lamcuniverse` 100000) at any bag (`-lamcmaxbag`
-1000), sample reuse (`-lamcreuse`) is off because it caused the bag 12–19
-loss, and `-lamcrefine` is on. [How a search runs](#how-a-search-runs)
+1000), sample reuse (`-lamcreuse`) was removed because it caused the bag
+12–19 loss, and `-lamcrefine` is on. [How a search runs](#how-a-search-runs)
 gives the current defaults, and `RLAMC.md` the current results.
 
 Phase 1 works, and it helps only a little and only late in the game.
@@ -616,7 +616,6 @@ it stays behind `-lamc` and should not become a default.
 | `src/def/lamc_defs.h`, `src/ent/lamc_args.h` | Kernel and proposal enums, defaults, `LamcArgs` (a field of `SimArgs`) |
 | `src/impl/lamc.c/.h` | The search: universe, embedding, rounds, fit, proposals, candidates |
 | `src/impl/random_variable.c/.h` | Two new types: `RANDOM_VARIABLES_SUBSET`, a view of some arms of another random variable that can accumulate their samples, and `RANDOM_VARIABLES_TABLE`, which replays recorded samples |
-| `src/ent/sim_results.c/.h` | `sim_results_reset_from_plays`, which seeds a sim with plays' statistics and seed streams from another |
 | `src/impl/simmer.c` | The hook: after inference, before the standard sim |
 | `test/lamc_test.c` | The `lamc` CI test and the `lamcreplay` and `lamcautoplay` on-demand tests |
 
@@ -684,10 +683,8 @@ better, and those are the defaults now.
    (`-lamcfinalall`, on) or among the evaluated ones. There are as many as
    the sim would simulate, unless `-lamcfinal` says otherwise.
 9. **The sim** of the candidates runs as usual, with what is left of the
-   rollouts and time. With `-lamcreuse` (off), it resumes from the search's
-   samples of the candidates (their statistics and seed streams); otherwise
-   it starts over with other seeds, so that plays the search favored for
-   lucky draws do not get those draws again. Plays the sim protects from
+   rollouts and time. It starts over with other seeds, so that plays the
+   search favored for lucky draws do not get those draws again. Plays the sim protects from
    pruning (those `snoprune` names, and `analyze`'s actual play) are always
    in the sim's plays, added if the search left them out; plays added with
    `addmoves` are not protected.
@@ -707,7 +704,7 @@ sample.
   statistics and seed streams, and the sim picks its play from those, so
   the search's samples count. BAI could then set a play aside after a few
   poor samples of its own while the mixed mean still ranked it first; this
-  was the bag 12–19 loss, and `-lamcreuse` is now off by default.
+  was the bag 12–19 loss, and `-lamcreuse` was turned off, then removed.
 - **One `SimResults` for the search, over the universe,** instead of one that
   grows: every play in the universe has its seed stream from the start, so
   nothing needs appending.
@@ -1156,8 +1153,8 @@ results, as they should.
    the features only partly see: whether a play empties the bag, what the
    opponent can go out with, and what a play leaves for the last draw.
 7. **Let BAI count the search's samples.** (Historical: this described
-   `-lamcreuse true`, which is now off by default because of the bag 12-19
-   loss; the final sim starts fresh, from a salted seed.) With reuse, the
+   `-lamcreuse true`, which was turned off because of the bag 12-19 loss and
+   then removed; the final sim starts fresh, from a salted seed.) With reuse, the
    final sim resumed from the search's samples for its statistics, but BAI's
    own stopping rule started from zero. See
    [Letting BAI count the search's samples](#letting-bai-count-the-searchs-samples).
@@ -1166,6 +1163,10 @@ results, as they should.
    policy is most likely wrong, is where to test adaptive responses first.
 
 ### Letting BAI count the search's samples
+
+(Historical: `-lamcreuse`, `sim_results_reset_from_plays` and
+`lamc_reset_final_results` have been removed, and this design was never
+built.)
 
 With `-lamcreuse`, the final sim starts its plays from the search's
 statistics and seed streams (`sim_results_reset_from_plays`), and the sim

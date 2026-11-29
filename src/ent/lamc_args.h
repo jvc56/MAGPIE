@@ -52,14 +52,6 @@ typedef struct LamcArgs {
   // Then this many exchanges, the best by the selection score below, so
   // that a prior linear in static equity cannot leave every exchange out.
   int final_exchanges;
-  // Whether the sim of the candidates continues the samples the search took
-  // of them, instead of starting over with other seeds. Off by default: BAI
-  // starts its own statistics from zero, so it can set aside a play after a
-  // few poor samples of its own while the sim's ranking, which also holds
-  // the search's samples, still puts it first. The search keeps plays whose
-  // samples were lucky, so such a play is often chosen on a handful of
-  // samples (docs/lamc-plan.md, "Letting BAI count the search's samples").
-  bool reuse_samples;
   // Whether a search that ends with rollouts left in its share spends them
   // on the plays whose place relative to the cut for the candidates is least
   // certain: rounds of shallow_samples for the pool_size plays whose
@@ -109,7 +101,6 @@ static inline void lamc_args_set_defaults(LamcArgs *args) {
   args->final_exchanges = 0;
   args->refine = true;
   args->final_z = 0.0;
-  args->reuse_samples = false;
   args->proposal = LAMC_PROPOSAL_ACQUIRE;
   args->kernel = GP_KERNEL_MATERN52;
   args->length_scale = LAMC_DEFAULT_LENGTH_SCALE;

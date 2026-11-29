@@ -961,8 +961,7 @@ static uint64_t lamc_test_sim(const int num_threads, const char *extra,
 static void test_lamc_sim(void) {
   const char *const variants[] = {
       "", "-lamcproposal acquire", "-lamccycle true -sbagcycle false",
-      ("-lamcreuse true -lamcequitymean true -lamcfinalall true "
-       "-lamcfinalstatic 3")};
+      "-lamcequitymean true -lamcfinalall true -lamcfinalstatic 3"};
   for (int variant_idx = 0; variant_idx < 4; variant_idx++) {
     const uint64_t one = lamc_test_sim(1, variants[variant_idx], NULL);
     const uint64_t several = lamc_test_sim(4, variants[variant_idx], NULL);
@@ -1469,19 +1468,14 @@ static void test_lamc_time_cut_round(void) {
 // The plays the sim simulates after a LAMC search: its 6 candidates and the
 // play snoprune protects, the gen list's last, which the search does not
 // pick. Each play once, and the protected one never pruned: BAI tops it up
-// to the winner's rollouts. With reuse, the sim resumes from the search's
-// samples.
-static void test_lamc_sim_keeps_protected_play(const bool reuse) {
-  char *settings = get_formatted_string(
+// to the winner's rollouts.
+static void test_lamc_sim_keeps_protected_play(void) {
+  Config *config = config_create_or_die(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-numplays 30 -plies 2 -threads 1 -iterations 1200 "
       "-minplayiterations 10 -scond none -tlim 0 -seed 42 -lamc true "
       "-lamcpool 8 -lamckeep 2 -lamcshallow 3 -lamcexplore 0.4 -lamcmaxbag "
-      "1000 -lamcfinal 6 -lamcfinalstatic 2 -lamcreuse %s -savesettings "
-      "false -hr false",
-      reuse ? "true" : "false");
-  Config *config = config_create_or_die(settings);
-  free(settings);
+      "1000 -lamcfinal 6 -lamcfinalstatic 2 -savesettings false -hr false");
   load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
   load_and_exec_config_or_die(config, "gen");
   const MoveList *gen_list = config_get_move_list(config);
@@ -1521,9 +1515,7 @@ static void test_lamc_sim_keeps_protected_play(const bool reuse) {
       protected_found++;
       const uint64_t protected_count =
           stat_get_num_samples(simmed_play_get_equity_stat(simmed_play));
-      // Resumed from the search, the winner's count includes the search's
-      // samples of it, and BAI tops up to what the winner took from BAI.
-      assert(reuse ? protected_count >= 10 : protected_count == winner_count);
+      assert(protected_count == winner_count);
     }
   }
   assert(protected_found == 1);
@@ -1569,7 +1561,7 @@ static void test_lamc_sim_draws_other_seeds(void) {
       "-minplayiterations %d -scond none -tlim 0 -seed 42 -sinfer false "
       "-sbagcycle false -rlamc off -lamc true -lamcpool %d -lamckeep 2 "
       "-lamcshallow %d -lamcexplore 0.4 -lamcmaxbag 1000 -lamccycle false "
-      "-lamcrefine false -lamcreuse false -savesettings false -hr false",
+      "-lamcrefine false -savesettings false -hr false",
       LAMC_TEST_SALT_PLAYS, iterations, LAMC_TEST_SALT_SHALLOW,
       LAMC_TEST_SALT_POOL, LAMC_TEST_SALT_SHALLOW);
   Config *config = config_create_or_die(settings);
@@ -1607,12 +1599,8 @@ static void test_lamc_sim_draws_other_seeds(void) {
          (uint64_t)LAMC_TEST_SALT_POOL * LAMC_TEST_SALT_SHALLOW);
   const int num_candidates = move_list_get_count(candidates);
   assert(num_candidates == LAMC_TEST_SALT_PLAYS);
-  SimArgs final_args = sim_args;
-  final_args.move_list = candidates;
-  SimResults *search_results = sim_results_create(0.0);
-  lamc_reset_final_results(ctx, &final_args, search_results);
-  const int num_search_plays = sim_results_get_number_of_plays(search_results);
-  assert(num_search_plays == LAMC_TEST_SALT_PLAYS);
+  // The search's results hold every built play, k at index k.
+  const SimResults *search_results = lamc_get_search_results(ctx);
   for (int bai_idx = 0; bai_idx < LAMC_TEST_SALT_PLAYS; bai_idx++) {
     const SimmedPlay *bai_play =
         sim_results_get_simmed_play(bai_results, bai_idx);
@@ -1621,9 +1609,9 @@ static void test_lamc_sim_draws_other_seeds(void) {
     assert(bai_samples == LAMC_TEST_SALT_SHALLOW);
     const double bai_mean = stat_get_mean(bai_stat);
     int found = 0;
-    for (int search_idx = 0; search_idx < LAMC_TEST_SALT_PLAYS; search_idx++) {
-      const SimmedPlay *search_play =
-          sim_results_get_simmed_play(search_results, search_idx);
+    for (int rank = 0; rank < num_candidates; rank++) {
+      const SimmedPlay *search_play = sim_results_get_simmed_play(
+          search_results, lamc_get_candidate(ctx, rank));
       if (compare_moves_without_equity(simmed_play_get_move(bai_play),
                                        simmed_play_get_move(search_play),
                                        true) != -1) {
@@ -1638,7 +1626,6 @@ static void test_lamc_sim_draws_other_seeds(void) {
     }
     assert(found == 1);
   }
-  sim_results_destroy(search_results);
   lamc_ctx_destroy(ctx);
   config_destroy(config);
 }
@@ -2618,8 +2605,7 @@ void test_lamc(void) {
   test_lamc_universe_keeps_pass();
   test_lamc_max_bag_counts_real_bag();
   test_lamc_finds_planted_exchanges();
-  test_lamc_sim_keeps_protected_play(false);
-  test_lamc_sim_keeps_protected_play(true);
+  test_lamc_sim_keeps_protected_play();
   test_lamc_two_stage();
   test_lamc_sim_draws_other_seeds();
   test_lamc_sim();
@@ -2641,7 +2627,6 @@ void test_lamc(void) {
 //   LAMC_REPLAY_SAMPLES    samples per play for the methods (default 150)
 //   LAMC_REPLAY_THREADS    threads (default: the cores)
 //   LAMC_REPLAY_STAGE      late for 1 to 20 tiles in the bag (default: mid)
-//   LAMC_REPLAY_REUSE      1 for final choices that count the search's samples
 //   LAMC_REPLAY_FIRST_GAME games to skip, for a fresh set of positions
 //   LAMC_REPLAY_VARIANTS   |-separated LAMC option lists, each one variant
 
@@ -2659,8 +2644,6 @@ typedef struct ReplayShared {
   int samples_per_play;
   int baseline_plays;
   int num_threads;
-  // Whether the variant's final choice counts the search's samples too.
-  bool reuse_samples;
   SimArgs base_sim_args;
   ThreadControl *thread_control;
   // The variant being evaluated, and the budget.
@@ -2766,36 +2749,6 @@ static int replay_choose(RandomVariables *table, const int *plays,
       sum += rvs_sample(table, (uint64_t)plays[play_idx], 0, NULL);
     }
     const double mean = count > 0 ? sum / (double)count : 0.0;
-    if (mean > best_mean) {
-      best_mean = mean;
-      best = play_idx;
-    }
-  }
-  return best;
-}
-
-// Like replay_choose, but each play's mean also counts the samples the search
-// already took of it, which come first in its row of the table.
-static int replay_choose_reusing(const ReplayPosition *position,
-                                 const int samples_per_play,
-                                 RandomVariables *table, const LamcCtx *ctx,
-                                 const int *plays, const int num_plays,
-                                 const uint64_t count) {
-  int best = 0;
-  double best_mean = -INFINITY;
-  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
-    const uint64_t taken = lamc_get_play_samples(ctx, plays[play_idx]);
-    for (uint64_t sample = 0; sample < count; sample++) {
-      rvs_sample(table, (uint64_t)plays[play_idx], 0, NULL);
-    }
-    const uint64_t total = taken + count;
-    double sum = 0;
-    for (uint64_t sample = 0; sample < total; sample++) {
-      sum +=
-          position
-              ->samples[(uint64_t)plays[play_idx] * samples_per_play + sample];
-    }
-    const double mean = total > 0 ? sum / (double)total : 0.0;
     if (mean > best_mean) {
       best_mean = mean;
       best = play_idx;
@@ -2949,11 +2902,7 @@ static void *replay_evaluate_worker(void *data) {
     const uint64_t spent = lamc_get_search_rollouts(ctx);
     const uint64_t left = shared->budget > spent ? shared->budget - spent : 0;
     const int variant_choice =
-        shared->reuse_samples
-            ? replay_choose_reusing(position, shared->samples_per_play, table,
-                                    ctx, plays, num_finalists,
-                                    left / num_finalists)
-            : replay_choose(table, plays, num_finalists, left / num_finalists);
+        replay_choose(table, plays, num_finalists, left / num_finalists);
     shared->variant_regret[pos_idx] =
         true_best - position->truth[plays[variant_choice]];
     shared->variant_set_regret[pos_idx] =
@@ -3068,7 +3017,6 @@ void test_lamc_replay(void) {
   shared.samples_per_play = samples_per_play;
   shared.baseline_plays = baseline_plays;
   shared.num_threads = num_threads;
-  shared.reuse_samples = replay_env_int("LAMC_REPLAY_REUSE", 0) != 0;
   shared.thread_control = config_get_thread_control(config);
   shared.positions = calloc_or_die(num_positions, sizeof(ReplayPosition));
   config_fill_sim_args(config, NULL, NULL, NULL, NULL, &shared.base_sim_args);

@@ -371,7 +371,6 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
   const uint64_t original_lamc_sample_limit =
       sim_args->bai_options.sample_limit;
   const double original_time_limit = sim_args->bai_options.time_limit_seconds;
-  const bool original_resume_results = sim_args->resume_results;
   int *original_arm_avoid_prune = sim_args->bai_options.arm_avoid_prune;
   bool searched = false;
   if (sim_args->lamc_args.enabled && root_bag > 0 &&
@@ -384,17 +383,7 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
       searched = true;
       sim_args->move_list =
           sim_protect_plays(sim_args, *sim_ctx, original_move_list, candidates);
-      if (sim_args->lamc_args.reuse_samples) {
-        // The sim resumes from the search's samples of its candidates, so
-        // what simulate sets up for a fresh sim is set here.
-        lamc_reset_final_results((*sim_ctx)->lamc_ctx, sim_args, sim_results);
-        sim_results_set_rack(sim_results, move_list_get_rack(candidates));
-        sim_results_set_known_opp_rack(sim_results, sim_args->known_opp_rack);
-        sim_results_set_num_infer_leaves(sim_results, num_infer_leaves);
-        sim_args->resume_results = true;
-      } else {
-        sim_args->seed = original_seed ^ SIM_LAMC_SEED_SALT;
-      }
+      sim_args->seed = original_seed ^ SIM_LAMC_SEED_SALT;
       const uint64_t minimum_left =
           (uint64_t)move_list_get_count(sim_args->move_list) *
           sim_args->bai_options.sample_minimum;
@@ -471,7 +460,6 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     sim_args->seed = original_seed;
     sim_args->bai_options.sample_limit = original_lamc_sample_limit;
     sim_args->bai_options.time_limit_seconds = original_time_limit;
-    sim_args->resume_results = original_resume_results;
   }
 }
 

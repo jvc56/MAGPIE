@@ -1685,13 +1685,6 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
             "With more, the simulation takes the top plays by static equity "
             "as usual. 1000 (always search) by default.";
     break;
-  case ARG_TOKEN_LAMC_REUSE:
-    usages[0] = "<true_or_false>";
-    examples[0] = "true";
-    *text = "Specifies whether the simulation of LAMC's plays continues the "
-            "samples the search took of them. Otherwise it starts over with "
-            "other seeds. Off by default.";
-    break;
   case ARG_TOKEN_LAMC_STATIC_FINALISTS:
     usages[0] = "<number_of_plays>";
     examples[0] = "8";
@@ -3717,7 +3710,6 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_LAMC_EQUITY_MEAN:
     case ARG_TOKEN_LAMC_FINAL_ALL:
     case ARG_TOKEN_LAMC_MAX_BAG:
-    case ARG_TOKEN_LAMC_REUSE:
     case ARG_TOKEN_LAMC_STATIC_FINALISTS:
     case ARG_TOKEN_LAMC_FINAL_EXCHANGES:
     case ARG_TOKEN_LAMC_REFINE:
@@ -15211,8 +15203,6 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
                    error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_MAX_BAG, 0, LAMC_MAX_BAG,
                   &args->max_bag, error_stack);
-  config_load_bool(config, ARG_TOKEN_LAMC_REUSE, &args->reuse_samples,
-                   error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_STATIC_FINALISTS, 0,
                   LAMC_MAX_POOL_SIZE, &args->static_finalists, error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_FINAL_EXCHANGES, 0, LAMC_MAX_POOL_SIZE,
@@ -18042,7 +18032,6 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_LAMC_EQUITY_MEAN, "lamcequitymean", 1, 1);
   arg(ARG_TOKEN_LAMC_FINAL_ALL, "lamcfinalall", 1, 1);
   arg(ARG_TOKEN_LAMC_MAX_BAG, "lamcmaxbag", 1, 1);
-  arg(ARG_TOKEN_LAMC_REUSE, "lamcreuse", 1, 1);
   arg(ARG_TOKEN_LAMC_STATIC_FINALISTS, "lamcfinalstatic", 1, 1);
   arg(ARG_TOKEN_LAMC_FINAL_EXCHANGES, "lamcfinalexch", 1, 1);
   arg(ARG_TOKEN_LAMC_REFINE, "lamcrefine", 1, 1);
@@ -18631,7 +18620,6 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_LAMC_EQUITY_MEAN:
     case ARG_TOKEN_LAMC_FINAL_ALL:
     case ARG_TOKEN_LAMC_MAX_BAG:
-    case ARG_TOKEN_LAMC_REUSE:
     case ARG_TOKEN_LAMC_STATIC_FINALISTS:
     case ARG_TOKEN_LAMC_FINAL_EXCHANGES:
     case ARG_TOKEN_LAMC_REFINE:

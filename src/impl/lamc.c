@@ -981,6 +981,10 @@ uint64_t lamc_get_search_rollouts(const LamcCtx *ctx) {
   return samples * ctx->rollouts_per_sample;
 }
 
+const SimResults *lamc_get_search_results(const LamcCtx *ctx) {
+  return ctx->explore_results;
+}
+
 int lamc_search(LamcCtx *ctx, const LamcArgs *args, RandomVariables *base_rvs,
                 const LamcSearchLimits *limits) {
   Timer timer;
@@ -1196,35 +1200,6 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
   atomic_fetch_add(&lamc_total_finalists_outside_static,
                    (uint64_t)report->finalists_outside_static);
   return ctx->finalists;
-}
-
-void lamc_reset_final_results(LamcCtx *ctx, const SimArgs *sim_args,
-                              SimResults *sim_results) {
-  // The sim's plays are sorted, not in the candidates' rank order, and may
-  // include plays the sim protects that are not candidates: each takes the
-  // search's samples of the candidate it is, if that one was evaluated.
-  const MoveList *plays = sim_args->move_list;
-  const int num_plays = move_list_get_count(plays);
-  const int num_candidates = move_list_get_count(ctx->finalists);
-  if (ctx->universe_capacity < num_plays) {
-    log_fatal("LAMC cannot resume %d plays, more than its universe of %d",
-              num_plays, ctx->universe_capacity);
-  }
-  for (int play_rank = 0; play_rank < num_plays; play_rank++) {
-    const Move *play = move_list_get_move(plays, play_rank);
-    ctx->next_pool[play_rank] = -1;
-    for (int rank = 0; rank < num_candidates; rank++) {
-      const int play_idx = lamc_get_candidate(ctx, rank);
-      if (compare_moves_without_equity(
-              play, move_list_get_move(ctx->universe, play_idx), true) == -1) {
-        ctx->next_pool[play_rank] = ctx->is_evaluated[play_idx] ? play_idx : -1;
-        break;
-      }
-    }
-  }
-  sim_results_reset_from_plays(sim_results, plays, ctx->explore_results,
-                               ctx->next_pool, sim_args->num_plies,
-                               sim_args->seed, sim_args->use_heat_map);
 }
 
 void lamc_note_choice(const LamcCtx *ctx, const Move *chosen,

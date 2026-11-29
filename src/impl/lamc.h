@@ -113,11 +113,9 @@ typedef struct LamcReport {
 const MoveList *lamc_choose_candidates(const SimArgs *sim_args, LamcCtx **ctx,
                                        int baseline_plays, LamcReport *report);
 
-// Resets sim_results to the candidates of the last lamc_choose_candidates,
-// each carrying the samples the search took of it, so that the sim of the
-// candidates can resume from them instead of starting over.
-void lamc_reset_final_results(LamcCtx *ctx, const SimArgs *sim_args,
-                              SimResults *sim_results);
+// For tests: the results the last search's samples went to, whose play k
+// is the built play k.
+const SimResults *lamc_get_search_results(const LamcCtx *ctx);
 
 // Totals over every search since the last reset, for experiments: the
 // searches, their rollouts, and how often the sim then chose a play outside
