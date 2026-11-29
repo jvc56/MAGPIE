@@ -1952,13 +1952,17 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
                             (uint64_t)worker->num_evaluated,
                             memory_order_relaxed);
   // The best evaluated play by the surrogate's mean, or by its own mean
-  // without a fit.
+  // without a fit. With the bag empty, a play's own mean is its exact value
+  // (every rollout of it is the same game; see rlamc_set_twin_offsets), and
+  // the surrogate, whose rollout variance floor counts the small differences
+  // between such values as noise, would pull them toward the static line.
+  const bool exact_means = bag_get_letters(game_get_bag(worker->game)) == 0;
   int best = worker->evaluated[0];
   double best_value = -INFINITY;
   for (int eval_idx = 0; eval_idx < worker->num_evaluated; eval_idx++) {
     const int play_idx = worker->evaluated[eval_idx];
     double value = 0.0;
-    if (fitted) {
+    if (fitted && !exact_means) {
       rlamc_posterior(worker, num_columns, play_idx, &value, NULL);
     } else {
       value = worker->play_sums[play_idx] / worker->play_counts[play_idx];

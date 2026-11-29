@@ -1850,6 +1850,71 @@ static void test_rlamc_twins_chosen_by_own_rollouts(void) {
   config_destroy(config);
 }
 
+// With the bag empty, the other rack is known and a depth 1 rollout is one
+// deterministic game, so each evaluated play's mean is its exact value, and
+// the search chooses by those values. At this empty-bag position (from a
+// depth 1 rollout of NWL23 game 55430 at turn 21) the values of the plays
+// that lose differ only in spread, by less than the surrogate's rollout
+// variance floor; choosing by the surrogate's posterior, which shrinks them
+// toward the static line, took a play worth 0.0088 less than the best.
+static void test_rlamc_empty_bag_chosen_by_exact_values(void) {
+  Config *config = config_create_or_die(
+      "set -wmp true -s1 equity -s2 equity -r1 all -r2 all -threads 1 "
+      "-savesettings false -hr false");
+  load_and_exec_config_or_die(
+      config, "cgp VIRGA2O3V3/I3BARITONES2/N1J4DAN1GO2/C1UMMA1I2HAW2/"
+              "A1D1aL1AG1ON3/2Y1C3OHO4/4A3PEER3/4BARFI1YE3/4R3K2P3/"
+              "4EXIT2QUIZ1/4r4WIT1OF/8LOSE1NU/9E1D1EN/13S1/15 "
+              "DELRSTU/EEEILTT 339/392 0 -lex NWL23;");
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  RlamcArgs args;
+  rlamc_args_parse("dcache=0", &args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  assert(args.levels[0].lamc_search);
+  const Game *game = config_get_game(config);
+  assert(bag_get_letters(game_get_bag(game)) == 0);
+  const RlamcEval eval = {
+      .win_pcts = config_get_win_pcts(config),
+      .utility_w_winpct = 1.0,
+      .utility_w_spread = 0.5,
+      .utility_spread_scale = 100.0,
+      .finish_endgame = true,
+      .finish_max_bag = 0,
+  };
+  CrossSetCache *cross_set_cache = cross_set_cache_create(16);
+  RlamcWorker *worker = rlamc_worker_create(game, cross_set_cache);
+  rlamc_worker_reset(worker, 12345);
+  const Move *chosen = rlamc_choose_move(worker, &args, &eval, game, 1, NULL);
+  const MoveList *plays = rlamc_get_plays(worker);
+  double best_value = -INFINITY;
+  double chosen_value = NAN;
+  for (int eval_idx = 0; eval_idx < rlamc_get_num_evaluated(worker);
+       eval_idx++) {
+    const int play_idx = rlamc_get_evaluated(worker, eval_idx);
+    int count = 0;
+    double sum = 0.0;
+    double squares = 0.0;
+    rlamc_get_play_samples(worker, play_idx, &count, &sum, &squares);
+    assert(count > 0);
+    const double value = sum / count;
+    // Every rollout of the play is the same game.
+    assert(fabs(squares / count - value * value) < 1e-12);
+    best_value = fmax(best_value, value);
+    if (compare_moves_without_equity(move_list_get_move(plays, play_idx),
+                                     chosen, true) == -1) {
+      chosen_value = value;
+    }
+  }
+  assert(!isnan(chosen_value));
+  assert(chosen_value == best_value);
+  rlamc_worker_destroy(worker);
+  cross_set_cache_destroy(cross_set_cache);
+  config_destroy(config);
+}
+
 // A bag-6 position from a depth 1 rollout of NWL23 game 55430 at turn 21.
 #define RLAMC_TEST_BAG6_CGP                                                    \
   "VIRGA2O3V3/4BARITONES2/2J4D3GO2/2UMMA1I2HAW2/2D1aL1AG1ON3/2Y1C3OHO4/"       \
@@ -2463,6 +2528,7 @@ void test_rlamc(void) {
   test_rlamc_caches_match_fresh();
   test_rlamc_decision_cache_matches_fresh();
   test_rlamc_twins_chosen_by_own_rollouts();
+  test_rlamc_empty_bag_chosen_by_exact_values();
   test_rlamc_noisy_twins_ranked_by_surrogate();
   test_rlamc_lamc_chooses_by_posterior();
   test_rlamc_lamc_first_pool_spreads();
