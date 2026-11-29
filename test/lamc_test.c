@@ -1367,7 +1367,7 @@ static void test_lamc_refine_cut(void) {
   config_destroy(config);
 }
 
-// The pass's equity is a sentinel below every floor, yet it is a play the
+// The pass's equity is a sentinel below every play's, yet it is a play the
 // search must be able to hand on, also when -lamcuniverse caps the plays
 // generated and the pass, generated last, falls off the full list.
 static void lamc_test_universe_pass(const char *extra, const int max_plays) {
@@ -1399,10 +1399,10 @@ static void lamc_test_universe_pass(const char *extra, const int max_plays) {
 
 static void test_lamc_universe_keeps_pass(void) {
   lamc_test_universe_pass("", 100000);
-  // Every play within the floor, and fewer places than plays.
-  lamc_test_universe_pass("-lamcuniverse 50 -lamcfloor 1000", 50);
-  // The floor below the cap.
-  lamc_test_universe_pass("-lamcuniverse 400 -lamcfloor 5", 400);
+  // Fewer places than plays.
+  lamc_test_universe_pass("-lamcuniverse 50", 50);
+  // Few places.
+  lamc_test_universe_pass("-lamcuniverse 5", 5);
 }
 
 // A search stopped during its first round, as a stop request or a time
@@ -2928,7 +2928,7 @@ void test_lamc_replay(void) {
   char *settings = get_formatted_string(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-plies 2 -threads 1 -sbagcycle false -sinfer false -lamc true "
-      "-lamcuniverse %d -lamcfloor 1000 -savesettings false -hr false",
+      "-lamcuniverse %d -savesettings false -hr false",
       universe);
   Config *config = config_create_or_die(settings);
   free(settings);
@@ -2984,7 +2984,7 @@ void test_lamc_replay(void) {
       char *variant_settings = get_formatted_string(
           "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
           "-plies 2 -threads 1 -sbagcycle false -sinfer false -lamc true "
-          "-lamcuniverse %d -lamcfloor 1000 -savesettings false -hr false %s",
+          "-lamcuniverse %d -savesettings false -hr false %s",
           universe, variant);
       Config *variant_config = config_create_or_die(variant_settings);
       free(variant_settings);

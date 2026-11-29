@@ -1534,8 +1534,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     examples[0] = "true";
     examples[1] = "false";
     *text = "Specifies whether Locally Adaptive Monte Carlo (LAMC) picks "
-            "the plays a simulation simulates. It embeds every play within "
-            "lamcfloor points of the best, and the pass, in a space of "
+            "the plays a simulation simulates. It embeds every play, up to "
+            "lamcuniverse of them, and the pass, in a space of "
             "features, samples a pool of the best plays by static equity "
             "and plays spread over that space with a few rollouts each, "
             "and fits a Gaussian process from features to utility (win% "
@@ -1590,12 +1590,6 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     examples[0] = "0.3";
     *text = "Specifies the share of a simulation's iterations and time LAMC "
             "may search with.";
-    break;
-  case ARG_TOKEN_LAMC_FLOOR:
-    usages[0] = "<points>";
-    examples[0] = "30";
-    *text = "Specifies how far below the best static equity LAMC considers "
-            "plays, in points. 1000 (every play) by default.";
     break;
   case ARG_TOKEN_LAMC_UNIVERSE:
     usages[0] = "<number_of_plays>";
@@ -3628,7 +3622,6 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_LAMC_ROUNDS:
     case ARG_TOKEN_LAMC_STABLE:
     case ARG_TOKEN_LAMC_EXPLORE:
-    case ARG_TOKEN_LAMC_FLOOR:
     case ARG_TOKEN_LAMC_UNIVERSE:
     case ARG_TOKEN_LAMC_EVALUATED:
     case ARG_TOKEN_LAMC_FINALISTS:
@@ -15105,8 +15098,6 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
                   &args->stable_rounds, error_stack);
   config_load_double(config, ARG_TOKEN_LAMC_EXPLORE, 0.01, 0.95,
                      &args->explore_share, error_stack);
-  config_load_double(config, ARG_TOKEN_LAMC_FLOOR, 0.0, 1000.0,
-                     &args->equity_floor, error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_UNIVERSE, 2, LAMC_MAX_UNIVERSE,
                   &args->max_universe, error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_EVALUATED, 2, LAMC_MAX_EVALUATED,
@@ -17888,7 +17879,6 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_LAMC_ROUNDS, "lamcrounds", 1, 1);
   arg(ARG_TOKEN_LAMC_STABLE, "lamcstable", 1, 1);
   arg(ARG_TOKEN_LAMC_EXPLORE, "lamcexplore", 1, 1);
-  arg(ARG_TOKEN_LAMC_FLOOR, "lamcfloor", 1, 1);
   arg(ARG_TOKEN_LAMC_UNIVERSE, "lamcuniverse", 1, 1);
   arg(ARG_TOKEN_LAMC_EVALUATED, "lamcevaluated", 1, 1);
   arg(ARG_TOKEN_LAMC_FINALISTS, "lamcfinal", 1, 1);
@@ -18467,7 +18457,6 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_LAMC_ROUNDS:
     case ARG_TOKEN_LAMC_STABLE:
     case ARG_TOKEN_LAMC_EXPLORE:
-    case ARG_TOKEN_LAMC_FLOOR:
     case ARG_TOKEN_LAMC_UNIVERSE:
     case ARG_TOKEN_LAMC_EVALUATED:
     case ARG_TOKEN_LAMC_FINALISTS:

@@ -563,9 +563,9 @@ gain.
 
 This summary records Phase 1 as it stood when it was finished. Its
 defaults have changed since: the search now considers every play
-(`-lamcfloor` 1000, `-lamcuniverse` 100000) at any bag (`-lamcmaxbag`
-1000), sample reuse (`-lamcreuse`) was removed because it caused the bag
-12–19 loss, and `-lamcrefine` is on. [How a search runs](#how-a-search-runs)
+(`-lamcuniverse` 100000; `-lamcfloor`, since removed, was raised to 1000)
+at any bag (`-lamcmaxbag` 1000), sample reuse (`-lamcreuse`) was removed
+because it caused the bag 12–19 loss, and `-lamcrefine` is on. [How a search runs](#how-a-search-runs)
 gives the current defaults, and `RLAMC.md` the current results.
 
 Phase 1 works, and it helps only a little and only late in the game.
@@ -634,8 +634,7 @@ floor; the recursive rollout work found searching every play at every bag
 better, and those are the defaults now.
 
 1. **Universe.** Every play by static equity, at most `-lamcuniverse`
-   (100000), within `-lamcfloor` (1000) points of the best, and the pass,
-   which is always kept, last. If there are no
+   (100000), and the pass, which is always kept, last. If there are no
    more than the sim would simulate anyway, the search does not run.
 2. **Embedding.** Each active feature's columns (`-lamcfeatures`; the
    default set is every feature but `equity` and `leavedups`), then every

@@ -251,41 +251,15 @@ static void lamc_build_universe(LamcCtx *ctx, const SimArgs *sim_args) {
     ctx->num_universe = 0;
     return;
   }
-  const Equity floor = move_get_equity(move_list_get_move(ctx->universe, 0)) -
-                       double_to_equity(sim_args->lamc_args.equity_floor);
-  int num_universe = 1;
-  while (num_universe < count && move_get_equity(move_list_get_move(
-                                     ctx->universe, num_universe)) >= floor) {
-    num_universe++;
+  // The pass's equity is a sentinel below any play's, so it sorts last. A
+  // universe filled to -lamcuniverse drops the play of lowest equity as each
+  // play past its capacity is generated, and the pass, generated last, is
+  // that play, so it takes the place of the last play.
+  const Move *last = move_list_get_move(ctx->universe, count - 1);
+  if (move_get_type(last) != GAME_EVENT_PASS) {
+    move_set_as_pass(ctx->universe->moves[count - 1]);
   }
-  // The pass's equity is a sentinel below any floor, so it is kept apart
-  // from the floor, last.
-  int pass_idx = -1;
-  for (int play_idx = 0; play_idx < count; play_idx++) {
-    if (move_get_type(move_list_get_move(ctx->universe, play_idx)) ==
-        GAME_EVENT_PASS) {
-      pass_idx = play_idx;
-      break;
-    }
-  }
-  if (pass_idx >= num_universe) {
-    Move *pass = ctx->universe->moves[pass_idx];
-    ctx->universe->moves[pass_idx] = ctx->universe->moves[num_universe];
-    ctx->universe->moves[num_universe] = pass;
-    num_universe++;
-  } else if (pass_idx < 0) {
-    // A universe filled to -lamcuniverse drops the play of lowest equity
-    // as each play past its capacity is generated, and the pass, generated
-    // last, is that play. It takes the place of a play below the floor, or
-    // of the last play kept.
-    if (num_universe == count) {
-      num_universe--;
-    }
-    move_set_as_pass(ctx->universe->moves[num_universe]);
-    num_universe++;
-  }
-  ctx->universe->count = num_universe;
-  ctx->num_universe = num_universe;
+  ctx->num_universe = count;
 }
 
 static double *lamc_row(const LamcCtx *ctx, const int universe_idx) {

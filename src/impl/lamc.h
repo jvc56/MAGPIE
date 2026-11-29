@@ -33,7 +33,7 @@ void lamc_ctx_destroy(LamcCtx *ctx);
 // The steps lamc_choose_candidates takes, for tests that replay recorded
 // samples instead of rolling out.
 
-// Generates the plays of sim_args' position within the equity floor, best by
+// Generates the plays of sim_args' position, at most -lamcuniverse, best by
 // static equity first, and the pass, last, and embeds them. Returns how many
 // there are.
 int lamc_build(LamcCtx *ctx, const SimArgs *sim_args);

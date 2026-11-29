@@ -27,9 +27,6 @@ typedef struct LamcArgs {
   int stable_rounds;
   // The share of the sim's rollouts, and of its time limit, exploring may use.
   double explore_share;
-  // Plays more than this many points of static equity below the best are not
-  // considered.
-  double equity_floor;
   // The most plays considered, best by static equity first.
   int max_universe;
   // The most plays evaluated: the surrogate's capacity.
@@ -70,7 +67,6 @@ static inline void lamc_args_set_defaults(LamcArgs *args) {
   args->max_rounds = LAMC_DEFAULT_MAX_ROUNDS;
   args->stable_rounds = LAMC_DEFAULT_STABLE_ROUNDS;
   args->explore_share = LAMC_DEFAULT_EXPLORE_SHARE;
-  args->equity_floor = LAMC_DEFAULT_EQUITY_FLOOR;
   args->max_universe = LAMC_DEFAULT_MAX_UNIVERSE;
   args->max_evaluated = LAMC_DEFAULT_MAX_EVALUATED;
   args->max_bag = LAMC_DEFAULT_MAX_BAG;

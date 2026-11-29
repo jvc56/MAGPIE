@@ -23,8 +23,8 @@ enum {
   LAMC_MAX_SHALLOW_SAMPLES = 1000,
   LAMC_MAX_ROUNDS = 1000,
   LAMC_MAX_UNIVERSE = 100000,
-  // By default LAMC considers every play: no limit on their number, on how
-  // far below the best they are (LAMC_DEFAULT_EQUITY_FLOOR) or on the bag.
+  // By default LAMC considers every play: no limit on their number or on
+  // the bag.
   // The recursive search work found the search over every play at any bag
   // best (RLAMC.md); the replay that first suggested 20 tiles had a
   // narrower search.
@@ -37,7 +37,6 @@ enum {
 };
 
 #define LAMC_DEFAULT_EXPLORE_SHARE 0.3
-#define LAMC_DEFAULT_EQUITY_FLOOR 1000.0
 #define LAMC_DEFAULT_LENGTH_SCALE 1.5
 #define LAMC_DEFAULT_UCB_BETA 1.0
 
