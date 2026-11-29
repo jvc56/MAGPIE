@@ -162,6 +162,9 @@ enum {
   RLAMC_TEST_EMPTY_BAG_CGPS = 2,
   // The length scale multiples a depth 1 LAMC fit chooses among.
   RLAMC_TEST_LENGTH_MULTIPLES = 3,
+  // The seeds the ls4 check searches with: 4 times the length scale is
+  // chosen at 2 of the first 12 (seeds 10 and 11).
+  RLAMC_TEST_LS4_SEEDS = 12,
 };
 
 // The relative slack a brute-force farthest pick allows a near tie, whose
@@ -189,6 +192,9 @@ static const double RLAMC_TEST_LINE_GAP = 1e-6;
 static const double RLAMC_TEST_LENGTH_SCALE = 1.5;
 static const double rlamc_test_length_multiples[RLAMC_TEST_LENGTH_MULTIPLES] = {
     0.5, 1.0, 2.0};
+// The same with 4 times too (ls4=1).
+static const double rlamc_test_length_multiples_4x[RLAMC_TEST_LENGTH_MULTIPLES +
+                                                   1] = {0.5, 1.0, 2.0, 4.0};
 static const double RLAMC_TEST_REFIT_TOLERANCE = 1e-9;
 static const double RLAMC_TEST_REFIT_GAP = 1e-4;
 
@@ -1439,9 +1445,15 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_parsed_level("dcache=1").decision_cache);
   assert(rlamc_test_parsed_level("lamc=0,share=1").share);
   assert(!rlamc_test_parsed_level("share=0").share);
-  const char *const switches[] = {"lamc", "fin", "pair", "dcache", "share"};
+  assert(!on.length_scale_4x);
+  assert(rlamc_test_parsed_level("ls4=1").length_scale_4x);
+  assert(!rlamc_test_parsed_level("ls4=0").length_scale_4x);
+  const char *const switches[] = {"lamc",   "fin",   "pair",
+                                  "dcache", "share", "ls4"};
   const char *const bad_values[] = {"2", "-1", "x"};
-  for (int switch_idx = 0; switch_idx < 5; switch_idx++) {
+  for (int switch_idx = 0;
+       switch_idx < (int)(sizeof(switches) / sizeof(switches[0]));
+       switch_idx++) {
     for (int bad_idx = 0; bad_idx < 3; bad_idx++) {
       char *spec = get_formatted_string("%s=%s", switches[switch_idx],
                                         bad_values[bad_idx]);
@@ -2992,6 +3004,41 @@ static void test_rlamc_lamc_fit_chooses_length_scale(void) {
   rlamc_test_gap_probe_destroy(&probe);
 }
 
+// With ls4=1, a depth 1 LAMC fit chooses its length scale among 0.5, 1, 2 and
+// 4 times RLAMC_LENGTH_SCALE: the search's posterior is a refit over those
+// four, and at some seeds 4 times is chosen, where a refit over the default
+// three predicts otherwise (2 of 64 seeds at this bag 3 position, none at
+// JOSH2).
+static void test_rlamc_lamc_fit_offers_4x_length_scale(void) {
+  RlamcTestGapProbe probe;
+  rlamc_test_lamc_probe_create(
+      &probe,
+      "cgp BEDEL10/R1R9U2/O1IT1Q5OM2/W1BIDI4YUM2/N2XI5AT3/E3G4T1R3/"
+      "S1VOILE2OKA3/T3T1DISPACED1/9AWE1O1/9Z1s1FA/14R/13GO/13AH/"
+      "3JUVIE4UTA/INRO3FLENCHES ?ANNOPY/AEGILNS 344/368 0 -lex CSW21",
+      "plies=0,lamc=1,dcache=0,ls4=1");
+  assert(probe.args.levels[0].length_scale_4x);
+  int four_chosen = 0;
+  for (uint64_t seed = 1; seed <= RLAMC_TEST_LS4_SEEDS; seed++) {
+    rlamc_choose_move(probe.worker, &probe.args, &probe.eval, probe.game, seed,
+                      NULL);
+    const int num_plays = move_list_get_count(rlamc_get_plays(probe.worker));
+    double *means = malloc_or_die(sizeof(double) * (size_t)num_plays);
+    (void)rlamc_test_refit(&probe, rlamc_test_length_multiples_4x,
+                           RLAMC_TEST_LENGTH_MULTIPLES + 1, means);
+    assert(rlamc_test_unsampled_gap(&probe, means) <
+           RLAMC_TEST_REFIT_TOLERANCE);
+    (void)rlamc_test_refit(&probe, rlamc_test_length_multiples,
+                           RLAMC_TEST_LENGTH_MULTIPLES, means);
+    if (rlamc_test_unsampled_gap(&probe, means) > RLAMC_TEST_REFIT_GAP) {
+      four_chosen++;
+    }
+    free(means);
+  }
+  assert(four_chosen > 0);
+  rlamc_test_gap_probe_destroy(&probe);
+}
+
 // After a round, a depth 1 LAMC search keeps its keep best evaluated plays by
 // the surrogate's mean and fills the rest of the next pool with the
 // unevaluated plays of highest upper confidence bound (the surrogate's mean
@@ -3314,6 +3361,7 @@ void test_rlamc(void) {
   test_rlamc_lamc_rounds_propose_by_upper_bound();
   test_rlamc_lamc_prior_line_weighted();
   test_rlamc_lamc_fit_chooses_length_scale();
+  test_rlamc_lamc_fit_offers_4x_length_scale();
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
   test_rlamc_autoplay_player_settings();

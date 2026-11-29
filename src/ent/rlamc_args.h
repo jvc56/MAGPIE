@@ -134,6 +134,10 @@ typedef struct RlamcLevel {
   // from an empty bag, and score the position after their plies as rollouts
   // without -sfinish do.
   bool skip_finish;
+  // Experimental, off by default: whether a LAMC search's fits also offer 4
+  // times the length scale, as the depth 0 search's do (0.5, 1, 2 and 4
+  // times it instead of 0.5, 1 and 2).
+  bool length_scale_4x;
 } RlamcLevel;
 
 typedef struct RlamcArgs {
@@ -166,6 +170,7 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->ucb_beta = 1.0;
   args->paired = false;
   args->skip_finish = false;
+  args->length_scale_4x = false;
 }
 
 static inline void rlamc_args_set_defaults(RlamcArgs *args) {

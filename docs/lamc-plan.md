@@ -1612,7 +1612,9 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   of static equity below the best), `alloc`
   (`uniform` or `race`), `z`, `switch`, `share` (0/1), `dcache` (0/1),
   `lamc` (0/1, with `pool`, `keep`, `rounds`,
-  `beta`), `universe`, `seeds`, `fin`, `pair`. Levels are
+  `beta`), `universe`, `seeds`, `fin`, `pair`, and, experimental and
+  off by default, `ls4` (1: the fits also offer 4 times the length scale).
+  Levels are
   separated by `/`: each level
   starts from the settings of the one before it, and its search chooses
   the plays at its `plies` of the recursive rollouts of the level before it.

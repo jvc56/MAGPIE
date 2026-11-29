@@ -95,6 +95,8 @@ static int rlamc_equity_rank_compare(const void *a, const void *b) {
 // The multiples of RLAMC_LENGTH_SCALE each fit of the LAMC search chooses
 // among.
 static const double rlamc_length_multiples[] = {0.5, 1.0, 2.0};
+// The same with 4 times it too (RlamcLevel.length_scale_4x), as at depth 0.
+static const double rlamc_length_multiples_4x[] = {0.5, 1.0, 2.0, 4.0};
 
 struct RlamcWorker {
   // The level of search the worker makes (an index into RlamcArgs.levels),
@@ -1337,8 +1339,12 @@ static bool rlamc_fit(RlamcWorker *worker, const RlamcLevel *args,
   }
   return gp_fit_by_likelihood(
       worker->gp, GP_KERNEL_MATERN52, worker->inverse_length_scales,
-      rlamc_length_multiples,
-      (int)(sizeof(rlamc_length_multiples) / sizeof(rlamc_length_multiples[0])),
+      args->length_scale_4x ? rlamc_length_multiples_4x
+                            : rlamc_length_multiples,
+      args->length_scale_4x ? (int)(sizeof(rlamc_length_multiples_4x) /
+                                    sizeof(rlamc_length_multiples_4x[0]))
+                            : (int)(sizeof(rlamc_length_multiples) /
+                                    sizeof(rlamc_length_multiples[0])),
       worker->gp_points, worker->gp_values, worker->gp_noise, num_evaluated);
 }
 
@@ -1770,6 +1776,16 @@ static bool rlamc_parse_double(const char *value, double *out) {
   return ok;
 }
 
+// Parses a switch, 0 or 1, into on.
+static bool rlamc_parse_switch(const char *value, bool *on) {
+  int parsed = 0;
+  if (!rlamc_parse_int(value, 0, 1, &parsed)) {
+    return false;
+  }
+  *on = parsed == 1;
+  return true;
+}
+
 static bool rlamc_parse_plies(const char *value, uint32_t *mask) {
   StringSplitter *plies = split_string(value, '+', true);
   const int count = string_splitter_get_number_of_items(plies);
@@ -1860,6 +1876,9 @@ static bool rlamc_parse_setting(const char *key, const char *value,
     }
     args->paired = paired == 1;
     return true;
+  }
+  if (strings_iequal(key, "ls4")) {
+    return rlamc_parse_switch(value, &args->length_scale_4x);
   }
   if (strings_iequal(key, "universe")) {
     return rlamc_parse_int(value, 0, RLAMC_MAX_UNIVERSE, &args->universe);
