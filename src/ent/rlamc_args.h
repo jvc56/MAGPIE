@@ -10,7 +10,8 @@
 // LAMC search over the player's plays (RlamcLevel.lamc_search): it gives a few
 // pools of plays short recursive rollouts, in which the other player's rack is
 // drawn again from what the player on turn cannot see, fits a surrogate of
-// their utility, and plays the best by the surrogate's mean. The top-k search
+// their utility, and plays the best by the surrogate's mean (with the bag
+// empty, by its own mean, which is then exact). The top-k search
 // (lamc=0) gives the best plays by static equity rollouts and plays the best by
 // their mean utility.
 
@@ -119,7 +120,8 @@ typedef struct RlamcLevel {
   // round; a Gaussian process with a prior mean linear in static equity;
   // then rounds that keep its best keep plays and add the unevaluated plays
   // of highest upper confidence bound (ucb_beta standard deviations). The
-  // play is the best evaluated by the surrogate's mean.
+  // play is the best evaluated by the surrogate's mean or, with the bag
+  // empty, by its own mean, which is then its exact value.
   bool lamc_search;
   int pool_size;
   int keep;

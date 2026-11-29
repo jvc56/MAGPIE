@@ -93,7 +93,9 @@ typedef struct SimArgs {
   RlamcArgs rlamc_args;
   // Whether a rollout whose bag is empty at its horizon plays on to the end
   // of the game by static equity, and is scored by the result instead of the
-  // win percentage table. sim_args_fill clears it.
+  // win percentage table. With it, any rollout whose game has ended, in the
+  // finish or within its plies, is scored without leftover leaves.
+  // sim_args_fill clears it.
   bool finish_endgame;
   // With finish_endgame, a rollout also plays on to the end when its bag
   // holds at most this many tiles at its horizon. sim_args_fill clears it.

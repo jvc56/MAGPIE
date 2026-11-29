@@ -1718,8 +1718,10 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     examples[0] = "1";
     *text = "Specifies the standard deviations LAMC adds to its predictions "
             "to choose plays. It adds them to each play's predicted value "
-            "when it chooses the plays it hands the simulation. 0, the "
-            "default, chooses by the prediction alone.";
+            "when it chooses the plays it hands the simulation, and "
+            "refinement measures each play's distance from the cut by the "
+            "same sum. "
+            "0, the default, chooses by the prediction alone.";
     break;
   case ARG_TOKEN_P1_LAMC:
   case ARG_TOKEN_P2_LAMC:
@@ -1779,7 +1781,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
             "empty bag. A rollout whose bag is empty at its last ply then "
             "plays on to the end of the game by static equity, and counts "
             "the game's result instead of the win percentage table's "
-            "estimate. On by default.";
+            "estimate; a rollout whose game has ended is scored without "
+            "leftover leaves. On by default.";
     break;
   case ARG_TOKEN_AUTOPLAY_STATIC_BAG:
     usages[0] = "<tiles>";

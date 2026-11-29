@@ -676,8 +676,9 @@ better, and those are the defaults now.
    the defaults), or when less than half a round's rollouts are left in the
    `-lamcexplore` (0.3) share of the sim's rollouts, or its time is spent.
    With `-lamcrefine` (on), rollouts left in the share then go to rounds of
-   `-lamcshallow` samples for the `-lamcpool` plays whose surrogate means
-   are fewest standard deviations from the cut for the handoff.
+   `-lamcshallow` samples for the `-lamcpool` plays whose selection scores
+   (the surrogate's mean plus `-lamcfinalz` standard deviations) are fewest
+   standard deviations from the cut for the handoff.
 8. **Candidates.** The first `-lamcfinalstatic` (10) are the top static
    plays; the rest are the best by the surrogate's mean, among all plays
    (`-lamcfinalall`, on) or among the evaluated ones. There are as many as
@@ -1625,7 +1626,8 @@ over the play embedding by farthest-point sampling, `m` recursive rollouts
 each a round, a Gaussian process whose prior mean is linear in static
 equity (with a slope of at least 0), then rounds that keep the surrogate's
 best plays and add the unevaluated plays of highest upper confidence bound.
-The play is the best evaluated by the surrogate's mean. With `lamc=0` it is
+The play is the best evaluated by the surrogate's mean or, with the bag
+empty, by its own mean, which is then its exact value. With `lamc=0` it is
 a top-k search instead: the top `k` plays by static equity within `margin`
 points of the best, `m` recursive rollouts each, and the best mean is
 played.

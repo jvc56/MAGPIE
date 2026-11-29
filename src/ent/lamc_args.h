@@ -63,7 +63,8 @@ typedef struct LamcArgs {
   // Whether a search that ends with rollouts left in its share spends them
   // on the plays whose place relative to the cut for the candidates is least
   // certain: rounds of shallow_samples for the pool_size plays whose
-  // surrogate means are fewest standard deviations from the cut. On by
+  // selection scores (the surrogate's mean plus final_z of its standard
+  // deviations) are fewest standard deviations from the cut. On by
   // default: without it the search may stop after a fraction of its share,
   // with a few samples a play, and miss strong plays that static equity
   // ranks low, such as exchanges (RLAMC.md, log 78).
