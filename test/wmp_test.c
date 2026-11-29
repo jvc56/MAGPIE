@@ -206,6 +206,92 @@ void test_word_index_matches_bucket_starts(void) {
   config_destroy(config);
 }
 
+// The double blank entry for bit_rack found through the bucket starts alone.
+static const WMPEntry *
+get_double_blank_entry_by_bucket_starts(const WMPForLength *wfl,
+                                        const BitRack *bit_rack) {
+  if (wfl->num_double_blank_buckets == 0) {
+    return NULL;
+  }
+  const uint32_t bucket_idx =
+      bit_rack_get_bucket_index(bit_rack, wfl->num_double_blank_buckets);
+  for (uint32_t entry_idx = wfl->double_blank_bucket_starts[bucket_idx];
+       entry_idx < wfl->double_blank_bucket_starts[bucket_idx + 1];
+       entry_idx++) {
+    const BitRack key =
+        wmp_entry_read_bit_rack(&wfl->double_blank_map_entries[entry_idx]);
+    if (bit_rack_equals(&key, bit_rack)) {
+      return &wfl->double_blank_map_entries[entry_idx];
+    }
+  }
+  return NULL;
+}
+
+// Whether the lookup `get` and the bucket starts alone, `get_by_starts`, agree
+// on every rack one tile away from key.
+static void assert_neighbors_match_bucket_starts(
+    const WMPForLength *wfl, const BitRack *key, int ld_size,
+    const WMPEntry *(*get)(const WMPForLength *, const BitRack *),
+    const WMPEntry *(*get_by_starts)(const WMPForLength *, const BitRack *)) {
+  for (int from_ml = 1; from_ml < ld_size; from_ml++) {
+    if (bit_rack_get_letter(key, from_ml) == 0) {
+      continue;
+    }
+    for (int to_ml = 1; to_ml < ld_size; to_ml++) {
+      if (to_ml == from_ml) {
+        continue;
+      }
+      BitRack neighbor = *key;
+      bit_rack_take_letter(&neighbor, from_ml);
+      bit_rack_add_letter(&neighbor, to_ml);
+      assert_same_entry(get_by_starts(wfl, &neighbor), get(wfl, &neighbor));
+    }
+  }
+}
+
+// Every blank and double blank entry is found through its miss filter, and
+// racks one tile away from an entry get the same answer with the filter as
+// from the bucket starts alone.
+void test_blank_filters_match_bucket_starts(void) {
+  Config *config = config_create_or_die("set -lex CSW21");
+  const int ld_size = ld_get_size(config_get_ld(config));
+  WMP *wmp = wmp_create_or_die("testdata", "CSW21");
+  uint64_t blank_entries = 0;
+  uint64_t double_blank_entries = 0;
+  for (int length = 2; length <= BOARD_DIM; length++) {
+    const WMPForLength *wfl = &wmp->wfls[length];
+    for (uint32_t entry_idx = 0; entry_idx < wfl->num_blank_entries;
+         entry_idx++) {
+      const WMPEntry *entry = &wfl->blank_map_entries[entry_idx];
+      const BitRack key = wmp_entry_read_bit_rack(entry);
+      assert_same_entry(entry, wfl_get_blank_entry(wfl, &key));
+      assert_same_entry(entry, wfl_get_present_blank_entry(wfl, &key));
+      blank_entries++;
+      if (entry_idx % 64 == 0) {
+        assert_neighbors_match_bucket_starts(wfl, &key, ld_size,
+                                             wfl_get_blank_entry,
+                                             wfl_get_present_blank_entry);
+      }
+    }
+    for (uint32_t entry_idx = 0; entry_idx < wfl->num_double_blank_entries;
+         entry_idx++) {
+      const WMPEntry *entry = &wfl->double_blank_map_entries[entry_idx];
+      const BitRack key = wmp_entry_read_bit_rack(entry);
+      assert_same_entry(entry, wfl_get_double_blank_entry(wfl, &key));
+      double_blank_entries++;
+      if (entry_idx % 256 == 0) {
+        assert_neighbors_match_bucket_starts(
+            wfl, &key, ld_size, wfl_get_double_blank_entry,
+            get_double_blank_entry_by_bucket_starts);
+      }
+    }
+  }
+  assert(blank_entries > 0);
+  assert(double_blank_entries > 0);
+  wmp_destroy(wmp);
+  config_destroy(config);
+}
+
 // The inline byte count as a loop: the words end with the last word slot
 // whose last byte is nonzero, testing every slot after the first from the
 // last one down.
@@ -507,6 +593,7 @@ void test_wmp(void) {
   write_wmp_files();
   test_short_and_long_words();
   test_word_index_matches_bucket_starts();
+  test_blank_filters_match_bucket_starts();
   test_inlined_word_counts();
   test_inline_slot_patterns();
   test_blank_expansion_matches_reference();
