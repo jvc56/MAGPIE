@@ -821,17 +821,14 @@ static bool rlamc_horizon_is_static(const RlamcWorker *worker,
 // the finish's key (see rlamc_finish_key), which fixes the plays, with the
 // mover's spread, which with them fixes the rollout's utility: such a
 // rollout always ends the game, and an ended game is scored without
-// leaves. The candidate's leave value changes no utility; it only keeps
-// apart rollouts that reach one board and rack from different leaves.
-static uint64_t rlamc_rollout_key(const Game *game, const int mover,
-                                  const Equity candidate_leave) {
+// leaves.
+static uint64_t rlamc_rollout_key(const Game *game, const int mover) {
   const Equity spread = player_get_score(game_get_player(game, mover)) -
                         player_get_score(game_get_player(game, 1 - mover));
   uint64_t key =
       rlamc_mix(rlamc_finish_key(game, rlamc_board_hash(game_get_board(game))) ^
                 0xBF58476D1CE4E5B9ULL);
   key = rlamc_mix(key ^ (uint64_t)(int64_t)spread);
-  key = rlamc_mix(key ^ ((uint64_t)(int64_t)candidate_leave << 1));
   return key | 1ULL;
 }
 
@@ -881,7 +878,7 @@ static double rlamc_rollout(RlamcWorker *worker, const RlamcLevel *args,
     }
     atomic_fetch_add_explicit(&rlamc_total_static_rollouts, 1,
                               memory_order_relaxed);
-    rollout_key = rlamc_rollout_key(game, mover, leaves[0]);
+    rollout_key = rlamc_rollout_key(game, mover);
     rollout_slot =
         rollout_key & (((uint64_t)1 << RLAMC_ROLLOUT_CACHE_BITS) - 1);
     if (worker->rollout_keys[rollout_slot] == rollout_key) {

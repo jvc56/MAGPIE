@@ -1484,9 +1484,6 @@ static void rlamc_test_cache_matches_fresh(const char *extra,
 //     player in the second seat passes first, then moves with the first
 //     position's mover's rack), so that each finish is played by the other
 //     lexicon.
-// The rollout key's last term, the candidate's leave value, has no case: a
-// rollout from an empty bag with the finish on plays the game to its end,
-// and an ended game is scored without leaves, so that term changes no value.
 static void test_rlamc_caches_match_fresh(void) {
   const char *spread_board = RLAMC_TEST_SPREAD_BOARD;
   const char *top_two_spec =
