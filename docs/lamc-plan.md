@@ -1585,7 +1585,7 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
 
 | File | Contents |
 |---|---|
-| `src/ent/rlamc_args.h` | `RlamcArgs`: the levels of recursive search (`RlamcLevel`: which plies, candidates, samples, depth, margin, bag range, allocation, sharing, decision cache, LAMC search) |
+| `src/ent/rlamc_args.h` | `RlamcArgs`: the levels of recursive search (`RlamcLevel`: which plies, candidates, samples, depth, margin, allocation, sharing, decision cache, LAMC search) |
 | `src/impl/rlamc.c/.h` | The recursive search: plain, shared (reply cache), LAMC, decision cache, census-steered replies, deeper levels, spec parsing, totals |
 | `src/impl/random_variable.c` | The hook in `sim_rollout`, and `-sfinish` (rollouts played to the end of the game) |
 | `src/impl/autoplay.c` | `-apstaticbag` |
@@ -1601,7 +1601,7 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   settings that change the defaults: `plies` (joined by `+`; 0 is the
   reply to the candidate), `k` (candidates), `m` (recursive rollouts each), `h`
   (static plies after the candidate in a recursive rollout), `margin` (points
-  of static equity below the best), `maxbag`, `minbag`, `alloc`
+  of static equity below the best), `alloc`
   (`uniform` or `race`), `z`, `switch`, `share` (0/1), `dcache` (0/1),
   `lamc` (0/1, with `pool`, `keep`, `rounds`,
   `beta`), `universe`, `seeds`, `fin`, `pair`. Levels are

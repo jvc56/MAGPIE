@@ -957,8 +957,8 @@ static void test_rlamc_ended_rollout_scored_as_finish(void) {
 static void test_rlamc_parse(void) {
   RlamcArgs args;
   ErrorStack *error_stack = error_stack_create();
-  rlamc_args_parse("plies=0+2,k=4,m=3,h=2,margin=12,maxbag=20,minbag=1,"
-                   "alloc=race,z=1.5,switch=0.01",
+  rlamc_args_parse("plies=0+2,k=4,m=3,h=2,margin=12,alloc=race,z=1.5,"
+                   "switch=0.01",
                    &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.enabled);
@@ -968,8 +968,6 @@ static void test_rlamc_parse(void) {
   assert(args.levels[0].num_samples == 3);
   assert(args.levels[0].horizon_plies == 2);
   assert(args.levels[0].margin == 12);
-  assert(args.levels[0].max_bag == 20);
-  assert(args.levels[0].min_bag == 1);
   assert(args.levels[0].alloc == RLAMC_ALLOC_RACE);
   assert(args.levels[0].race_z == 1.5);
   assert(args.levels[0].switch_margin == 0.01);

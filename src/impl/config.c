@@ -1745,9 +1745,9 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "rollouts per play), h (static plies after the play in a recursive "
         "rollout, 5 by default), dcache (1 to cache decisions), fin (1, the "
         "default, to "
-        "play out the game from an empty bag with sfinish; 0 to skip it), "
+        "play out the game from an empty bag with sfinish; 0 to skip it) and "
         "switch (the recursive utility a play other than the "
-        "static best must gain), maxbag and minbag. "
+        "static best must gain). "
         "Settings after a / are a deeper level, whose search chooses plays "
         "in the recursive rollouts of the level before it, starting from "
         "that level's settings. Off by default.";

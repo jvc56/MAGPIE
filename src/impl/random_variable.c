@@ -700,9 +700,7 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
     }
 
     const Move *best_play;
-    if (simmer->rlamc_args.enabled &&
-        rlamc_applies(&simmer->rlamc_args, ply,
-                      bag_get_letters(game_get_bag(game)))) {
+    if (simmer->rlamc_args.enabled && rlamc_applies(&simmer->rlamc_args, ply)) {
       rlamc_worker_set_census(
           simmer_worker->rlamc_worker,
           simmer->use_census_rollout ? simmer_worker->census_rollout_worker

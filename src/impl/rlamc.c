@@ -683,8 +683,7 @@ static const Move *rlamc_ply_play(RlamcWorker *worker, const RlamcEval *eval,
   const RlamcArgs *spec = worker->spec;
   const int inner_level = worker->level + 1;
   if (inner_level < spec->depth &&
-      rlamc_level_applies(&spec->levels[inner_level], ply,
-                          bag_get_letters(game_get_bag(game)))) {
+      rlamc_level_applies(&spec->levels[inner_level], ply)) {
     if (worker->inner == NULL) {
       worker->inner =
           rlamc_worker_create_level(game, worker->cross_set_cache, inner_level);
@@ -833,7 +832,7 @@ static bool rlamc_horizon_is_static(const RlamcWorker *worker,
     return true;
   }
   for (int ply = 0; ply < args->horizon_plies; ply++) {
-    if (rlamc_level_applies(&spec->levels[inner_level], ply, 0)) {
+    if (rlamc_level_applies(&spec->levels[inner_level], ply)) {
       return false;
     }
   }
@@ -1994,12 +1993,6 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   }
   if (strings_iequal(key, "margin")) {
     return rlamc_parse_int(value, 0, 1000, &args->margin);
-  }
-  if (strings_iequal(key, "maxbag")) {
-    return rlamc_parse_int(value, 0, 1000, &args->max_bag);
-  }
-  if (strings_iequal(key, "minbag")) {
-    return rlamc_parse_int(value, 0, 1000, &args->min_bag);
   }
   if (strings_iequal(key, "alloc")) {
     if (strings_iequal(value, "uniform")) {

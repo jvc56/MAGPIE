@@ -83,22 +83,14 @@ typedef struct RlamcEval {
 } RlamcEval;
 
 // Whether a search of level chooses the play at ply (of the rollout of the
-// level above it) with bag_tiles in the bag.
-static inline bool rlamc_level_applies(const RlamcLevel *level, const int ply,
-                                       const int bag_tiles) {
-  if (ply > RLAMC_MAX_PLY_INDEX || ((level->plies_mask >> ply) & 1U) == 0) {
-    return false;
-  }
-  if (level->max_bag > 0 && bag_tiles > level->max_bag) {
-    return false;
-  }
-  return bag_tiles >= level->min_bag;
+// level above it).
+static inline bool rlamc_level_applies(const RlamcLevel *level, const int ply) {
+  return ply <= RLAMC_MAX_PLY_INDEX && ((level->plies_mask >> ply) & 1U) != 0;
 }
 
 // Whether the sim's rollout chooses its play at ply by a recursive search.
-static inline bool rlamc_applies(const RlamcArgs *args, const int ply,
-                                 const int bag_tiles) {
-  return args->enabled && rlamc_level_applies(&args->levels[0], ply, bag_tiles);
+static inline bool rlamc_applies(const RlamcArgs *args, const int ply) {
+  return args->enabled && rlamc_level_applies(&args->levels[0], ply);
 }
 
 // The play the player on turn in game makes by a recursive search. game is left
@@ -117,8 +109,6 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
 //   k       candidates            m       samples per candidate
 //   h       static plies after the candidate in a recursive rollout
 //   margin  points of static equity below the best a candidate may be
-//   maxbag  the most tiles in the bag for a recursive search (0: no limit)
-//   minbag  the fewest tiles in the bag for a recursive search
 //   alloc   uniform or race       z       race_z
 //   switch  switch_margin
 //   share   1 to share recursive rollouts (see above), 0 not to; only for the

@@ -79,11 +79,6 @@ typedef struct RlamcLevel {
   // Top-k (lamc=0): candidates more than this many points of static equity
   // below the best are not considered. The LAMC search does not read it.
   int margin;
-  // A recursive search runs only when the bag holds at most this many tiles;
-  // 0 for no limit.
-  int max_bag;
-  // A recursive search runs only when the bag holds at least this many tiles.
-  int min_bag;
   rlamc_alloc_t alloc;
   // With RLAMC_ALLOC_RACE, how many standard errors of the paired
   // difference behind the leader drop a candidate.
@@ -151,8 +146,6 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->num_samples = RLAMC_DEFAULT_SAMPLES;
   args->horizon_plies = RLAMC_DEFAULT_PLIES;
   args->margin = RLAMC_DEFAULT_MARGIN;
-  args->max_bag = 0;
-  args->min_bag = 0;
   args->alloc = RLAMC_ALLOC_UNIFORM;
   args->race_z = 2.0;
   args->switch_margin = 0.0;
