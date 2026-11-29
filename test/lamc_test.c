@@ -895,9 +895,9 @@ static uint64_t lamc_test_sim(const int num_threads, const char *extra,
   assert(totals.searches == 1);
   assert(totals.rounds >= 1);
   assert(totals.evaluated >= 8);
-  // The search spends its share, give or take half a round.
+  // The search spends at most its share.
   assert(totals.explore_rollouts > 0);
-  assert(totals.explore_rollouts <= 480 + 8 * 3 * 7);
+  assert(totals.explore_rollouts <= 480);
   const SimResults *sim_results = config_get_sim_results(config);
   uint64_t hash = FNV_64_OFFSET_BASIS;
   const int num_plays = sim_results_get_number_of_plays(sim_results);
@@ -945,6 +945,29 @@ static uint64_t lamc_test_sim(const int num_threads, const char *extra,
   return hash;
 }
 
+// The search keeps to its share of the sim's rollouts, so that BAI keeps the
+// rest, also when the share is less than a round: with 100 iterations and
+// -lamcexplore 0.1, the first round (8 plays, 3 samples each, 24 rollouts)
+// is cut to the share's 10, and BAI takes the rest.
+static void test_lamc_search_keeps_to_share(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 6 -plies 2 -threads 1 -iterations 100 -minplayiterations 1 "
+      "-scond none -tlim 0 -seed 42 -sinfer false -sbagcycle false -lamc true "
+      "-lamcpool 8 -lamckeep 2 -lamcshallow 3 -lamcexplore 0.1 "
+      "-savesettings false -hr false");
+  load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+  load_and_exec_config_or_die(config, "gen");
+  lamc_totals_reset();
+  load_and_exec_config_or_die(config, "sim");
+  const LamcTotals totals = lamc_get_totals();
+  assert(totals.searches == 1);
+  assert(totals.explore_rollouts > 0 && totals.explore_rollouts <= 10);
+  assert(sim_results_get_iteration_count(config_get_sim_results(config)) ==
+         100 - totals.explore_rollouts);
+  config_destroy(config);
+}
+
 static void test_lamc_sim(void) {
   const char *const variants[] = {"", "-lamcfinalstatic 3"};
   for (int variant_idx = 0;
@@ -955,8 +978,8 @@ static void test_lamc_sim(void) {
     assert(one == several);
   }
   // With places to fill by score, refinement spends the search's share
-  // (480 samples, give or take half a round of 8 x 3); without it the
-  // search stops after its rounds.
+  // (480 samples, short of it by less than half a round of 8 x 3); without
+  // it the search stops after its rounds.
   LamcTotals refined;
   (void)lamc_test_sim(1, "-lamcfinalstatic 3", &refined);
   assert(refined.explore_rollouts >= 480 - 12);
@@ -1510,7 +1533,8 @@ static void test_lamc_sim_keeps_protected_play(void) {
 // repeat the search's, and a play the search kept for lucky draws would
 // start BAI with the same luck. Here the search runs one round,
 // LAMC_TEST_SALT_SHALLOW samples of each of its LAMC_TEST_SALT_POOL plays,
-// and hands on the top static plays, all in that round's pool; the budget
+// and hands on the top static plays, all in that round's pool; its share
+// (0.6 of the iterations) holds that round and no other, and the budget
 // leaves BAI the minimum for each, as many samples. The search's samples of
 // each candidate come from the same search run directly, which the sim's
 // own search repeats: each candidate's samples in BAI differ from them.
@@ -1522,7 +1546,7 @@ static void test_lamc_sim_draws_other_seeds(void) {
       "-numplays %d -plies 2 -threads 1 -iterations %d "
       "-minplayiterations %d -scond none -tlim 0 -seed 42 -sinfer false "
       "-sbagcycle false -rlamc off -lamc true -lamcpool %d -lamckeep 2 "
-      "-lamcshallow %d -lamcexplore 0.4 -lamcmaxbag 1000 -lamcrefine false "
+      "-lamcshallow %d -lamcexplore 0.6 -lamcmaxbag 1000 -lamcrefine false "
       "-savesettings false -hr false",
       LAMC_TEST_SALT_PLAYS, iterations, LAMC_TEST_SALT_SHALLOW,
       LAMC_TEST_SALT_POOL, LAMC_TEST_SALT_SHALLOW);
@@ -2531,6 +2555,7 @@ void test_lamc(void) {
   test_lamc_sim_keeps_protected_play();
   test_lamc_sim_draws_other_seeds();
   test_lamc_sim();
+  test_lamc_search_keeps_to_share();
   test_lamc_with_inference();
   test_lamc_search_rollouts_are_the_sims();
 }

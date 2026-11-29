@@ -267,14 +267,35 @@ static void lamc_init_pool(LamcCtx *ctx, const LamcArgs *args) {
       ctx->min_distance, ctx->is_proposed, ctx->pool);
 }
 
-// Samples every play in the pool shallow_samples more times.
+// Samples every play in the pool shallow_samples more times. The search never
+// takes more than its share of the sim's rollouts, so that the sim keeps the
+// rest: a round the share cuts short gives every pool play the same number
+// of samples, as many as fit, or with fewer left than plays, the first plays
+// one sample each.
 static void lamc_run_round(LamcCtx *ctx, const LamcArgs *args,
                            RandomVariables *base_rvs,
                            const LamcSearchLimits *limits,
                            const double time_limit_seconds) {
+  uint64_t samples = (uint64_t)args->shallow_samples;
+  uint64_t num_plays = (uint64_t)ctx->pool_count;
+  if (limits->rollout_budget != UINT64_MAX) {
+    const uint64_t spent = lamc_get_search_rollouts(ctx);
+    const uint64_t left =
+        limits->rollout_budget > spent ? limits->rollout_budget - spent : 0;
+    if (left < samples * num_plays) {
+      samples = left / num_plays;
+      if (samples == 0) {
+        samples = 1;
+        num_plays = left;
+      }
+    }
+  }
+  if (num_plays == 0) {
+    return;
+  }
   const RandomVariablesArgs pool_args = {
       .type = RANDOM_VARIABLES_SUBSET,
-      .num_rvs = (uint64_t)ctx->pool_count,
+      .num_rvs = num_plays,
       .base_rvs = base_rvs,
       .arm_indices = ctx->pool,
       .subset_stats = &ctx->subset_stats,
@@ -284,12 +305,11 @@ static void lamc_run_round(LamcCtx *ctx, const LamcArgs *args,
   } else {
     ctx->pool_rvs = rvs_create(&pool_args);
   }
-  const uint64_t samples = (uint64_t)args->shallow_samples;
   const BAIOptions options = {
       .sampling_rule = BAI_SAMPLING_RULE_ROUND_ROBIN,
       .threshold = BAI_THRESHOLD_NONE,
       .delta = 1.0,
-      .sample_limit = samples * (uint64_t)ctx->pool_count,
+      .sample_limit = samples * num_plays,
       .sample_minimum = samples,
       .time_limit_seconds = time_limit_seconds,
       .num_threads = limits->num_threads,

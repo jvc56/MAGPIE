@@ -675,7 +675,10 @@ better, and those are the defaults now.
    `-lamcexplore` (0.3) share of the sim's rollouts, or its time is spent.
    With `-lamcrefine` (on), rollouts left in the share then go to rounds of
    `-lamcshallow` samples for the `-lamcpool` plays whose surrogate means
-   are fewest standard deviations from the cut for the handoff.
+   are fewest standard deviations from the cut for the handoff. No round
+   takes more than what is left of the share: one the share cuts short
+   gives every pool play as many samples as fit (or the first plays one
+   each), so BAI always keeps the rest of the sim's rollouts.
 8. **Candidates.** The first `-lamcfinalstatic` (10) are the top static
    plays; the rest are the best by the surrogate's mean, among all plays.
    There are as many as
