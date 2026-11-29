@@ -219,10 +219,9 @@ struct RlamcWorker {
   double mean_slope;
   // Per evaluated play, how far its own value lies from the precision-
   // weighted value of the evaluated plays sharing its embedding row (0 for a
-  // play alone at its row, and for every play with tiles in the bag), and
-  // the largest of these (rlamc_set_twin_offsets).
+  // play alone at its row, and for every play with tiles in the bag; see
+  // rlamc_set_twin_offsets).
   double twin_offsets[RLAMC_MAX_EVALUATED];
-  double max_twin_offset;
   GaussianProcess *gp;
   int gp_num_dims;
 };
@@ -235,7 +234,6 @@ static _Atomic uint64_t rlamc_total_switched;
 static _Atomic uint64_t rlamc_total_cache_hits;
 static _Atomic uint64_t rlamc_total_cache_misses;
 static _Atomic uint64_t rlamc_total_decision_hits;
-static _Atomic uint64_t rlamc_total_stopped;
 static _Atomic uint64_t rlamc_total_finishes;
 static _Atomic uint64_t rlamc_total_finish_hits;
 static _Atomic uint64_t rlamc_total_static_rollouts;
@@ -250,7 +248,6 @@ void rlamc_totals_reset(void) {
   atomic_store(&rlamc_total_cache_hits, 0);
   atomic_store(&rlamc_total_cache_misses, 0);
   atomic_store(&rlamc_total_decision_hits, 0);
-  atomic_store(&rlamc_total_stopped, 0);
   atomic_store(&rlamc_total_finishes, 0);
   atomic_store(&rlamc_total_finish_hits, 0);
   atomic_store(&rlamc_total_static_rollouts, 0);
@@ -267,7 +264,6 @@ RlamcTotals rlamc_get_totals(void) {
       .cache_hits = atomic_load(&rlamc_total_cache_hits),
       .cache_misses = atomic_load(&rlamc_total_cache_misses),
       .decision_hits = atomic_load(&rlamc_total_decision_hits),
-      .stopped = atomic_load(&rlamc_total_stopped),
       .finishes = atomic_load(&rlamc_total_finishes),
       .finish_hits = atomic_load(&rlamc_total_finish_hits),
       .static_rollouts = atomic_load(&rlamc_total_static_rollouts),
@@ -727,16 +723,6 @@ static uint64_t rlamc_board_hash(const Board *board) {
   return hash;
 }
 
-// The rotations of a bag-cycled LAMC search (RlamcLevel.bag_cycle) in game:
-// how many racks of RACK_SIZE letters it takes for every letter unseen by
-// the player on turn to start on the other player's rack once.
-static int rlamc_cycle_rotations(const Game *game) {
-  const int unseen = bag_get_letters(game_get_bag(game)) +
-                     rack_get_total_letters(player_get_rack(game_get_player(
-                         game, 1 - game_get_player_on_turn_index(game))));
-  return unseen > RACK_SIZE ? (unseen + RACK_SIZE - 1) / RACK_SIZE : 1;
-}
-
 // The hash of the board move leaves, from the hash of the board it is
 // played on. Exchanges and passes leave the board as it is.
 static uint64_t rlamc_board_hash_after(const uint64_t board_hash,
@@ -874,23 +860,18 @@ static uint64_t rlamc_rollout_key(const Game *game, const int mover,
 }
 
 // One recursive rollout of candidate from worker's game, whose other player's
-// rack is drawn again from sample_seed's shuffle, rotated left by rotation
-// racks (see bag_rotate). Returns its utility for the player on turn, and
-// leaves the game as it found it, apart from the other player's rack and the
-// order of the bag.
+// rack is drawn again from sample_seed's shuffle. Returns its utility for the
+// player on turn, and leaves the game as it found it, apart from the other
+// player's rack and the order of the bag.
 static double rlamc_rollout(RlamcWorker *worker, const RlamcLevel *args,
                             const RlamcEval *eval, const Move *candidate,
-                            const uint64_t sample_seed, const int rotation,
-                            BestMoveCarry *carry) {
+                            const uint64_t sample_seed, BestMoveCarry *carry) {
   Game *game = worker->game;
   const bool finish = eval->finish_endgame && !args->skip_finish;
   const int mover = game_get_player_on_turn_index(game);
   const int other = 1 - mover;
   return_rack_to_bag(game, other);
   game_seed(game, sample_seed);
-  if (rotation > 0) {
-    bag_rotate(game_get_bag(game), rotation * RACK_SIZE);
-  }
   draw_to_full_rack(game, other);
 
   // The plays of the rollout, and the leave each one kept, for the leftover
@@ -1032,7 +1013,7 @@ static const Move *rlamc_choose_plain(RlamcWorker *worker,
       }
       const double value =
           rlamc_rollout(worker, args, eval, &worker->candidates[cand_idx],
-                        sample_seed, 0, carry);
+                        sample_seed, carry);
       worker->values[round * RLAMC_MAX_CANDIDATES + cand_idx] = value;
       worker->sums[cand_idx] += value;
       worker->counts[cand_idx]++;
@@ -1267,7 +1248,7 @@ static const Move *rlamc_choose_shared(RlamcWorker *worker,
       double sum = 0.0;
       for (int sample = 0; sample < args->num_samples; sample++) {
         sum += rlamc_rollout(worker, args, eval, candidate,
-                             rlamc_mix(seed + (uint64_t)sample), 0, carry);
+                             rlamc_mix(seed + (uint64_t)sample), carry);
       }
       value = sum / args->num_samples;
       samples += (uint64_t)args->num_samples;
@@ -1434,7 +1415,6 @@ static bool rlamc_paired_estimates(RlamcWorker *worker,
 // bag.
 static void rlamc_set_twin_offsets(RlamcWorker *worker, const int num_columns) {
   const int num_evaluated = worker->num_evaluated;
-  worker->max_twin_offset = 0.0;
   if (bag_get_letters(game_get_bag(worker->game)) > 0) {
     for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
       worker->twin_offsets[eval_idx] = 0.0;
@@ -1459,9 +1439,6 @@ static void rlamc_set_twin_offsets(RlamcWorker *worker, const int num_columns) {
     worker->twin_offsets[eval_idx] =
         num_twins > 1 ? worker->gp_values[eval_idx] - value_sum / weight_sum
                       : 0.0;
-    if (worker->twin_offsets[eval_idx] > worker->max_twin_offset) {
-      worker->max_twin_offset = worker->twin_offsets[eval_idx];
-    }
   }
 }
 
@@ -1568,64 +1545,12 @@ static void rlamc_posterior(RlamcWorker *worker, const int num_columns,
           (eval_idx >= 0 ? worker->twin_offsets[eval_idx] : 0.0);
 }
 
-// Whether the surrogate's best evaluated play, less stop_z standard
-// deviations, leads every other play by its mean plus stop_z standard
-// deviations.
-static bool rlamc_decided(RlamcWorker *worker, const int num_columns,
-                          const double stop_z) {
-  const int count = move_list_get_count(worker->candidate_list);
-  int best = -1;
-  double best_mean = -INFINITY;
-  for (int eval_idx = 0; eval_idx < worker->num_evaluated; eval_idx++) {
-    const int play_idx = worker->evaluated[eval_idx];
-    double mean = 0.0;
-    rlamc_posterior(worker, num_columns, play_idx, &mean, NULL);
-    if (mean > best_mean) {
-      best_mean = mean;
-      best = play_idx;
-    }
-  }
-  double mean = 0.0;
-  double variance = 0.0;
-  rlamc_posterior(worker, num_columns, best, &mean, &variance);
-  const double floor = mean - stop_z * sqrt(variance > 0.0 ? variance : 0.0);
-  // A play's mean plus stop_z deviations is at most its prior mean plus the
-  // process's bounds (see rlamc_set_upper_bounds), so plays are visited by
-  // prior mean, highest first, until even that is below the floor.
-  double mean_bound = 0.0;
-  double variance_bound = 0.0;
-  gp_get_bounds(worker->gp, &mean_bound, &variance_bound);
-  // An evaluated play's mean also carries its twin offset.
-  double excess = mean_bound + worker->max_twin_offset +
-                  stop_z * sqrt(variance_bound > 0.0 ? variance_bound : 0.0);
-  excess += RLAMC_BOUND_SLACK * (1.0 + fabs(excess));
-  for (int rank = 0; rank < count; rank++) {
-    const int play_idx = worker->equity_order[rank].play_idx;
-    if (play_idx == best) {
-      continue;
-    }
-    const double prior = worker->mean_intercept +
-                         worker->mean_slope * worker->static_equity[play_idx];
-    if (prior + excess < floor) {
-      break;
-    }
-    rlamc_posterior(worker, num_columns, play_idx, &mean, &variance);
-    if (mean + stop_z * sqrt(variance > 0.0 ? variance : 0.0) >= floor) {
-      return false;
-    }
-  }
-  return true;
-}
-
 // Gives each play in pool samples_each more recursive rollouts. A play's n-th
-// rollout uses the n-th seed (or, bag-cycled, the n-th rotation), the same
-// for every play: common random numbers.
+// rollout uses the n-th seed, the same for every play: common random numbers.
 static uint64_t rlamc_sample_pool(RlamcWorker *worker, const RlamcLevel *args,
                                   const RlamcEval *eval, const int *pool,
                                   const int pool_count, const int samples_each,
                                   const uint64_t seed, BestMoveCarry *carry) {
-  const int rotations =
-      args->bag_cycle ? rlamc_cycle_rotations(worker->game) : 1;
   uint64_t samples = 0;
   for (int pool_idx = 0; pool_idx < pool_count; pool_idx++) {
     const int play_idx = pool[pool_idx];
@@ -1635,15 +1560,10 @@ static uint64_t rlamc_sample_pool(RlamcWorker *worker, const RlamcLevel *args,
       worker->evaluated[worker->num_evaluated++] = play_idx;
     }
     for (int sample = 0; sample < samples_each; sample++) {
-      // A bag-cycled search's n-th rollout is rotation n % rotations of
-      // shuffle n / rotations.
-      const int count = worker->play_counts[play_idx];
-      const int shuffle = rotations > 1 ? count / rotations : count;
-      const int rotation = rotations > 1 ? count % rotations : 0;
-      const double value =
-          rlamc_rollout(worker, args, eval,
-                        move_list_get_move(worker->candidate_list, play_idx),
-                        rlamc_mix(seed + (uint64_t)shuffle), rotation, carry);
+      const double value = rlamc_rollout(
+          worker, args, eval,
+          move_list_get_move(worker->candidate_list, play_idx),
+          rlamc_mix(seed + (uint64_t)worker->play_counts[play_idx]), carry);
       if (args->paired && worker->eval_index[play_idx] >= 0 &&
           worker->play_counts[play_idx] < worker->seed_capacity) {
         worker->seed_values[(ptrdiff_t)worker->eval_index[play_idx] *
@@ -1719,104 +1639,6 @@ static void rlamc_set_upper_bounds(RlamcWorker *worker, const RlamcLevel *args,
   }
 }
 
-// A dynamic LAMC search (RlamcLevel.dynamic) from the first pool: budget
-// rollouts, step to each pool play at a time, the pool remade after each
-// step. Adds the rollouts to *samples and returns whether the last fit
-// succeeded.
-static bool rlamc_search_dynamic(RlamcWorker *worker, const RlamcLevel *args,
-                                 const RlamcEval *eval, int *pool,
-                                 int pool_count, const int budget,
-                                 const int num_columns, const int count,
-                                 const uint64_t seed, BestMoveCarry *carry,
-                                 uint64_t *samples) {
-  bool fitted = false;
-  while (true) {
-    const int remaining = budget - (int)*samples;
-    if (remaining <= 0 || pool_count == 0) {
-      break;
-    }
-    // The pool is in order of preference: the leader first.
-    int step = args->step;
-    if (step * pool_count > remaining) {
-      pool_count = remaining / step;
-      if (pool_count == 0) {
-        pool_count = 1;
-        step = remaining;
-      }
-    }
-    *samples += rlamc_sample_pool(worker, args, eval, pool, pool_count, step,
-                                  seed, carry);
-    fitted = rlamc_fit(worker, args, num_columns);
-    if (!fitted || (int)*samples >= budget) {
-      break;
-    }
-    if (args->stop_z > 0.0 &&
-        rlamc_decided(worker, num_columns, args->stop_z)) {
-      atomic_fetch_add_explicit(&rlamc_total_stopped, 1, memory_order_relaxed);
-      break;
-    }
-    // The leader by the surrogate's mean, then the other plays of highest
-    // upper confidence bound, at most the room left for new ones among them.
-    for (int play_idx = 0; play_idx < count; play_idx++) {
-      worker->picked[play_idx] = false;
-    }
-    int leader = -1;
-    double leader_mean = -INFINITY;
-    for (int eval_idx = 0; eval_idx < worker->num_evaluated; eval_idx++) {
-      double mean = 0.0;
-      rlamc_posterior(worker, num_columns, worker->evaluated[eval_idx], &mean,
-                      NULL);
-      if (mean > leader_mean) {
-        leader_mean = mean;
-        leader = worker->evaluated[eval_idx];
-      }
-    }
-    pool_count = 0;
-    worker->picked[leader] = true;
-    pool[pool_count++] = leader;
-    int room = RLAMC_MAX_EVALUATED - worker->num_evaluated;
-    if (room > args->pool_size - 1) {
-      room = args->pool_size - 1;
-    }
-    rlamc_set_upper_bounds(worker, args, num_columns, count, room);
-    for (int eval_idx = 0; eval_idx < worker->num_evaluated; eval_idx++) {
-      const int play_idx = worker->evaluated[eval_idx];
-      if (play_idx == leader) {
-        continue;
-      }
-      double mean = 0.0;
-      double variance = 0.0;
-      rlamc_posterior(worker, num_columns, play_idx, &mean, &variance);
-      worker->upper_bounds[play_idx] =
-          mean + args->ucb_beta * sqrt(variance > 0.0 ? variance : 0.0);
-    }
-    int new_plays = 0;
-    while (pool_count < args->pool_size) {
-      int best = -1;
-      double best_bound = -INFINITY;
-      for (int play_idx = 0; play_idx < count; play_idx++) {
-        if (worker->picked[play_idx] ||
-            (worker->play_counts[play_idx] == 0 && new_plays >= room)) {
-          continue;
-        }
-        if (worker->upper_bounds[play_idx] > best_bound) {
-          best_bound = worker->upper_bounds[play_idx];
-          best = play_idx;
-        }
-      }
-      if (best < 0) {
-        break;
-      }
-      if (worker->play_counts[best] == 0) {
-        new_plays++;
-      }
-      worker->picked[best] = true;
-      pool[pool_count++] = best;
-    }
-  }
-  return fitted;
-}
-
 // Chooses by a LAMC search over every generated play of the position in
 // game (RlamcLevel.lamc_search): a first pool of the best static plays and
 // plays spread over the play embedding, then rounds in which the surrogate's
@@ -1845,11 +1667,9 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
     worker->play_counts[play_idx] = 0;
     worker->eval_index[play_idx] = -1;
   }
-  const int budget = args->rounds * args->pool_size * args->num_samples;
   if (args->paired) {
-    // A play draws at most num_samples seeds a round, or with a dynamic pool,
-    // at most the whole budget.
-    const int seeds = args->dynamic ? budget : args->rounds * args->num_samples;
+    // A play draws at most num_samples seeds a round.
+    const int seeds = args->rounds * args->num_samples;
     if (worker->seed_capacity < seeds) {
       free(worker->seed_values);
       free(worker->seed_effects);
@@ -1875,20 +1695,11 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   memcpy(pool, worker->pool, sizeof(int) * (size_t)pool_count);
   uint64_t samples = 0;
   bool fitted = false;
-  if (args->dynamic) {
-    fitted = rlamc_search_dynamic(worker, args, eval, pool, pool_count, budget,
-                                  num_columns, count, seed, carry, &samples);
-  }
-  for (int round = 0; round < args->rounds && !args->dynamic; round++) {
+  for (int round = 0; round < args->rounds; round++) {
     samples += rlamc_sample_pool(worker, args, eval, pool, pool_count,
                                  args->num_samples, seed, carry);
     fitted = rlamc_fit(worker, args, num_columns);
     if (round == args->rounds - 1 || !fitted) {
-      break;
-    }
-    if (args->stop_z > 0.0 &&
-        rlamc_decided(worker, num_columns, args->stop_z)) {
-      atomic_fetch_add_explicit(&rlamc_total_stopped, 1, memory_order_relaxed);
       break;
     }
     // Keep the best by the surrogate's mean.
@@ -2237,28 +2048,6 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   }
   if (strings_iequal(key, "beta")) {
     return rlamc_parse_double(value, &args->ucb_beta);
-  }
-  if (strings_iequal(key, "stop")) {
-    return rlamc_parse_double(value, &args->stop_z) && args->stop_z >= 0.0;
-  }
-  if (strings_iequal(key, "dyn")) {
-    int dynamic = 0;
-    if (!rlamc_parse_int(value, 0, 1, &dynamic)) {
-      return false;
-    }
-    args->dynamic = dynamic == 1;
-    return true;
-  }
-  if (strings_iequal(key, "step")) {
-    return rlamc_parse_int(value, 1, RLAMC_MAX_SAMPLES, &args->step);
-  }
-  if (strings_iequal(key, "cycle")) {
-    int bag_cycle = 0;
-    if (!rlamc_parse_int(value, 0, 1, &bag_cycle)) {
-      return false;
-    }
-    args->bag_cycle = bag_cycle == 1;
-    return true;
   }
   if (strings_iequal(key, "fin")) {
     int finish = 1;

@@ -35,8 +35,6 @@ enum {
   RLAMC_DEFAULT_POOL_SIZE = 8,
   RLAMC_DEFAULT_KEEP = 3,
   RLAMC_DEFAULT_ROUNDS = 3,
-  // A dynamic LAMC search's rollouts per play between refits.
-  RLAMC_DEFAULT_STEP = 2,
   // Plies at or past this are never recursive.
   RLAMC_MAX_PLY_INDEX = 31,
   // The most levels of recursive search: a level's recursive rollouts may
@@ -127,34 +125,15 @@ typedef struct RlamcLevel {
   int keep;
   int rounds;
   double ucb_beta;
-  // With stop_z > 0, a LAMC search stops before its rounds are done once
-  // its best play by the surrogate's mean, less stop_z standard deviations,
-  // leads every other play's mean plus stop_z standard deviations.
-  double stop_z;
   // Whether a LAMC search models the luck its common seeds share: a play's
   // n-th rollout of every play draws the same racks, so each value is taken
   // as the play's mean plus the seed's effect plus noise, and the surrogate
   // fits the plays' means with the noise that is left.
   bool paired;
-  // Whether a LAMC search's rollouts cycle the bag, as the sim's bag_cycle
-  // does: a play's n-th rollout draws the other player's rack from shuffle
-  // n / R rotated by n % R racks, where R racks cover every unseen letter,
-  // so each R rollouts start every unseen letter on that rack once.
-  bool bag_cycle;
   // Whether this depth's rollouts skip the static finish that -sfinish plays
   // from an empty bag, and score the position after their plies as rollouts
   // without -sfinish do.
   bool skip_finish;
-  // Whether a LAMC search's pool changes dynamically: instead of rounds of
-  // num_samples rollouts for every play in the pool, its budget (rounds x
-  // pool_size x num_samples rollouts) goes out step rollouts at a time to
-  // each play in the pool, and after each step the pool becomes the best
-  // play by the surrogate's mean and the pool_size - 1 other plays,
-  // evaluated or not, of highest upper confidence bound. A play the
-  // surrogate shows beaten leaves the pool as soon as it is, and the best
-  // unevaluated play takes its place.
-  bool dynamic;
-  int step;
 } RlamcLevel;
 
 typedef struct RlamcArgs {
@@ -197,12 +176,8 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->keep = RLAMC_DEFAULT_KEEP;
   args->rounds = RLAMC_DEFAULT_ROUNDS;
   args->ucb_beta = 1.0;
-  args->stop_z = 0.0;
   args->paired = false;
-  args->bag_cycle = false;
   args->skip_finish = false;
-  args->dynamic = false;
-  args->step = RLAMC_DEFAULT_STEP;
 }
 
 static inline void rlamc_args_set_defaults(RlamcArgs *args) {

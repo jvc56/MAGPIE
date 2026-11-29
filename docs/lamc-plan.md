@@ -1604,8 +1604,8 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   of static equity below the best), `maxbag`, `minbag`, `alloc`
   (`uniform` or `race`), `z`, `switch`, `share` (0/1), `dcache` (0/1),
   `finalists`, `stage`, `lamc` (0/1, with `pool`, `keep`, `rounds`,
-  `beta`), `universe`, `seeds`, `fin`, `stop`, `pair`, `cycle`, `dyn`,
-  `step`, `cv`. Levels are separated by `/`: each level
+  `beta`), `universe`, `seeds`, `fin`, `pair`, `cv`. Levels are
+  separated by `/`: each level
   starts from the settings of the one before it, and its search chooses
   the plays at its `plies` of the recursive rollouts of the level before it.
   For example `plies=0+1/plies=0,lamc=0,k=3,m=2` runs a LAMC

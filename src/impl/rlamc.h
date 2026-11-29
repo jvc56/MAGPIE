@@ -130,17 +130,12 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
 //           searched (5,000 when 0) and the first pool's plays taken by
 //           static equity; with lamc=0 they also select diverse candidates
 //   lamc    1 for a LAMC search over every play (RlamcLevel.lamc_search),
-//           with pool, keep, rounds and beta, seeds and universe, and stop
-//           (RlamcLevel.stop_z); 0 for the top k plays by static equity (k,
-//           margin, alloc, z, share)
+//           with pool, keep, rounds and beta, seeds and universe; 0 for the
+//           top k plays by static equity (k, margin, alloc, z, share)
 //   pair    1 for a LAMC search that models the luck of common seeds
 //           (RlamcLevel.paired)
-//   cycle   1 for a LAMC search whose rollouts cycle the bag
-//           (RlamcLevel.bag_cycle)
 //   fin     0 for rollouts that skip the static finish from an empty bag,
 //           1 (the default) for rollouts that play it (RlamcLevel.skip_finish)
-//   dyn, step  1 for a LAMC search whose pool changes after every step
-//           rollouts a play (RlamcLevel.dynamic and step)
 // For example "plies=0+1/plies=0,lamc=0,k=3,m=2" runs a LAMC search at the
 // sim's first two rollout plies, and a search of the top 3 static plays, of 2
 // samples each, at the reply of each of its recursive rollouts.
@@ -162,8 +157,6 @@ typedef struct RlamcTotals {
   uint64_t cache_misses;
   // Searches answered by the decision cache.
   uint64_t decision_hits;
-  // LAMC searches stopped early (RlamcLevel.stop_z).
-  uint64_t stopped;
   // Finishes from an empty bag (see SimArgs.finish_endgame), and those found
   // in a worker's finish cache.
   uint64_t finishes;

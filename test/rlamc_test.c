@@ -592,14 +592,13 @@ void test_rlamc_cr(void) {
     const RlamcTotals choose_totals = rlamc_get_totals();
     printf("RCR choose summary: %d positions, hash %016llx, %.3f s per "
            "choice, RLAMC searches %llu, samples %llu, decision hits %llu, "
-           "stopped %llu, finishes %llu, finish hits %llu, static rollouts "
-           "%llu, rollout hits %llu\n",
+           "finishes %llu, finish hits %llu, static rollouts %llu, rollout "
+           "hits %llu\n",
            shared.num_positions, (unsigned long long)hash,
            total_seconds / shared.num_positions,
            (unsigned long long)choose_totals.searches,
            (unsigned long long)choose_totals.samples,
            (unsigned long long)choose_totals.decision_hits,
-           (unsigned long long)choose_totals.stopped,
            (unsigned long long)choose_totals.finishes,
            (unsigned long long)choose_totals.finish_hits,
            (unsigned long long)choose_totals.static_rollouts,
@@ -993,14 +992,6 @@ static void test_rlamc_parse(void) {
   rlamc_args_parse("plies=0,lamc=1,pair=1", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.levels[0].paired);
-  assert(!args.levels[0].dynamic);
-  rlamc_args_parse("plies=0,lamc=1,dyn=1,step=3", &args, error_stack);
-  assert(error_stack_is_empty(error_stack));
-  assert(args.levels[0].dynamic && args.levels[0].step == 3);
-  assert(!args.levels[0].bag_cycle);
-  rlamc_args_parse("plies=0,lamc=1,cycle=1", &args, error_stack);
-  assert(error_stack_is_empty(error_stack));
-  assert(args.levels[0].bag_cycle);
   assert(!args.levels[0].skip_finish);
   rlamc_args_parse("plies=0,lamc=1,fin=0", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
@@ -1033,10 +1024,11 @@ static void test_rlamc_parse(void) {
   assert(error_stack_is_empty(error_stack));
   assert(!args.enabled);
   const char *const bad[] = {
-      "k=0",     "plies=",  "m=x",         "alloc=fast",          "q=1",
-      "k",       "k=2/k=0", "share=1/k=2", "m=1/m=1/m=1/m=1/m=1", "pair=2",
-      "cycle=2", "fin=2",   "cv=65"};
-  for (int bad_idx = 0; bad_idx < 13; bad_idx++) {
+      "k=0",   "plies=",  "m=x",         "alloc=fast",          "q=1",
+      "k",     "k=2/k=0", "share=1/k=2", "m=1/m=1/m=1/m=1/m=1", "pair=2",
+      "dyn=1", "fin=2",   "cv=65"};
+  for (int bad_idx = 0; bad_idx < (int)(sizeof(bad) / sizeof(bad[0]));
+       bad_idx++) {
     rlamc_args_parse(bad[bad_idx], &args, error_stack);
     assert(error_stack_top(error_stack) == ERROR_STATUS_RLAMC_BAD_SPEC);
     error_stack_reset(error_stack);
@@ -1993,7 +1985,6 @@ static void rlamc_test_lamc_probe_create(RlamcTestGapProbe *probe,
   rlamc_test_gap_probe_create_with(probe, "", cgp, spec, false);
   assert(probe->args.levels[0].lamc_search);
   assert(!probe->args.levels[0].paired);
-  assert(!probe->args.levels[0].dynamic);
   assert(!probe->args.levels[0].decision_cache);
 }
 
@@ -2505,7 +2496,6 @@ static void test_rlamc_lamc_rounds_propose_by_upper_bound(void) {
   const int num_new = pool_size - keep;
   const int samples_each = level->num_samples;
   assert(keep > 0 && num_new > 0 && level->ucb_beta > 0.0);
-  assert(level->stop_z == 0.0);
   int bounds_differ = 0;
   int *first_evaluated = malloc_or_die(sizeof(int) * RLAMC_MAX_EVALUATED);
   int *first_counts = malloc_or_die(sizeof(int) * RLAMC_MAX_EVALUATED);
@@ -2744,14 +2734,13 @@ void test_rlamc(void) {
       "plies=0+1,lamc=0,k=3,m=2,h=2,alloc=race,z=1,dcache=0",
       "plies=0+1,lamc=0,k=5,m=4,share=1,dcache=0",
       "plies=0+1,lamc=0,k=4,m=3,dcache=1",
-      "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,stop=1,dcache=0",
+      "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,dcache=0",
       "plies=0,lamc=0,k=3,m=2,h=1,dcache=0/plies=0,k=2,m=1,dcache=1",
       "plies=0,lamc=1,pool=4,keep=2,rounds=2,m=2,dcache=1/plies=0,lamc=0,k=2",
       "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,pair=1,dcache=0",
-      "plies=0,lamc=1,pool=5,rounds=3,m=2,dyn=1,step=1,pair=1,dcache=0",
-      "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,cycle=1,dcache=0",
       "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,fin=0,cv=3,dcache=0"};
-  for (int spec_idx = 0; spec_idx < 13; spec_idx++) {
+  for (int spec_idx = 0; spec_idx < (int)(sizeof(specs) / sizeof(specs[0]));
+       spec_idx++) {
     const uint64_t one = rlamc_test_sim(1, specs[spec_idx]);
     const uint64_t several = rlamc_test_sim(4, specs[spec_idx]);
     assert(one == several);
@@ -2804,7 +2793,7 @@ void test_rlamc_bench(void) {
   printf(
       "RB %.3f s, %llu rollouts, RLAMC searches %llu, candidates %.2f, "
       "switched %.1f%%, samples %llu, cache hits %llu misses %llu "
-      "(%.1f%% hit), decision hits %llu, inner searches %llu, stopped %llu, "
+      "(%.1f%% hit), decision hits %llu, inner searches %llu, "
       "finishes %llu (hits %llu), static rollouts %llu (hits %llu)\n",
       seconds, (unsigned long long)sim_results_get_iteration_count(sim_results),
       (unsigned long long)totals.searches,
@@ -2821,7 +2810,7 @@ void test_rlamc_bench(void) {
           : 0.0,
       (unsigned long long)totals.decision_hits,
       (unsigned long long)totals.inner_searches,
-      (unsigned long long)totals.stopped, (unsigned long long)totals.finishes,
+      (unsigned long long)totals.finishes,
       (unsigned long long)totals.finish_hits,
       (unsigned long long)totals.static_rollouts,
       (unsigned long long)totals.rollout_hits);
@@ -4261,11 +4250,11 @@ void test_rlamc_trace(void) {
   const RlamcTotals totals = rlamc_get_totals();
   printf("RT %d racks, %d distinct plays, top static play chosen %d times\n",
          num_samples, num_distinct, top_static);
-  printf("RT %.3f s, searches %llu (inner %llu), rollouts %llu, stopped "
-         "%llu, decision hits %llu\n",
+  printf("RT %.3f s, searches %llu (inner %llu), rollouts %llu, decision "
+         "hits %llu\n",
          seconds, (unsigned long long)totals.searches,
          (unsigned long long)totals.inner_searches,
-         (unsigned long long)totals.samples, (unsigned long long)totals.stopped,
+         (unsigned long long)totals.samples,
          (unsigned long long)totals.decision_hits);
   for (int distinct_idx = 0; distinct_idx < num_distinct; distinct_idx++) {
     printf("RT play %-20s chosen %4d mean static rank %.1f\n",
