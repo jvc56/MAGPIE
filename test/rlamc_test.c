@@ -3033,17 +3033,222 @@ void test_rlamc_bench(void) {
   config_destroy(config);
 }
 
-// On demand (rlamctrace): what a recursive search chooses. In the position
-// RT_CGP (its player on turn's rack is drawn), RT_SAMPLES racks are drawn
-// for the player on turn from the unseen tiles, and the recursive search of
-// RT_SPEC (with RT_SETTINGS for the sim's scoring) chooses a play for each.
-// Prints each distinct play chosen, how often, and its rank among the
-// player's plays by static equity for the racks it was chosen with.
+// On demand (rlamctrace): what a depth 1 search chooses, and what its
+// choices are worth. Each sample is a position: either the position RT_CGP
+// with the rack of its player on turn drawn again from the unseen tiles for
+// each sample, or one line of the file RT_CGPS, with its racks as given. The
+// recursive search of RT_SPEC (with RT_SETTINGS for the sim's scoring)
+// chooses a play in each, which RT_VALUE_N depth 1 rollouts then value: the
+// rollouts the search makes (rlamc_test_rollout_value), with its other
+// player's rack drawn again from the unseen tiles and the bag shuffled by a
+// seed of the sample and the rollout alone. So two runs with different
+// specs value their choices on the same luck, and a run's results do not
+// depend on RT_THREADS: each sample searches from a reset worker.
+//
+// Settings come from the environment:
+//   RT_CGP       the position, one sample a drawn rack
+//   RT_CGPS      instead of RT_CGP: a file of positions, one CGP a line
+//                (with options such as -lex, and an optional ';' at the end),
+//                each one sample; they must share a lexicon
+//   RT_SAMPLES   samples (default 200; with RT_CGPS, every line by default)
+//   RT_SPEC      the search (default plies=0,lamc=1)
+//   RT_SETTINGS  the config's settings, which the sim's scoring reads
+//   RT_FINISH    0: the search's rollouts never finish (default 1, -sfinish)
+//   RT_VALUE_N   rollouts that value each chosen play (default 0: none)
+//   RT_VALUE_H   the valuing rollouts' static plies after the play (default:
+//                the spec's first level's h)
+//   RT_VALUE_FIN 0 or 1: whether the valuing rollouts finish from an empty
+//                bag (default: as the spec's first level does)
+//   RT_THREADS   samples searched at once, one thread each (default 1)
+//   RCR_LEX, RCR_TABLES as for rlamccr
+// Prints, for each sample as it is done,
+//   RTS <sample> <static rank> <mean value> <SE> <seconds> <play>
+// with the chosen play's rank among the player's plays by static equity (0
+// is the top static play), the mean and standard error of its valuing
+// rollouts' utility, and the search's wall time on its thread; then each
+// distinct play chosen, how often, and its mean static rank.
+
+typedef struct RtSample {
+  // RT_CGPS: the sample's position; NULL for a rack drawn in RT_CGP's.
+  Game *game;
+  int rank;
+  double value_mean;
+  double value_se;
+  double seconds;
+  char play[RCR_MOVE_STRING_SIZE];
+} RtSample;
+
+typedef struct RtShared {
+  // RT_CGP's position, or NULL with RT_CGPS.
+  const Game *base;
+  RtSample *samples;
+  int num_samples;
+  RlamcArgs args;
+  RlamcEval eval;
+  int value_rollouts;
+  int value_horizon;
+  bool value_finish;
+  atomic_int next_sample;
+} RtShared;
+
+typedef struct RtWorker {
+  RtShared *shared;
+  Game *game;
+  Game *value_game;
+  CrossSetCache *cross_set_cache;
+  RlamcWorker *rlamc_worker;
+  MoveList *all;
+} RtWorker;
+
+// The seed of valuing rollout rollout_idx of sample sample_idx, the same for
+// every spec.
+static uint64_t rt_value_seed(const int sample_idx, const int rollout_idx) {
+  return rcr_mix(rcr_mix(0x7A1E5EEDULL + (uint64_t)sample_idx) ^
+                 (uint64_t)rollout_idx);
+}
+
+// The rank of play among the plays of game's player on turn by static
+// equity, or -1 if it is not among the list's.
+static int rt_static_rank(Game *game, MoveList *all, const Move *play) {
+  const MoveGenArgs gen_args = {
+      .game = game,
+      .move_list = all,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&gen_args);
+  move_list_sort_moves(all);
+  for (int move_idx = 0; move_idx < move_list_get_count(all); move_idx++) {
+    if (compare_moves_without_equity(move_list_get_move(all, move_idx), play,
+                                     true) == -1) {
+      return move_idx;
+    }
+  }
+  return -1;
+}
+
+// Values play in the worker's game by the shared number of depth 1
+// rollouts, into the sample's value mean and standard error.
+static void rt_value_play(RtWorker *worker, const int sample_idx,
+                          const Move *play, RtSample *sample) {
+  const RtShared *shared = worker->shared;
+  const int other = 1 - game_get_player_on_turn_index(worker->game);
+  double sum = 0.0;
+  double sum_sq = 0.0;
+  for (int rollout_idx = 0; rollout_idx < shared->value_rollouts;
+       rollout_idx++) {
+    game_copy(worker->value_game, worker->game);
+    return_rack_to_bag(worker->value_game, other);
+    game_seed(worker->value_game, rt_value_seed(sample_idx, rollout_idx));
+    draw_to_full_rack(worker->value_game, other);
+    Equity final_spread = 0;
+    bool ended = false;
+    const double value = rlamc_test_rollout_value(
+        worker->value_game, &shared->eval, play, shared->value_horizon,
+        shared->value_finish, NULL, &final_spread, &ended);
+    sum += value;
+    sum_sq += value * value;
+  }
+  const double count = (double)shared->value_rollouts;
+  sample->value_mean = NAN;
+  sample->value_se = NAN;
+  if (shared->value_rollouts > 0) {
+    sample->value_mean = sum / count;
+    const double var = shared->value_rollouts > 1
+                           ? (sum_sq - sum * sample->value_mean) / (count - 1)
+                           : 0.0;
+    sample->value_se = sqrt(fmax(var, 0.0) / count);
+  }
+}
+
+static void *rt_worker_run(void *data) {
+  RtWorker *worker = (RtWorker *)data;
+  RtShared *shared = worker->shared;
+  while (true) {
+    const int sample_idx = atomic_fetch_add(&shared->next_sample, 1);
+    if (sample_idx >= shared->num_samples) {
+      break;
+    }
+    RtSample *sample = &shared->samples[sample_idx];
+    if (sample->game != NULL) {
+      game_copy(worker->game, sample->game);
+    } else {
+      const int mover = game_get_player_on_turn_index(shared->base);
+      game_copy(worker->game, shared->base);
+      return_rack_to_bag(worker->game, mover);
+      game_seed(worker->game, rcr_mix(777 + (uint64_t)sample_idx));
+      draw_to_full_rack(worker->game, mover);
+    }
+    // A fresh worker for every sample: its caches then never carry one
+    // sample's searches into another's, whichever thread runs them.
+    rlamc_worker_reset(worker->rlamc_worker, 12345);
+    const int64_t start_ns = ctimer_monotonic_ns();
+    Move chosen;
+    move_copy(&chosen,
+              rlamc_choose_move(worker->rlamc_worker, &shared->args,
+                                &shared->eval, worker->game,
+                                rcr_mix(31 + (uint64_t)sample_idx), NULL));
+    sample->seconds = (double)(ctimer_monotonic_ns() - start_ns) / 1e9;
+    sample->rank = rt_static_rank(worker->game, worker->all, &chosen);
+    rt_value_play(worker, sample_idx, &chosen, sample);
+    StringBuilder *sb = string_builder_create();
+    string_builder_add_move(sb, game_get_board(worker->game), &chosen,
+                            game_get_ld(worker->game), false);
+    (void)snprintf(sample->play, RCR_MOVE_STRING_SIZE, "%s",
+                   string_builder_peek(sb));
+    string_builder_destroy(sb);
+    printf("RTS %d %d %.6f %.6f %.3f %s\n", sample_idx, sample->rank,
+           sample->value_mean, sample->value_se, sample->seconds, sample->play);
+    (void)fflush(stdout);
+  }
+  return NULL;
+}
+
+// The positions of the file cgps_path, one a line, each loaded into config
+// and copied into a sample; returns how many, at most max_samples (all of
+// them when max_samples is negative).
+static RtSample *rt_load_cgps(Config *config, const char *cgps_path,
+                              const int max_samples, int *num_samples) {
+  ErrorStack *error_stack = error_stack_create();
+  char *contents = get_string_from_file(cgps_path, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    error_stack_print_and_reset(error_stack);
+    log_fatal("cannot read RT_CGPS %s", cgps_path);
+  }
+  error_stack_destroy(error_stack);
+  StringSplitter *lines = split_string_by_newline(contents, true);
+  free(contents);
+  const int num_lines = string_splitter_get_number_of_items(lines);
+  const int count =
+      max_samples >= 0 && max_samples < num_lines ? max_samples : num_lines;
+  RtSample *samples = calloc_or_die(count > 0 ? count : 1, sizeof(RtSample));
+  for (int line_idx = 0; line_idx < count; line_idx++) {
+    char *line = string_duplicate(string_splitter_get_item(lines, line_idx));
+    trim_whitespace(line);
+    const size_t length = strlen(line);
+    if (length > 0 && line[length - 1] == ';') {
+      line[length - 1] = '\0';
+    }
+    char *load = get_formatted_string("cgp %s", line);
+    load_and_exec_config_or_die(config, load);
+    free(load);
+    free(line);
+    samples[line_idx].game = game_duplicate(config_get_game(config));
+  }
+  string_splitter_destroy(lines);
+  *num_samples = count;
+  return samples;
+}
+
 void test_rlamc_trace(void) {
   log_set_level(LOG_FATAL);
   const char *cgp = getenv("RT_CGP");
-  if (cgp == NULL) {
-    log_fatal("RT_CGP is required");
+  const char *cgps_path = getenv("RT_CGPS");
+  if (cgp == NULL && cgps_path == NULL) {
+    log_fatal("RT_CGP or RT_CGPS is required");
   }
   char *settings = get_formatted_string(
       "set -lex %s -wmp true -s1 equity -s2 equity -r1 all -r2 all "
@@ -3052,98 +3257,115 @@ void test_rlamc_trace(void) {
       rcr_env_string("RT_SETTINGS", ""));
   Config *config = config_create_or_die(settings);
   free(settings);
-  char *load = get_formatted_string("cgp %s", cgp);
-  load_and_exec_config_or_die(config, load);
-  free(load);
+  RtShared shared;
+  memset(&shared, 0, sizeof(shared));
+  if (cgps_path != NULL) {
+    shared.samples = rt_load_cgps(
+        config, cgps_path, rcr_env_int("RT_SAMPLES", -1), &shared.num_samples);
+  } else {
+    char *load = get_formatted_string("cgp %s", cgp);
+    load_and_exec_config_or_die(config, load);
+    free(load);
+    shared.base = config_get_game(config);
+    shared.num_samples = rcr_env_int("RT_SAMPLES", 200);
+    shared.samples = calloc_or_die(
+        shared.num_samples > 0 ? shared.num_samples : 1, sizeof(RtSample));
+  }
+  if (shared.num_samples <= 0) {
+    log_fatal("rlamctrace: no samples");
+  }
   ErrorStack *error_stack = error_stack_create();
   config_load_win_pcts(config, error_stack);
   assert(error_stack_is_empty(error_stack));
-  RlamcArgs args;
-  rlamc_args_parse(rcr_env_string("RT_SPEC", "plies=0,lamc=1"), &args,
-                   error_stack);
+  const char *spec = rcr_env_string("RT_SPEC", "plies=0,lamc=1");
+  rlamc_args_parse(spec, &shared.args, error_stack);
   assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
-  const RlamcEval eval = {
+  shared.eval = (RlamcEval){
       .win_pcts = config_get_win_pcts(config),
       .utility_w_winpct = 1.0,
       .utility_w_spread = 0.5,
       .utility_spread_scale = 100.0,
       .finish_endgame = rcr_env_int("RT_FINISH", 1) != 0,
   };
-  const Game *base = config_get_game(config);
-  Game *game = game_duplicate(base);
-  CrossSetCache *cross_set_cache = cross_set_cache_create(16);
-  RlamcWorker *worker = rlamc_worker_create(game, cross_set_cache);
-  rlamc_worker_reset(worker, 12345);
-  MoveList *all = move_list_create(5000);
-  const int num_samples = rcr_env_int("RT_SAMPLES", 200);
+  const RlamcLevel *level = &shared.args.levels[0];
+  shared.value_rollouts = rcr_env_int("RT_VALUE_N", 0);
+  shared.value_horizon = rcr_env_int("RT_VALUE_H", level->horizon_plies);
+  shared.value_finish =
+      rcr_env_int("RT_VALUE_FIN",
+                  shared.eval.finish_endgame && !level->skip_finish ? 1 : 0) !=
+      0;
+  int num_threads = rcr_env_int("RT_THREADS", 1);
+  if (num_threads > RCR_MAX_THREADS) {
+    num_threads = RCR_MAX_THREADS;
+  }
+  if (num_threads < 1) {
+    num_threads = 1;
+  }
+  atomic_init(&shared.next_sample, 0);
+  printf("RT spec %s, %d samples (%s), %d threads; valuing: %d rollouts, "
+         "h=%d, fin=%d; time: wall, one thread a sample\n",
+         spec, shared.num_samples, cgps_path != NULL ? "RT_CGPS" : "RT_CGP",
+         num_threads, shared.value_rollouts, shared.value_horizon,
+         shared.value_finish ? 1 : 0);
+  (void)fflush(stdout);
+  const Game *first =
+      shared.base != NULL ? shared.base : shared.samples[0].game;
+  rlamc_totals_reset();
+  const int64_t start_ns = ctimer_monotonic_ns();
+  RtWorker *workers = calloc_or_die(num_threads, sizeof(RtWorker));
+  cpthread_t *threads = malloc_or_die(sizeof(cpthread_t) * num_threads);
+  for (int worker_idx = 0; worker_idx < num_threads; worker_idx++) {
+    RtWorker *worker = &workers[worker_idx];
+    worker->shared = &shared;
+    worker->game = game_duplicate(first);
+    worker->value_game = game_duplicate(first);
+    worker->cross_set_cache = cross_set_cache_create(16);
+    worker->rlamc_worker =
+        rlamc_worker_create(worker->game, worker->cross_set_cache);
+    worker->all = move_list_create(5000);
+    cpthread_create(&threads[worker_idx], rt_worker_run, worker);
+  }
+  for (int worker_idx = 0; worker_idx < num_threads; worker_idx++) {
+    cpthread_join(threads[worker_idx]);
+  }
+  const double seconds = (double)(ctimer_monotonic_ns() - start_ns) / 1e9;
+
   char *names[RT_MAX_DISTINCT];
   int counts[RT_MAX_DISTINCT];
   int rank_sums[RT_MAX_DISTINCT];
   int num_distinct = 0;
   int top_static = 0;
-  const int mover = game_get_player_on_turn_index(base);
-  rlamc_totals_reset();
-  const int64_t start_ns = ctimer_monotonic_ns();
-  for (int sample = 0; sample < num_samples; sample++) {
-    game_copy(game, base);
-    return_rack_to_bag(game, mover);
-    game_seed(game, rcr_mix(777 + (uint64_t)sample));
-    draw_to_full_rack(game, mover);
-    Move chosen;
-    move_copy(&chosen, rlamc_choose_move(worker, &args, &eval, game,
-                                         rcr_mix(31 + (uint64_t)sample), NULL));
-    // Its rank by static equity.
-    const MoveGenArgs gen_args = {
-        .game = game,
-        .move_list = all,
-        .move_record_type = MOVE_RECORD_ALL,
-        .move_sort_type = MOVE_SORT_EQUITY,
-        .override_kwg = NULL,
-        .eq_margin_movegen = 0,
-        .target_equity = EQUITY_MAX_VALUE,
-    };
-    generate_moves(&gen_args);
-    move_list_sort_moves(all);
-    int rank = -1;
-    for (int move_idx = 0; move_idx < move_list_get_count(all); move_idx++) {
-      if (compare_moves_without_equity(move_list_get_move(all, move_idx),
-                                       &chosen, true) == -1) {
-        rank = move_idx;
-        break;
-      }
-    }
-    top_static += rank == 0 ? 1 : 0;
-    StringBuilder *sb = string_builder_create();
-    string_builder_add_move(sb, game_get_board(game), &chosen,
-                            game_get_ld(game), false);
-    const char *name = string_builder_peek(sb);
+  double search_seconds = 0.0;
+  for (int sample_idx = 0; sample_idx < shared.num_samples; sample_idx++) {
+    const RtSample *sample = &shared.samples[sample_idx];
+    top_static += sample->rank == 0 ? 1 : 0;
+    search_seconds += sample->seconds;
     int found = -1;
     for (int distinct_idx = 0; distinct_idx < num_distinct; distinct_idx++) {
-      if (strings_equal(names[distinct_idx], name)) {
+      if (strings_equal(names[distinct_idx], sample->play)) {
         found = distinct_idx;
         break;
       }
     }
     if (found < 0 && num_distinct < RT_MAX_DISTINCT) {
       found = num_distinct++;
-      names[found] = string_duplicate(name);
+      names[found] = string_duplicate(sample->play);
       counts[found] = 0;
       rank_sums[found] = 0;
     }
     if (found >= 0) {
       counts[found]++;
-      rank_sums[found] += rank;
+      rank_sums[found] += sample->rank;
     }
-    string_builder_destroy(sb);
   }
-  const double seconds = (double)(ctimer_monotonic_ns() - start_ns) / 1e9;
   const RlamcTotals totals = rlamc_get_totals();
-  printf("RT %d racks, %d distinct plays, top static play chosen %d times\n",
-         num_samples, num_distinct, top_static);
-  printf("RT %.3f s, searches %llu (inner %llu), rollouts %llu, decision "
-         "hits %llu\n",
-         seconds, (unsigned long long)totals.searches,
+  printf("RT %d samples, %d distinct plays, top static play chosen %d times\n",
+         shared.num_samples, num_distinct, top_static);
+  printf("RT %.3f s in all, %.3f s per search (wall, one thread), searches "
+         "%llu (inner %llu), rollouts %llu, decision hits %llu\n",
+         seconds, search_seconds / shared.num_samples,
+         (unsigned long long)totals.searches,
          (unsigned long long)totals.inner_searches,
          (unsigned long long)totals.samples,
          (unsigned long long)totals.decision_hits);
@@ -3153,9 +3375,19 @@ void test_rlamc_trace(void) {
            (double)rank_sums[distinct_idx] / counts[distinct_idx]);
     free(names[distinct_idx]);
   }
-  move_list_destroy(all);
-  rlamc_worker_destroy(worker);
-  cross_set_cache_destroy(cross_set_cache);
-  game_destroy(game);
+  for (int worker_idx = 0; worker_idx < num_threads; worker_idx++) {
+    RtWorker *worker = &workers[worker_idx];
+    move_list_destroy(worker->all);
+    rlamc_worker_destroy(worker->rlamc_worker);
+    cross_set_cache_destroy(worker->cross_set_cache);
+    game_destroy(worker->value_game);
+    game_destroy(worker->game);
+  }
+  free(workers);
+  free(threads);
+  for (int sample_idx = 0; sample_idx < shared.num_samples; sample_idx++) {
+    game_destroy(shared.samples[sample_idx].game);
+  }
+  free(shared.samples);
   config_destroy(config);
 }
