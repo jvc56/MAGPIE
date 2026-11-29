@@ -747,8 +747,9 @@ static double lamc_selection_score(LamcCtx *ctx, const LamcArgs *args,
 }
 
 // The next refinement pool (see LamcArgs.refine): the pool_size plays whose
-// surrogate means are fewest standard deviations from the cut (see
-// lamc_get_refine_cut), leaving out the places reserved whatever their score.
+// selection scores (lamc_selection_score, as the candidates are chosen) are
+// fewest standard deviations from the cut (see lamc_get_refine_cut), leaving
+// out the places reserved whatever their score.
 // A play not yet evaluated takes a place only while the surrogate has room
 // for it. Returns the pool's size.
 static int lamc_propose_refine(LamcCtx *ctx, const LamcArgs *args,
@@ -765,8 +766,10 @@ static int lamc_propose_refine(LamcCtx *ctx, const LamcArgs *args,
     double variance = 0.0;
     lamc_predict(ctx, play_idx, &mean, &variance);
     const double stdev = sqrt(variance > 0.0 ? variance : 0.0);
+    const double score =
+        args->final_z > 0.0 ? mean + args->final_z * stdev : mean;
     ctx->min_distance[play_idx] =
-        fabs(mean - cut) /
+        fabs(score - cut) /
         (stdev > LAMC_MIN_COLUMN_STDEV ? stdev : LAMC_MIN_COLUMN_STDEV);
     ctx->is_proposed[play_idx] = false;
   }
