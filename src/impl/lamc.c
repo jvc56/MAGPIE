@@ -121,8 +121,6 @@ struct LamcCtx {
   int num_reserved_candidates;
   // Whether the last fit succeeded; if not, predictions are the prior mean.
   bool fitted;
-  double gradient[PLAY_EMBEDDING_MAX_COLUMNS];
-  double target[PLAY_EMBEDDING_MAX_COLUMNS];
 };
 
 static void lamc_ctx_free_buffers(LamcCtx *ctx) {
@@ -487,10 +485,9 @@ static void lamc_predict(LamcCtx *ctx, const int play_idx, double *mean,
           residual;
 }
 
-// Fits the prior mean, constant or linear in static equity, by least squares
-// weighted by each value's precision, and leaves the residuals in values.
-static void lamc_fit_prior_mean(LamcCtx *ctx, const LamcArgs *args,
-                                double *values) {
+// Fits the prior mean, linear in static equity, by least squares weighted by
+// each value's precision, and leaves the residuals in values.
+static void lamc_fit_prior_mean(LamcCtx *ctx, double *values) {
   const int num_evaluated = ctx->num_evaluated;
   double weight_sum = 0.0;
   double equity_sum = 0.0;
@@ -505,23 +502,21 @@ static void lamc_fit_prior_mean(LamcCtx *ctx, const LamcArgs *args,
   // sample: the prior is then 0, as the surrogate's is.
   const double equity_mean = weight_sum > 0.0 ? equity_sum / weight_sum : 0.0;
   const double value_mean = weight_sum > 0.0 ? value_sum / weight_sum : 0.0;
+  double covariance = 0.0;
+  double variance = 0.0;
+  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+    const double weight = 1.0 / ctx->gp_noise[eval_idx];
+    const double equity_diff =
+        ctx->static_equity[ctx->evaluated[eval_idx]] - equity_mean;
+    covariance += weight * equity_diff * (values[eval_idx] - value_mean);
+    variance += weight * equity_diff * equity_diff;
+  }
+  // At least 0: a play better by static equity is not expected to be worse,
+  // so a negative fit, which noise gives a decided or flat surface, would
+  // send acquisition to the bottom of the static order.
   double slope = 0.0;
-  if (args->equity_prior_mean) {
-    double covariance = 0.0;
-    double variance = 0.0;
-    for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
-      const double weight = 1.0 / ctx->gp_noise[eval_idx];
-      const double equity_diff =
-          ctx->static_equity[ctx->evaluated[eval_idx]] - equity_mean;
-      covariance += weight * equity_diff * (values[eval_idx] - value_mean);
-      variance += weight * equity_diff * equity_diff;
-    }
-    // At least 0: a play better by static equity is not expected to be
-    // worse, so a negative fit, which noise gives a decided or flat surface,
-    // would send acquisition to the bottom of the static order.
-    if (variance > 0.0 && covariance > 0.0) {
-      slope = covariance / variance;
-    }
+  if (variance > 0.0 && covariance > 0.0) {
+    slope = covariance / variance;
   }
   ctx->mean_slope = slope;
   ctx->mean_intercept = value_mean - slope * equity_mean;
@@ -534,7 +529,7 @@ static void lamc_fit_prior_mean(LamcCtx *ctx, const LamcArgs *args,
 // Fits the surrogate to the evaluated plays' utilities, choosing the
 // length scale and signal variance by marginal likelihood, and ranks them by
 // its mean.
-static void lamc_fit(LamcCtx *ctx, const LamcArgs *args) {
+static void lamc_fit(LamcCtx *ctx) {
   const int num_evaluated = ctx->num_evaluated;
   const int num_columns = ctx->num_columns;
   double pooled_squares = 0.0;
@@ -571,7 +566,7 @@ static void lamc_fit(LamcCtx *ctx, const LamcArgs *args) {
     ctx->gp_noise[eval_idx] =
         rollout_variance / (num_samples > 0 ? num_samples : 1.0);
   }
-  lamc_fit_prior_mean(ctx, args, ctx->gp_values);
+  lamc_fit_prior_mean(ctx, ctx->gp_values);
 
   if (ctx->gp_num_dims != num_columns) {
     gp_destroy(ctx->gp);
@@ -579,7 +574,7 @@ static void lamc_fit(LamcCtx *ctx, const LamcArgs *args) {
     ctx->gp_num_dims = num_columns;
   }
   const bool fitted = gp_fit_by_likelihood(
-      ctx->gp, args->kernel, 0.0, ctx->inverse_length_scales,
+      ctx->gp, GP_KERNEL_MATERN52, 0.0, ctx->inverse_length_scales,
       lamc_length_scale_multiples, LAMC_NUM_LENGTH_SCALE_MULTIPLES,
       ctx->gp_points, ctx->gp_values, ctx->gp_noise, num_evaluated);
   ctx->fitted = fitted;
@@ -652,49 +647,9 @@ static void lamc_propose_by_acquisition(LamcCtx *ctx, const LamcArgs *args,
   }
 }
 
-// From the pool play at source, a trust-radius step up the surrogate's mean
-// along the continuous columns, then the nearest unevaluated play to where it
-// lands. Returns false if the mean is flat there or no play is left.
-static bool lamc_propose_by_ascent(LamcCtx *ctx, const LamcArgs *args,
-                                   const int source) {
-  const double *source_row = lamc_row(ctx, source);
-  gp_mean_gradient(ctx->gp, source_row, ctx->gradient);
-  double norm_squared = 0.0;
-  for (int column = 0; column < ctx->num_columns; column++) {
-    if (!ctx->column_is_continuous[column]) {
-      ctx->gradient[column] = 0.0;
-    }
-    norm_squared += ctx->gradient[column] * ctx->gradient[column];
-  }
-  if (!(norm_squared > 0.0)) {
-    return false;
-  }
-  const double step = args->trust_radius / sqrt(norm_squared);
-  for (int column = 0; column < ctx->num_columns; column++) {
-    ctx->target[column] = source_row[column] + step * ctx->gradient[column];
-  }
-  int nearest = -1;
-  double nearest_distance = INFINITY;
-  for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
-    if (ctx->is_evaluated[play_idx] || ctx->is_proposed[play_idx]) {
-      continue;
-    }
-    const double distance =
-        lamc_distance_squared(ctx, ctx->target, lamc_row(ctx, play_idx));
-    if (distance < nearest_distance) {
-      nearest_distance = distance;
-      nearest = play_idx;
-    }
-  }
-  if (nearest < 0) {
-    return false;
-  }
-  lamc_add_to_next_pool(ctx, nearest);
-  return true;
-}
-
-// The next pool: the top keep plays by the surrogate's mean, then new plays
-// by the proposal strategy, up to the pool size and the surrogate's capacity.
+// The next pool: the top keep plays by the surrogate's mean, then the
+// unevaluated plays of highest upper confidence bound, up to the pool size and
+// the surrogate's capacity.
 // Returns how many new plays it proposed.
 static int lamc_propose(LamcCtx *ctx, const LamcArgs *args) {
   for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
@@ -712,23 +667,7 @@ static int lamc_propose(LamcCtx *ctx, const LamcArgs *args) {
     wanted = room;
   }
   const int first_new = ctx->next_pool_count;
-  switch (args->proposal) {
-  case LAMC_PROPOSAL_ASCENT:
-    for (int pool_idx = 0; pool_idx < ctx->pool_count &&
-                           ctx->next_pool_count - first_new < wanted;
-         pool_idx++) {
-      const int source = ctx->pool[pool_idx];
-      if (ctx->is_proposed[source]) {
-        continue;
-      }
-      lamc_propose_by_ascent(ctx, args, source);
-    }
-    break;
-  case LAMC_PROPOSAL_ACQUIRE:
-    break;
-  }
-  lamc_propose_by_acquisition(ctx, args,
-                              wanted - (ctx->next_pool_count - first_new));
+  lamc_propose_by_acquisition(ctx, args, wanted);
   return ctx->next_pool_count - first_new;
 }
 
@@ -841,13 +780,10 @@ int lamc_select_candidates(LamcCtx *ctx, const LamcArgs *args,
   // The candidates are first the top plays by static equity, the universe's
   // first, then the best exchanges if the args reserve places for them, then
   // the rest by the selection score (the surrogate's mean, plus final_z
-  // standard deviations): among every play, or among the evaluated ones.
-  const bool score_all = args->finalists_from_all || args->final_exchanges > 0;
+  // standard deviations) among every play.
   for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
     ctx->is_proposed[play_idx] = false;
-    if (score_all) {
-      ctx->universe_means[play_idx] = lamc_selection_score(ctx, args, play_idx);
-    }
+    ctx->universe_means[play_idx] = lamc_selection_score(ctx, args, play_idx);
   }
   int num_candidates = 0;
   const int num_static =
@@ -877,41 +813,6 @@ int lamc_select_candidates(LamcCtx *ctx, const LamcArgs *args,
     ctx->candidates[num_candidates++] = best;
   }
   ctx->num_reserved_candidates = num_candidates;
-  if (!args->finalists_from_all) {
-    if (args->final_z <= 0.0) {
-      for (int rank = 0; rank < ctx->num_evaluated && num_candidates < count;
-           rank++) {
-        const int play_idx = lamc_get_ranked_play(ctx, rank);
-        if (!ctx->is_proposed[play_idx]) {
-          ctx->is_proposed[play_idx] = true;
-          ctx->candidates[num_candidates++] = play_idx;
-        }
-      }
-      return num_candidates;
-    }
-    // By score among the evaluated plays.
-    for (int eval_idx = 0; eval_idx < ctx->num_evaluated; eval_idx++) {
-      const int play_idx = ctx->evaluated[eval_idx];
-      ctx->universe_means[play_idx] = lamc_selection_score(ctx, args, play_idx);
-    }
-    while (num_candidates < count) {
-      int best = -1;
-      for (int eval_idx = 0; eval_idx < ctx->num_evaluated; eval_idx++) {
-        const int play_idx = ctx->evaluated[eval_idx];
-        if (!ctx->is_proposed[play_idx] &&
-            (best < 0 ||
-             ctx->universe_means[play_idx] > ctx->universe_means[best])) {
-          best = play_idx;
-        }
-      }
-      if (best < 0) {
-        break;
-      }
-      ctx->is_proposed[best] = true;
-      ctx->candidates[num_candidates++] = best;
-    }
-    return num_candidates;
-  }
   while (num_candidates < count) {
     int best = -1;
     for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
@@ -1017,7 +918,7 @@ int lamc_search(LamcCtx *ctx, const LamcArgs *args, RandomVariables *base_rvs,
     lamc_run_round(ctx, args, base_rvs, limits, round_time_limit);
     rounds++;
     lamc_mark_pool_evaluated(ctx);
-    lamc_fit(ctx, args);
+    lamc_fit(ctx);
     if (thread_control_get_status(limits->thread_control) !=
             THREAD_CONTROL_STATUS_STARTED ||
         lamc_get_search_rollouts(ctx) == spent_before) {
@@ -1085,7 +986,7 @@ int lamc_search(LamcCtx *ctx, const LamcArgs *args, RandomVariables *base_rvs,
     lamc_run_round(ctx, args, base_rvs, limits, round_time_limit);
     rounds++;
     lamc_mark_pool_evaluated(ctx);
-    lamc_fit(ctx, args);
+    lamc_fit(ctx);
     if (lamc_get_search_rollouts(ctx) == spent) {
       break;
     }

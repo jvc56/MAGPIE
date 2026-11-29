@@ -41,12 +41,6 @@ typedef struct LamcArgs {
   int num_finalists;
   // Whether exploring samples cycle the bag as the sim's do (sbagcycle).
   bool explore_bag_cycle;
-  // Whether the surrogate's prior mean is linear in static equity, not
-  // constant.
-  bool equity_prior_mean;
-  // Whether candidates come from every play by the surrogate's mean, not only
-  // the evaluated ones.
-  bool finalists_from_all;
   // The candidates always include this many top plays by static equity.
   int static_finalists;
   // Then this many exchanges, the best by the selection score below, so
@@ -61,14 +55,11 @@ typedef struct LamcArgs {
   // with a few samples a play, and miss strong plays that static equity
   // ranks low, such as exchanges (RLAMC.md, log 78).
   bool refine;
-  lamc_proposal_t proposal;
-  gp_kernel_t kernel;
   // The surrogate's length scale, in standard deviations of each feature. Fits
   // choose among multiples of it by marginal likelihood.
   double length_scale;
-  // The ascent step, in the same units.
-  double trust_radius;
-  // The weight of the standard deviation in the acquire proposal.
+  // The weight of the standard deviation in the upper confidence bound by
+  // which new plays are proposed.
   double ucb_beta;
   // The candidates after the top static plays are the best by the
   // surrogate's mean plus final_z of its standard deviations: a play
@@ -95,16 +86,11 @@ static inline void lamc_args_set_defaults(LamcArgs *args) {
   args->max_bag = LAMC_DEFAULT_MAX_BAG;
   args->num_finalists = 0;
   args->explore_bag_cycle = false;
-  args->equity_prior_mean = true;
-  args->finalists_from_all = true;
   args->static_finalists = LAMC_DEFAULT_STATIC_FINALISTS;
   args->final_exchanges = 0;
   args->refine = true;
   args->final_z = 0.0;
-  args->proposal = LAMC_PROPOSAL_ACQUIRE;
-  args->kernel = GP_KERNEL_MATERN52;
   args->length_scale = LAMC_DEFAULT_LENGTH_SCALE;
-  args->trust_radius = LAMC_DEFAULT_TRUST_RADIUS;
   args->ucb_beta = LAMC_DEFAULT_UCB_BETA;
   for (int feature_idx = 0; feature_idx < NUMBER_OF_PLAY_FEATURES;
        feature_idx++) {

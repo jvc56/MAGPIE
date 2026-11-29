@@ -612,7 +612,7 @@ it stays behind `-lamc` and should not become a default.
 | `src/impl/play_feature_registry.c/.h` | The switches on `play_feature_t`, lookup by name, parsing `-lamcfeatures` |
 | `src/impl/play_feature_equity.c`, `_rack.c`, `_board.c` | The extract functions, by family |
 | `src/util/dense_linalg.c/.h` | Cholesky factorization and triangular solves |
-| `src/impl/gp.c/.h` | The Gaussian process: Matern 5/2 or squared exponential kernel, fit, predict, gradient of the mean, log marginal likelihood |
+| `src/impl/gp.c/.h` | The Gaussian process: Matern 5/2 kernel (the searches') or squared exponential, fit, predict, gradient of the mean, log marginal likelihood |
 | `src/def/lamc_defs.h`, `src/ent/lamc_args.h` | Kernel and proposal enums, defaults, `LamcArgs` (a field of `SimArgs`) |
 | `src/impl/lamc.c/.h` | The search: universe, embedding, rounds, fit, proposals, candidates |
 | `src/impl/random_variable.c/.h` | Two new types: `RANDOM_VARIABLES_SUBSET`, a view of some arms of another random variable that can accumulate their samples, and `RANDOM_VARIABLES_TABLE`, which replays recorded samples |
@@ -650,8 +650,8 @@ better, and those are the defaults now.
    point, so the statistics do not depend on thread timing. A play's samples
    continue its own seed stream, so no draw repeats across rounds. Search
    samples are single rollouts unless `-lamccycle` makes them bag cycles.
-5. **Fit.** The prior mean, linear in static equity (`-lamcequitymean`, on)
-   or constant, is fit by least squares weighted by each play's precision,
+5. **Fit.** The prior mean, linear in static equity, is fit by least
+   squares weighted by each play's precision,
    with a slope in static equity of at least 0;
    the GP fits the residuals. Each play's noise is a pooled per-sample
    variance over its sample count. Each fit chooses its length scale among
@@ -665,10 +665,9 @@ better, and those are the defaults now.
    the game out (`-sfinish`) that estimate comes out negative, and the
    floored fit ranked every play by static equity.
 6. **Keep and propose.** The top `-lamckeep` (4) by the surrogate stay; the
-   rest of the pool is new plays, by `acquire` (the highest upper confidence
-   bounds, `-lamcbeta` (1) standard deviations; the default) or `ascent` (a
-   step of `-lamcradius` up the gradient of the mean from each dropped play,
-   snapped to the nearest unevaluated play, as in the slides).
+   rest of the pool is the new plays of highest upper confidence bound,
+   `-lamcbeta` (1) standard deviations. (The slides' gradient ascent,
+   `-lamcproposal ascent`, lost to it and was removed.)
 7. **Stop** after `-lamcrounds` (12) rounds, when the kept plays are the
    same for `-lamcstable` (3) rounds, when the surrogate is full
    (`-lamcevaluated`, 128; the usual stop at bag 5-7, after 11 rounds at
@@ -679,8 +678,8 @@ better, and those are the defaults now.
    (the surrogate's mean plus `-lamcfinalz` standard deviations) are fewest
    standard deviations from the cut for the handoff.
 8. **Candidates.** The first `-lamcfinalstatic` (10) are the top static
-   plays; the rest are the best by the surrogate's mean, among all plays
-   (`-lamcfinalall`, on) or among the evaluated ones. There are as many as
+   plays; the rest are the best by the surrogate's mean, among all plays.
+   There are as many as
    the sim would simulate, unless `-lamcfinal` says otherwise.
 9. **The sim** of the candidates runs as usual, with what is left of the
    rollouts and time. It starts over with other seeds, so that plays the

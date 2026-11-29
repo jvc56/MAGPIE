@@ -1,27 +1,12 @@
 #ifndef LAMC_DEFS_H
 #define LAMC_DEFS_H
 
-// The kernel of the Gaussian process (gp.h) that Locally Adaptive Monte Carlo
-// (lamc.h) fits.
+// The kernel of a Gaussian process (gp.h). Both LAMC searches (lamc.h,
+// rlamc.h) fit Matern 5/2; gp's tests cover the squared exponential too.
 typedef enum {
   GP_KERNEL_MATERN52,
   GP_KERNEL_SQUARED_EXPONENTIAL,
 } gp_kernel_t;
-
-// How Locally Adaptive Monte Carlo proposes the plays that replace those it
-// does not retain from one round to the next.
-typedef enum {
-  // From each play it drops, a step up the gradient of the surrogate's mean,
-  // then the nearest unevaluated play.
-  LAMC_PROPOSAL_ASCENT,
-  // The unevaluated plays with the highest upper confidence bound.
-  LAMC_PROPOSAL_ACQUIRE,
-} lamc_proposal_t;
-
-#define LAMC_PROPOSAL_ASCENT_STRING "ascent"
-#define LAMC_PROPOSAL_ACQUIRE_STRING "acquire"
-#define GP_KERNEL_MATERN52_STRING "matern52"
-#define GP_KERNEL_SQUARED_EXPONENTIAL_STRING "se"
 
 enum {
   LAMC_DEFAULT_POOL_SIZE = 16,
@@ -54,7 +39,6 @@ enum {
 #define LAMC_DEFAULT_EXPLORE_SHARE 0.3
 #define LAMC_DEFAULT_EQUITY_FLOOR 1000.0
 #define LAMC_DEFAULT_LENGTH_SCALE 1.5
-#define LAMC_DEFAULT_TRUST_RADIUS 1.0
 #define LAMC_DEFAULT_UCB_BETA 1.0
 
 #endif

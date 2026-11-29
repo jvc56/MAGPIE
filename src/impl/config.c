@@ -1630,21 +1630,6 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
             "bagafter, leaveshape, leavedups, location, direction, premium "
             "and perimeter.";
     break;
-  case ARG_TOKEN_LAMC_PROPOSAL:
-    usages[0] = "<ascent_or_acquire>";
-    examples[0] = "ascent";
-    examples[1] = "acquire";
-    *text = "Specifies how LAMC proposes new plays: ascent or acquire. "
-            "Ascent steps up the gradient of its prediction from each play "
-            "it drops. Acquire, the default, takes the plays with the "
-            "highest upper confidence bound.";
-    break;
-  case ARG_TOKEN_LAMC_KERNEL:
-    usages[0] = "<matern52_or_se>";
-    examples[0] = "matern52";
-    *text = "Specifies the kernel of LAMC's Gaussian process: matern52 or "
-            "se. Matern52 is the default; se is squared exponential.";
-    break;
   case ARG_TOKEN_LAMC_LENGTH:
     usages[0] = "<length>";
     examples[0] = "1.5";
@@ -1652,31 +1637,11 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
             "in standard deviations of each feature, and each fit chooses "
             "among multiples of it.";
     break;
-  case ARG_TOKEN_LAMC_RADIUS:
-    usages[0] = "<length>";
-    examples[0] = "1";
-    *text = "Specifies the length of the steps of LAMC's ascent proposal. "
-            "It is in standard deviations of each feature.";
-    break;
   case ARG_TOKEN_LAMC_BETA:
     usages[0] = "<weight>";
     examples[0] = "1";
-    *text = "Specifies the weight of the standard deviation in LAMC's "
-            "acquire proposal.";
-    break;
-  case ARG_TOKEN_LAMC_EQUITY_MEAN:
-    usages[0] = "<true_or_false>";
-    examples[0] = "true";
-    *text = "Specifies whether LAMC's Gaussian process has a prior mean "
-            "linear in static equity. Otherwise the prior mean is constant. "
-            "On by default.";
-    break;
-  case ARG_TOKEN_LAMC_FINAL_ALL:
-    usages[0] = "<true_or_false>";
-    examples[0] = "true";
-    *text = "Specifies whether LAMC hands the simulation its best predicted "
-            "plays of all plays. Otherwise they come from the plays it "
-            "sampled. On by default.";
+    *text = "Specifies the weight of the standard deviation in the upper "
+            "confidence bound by which LAMC proposes new plays.";
     break;
   case ARG_TOKEN_LAMC_MAX_BAG:
     usages[0] = "<number_of_tiles>";
@@ -3702,13 +3667,8 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_LAMC_FINALISTS:
     case ARG_TOKEN_LAMC_CYCLE:
     case ARG_TOKEN_LAMC_FEATURES:
-    case ARG_TOKEN_LAMC_PROPOSAL:
-    case ARG_TOKEN_LAMC_KERNEL:
     case ARG_TOKEN_LAMC_LENGTH:
-    case ARG_TOKEN_LAMC_RADIUS:
     case ARG_TOKEN_LAMC_BETA:
-    case ARG_TOKEN_LAMC_EQUITY_MEAN:
-    case ARG_TOKEN_LAMC_FINAL_ALL:
     case ARG_TOKEN_LAMC_MAX_BAG:
     case ARG_TOKEN_LAMC_STATIC_FINALISTS:
     case ARG_TOKEN_LAMC_FINAL_EXCHANGES:
@@ -15197,10 +15157,6 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
                   &args->num_finalists, error_stack);
   config_load_bool(config, ARG_TOKEN_LAMC_CYCLE, &args->explore_bag_cycle,
                    error_stack);
-  config_load_bool(config, ARG_TOKEN_LAMC_EQUITY_MEAN, &args->equity_prior_mean,
-                   error_stack);
-  config_load_bool(config, ARG_TOKEN_LAMC_FINAL_ALL, &args->finalists_from_all,
-                   error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_MAX_BAG, 0, LAMC_MAX_BAG,
                   &args->max_bag, error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_STATIC_FINALISTS, 0,
@@ -15212,8 +15168,6 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
                      error_stack);
   config_load_double(config, ARG_TOKEN_LAMC_LENGTH, 0.01, 100.0,
                      &args->length_scale, error_stack);
-  config_load_double(config, ARG_TOKEN_LAMC_RADIUS, 0.0, 100.0,
-                     &args->trust_radius, error_stack);
   config_load_double(config, ARG_TOKEN_LAMC_BETA, 0.0, 100.0, &args->ucb_beta,
                      error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -15228,37 +15182,6 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
       return;
     }
     memcpy(args->features, active, sizeof(active));
-  }
-  const char *proposal =
-      config_get_parg_value(config, ARG_TOKEN_LAMC_PROPOSAL, 0);
-  if (proposal) {
-    if (strings_iequal(proposal, LAMC_PROPOSAL_ASCENT_STRING)) {
-      args->proposal = LAMC_PROPOSAL_ASCENT;
-    } else if (strings_iequal(proposal, LAMC_PROPOSAL_ACQUIRE_STRING)) {
-      args->proposal = LAMC_PROPOSAL_ACQUIRE;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_LAMC_BAD_PROPOSAL,
-          get_formatted_string("unknown LAMC proposal '%s'; use %s or %s",
-                               proposal, LAMC_PROPOSAL_ASCENT_STRING,
-                               LAMC_PROPOSAL_ACQUIRE_STRING));
-      return;
-    }
-  }
-  const char *kernel = config_get_parg_value(config, ARG_TOKEN_LAMC_KERNEL, 0);
-  if (kernel) {
-    if (strings_iequal(kernel, GP_KERNEL_MATERN52_STRING)) {
-      args->kernel = GP_KERNEL_MATERN52;
-    } else if (strings_iequal(kernel, GP_KERNEL_SQUARED_EXPONENTIAL_STRING)) {
-      args->kernel = GP_KERNEL_SQUARED_EXPONENTIAL;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_LAMC_BAD_KERNEL,
-          get_formatted_string("unknown LAMC kernel '%s'; use %s or %s", kernel,
-                               GP_KERNEL_MATERN52_STRING,
-                               GP_KERNEL_SQUARED_EXPONENTIAL_STRING));
-      return;
-    }
   }
 }
 
@@ -18024,13 +17947,8 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_LAMC_FINALISTS, "lamcfinal", 1, 1);
   arg(ARG_TOKEN_LAMC_CYCLE, "lamccycle", 1, 1);
   arg(ARG_TOKEN_LAMC_FEATURES, "lamcfeatures", 1, 1);
-  arg(ARG_TOKEN_LAMC_PROPOSAL, "lamcproposal", 1, 1);
-  arg(ARG_TOKEN_LAMC_KERNEL, "lamckernel", 1, 1);
   arg(ARG_TOKEN_LAMC_LENGTH, "lamclength", 1, 1);
-  arg(ARG_TOKEN_LAMC_RADIUS, "lamcradius", 1, 1);
   arg(ARG_TOKEN_LAMC_BETA, "lamcbeta", 1, 1);
-  arg(ARG_TOKEN_LAMC_EQUITY_MEAN, "lamcequitymean", 1, 1);
-  arg(ARG_TOKEN_LAMC_FINAL_ALL, "lamcfinalall", 1, 1);
   arg(ARG_TOKEN_LAMC_MAX_BAG, "lamcmaxbag", 1, 1);
   arg(ARG_TOKEN_LAMC_STATIC_FINALISTS, "lamcfinalstatic", 1, 1);
   arg(ARG_TOKEN_LAMC_FINAL_EXCHANGES, "lamcfinalexch", 1, 1);
@@ -18612,13 +18530,8 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_LAMC_FINALISTS:
     case ARG_TOKEN_LAMC_CYCLE:
     case ARG_TOKEN_LAMC_FEATURES:
-    case ARG_TOKEN_LAMC_PROPOSAL:
-    case ARG_TOKEN_LAMC_KERNEL:
     case ARG_TOKEN_LAMC_LENGTH:
-    case ARG_TOKEN_LAMC_RADIUS:
     case ARG_TOKEN_LAMC_BETA:
-    case ARG_TOKEN_LAMC_EQUITY_MEAN:
-    case ARG_TOKEN_LAMC_FINAL_ALL:
     case ARG_TOKEN_LAMC_MAX_BAG:
     case ARG_TOKEN_LAMC_STATIC_FINALISTS:
     case ARG_TOKEN_LAMC_FINAL_EXCHANGES:

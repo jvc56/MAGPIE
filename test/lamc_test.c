@@ -864,10 +864,6 @@ static void test_play_features(void) {
   error_stack_destroy(error_stack);
   assert(get_config_exec_status(config, "set -lamcfeatures nope") ==
          ERROR_STATUS_LAMC_BAD_FEATURE_SET);
-  assert(get_config_exec_status(config, "set -lamcproposal nope") ==
-         ERROR_STATUS_LAMC_BAD_PROPOSAL);
-  assert(get_config_exec_status(config, "set -lamckernel nope") ==
-         ERROR_STATUS_LAMC_BAD_KERNEL);
 
   move_list_destroy(moves);
   game_destroy(game_before);
@@ -959,10 +955,11 @@ static uint64_t lamc_test_sim(const int num_threads, const char *extra,
 }
 
 static void test_lamc_sim(void) {
-  const char *const variants[] = {
-      "", "-lamcproposal acquire", "-lamccycle true -sbagcycle false",
-      "-lamcequitymean true -lamcfinalall true -lamcfinalstatic 3"};
-  for (int variant_idx = 0; variant_idx < 4; variant_idx++) {
+  const char *const variants[] = {"", "-lamccycle true -sbagcycle false",
+                                  "-lamcfinalstatic 3"};
+  for (int variant_idx = 0;
+       variant_idx < (int)(sizeof(variants) / sizeof(variants[0]));
+       variant_idx++) {
     const uint64_t one = lamc_test_sim(1, variants[variant_idx], NULL);
     const uint64_t several = lamc_test_sim(4, variants[variant_idx], NULL);
     assert(one == several);
@@ -2026,7 +2023,7 @@ static void test_lamc_rounds_propose_by_upper_bound(void) {
     LamcCtx *ctx = lamc_test_round_search(lamc_test_low_static_mean, rounds,
                                           &config, &sim_args);
     const LamcArgs *args = &sim_args.lamc_args;
-    assert(args->proposal == LAMC_PROPOSAL_ACQUIRE && args->ucb_beta > 0.0);
+    assert(args->ucb_beta > 0.0);
     const int keep = args->keep;
     const int num_new = args->pool_size - keep;
     assert(keep > 0 && num_new > 0 && keep <= LAMC_MAX_KEEP);
@@ -2099,8 +2096,8 @@ static void test_lamc_rounds_propose_by_upper_bound(void) {
 }
 
 // The candidates after the places reserved for the top static plays are the
-// best by the surrogate's mean among every play (-lamcfinalall, on by
-// default), not only among the plays the search sampled: a play the search
+// best by the surrogate's mean among every play, not only among the plays
+// the search sampled: a play the search
 // predicts well but never sampled reaches the sim. After one round most
 // plays are unsampled, and so are some of the candidates, which candidates
 // taken from the evaluated plays alone could not be. The candidates are
@@ -2112,7 +2109,6 @@ static void test_lamc_candidates_from_every_play(void) {
   LamcCtx *ctx =
       lamc_test_round_search(lamc_test_close_mean, 1, &config, &sim_args);
   const LamcArgs *args = &sim_args.lamc_args;
-  assert(args->finalists_from_all);
   assert(args->final_z <= 0.0 && args->final_exchanges == 0);
   const int count = LAMC_TEST_PLANTED_FINALISTS;
   const int num_static = args->static_finalists;
@@ -2374,7 +2370,6 @@ static double lamc_test_refit(const LamcCtx *ctx, const SimArgs *sim_args,
     covariance += weight * equity_diff * (values[eval_idx] - value_mean);
     equity_variance += weight * equity_diff * equity_diff;
   }
-  assert(args->equity_prior_mean);
   const double slope = equity_variance > 0.0 && covariance > 0.0
                            ? covariance / equity_variance
                            : 0.0;
@@ -2387,9 +2382,9 @@ static double lamc_test_refit(const LamcCtx *ctx, const SimArgs *sim_args,
     inverse_length_scales[column] = 1.0 / args->length_scale;
   }
   GaussianProcess *gp = gp_create(num_evaluated, num_columns);
-  assert(gp_fit_by_likelihood(gp, args->kernel, 0.0, inverse_length_scales,
-                              multiples, num_multiples, points, values, noise,
-                              num_evaluated));
+  assert(gp_fit_by_likelihood(gp, GP_KERNEL_MATERN52, 0.0,
+                              inverse_length_scales, multiples, num_multiples,
+                              points, values, noise, num_evaluated));
   for (int play_idx = 0; play_idx < num_plays; play_idx++) {
     double residual = 0.0;
     gp_predict(gp, embedding + (ptrdiff_t)play_idx * num_columns, &residual,
@@ -2971,9 +2966,8 @@ void test_lamc_replay(void) {
       split_string(budgets_env ? budgets_env : "1000", ',', true);
   const char *variants_env = getenv("LAMC_REPLAY_VARIANTS");
   StringSplitter *variant_items = split_string(
-      variants_env ? variants_env
-                   : "|-lamcproposal acquire|-lamcfeatures score,leave,equity",
-      '|', false);
+      variants_env ? variants_env : "|-lamcfeatures score,leave,equity", '|',
+      false);
 
   char *settings = get_formatted_string(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
