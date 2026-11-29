@@ -59,6 +59,9 @@ typedef struct EqRerankPosition {
   // otherwise the lane features its six window columns read.
   bool layout2;
   int columns[EQNET_RERANK_BINGO_FEATURES];
+  // Whether the first layout ends its window inputs with the strong-tiles
+  // input; the 43-input layout leaves it out.
+  bool power_input;
   double rack_holds[EQNET_RERANK_MAX_UNSEEN];
   // Each lane's bingo-window features before the move, by direction and
   // row or column, and their totals.

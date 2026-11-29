@@ -119,11 +119,13 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
              (int)sizes[0] == EQNET_LEAVE_NUM_INPUTS ||
              (int)sizes[0] == EQNET_RERANK_WINDOW_INPUTS ||
              (int)sizes[0] == EQNET_RERANK_HOOK_INPUTS ||
+             (int)sizes[0] == EQNET_RERANK_SHIP_INPUTS ||
              (int)sizes[0] == EQNET_RERANK_HOOK2_INPUTS) &&
             ((int)sizes[3] == 1 ||
              ((int)sizes[3] == 2 &&
               ((int)sizes[0] == EQNET_RERANK_WINDOW_INPUTS ||
                (int)sizes[0] == EQNET_RERANK_HOOK_INPUTS ||
+               (int)sizes[0] == EQNET_RERANK_SHIP_INPUTS ||
                (int)sizes[0] == EQNET_RERANK_HOOK2_INPUTS))) &&
             sizes[1] >= 1 &&
             sizes[1] <= EQNET_MAX_HIDDEN && sizes[2] >= 1 &&
@@ -166,6 +168,7 @@ EqNet *eqnet_create(const char *path, ErrorStack *error_stack) {
     eqnet->leave_net = num_inputs == EQNET_LEAVE_NUM_INPUTS;
     eqnet->rerank_net = num_inputs == EQNET_RERANK_WINDOW_INPUTS ||
                         num_inputs == EQNET_RERANK_HOOK_INPUTS ||
+                        num_inputs == EQNET_RERANK_SHIP_INPUTS ||
                         num_inputs == EQNET_RERANK_HOOK2_INPUTS;
     eqnet->num_inputs = num_inputs;
     eqnet->rerank_top_k = EQNET_RERANK_DEFAULT_TOP_K;

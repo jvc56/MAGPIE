@@ -40,6 +40,10 @@ enum {
   // bingo-window inputs, then, in its larger form, 18 hook inputs.
   EQNET_RERANK_WINDOW_INPUTS = 26,
   EQNET_RERANK_HOOK_INPUTS = 44,
+  // The same without the strong-tiles input (the playability change times
+  // the unseen blanks and S's): 13 of context, 12 of windows, 18 of hooks.
+  // It names no letter, and tested level with the 44-input layout.
+  EQNET_RERANK_SHIP_INPUTS = 43,
   // The second window set (fillable counts, both playabilities): 13 context
   // inputs, 20 window inputs, 18 hook inputs.
   EQNET_RERANK_HOOK2_INPUTS = 51,

@@ -287,6 +287,7 @@ void eqnet_rerank_position_load_set(EqRerankPosition *position,
   position->ld = ld;
   position->hook_inputs = hook_inputs;
   position->layout2 = num_inputs == EQNET_RERANK_HOOK2_INPUTS;
+  position->power_input = num_inputs != EQNET_RERANK_SHIP_INPUTS;
   position->window2 = position->layout2 || window_set != 0;
   memcpy(position->columns, rerank_window_set_columns[window_set],
          sizeof(position->columns));
@@ -508,7 +509,9 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
   float *window_inputs = inputs + RERANK_CONTEXT_INPUTS;
   float *hook_inputs =
       window_inputs +
-      (position->layout2 ? RERANK_WINDOW2_INPUTS : RERANK_WINDOW_INPUTS);
+      (position->layout2
+           ? RERANK_WINDOW2_INPUTS
+           : RERANK_WINDOW_INPUTS - (position->power_input ? 0 : 1));
   if (move_type != GAME_EVENT_TILE_PLACEMENT_MOVE) {
     // The board does not change.
     if (position->layout2) {
@@ -525,7 +528,9 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
         window_inputs[EQNET_RERANK_BINGO_FEATURES + idx] =
             (float)position->before[position->columns[idx]];
       }
-      window_inputs[2 * EQNET_RERANK_BINGO_FEATURES] = 0;
+      if (position->power_input) {
+        window_inputs[2 * EQNET_RERANK_BINGO_FEATURES] = 0;
+      }
     }
     if (position->hook_inputs) {
       memset(hook_inputs, 0, sizeof(float) * EQNET_RERANK_HOOK_FEATURES);
@@ -605,9 +610,12 @@ void eqnet_rerank_move_inputs(const EqRerankPosition *position, Game *game,
       window_inputs[EQNET_RERANK_BINGO_FEATURES + idx] =
           (float)(position->before[column] + change[column]);
     }
-    window_inputs[2 * EQNET_RERANK_BINGO_FEATURES] =
-        (float)((change[position->columns[1]] + change[position->columns[3]]) *
-                position->power);
+    if (position->power_input) {
+      window_inputs[2 * EQNET_RERANK_BINGO_FEATURES] =
+          (float)((change[position->columns[1]] +
+                   change[position->columns[3]]) *
+                  position->power);
+    }
   }
   if (position->hook_inputs) {
     double hook[EQNET_RERANK_HOOK_FEATURES];
