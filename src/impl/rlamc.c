@@ -2021,10 +2021,6 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   if (strings_iequal(key, "finalists")) {
     return rlamc_parse_int(value, 0, 1000, &spec->finalists);
   }
-  if (strings_iequal(key, "cv")) {
-    return rlamc_parse_int(value, 0, RLAMC_MAX_CONTROL_SAMPLES,
-                           &spec->control_samples);
-  }
   if (strings_iequal(key, "stage")) {
     return rlamc_parse_double(value, &spec->stage_share) &&
            spec->stage_share > 0.0 && spec->stage_share < 1.0;
