@@ -222,6 +222,15 @@ struct Config {
   uint64_t p2_min_play_iterations;
   double p1_time_limit_seconds;
   double p2_time_limit_seconds;
+  // Whether the user has set the sim's per-play minimum and time limit (for
+  // every sim, and each player's in autoplay): a sim with RLAMC on takes
+  // RLAMC's own defaults for the ones not set (config_set_sim_args_rlamc).
+  bool min_play_iterations_set;
+  bool time_limit_set;
+  bool p1_min_play_iterations_set;
+  bool p2_min_play_iterations_set;
+  bool p1_time_limit_set;
+  bool p2_time_limit_set;
   // Each player's movegen budget for one move (-movebudget, -mb1, -mb2), and
   // the one a single player's analysis uses; 0 is none.
   uint64_t movegen_budget;
@@ -1690,7 +1699,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "static best must gain). "
         "Settings after a / are a deeper level, whose search chooses plays "
         "in the recursive rollouts of the level before it, starting from "
-        "that level's settings. Off by default.";
+        "that level's settings. Off by default. With rlamc on, a simulation "
+        "whose minplayiterations and tlim are not set takes 50 and 180.";
     break;
   case ARG_TOKEN_P1_SIM_FINISH:
   case ARG_TOKEN_P2_SIM_FINISH:
@@ -3136,7 +3146,8 @@ static void help_entry_fill(const Config *config, int token,
       examples[0] = "100";
       examples[1] = "500";
       text = "Specifies the minimum number of iterations a candidate move must "
-             "receive when running simulations.";
+             "receive when running simulations, 500 by default, or 50 with "
+             "rlamc on.";
       break;
     case ARG_TOKEN_USE_GAME_PAIRS:
       usages[0] = "<true_or_false>";
@@ -3293,7 +3304,8 @@ static void help_entry_fill(const Config *config, int token,
       examples[0] = "10";
       examples[1] = "0.05";
       text = "Specifies the time limit in seconds for simulations, 60 by "
-             "default; 0 is unlimited. It bounds only simulations: the endgame "
+             "default, or 180 with rlamc on; 0 is unlimited. It bounds only "
+             "simulations: the endgame "
              "and pre-endgame solvers have their own limits (-etlim, "
              "-pegtlim), and inference has none. Fractional values (e.g. 0.05 "
              "for 50 ms) are supported.";
@@ -4572,6 +4584,29 @@ static void config_set_sim_args_pat_rollout(const Config *config,
       players_data_get_pat_rollout_exact(config->players_data, player_index);
 }
 
+// Sets the sim's recursive search args, and with RLAMC on, RLAMC's own
+// defaults for the per-play minimum and the time limit where the user has
+// set neither (RLAMC_DEFAULT_SIM_*): the standard sim's defaults suit its
+// fast rollouts, and with RLAMC's slow ones its 500-rollout minimum would
+// keep BAI in round robin for the whole time limit.
+static void config_set_sim_args_rlamc(const RlamcArgs *rlamc_args,
+                                      const bool min_play_iterations_set,
+                                      const bool time_limit_set,
+                                      SimArgs *sim_args) {
+  sim_args->rlamc_args = *rlamc_args;
+  if (!rlamc_args->enabled) {
+    return;
+  }
+  if (!min_play_iterations_set) {
+    sim_args->bai_options.sample_minimum =
+        RLAMC_DEFAULT_SIM_MIN_PLAY_ITERATIONS;
+  }
+  if (!time_limit_set) {
+    sim_args->bai_options.time_limit_seconds =
+        RLAMC_DEFAULT_SIM_TIME_LIMIT_SECONDS;
+  }
+}
+
 void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
                           Rack *target_played_tiles,
                           Rack *nontarget_known_tiles,
@@ -4598,7 +4633,8 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
   sim_args->bag_cycle = config->sim_bag_cycle;
   sim_args->use_census_rollout = config->sim_census_rollout;
   config_set_sim_args_lamc(config, config->sim_lamc, sim_args);
-  sim_args->rlamc_args = config->sim_rlamc;
+  config_set_sim_args_rlamc(&config->sim_rlamc, config->min_play_iterations_set,
+                            config->time_limit_set, sim_args);
   sim_args->finish_endgame = config->sim_finish;
   sim_args->census_rollout_auto = config->sim_census_rollout_auto;
   if (config->game) {
@@ -6110,7 +6146,9 @@ void config_fill_autoplay_args(const Config *config,
   autoplay_args->p1_sim_args.bag_cycle = config->p1_sim_bag_cycle;
   config_set_sim_args_lamc(config, config->p1_sim_lamc,
                            &autoplay_args->p1_sim_args);
-  autoplay_args->p1_sim_args.rlamc_args = config->p1_sim_rlamc;
+  config_set_sim_args_rlamc(
+      &config->p1_sim_rlamc, config->p1_min_play_iterations_set,
+      config->p1_time_limit_set, &autoplay_args->p1_sim_args);
   autoplay_args->p1_sim_args.finish_endgame = config->p1_sim_finish;
 
   sim_args_fill(
@@ -6129,7 +6167,9 @@ void config_fill_autoplay_args(const Config *config,
   autoplay_args->p2_sim_args.bag_cycle = config->p2_sim_bag_cycle;
   config_set_sim_args_lamc(config, config->p2_sim_lamc,
                            &autoplay_args->p2_sim_args);
-  autoplay_args->p2_sim_args.rlamc_args = config->p2_sim_rlamc;
+  config_set_sim_args_rlamc(
+      &config->p2_sim_rlamc, config->p2_min_play_iterations_set,
+      config->p2_time_limit_set, &autoplay_args->p2_sim_args);
   autoplay_args->p2_sim_args.finish_endgame = config->p2_sim_finish;
 
   config_set_sim_args_pat_rollout(config, 0, &autoplay_args->p1_sim_args);
@@ -15403,6 +15443,9 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
+  if (config_get_parg_value(config, ARG_TOKEN_MIN_PLAY_ITERATIONS, 0) != NULL) {
+    config->min_play_iterations_set = true;
+  }
 
   config_load_int(config, ARG_TOKEN_NUMBER_OF_THREADS, 1, MAX_THREADS,
                   &config->num_threads, error_stack);
@@ -15420,6 +15463,9 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
                      &config->time_limit_seconds, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_TIME_LIMIT, 0) != NULL) {
+    config->time_limit_set = true;
   }
 
   // Double values
@@ -15912,6 +15958,16 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   if (config_get_parg_value(config, ARG_TOKEN_MIN_PLAY_ITERATIONS, 0) != NULL) {
     config->p1_min_play_iterations = config->min_play_iterations;
     config->p2_min_play_iterations = config->min_play_iterations;
+    config->p1_min_play_iterations_set = true;
+    config->p2_min_play_iterations_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_P1_MIN_PLAY_ITERATIONS, 0) !=
+      NULL) {
+    config->p1_min_play_iterations_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_P2_MIN_PLAY_ITERATIONS, 0) !=
+      NULL) {
+    config->p2_min_play_iterations_set = true;
   }
   config_load_uint64(config, ARG_TOKEN_P1_MIN_PLAY_ITERATIONS, 1,
                      &config->p1_min_play_iterations, error_stack);
@@ -15979,6 +16035,14 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   if (config_get_parg_value(config, ARG_TOKEN_TIME_LIMIT, 0) != NULL) {
     config->p1_time_limit_seconds = config->time_limit_seconds;
     config->p2_time_limit_seconds = config->time_limit_seconds;
+    config->p1_time_limit_set = true;
+    config->p2_time_limit_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_P1_TIME_LIMIT, 0) != NULL) {
+    config->p1_time_limit_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_P2_TIME_LIMIT, 0) != NULL) {
+    config->p2_time_limit_set = true;
   }
   config_load_double(config, ARG_TOKEN_P1_TIME_LIMIT, 0, 1e9,
                      &config->p1_time_limit_seconds, error_stack);
@@ -18107,6 +18171,12 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->utility_w_spread = CONFIG_DEFAULT_UTILITY_W_SPREAD;
   config->utility_spread_scale = CONFIG_DEFAULT_UTILITY_SPREAD_SCALE;
   config->time_limit_seconds = CONFIG_DEFAULT_TIME_LIMIT_SECONDS;
+  config->min_play_iterations_set = false;
+  config->time_limit_set = false;
+  config->p1_min_play_iterations_set = false;
+  config->p2_min_play_iterations_set = false;
+  config->p1_time_limit_set = false;
+  config->p2_time_limit_set = false;
   config->endgame_time_limit_seconds = 0;
   config->peg_time_limit_seconds = 0;
   config->num_threads = get_num_cores();

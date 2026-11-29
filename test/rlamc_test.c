@@ -2682,8 +2682,79 @@ static void test_rlamc_autoplay_player_settings(void) {
   }
 }
 
+// A config with the settings given and none of the test defaults
+// (config_create_default_test sets the per-play minimum).
+static Config *rlamc_test_plain_config(const char *settings) {
+  ErrorStack *error_stack = error_stack_create();
+  const ConfigArgs args = {.data_paths = DEFAULT_TEST_DATA_PATH,
+                           .settings_filename = DEFAULT_TEST_SETTINGS_FILENAME,
+                           .use_wmp = true};
+  Config *config = config_create(&args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  char *command = get_formatted_string(
+      "set -lex CSW21 -wmp true -savesettings false -hr false %s", settings);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  return config;
+}
+
+// The per-play minimum and time limit of a sim of JOSH2_CGP with the
+// settings given.
+static void rlamc_test_sim_defaults(const char *settings,
+                                    uint64_t *sample_minimum,
+                                    double *time_limit_seconds) {
+  Config *config = rlamc_test_plain_config(settings);
+  load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+  load_and_exec_config_or_die(config, "gen");
+  SimArgs sim_args;
+  config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);
+  *sample_minimum = sim_args.bai_options.sample_minimum;
+  *time_limit_seconds = sim_args.bai_options.time_limit_seconds;
+  config_destroy(config);
+}
+
+// With RLAMC on, a sim takes RLAMC's own per-play minimum and time limit for
+// the values the user has not set; a value the user sets wins, also when it
+// is the standard sim's; and with RLAMC off the sim keeps the standard
+// defaults.
+static void test_rlamc_sim_defaults(void) {
+  uint64_t standard_minimum = 0;
+  double standard_time_limit = 0.0;
+  rlamc_test_sim_defaults("-rlamc off", &standard_minimum,
+                          &standard_time_limit);
+  assert(standard_minimum == 500 && standard_time_limit == 60.0);
+  uint64_t sample_minimum = 0;
+  double time_limit = 0.0;
+  rlamc_test_sim_defaults("-rlamc on", &sample_minimum, &time_limit);
+  assert(sample_minimum == RLAMC_DEFAULT_SIM_MIN_PLAY_ITERATIONS);
+  assert(time_limit == RLAMC_DEFAULT_SIM_TIME_LIMIT_SECONDS);
+  rlamc_test_sim_defaults("-rlamc on -minplayiterations 20", &sample_minimum,
+                          &time_limit);
+  assert(sample_minimum == 20);
+  assert(time_limit == RLAMC_DEFAULT_SIM_TIME_LIMIT_SECONDS);
+  rlamc_test_sim_defaults("-rlamc on -tlim 60 -minplayiterations 500",
+                          &sample_minimum, &time_limit);
+  assert(sample_minimum == 500 && time_limit == 60.0);
+  rlamc_test_sim_defaults("-rlamc off -minplayiterations 20 -tlim 30",
+                          &sample_minimum, &time_limit);
+  assert(sample_minimum == 20 && time_limit == 30.0);
+  // A value set by an earlier command stays the user's.
+  Config *config = rlamc_test_plain_config("-tlim 45");
+  load_and_exec_config_or_die(config, "set -rlamc on");
+  load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+  load_and_exec_config_or_die(config, "gen");
+  SimArgs sim_args;
+  config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);
+  assert(sim_args.bai_options.time_limit_seconds == 45.0);
+  assert(sim_args.bai_options.sample_minimum ==
+         RLAMC_DEFAULT_SIM_MIN_PLAY_ITERATIONS);
+  config_destroy(config);
+}
+
 void test_rlamc(void) {
   test_rlamc_parse();
+  test_rlamc_sim_defaults();
   test_rlamc_ended_rollout_scored_as_finish();
   test_rlamc_late_game_caches();
   test_rlamc_reused_sim_ctx();

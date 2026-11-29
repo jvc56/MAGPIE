@@ -46,6 +46,12 @@ enum {
   // surrogate fix (RLAMC.md logs 78-80) had h=1 and the finish off; h=5 and
   // the finish have not been gated since.
   RLAMC_DEFAULT_PLIES_MASK = 3,
+  // The sim's own defaults while RLAMC is on, for the values the user has
+  // not set: a per-play minimum of 50 rollouts (the standard sim's 500 would
+  // take RLAMC's whole time in round robin) and a 180 s time limit (the
+  // standard sim's 60). docs/lamc-plan.md, "Sim defaults with RLAMC".
+  RLAMC_DEFAULT_SIM_MIN_PLAY_ITERATIONS = 50,
+  RLAMC_DEFAULT_SIM_TIME_LIMIT_SECONDS = 180,
   RLAMC_DEFAULT_CANDIDATES = 6,
   RLAMC_DEFAULT_SAMPLES = 4,
   RLAMC_DEFAULT_PLIES = 5,

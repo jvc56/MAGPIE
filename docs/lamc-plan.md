@@ -1621,6 +1621,21 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
 - `-sfinish true|false` (on by default; and `-sfinish1`, `-sfinish2`).
 - `-apstaticbag N`.
 
+### Sim defaults with RLAMC
+
+With `-rlamc` on, a sim whose per-play minimum (`-minplayiterations`) and
+time limit (`-tlim`) the user has not set takes 50 and 180 s instead of the
+standard sim's 500 and 60 s; `-it` keeps its default (no cap), and a value
+the user sets always wins (also per player in autoplay). The standard
+sim's minimum keeps BAI in round robin until every play has 500 rollouts,
+50,000 for 100 plays, which the standard sim reaches easily. RLAMC gets
+about 18,000-28,000 rollouts a minute, so with the standard defaults every
+play got about the same 160-290 rollouts and the choice was the best of 100
+noisy means: at 60822 (bag 5) three seeds chose three different plays,
+each on about 190 rollouts (SE 3.3-3.9 win%). With a minimum of 50 and
+25,000 rollouts, BAI left round robin early and both seeds chose the same
+play (4D (J)O) on about 1,700 rollouts, 3.4-4.0 win% clear of the next.
+
 ### A recursive search
 
 At a recursive ply, the player on turn chooses its play by a search of
