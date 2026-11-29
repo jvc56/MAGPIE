@@ -955,8 +955,7 @@ static uint64_t lamc_test_sim(const int num_threads, const char *extra,
 }
 
 static void test_lamc_sim(void) {
-  const char *const variants[] = {"", "-lamccycle true -sbagcycle false",
-                                  "-lamcfinalstatic 3"};
+  const char *const variants[] = {"", "-lamcfinalstatic 3"};
   for (int variant_idx = 0;
        variant_idx < (int)(sizeof(variants) / sizeof(variants[0]));
        variant_idx++) {
@@ -1219,7 +1218,6 @@ static void test_lamc_finds_planted_exchanges(void) {
   const LamcSearchLimits limits = {
       .rollout_budget = 2000,
       .time_budget_seconds = 0,
-      .rollouts_per_sample = 1,
       .num_threads = 1,
       .parent_worker_thread_index = 0,
       .thread_control = config_get_thread_control(config),
@@ -1287,7 +1285,6 @@ static LamcCtx *lamc_test_planted_search(const lamc_test_planted_mean_t mean_of,
   const LamcSearchLimits limits = {
       .rollout_budget = 2000,
       .time_budget_seconds = 0,
-      .rollouts_per_sample = 1,
       .num_threads = 1,
       .parent_worker_thread_index = 0,
       .thread_control = config_get_thread_control(config),
@@ -1443,7 +1440,6 @@ static void test_lamc_time_cut_round(void) {
   const LamcSearchLimits limits = {
       .rollout_budget = UINT64_MAX,
       .time_budget_seconds = 0,
-      .rollouts_per_sample = 1,
       .num_threads = 1,
       .parent_worker_thread_index = 0,
       .thread_control = config_get_thread_control(config),
@@ -1535,8 +1531,8 @@ static void test_lamc_sim_draws_other_seeds(void) {
       "-numplays %d -plies 2 -threads 1 -iterations %d "
       "-minplayiterations %d -scond none -tlim 0 -seed 42 -sinfer false "
       "-sbagcycle false -rlamc off -lamc true -lamcpool %d -lamckeep 2 "
-      "-lamcshallow %d -lamcexplore 0.4 -lamcmaxbag 1000 -lamccycle false "
-      "-lamcrefine false -savesettings false -hr false",
+      "-lamcshallow %d -lamcexplore 0.4 -lamcmaxbag 1000 -lamcrefine false "
+      "-savesettings false -hr false",
       LAMC_TEST_SALT_PLAYS, iterations, LAMC_TEST_SALT_SHALLOW,
       LAMC_TEST_SALT_POOL, LAMC_TEST_SALT_SHALLOW);
   Config *config = config_create_or_die(settings);
@@ -1670,7 +1666,6 @@ static LamcCtx *lamc_test_refine_search(const lamc_test_planted_mean_t mean_of,
   const LamcSearchLimits limits = {
       .rollout_budget = rollout_budget,
       .time_budget_seconds = 0,
-      .rollouts_per_sample = 1,
       .num_threads = 1,
       .parent_worker_thread_index = 0,
       .thread_control = config_get_thread_control(config),
@@ -2815,7 +2810,6 @@ static void *replay_evaluate_worker(void *data) {
         .rollout_budget =
             (uint64_t)(args->explore_share * (double)shared->budget),
         .time_budget_seconds = 0,
-        .rollouts_per_sample = 1,
         .num_threads = 1,
         .parent_worker_thread_index = 0,
         .thread_control = shared->thread_control,

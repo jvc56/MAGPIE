@@ -649,7 +649,7 @@ better, and those are the defaults now.
    scheduling. The view adds each sample to per-play sums in BAI's fixed
    point, so the statistics do not depend on thread timing. A play's samples
    continue its own seed stream, so no draw repeats across rounds. Search
-   samples are single rollouts unless `-lamccycle` makes them bag cycles.
+   samples are single rollouts, whatever `-sbagcycle` says.
 5. **Fit.** The prior mean, linear in static equity, is fit by least
    squares weighted by each play's precision,
    with a slope in static equity of at least 0;

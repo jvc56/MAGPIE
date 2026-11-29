@@ -94,7 +94,6 @@ struct LamcCtx {
   atomic_int_least64_t *sample_sums;
   atomic_int_least64_t *sample_squares;
   RVSubsetStats subset_stats;
-  uint64_t rollouts_per_sample;
   int evaluated_capacity;
   int gp_num_dims;
   GaussianProcess *gp;
@@ -457,7 +456,7 @@ static void lamc_run_round(LamcCtx *ctx, const LamcArgs *args,
       .cutoff = 0.0,
       .arm_avoid_prune = NULL,
       .num_arm_avoid_prune = 0,
-      .draws_per_sample = limits->rollouts_per_sample,
+      .draws_per_sample = 1,
   };
   bai(&options, ctx->pool_rvs, limits->thread_control, NULL, ctx->bai_result);
 }
@@ -849,7 +848,7 @@ uint64_t lamc_get_search_rollouts(const LamcCtx *ctx) {
   for (int eval_idx = 0; eval_idx < ctx->num_evaluated; eval_idx++) {
     samples += atomic_load(&ctx->sample_counts[ctx->evaluated[eval_idx]]);
   }
-  return samples * ctx->rollouts_per_sample;
+  return samples;
 }
 
 const SimResults *lamc_get_search_results(const LamcCtx *ctx) {
@@ -867,8 +866,6 @@ int lamc_search(LamcCtx *ctx, const LamcArgs *args, RandomVariables *base_rvs,
     atomic_init(&ctx->sample_squares[play_idx], 0);
   }
   ctx->num_evaluated = 0;
-  ctx->rollouts_per_sample =
-      limits->rollouts_per_sample > 0 ? limits->rollouts_per_sample : 1;
   lamc_init_pool(ctx, args);
   int previous_top[LAMC_MAX_KEEP] = {0};
   const int top_count = args->keep < LAMC_MAX_KEEP ? args->keep : LAMC_MAX_KEEP;
@@ -907,9 +904,8 @@ int lamc_search(LamcCtx *ctx, const LamcArgs *args, RandomVariables *base_rvs,
       previous_top[rank] = ctx->evaluated[ctx->ranked[rank]];
     }
     const uint64_t spent = lamc_get_search_rollouts(ctx);
-    const uint64_t next_round_cost = (uint64_t)args->pool_size *
-                                     (uint64_t)args->shallow_samples *
-                                     ctx->rollouts_per_sample;
+    const uint64_t next_round_cost =
+        (uint64_t)args->pool_size * (uint64_t)args->shallow_samples;
     if (rounds >= args->max_rounds || stable >= args->stable_rounds ||
         spent >= limits->rollout_budget ||
         limits->rollout_budget - spent < next_round_cost / 2) {
@@ -932,9 +928,8 @@ int lamc_search(LamcCtx *ctx, const LamcArgs *args, RandomVariables *base_rvs,
          thread_control_get_status(limits->thread_control) ==
              THREAD_CONTROL_STATUS_STARTED) {
     const uint64_t spent = lamc_get_search_rollouts(ctx);
-    const uint64_t round_cost = (uint64_t)args->pool_size *
-                                (uint64_t)args->shallow_samples *
-                                ctx->rollouts_per_sample;
+    const uint64_t round_cost =
+        (uint64_t)args->pool_size * (uint64_t)args->shallow_samples;
     if (limits->rollout_budget != UINT64_MAX &&
         (spent >= limits->rollout_budget ||
          limits->rollout_budget - spent < round_cost / 2)) {
@@ -964,14 +959,15 @@ int lamc_search(LamcCtx *ctx, const LamcArgs *args, RandomVariables *base_rvs,
   return rounds;
 }
 
-// The search's sim args: the sim's, over the universe, with no display and
-// no census (whose tables would cover every play in the universe).
+// The search's sim args: the sim's, over the universe, with single rollouts
+// for samples (no bag cycling), no display and no census (whose tables would
+// cover every play in the universe).
 static void lamc_fill_explore_args(const LamcCtx *ctx, const SimArgs *sim_args,
                                    SimArgs *explore_args) {
   *explore_args = *sim_args;
   explore_args->move_list = ctx->universe;
   explore_args->num_plays = ctx->num_universe;
-  explore_args->bag_cycle = sim_args->lamc_args.explore_bag_cycle;
+  explore_args->bag_cycle = false;
   explore_args->use_census_rollout = false;
   explore_args->use_heat_map = false;
   explore_args->print_interval = 0;
@@ -1022,10 +1018,6 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
           sim_args->bai_options.time_limit_seconds > 0
               ? args->explore_share * sim_args->bai_options.time_limit_seconds
               : 0.0,
-      .rollouts_per_sample =
-          explore_args.bag_cycle
-              ? (uint64_t)rv_sim_bag_cycle_rotations(sim_args->game)
-              : 1,
       .num_threads = sim_args->bai_options.num_threads,
       .parent_worker_thread_index =
           sim_args->bai_options.parent_worker_thread_index,

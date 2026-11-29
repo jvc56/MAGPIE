@@ -39,8 +39,6 @@ typedef struct LamcArgs {
   // The plays handed to the sim; 0 hands it as many as it would simulate
   // without LAMC.
   int num_finalists;
-  // Whether exploring samples cycle the bag as the sim's do (sbagcycle).
-  bool explore_bag_cycle;
   // The candidates always include this many top plays by static equity.
   int static_finalists;
   // Whether a search that ends with rollouts left in its share spends them
@@ -77,7 +75,6 @@ static inline void lamc_args_set_defaults(LamcArgs *args) {
   args->max_evaluated = LAMC_DEFAULT_MAX_EVALUATED;
   args->max_bag = LAMC_DEFAULT_MAX_BAG;
   args->num_finalists = 0;
-  args->explore_bag_cycle = false;
   args->static_finalists = LAMC_DEFAULT_STATIC_FINALISTS;
   args->refine = true;
   args->length_scale = LAMC_DEFAULT_LENGTH_SCALE;

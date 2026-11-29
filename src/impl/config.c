@@ -1614,12 +1614,6 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     *text = "Specifies how many plays LAMC hands to the simulation. 0, the "
             "default, hands it as many as numplays.";
     break;
-  case ARG_TOKEN_LAMC_CYCLE:
-    usages[0] = "<true_or_false>";
-    examples[0] = "false";
-    *text = "Specifies whether LAMC's search samples cycle the bag as "
-            "sbagcycle does. Off by default.";
-    break;
   case ARG_TOKEN_LAMC_FEATURES:
     usages[0] = "<feature_list>";
     examples[0] = "score,leave,tiles";
@@ -3638,7 +3632,6 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_LAMC_UNIVERSE:
     case ARG_TOKEN_LAMC_EVALUATED:
     case ARG_TOKEN_LAMC_FINALISTS:
-    case ARG_TOKEN_LAMC_CYCLE:
     case ARG_TOKEN_LAMC_FEATURES:
     case ARG_TOKEN_LAMC_LENGTH:
     case ARG_TOKEN_LAMC_BETA:
@@ -15120,8 +15113,6 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
                   &args->max_evaluated, error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_FINALISTS, 0, LAMC_MAX_POOL_SIZE,
                   &args->num_finalists, error_stack);
-  config_load_bool(config, ARG_TOKEN_LAMC_CYCLE, &args->explore_bag_cycle,
-                   error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_MAX_BAG, 0, LAMC_MAX_BAG,
                   &args->max_bag, error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_STATIC_FINALISTS, 0,
@@ -17901,7 +17892,6 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_LAMC_UNIVERSE, "lamcuniverse", 1, 1);
   arg(ARG_TOKEN_LAMC_EVALUATED, "lamcevaluated", 1, 1);
   arg(ARG_TOKEN_LAMC_FINALISTS, "lamcfinal", 1, 1);
-  arg(ARG_TOKEN_LAMC_CYCLE, "lamccycle", 1, 1);
   arg(ARG_TOKEN_LAMC_FEATURES, "lamcfeatures", 1, 1);
   arg(ARG_TOKEN_LAMC_LENGTH, "lamclength", 1, 1);
   arg(ARG_TOKEN_LAMC_BETA, "lamcbeta", 1, 1);
@@ -18481,7 +18471,6 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_LAMC_UNIVERSE:
     case ARG_TOKEN_LAMC_EVALUATED:
     case ARG_TOKEN_LAMC_FINALISTS:
-    case ARG_TOKEN_LAMC_CYCLE:
     case ARG_TOKEN_LAMC_FEATURES:
     case ARG_TOKEN_LAMC_LENGTH:
     case ARG_TOKEN_LAMC_BETA:

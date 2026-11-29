@@ -44,8 +44,6 @@ typedef struct LamcSearchLimits {
   uint64_t rollout_budget;
   // 0 for none.
   double time_budget_seconds;
-  // The rollouts one sample averages: a bag cycle's rotations, or 1.
-  uint64_t rollouts_per_sample;
   int num_threads;
   int parent_worker_thread_index;
   ThreadControl *thread_control;
