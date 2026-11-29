@@ -48,6 +48,7 @@
 #include "../src/compat/cpthread_defs.h"
 #include "../src/compat/ctime.h"
 #include "../src/def/equity_defs.h"
+#include "../src/def/lamc_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/def/rack_defs.h"
@@ -73,6 +74,7 @@
 #include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
+#include "../src/impl/gp.h"
 #include "../src/impl/lamc.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/peg.h"
@@ -126,6 +128,8 @@ enum {
   RLAMC_TEST_UCB_ROUNDS = 4,
   // The empty-bag positions of the depth 1 rollout value checks.
   RLAMC_TEST_EMPTY_BAG_CGPS = 2,
+  // The length scale multiples a depth 1 LAMC fit chooses among.
+  RLAMC_TEST_LENGTH_MULTIPLES = 3,
 };
 
 // The relative slack a brute-force farthest pick allows a near tie, whose
@@ -144,6 +148,17 @@ static const double RLAMC_TEST_NOISE_TOLERANCE = 1e-9;
 // how far apart two lines' intercepts or slopes must be to differ.
 static const double RLAMC_TEST_LINE_TOLERANCE = 1e-9;
 static const double RLAMC_TEST_LINE_GAP = 1e-6;
+
+// The length scale of a depth 1 LAMC search's fit, in standard deviations of
+// each embedding column (RLAMC_LENGTH_SCALE in rlamc.c), the multiples of it
+// each fit chooses among (rlamc_length_multiples), how near a refit's means
+// must be to the search's, and how far a fit held to 1 times the length
+// scale must predict from the search's to differ.
+static const double RLAMC_TEST_LENGTH_SCALE = 1.5;
+static const double rlamc_test_length_multiples[RLAMC_TEST_LENGTH_MULTIPLES] = {
+    0.5, 1.0, 2.0};
+static const double RLAMC_TEST_REFIT_TOLERANCE = 1e-9;
+static const double RLAMC_TEST_REFIT_GAP = 1e-4;
 
 // How near the gap between two depth 1 candidates' values a switch margin
 // must be to find it.
@@ -2286,6 +2301,158 @@ static void test_rlamc_lamc_prior_line_weighted(void) {
   rlamc_test_gap_probe_destroy(&probe);
 }
 
+// The surrogate of the probe's last LAMC search refit here by gp.h, from the
+// worker's own data: each evaluated play's mean less the search's prior line,
+// with the search's noise variances, at the play's embedding row, by a
+// Gaussian process whose length scale is chosen among the num_multiples
+// multiples by marginal likelihood. Writes the refit's mean at every play to
+// means and returns the fit's log marginal likelihood.
+static double rlamc_test_refit(const RlamcTestGapProbe *probe,
+                               const double *multiples, const int num_multiples,
+                               double *means) {
+  const RlamcWorker *worker = probe->worker;
+  const int num_plays = move_list_get_count(rlamc_get_plays(worker));
+  const int num_columns = rlamc_get_num_columns(worker);
+  const int num_evaluated = rlamc_get_num_evaluated(worker);
+  double intercept = 0.0;
+  double slope = 0.0;
+  rlamc_get_prior_line(worker, &intercept, &slope);
+  double *points = malloc_or_die(sizeof(double) * (size_t)num_evaluated *
+                                 (size_t)num_columns);
+  double *values = malloc_or_die(sizeof(double) * (size_t)num_evaluated);
+  double *noise = malloc_or_die(sizeof(double) * (size_t)num_evaluated);
+  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+    const int play_idx = rlamc_get_evaluated(worker, eval_idx);
+    int count = 0;
+    double sum = 0.0;
+    double squares = 0.0;
+    rlamc_get_play_samples(worker, play_idx, &count, &sum, &squares);
+    assert(count > 0);
+    values[eval_idx] =
+        sum / count -
+        (intercept + slope * rlamc_get_static_equity(worker, play_idx));
+    noise[eval_idx] = rlamc_get_noise(worker, eval_idx);
+    memcpy(points + (ptrdiff_t)eval_idx * num_columns,
+           rlamc_get_embedding_row(worker, play_idx),
+           sizeof(double) * (size_t)num_columns);
+  }
+  double *inverse_length_scales =
+      malloc_or_die(sizeof(double) * (size_t)num_columns);
+  for (int column = 0; column < num_columns; column++) {
+    inverse_length_scales[column] = 1.0 / RLAMC_TEST_LENGTH_SCALE;
+  }
+  GaussianProcess *gp = gp_create(num_evaluated, num_columns);
+  const bool fitted = gp_fit_by_likelihood(
+      gp, GP_KERNEL_MATERN52, 0.0, inverse_length_scales, multiples,
+      num_multiples, points, values, noise, num_evaluated);
+  assert(fitted);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    double residual = 0.0;
+    gp_predict(gp, rlamc_get_embedding_row(worker, play_idx), &residual, NULL);
+    means[play_idx] = intercept +
+                      slope * rlamc_get_static_equity(worker, play_idx) +
+                      residual;
+  }
+  const double log_likelihood = gp_get_log_marginal_likelihood(gp);
+  gp_destroy(gp);
+  free(inverse_length_scales);
+  free(noise);
+  free(values);
+  free(points);
+  return log_likelihood;
+}
+
+// The largest difference over the plays the probe's last LAMC search never
+// sampled between means and the search's posterior means.
+static double rlamc_test_unsampled_gap(const RlamcTestGapProbe *probe,
+                                       const double *means) {
+  const int num_plays = move_list_get_count(rlamc_get_plays(probe->worker));
+  double largest = 0.0;
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    int count = 0;
+    double sum = 0.0;
+    double squares = 0.0;
+    rlamc_get_play_samples(probe->worker, play_idx, &count, &sum, &squares);
+    if (count > 0) {
+      continue;
+    }
+    double mean = 0.0;
+    rlamc_get_posterior(probe->worker, play_idx, &mean, NULL);
+    const double gap = fabs(means[play_idx] - mean);
+    largest = gap > largest ? gap : largest;
+  }
+  return largest;
+}
+
+// Each depth 1 LAMC fit chooses its length scale among multiples of the
+// configured one by marginal likelihood, as Phase 1's fit does. At each seed
+// the search's surrogate is refit here from the worker's own data by gp.h
+// directly, over the three multiples, and the search's posterior means at
+// the plays it never sampled match the refit's. At this late position (bag
+// 3) the best multiple alone by likelihood is 2 at most seeds and 0.5 at
+// another, so a grid without either could not choose as the search does,
+// and at some of them a fit held to 1 times the length scale predicts the
+// unsampled plays otherwise.
+static void test_rlamc_lamc_fit_chooses_length_scale(void) {
+  RlamcTestGapProbe probe;
+  rlamc_test_lamc_probe_create(
+      &probe,
+      "cgp BEDEL10/R1R9U2/O1IT1Q5OM2/W1BIDI4YUM2/N2XI5AT3/E3G4T1R3/"
+      "S1VOILE2OKA3/T3T1DISPACED1/9AWE1O1/9Z1s1FA/14R/13GO/13AH/"
+      "3JUVIE4UTA/INRO3FLENCHES ?ANNOPY/AEGILNS 344/368 0 -lex CSW21",
+      "plies=0,lamc=1,dcache=0");
+  assert(bag_get_letters(game_get_bag(probe.game)) == 3);
+  int best_counts[RLAMC_TEST_LENGTH_MULTIPLES] = {0};
+  int configured_differs = 0;
+  for (uint64_t seed = 1; seed <= RLAMC_TEST_LAMC_SEEDS; seed++) {
+    rlamc_choose_move(probe.worker, &probe.args, &probe.eval, probe.game, seed,
+                      NULL);
+    const int num_plays = move_list_get_count(rlamc_get_plays(probe.worker));
+    assert(num_plays > rlamc_get_num_evaluated(probe.worker));
+    double *means = malloc_or_die(sizeof(double) * (size_t)num_plays);
+    (void)rlamc_test_refit(&probe, rlamc_test_length_multiples,
+                           RLAMC_TEST_LENGTH_MULTIPLES, means);
+    const double refit_gap = rlamc_test_unsampled_gap(&probe, means);
+    int best_multiple = -1;
+    double best_likelihood = -INFINITY;
+    double configured_gap = 0.0;
+    for (int multiple_idx = 0; multiple_idx < RLAMC_TEST_LENGTH_MULTIPLES;
+         multiple_idx++) {
+      const double likelihood = rlamc_test_refit(
+          &probe, rlamc_test_length_multiples + multiple_idx, 1, means);
+      if (likelihood > best_likelihood) {
+        best_likelihood = likelihood;
+        best_multiple = multiple_idx;
+      }
+      if (rlamc_test_length_multiples[multiple_idx] == 1.0) {
+        configured_gap = rlamc_test_unsampled_gap(&probe, means);
+      }
+    }
+    free(means);
+    if (getenv("RLAMC_TEST_DEBUG")) {
+      (void)fprintf(stderr,
+                    "LENGTH seed %d refit gap %g best multiple %g gap at 1 "
+                    "%g\n",
+                    (int)seed, refit_gap,
+                    rlamc_test_length_multiples[best_multiple], configured_gap);
+    }
+    assert(refit_gap < RLAMC_TEST_REFIT_TOLERANCE);
+    best_counts[best_multiple]++;
+    if (rlamc_test_length_multiples[best_multiple] != 1.0 &&
+        configured_gap > RLAMC_TEST_REFIT_GAP) {
+      configured_differs++;
+    }
+  }
+  for (int multiple_idx = 0; multiple_idx < RLAMC_TEST_LENGTH_MULTIPLES;
+       multiple_idx++) {
+    if (rlamc_test_length_multiples[multiple_idx] != 1.0) {
+      assert(best_counts[multiple_idx] > 0);
+    }
+  }
+  assert(configured_differs > 0);
+  rlamc_test_gap_probe_destroy(&probe);
+}
+
 // After a round, a depth 1 LAMC search keeps its keep best evaluated plays by
 // the surrogate's mean and fills the rest of the next pool with the
 // unevaluated plays of highest upper confidence bound (the surrogate's mean
@@ -2535,6 +2702,7 @@ void test_rlamc(void) {
   test_rlamc_lamc_noise_is_pooled_variance();
   test_rlamc_lamc_rounds_propose_by_upper_bound();
   test_rlamc_lamc_prior_line_weighted();
+  test_rlamc_lamc_fit_chooses_length_scale();
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
   test_rlamc_autoplay_player_settings();
