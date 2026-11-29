@@ -2,32 +2,52 @@
 // continuation regret harness that compares sim settings on late positions.
 //
 // Continuation regret (on demand, rlamccr). For each of a set of positions,
-// two sim settings, A and B, each choose a play. Where they choose the same
-// play, the position adds nothing and costs nothing more. Where they differ,
-// both plays are played out to the end of the game many times, on common
-// random numbers: continuation c draws the opponent's rack and orders the bag
-// from one seed, for both plays, and from then on a fixed continuation engine
-// plays both sides, a sim while the bag has tiles and the endgame solver once
-// it is empty. A's regret against B in the position is the mean result of B's
-// play less A's, in wins (a tie is half a win) and in spread. Positions are
-// the independent units of the summary.
+// two to four sim settings, the arms A and B (and C and D), each choose a
+// play. Where they all choose the same play, the position adds nothing and
+// costs nothing more. Where they differ, each distinct play chosen is played
+// out to the end of the game many times, on common random numbers:
+// continuation c orders the bag (and, for the random-rack judge, draws the
+// opponent's rack from the unseen tiles) from one seed, for every play, and
+// from then on a fixed continuation engine plays both sides, a sim while the
+// bag has tiles and the endgame solver once it is empty. Arm Y's gain over
+// arm X in the position is the mean result of Y's play less X's, in wins (a
+// tie is half a win) and in spread. Positions are the independent units of
+// the summary.
 //
-// The continuation engine stands in for good play after the choice: neither
-// A nor B, so neither is favored by its own model of the future.
+// The continuation engine stands in for good play after the choice: none of
+// the arms, so none is favored by its own model of the future.
+//
+// The arms infer the opponent's rack, as the CLI does, from the opponent's
+// last play: a generated position keeps the position before it, and that
+// play, which the arms' sims read as they read a loaded game's last play.
+// The opponent's actual rack is known in a generated position, so with
+// RCR_ACTUAL_RACK the judge also plays every continuation with that rack
+// (the bag order still varying by continuation), and both judges are
+// reported: the random-rack judge would score an arm down for a correct
+// inference.
 //
 // Settings come from the environment:
 //   RCR_POSITIONS   positions (default 200)
+//   RCR_SKIP        positions of the generated set to skip first, so that
+//                   batches [RCR_SKIP, RCR_SKIP + RCR_POSITIONS) of one set
+//                   can be run apart and combined; seeds and printed indices
+//                   are the set's (default 0)
 //   RCR_FIRST_GAME  games to skip, for a fresh set of positions (default 0)
 //   RCR_MIN_BAG     fewest tiles in the bag of a position (default 1)
 //   RCR_MAX_BAG     most tiles in the bag of a position (default 20)
 //   RCR_LEX         lexicon (default CSW21)
-//   RCR_BASE        settings both A and B take
+//   RCR_BASE        settings every arm takes
 //   RCR_A, RCR_B    each one's settings, after RCR_BASE
-//   RCR_CONT        the continuation engine's sim settings
+//   RCR_C, RCR_D    a third and a fourth arm, when set (D only with C)
+//   RCR_SINFER      0: the arms do not infer (default 1, as the CLI); an
+//                   arm's own -sinfer overrides it
+//   RCR_ACTUAL_RACK 1: judge with the opponent's actual rack as well
+//   RCR_CONT        the continuation engine's sim settings (it never infers)
 //   RCR_CONTS       continuations per disagreement (default 32)
 //   RCR_EG_PLIES    the continuation's endgame depth (default 4)
 //   RCR_THREADS     positions solved at once, one thread each (default 10)
-//   RCR_DUMP        1: print each position's CGP, the opponent's rack unseen
+//   RCR_DUMP        1: print each position: the opponent's last play and
+//                   actual rack, and the CGP, the opponent's rack unseen
 //   RCR_ONLY        only these positions, by index, comma-separated
 //   RCR_SHOW        the number of the sim's top plays to print per choice
 //   RCR_TABLES      the lexical tables every config loads (default
@@ -36,9 +56,13 @@
 //                   loads the wordmap besides); a
 //                   lexicon without a WIT or RIT, such as CSW21, needs
 //                   "-rit false -wit false"
-//   RCR_CHOOSE      A or B: only that method chooses, nothing is played
+//   RCR_CHOOSE      A, B, C or D: only that arm chooses, nothing is played
 //                   out, and the summary has a hash of its choices, for
 //                   timing and for checking that a speedup is exact
+// Each position prints a line for people (RCR pos) and one for the batch
+// summaries (RCRP, see rcr_print_position); the summary gives every pair's
+// gain, by judge, with its standard error and 95% interval, and each arm's
+// time per choice.
 
 #include "rlamc_test.h"
 
@@ -46,6 +70,7 @@
 #include "../src/compat/cpthread_defs.h"
 #include "../src/compat/ctime.h"
 #include "../src/def/equity_defs.h"
+#include "../src/def/game_history_defs.h"
 #include "../src/def/lamc_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
@@ -56,6 +81,9 @@
 #include "../src/ent/cross_set_cache.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
+#include "../src/ent/inference_args.h"
+#include "../src/ent/inference_results.h"
+#include "../src/ent/inference_temperatures.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
@@ -78,6 +106,7 @@
 #include "../src/impl/rlamc.h"
 #include "../src/impl/simmer.h"
 #include "../src/str/move_string.h"
+#include "../src/str/rack_string.h"
 #include "../src/str/sim_string.h"
 #include "../src/util/fnv.h"
 #include "../src/util/io_util.h"
@@ -99,10 +128,17 @@ enum {
   RT_MAX_DISTINCT = 2048,
   RCR_MAX_THREADS = 64,
   RCR_MOVE_STRING_SIZE = 64,
-  // The methods: A (0) and B (1), compared, and the continuation engine.
-  RCR_NUM_METHODS = 3,
+  // The methods: the arms A to D (0 to 3), compared, and the continuation
+  // engine.
+  RCR_MAX_ARMS = 4,
   RCR_METHOD_A = 0,
-  RCR_METHOD_CONT = 2,
+  RCR_METHOD_CONT = RCR_MAX_ARMS,
+  RCR_NUM_METHODS = RCR_MAX_ARMS + 1,
+  // The judges of a continuation: the opponent's rack drawn again from the
+  // unseen tiles, and the opponent's actual rack (RCR_ACTUAL_RACK).
+  RCR_JUDGE_RANDOM = 0,
+  RCR_JUDGE_ACTUAL = 1,
+  RCR_NUM_JUDGES = 2,
   RCR_MAX_TURNS = 200,
   // The most plays a reference depth 1 rollout makes, its candidate's
   // included, before it finishes the game.
@@ -199,21 +235,39 @@ static const char *rcr_tables(void) {
 
 typedef struct RcrPosition {
   Game *game;
+  // The position before the opponent's last play, and that play, which the
+  // arms' inference reads as it reads a loaded game's last play; has_last is
+  // false for a position at the first turn.
+  Game *prev_game;
+  Move last_move;
+  bool has_last;
   int bag;
-  Move chosen[2];
-  char chosen_string[2][RCR_MOVE_STRING_SIZE];
-  double seconds[2];
-  bool differ;
-  // B's result less A's, over the continuations.
-  double win_diff;
-  double win_diff_se;
-  double spread_diff;
-  double spread_diff_se;
+  Move chosen[RCR_MAX_ARMS];
+  char chosen_string[RCR_MAX_ARMS][RCR_MOVE_STRING_SIZE];
+  double seconds[RCR_MAX_ARMS];
+  // The opponent's leaves each arm's sim inferred (0 without inference).
+  uint64_t infer_leaves[RCR_MAX_ARMS];
+  // Each arm's play, as an index into the position's distinct plays.
+  int play_of_arm[RCR_MAX_ARMS];
+  int num_plays;
+  // Each distinct play's mean result over the continuations, by judge, for
+  // the player on turn: wins (a tie is half a win) and spread. Only set
+  // when the arms differ.
+  double win[RCR_NUM_JUDGES][RCR_MAX_ARMS];
+  double spread[RCR_NUM_JUDGES][RCR_MAX_ARMS];
+  // B's result less A's: its standard error over the continuations, by
+  // judge.
+  double win_diff_se[RCR_NUM_JUDGES];
+  double spread_diff_se[RCR_NUM_JUDGES];
 } RcrPosition;
 
 typedef struct RcrShared {
   RcrPosition *positions;
   int num_positions;
+  // The index of positions[0] in the generated set (RCR_SKIP).
+  int first_index;
+  int num_arms;
+  int num_judges;
   int num_threads;
   int num_conts;
   int eg_plies;
@@ -224,10 +278,9 @@ typedef struct RcrShared {
   char *only;
   // RCR_SHOW: the sim's top plays to print after each choice (0: none).
   int show;
-  // RCR_CHOOSE: the one method that chooses, or -1 for both.
+  // RCR_CHOOSE: the one arm that chooses, or -1 for every arm.
   int choose_only;
   atomic_int next_position;
-  atomic_int done;
 } RcrShared;
 
 typedef struct RcrWorker {
@@ -237,14 +290,77 @@ typedef struct RcrWorker {
   MoveList *lists[RCR_NUM_METHODS];
   SimCtx *ctxs[RCR_NUM_METHODS];
   SimResults *results[RCR_NUM_METHODS];
+  InferenceResults *inference_results;
+  Rack target_played_tiles;
+  Rack target_known_rack;
+  Rack nontarget_known_rack;
   AutoplaySolverCtx *solver;
   AutoplaySolverSettings solver_settings;
+  // Each continuation's results, by judge and distinct play, at
+  // [(judge * RCR_MAX_ARMS + play) * num_conts + cont].
+  double *cont_wins;
+  double *cont_spreads;
   ErrorStack *error_stack;
 } RcrWorker;
 
-// The play method chooses in the worker's game, copied into out.
+// Points sim_args's inference at the opponent's last play before position,
+// as autoplay does for the play before each turn: the position before it,
+// its score, the tiles it placed or the number it exchanged, and the rack of
+// the player on turn, which the opponent cannot have. Inference is off for
+// a position with no last play or a pass before it.
+static void rcr_set_inference(RcrWorker *worker, const RcrPosition *position,
+                              SimArgs *sim_args) {
+  sim_args->inference_results = worker->inference_results;
+  if (!sim_args->use_inference) {
+    return;
+  }
+  const Move *last = &position->last_move;
+  if (!position->has_last || move_get_type(last) == GAME_EVENT_PASS) {
+    sim_args->use_inference = false;
+    return;
+  }
+  rack_reset(&worker->target_played_tiles);
+  if (move_get_type(last) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    for (int tile_idx = 0; tile_idx < move_get_tiles_length(last); tile_idx++) {
+      const MachineLetter ml = move_get_tile(last, tile_idx);
+      if (ml == PLAYED_THROUGH_MARKER) {
+        continue;
+      }
+      rack_add_letter(&worker->target_played_tiles,
+                      get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
+    }
+  }
+  const int mover = game_get_player_on_turn_index(position->game);
+  rack_copy(&worker->nontarget_known_rack,
+            player_get_rack(game_get_player(position->game, mover)));
+  rack_reset(&worker->target_known_rack);
+  InferenceArgs *infer_args = &sim_args->inference_args;
+  const Equity temperature = infer_args->temperature;
+  const InferenceTemperatures *temperatures[2] = {infer_args->temperatures[0],
+                                                  infer_args->temperatures[1]};
+  infer_args_fill(
+      infer_args, 0, infer_args->equity_margin, NULL, position->prev_game, 1,
+      worker->worker_idx, infer_args->print_interval,
+      infer_args->thread_control, false, true, 1 - mover, move_get_score(last),
+      move_get_type(last) == GAME_EVENT_EXCHANGE ? move_get_tiles_played(last)
+                                                 : 0,
+      &worker->target_played_tiles, &worker->target_known_rack,
+      &worker->nontarget_known_rack);
+  infer_args->temperature = temperature;
+  infer_args->temperatures[0] = temperatures[0];
+  infer_args->temperatures[1] = temperatures[1];
+  if (move_get_type(last) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    infer_args->target_move = last;
+  }
+}
+
+// The play method chooses in the worker's game, copied into out. An arm
+// (any method but the continuation engine) chooses in position, with its
+// last play for inference; *infer_leaves is then the number of the
+// opponent's leaves its sim inferred.
 static void rcr_choose(RcrWorker *worker, const int method, const uint64_t seed,
-                       Move *out) {
+                       const RcrPosition *position, Move *out,
+                       uint64_t *infer_leaves) {
   RcrShared *shared = worker->shared;
   SimArgs sim_args = shared->base_args[method];
   sim_args.game = worker->game;
@@ -253,6 +369,12 @@ static void rcr_choose(RcrWorker *worker, const int method, const uint64_t seed,
   sim_args.bai_options.num_threads = 1;
   sim_args.bai_options.parent_worker_thread_index = worker->worker_idx;
   sim_args.seed = seed;
+  sim_args.inference_results = worker->inference_results;
+  if (position != NULL) {
+    rcr_set_inference(worker, position, &sim_args);
+  } else {
+    sim_args.use_inference = false;
+  }
   bool simulated = false;
   const Move *move = get_top_simming_move(
       worker->game, worker->lists[method], &sim_args, &worker->ctxs[method],
@@ -260,6 +382,12 @@ static void rcr_choose(RcrWorker *worker, const int method, const uint64_t seed,
   if (!error_stack_is_empty(worker->error_stack)) {
     error_stack_print_and_reset(worker->error_stack);
     log_fatal("RLAMC continuation regret: a sim failed");
+  }
+  if (infer_leaves != NULL) {
+    *infer_leaves =
+        simulated && sim_args.use_inference
+            ? sim_results_get_num_infer_leaves(worker->results[method])
+            : 0;
   }
   move_copy(out, move);
 }
@@ -286,7 +414,7 @@ static double rcr_play_out(RcrWorker *worker, const int mover,
       }
     } else {
       rcr_choose(worker, RCR_METHOD_CONT,
-                 rcr_mix(seed + 104729ULL * (uint64_t)turn), &move);
+                 rcr_mix(seed + 104729ULL * (uint64_t)turn), NULL, &move, NULL);
     }
     play_move(&move, game, NULL);
   }
@@ -300,56 +428,154 @@ static double rcr_play_out(RcrWorker *worker, const int mover,
   return final_spread == 0 ? 0.5 : 0.0;
 }
 
+// The index of a continuation's result in a worker's arrays.
+static size_t rcr_cont_slot(const RcrShared *shared, const int judge,
+                            const int play_idx, const int cont_idx) {
+  return ((size_t)(judge * RCR_MAX_ARMS + play_idx) *
+          (size_t)shared->num_conts) +
+         (size_t)cont_idx;
+}
+
+// Plays each of the position's distinct plays out from the same
+// continuations, for each judge: continuation c orders the bag from one
+// seed for every play, and the random judge draws the opponent's rack from
+// the unseen tiles by it as well, while the actual judge keeps the
+// opponent's actual rack.
 static void rcr_evaluate(RcrWorker *worker, RcrPosition *position,
                          const uint64_t pos_seed) {
   const RcrShared *shared = worker->shared;
   const int mover = game_get_player_on_turn_index(position->game);
   const int other = 1 - mover;
-  double win_sum = 0.0;
-  double win_sum_sq = 0.0;
-  double spread_sum = 0.0;
-  double spread_sum_sq = 0.0;
-  for (int cont_idx = 0; cont_idx < shared->num_conts; cont_idx++) {
-    const uint64_t cont_seed = rcr_mix(pos_seed ^ (0x51ED27ULL + cont_idx));
-    double wins[2];
-    double spreads[2];
-    for (int branch = 0; branch < 2; branch++) {
-      game_copy(worker->game, position->game);
-      // The opponent's rack, as the mover sees it: drawn from the unseen
-      // tiles.
-      return_rack_to_bag(worker->game, other);
-      game_seed(worker->game, cont_seed);
-      draw_to_full_rack(worker->game, other);
-      play_move(&position->chosen[branch], worker->game, NULL);
-      wins[branch] = rcr_play_out(worker, mover, cont_seed, &spreads[branch]);
-    }
-    const double win_diff = wins[1] - wins[0];
-    const double spread_diff = spreads[1] - spreads[0];
-    win_sum += win_diff;
-    win_sum_sq += win_diff * win_diff;
-    spread_sum += spread_diff;
-    spread_sum_sq += spread_diff * spread_diff;
+  int distinct[RCR_MAX_ARMS] = {0};
+  for (int arm = 0; arm < shared->num_arms; arm++) {
+    distinct[position->play_of_arm[arm]] = arm;
   }
-  const double count = (double)shared->num_conts;
-  position->win_diff = win_sum / count;
-  position->spread_diff = spread_sum / count;
-  const double win_var =
-      (win_sum_sq - win_sum * position->win_diff) / (count - 1);
-  const double spread_var =
-      (spread_sum_sq - spread_sum * position->spread_diff) / (count - 1);
-  position->win_diff_se = sqrt(fmax(win_var, 0.0) / count);
-  position->spread_diff_se = sqrt(fmax(spread_var, 0.0) / count);
+  for (int judge = 0; judge < shared->num_judges; judge++) {
+    for (int cont_idx = 0; cont_idx < shared->num_conts; cont_idx++) {
+      const uint64_t cont_seed = rcr_mix(pos_seed ^ (0x51ED27ULL + cont_idx));
+      for (int play_idx = 0; play_idx < position->num_plays; play_idx++) {
+        game_copy(worker->game, position->game);
+        if (judge == RCR_JUDGE_RANDOM) {
+          // The opponent's rack, as the mover sees it: drawn from the
+          // unseen tiles.
+          return_rack_to_bag(worker->game, other);
+          game_seed(worker->game, cont_seed);
+          draw_to_full_rack(worker->game, other);
+        } else {
+          game_seed(worker->game, cont_seed);
+        }
+        play_move(&position->chosen[distinct[play_idx]], worker->game, NULL);
+        const size_t slot = rcr_cont_slot(shared, judge, play_idx, cont_idx);
+        worker->cont_wins[slot] =
+            rcr_play_out(worker, mover, cont_seed, &worker->cont_spreads[slot]);
+      }
+    }
+    const double count = (double)shared->num_conts;
+    for (int play_idx = 0; play_idx < position->num_plays; play_idx++) {
+      double win_sum = 0.0;
+      double spread_sum = 0.0;
+      for (int cont_idx = 0; cont_idx < shared->num_conts; cont_idx++) {
+        const size_t slot = rcr_cont_slot(shared, judge, play_idx, cont_idx);
+        win_sum += worker->cont_wins[slot];
+        spread_sum += worker->cont_spreads[slot];
+      }
+      position->win[judge][play_idx] = win_sum / count;
+      position->spread[judge][play_idx] = spread_sum / count;
+    }
+    // B's result less A's, continuation by continuation.
+    const int play_a = position->play_of_arm[0];
+    const int play_b = position->play_of_arm[1];
+    double win_sum = 0.0;
+    double win_sum_sq = 0.0;
+    double spread_sum = 0.0;
+    double spread_sum_sq = 0.0;
+    for (int cont_idx = 0; cont_idx < shared->num_conts; cont_idx++) {
+      const size_t slot_a = rcr_cont_slot(shared, judge, play_a, cont_idx);
+      const size_t slot_b = rcr_cont_slot(shared, judge, play_b, cont_idx);
+      const double win_diff =
+          worker->cont_wins[slot_b] - worker->cont_wins[slot_a];
+      const double spread_diff =
+          worker->cont_spreads[slot_b] - worker->cont_spreads[slot_a];
+      win_sum += win_diff;
+      win_sum_sq += win_diff * win_diff;
+      spread_sum += spread_diff;
+      spread_sum_sq += spread_diff * spread_diff;
+    }
+    const double win_var =
+        (win_sum_sq - win_sum * win_sum / count) / (count - 1);
+    const double spread_var =
+        (spread_sum_sq - spread_sum * spread_sum / count) / (count - 1);
+    position->win_diff_se[judge] = sqrt(fmax(win_var, 0.0) / count);
+    position->spread_diff_se[judge] = sqrt(fmax(spread_var, 0.0) / count);
+  }
+}
+
+// Arm second's result less arm first's in position, by judge: 0 where they
+// chose the same play.
+static double rcr_pair_diff(const RcrPosition *position, const int judge,
+                            const int first, const int second,
+                            const bool spread) {
+  const int play_first = position->play_of_arm[first];
+  const int play_second = position->play_of_arm[second];
+  if (play_first == play_second) {
+    return 0.0;
+  }
+  const double (*values)[RCR_MAX_ARMS] =
+      spread ? position->spread : position->win;
+  return values[judge][play_second] - values[judge][play_first];
+}
+
+// Prints position's line for the batch summaries (rcr_combine.py):
+//   RCRP <index> <bag> <arms> <judges> then, for each arm,
+//   <arm> <seconds> <inferred leaves> <win> <spread> for each judge, random
+//   first, and its play with '_' for ' '
+// a win and spread of nan where every arm chose the same play, so nothing
+// was played out.
+static void rcr_print_position(const RcrShared *shared,
+                               const RcrPosition *position, const int pos_idx) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_formatted_string(sb, "RCRP %d %d %d %d", pos_idx,
+                                      position->bag, shared->num_arms,
+                                      shared->num_judges);
+  for (int arm = 0; arm < shared->num_arms; arm++) {
+    string_builder_add_formatted_string(
+        sb, " %c %.3f %llu", 'A' + arm, position->seconds[arm],
+        (unsigned long long)position->infer_leaves[arm]);
+    for (int judge = 0; judge < shared->num_judges; judge++) {
+      if (position->num_plays > 1) {
+        const int play_idx = position->play_of_arm[arm];
+        string_builder_add_formatted_string(sb, " %.6f %.4f",
+                                            position->win[judge][play_idx],
+                                            position->spread[judge][play_idx]);
+      } else {
+        string_builder_add_string(sb, " nan nan");
+      }
+    }
+    char play[RCR_MOVE_STRING_SIZE];
+    (void)snprintf(play, sizeof(play), "%s", position->chosen_string[arm]);
+    for (int char_idx = 0; play[char_idx] != '\0'; char_idx++) {
+      if (play[char_idx] == ' ') {
+        play[char_idx] = '_';
+      }
+    }
+    string_builder_add_formatted_string(sb, " %s", play);
+  }
+  printf("%s\n", string_builder_peek(sb));
+  string_builder_destroy(sb);
 }
 
 static void *rcr_worker_run(void *data) {
   RcrWorker *worker = (RcrWorker *)data;
   RcrShared *shared = worker->shared;
   while (true) {
-    const int pos_idx = atomic_fetch_add(&shared->next_position, 1);
-    if (pos_idx >= shared->num_positions) {
+    const int local_idx = atomic_fetch_add(&shared->next_position, 1);
+    if (local_idx >= shared->num_positions) {
       break;
     }
-    RcrPosition *position = &shared->positions[pos_idx];
+    RcrPosition *position = &shared->positions[local_idx];
+    // The position's index in the generated set, which its seeds and output
+    // use, so that a batch gives what the whole set gives for its positions.
+    const int pos_idx = shared->first_index + local_idx;
     if (shared->only != NULL) {
       char *delimited = get_formatted_string(",%d,", pos_idx);
       const bool listed = has_substring(shared->only, delimited);
@@ -359,61 +585,92 @@ static void *rcr_worker_run(void *data) {
       }
     }
     const uint64_t pos_seed = rcr_mix(1000003ULL * (uint64_t)(pos_idx + 1));
-    for (int method = 0; method < 2; method++) {
-      if (shared->choose_only >= 0 && method != shared->choose_only) {
+    for (int arm = 0; arm < shared->num_arms; arm++) {
+      if (shared->choose_only >= 0 && arm != shared->choose_only) {
         continue;
       }
       game_copy(worker->game, position->game);
+      // The opponent's rack is unknown to the arms, as at the command line.
+      return_rack_to_bag(worker->game,
+                         1 - game_get_player_on_turn_index(worker->game));
       const double start = ((double)ctimer_monotonic_ns() / 1e9);
-      rcr_choose(worker, method, pos_seed, &position->chosen[method]);
-      position->seconds[method] = ((double)ctimer_monotonic_ns() / 1e9) - start;
+      rcr_choose(worker, arm, pos_seed, position, &position->chosen[arm],
+                 &position->infer_leaves[arm]);
+      position->seconds[arm] = ((double)ctimer_monotonic_ns() / 1e9) - start;
       if (shared->show > 0) {
-        char *table = sim_results_get_string(
-            worker->game, worker->results[method], shared->show, 1, -1, -1,
-            NULL, 0, false, false, false, NULL);
-        printf("RCR show pos %d method %c\n%s", pos_idx, 'A' + method, table);
+        char *table = sim_results_get_string(worker->game, worker->results[arm],
+                                             shared->show, 1, -1, -1, NULL, 0,
+                                             false, false, false, NULL);
+        printf("RCR show pos %d method %c\n%s", pos_idx, 'A' + arm, table);
         free(table);
       }
       StringBuilder *sb = string_builder_create();
       string_builder_add_move(sb, game_get_board(position->game),
-                              &position->chosen[method],
+                              &position->chosen[arm],
                               game_get_ld(position->game), false);
-      (void)snprintf(position->chosen_string[method], RCR_MOVE_STRING_SIZE,
-                     "%s", string_builder_peek(sb));
+      (void)snprintf(position->chosen_string[arm], RCR_MOVE_STRING_SIZE, "%s",
+                     string_builder_peek(sb));
       string_builder_destroy(sb);
     }
     if (shared->choose_only >= 0) {
-      const int method = shared->choose_only;
-      printf("RCR pos %d bag %d %c %s (%.2fs)\n", pos_idx, position->bag,
-             'A' + method, position->chosen_string[method],
-             position->seconds[method]);
+      const int arm = shared->choose_only;
+      printf("RCR pos %d bag %d %c %s (%.2fs, %llu inferred leaves)\n", pos_idx,
+             position->bag, 'A' + arm, position->chosen_string[arm],
+             position->seconds[arm],
+             (unsigned long long)position->infer_leaves[arm]);
       (void)fflush(stdout);
       continue;
     }
-    position->differ =
-        compare_moves_without_equity(&position->chosen[0], &position->chosen[1],
-                                     true) != -1;
-    if (position->differ) {
-      rcr_evaluate(worker, position, pos_seed);
-    } else {
-      position->win_diff = 0.0;
-      position->win_diff_se = 0.0;
-      position->spread_diff = 0.0;
-      position->spread_diff_se = 0.0;
+    position->num_plays = 0;
+    for (int arm = 0; arm < shared->num_arms; arm++) {
+      position->play_of_arm[arm] = -1;
+      for (int earlier = 0; earlier < arm; earlier++) {
+        if (compare_moves_without_equity(&position->chosen[earlier],
+                                         &position->chosen[arm], true) == -1) {
+          position->play_of_arm[arm] = position->play_of_arm[earlier];
+          break;
+        }
+      }
+      if (position->play_of_arm[arm] < 0) {
+        position->play_of_arm[arm] = position->num_plays++;
+      }
     }
-    printf("RCR pos %d bag %d A %s (%.2fs) B %s (%.2fs) win %+.4f (%.4f) "
-           "spread %+.2f (%.2f)\n",
-           pos_idx, position->bag, position->chosen_string[0],
-           position->seconds[0], position->chosen_string[1],
-           position->seconds[1], position->win_diff, position->win_diff_se,
-           position->spread_diff, position->spread_diff_se);
+    for (int judge = 0; judge < RCR_NUM_JUDGES; judge++) {
+      position->win_diff_se[judge] = 0.0;
+      position->spread_diff_se[judge] = 0.0;
+    }
+    if (position->num_plays > 1) {
+      rcr_evaluate(worker, position, pos_seed);
+    }
+    StringBuilder *sb = string_builder_create();
+    string_builder_add_formatted_string(sb, "RCR pos %d bag %d", pos_idx,
+                                        position->bag);
+    for (int arm = 0; arm < shared->num_arms; arm++) {
+      string_builder_add_formatted_string(
+          sb, " %c %s (%.2fs, %llu inferred)", 'A' + arm,
+          position->chosen_string[arm], position->seconds[arm],
+          (unsigned long long)position->infer_leaves[arm]);
+    }
+    for (int judge = 0; judge < shared->num_judges; judge++) {
+      string_builder_add_formatted_string(
+          sb, " | %s B-A win %+.4f (%.4f) spread %+.2f (%.2f)",
+          judge == RCR_JUDGE_RANDOM ? "random rack" : "actual rack",
+          rcr_pair_diff(position, judge, 0, 1, false),
+          position->win_diff_se[judge],
+          rcr_pair_diff(position, judge, 0, 1, true),
+          position->spread_diff_se[judge]);
+    }
+    printf("%s\n", string_builder_peek(sb));
+    string_builder_destroy(sb);
+    rcr_print_position(shared, position, pos_idx);
     (void)fflush(stdout);
   }
   return NULL;
 }
 
 // Positions from games of top static equity plays, each stopped once the bag
-// holds at most a target that varies between min_bag and max_bag.
+// holds at most a target that varies between min_bag and max_bag. Each
+// keeps the position before the opponent's last play, and that play.
 static int rcr_make_positions(const Game *base, RcrPosition *positions,
                               const int num_positions, const int min_bag,
                               const int max_bag, const uint64_t first_game) {
@@ -424,19 +681,29 @@ static int rcr_make_positions(const Game *base, RcrPosition *positions,
     game_reset(game);
     game_seed(game, 7919ULL * game_idx + 17);
     draw_starting_racks(game);
+    Game *prev_game = game_duplicate(game);
+    Move last_move;
+    bool has_last = false;
     const int bag_target =
         min_bag + (int)(rcr_mix(game_idx) % (uint64_t)(max_bag - min_bag + 1));
     bool usable = true;
     while (usable && bag_get_letters(game_get_bag(game)) > bag_target) {
-      play_move(get_top_equity_move(game, move_list), game, NULL);
+      game_copy(prev_game, game);
+      move_copy(&last_move, get_top_equity_move(game, move_list));
+      play_move(&last_move, game, NULL);
+      has_last = true;
       usable = !game_over(game);
     }
     const int bag = bag_get_letters(game_get_bag(game));
     if (!usable || bag < min_bag) {
+      game_destroy(prev_game);
       game_destroy(game);
       continue;
     }
     positions[made].game = game;
+    positions[made].prev_game = prev_game;
+    positions[made].last_move = last_move;
+    positions[made].has_last = has_last;
     positions[made].bag = bag;
     made++;
   }
@@ -444,11 +711,18 @@ static int rcr_make_positions(const Game *base, RcrPosition *positions,
   return made;
 }
 
-static Config *rcr_config(const char *lexicon, const char *settings) {
+// A config of settings, which infers with_inference unless settings say
+// otherwise, as an arm's may (for example "-sinfer false").
+static Config *rcr_config(const char *lexicon, const char *settings,
+                          const bool with_inference) {
+  const char *sinfer = "";
+  if (!has_substring(settings, "-sinfer ")) {
+    sinfer = with_inference ? "-sinfer true" : "-sinfer false";
+  }
   char *full = get_formatted_string(
       "set -lex %s -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-threads 1 -savesettings false -hr false -sinfer false %s %s",
-      lexicon, rcr_tables(), settings);
+      "-threads 1 -savesettings false -hr false %s %s %s",
+      lexicon, sinfer, rcr_tables(), settings);
   Config *config = config_create_or_die(full);
   free(full);
   // Without options: EMPTY_CGP names CSW21, which would replace the lexicon.
@@ -473,9 +747,53 @@ static void rcr_mean_se(const double *values, const int count, double *mean,
   *se = count > 0 ? sqrt(fmax(var, 0.0) / count) : 0.0;
 }
 
+// Prints every pair of arms' regret over the positions in shared, by judge:
+// the later arm's result less the earlier's, in win% and spread, with
+// standard errors and 95% intervals, and the positions where they differ.
+static void rcr_print_pairs(const RcrShared *shared, const int *counted,
+                            const int num_counted) {
+  double *win_diffs = malloc_or_die(sizeof(double) * (num_counted + 1));
+  double *spread_diffs = malloc_or_die(sizeof(double) * (num_counted + 1));
+  for (int judge = 0; judge < shared->num_judges; judge++) {
+    for (int first = 0; first < shared->num_arms; first++) {
+      for (int second = first + 1; second < shared->num_arms; second++) {
+        int differ = 0;
+        for (int counted_idx = 0; counted_idx < num_counted; counted_idx++) {
+          const RcrPosition *position =
+              &shared->positions[counted[counted_idx]];
+          win_diffs[counted_idx] =
+              100.0 * rcr_pair_diff(position, judge, first, second, false);
+          spread_diffs[counted_idx] =
+              rcr_pair_diff(position, judge, first, second, true);
+          differ +=
+              position->play_of_arm[first] != position->play_of_arm[second] ? 1
+                                                                            : 0;
+        }
+        double win_mean;
+        double win_se;
+        double spread_mean;
+        double spread_se;
+        rcr_mean_se(win_diffs, num_counted, &win_mean, &win_se);
+        rcr_mean_se(spread_diffs, num_counted, &spread_mean, &spread_se);
+        printf("RCR pair %c - %c (%s rack): %d of %d differ; win%% %+.3f "
+               "(SE %.3f, 95%% %+.3f to %+.3f), spread %+.3f (SE %.3f, 95%% "
+               "%+.3f to %+.3f)\n",
+               'A' + second, 'A' + first,
+               judge == RCR_JUDGE_RANDOM ? "random" : "actual", differ,
+               num_counted, win_mean, win_se, win_mean - 1.96 * win_se,
+               win_mean + 1.96 * win_se, spread_mean, spread_se,
+               spread_mean - 1.96 * spread_se, spread_mean + 1.96 * spread_se);
+      }
+    }
+  }
+  free(win_diffs);
+  free(spread_diffs);
+}
+
 void test_rlamc_cr(void) {
   log_set_level(LOG_FATAL);
   const int num_positions = rcr_env_int("RCR_POSITIONS", 200);
+  const int skip = rcr_env_int("RCR_SKIP", 0);
   const int min_bag = rcr_env_int("RCR_MIN_BAG", 1);
   const int max_bag = rcr_env_int("RCR_MAX_BAG", 20);
   int num_threads = rcr_env_int("RCR_THREADS", 10);
@@ -486,9 +804,12 @@ void test_rlamc_cr(void) {
   const char *base = rcr_env_string(
       "RCR_BASE",
       "-plies 2 -numplays 10 -scond none -tlim 0 -minplayiterations 10");
+  const bool arms_infer = rcr_env_int("RCR_SINFER", 1) != 0;
   const char *method_settings[RCR_NUM_METHODS] = {
       rcr_env_string("RCR_A", "-it 1000"),
       rcr_env_string("RCR_B", "-it 1000 -rlamc on"),
+      rcr_env_string("RCR_C", ""),
+      rcr_env_string("RCR_D", ""),
       rcr_env_string("RCR_CONT",
                      "-plies 2 -numplays 8 -it 300 -scond none "
                      "-tlim 0 -minplayiterations 10 -sbagcycle false"),
@@ -496,16 +817,27 @@ void test_rlamc_cr(void) {
 
   RcrShared shared;
   memset(&shared, 0, sizeof(shared));
+  // C and D are arms when set and not empty.
+  shared.num_arms = 2;
+  if (method_settings[2][0] != '\0') {
+    shared.num_arms = method_settings[3][0] != '\0' ? 4 : 3;
+  }
+  shared.num_judges = rcr_env_int("RCR_ACTUAL_RACK", 0) != 0 ? 2 : 1;
   shared.num_threads = num_threads;
   shared.num_conts = rcr_env_int("RCR_CONTS", 32);
   shared.eg_plies = rcr_env_int("RCR_EG_PLIES", 4);
-  Config *configs[RCR_NUM_METHODS];
+  Config *configs[RCR_NUM_METHODS] = {NULL};
   for (int method = 0; method < RCR_NUM_METHODS; method++) {
+    if (method != RCR_METHOD_CONT && method >= shared.num_arms) {
+      continue;
+    }
+    // The continuation engine plays games with no history to infer from.
     char *settings =
         method == RCR_METHOD_CONT
             ? string_duplicate(method_settings[method])
             : get_formatted_string("%s %s", base, method_settings[method]);
-    configs[method] = rcr_config(lexicon, settings);
+    configs[method] =
+        rcr_config(lexicon, settings, arms_infer && method != RCR_METHOD_CONT);
     free(settings);
     thread_control_set_status(config_get_thread_control(configs[method]),
                               THREAD_CONTROL_STATUS_STARTED);
@@ -514,50 +846,97 @@ void test_rlamc_cr(void) {
     shared.num_plays[method] = shared.base_args[method].num_plays;
   }
   shared.tt = transposition_table_create(RCR_TT_FRACTION);
-  shared.positions = calloc_or_die(num_positions, sizeof(RcrPosition));
-  shared.num_positions = rcr_make_positions(
-      config_get_game(configs[RCR_METHOD_A]), shared.positions, num_positions,
+  // The first skip positions of the set are made and dropped, so that
+  // batches of one set can be run apart (RCR_SKIP).
+  RcrPosition *generated =
+      calloc_or_die(skip + num_positions, sizeof(RcrPosition));
+  const int num_generated = rcr_make_positions(
+      config_get_game(configs[RCR_METHOD_A]), generated, skip + num_positions,
       min_bag, max_bag, (uint64_t)rcr_env_int("RCR_FIRST_GAME", 0));
+  for (int pos_idx = 0; pos_idx < skip; pos_idx++) {
+    game_destroy(generated[pos_idx].game);
+    game_destroy(generated[pos_idx].prev_game);
+  }
+  shared.first_index = skip;
+  shared.num_positions = num_generated - skip;
+  shared.positions = calloc_or_die(num_positions, sizeof(RcrPosition));
+  memcpy(shared.positions, generated + skip,
+         sizeof(RcrPosition) * shared.num_positions);
+  free(generated);
   const char *only = rcr_env_string("RCR_ONLY", "");
   shared.only = only[0] != '\0' ? get_formatted_string(",%s,", only) : NULL;
   shared.show = rcr_env_int("RCR_SHOW", 0);
   const char *choose = rcr_env_string("RCR_CHOOSE", "");
   shared.choose_only = -1;
-  if (choose[0] == 'A' || choose[0] == 'B') {
+  if (choose[0] >= 'A' && choose[0] < 'A' + shared.num_arms) {
     shared.choose_only = choose[0] - 'A';
   }
   if (rcr_env_int("RCR_DUMP", 0) != 0) {
-    for (int pos_idx = 0; pos_idx < shared.num_positions; pos_idx++) {
-      Game *copy = game_duplicate(shared.positions[pos_idx].game);
-      return_rack_to_bag(copy, 1 - game_get_player_on_turn_index(copy));
+    for (int local_idx = 0; local_idx < shared.num_positions; local_idx++) {
+      const RcrPosition *position = &shared.positions[local_idx];
+      Game *copy = game_duplicate(position->game);
+      const int other = 1 - game_get_player_on_turn_index(copy);
+      // The opponent's last play and actual rack, then the position as the
+      // player on turn sees it.
+      StringBuilder *sb = string_builder_create();
+      if (position->has_last) {
+        string_builder_add_move(sb, game_get_board(position->prev_game),
+                                &position->last_move, game_get_ld(copy), false);
+      } else {
+        string_builder_add_string(sb, "none");
+      }
+      string_builder_add_string(sb, " | ");
+      string_builder_add_rack(sb, player_get_rack(game_get_player(copy, other)),
+                              game_get_ld(copy), false);
+      return_rack_to_bag(copy, other);
       char *cgp = game_get_cgp(copy, true);
-      printf("RCR cgp %d bag %d %s\n", pos_idx, shared.positions[pos_idx].bag,
-             cgp);
+      printf("RCR cgp %d bag %d last %s | %s\n", skip + local_idx,
+             position->bag, string_builder_peek(sb), cgp);
+      string_builder_destroy(sb);
       free(cgp);
       game_destroy(copy);
     }
   }
   atomic_init(&shared.next_position, 0);
-  atomic_init(&shared.done, 0);
-  printf("RCR: %d positions, bag %d to %d, %d continuations, %d threads\n"
-         "RCR base: %s\nRCR A: %s\nRCR B: %s\nRCR cont: %s\n",
-         shared.num_positions, min_bag, max_bag, shared.num_conts, num_threads,
-         base, method_settings[0], method_settings[1], method_settings[2]);
+  printf("RCR: %d positions from %d, bag %d to %d, %d continuations, %d "
+         "threads, %d arms, inference %s, judges: random rack%s\n"
+         "RCR base: %s\n",
+         shared.num_positions, skip, min_bag, max_bag, shared.num_conts,
+         num_threads, shared.num_arms, arms_infer ? "on" : "off",
+         shared.num_judges > 1 ? ", actual rack" : "", base);
+  for (int arm = 0; arm < shared.num_arms; arm++) {
+    printf("RCR %c: %s\n", 'A' + arm, method_settings[arm]);
+  }
+  printf("RCR cont: %s\n", method_settings[RCR_METHOD_CONT]);
   (void)fflush(stdout);
   rlamc_totals_reset();
 
+  const LetterDistribution *ld =
+      game_get_ld(config_get_game(configs[RCR_METHOD_A]));
   RcrWorker *workers = calloc_or_die(num_threads, sizeof(RcrWorker));
   cpthread_t *threads = malloc_or_die(sizeof(cpthread_t) * num_threads);
+  const size_t cont_values =
+      (size_t)RCR_NUM_JUDGES * RCR_MAX_ARMS * (size_t)shared.num_conts;
   for (int worker_idx = 0; worker_idx < num_threads; worker_idx++) {
     RcrWorker *worker = &workers[worker_idx];
     worker->shared = &shared;
     worker->worker_idx = worker_idx;
     worker->game = game_duplicate(shared.positions[0].game);
     for (int method = 0; method < RCR_NUM_METHODS; method++) {
+      if (configs[method] == NULL) {
+        continue;
+      }
       worker->lists[method] = move_list_create(shared.num_plays[method]);
       worker->ctxs[method] = NULL;
       worker->results[method] = sim_results_create(0.0);
     }
+    worker->inference_results = inference_results_create(NULL);
+    rack_set_dist_size_and_reset(&worker->target_played_tiles, ld_get_size(ld));
+    rack_set_dist_size_and_reset(&worker->target_known_rack, ld_get_size(ld));
+    rack_set_dist_size_and_reset(&worker->nontarget_known_rack,
+                                 ld_get_size(ld));
+    worker->cont_wins = malloc_or_die(sizeof(double) * (cont_values + 1));
+    worker->cont_spreads = malloc_or_die(sizeof(double) * (cont_values + 1));
     worker->solver = autoplay_solver_ctx_create();
     autoplay_solver_settings_set_defaults(&worker->solver_settings);
     worker->solver_settings.endgame_plies = shared.eg_plies;
@@ -569,15 +948,31 @@ void test_rlamc_cr(void) {
     cpthread_join(threads[worker_idx]);
   }
 
+  // The positions that ran: all of them, or RCR_ONLY's.
+  int *counted = malloc_or_die(sizeof(int) * (shared.num_positions + 1));
+  int num_counted = 0;
+  for (int local_idx = 0; local_idx < shared.num_positions; local_idx++) {
+    bool listed = true;
+    if (shared.only != NULL) {
+      char *delimited = get_formatted_string(",%d,", skip + local_idx);
+      listed = has_substring(shared.only, delimited);
+      free(delimited);
+    }
+    if (listed) {
+      counted[num_counted++] = local_idx;
+    }
+  }
+
   if (shared.choose_only >= 0) {
     // A hash of the choices, by position, so that two builds' choices
     // compare at a glance.
     uint64_t hash = 0;
     double total_seconds = 0.0;
-    for (int pos_idx = 0; pos_idx < shared.num_positions; pos_idx++) {
-      const RcrPosition *position = &shared.positions[pos_idx];
+    for (int counted_idx = 0; counted_idx < num_counted; counted_idx++) {
+      const int local_idx = counted[counted_idx];
+      const RcrPosition *position = &shared.positions[local_idx];
       const char *chosen = position->chosen_string[shared.choose_only];
-      uint64_t value = (uint64_t)pos_idx;
+      uint64_t value = (uint64_t)skip + (uint64_t)local_idx;
       for (int char_idx = 0; chosen[char_idx] != '\0'; char_idx++) {
         value = rcr_mix(value ^ (uint64_t)(unsigned char)chosen[char_idx]);
       }
@@ -589,8 +984,8 @@ void test_rlamc_cr(void) {
            "choice, RLAMC searches %llu, samples %llu, decision hits %llu, "
            "finishes %llu, finish hits %llu, static rollouts %llu, rollout "
            "hits %llu\n",
-           shared.num_positions, (unsigned long long)hash,
-           total_seconds / shared.num_positions,
+           num_counted, (unsigned long long)hash,
+           num_counted > 0 ? total_seconds / num_counted : 0.0,
            (unsigned long long)choose_totals.searches,
            (unsigned long long)choose_totals.samples,
            (unsigned long long)choose_totals.decision_hits,
@@ -599,68 +994,62 @@ void test_rlamc_cr(void) {
            (unsigned long long)choose_totals.static_rollouts,
            (unsigned long long)choose_totals.rollout_hits);
     (void)fflush(stdout);
+  } else {
+    int all_agree = 0;
+    printf("RCR summary: %d positions\n", num_counted);
+    for (int arm = 0; arm < shared.num_arms; arm++) {
+      double seconds = 0.0;
+      for (int counted_idx = 0; counted_idx < num_counted; counted_idx++) {
+        seconds += shared.positions[counted[counted_idx]].seconds[arm];
+      }
+      printf("RCR %c seconds per choice: %.3f\n", 'A' + arm,
+             num_counted > 0 ? seconds / num_counted : 0.0);
+    }
+    for (int counted_idx = 0; counted_idx < num_counted; counted_idx++) {
+      all_agree +=
+          shared.positions[counted[counted_idx]].num_plays == 1 ? 1 : 0;
+    }
+    printf("RCR every arm agrees at %d of %d positions\n", all_agree,
+           num_counted);
+    rcr_print_pairs(&shared, counted, num_counted);
+    const RlamcTotals totals = rlamc_get_totals();
+    printf("RCR RLAMC searches %llu, samples %llu, candidates %.2f each, "
+           "switched %.1f%%\n",
+           (unsigned long long)totals.searches,
+           (unsigned long long)totals.samples,
+           totals.searches > 0
+               ? (double)totals.candidates / (double)totals.searches
+               : 0.0,
+           totals.searches > 0
+               ? 100.0 * (double)totals.switched / (double)totals.searches
+               : 0.0);
+    (void)fflush(stdout);
   }
 
-  // B's regret against A is A's mean result less B's: positive favors A.
-  double *win_diffs = malloc_or_die(sizeof(double) * shared.num_positions);
-  double *spread_diffs = malloc_or_die(sizeof(double) * shared.num_positions);
-  double seconds[2] = {0.0, 0.0};
-  int differ = 0;
-  for (int pos_idx = 0; pos_idx < shared.num_positions; pos_idx++) {
-    const RcrPosition *position = &shared.positions[pos_idx];
-    win_diffs[pos_idx] = position->win_diff;
-    spread_diffs[pos_idx] = position->spread_diff;
-    differ += position->differ ? 1 : 0;
-    seconds[0] += position->seconds[0];
-    seconds[1] += position->seconds[1];
-  }
-  double win_mean;
-  double win_se;
-  double spread_mean;
-  double spread_se;
-  rcr_mean_se(win_diffs, shared.num_positions, &win_mean, &win_se);
-  rcr_mean_se(spread_diffs, shared.num_positions, &spread_mean, &spread_se);
-  const RlamcTotals totals = rlamc_get_totals();
-  printf(
-      "RCR summary: %d positions, %d differ (%.1f%%)\n"
-      "RCR B - A per position: win %+.5f (SE %.5f), spread %+.3f (SE "
-      "%.3f)\n"
-      "RCR per differing position: win %+.4f, spread %+.2f\n"
-      "RCR seconds per choice: A %.3f, B %.3f\n"
-      "RCR RLAMC searches %llu, samples %llu, candidates %.2f each, "
-      "switched %.1f%%\n",
-      shared.num_positions, differ,
-      100.0 * differ / (double)shared.num_positions, win_mean, win_se,
-      spread_mean, spread_se,
-      differ > 0 ? win_mean * shared.num_positions / differ : 0.0,
-      differ > 0 ? spread_mean * shared.num_positions / differ : 0.0,
-      seconds[0] / shared.num_positions, seconds[1] / shared.num_positions,
-      (unsigned long long)totals.searches, (unsigned long long)totals.samples,
-      totals.searches > 0 ? (double)totals.candidates / (double)totals.searches
-                          : 0.0,
-      totals.searches > 0
-          ? 100.0 * (double)totals.switched / (double)totals.searches
-          : 0.0);
-  (void)fflush(stdout);
-
-  free(win_diffs);
-  free(spread_diffs);
+  free(counted);
   free(shared.only);
   for (int worker_idx = 0; worker_idx < num_threads; worker_idx++) {
     RcrWorker *worker = &workers[worker_idx];
     game_destroy(worker->game);
     for (int method = 0; method < RCR_NUM_METHODS; method++) {
+      if (configs[method] == NULL) {
+        continue;
+      }
       move_list_destroy(worker->lists[method]);
       sim_ctx_destroy(worker->ctxs[method]);
       sim_results_destroy(worker->results[method]);
     }
+    inference_results_destroy(worker->inference_results);
+    free(worker->cont_wins);
+    free(worker->cont_spreads);
     autoplay_solver_ctx_destroy(worker->solver);
     error_stack_destroy(worker->error_stack);
   }
   free(workers);
   free(threads);
-  for (int pos_idx = 0; pos_idx < shared.num_positions; pos_idx++) {
-    game_destroy(shared.positions[pos_idx].game);
+  for (int local_idx = 0; local_idx < shared.num_positions; local_idx++) {
+    game_destroy(shared.positions[local_idx].game);
+    game_destroy(shared.positions[local_idx].prev_game);
   }
   free(shared.positions);
   transposition_table_destroy(shared.tt);
@@ -2993,6 +3382,7 @@ void test_rlamc_bench(void) {
                        1 - game_get_player_on_turn_index(position.game));
     char *position_cgp = game_get_cgp(position.game, true);
     game_destroy(position.game);
+    game_destroy(position.prev_game);
     load = get_formatted_string("cgp %s", position_cgp);
     printf("RB position: %s\n", position_cgp);
     free(position_cgp);
