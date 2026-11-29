@@ -688,10 +688,11 @@ better, and those are the defaults now.
    the sim would simulate, unless `-lamcfinal` says otherwise.
 9. **The sim** of the candidates runs as usual, with what is left of the
    rollouts and time. It starts over with other seeds, so that plays the
-   search favored for lucky draws do not get those draws again. Plays the sim protects from
-   pruning (those `snoprune` names, and `analyze`'s actual play) are always
-   in the sim's plays, added if the search left them out; plays added with
-   `addmoves` are not protected.
+   search favored for lucky draws do not get those draws again. Plays the
+   sim protects from pruning (those `snoprune` names, and `analyze`'s
+   actual play) and plays added with `addmoves` are always in the sim's
+   plays, added if the search left them out, and never pruned; added plays
+   come on top of the plays the search hands on.
 
 With LAMC off, a sim pays one test of a flag per sim, and nothing per
 sample.

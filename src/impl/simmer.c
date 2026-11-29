@@ -59,9 +59,10 @@ struct SimCtx {
   InferenceCtx *inference_ctx;
   LamcCtx *lamc_ctx;
   // The plays simulated after the sim replaced its move list, with the plays
-  // it protects from pruning, and their indices there (see
-  // sim_protect_plays).
+  // it protects from pruning, their indices in the sim's move list and their
+  // indices there (see sim_protect_plays).
   MoveList *protected_plays;
+  int *protected_sources;
   int *protected_indices;
   int protected_capacity;
 };
@@ -74,6 +75,7 @@ void sim_ctx_destroy(SimCtx *sim_ctx) {
   inference_ctx_destroy(sim_ctx->inference_ctx);
   lamc_ctx_destroy(sim_ctx->lamc_ctx);
   move_list_destroy(sim_ctx->protected_plays);
+  free(sim_ctx->protected_sources);
   free(sim_ctx->protected_indices);
   free(sim_ctx);
 }
@@ -129,26 +131,48 @@ static bool sim_rollout_pat_excludes_census(const SimArgs *sim_args) {
 }
 
 // When the sim simulates plays other than original, its move list, as after
-// a LAMC search: returns plays with
-// every play of original that bai_options protects from pruning (its
-// arm_avoid_prune, indices into original), adding those plays lacks, and
-// points the protection at their indices in the result. Returns plays itself
-// when nothing is protected.
+// a LAMC search: returns plays with every play of original that the sim
+// protects, adding those plays lacks, and points bai_options' protection from
+// pruning at their indices in the result. The protected plays are those
+// bai_options protects from pruning (its arm_avoid_prune, indices into
+// original) and those the user added (SimArgs.added_play_indices). Returns
+// plays itself when nothing is protected.
 static const MoveList *sim_protect_plays(SimArgs *sim_args, SimCtx *sim_ctx,
                                          const MoveList *original,
                                          const MoveList *plays) {
-  const int num_protected = sim_args->bai_options.num_arm_avoid_prune;
-  if (num_protected == 0) {
+  const int max_protected =
+      sim_args->bai_options.num_arm_avoid_prune + sim_args->num_added_plays;
+  if (max_protected == 0) {
     return plays;
   }
   const int num_plays = move_list_get_count(plays);
-  const int capacity = num_plays + num_protected;
+  const int capacity = num_plays + max_protected;
   if (sim_ctx->protected_capacity < capacity) {
     move_list_destroy(sim_ctx->protected_plays);
+    free(sim_ctx->protected_sources);
     free(sim_ctx->protected_indices);
     sim_ctx->protected_plays = move_list_create(capacity);
-    sim_ctx->protected_indices = malloc_or_die(sizeof(int) * num_protected);
+    sim_ctx->protected_sources = malloc_or_die(sizeof(int) * capacity);
+    sim_ctx->protected_indices = malloc_or_die(sizeof(int) * capacity);
     sim_ctx->protected_capacity = capacity;
+  }
+  // Each protected play once: a play may be both added and protected.
+  int *sources = sim_ctx->protected_sources;
+  int num_protected = 0;
+  for (int avoid_idx = 0; avoid_idx < sim_args->bai_options.num_arm_avoid_prune;
+       avoid_idx++) {
+    sources[num_protected++] = sim_args->bai_options.arm_avoid_prune[avoid_idx];
+  }
+  for (int added_idx = 0; added_idx < sim_args->num_added_plays; added_idx++) {
+    const int source = sim_args->added_play_indices[added_idx];
+    bool repeated = false;
+    for (int source_idx = 0; source_idx < num_protected && !repeated;
+         source_idx++) {
+      repeated = sources[source_idx] == source;
+    }
+    if (!repeated) {
+      sources[num_protected++] = source;
+    }
   }
   MoveList *protected_plays = sim_ctx->protected_plays;
   move_list_reset(protected_plays);
@@ -156,8 +180,8 @@ static const MoveList *sim_protect_plays(SimArgs *sim_args, SimCtx *sim_ctx,
     move_list_add_move(protected_plays, move_list_get_move(plays, play_idx));
   }
   for (int protected_idx = 0; protected_idx < num_protected; protected_idx++) {
-    const Move *protected_play = move_list_get_move(
-        original, sim_args->bai_options.arm_avoid_prune[protected_idx]);
+    const Move *protected_play =
+        move_list_get_move(original, sources[protected_idx]);
     bool present = false;
     for (int play_idx = 0; play_idx < num_plays && !present; play_idx++) {
       present =
@@ -172,8 +196,8 @@ static const MoveList *sim_protect_plays(SimArgs *sim_args, SimCtx *sim_ctx,
   move_list_set_rack(protected_plays, move_list_get_rack(plays));
   const int num_result = move_list_get_count(protected_plays);
   for (int protected_idx = 0; protected_idx < num_protected; protected_idx++) {
-    const Move *protected_play = move_list_get_move(
-        original, sim_args->bai_options.arm_avoid_prune[protected_idx]);
+    const Move *protected_play =
+        move_list_get_move(original, sources[protected_idx]);
     for (int play_idx = 0; play_idx < num_result; play_idx++) {
       if (compare_moves_without_equity(
               protected_play, move_list_get_move(protected_plays, play_idx),
@@ -184,6 +208,7 @@ static const MoveList *sim_protect_plays(SimArgs *sim_args, SimCtx *sim_ctx,
     }
   }
   sim_args->bai_options.arm_avoid_prune = sim_ctx->protected_indices;
+  sim_args->bai_options.num_arm_avoid_prune = num_protected;
   return protected_plays;
 }
 
@@ -252,6 +277,7 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     (*sim_ctx)->inference_ctx = NULL;
     (*sim_ctx)->lamc_ctx = NULL;
     (*sim_ctx)->protected_plays = NULL;
+    (*sim_ctx)->protected_sources = NULL;
     (*sim_ctx)->protected_indices = NULL;
     (*sim_ctx)->protected_capacity = 0;
   }
@@ -289,13 +315,18 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
       sim_args->bai_options.sample_limit;
   const double original_time_limit = sim_args->bai_options.time_limit_seconds;
   int *original_arm_avoid_prune = sim_args->bai_options.arm_avoid_prune;
+  const int original_num_arm_avoid_prune =
+      sim_args->bai_options.num_arm_avoid_prune;
+  const int baseline_plays =
+      move_list_get_count(original_move_list) - sim_args->num_added_plays;
   bool searched = false;
   if (sim_args->lamc_args.enabled && root_bag > 0 &&
       root_bag <= sim_args->lamc_args.max_bag) {
     LamcReport lamc_report;
+    // The search hands on as many plays as the sim would simulate, besides
+    // the plays the user added, which come on top (sim_protect_plays).
     const MoveList *candidates = lamc_choose_candidates(
-        sim_args, &(*sim_ctx)->lamc_ctx,
-        move_list_get_count(sim_args->move_list), &lamc_report);
+        sim_args, &(*sim_ctx)->lamc_ctx, baseline_plays, &lamc_report);
     if (candidates != NULL) {
       searched = true;
       sim_args->move_list =
@@ -370,10 +401,10 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
   sim_args->num_plies = original_num_plies;
   if (searched) {
     lamc_note_choice((*sim_ctx)->lamc_ctx,
-                     sim_results_get_best_move(sim_results),
-                     move_list_get_count(original_move_list));
+                     sim_results_get_best_move(sim_results), baseline_plays);
     sim_args->move_list = original_move_list;
     sim_args->bai_options.arm_avoid_prune = original_arm_avoid_prune;
+    sim_args->bai_options.num_arm_avoid_prune = original_num_arm_avoid_prune;
     sim_args->seed = original_seed;
     sim_args->bai_options.sample_limit = original_lamc_sample_limit;
     sim_args->bai_options.time_limit_seconds = original_time_limit;

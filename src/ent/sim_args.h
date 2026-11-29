@@ -103,6 +103,12 @@ typedef struct SimArgs {
   // the census then steers the sim only if its fewest rollouts pay for the
   // build (census_rollout_prepare_if_it_pays). sim_args_fill clears it.
   bool census_rollout_auto;
+  // Indices into move_list of the plays the user added to it (addmoves).
+  // After a LAMC search they are simulated with its candidates and never
+  // pruned, as bai_options.arm_avoid_prune's plays are; without one they are
+  // plays like any other. sim_args_fill clears them.
+  const int *added_play_indices;
+  int num_added_plays;
 } SimArgs;
 
 // Unlike endgame_args_fill and peg_args_fill, this does NOT take a parameter
@@ -175,6 +181,8 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   rlamc_args_set_defaults(&sim_args->rlamc_args);
   sim_args->finish_endgame = false;
   sim_args->census_rollout_auto = false;
+  sim_args->added_play_indices = NULL;
+  sim_args->num_added_plays = 0;
   // Start fresh, not resuming a prior SimResults. Only the TUI's analysis-
   // resume path sets this true; every other caller fills SimArgs through
   // here, so leaving it uninitialized let stack garbage spuriously trigger

@@ -1580,6 +1580,69 @@ static void test_lamc_sim_keeps_protected_play(void) {
   config_destroy(config);
 }
 
+// The play of the sim's results that move is, or NULL.
+static const SimmedPlay *lamc_test_find_simmed(const SimResults *sim_results,
+                                               const Move *move) {
+  const int num_plays = sim_results_get_number_of_plays(sim_results);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const SimmedPlay *simmed_play =
+        sim_results_get_simmed_play(sim_results, play_idx);
+    if (compare_moves_without_equity(simmed_play_get_move(simmed_play), move,
+                                     true) == -1) {
+      return simmed_play;
+    }
+  }
+  return NULL;
+}
+
+// A play added with addmoves is simulated after a LAMC search whatever the
+// search picks, and never pruned, as a snoprune play is: here the 40th play
+// by static equity, which the search, left to itself, does not hand on.
+// With it added the sim simulates the search's 6 candidates and it, and BAI
+// tops it up to the winner's rollouts.
+static void test_lamc_sim_keeps_added_play(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 40 -plies 2 -threads 1 -iterations 1200 "
+      "-minplayiterations 10 -scond none -tlim 0 -seed 42 -lamc true "
+      "-lamcpool 8 -lamckeep 2 -lamcshallow 3 -lamcexplore 0.4 "
+      "-lamcfinalstatic 2 -savesettings false -hr false");
+  load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+  load_and_exec_config_or_die(config, "gen");
+  Move added_play;
+  move_copy(&added_play, move_list_get_move(config_get_move_list(config), 39));
+  StringBuilder *added_string = string_builder_create();
+  string_builder_add_move_description(added_string, &added_play,
+                                      config_get_ld(config));
+  char *add_command =
+      get_formatted_string("addmoves %s", string_builder_peek(added_string));
+  string_builder_destroy(added_string);
+  load_and_exec_config_or_die(config, "set -numplays 6");
+  load_and_exec_config_or_die(config, "gen");
+  load_and_exec_config_or_die(config, "sim");
+  const SimResults *sim_results = config_get_sim_results(config);
+  assert(sim_results_get_number_of_plays(sim_results) == 6);
+  assert(lamc_test_find_simmed(sim_results, &added_play) == NULL);
+
+  load_and_exec_config_or_die(config, "gen");
+  load_and_exec_config_or_die(config, add_command);
+  free(add_command);
+  load_and_exec_config_or_die(config, "sim");
+  sim_results = config_get_sim_results(config);
+  assert(sim_results_get_number_of_plays(sim_results) == 7);
+  const SimmedPlay *added_simmed =
+      lamc_test_find_simmed(sim_results, &added_play);
+  assert(added_simmed != NULL);
+  const int winner_arm =
+      bai_result_get_best_arm(sim_results_get_bai_result(sim_results));
+  const uint64_t winner_count =
+      stat_get_num_samples(simmed_play_get_equity_stat(
+          sim_results_get_simmed_play(sim_results, winner_arm)));
+  assert(stat_get_num_samples(simmed_play_get_equity_stat(added_simmed)) ==
+         winner_count);
+  config_destroy(config);
+}
+
 // After a search, BAI draws from seeds other than the search's
 // (SIM_LAMC_SEED_SALT in simmer.c): every arm's n-th sample shares its seed,
 // so on the search's seeds BAI's first samples of each candidate would
@@ -2606,6 +2669,7 @@ void test_lamc(void) {
   test_lamc_max_bag_counts_real_bag();
   test_lamc_finds_planted_exchanges();
   test_lamc_sim_keeps_protected_play();
+  test_lamc_sim_keeps_added_play();
   test_lamc_sim_draws_other_seeds();
   test_lamc_sim();
   test_lamc_search_keeps_to_share();

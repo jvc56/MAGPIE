@@ -253,6 +253,12 @@ struct Config {
   GameHistory *game_history;
   GameHistory *game_history_backup;
   MoveList *move_list;
+  // The plays addmoves added to move_list since it was last reset, which a
+  // sim with LAMC simulates whatever the search picks (SimArgs.
+  // added_play_indices).
+  Move *added_moves;
+  int num_added_moves;
+  int added_moves_capacity;
   EndgameCtx *endgame_ctx;
   // The bingo bonus the entries in endgame_ctx's TT were found under.
   int endgame_tt_bingo_bonus;
@@ -807,6 +813,7 @@ void config_init_game(Config *config) {
 }
 
 void config_reset_move_list_and_invalidate_sim_results(Config *config) {
+  config->num_added_moves = 0;
   if (config->move_list) {
     move_list_reset(config->move_list);
     Rack new_move_list_rack;
@@ -883,6 +890,7 @@ void config_recreate_move_list(Config *config, int capacity,
     } else {
       move_list_destroy(config->move_list);
       config->move_list = move_list_create(capacity);
+      config->num_added_moves = 0;
     }
   } else if (list_type == MOVE_LIST_TYPE_SMALL) {
     if (!config->move_list) {
@@ -4079,6 +4087,18 @@ char *impl_add_moves(Config *config, ErrorStack *error_stack) {
     config_init_move_list(config, number_of_new_moves);
     validated_moves_add_to_sorted_move_list(new_validated_moves,
                                             config->move_list);
+    if (config->num_added_moves + number_of_new_moves >
+        config->added_moves_capacity) {
+      config->added_moves_capacity =
+          config->num_added_moves + number_of_new_moves;
+      config->added_moves =
+          realloc_or_die(config->added_moves,
+                         sizeof(Move) * (size_t)config->added_moves_capacity);
+    }
+    for (int move_idx = 0; move_idx < number_of_new_moves; move_idx++) {
+      move_copy(&config->added_moves[config->num_added_moves++],
+                validated_moves_get_move(new_validated_moves, move_idx));
+    }
   } else {
     phonies_str = empty_string();
   }
@@ -4713,6 +4733,26 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
                        &args);
   args.bai_options.arm_avoid_prune = arm_avoid_prune;
   args.bai_options.num_arm_avoid_prune = num_arm_avoid_prune;
+  // The added plays still in the move list, by their index there.
+  int *added_play_indices = NULL;
+  int num_added_plays = 0;
+  if (config->num_added_moves > 0 && config->move_list != NULL) {
+    added_play_indices =
+        malloc_or_die(sizeof(int) * (size_t)config->num_added_moves);
+    const int num_moves = move_list_get_count(config->move_list);
+    for (int added_idx = 0; added_idx < config->num_added_moves; added_idx++) {
+      for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+        if (compare_moves_without_equity(
+                &config->added_moves[added_idx],
+                move_list_get_move(config->move_list, move_idx), true) == -1) {
+          added_play_indices[num_added_plays++] = move_idx;
+          break;
+        }
+      }
+    }
+  }
+  args.added_play_indices = added_play_indices;
+  args.num_added_plays = num_added_plays;
   if (game_history_get_most_recent_move_event_index(config->game_history) < 0) {
     args.use_inference = false;
   }
@@ -4721,6 +4761,7 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
   } else {
     simulate_without_ctx(&args, sim_results, error_stack);
   }
+  free(added_play_indices);
 }
 
 static void impl_sim_searching(Config *config,
@@ -18182,6 +18223,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->game = NULL;
   config->game_backup = NULL;
   config->move_list = NULL;
+  config->added_moves = NULL;
+  config->num_added_moves = 0;
+  config->added_moves_capacity = 0;
   config->game_history = game_history_create();
   config->game_history_backup = NULL;
   config->endgame_ctx = NULL;
@@ -18221,6 +18265,7 @@ void config_destroy(Config *config) {
   game_history_destroy(config->game_history_backup);
   endgame_ctx_destroy(config->endgame_ctx);
   move_list_destroy(config->move_list);
+  free(config->added_moves);
   sim_results_destroy(config->sim_results);
   inference_results_destroy(config->inference_results);
   endgame_results_destroy(config->endgame_results);
