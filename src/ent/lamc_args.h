@@ -43,14 +43,10 @@ typedef struct LamcArgs {
   bool explore_bag_cycle;
   // The candidates always include this many top plays by static equity.
   int static_finalists;
-  // Then this many exchanges, the best by the selection score below, so
-  // that a prior linear in static equity cannot leave every exchange out.
-  int final_exchanges;
   // Whether a search that ends with rollouts left in its share spends them
   // on the plays whose place relative to the cut for the candidates is least
   // certain: rounds of shallow_samples for the pool_size plays whose
-  // selection scores (the surrogate's mean plus final_z of its standard
-  // deviations) are fewest standard deviations from the cut. On by
+  // surrogate means are fewest standard deviations from the cut. On by
   // default: without it the search may stop after a fraction of its share,
   // with a few samples a play, and miss strong plays that static equity
   // ranks low, such as exchanges (RLAMC.md, log 78).
@@ -61,10 +57,6 @@ typedef struct LamcArgs {
   // The weight of the standard deviation in the upper confidence bound by
   // which new plays are proposed.
   double ucb_beta;
-  // The candidates after the top static plays are the best by the
-  // surrogate's mean plus final_z of its standard deviations: a play
-  // sampled a few times with poor luck stays in while it may be good.
-  double final_z;
   // Indexed by play_feature_t.
   bool features[NUMBER_OF_PLAY_FEATURES];
 } LamcArgs;
@@ -87,9 +79,7 @@ static inline void lamc_args_set_defaults(LamcArgs *args) {
   args->num_finalists = 0;
   args->explore_bag_cycle = false;
   args->static_finalists = LAMC_DEFAULT_STATIC_FINALISTS;
-  args->final_exchanges = 0;
   args->refine = true;
-  args->final_z = 0.0;
   args->length_scale = LAMC_DEFAULT_LENGTH_SCALE;
   args->ucb_beta = LAMC_DEFAULT_UCB_BETA;
   for (int feature_idx = 0; feature_idx < NUMBER_OF_PLAY_FEATURES;

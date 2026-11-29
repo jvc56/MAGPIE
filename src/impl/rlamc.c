@@ -926,10 +926,9 @@ static double rlamc_rollout(RlamcWorker *worker, const RlamcLevel *args,
     leaves[num_plays] = get_leftover_value_for_move(game, on_turn, play);
     players[num_plays++] = on_turn;
     // As in the sim's rollouts: the last ply's cross-sets are read only by a
-    // finish, which runs only when this play's draw leaves the bag about empty.
+    // finish, which runs only when this play's draw empties the bag.
     if (ply == args->horizon_plies - 1 &&
-        !(finish && bag_letters_after_play(game_get_bag(game), play) <=
-                        eval->finish_max_bag)) {
+        !(finish && bag_letters_after_play(game_get_bag(game), play) == 0)) {
       play_move_no_cross_set_update(play, game, NULL);
     } else {
       play_move(play, game, NULL);
@@ -942,11 +941,10 @@ static double rlamc_rollout(RlamcWorker *worker, const RlamcLevel *args,
         players[play_idx] == mover ? leaves[play_idx] : -leaves[play_idx];
   }
   // As the sim's rollouts do (see SimArgs.finish_endgame): play on to the
-  // end when the bag is about empty, and score the result.
+  // end when the bag is empty, and score the result.
   double utility = 0.0;
   Equity final_spread = 0;
-  if (finish && !game_over(game) &&
-      bag_get_letters(game_get_bag(game)) <= eval->finish_max_bag &&
+  if (finish && !game_over(game) && bag_get_letters(game_get_bag(game)) == 0 &&
       rlamc_finish(worker, game, mover, carry, &final_spread)) {
     utility = rlamc_ended_score(eval, final_spread);
   } else {

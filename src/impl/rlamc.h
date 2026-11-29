@@ -26,7 +26,7 @@
 //      plays, or, at the plies a deeper level names (RlamcArgs.levels),
 //      plays chosen by a search of that level, on its own worker and its own
 //      copy of the game;
-//   3. with fin=1 and the bag about empty, plays on to the end of the game by
+//   3. with fin=1 and the bag empty, plays on to the end of the game by
 //      static equity;
 //   4. scores the result for the player on turn: an ended game by its result
 //      and final spread, as the sim does; otherwise the win percentage table
@@ -76,10 +76,9 @@ typedef struct RlamcEval {
   double utility_w_winpct;
   double utility_w_spread;
   double utility_spread_scale;
-  // SimArgs.finish_endgame and finish_max_bag: recursive rollouts finish games
-  // as the sim's rollouts do.
+  // SimArgs.finish_endgame: recursive rollouts finish games as the sim's
+  // rollouts do.
   bool finish_endgame;
-  int finish_max_bag;
 } RlamcEval;
 
 // Whether a search of level chooses the play at ply (of the rollout of the

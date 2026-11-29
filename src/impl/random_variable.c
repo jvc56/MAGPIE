@@ -482,9 +482,8 @@ typedef struct Simmer {
   // SimArgs.rlamc_args, and how its recursive rollouts are scored.
   RlamcArgs rlamc_args;
   RlamcEval rlamc_eval;
-  // SimArgs.finish_endgame and finish_max_bag.
+  // SimArgs.finish_endgame.
   bool finish_endgame;
-  int finish_max_bag;
   // The leaves of the pool of the tiles neither player has played, which
   // the sim's rollouts read when the mover's leave values are exact (see
   // PoolLeaves), and a copy of the sim's game whose players have them, for
@@ -734,8 +733,7 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
     // leaves.
     if (ply == plies - 1 &&
         !(simmer->finish_endgame &&
-          bag_letters_after_play(game_get_bag(game), best_play) <=
-              simmer->finish_max_bag)) {
+          bag_letters_after_play(game_get_bag(game), best_play) == 0)) {
       play_move_no_cross_set_update(best_play, game, NULL);
     } else {
       play_move(best_play, game, NULL);
@@ -755,7 +753,7 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   // on by static equity to the end of the game, which then scores it.
   bool horizon_plies_odd = plies % 2 == 1;
   if (simmer->finish_endgame && !game_over(game) &&
-      bag_get_letters(game_get_bag(game)) <= simmer->finish_max_bag) {
+      bag_get_letters(game_get_bag(game)) == 0) {
     int extra_plies = 0;
     while (!game_over(game) && extra_plies < SIM_FINISH_MAX_PLIES) {
       const Move *play = get_top_equity_move_with_carry(
@@ -1155,14 +1153,12 @@ static bool rv_sim_can_resume(const SimArgs *sim_args,
 
 static void simmer_set_rlamc(Simmer *simmer, const SimArgs *sim_args) {
   simmer->finish_endgame = sim_args->finish_endgame;
-  simmer->finish_max_bag = sim_args->finish_max_bag;
   simmer->rlamc_args = sim_args->rlamc_args;
   simmer->rlamc_eval.win_pcts = sim_args->win_pcts;
   simmer->rlamc_eval.utility_w_winpct = sim_args->utility_w_winpct;
   simmer->rlamc_eval.utility_w_spread = sim_args->utility_w_spread;
   simmer->rlamc_eval.utility_spread_scale = sim_args->utility_spread_scale;
   simmer->rlamc_eval.finish_endgame = sim_args->finish_endgame;
-  simmer->rlamc_eval.finish_max_bag = sim_args->finish_max_bag;
 }
 
 RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,

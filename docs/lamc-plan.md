@@ -674,9 +674,8 @@ better, and those are the defaults now.
    the defaults), or when less than half a round's rollouts are left in the
    `-lamcexplore` (0.3) share of the sim's rollouts, or its time is spent.
    With `-lamcrefine` (on), rollouts left in the share then go to rounds of
-   `-lamcshallow` samples for the `-lamcpool` plays whose selection scores
-   (the surrogate's mean plus `-lamcfinalz` standard deviations) are fewest
-   standard deviations from the cut for the handoff.
+   `-lamcshallow` samples for the `-lamcpool` plays whose surrogate means
+   are fewest standard deviations from the cut for the handoff.
 8. **Candidates.** The first `-lamcfinalstatic` (10) are the top static
    plays; the rest are the best by the surrogate's mean, among all plays.
    There are as many as
@@ -1612,8 +1611,7 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   rollouts the reply to its candidate is chosen by a top-3 search of 2
   samples each: triply recursive Monte Carlo, counting the sim. At most 4
   levels.
-- `-sfinish true|false` (on by default; and `-sfinish1`, `-sfinish2`),
-  `-sfinishbag N`.
+- `-sfinish true|false` (on by default; and `-sfinish1`, `-sfinish2`).
 - `-apstaticbag N`.
 
 ### A recursive search

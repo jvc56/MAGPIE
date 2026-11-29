@@ -117,7 +117,7 @@ struct LamcCtx {
   double mean_intercept;
   double mean_slope;
   // How many of the candidates hold places reserved whatever their score:
-  // the top plays by static equity and the best exchanges.
+  // the top plays by static equity.
   int num_reserved_candidates;
   // Whether the last fit succeeded; if not, predictions are the prior mean.
   bool fitted;
@@ -671,24 +671,17 @@ static int lamc_propose(LamcCtx *ctx, const LamcArgs *args) {
   return ctx->next_pool_count - first_new;
 }
 
-// The score the candidates are chosen by: the surrogate's mean at the play,
-// plus final_z of its standard deviations.
-static double lamc_selection_score(LamcCtx *ctx, const LamcArgs *args,
-                                   const int play_idx) {
+// The score the candidates are chosen by: the surrogate's mean at the play.
+static double lamc_selection_score(LamcCtx *ctx, const int play_idx) {
   double mean = 0.0;
-  if (args->final_z <= 0.0) {
-    lamc_predict(ctx, play_idx, &mean, NULL);
-    return mean;
-  }
-  double variance = 0.0;
-  lamc_predict(ctx, play_idx, &mean, &variance);
-  return mean + args->final_z * sqrt(variance > 0.0 ? variance : 0.0);
+  lamc_predict(ctx, play_idx, &mean, NULL);
+  return mean;
 }
 
 // The next refinement pool (see LamcArgs.refine): the pool_size plays whose
-// selection scores (lamc_selection_score, as the candidates are chosen) are
-// fewest standard deviations from the cut (see lamc_get_refine_cut), leaving
-// out the places reserved whatever their score.
+// surrogate means (the score the candidates are chosen by) are fewest
+// standard deviations from the cut (see lamc_get_refine_cut), leaving out
+// the places reserved whatever their score.
 // A play not yet evaluated takes a place only while the surrogate has room
 // for it. Returns the pool's size.
 static int lamc_propose_refine(LamcCtx *ctx, const LamcArgs *args,
@@ -705,10 +698,8 @@ static int lamc_propose_refine(LamcCtx *ctx, const LamcArgs *args,
     double variance = 0.0;
     lamc_predict(ctx, play_idx, &mean, &variance);
     const double stdev = sqrt(variance > 0.0 ? variance : 0.0);
-    const double score =
-        args->final_z > 0.0 ? mean + args->final_z * stdev : mean;
     ctx->min_distance[play_idx] =
-        fabs(score - cut) /
+        fabs(mean - cut) /
         (stdev > LAMC_MIN_COLUMN_STDEV ? stdev : LAMC_MIN_COLUMN_STDEV);
     ctx->is_proposed[play_idx] = false;
   }
@@ -778,12 +769,10 @@ int lamc_get_ranked_play(const LamcCtx *ctx, const int rank) {
 int lamc_select_candidates(LamcCtx *ctx, const LamcArgs *args,
                            const int count) {
   // The candidates are first the top plays by static equity, the universe's
-  // first, then the best exchanges if the args reserve places for them, then
-  // the rest by the selection score (the surrogate's mean, plus final_z
-  // standard deviations) among every play.
+  // first, then the rest by the surrogate's mean among every play.
   for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
     ctx->is_proposed[play_idx] = false;
-    ctx->universe_means[play_idx] = lamc_selection_score(ctx, args, play_idx);
+    ctx->universe_means[play_idx] = lamc_selection_score(ctx, play_idx);
   }
   int num_candidates = 0;
   const int num_static =
@@ -792,25 +781,6 @@ int lamc_select_candidates(LamcCtx *ctx, const LamcArgs *args,
        play_idx++) {
     ctx->is_proposed[play_idx] = true;
     ctx->candidates[num_candidates++] = play_idx;
-  }
-  for (int exchange_idx = 0;
-       exchange_idx < args->final_exchanges && num_candidates < count;
-       exchange_idx++) {
-    int best = -1;
-    for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
-      if (!ctx->is_proposed[play_idx] &&
-          move_get_type(move_list_get_move(ctx->universe, play_idx)) ==
-              GAME_EVENT_EXCHANGE &&
-          (best < 0 ||
-           ctx->universe_means[play_idx] > ctx->universe_means[best])) {
-        best = play_idx;
-      }
-    }
-    if (best < 0) {
-      break;
-    }
-    ctx->is_proposed[best] = true;
-    ctx->candidates[num_candidates++] = best;
   }
   ctx->num_reserved_candidates = num_candidates;
   while (num_candidates < count) {
@@ -840,7 +810,7 @@ bool lamc_get_refine_cut(LamcCtx *ctx, const LamcArgs *args, const int count,
   if (num_candidates <= ctx->num_reserved_candidates) {
     return false;
   }
-  *cut = lamc_selection_score(ctx, args, ctx->candidates[num_candidates - 1]);
+  *cut = lamc_selection_score(ctx, ctx->candidates[num_candidates - 1]);
   return true;
 }
 
@@ -1065,9 +1035,8 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
   };
   const int rounds = lamc_search(ctx, args, ctx->explore_rvs, &limits);
 
-  // The candidates: the top plays by static equity, then the best by
-  // selection score among all plays or the evaluated ones
-  // (lamc_select_candidates).
+  // The candidates: the top plays by static equity, then the best by the
+  // surrogate's mean among all plays (lamc_select_candidates).
   const int num_finalists = limits.num_finalists;
   if (ctx->finalists_capacity < num_finalists) {
     move_list_destroy(ctx->finalists);

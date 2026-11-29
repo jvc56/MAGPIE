@@ -63,9 +63,8 @@ int lamc_get_num_evaluated(const LamcCtx *ctx);
 // evaluated plays.
 int lamc_get_ranked_play(const LamcCtx *ctx, int rank);
 // Chooses up to count candidates after a search: the args' number of top
-// plays by static equity, then the args' number of best exchanges, then the
-// best by selection score (the surrogate's mean plus final_z standard
-// deviations) among all plays. Returns how many it chose.
+// plays by static equity, then the best by the surrogate's mean among all
+// plays. Returns how many it chose.
 int lamc_select_candidates(LamcCtx *ctx, const LamcArgs *args, int count);
 // The cut refinement aims at: the selection score of the last of count
 // candidates chosen by score, so the places reserved whatever their score

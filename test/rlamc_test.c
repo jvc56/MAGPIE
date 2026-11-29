@@ -1101,7 +1101,6 @@ static void rlamc_test_gap_probe_create_with(RlamcTestGapProbe *probe,
       .utility_w_spread = 0.5,
       .utility_spread_scale = 100.0,
       .finish_endgame = true,
-      .finish_max_bag = 0,
   };
   probe->cross_set_cache = cross_set_cache_create(16);
   probe->worker = rlamc_worker_create(probe->game, probe->cross_set_cache);
@@ -1808,7 +1807,6 @@ static char *rlamc_test_lamc_choice(const char *cgp, RlamcEval *eval,
       .utility_w_spread = 0.5,
       .utility_spread_scale = 100.0,
       .finish_endgame = true,
-      .finish_max_bag = 0,
   };
   CrossSetCache *cross_set_cache = cross_set_cache_create(16);
   RlamcWorker *worker = rlamc_worker_create(game, cross_set_cache);
@@ -1911,7 +1909,6 @@ static void test_rlamc_empty_bag_chosen_by_exact_values(void) {
       .utility_w_spread = 0.5,
       .utility_spread_scale = 100.0,
       .finish_endgame = true,
-      .finish_max_bag = 0,
   };
   CrossSetCache *cross_set_cache = cross_set_cache_create(16);
   RlamcWorker *worker = rlamc_worker_create(game, cross_set_cache);
@@ -4168,7 +4165,6 @@ void test_rlamc_trace(void) {
       .utility_w_spread = 0.5,
       .utility_spread_scale = 100.0,
       .finish_endgame = rcr_env_int("RT_FINISH", 1) != 0,
-      .finish_max_bag = 0,
   };
   const Game *base = config_get_game(config);
   Game *game = game_duplicate(base);
