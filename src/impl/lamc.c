@@ -792,6 +792,15 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
                                        LamcReport *report) {
   const LamcArgs *args = &sim_args->lamc_args;
   memset(report, 0, sizeof(LamcReport));
+  // When the places reserved for the top static plays are every place handed
+  // on, and as many as the sim would simulate, the candidates are the sim's
+  // own plays whatever the search finds: it would only spend rollouts.
+  const int num_handed_on =
+      args->num_finalists > 0 ? args->num_finalists : baseline_plays;
+  if (num_handed_on == baseline_plays &&
+      num_handed_on <= args->static_finalists) {
+    return NULL;
+  }
   if (*ctx_ptr == NULL) {
     *ctx_ptr = lamc_ctx_create();
   }

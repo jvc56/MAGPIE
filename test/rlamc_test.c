@@ -740,7 +740,8 @@ static void test_rlamc_late_game_caches(void) {
       "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
       "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
       "12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 -lex CSW24";
-  const char *extra = "-lamc true -lamcpool 8 -sfinish true -iterations 300";
+  const char *extra = "-lamc true -lamcpool 8 -lamcfinalstatic 2 -sfinish true "
+                      "-iterations 300";
   // With the defaults (h=5), depth 1 games end inside the horizon, from
   // rollouts the rollout cache holds; with h=1 they finish, from the finish
   // cache.
@@ -780,7 +781,7 @@ static void rlamc_test_reused_sim_ctx_with(const char *second,
       "set -wmp true -s1 equity -s2 equity -r1 all -r2 all -numplays 5 "
       "-plies 3 -threads 4 -iterations %d -minplayiterations 10 -scond none "
       "-tlim 0 -seed 42 -sinfer false -savesettings false -hr false -lamc "
-      "true -lamcpool 8 -sfinish true -rlamc %s",
+      "true -lamcpool 8 -lamcfinalstatic 2 -sfinish true -rlamc %s",
       iterations, rlamc);
   const char *first = "cgp " JOSH2_CGP;
   // Per run, the position the context sims first and any settings it sims
@@ -2625,6 +2626,7 @@ static RlamcTestAutoplayTotals rlamc_test_autoplay(const char *players) {
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-threads 1 -pl1 2 -pl2 2 -numplays 3 -minplayiterations 5 -scond "
       "none -tlim 0 -sinfer false -apstaticbag 7 -lamcpool 8 -lamcmaxbag 100 "
+      "-lamcfinalstatic 1 "
       "-savesettings false -autosavegcg false -hr false %s",
       players);
   Config *config = config_create_or_die(settings);
@@ -2708,7 +2710,7 @@ void test_rlamc(void) {
   // depth 0 search's own rollouts make depth 1 decisions.
   const char *const lamc_off = "-lamc false -iterations 300";
   const char *const lamc_on =
-      "-lamc true -lamcpool 8 -sfinish true -iterations 150";
+      "-lamc true -lamcpool 8 -lamcfinalstatic 2 -sfinish true -iterations 150";
   const char *const specs[][2] = {
       {lamc_off, "off"},
       {lamc_off, "on"},
@@ -2724,7 +2726,8 @@ void test_rlamc(void) {
       {lamc_off, "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,pair=1,dcache=0"},
       // The user's defaults, at fewer iterations: the depth 0 search's first
       // round and BAI's minimum.
-      {"-lamc true -lamcpool 8 -sfinish true -iterations 60", "on"},
+      {"-lamc true -lamcpool 8 -lamcfinalstatic 2 -sfinish true -iterations 60",
+       "on"},
       {lamc_on, "h=1,fin=0"},
       {lamc_on, "plies=0,pool=4,rounds=2,m=2/plies=0,m=1,pool=2,rounds=1"}};
   for (int spec_idx = 0; spec_idx < (int)(sizeof(specs) / sizeof(specs[0]));

@@ -652,7 +652,8 @@ static void lamc_test_max_bag_search(const int max_bag,
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-numplays 4 -plies 2 -threads 1 -iterations 300 "
       "-minplayiterations 10 -scond none -tlim 0 -seed 42 -sinfer false "
-      "-lamc true -rlamc off -lamcmaxbag %d -savesettings false -hr false",
+      "-lamc true -rlamc off -lamcmaxbag %d -lamcfinalstatic 2 "
+      "-savesettings false -hr false",
       max_bag);
   Config *config = config_create_or_die(settings);
   free(settings);
@@ -945,6 +946,57 @@ static uint64_t lamc_test_sim(const int num_threads, const char *extra,
   return hash;
 }
 
+// A fingerprint of a sim of JOSH2 with -numplays 6 and lamc (a -lamc
+// setting and its options), with the number of LAMC searches it ran.
+static uint64_t lamc_test_reserved_sim(const char *lamc,
+                                       uint64_t *searches_out) {
+  char *settings = get_formatted_string(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 6 -plies 2 -threads 1 -iterations 600 -minplayiterations 10 "
+      "-scond none -tlim 0 -seed 42 -sinfer false -savesettings false "
+      "-hr false %s",
+      lamc);
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+  load_and_exec_config_or_die(config, "gen");
+  lamc_totals_reset();
+  load_and_exec_config_or_die(config, "sim");
+  *searches_out = lamc_get_totals().searches;
+  const SimResults *sim_results = config_get_sim_results(config);
+  uint64_t hash = FNV_64_OFFSET_BASIS;
+  const int num_plays = sim_results_get_number_of_plays(sim_results);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const SimmedPlay *simmed_play =
+        sim_results_get_simmed_play(sim_results, play_idx);
+    hash = fnv64a_step(
+        hash, stat_get_num_samples(simmed_play_get_equity_stat(simmed_play)));
+    hash = fnv64a_step(
+        hash, lamc_test_bits(simmed_play_get_exact_win_pct_mean(simmed_play)));
+  }
+  hash = fnv64a_step(hash, sim_results_get_iteration_count(sim_results));
+  config_destroy(config);
+  return hash;
+}
+
+// With -numplays at most -lamcfinalstatic, every place the search hands on
+// is reserved for the top static plays, which are the sim's own plays: the
+// search is skipped, and the sim is the one -lamc false runs. With one place
+// left to fill by score, the search runs.
+static void test_lamc_skipped_when_every_place_reserved(void) {
+  uint64_t searches = 0;
+  const uint64_t plain = lamc_test_reserved_sim("-lamc false", &searches);
+  assert(searches == 0);
+  const uint64_t reserved =
+      lamc_test_reserved_sim("-lamc true -lamcfinalstatic 6", &searches);
+  assert(searches == 0);
+  assert(reserved == plain);
+  const uint64_t searched =
+      lamc_test_reserved_sim("-lamc true -lamcfinalstatic 5", &searches);
+  assert(searches == 1);
+  assert(searched != plain);
+}
+
 // The search keeps to its share of the sim's rollouts, so that BAI keeps the
 // rest, also when the share is less than a round: with 100 iterations and
 // -lamcexplore 0.1, the first round (8 plays, 3 samples each, 24 rollouts)
@@ -955,6 +1007,7 @@ static void test_lamc_search_keeps_to_share(void) {
       "-numplays 6 -plies 2 -threads 1 -iterations 100 -minplayiterations 1 "
       "-scond none -tlim 0 -seed 42 -sinfer false -sbagcycle false -lamc true "
       "-lamcpool 8 -lamckeep 2 -lamcshallow 3 -lamcexplore 0.1 "
+      "-lamcfinalstatic 3 "
       "-savesettings false -hr false");
   load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
   load_and_exec_config_or_die(config, "gen");
@@ -969,7 +1022,7 @@ static void test_lamc_search_keeps_to_share(void) {
 }
 
 static void test_lamc_sim(void) {
-  const char *const variants[] = {"", "-lamcfinalstatic 3"};
+  const char *const variants[] = {"-lamcfinalstatic 5", "-lamcfinalstatic 3"};
   for (int variant_idx = 0;
        variant_idx < (int)(sizeof(variants) / sizeof(variants[0]));
        variant_idx++) {
@@ -1004,8 +1057,8 @@ static Config *lamc_test_inference_config(const int num_threads,
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-numplays 4 -plies 2 -threads %d -iterations 400 "
       "-minplayiterations 10 -scond none -tlim 0 -seed 42 -sinfer true "
-      "-lamc true -lamcpool 8 -lamcmaxbag 1000 -savesettings false -hr false "
-      "%s",
+      "-lamc true -lamcpool 8 -lamcmaxbag 1000 -lamcfinalstatic 2 "
+      "-savesettings false -hr false %s",
       num_threads, extra);
   Config *config = config_create_or_die(settings);
   free(settings);
@@ -1121,8 +1174,8 @@ static uint64_t lamc_test_rollout_search(const int plies, const bool finish,
   char *settings = get_formatted_string(
       "set -wmp true -s1 equity -s2 equity -r1 all -r2 all -numplays 4 "
       "-threads 1 -iterations 400 -minplayiterations 10 -scond none -tlim 0 "
-      "-seed 42 -sinfer false -lamc true -lamcpool 8 -savesettings false "
-      "-hr false -plies %d -sfinish %s -rlamc %s",
+      "-seed 42 -sinfer false -lamc true -lamcpool 8 -lamcfinalstatic 2 "
+      "-savesettings false -hr false -plies %d -sfinish %s -rlamc %s",
       plies, finish ? "true" : "false", rlamc);
   Config *config = config_create_or_die(settings);
   free(settings);
@@ -1547,9 +1600,9 @@ static void test_lamc_sim_draws_other_seeds(void) {
       "-minplayiterations %d -scond none -tlim 0 -seed 42 -sinfer false "
       "-sbagcycle false -rlamc off -lamc true -lamcpool %d -lamckeep 2 "
       "-lamcshallow %d -lamcexplore 0.6 -lamcmaxbag 1000 -lamcrefine false "
-      "-savesettings false -hr false",
-      LAMC_TEST_SALT_PLAYS, iterations, LAMC_TEST_SALT_SHALLOW,
-      LAMC_TEST_SALT_POOL, LAMC_TEST_SALT_SHALLOW);
+      "-lamcfinal %d -savesettings false -hr false",
+      LAMC_TEST_SALT_PLAYS + 1, iterations, LAMC_TEST_SALT_SHALLOW,
+      LAMC_TEST_SALT_POOL, LAMC_TEST_SALT_SHALLOW, LAMC_TEST_SALT_PLAYS);
   Config *config = config_create_or_die(settings);
   free(settings);
   load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
@@ -2556,6 +2609,7 @@ void test_lamc(void) {
   test_lamc_sim_draws_other_seeds();
   test_lamc_sim();
   test_lamc_search_keeps_to_share();
+  test_lamc_skipped_when_every_place_reserved();
   test_lamc_with_inference();
   test_lamc_search_rollouts_are_the_sims();
 }

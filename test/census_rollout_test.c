@@ -54,7 +54,7 @@
 // The LAMC search of the sims whose candidates it chooses: rounds of 8 plays
 // of 2 rollouts each.
 #define CENSUS_ROLLOUT_TEST_RLAMC_LAMC                                         \
-  "true -lamcpool 8 -lamckeep 2 -lamcshallow 2"
+  "true -lamcpool 8 -lamckeep 2 -lamcshallow 2 -lamcfinalstatic 4"
 
 enum {
   // Each position's candidates, the rollouts of each, and the plies of a

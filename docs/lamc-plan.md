@@ -629,7 +629,10 @@ embedding, the GP and the search see columns of numbers.
 ### How a search runs
 
 With `-lamc true` (or `-lamc1`/`-lamc2` in autoplay), and the bag holding at
-least one tile and at most `-lamcmaxbag` (1000: always). Defaults are in
+least one tile and at most `-lamcmaxbag` (1000: always). The search is
+skipped when it could change nothing: when every place it hands on is
+reserved for the top static plays (`-numplays` at most `-lamcfinalstatic`),
+the sim runs as with `-lamc false`. Defaults are in
 parentheses. The replay found 20, 400 and 30 for the bag, universe and
 floor; the recursive rollout work found searching every play at every bag
 better, and those are the defaults now.
