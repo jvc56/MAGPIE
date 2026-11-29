@@ -89,6 +89,11 @@ typedef struct SimArgs {
   // the census then steers the sim only if its fewest rollouts pay for the
   // build (census_rollout_prepare_if_it_pays). sim_args_fill clears it.
   bool census_rollout_auto;
+  // Research (lab/eqnet): rollout plies are chosen as the players' rerank
+  // nets choose them (see get_top_move_for_player_on_turn), where a player
+  // has one, in place of the best static move. Not with the census.
+  // sim_args_fill clears it.
+  bool rerank_rollout;
 } SimArgs;
 
 // Unlike endgame_args_fill and peg_args_fill, this does NOT take a parameter
@@ -156,6 +161,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->utility_spread_scale = utility_spread_scale;
   sim_args->use_margin_forecast = use_margin_forecast;
   sim_args->bag_cycle = false;
+  sim_args->rerank_rollout = false;
   sim_args->use_census_rollout = false;
   sim_args->census_rollout_auto = false;
   // Start fresh, not resuming a prior SimResults. Only the TUI's analysis-

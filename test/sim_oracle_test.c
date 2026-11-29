@@ -42,7 +42,12 @@
 // the bag, where the play chooser solves instead of simulating, and
 // EQNET_MAX_BAG those with more.
 // EQNET_ORACLE_STATIC=0 leaves the static players and static's best moves
-// out. Each C line then also has "W" and each rollout's win probability for
+// out. EQNET_ROLLOUT_NET=1 adds simn<k>: the simulation with the table and
+// with the net choosing its rollout plies (both players given the net), at
+// the same iterations; EQNET_NET_ITERATIONS, when above 0, adds simf<k>: the
+// same at that many iterations, for the comparison at a fixed clock. The
+// summary line on stderr gives each kind's iterations per CPU-second.
+// Each C line then also has "W" and each rollout's win probability for
 // the mover: the result at the end of the game, or the win-probability
 // table's value where the rollout stops.
 
@@ -87,13 +92,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 enum {
   SIM_ORACLE_MAX_SIM_SEEDS = 8,
   SIM_ORACLE_STATIC_MOVES = 3,
-  // Static's three best, three static players and two simulations a seed.
+  // Static's three best, three static players and four simulations a seed.
   SIM_ORACLE_MAX_MOVES = SIM_ORACLE_STATIC_MOVES + 3 +
-                         (2 * SIM_ORACLE_MAX_SIM_SEEDS),
+                         (4 * SIM_ORACLE_MAX_SIM_SEEDS),
+  SIM_ORACLE_SIM_KINDS = 4,
   SIM_ORACLE_MAX_TURNS = 80,
   SIM_ORACLE_TAIL_PLIES = 2,
   SIM_ORACLE_NAME_LENGTH = 16,
@@ -126,6 +133,14 @@ typedef struct SimOracle {
   int player_iterations;
   long player_sim_iterations_run;
   long player_sims_run;
+  // For the next player simulation: its kind (0 own table, 1 the table, 2
+  // table and net in the rollouts, 3 the same at net_iterations), whether
+  // its rollouts use the net, and its iterations when above 0.
+  int sim_kind;
+  bool sim_rerank_rollout;
+  int sim_iterations;
+  double kind_cpu_seconds[SIM_ORACLE_SIM_KINDS];
+  long kind_iterations[SIM_ORACLE_SIM_KINDS];
 } SimOracle;
 
 typedef enum {
@@ -191,13 +206,20 @@ static const Move *sim_oracle_sim_move(SimOracle *oracle, Game *game,
       sim_type == SIM_ORACLE_SIM_PLAYER && oracle->player_iterations > 0;
   if (budgeted) {
     // As play_chooser.c runs its simulation, with work in place of time.
-    args.bai_options.sample_limit = (uint64_t)oracle->player_iterations;
+    args.bai_options.sample_limit =
+        (uint64_t)(oracle->sim_iterations > 0 ? oracle->sim_iterations
+                                               : oracle->player_iterations);
+    // As the play chooser, whose sims do not use the census.
+    args.use_census_rollout = false;
+    args.census_rollout_auto = false;
+    args.rerank_rollout = oracle->sim_rerank_rollout;
     args.bai_options.sample_minimum = 30;
     args.bai_options.sampling_rule = BAI_SAMPLING_RULE_TOP_TWO_IDS;
     args.bai_options.threshold = BAI_THRESHOLD_NONE;
     args.bai_options.time_limit_seconds = 0;
   }
   bool simulated = false;
+  const clock_t started = clock();
   const Move *move = get_top_simming_move(
       game, move_list, &args,
       nested ? &oracle->nested_ctx : &oracle->sim_ctx,
@@ -208,9 +230,13 @@ static const Move *sim_oracle_sim_move(SimOracle *oracle, Game *game,
     log_fatal("simoracle: a simulation failed");
   }
   if (budgeted && simulated) {
+    const long iterations =
+        (long)sim_results_get_iteration_count(oracle->sim_results);
     oracle->player_sims_run++;
-    oracle->player_sim_iterations_run += (long)sim_results_get_iteration_count(
-        oracle->sim_results);
+    oracle->player_sim_iterations_run += iterations;
+    oracle->kind_iterations[oracle->sim_kind] += iterations;
+    oracle->kind_cpu_seconds[oracle->sim_kind] +=
+        (double)(clock() - started) / (double)CLOCKS_PER_SEC;
   }
   return move;
 }
@@ -394,6 +420,8 @@ void test_sim_oracle(void) {
   const int min_bag = sim_oracle_env_int("EQNET_MIN_BAG", 1);
   const int max_bag = sim_oracle_env_int("EQNET_MAX_BAG", 1000);
   const bool with_static = sim_oracle_env_int("EQNET_ORACLE_STATIC", 1) != 0;
+  const bool rollout_net = sim_oracle_env_int("EQNET_ROLLOUT_NET", 0) != 0;
+  const int net_iterations = sim_oracle_env_int("EQNET_NET_ITERATIONS", 0);
   PlayersData *players_data = config_get_players_data(oracle.config);
   for (int player_index = 0; player_index < 2; player_index++) {
     oracle.own_tables[player_index] = (PegAdjust *)players_data_get_data(
@@ -474,6 +502,7 @@ void test_sim_oracle(void) {
         }
       }
       Move sim_choice;
+      oracle.sim_kind = 0;
       for (int sim_idx = 0; sim_idx < sim_seeds; sim_idx++) {
         const Move *move = sim_oracle_sim_move(
             &oracle, game, SIM_ORACLE_SIM_PLAYER,
@@ -499,6 +528,7 @@ void test_sim_oracle(void) {
             get_top_move_for_player_on_turn(game, oracle.best, false));
         player_set_eqnet(mover_player, NULL, 0, 0);
       }
+      oracle.sim_kind = 1;
       for (int sim_idx = 0; sim_idx < sim_seeds; sim_idx++) {
         const Move *move = sim_oracle_sim_move(
             &oracle, game, SIM_ORACLE_SIM_PLAYER,
@@ -507,6 +537,32 @@ void test_sim_oracle(void) {
                        sim_idx);
         picks[num_picks++] = sim_oracle_add_move(moves, &count, move);
       }
+      if (rollout_net) {
+        // The net on both players, so that every rollout ply is reranked.
+        for (int player_index = 0; player_index < 2; player_index++) {
+          player_set_eqnet(game_get_player(game, player_index), oracle.eqnet,
+                           int_to_equity(3), 100);
+        }
+        oracle.sim_rerank_rollout = true;
+        for (int kind = 2; kind < (net_iterations > 0 ? 4 : 3); kind++) {
+          oracle.sim_kind = kind;
+          oracle.sim_iterations = kind == 3 ? net_iterations : 0;
+          for (int sim_idx = 0; sim_idx < sim_seeds; sim_idx++) {
+            const Move *move = sim_oracle_sim_move(
+                &oracle, game, SIM_ORACLE_SIM_PLAYER,
+                turn_seed * UINT64_C(17) + (uint64_t)sim_idx);
+            (void)snprintf(names[num_picks], SIM_ORACLE_NAME_LENGTH, "%s%d",
+                           kind == 2 ? "simn" : "simf", sim_idx);
+            picks[num_picks++] = sim_oracle_add_move(moves, &count, move);
+          }
+        }
+        oracle.sim_rerank_rollout = false;
+        oracle.sim_iterations = 0;
+        for (int player_index = 0; player_index < 2; player_index++) {
+          player_set_eqnet(game_get_player(game, player_index), NULL, 0, 0);
+        }
+      }
+      oracle.sim_kind = 0;
       sim_oracle_set_table(&oracle, game, NULL);
       // The oracle moves: every move chosen, and static's own best three.
       bool chosen[SIM_ORACLE_MAX_MOVES] = {false};
@@ -564,6 +620,14 @@ void test_sim_oracle(void) {
                 "iterations %ld\n",
                 position_idx, rollouts, oracle.player_sims_run,
                 oracle.player_sim_iterations_run);
+  for (int kind = 0; kind < SIM_ORACLE_SIM_KINDS; kind++) {
+    if (oracle.kind_cpu_seconds[kind] > 0) {
+      (void)fprintf(stderr, "SIMORACLE kind %d iterations per CPU-second %.0f\n",
+                    kind,
+                    (double)oracle.kind_iterations[kind] /
+                        oracle.kind_cpu_seconds[kind]);
+    }
+  }
   free(values);
   free(wins);
   sim_oracle_set_table(&oracle, game, NULL);

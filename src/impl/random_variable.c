@@ -471,6 +471,8 @@ typedef struct Simmer {
   // sim that uses it makes (SimArgs.use_census_rollout).
   bool use_census_rollout;
   CensusRollout *census_rollout;
+  // SimArgs.rerank_rollout.
+  bool rerank_rollout;
   // The leaves of the pool of the tiles neither player has played, which
   // the sim's rollouts read when the mover's leave values are exact (see
   // PoolLeaves), and a copy of the sim's game whose players have them, for
@@ -712,8 +714,10 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
             ? census_rollout_get_best_move(simmer_worker->census_rollout_worker,
                                            simmer->census_rollout, game,
                                            move_list, ply)
-            : get_top_equity_move_with_carry(game, move_list,
-                                             simmer->best_move_carry);
+            : (simmer->rerank_rollout
+                   ? get_top_move_for_player_on_turn(game, move_list, false)
+                   : get_top_equity_move_with_carry(game, move_list,
+                                                    simmer->best_move_carry));
     // Each player's last play of the rollout leaves tiles the rollout never
     // plays: their value, read before the play draws from the pool.
     Equity this_leftover = 0;
@@ -1183,6 +1187,7 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   simmer->utility_spread_scale = sim_args->utility_spread_scale;
   simmer->use_margin_forecast = sim_args->use_margin_forecast;
   simmer->bag_cycle = sim_args->bag_cycle;
+  simmer->rerank_rollout = sim_args->rerank_rollout;
 
   simmer->thread_control = thread_control;
 
@@ -1246,6 +1251,7 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args) {
   simmer->utility_spread_scale = sim_args->utility_spread_scale;
   simmer->use_margin_forecast = sim_args->use_margin_forecast;
   simmer->bag_cycle = sim_args->bag_cycle;
+  simmer->rerank_rollout = sim_args->rerank_rollout;
 
   if (!rv_sim_can_resume(sim_args, simmer->sim_results)) {
     sim_results_reset(sim_args->move_list, simmer->sim_results,
