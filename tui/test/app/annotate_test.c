@@ -11,7 +11,8 @@
 // Also tests the inference of the opponent's tiles from their last move.
 // On a turn of a loaded game it is made with the leaves' temperature table
 // where the data has one, and its summary has how much the move told it and
-// each letter's chance of having been kept. After an exchange the summary
+// each letter's chance of having been kept. The opening play is inferred
+// like any other. After an exchange the summary
 // also has the tiles thrown back. Its account of the bag the player on turn
 // draws from is the bag a simulation's rollouts are dealt. A turn without an
 // inference has the bag's row all the same, from the tiles unseen.
@@ -116,6 +117,11 @@ enum {
 // A CSW24 game, from the repository root.
 static const char *const SAMPLE_GAME_PATH =
     "testdata/gcgs/success_long_game.gcg";
+
+// A game, from the repository root, that opens with 8F YGOE for 16 from
+// EEGORSY: an opening play that keeps tiles, from a rack recorded whole.
+static const char *const OPENING_PLAY_GAME_PATH =
+    "testdata/gcgs/exchange_with_seven_in_bag.gcg";
 
 // A CSW24 position with two tiles in the bag, given as a turn of an
 // annotated or loaded game is saved: with the rack of the player on turn
@@ -1068,16 +1074,16 @@ static void check_bag_is_the_bag_dealt(Game *game, int target_idx,
         "the bag's letter shares add up");
 }
 
-// Loads the sample game as the Load game modal does. Returns whether it
+// Loads the game at `path` as the Load game modal does. Returns whether it
 // loaded.
-static bool load_sample_game(TuiGameState *state) {
+static bool load_game(TuiGameState *state, const char *path) {
   TuiUiState *ui = calloc(1, sizeof(*ui));
   if (ui == NULL) {
     return false;
   }
   ui->modal = TUI_MODAL_LOAD_GAME;
-  ui->load_game_len = snprintf(ui->load_game_buf, sizeof(ui->load_game_buf),
-                               "%s", SAMPLE_GAME_PATH);
+  ui->load_game_len =
+      snprintf(ui->load_game_buf, sizeof(ui->load_game_buf), "%s", path);
   ui->load_game_cursor = ui->load_game_len;
   ui->load_game_dirty = true;
   tui_load_game_live_parse(state, ui);
@@ -1086,31 +1092,25 @@ static bool load_sample_game(TuiGameState *state) {
   return loaded;
 }
 
-// Simming a turn of a loaded game first infers the leave the opponent kept
-// on the play before it, here Josh's 13C OI for 20 from ADIINOO. The
-// inference is made with the leaves' temperature table where the data has
-// one, at the temperature for the bag before that play, and with the hard
-// margin otherwise. Either way I, which a rack without one would more
-// often have played off, is the letter made most likely, and B, which
-// makes better plays elsewhere, is made less likely.
-static void test_loaded_game_inference(TuiGameState *state) {
-  check(load_sample_game(state), "the sample game loads");
+// Sims the turn of the loaded game after the last move History shows as
+// `move_str`, as "/sim" does, which first infers the opponent's tiles from
+// that move, and waits for the inference. Returns the turn's index, or -1
+// when the game has no such turn or the turn got no inference.
+static int infer_turn_after(TuiGameState *state, const char *move_str) {
   int turn_idx = -1;
   for (int entry_idx = 1; entry_idx < state->history_count; entry_idx++) {
-    if (strcmp(state->history[entry_idx - 1].move_str, "13C OI") == 0) {
+    if (strcmp(state->history[entry_idx - 1].move_str, move_str) == 0) {
       turn_idx = entry_idx;
     }
   }
-  check(turn_idx > 0, "the sample game has the turn after 13C OI");
   if (turn_idx <= 0) {
-    return;
+    return -1;
   }
   state->infer = true;
   pthread_mutex_lock(&state->mutex);
   const bool started =
       tui_analysis_worker_start(state, turn_idx, TUI_ANALYSIS_SIM);
   pthread_mutex_unlock(&state->mutex);
-  check(started, "the turn after 13C OI is simmed");
   bool inferred = false;
   for (int poll = 0; started && !inferred && poll < INFERENCE_MAX_POLLS;
        poll++) {
@@ -1122,8 +1122,42 @@ static void test_loaded_game_inference(TuiGameState *state) {
     pthread_mutex_unlock(&state->mutex);
   }
   tui_analysis_worker_stop_and_join(state);
-  check(inferred, "the turn after 13C OI has an inference");
-  if (!inferred) {
+  return inferred ? turn_idx : -1;
+}
+
+// The bag of the turn's inference is the one dealt in the position the
+// turn was saved with: the rack of the player on turn, and the opponent's
+// tiles in the bag. It holds as many tiles as the turn's bag.
+static void check_turn_bag(const TuiGameState *state, int turn_idx) {
+  const TuiHistoryEntry *entry = &state->history[turn_idx];
+  const TuiInferenceSummary *summary = &entry->inference_summary;
+  check(entry->bag_before_known, "the turn's bag is known");
+  check_int(summary->bag.tiles, entry->bag_before, "the turn's bag");
+  Game *position = game_duplicate(state->game);
+  ErrorStack *err = error_stack_create();
+  game_load_cgp(position, entry->cgp_before, err);
+  check(error_stack_is_empty(err), "the turn's position loads");
+  if (error_stack_is_empty(err)) {
+    check_bag_is_the_bag_dealt(position,
+                               1 - game_get_player_on_turn_index(position),
+                               entry->inference, summary);
+  }
+  error_stack_destroy(err);
+  game_destroy(position);
+}
+
+// Simming a turn of a loaded game first infers the leave the opponent kept
+// on the play before it, here Josh's 13C OI for 20 from ADIINOO. The
+// inference is made with the leaves' temperature table where the data has
+// one, at the temperature for the bag before that play, and with the hard
+// margin otherwise. Either way I, which a rack without one would more
+// often have played off, is the letter made most likely, and B, which
+// makes better plays elsewhere, is made less likely.
+static void test_loaded_game_inference(TuiGameState *state) {
+  check(load_game(state, SAMPLE_GAME_PATH), "the sample game loads");
+  const int turn_idx = infer_turn_after(state, "13C OI");
+  check(turn_idx > 0, "the turn after 13C OI has an inference");
+  if (turn_idx <= 0) {
     return;
   }
 
@@ -1172,21 +1206,26 @@ static void test_loaded_game_inference(TuiGameState *state) {
           "no letter is made both more and less likely");
   }
 
-  // The bag the player on turn draws from, in the position the turn was
-  // saved with: their rack, and the opponent's tiles in the bag.
-  check(entry->bag_before_known, "the bag after 13C OI is known");
-  check_int(summary->bag.tiles, entry->bag_before, "the bag after 13C OI");
-  Game *position = game_duplicate(state->game);
-  ErrorStack *err = error_stack_create();
-  game_load_cgp(position, entry->cgp_before, err);
-  check(error_stack_is_empty(err), "the turn after 13C OI loads");
-  if (error_stack_is_empty(err)) {
-    check_bag_is_the_bag_dealt(position,
-                               1 - game_get_player_on_turn_index(position),
-                               entry->inference, summary);
+  check_turn_bag(state, turn_idx);
+}
+
+// The opening play is inferred like any other. Josh opened with 8F YGOE
+// from EEGORSY, keeping three tiles.
+static void test_opening_play_inference(TuiGameState *state) {
+  check(load_game(state, OPENING_PLAY_GAME_PATH),
+        "the game with an opening play loads");
+  const int turn_idx = infer_turn_after(state, "8F YGOE");
+  check(turn_idx == 1, "the turn after the opening play has an inference");
+  if (turn_idx != 1) {
+    return;
   }
-  error_stack_destroy(err);
-  game_destroy(position);
+  const TuiInferenceSummary *summary =
+      &state->history[turn_idx].inference_summary;
+  check_int(summary->kept.count, 3, "tiles kept after the opening play");
+  check_int(summary->thrown.count, 0, "tiles thrown back by an opening play");
+  check(summary->telegraphed_bits > 0.0,
+        "the opening play tells the inference something");
+  check_turn_bag(state, turn_idx);
 }
 
 // Infers what the player on turn in LATE_EXCHANGE_POSITION_CGP held from an
@@ -1316,6 +1355,7 @@ int main(void) {
   test_inference_summary_rows();
   test_bag_summaries(state);
   test_loaded_game_inference(state);
+  test_opening_play_inference(state);
   test_exchange_inference_summary(state);
   tui_game_state_destroy(state);
   free(state);

@@ -55,8 +55,8 @@ enum {
   // At most this many letters listed as over- and as underrepresented.
   INFERENCE_MAX_LETTERS = 5,
   // Width of the label that leads each group of the inference summary's
-  // rows ("kept", "threw", "bag").
-  INFERENCE_LABEL_W = 6,
+  // rows ("Kept:", "Threw:", "Bag:"), with the space after it.
+  INFERENCE_LABEL_W = 7,
 };
 
 // Rendered width of a move: the panel draws moves with hide_parens, so
@@ -1585,7 +1585,7 @@ static int put_inference_label(struct ncplane *plane, const Theme *theme,
                                int row, int left, int right,
                                const char *label) {
   int col = left;
-  theme_apply_fg(plane, theme->dim_fg);
+  theme_apply_fg(plane, theme->fg);
   (void)put_clipped(plane, row, &col, right, label);
   return left + INFERENCE_LABEL_W;
 }
@@ -1682,7 +1682,7 @@ render_inference_block(struct ncplane *plane, const Theme *theme,
     row++;
   }
   // A group's label is on its first row shown.
-  const char *kept_label = "kept";
+  const char *kept_label = "Kept:";
   if (summary != NULL && shown[TUI_INFERENCE_ROW_KEPT_LETTERS]) {
     put_letters_row(
         plane, theme, state->ld, &summary->kept, row,
@@ -1696,7 +1696,7 @@ render_inference_block(struct ncplane *plane, const Theme *theme,
         put_inference_label(plane, theme, row, left, right, kept_label), right);
     row++;
   }
-  const char *thrown_label = "threw";
+  const char *thrown_label = "Threw:";
   if (summary != NULL && shown[TUI_INFERENCE_ROW_THROWN_LETTERS]) {
     put_letters_row(
         plane, theme, state->ld, &summary->thrown, row,
@@ -1714,10 +1714,10 @@ render_inference_block(struct ncplane *plane, const Theme *theme,
   }
   if (bag != NULL && shown[TUI_INFERENCE_ROW_BAG]) {
     const int row_start =
-        put_inference_label(plane, theme, row, left, right, "bag");
+        put_inference_label(plane, theme, row, left, right, "Bag:");
     int col = row_start;
-    put_measure(plane, theme, row, row_start, &col, right, "tile value ",
-                "%+.2f", bag->tile_value, full_bag->tile_value);
+    put_measure(plane, theme, row, row_start, &col, right, "value ", "%+.2f",
+                bag->tile_value, full_bag->tile_value);
     put_measure(plane, theme, row, row_start, &col, right, "vowels ", "%.0f%%",
                 bag->vowel_share * 100.0, full_bag->vowel_share * 100.0);
     put_measure(plane, theme, row, row_start, &col, right, "points ", "%.2f",

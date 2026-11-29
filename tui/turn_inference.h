@@ -29,10 +29,9 @@ typedef enum {
 // opponent's leave: the turn before it is the opponent's played move
 // (not a pass, nor a play that was challenged off) with a saved
 // position, and the bag still held tiles at this turn, so the
-// opponent's rack wasn't known. Whether that move was a bingo or the
-// opening play is only known once it is validated against its
-// position; the inference runner checks that. Caller holds
-// state->mutex.
+// opponent's rack wasn't known. Whether that move was a bingo is only
+// known once it is validated against its position; the inference runner
+// checks that. Caller holds state->mutex.
 bool tui_turn_inference_applies(const TuiGameState *state, int turn_idx);
 
 // Fills `out` for a bag of `bag_tiles` tiles that is a random part of

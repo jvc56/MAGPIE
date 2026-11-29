@@ -579,9 +579,10 @@ static bool entry_played_move(const TuiHistoryEntry *entry,
 // `turn_idx`, as seen by the player on turn there holding `mover_rack`:
 // the leave they kept and, for an exchange, the tiles they threw back.
 // Attaches it to the turn, unless Inference is off, the turn already has
-// one, or none applies: that move was a bingo or the opening play (or see
-// tui_turn_inference_applies). An exchange of the whole rack keeps no
-// tiles, but the inference still says which tiles it put in the bag.
+// one, or none applies: that move was a bingo (or see
+// tui_turn_inference_applies). The opening play is inferred like any
+// other. An exchange of the whole rack keeps no tiles, but the inference
+// still says which tiles it put in the bag.
 // Takes state->mutex itself, so call it without; `stop` interrupts it.
 // Returns whether the turn has an inference afterward.
 static bool infer_turn(TuiGameState *state, int turn_idx,
@@ -620,11 +621,9 @@ static bool infer_turn(TuiGameState *state, int turn_idx,
   const int rack_total = rack_is_empty(target_rack)
                              ? RACK_SIZE
                              : rack_get_total_letters(target_rack);
-  usable = usable &&
-           ((played_type == GAME_EVENT_TILE_PLACEMENT_MOVE &&
-             move_get_tiles_played(&played) < rack_total) ||
-            played_type == GAME_EVENT_EXCHANGE) &&
-           board_get_tiles_played(game_get_board(position)) > 0;
+  usable = usable && ((played_type == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+                       move_get_tiles_played(&played) < rack_total) ||
+                      played_type == GAME_EVENT_EXCHANGE);
   if (!usable) {
     game_destroy(position);
     return false;
