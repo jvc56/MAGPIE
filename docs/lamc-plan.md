@@ -617,7 +617,7 @@ it stays behind `-lamc` and should not become a default.
 | `src/impl/lamc.c/.h` | The search: universe, embedding, rounds, fit, proposals, candidates |
 | `src/impl/random_variable.c/.h` | Two new types: `RANDOM_VARIABLES_SUBSET`, a view of some arms of another random variable that can accumulate their samples, and `RANDOM_VARIABLES_TABLE`, which replays recorded samples |
 | `src/impl/simmer.c` | The hook: after inference, before the standard sim |
-| `test/lamc_test.c` | The `lamc` CI test and the `lamcreplay` and `lamcautoplay` on-demand tests |
+| `test/lamc_test.c` | The `lamc` CI test and the `lamcautoplay` on-demand test (the `lamcreplay` harness below has since been removed) |
 
 The features are a plain enum. Every property of a feature is a function
 that switches on it with no `default`, so `-Wswitch` (on with `-Wall`, an
@@ -1586,7 +1586,7 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
 | `src/impl/rlamc.c/.h` | The recursive search: plain, shared (reply cache), LAMC, decision cache, census-steered replies, deeper levels, spec parsing, totals |
 | `src/impl/random_variable.c` | The hook in `sim_rollout`, and `-sfinish` (rollouts played to the end of the game) |
 | `src/impl/autoplay.c` | `-apstaticbag` |
-| `test/rlamc_test.c` | `rlamc` (CI), and the on-demand `rlamccr`, `rlamcgt`, `rlamceval`, `rlamcvar`, `rlamcpeg`, `rlamcpegm`, `rlamctrace`, `rlamcbench` |
+| `test/rlamc_test.c` | `rlamc` (CI), and the on-demand `rlamccr`, `rlamctrace`, `rlamcbench` |
 
 ### Options
 
@@ -1671,15 +1671,11 @@ levels never disturb one another.
   each position; where they differ, both plays are played to the end many
   times on common random numbers by a fixed continuation engine (a 2-ply
   sim, and the endgame solver at an empty bag).
-- **Ground truth tables (`rlamcgt`, `rlamceval`).** The continuation value
-  of each of a position's top 10 static plays, once; any sim settings are
-  then scored against it by running their sims only. A split-half oracle
-  removes the bias of the best of noisy means.
-- **Against PEG (`rlamcpeg`).** Where two settings differ in a
-  pre-endgame position, PEG solves just their two plays (`peg only`).
 - **Game pairs from late positions (`-apstaticbag`).**
-- **Rollout data (`rlamcvar`).** Each rollout's utility with the racks it
-  drew, for studying what explains outcomes.
+- Earlier instruments, since removed: ground truth tables of each
+  position's top 10 static plays (`rlamcgt`, `rlamceval`), PEG against two
+  settings' plays at bag 2 (`rlamcpeg`, `rlamcpegm`), and per-rollout data
+  (`rlamcvar`).
 
 ### Results
 
