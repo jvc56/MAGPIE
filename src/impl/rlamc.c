@@ -2018,13 +2018,6 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   if (strings_iequal(key, "switch")) {
     return rlamc_parse_double(value, &args->switch_margin);
   }
-  if (strings_iequal(key, "finalists")) {
-    return rlamc_parse_int(value, 0, 1000, &spec->finalists);
-  }
-  if (strings_iequal(key, "stage")) {
-    return rlamc_parse_double(value, &spec->stage_share) &&
-           spec->stage_share > 0.0 && spec->stage_share < 1.0;
-  }
   if (strings_iequal(key, "lamc")) {
     int lamc = 0;
     if (!rlamc_parse_int(value, 0, 1, &lamc)) {

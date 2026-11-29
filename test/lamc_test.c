@@ -1522,26 +1522,6 @@ static void test_lamc_sim_keeps_protected_play(void) {
   config_destroy(config);
 }
 
-// A two-stage recursive sim with LAMC: the search picks the first stage's
-// plays, and the second stage simulates the first's finalists, with no
-// second search.
-static void test_lamc_two_stage(void) {
-  Config *config = config_create_or_die(
-      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-numplays 6 -plies 2 -threads 1 -iterations 1200 "
-      "-minplayiterations 10 -scond none -tlim 0 -seed 42 -lamc true "
-      "-lamcpool 8 -lamckeep 2 -lamcshallow 3 -lamcexplore 0.4 -lamcmaxbag "
-      "1000 -sinfer false -rlamc plies=0,lamc=1,m=2,finalists=3 "
-      "-savesettings false -hr false");
-  load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
-  load_and_exec_config_or_die(config, "gen");
-  lamc_totals_reset();
-  load_and_exec_config_or_die(config, "sim");
-  assert(lamc_get_totals().searches == 1);
-  assert(sim_results_get_number_of_plays(config_get_sim_results(config)) == 3);
-  config_destroy(config);
-}
-
 // After a search, BAI draws from seeds other than the search's
 // (SIM_LAMC_SEED_SALT in simmer.c): every arm's n-th sample shares its seed,
 // so on the search's seeds BAI's first samples of each candidate would
@@ -2606,7 +2586,6 @@ void test_lamc(void) {
   test_lamc_max_bag_counts_real_bag();
   test_lamc_finds_planted_exchanges();
   test_lamc_sim_keeps_protected_play();
-  test_lamc_two_stage();
   test_lamc_sim_draws_other_seeds();
   test_lamc_sim();
   test_lamc_with_inference();

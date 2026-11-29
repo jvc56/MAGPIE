@@ -143,12 +143,6 @@ typedef struct RlamcArgs {
   // equity otherwise.
   int depth;
   RlamcLevel levels[RLAMC_MAX_DEPTH];
-  // With finalists > 0, a sim with more plays than that first simulates them
-  // all without recursive rollouts, with stage_share of its iterations and
-  // time, and then simulates its best finalists plays with recursive rollouts
-  // and the rest. The recursive sim's results alone choose the play.
-  int finalists;
-  double stage_share;
 } RlamcArgs;
 
 static inline void rlamc_level_set_defaults(RlamcLevel *args) {
@@ -181,8 +175,6 @@ static inline void rlamc_args_set_defaults(RlamcArgs *args) {
   for (int level_idx = 0; level_idx < RLAMC_MAX_DEPTH; level_idx++) {
     rlamc_level_set_defaults(&args->levels[level_idx]);
   }
-  args->finalists = 0;
-  args->stage_share = 0.5;
 }
 
 #endif

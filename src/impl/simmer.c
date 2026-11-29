@@ -14,7 +14,6 @@
 #include "../ent/move.h"
 #include "../ent/player.h"
 #include "../ent/rack.h"
-#include "../ent/rlamc_args.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/stats.h"
@@ -59,8 +58,6 @@ struct SimCtx {
   RandomVariables *rvs;
   InferenceCtx *inference_ctx;
   LamcCtx *lamc_ctx;
-  // The finalists of a two-stage recursive sim (see RlamcArgs.finalists).
-  MoveList *rlamc_finalists;
   // The plays simulated after the sim replaced its move list, with the plays
   // it protects from pruning, and their indices there (see
   // sim_protect_plays).
@@ -76,7 +73,6 @@ void sim_ctx_destroy(SimCtx *sim_ctx) {
   rvs_destroy(sim_ctx->rvs);
   inference_ctx_destroy(sim_ctx->inference_ctx);
   lamc_ctx_destroy(sim_ctx->lamc_ctx);
-  move_list_destroy(sim_ctx->rlamc_finalists);
   move_list_destroy(sim_ctx->protected_plays);
   free(sim_ctx->protected_indices);
   free(sim_ctx);
@@ -132,30 +128,8 @@ static bool sim_rollout_pat_excludes_census(const SimArgs *sim_args) {
   return sim_args->pat_rollout_exact && sim_rollout_pat_is_on(sim_args);
 }
 
-// The finalists of the sim in sim_results: its best count plays, in the
-// order the sim ranks them.
-static void sim_collect_finalists(SimResults *sim_results, const int count,
-                                  MoveList **finalists) {
-  if (*finalists == NULL || move_list_get_capacity(*finalists) < count) {
-    move_list_destroy(*finalists);
-    *finalists = move_list_create(count);
-  }
-  move_list_reset(*finalists);
-  if (!sim_results_lock_and_sort_display_simmed_plays(sim_results)) {
-    log_fatal("an RLAMC sim's first stage has no plays to rank");
-  }
-  const int num_plays = sim_results_get_number_of_plays(sim_results);
-  for (int rank = 0; rank < count && rank < num_plays; rank++) {
-    const SimmedPlay *simmed_play =
-        sim_results_get_display_simmed_play(sim_results, rank);
-    move_list_add_move(*finalists, simmed_play_get_move(simmed_play));
-  }
-  sim_results_unlock_display_infos(sim_results);
-  move_list_sort_moves(*finalists);
-}
-
 // When the sim simulates plays other than original, its move list, as after
-// a LAMC search or in a two-stage sim's second stage: returns plays with
+// a LAMC search: returns plays with
 // every play of original that bai_options protects from pruning (its
 // arm_avoid_prune, indices into original), adding those plays lacks, and
 // points the protection at their indices in the result. Returns plays itself
@@ -211,51 +185,6 @@ static const MoveList *sim_protect_plays(SimArgs *sim_args, SimCtx *sim_ctx,
   }
   sim_args->bai_options.arm_avoid_prune = sim_ctx->protected_indices;
   return protected_plays;
-}
-
-// Runs a two-stage recursive sim (see RlamcArgs.finalists): the inference, if
-// any, has already run.
-static void simulate_two_stage(const SimArgs *sim_args, SimCtx **sim_ctx,
-                               SimResults *sim_results,
-                               ErrorStack *error_stack) {
-  const RlamcArgs *rlamc = &sim_args->rlamc_args;
-  const double share = rlamc->stage_share;
-  const int64_t start_ns = ctimer_monotonic_ns();
-  SimArgs first = *sim_args;
-  first.rlamc_args.enabled = false;
-  first.use_precomputed_inference = sim_args->use_inference;
-  const uint64_t limit = sim_args->bai_options.sample_limit;
-  first.bai_options.sample_limit = (uint64_t)((double)limit * share);
-  if (sim_args->bai_options.time_limit_seconds > 0) {
-    first.bai_options.time_limit_seconds =
-        sim_args->bai_options.time_limit_seconds * share;
-  }
-  simulate(&first, sim_ctx, sim_results, error_stack);
-  if (!error_stack_is_empty(error_stack) ||
-      thread_control_get_status(sim_args->thread_control) !=
-          THREAD_CONTROL_STATUS_STARTED) {
-    return;
-  }
-  const uint64_t used = sim_results_get_iteration_count(sim_results);
-  sim_collect_finalists(sim_results, rlamc->finalists,
-                        &(*sim_ctx)->rlamc_finalists);
-  // The second stage simulates the first's finalists, and those alone: no
-  // second search.
-  SimArgs second = *sim_args;
-  second.lamc_args.enabled = false;
-  second.move_list = sim_protect_plays(&second, *sim_ctx, sim_args->move_list,
-                                       (*sim_ctx)->rlamc_finalists);
-  second.rlamc_args.finalists = 0;
-  second.use_precomputed_inference = sim_args->use_inference;
-  second.resume_results = false;
-  second.bai_options.sample_limit = limit > used ? limit - used : 1;
-  if (sim_args->bai_options.time_limit_seconds > 0) {
-    const double spent = (double)(ctimer_monotonic_ns() - start_ns) / 1e9;
-    const double left = sim_args->bai_options.time_limit_seconds - spent;
-    second.bai_options.time_limit_seconds =
-        left > SIM_LAMC_MIN_TIME_LEFT ? left : SIM_LAMC_MIN_TIME_LEFT;
-  }
-  simulate(&second, sim_ctx, sim_results, error_stack);
 }
 
 void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
@@ -322,7 +251,6 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     (*sim_ctx)->rvs = NULL;
     (*sim_ctx)->inference_ctx = NULL;
     (*sim_ctx)->lamc_ctx = NULL;
-    (*sim_ctx)->rlamc_finalists = NULL;
     (*sim_ctx)->protected_plays = NULL;
     (*sim_ctx)->protected_indices = NULL;
     (*sim_ctx)->protected_capacity = 0;
@@ -349,20 +277,9 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
             sim_args->inference_results, INFERENCE_TYPE_LEAVE));
   }
 
-  // A two-stage recursive sim: the standard sim finds the finalists, and a sim
-  // with recursive rollouts chooses among them.
-  const RlamcArgs *rlamc = &sim_args->rlamc_args;
-  // Both bag gates count the real bag: the bag object also holds the
+  // The LAMC gate counts the real bag: the bag object also holds the
   // opponent's rack when it is unknown, as at the command line.
   const int root_bag = game_get_real_bag_size(sim_args->game);
-  if (rlamc->enabled && rlamc->finalists > 0 &&
-      move_list_get_count(sim_args->move_list) > rlamc->finalists &&
-      root_bag > 0 &&
-      (rlamc->levels[0].max_bag == 0 || root_bag <= rlamc->levels[0].max_bag) &&
-      root_bag >= rlamc->levels[0].min_bag) {
-    simulate_two_stage(sim_args, sim_ctx, sim_results, error_stack);
-    return;
-  }
 
   // A LAMC search picks the plays to simulate, from every play in the
   // position, and leaves the sim what is left of its rollouts and time.

@@ -1585,10 +1585,9 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
 
 | File | Contents |
 |---|---|
-| `src/ent/rlamc_args.h` | `RlamcArgs`: the levels of recursive search (`RlamcLevel`: which plies, candidates, samples, depth, margin, bag range, allocation, sharing, decision cache, LAMC search) and two-stage finalists |
+| `src/ent/rlamc_args.h` | `RlamcArgs`: the levels of recursive search (`RlamcLevel`: which plies, candidates, samples, depth, margin, bag range, allocation, sharing, decision cache, LAMC search) |
 | `src/impl/rlamc.c/.h` | The recursive search: plain, shared (reply cache), LAMC, decision cache, census-steered replies, deeper levels, spec parsing, totals |
 | `src/impl/random_variable.c` | The hook in `sim_rollout`, and `-sfinish` (rollouts played to the end of the game) |
-| `src/impl/simmer.c` | Two-stage recursive sims (`finalists=`) |
 | `src/impl/autoplay.c` | `-apstaticbag` |
 | `test/rlamc_test.c` | `rlamc` (CI), and the on-demand `rlamccr`, `rlamcgt`, `rlamceval`, `rlamcvar`, `rlamcpeg`, `rlamcpegm`, `rlamctrace`, `rlamcbench` |
 
@@ -1604,7 +1603,7 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   (static plies after the candidate in a recursive rollout), `margin` (points
   of static equity below the best), `maxbag`, `minbag`, `alloc`
   (`uniform` or `race`), `z`, `switch`, `share` (0/1), `dcache` (0/1),
-  `finalists`, `stage`, `lamc` (0/1, with `pool`, `keep`, `rounds`,
+  `lamc` (0/1, with `pool`, `keep`, `rounds`,
   `beta`), `universe`, `seeds`, `fin`, `pair`. Levels are
   separated by `/`: each level
   starts from the settings of the one before it, and its search chooses

@@ -974,11 +974,9 @@ static void test_rlamc_parse(void) {
   assert(args.levels[0].race_z == 1.5);
   assert(args.levels[0].switch_margin == 0.01);
   // Levels: each starts from the one before it.
-  rlamc_args_parse("plies=0+1,lamc=1,m=6/plies=0,m=2,finalists=5", &args,
-                   error_stack);
+  rlamc_args_parse("plies=0+1,lamc=1,m=6/plies=0,m=2", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.depth == 2);
-  assert(args.finalists == 5);
   assert(args.levels[0].plies_mask == 3U);
   assert(args.levels[0].num_samples == 6);
   assert(args.levels[1].plies_mask == 1U);
