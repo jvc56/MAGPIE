@@ -682,7 +682,9 @@ better, and those are the defaults now.
    `-lamcexplore` (0.3) share of the sim's rollouts, or its time is spent.
    With `-lamcrefine` (on), rollouts left in the share then go to rounds of
    `-lamcshallow` samples for the `-lamcpool` plays whose surrogate means
-   are fewest standard deviations from the cut for the handoff. No round
+   are fewest standard deviations from the cut for the handoff
+   (experimental, `-lamcrefinecap N`: never a play with N samples or
+   more; 0, the default, for no limit). No round
    takes more than what is left of the share: one the share cuts short
    gives every pool play as many samples as fit (or the first plays one
    each), so BAI always keeps the rest of the sim's rollouts.

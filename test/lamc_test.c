@@ -84,6 +84,8 @@ enum {
   // which leaves room for every round's new plays.
   LAMC_TEST_STABLE_MAX_ROUNDS = 12,
   LAMC_TEST_STABLE_MAX_EVALUATED = 256,
+  // The refinement rounds the refinement cap check gives a search.
+  LAMC_TEST_REFINE_ROUNDS = 10,
   // The hand-built plays of the feature check, by kind.
   LAMC_TEST_PLACEMENT = 0,
   LAMC_TEST_EXCHANGE = 1,
@@ -1993,13 +1995,11 @@ static double *lamc_test_planted_samples(const lamc_test_planted_mean_t mean_of,
 // candidates. A max_evaluated above 0 sets the surrogate's capacity in place
 // of LAMC's default. Returns the context, and the rounds run in *rounds_out.
 // The caller destroys the context and the config.
-static LamcCtx *lamc_test_refine_search(const lamc_test_planted_mean_t mean_of,
-                                        const int max_rounds, const bool refine,
-                                        const int max_evaluated,
-                                        const uint64_t rollout_budget,
-                                        const int num_finalists,
-                                        Config **config_out, SimArgs *sim_args,
-                                        int *rounds_out) {
+static LamcCtx *lamc_test_refine_search_capped(
+    const lamc_test_planted_mean_t mean_of, const int max_rounds,
+    const bool refine, const int max_evaluated, const uint64_t rollout_budget,
+    const int num_finalists, const int refine_sample_cap, Config **config_out,
+    SimArgs *sim_args, int *rounds_out) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-numplays 10 -plies 2 -threads 1 -iterations 1000 -scond none "
@@ -2013,6 +2013,7 @@ static LamcCtx *lamc_test_refine_search(const lamc_test_planted_mean_t mean_of,
   if (max_evaluated > 0) {
     sim_args->lamc_args.max_evaluated = max_evaluated;
   }
+  sim_args->lamc_args.refine_sample_cap = refine_sample_cap;
   LamcCtx *ctx = lamc_ctx_create();
   const int num_plays = lamc_build(ctx, sim_args);
   double *samples =
@@ -2039,6 +2040,19 @@ static LamcCtx *lamc_test_refine_search(const lamc_test_planted_mean_t mean_of,
   free(samples);
   *config_out = config;
   return ctx;
+}
+
+// lamc_test_refine_search_capped with no refinement cap.
+static LamcCtx *lamc_test_refine_search(const lamc_test_planted_mean_t mean_of,
+                                        const int max_rounds, const bool refine,
+                                        const int max_evaluated,
+                                        const uint64_t rollout_budget,
+                                        const int num_finalists,
+                                        Config **config_out, SimArgs *sim_args,
+                                        int *rounds_out) {
+  return lamc_test_refine_search_capped(
+      mean_of, max_rounds, refine, max_evaluated, rollout_budget, num_finalists,
+      0, config_out, sim_args, rounds_out);
 }
 
 // A planted search (lamc_test_refine_search) of max_rounds rounds and no
@@ -2590,6 +2604,57 @@ static void test_lamc_refine_pool_nearest_cut(void) {
   config_destroy(config);
 }
 
+// Whether refinement with refine_sample_cap (0 for none) kept to the cap:
+// after one round, LAMC_TEST_REFINE_ROUNDS refinement rounds, and no play
+// that had the cap's samples gained more, nor reached more than the cap less
+// one plus a round's samples.
+static bool lamc_test_refinement_capped(const int refine_sample_cap) {
+  Config *config = NULL;
+  SimArgs sim_args;
+  int rounds = 0;
+  LamcCtx *ctx = lamc_test_refine_search(lamc_test_low_static_mean, 1, false, 0,
+                                         LAMC_TEST_ROUND_BUDGET, 0, &config,
+                                         &sim_args, &rounds);
+  const int num_plays = move_list_get_count(lamc_get_universe(ctx));
+  uint64_t *before = malloc_or_die(sizeof(uint64_t) * (size_t)num_plays);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    before[play_idx] = lamc_get_play_samples(ctx, play_idx);
+  }
+  const uint64_t round_rollouts = lamc_get_search_rollouts(ctx);
+  const uint64_t shallow = (uint64_t)sim_args.lamc_args.shallow_samples;
+  const uint64_t pool_size = (uint64_t)sim_args.lamc_args.pool_size;
+  lamc_ctx_destroy(ctx);
+  config_destroy(config);
+  const uint64_t cap =
+      refine_sample_cap > 0 ? (uint64_t)refine_sample_cap : 2 * shallow;
+  ctx = lamc_test_refine_search_capped(
+      lamc_test_low_static_mean, 1, true, 0,
+      round_rollouts + LAMC_TEST_REFINE_ROUNDS * pool_size * shallow,
+      LAMC_TEST_PLANTED_FINALISTS, refine_sample_cap, &config, &sim_args,
+      &rounds);
+  assert(rounds > 1);
+  bool kept = true;
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const uint64_t after = lamc_get_play_samples(ctx, play_idx);
+    if ((before[play_idx] >= cap && after != before[play_idx]) ||
+        (after > before[play_idx] && after > cap - 1 + shallow)) {
+      kept = false;
+    }
+  }
+  free(before);
+  lamc_ctx_destroy(ctx);
+  config_destroy(config);
+  return kept;
+}
+
+// With -lamcrefinecap, refinement never picks a play that has the cap's
+// samples; without it, it resamples plays at the cut past twice a round's
+// samples.
+static void test_lamc_refinement_sample_cap(void) {
+  assert(!lamc_test_refinement_capped(0));
+  assert(lamc_test_refinement_capped(8));
+}
+
 // The length scale multiples a fit chooses among, as
 // lamc_length_scale_multiples in lamc.c.
 static const double lamc_test_length_multiples[LAMC_TEST_LENGTH_MULTIPLES] = {
@@ -2896,6 +2961,7 @@ void test_lamc(void) {
   test_lamc_rounds_propose_by_upper_bound();
   test_lamc_candidates_from_every_play();
   test_lamc_refine_pool_nearest_cut();
+  test_lamc_refinement_sample_cap();
   test_lamc_fit_chooses_length_scale();
   test_lamc_rounds_stop_when_stable();
   test_lamc_universe_keeps_pass();

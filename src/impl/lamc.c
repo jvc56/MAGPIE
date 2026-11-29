@@ -521,9 +521,9 @@ static double lamc_selection_score(LamcCtx *ctx, const int play_idx) {
 // The next refinement pool (see LamcArgs.refine): the pool_size plays whose
 // surrogate means (the score the candidates are chosen by) are fewest
 // standard deviations from the cut (see lamc_get_refine_cut), leaving out
-// the places reserved whatever their score.
-// A play not yet evaluated takes a place only while the surrogate has room
-// for it. Returns the pool's size.
+// the places reserved whatever their score, and with refine_sample_cap,
+// the plays that have that many samples. A play not yet evaluated takes a place
+// only while the surrogate has room for it. Returns the pool's size.
 static int lamc_propose_refine(LamcCtx *ctx, const LamcArgs *args,
                                const int count) {
   const int num_universe = ctx->num_universe;
@@ -553,7 +553,10 @@ static int lamc_propose_refine(LamcCtx *ctx, const LamcArgs *args,
     int closest = -1;
     for (int play_idx = 0; play_idx < num_universe; play_idx++) {
       if (ctx->is_proposed[play_idx] ||
-          (!ctx->is_evaluated[play_idx] && new_plays >= room)) {
+          (!ctx->is_evaluated[play_idx] && new_plays >= room) ||
+          (args->refine_sample_cap > 0 &&
+           atomic_load(&ctx->sample_counts[play_idx]) >=
+               (uint64_t)args->refine_sample_cap)) {
         continue;
       }
       if (closest < 0 ||
