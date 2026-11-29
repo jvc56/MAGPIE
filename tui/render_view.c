@@ -1,5 +1,6 @@
 #include "render_view.h"
 
+#include "../src/def/board_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/ent/bag.h"
@@ -58,6 +59,56 @@ const TuiHistoryEntry *pick_history_view(const TuiGameState *state) {
     return NULL;
   }
   return entry;
+}
+// The position follows the history-cursor view, not the live game state,
+// so navigating through loaded turns gives what was unseen at each point.
+// Computing it as ld_total - board - on_turn_rack avoids needing per-turn
+// bag snapshots.
+int pick_render_unseen(const TuiGameState *state, Rack *unseen) {
+  const LetterDistribution *ld = state->ld;
+  const int ld_size = ld_get_size(ld);
+  rack_set_dist_size_and_reset(unseen, ld_size);
+  int on_board[MAX_ALPHABET_SIZE] = {0};
+  const Board *render_board = pick_render_board(state);
+  if (render_board != NULL) {
+    for (int row = 0; row < BOARD_DIM; row++) {
+      for (int col = 0; col < BOARD_DIM; col++) {
+        MachineLetter ml = board_get_letter(render_board, row, col);
+        if (ml == ALPHABET_EMPTY_SQUARE_MARKER) {
+          continue;
+        }
+        // Played blanks consume a blank tile from the bag; map them
+        // back to the blank for distribution accounting.
+        if (get_is_blanked(ml)) {
+          ml = BLANK_MACHINE_LETTER;
+        }
+        if (ml < MAX_ALPHABET_SIZE) {
+          on_board[ml]++;
+        }
+      }
+    }
+  }
+  const TuiHistoryEntry *hview = pick_history_view(state);
+  const Rack *on_turn_rack = NULL;
+  if (hview != NULL && hview->rack_before != NULL) {
+    on_turn_rack = hview->rack_before;
+  } else if (state->game != NULL) {
+    on_turn_rack = player_get_rack(game_get_player(
+        state->game, game_get_player_on_turn_index(state->game)));
+  }
+  for (int ml = 0; ml < ld_size; ml++) {
+    const int on_rack = on_turn_rack != NULL
+                            ? rack_get_letter(on_turn_rack, (MachineLetter)ml)
+                            : 0;
+    // Clamp at 0 in case the snapshot data is slightly inconsistent
+    // (defensive).
+    const int count =
+        ld_get_dist(ld, (MachineLetter)ml) - on_board[ml] - on_rack;
+    if (count > 0) {
+      rack_add_letters(unseen, (MachineLetter)ml, count);
+    }
+  }
+  return rack_get_total_letters(unseen);
 }
 // Rack to display for `player_idx`. When the cursor is on a
 // committed turn the entry stashes both the on-turn (rack_before)

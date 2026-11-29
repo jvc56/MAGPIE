@@ -216,6 +216,22 @@ bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
   if (!error_stack_is_empty(err)) {
     error_stack_reset(err);
   }
+  // The leaves' own inference temperatures by bag, the table the command
+  // line program infers with by default (-inftemps auto): an inference of
+  // the opponent's leave then weighs every rack by how much its best play
+  // beats the play made, at the bag's temperature, instead of keeping the
+  // racks within a fixed margin. The leaves have the lexicon's name.
+  // Best-effort like the wordmap: leaves without a table are inferred with
+  // the margin.
+  char *temperatures_name = get_formatted_string(
+      "%s%s", lexicon, LEAVES_INFERENCE_TEMPERATURES_SUFFIX);
+  players_data_set(out_state->players_data,
+                   PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES, data_paths,
+                   temperatures_name, temperatures_name, false, err);
+  free(temperatures_name);
+  if (!error_stack_is_empty(err)) {
+    error_stack_reset(err);
+  }
   load_lexicon_pat(out_state->players_data, data_paths, lexicon, out_state->ld,
                    err);
   // Both players: pick the best move by static-eval equity.

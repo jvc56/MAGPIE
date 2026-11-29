@@ -1,11 +1,7 @@
 #include "render_bag.h"
 
-#include "../src/def/board_defs.h"
 #include "../src/def/letter_distribution_defs.h"
-#include "../src/ent/board.h"
-#include "../src/ent/game.h"
 #include "../src/ent/letter_distribution.h"
-#include "../src/ent/player.h"
 #include "../src/ent/rack.h"
 #include "config.h"
 #include "game_state.h"
@@ -67,57 +63,16 @@ void render_bag_panel(struct ncplane *plane, const Theme *theme,
   // Bag inventory follows the history-cursor view, not the live
   // game state, so navigating through loaded turns shows what the
   // bag looked like at each point. The inventory we display is
-  // "unseen by the on-turn player" = bag + opponent's rack, which
-  // is identical to ld_total − board − on_turn_rack. Computing it
-  // that way avoids needing per-turn bag snapshots.
+  // "unseen by the on-turn player" = bag + opponent's rack (see
+  // pick_render_unseen).
   const LetterDistribution *ld = state->ld;
   const int ld_size = ld_get_size(ld);
   int counts[64] = {0};
-
-  const Board *render_board = pick_render_board(state);
-  const TuiHistoryEntry *hview = pick_history_view(state);
-  const Rack *on_turn_rack = NULL;
-  if (hview != NULL && hview->rack_before != NULL) {
-    on_turn_rack = hview->rack_before;
-  } else if (state->game != NULL) {
-    on_turn_rack = player_get_rack(game_get_player(
-        state->game, game_get_player_on_turn_index(state->game)));
-  }
-
-  if (render_board != NULL) {
-    for (int row = 0; row < BOARD_DIM; row++) {
-      for (int col = 0; col < BOARD_DIM; col++) {
-        MachineLetter ml = board_get_letter(render_board, row, col);
-        if (ml == ALPHABET_EMPTY_SQUARE_MARKER) {
-          continue;
-        }
-        // Played blanks consume a blank tile from the bag; map them
-        // back to ml=0 for distribution accounting.
-        if (ml & BLANK_MASK) {
-          ml = 0;
-        }
-        if (ml < (int)(sizeof(counts) / sizeof(int))) {
-          counts[ml]++;
-        }
-      }
-    }
-  }
-
-  int bag_count = 0;
+  Rack unseen;
+  const int bag_count = pick_render_unseen(state, &unseen);
   for (int ml = 0; ml < ld_size && ml < (int)(sizeof(counts) / sizeof(int));
        ml++) {
-    const int dist = ld_get_dist(ld, (MachineLetter)ml);
-    const int on_rack = on_turn_rack != NULL
-                            ? rack_get_letter(on_turn_rack, (MachineLetter)ml)
-                            : 0;
-    // ld_total − on_board − on_turn_rack. Clamp at 0 in case the
-    // snapshot data is slightly inconsistent (defensive).
-    int v = dist - counts[ml] - on_rack;
-    if (v < 0) {
-      v = 0;
-    }
-    counts[ml] = v;
-    bag_count += v;
+    counts[ml] = rack_get_letter(&unseen, (MachineLetter)ml);
   }
 
   char title[32];
