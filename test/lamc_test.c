@@ -23,6 +23,7 @@
 #include "../src/ent/bonus_square.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
+#include "../src/ent/klv.h"
 #include "../src/ent/lamc_args.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
@@ -83,6 +84,10 @@ enum {
   // which leaves room for every round's new plays.
   LAMC_TEST_STABLE_MAX_ROUNDS = 12,
   LAMC_TEST_STABLE_MAX_EVALUATED = 256,
+  // The hand-built plays of the feature check, by kind.
+  LAMC_TEST_PLACEMENT = 0,
+  LAMC_TEST_EXCHANGE = 1,
+  LAMC_TEST_PASS = 2,
 };
 
 #define LAMC_TEST_GUARD_VALUE (-12345.0)
@@ -742,6 +747,163 @@ static void test_play_feature_premium_leaves_covered_squares(void) {
   assert(covering > 0);
   free((void *)values);
   move_list_destroy(moves);
+  config_destroy(config);
+}
+
+// The value of a leave, written as letters, by the player on turn's KLV.
+static double lamc_test_leave_value(const Game *game, const char *letters) {
+  Rack leave;
+  rack_set_dist_size_and_reset(&leave, ld_get_size(game_get_ld(game)));
+  rack_set_to_string(game_get_ld(game), &leave, letters);
+  return equity_to_double(
+      klv_get_leave_value(player_get_klv(game_get_player(
+                              game, game_get_player_on_turn_index(game))),
+                          &leave));
+}
+
+// One feature's columns for the plays of moves.
+static void lamc_test_extract(const Game *game, const MoveList *moves,
+                              const play_feature_t feature, double *values) {
+  PlayFeatureCtx ctx;
+  play_feature_ctx_init(&ctx, game);
+  play_feature_prepare(feature, &ctx);
+  play_feature_extract(feature, &ctx, moves,
+                       play_feature_get_num_columns(feature), values);
+}
+
+// Every play feature against its meaning, on three plays built by hand from
+// JOSH2 (rack CGILLRS): D9 G(A)RLIC, which places G, R, L, I and C down
+// column D at rows 9 and 11-14 through the A at row 10 and keeps LS; the
+// exchange of CG, which keeps ILLRS; and the pass, which keeps the rack.
+// The premium feature has its own test above.
+static void test_play_feature_meanings(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all");
+  load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+  load_and_exec_config_or_die(config, "addmoves D9 G.RLIC,ex CG,pass");
+  const Game *game = config_get_game(config);
+  const MoveList *moves = config_get_move_list(config);
+  assert(move_list_get_count(moves) == 3);
+  int play_of[3] = {-1, -1, -1};
+  for (int move_idx = 0; move_idx < 3; move_idx++) {
+    const game_event_t type =
+        move_get_type(move_list_get_move(moves, move_idx));
+    if (type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+      play_of[LAMC_TEST_PLACEMENT] = move_idx;
+    } else if (type == GAME_EVENT_EXCHANGE) {
+      play_of[LAMC_TEST_EXCHANGE] = move_idx;
+    } else {
+      play_of[LAMC_TEST_PASS] = move_idx;
+    }
+  }
+  assert(play_of[LAMC_TEST_PLACEMENT] >= 0 &&
+         play_of[LAMC_TEST_EXCHANGE] >= 0 && play_of[LAMC_TEST_PASS] >= 0);
+  const char *const leaves[3] = {"LS", "ILLRS", "CGILLRS"};
+  double values[3 * PLAY_FEATURE_MAX_COLUMNS];
+  // score: the points the play scores.
+  lamc_test_extract(game, moves, PLAY_FEATURE_SCORE, values);
+  assert(within_epsilon(values[play_of[LAMC_TEST_PLACEMENT]], 18.0));
+  assert(within_epsilon(values[play_of[LAMC_TEST_EXCHANGE]], 0.0));
+  assert(within_epsilon(values[play_of[LAMC_TEST_PASS]], 0.0));
+  // leave: the KLV's value of the tiles kept. A pass keeps all 7, which the
+  // KLV, holding leaves of at most 6, values at 0.
+  lamc_test_extract(game, moves, PLAY_FEATURE_LEAVE_VALUE, values);
+  for (int kind = LAMC_TEST_PLACEMENT; kind <= LAMC_TEST_EXCHANGE; kind++) {
+    assert(within_epsilon(values[play_of[kind]],
+                          lamc_test_leave_value(game, leaves[kind])));
+  }
+  assert(within_epsilon(values[play_of[LAMC_TEST_PASS]], 0.0));
+  // equity: score plus the leave's value, for the pass its leave's.
+  lamc_test_extract(game, moves, PLAY_FEATURE_EQUITY, values);
+  assert(within_epsilon(values[play_of[LAMC_TEST_PLACEMENT]],
+                        18.0 + lamc_test_leave_value(game, "LS")));
+  assert(within_epsilon(values[play_of[LAMC_TEST_EXCHANGE]],
+                        lamc_test_leave_value(game, "ILLRS")));
+  assert(within_epsilon(values[play_of[LAMC_TEST_PASS]], 0.0));
+  // tiles: the tiles placed, or exchanged.
+  lamc_test_extract(game, moves, PLAY_FEATURE_TILES_PLAYED, values);
+  assert(within_epsilon(values[play_of[LAMC_TEST_PLACEMENT]], 5.0));
+  assert(within_epsilon(values[play_of[LAMC_TEST_EXCHANGE]], 2.0));
+  assert(within_epsilon(values[play_of[LAMC_TEST_PASS]], 0.0));
+  // type: one-hot placement, exchange, pass.
+  lamc_test_extract(game, moves, PLAY_FEATURE_MOVE_TYPE, values);
+  for (int kind = LAMC_TEST_PLACEMENT; kind <= LAMC_TEST_PASS; kind++) {
+    for (int column = 0; column < 3; column++) {
+      assert(within_epsilon(values[3 * play_of[kind] + column],
+                            column == kind ? 1.0 : 0.0));
+    }
+  }
+  // bagafter: the real bag less the tiles placed; an exchange draws as many
+  // tiles as it returns.
+  const int real_bag = game_get_real_bag_size(game);
+  assert(real_bag > 5);
+  lamc_test_extract(game, moves, PLAY_FEATURE_BAG_AFTER, values);
+  assert(within_epsilon(values[play_of[LAMC_TEST_PLACEMENT]],
+                        (double)(real_bag - 5)));
+  assert(within_epsilon(values[play_of[LAMC_TEST_EXCHANGE]], (double)real_bag));
+  assert(within_epsilon(values[play_of[LAMC_TEST_PASS]], (double)real_bag));
+  // leaveshape: the leave's vowels, consonants and blanks.
+  const double shapes[3][3] = {{0, 2, 0}, {1, 4, 0}, {1, 6, 0}};
+  lamc_test_extract(game, moves, PLAY_FEATURE_LEAVE_SHAPE, values);
+  for (int kind = LAMC_TEST_PLACEMENT; kind <= LAMC_TEST_PASS; kind++) {
+    for (int column = 0; column < 3; column++) {
+      assert(within_epsilon(values[3 * play_of[kind] + column],
+                            shapes[kind][column]));
+    }
+  }
+  // leavedups: the leave's tiles beyond the first of each letter (the LL).
+  const double duplicates[3] = {0, 1, 1};
+  lamc_test_extract(game, moves, PLAY_FEATURE_LEAVE_DUPLICATES, values);
+  for (int kind = LAMC_TEST_PLACEMENT; kind <= LAMC_TEST_PASS; kind++) {
+    assert(within_epsilon(values[play_of[kind]], duplicates[kind]));
+  }
+  // location: the mean row and column of the tiles placed (rows 8 and 10-13,
+  // column 3, from 0), the board's center without any.
+  const double center = (double)(BOARD_DIM - 1) / 2.0;
+  lamc_test_extract(game, moves, PLAY_FEATURE_LOCATION, values);
+  assert(within_epsilon(values[2 * play_of[LAMC_TEST_PLACEMENT]], 54.0 / 5.0));
+  assert(within_epsilon(values[2 * play_of[LAMC_TEST_PLACEMENT] + 1], 3.0));
+  for (int kind = LAMC_TEST_EXCHANGE; kind <= LAMC_TEST_PASS; kind++) {
+    assert(within_epsilon(values[2 * play_of[kind]], center));
+    assert(within_epsilon(values[2 * play_of[kind] + 1], center));
+  }
+  // direction: one-hot horizontal, vertical; neither without tiles placed.
+  lamc_test_extract(game, moves, PLAY_FEATURE_DIRECTION, values);
+  assert(within_epsilon(values[2 * play_of[LAMC_TEST_PLACEMENT]], 0.0));
+  assert(within_epsilon(values[2 * play_of[LAMC_TEST_PLACEMENT] + 1], 1.0));
+  for (int kind = LAMC_TEST_EXCHANGE; kind <= LAMC_TEST_PASS; kind++) {
+    assert(within_epsilon(values[2 * play_of[kind]], 0.0));
+    assert(within_epsilon(values[2 * play_of[kind] + 1], 0.0));
+  }
+  // perimeter: the empty squares next to a tile placed, each once.
+  const Board *board = game_get_board(game);
+  const int placed_rows[5] = {8, 10, 11, 12, 13};
+  bool counted[BOARD_DIM][BOARD_DIM];
+  memset(counted, 0, sizeof(counted));
+  for (int placed_idx = 0; placed_idx < 5; placed_idx++) {
+    counted[placed_rows[placed_idx]][3] = true;
+  }
+  int perimeter = 0;
+  for (int placed_idx = 0; placed_idx < 5; placed_idx++) {
+    const int neighbors[4][2] = {{placed_rows[placed_idx] - 1, 3},
+                                 {placed_rows[placed_idx] + 1, 3},
+                                 {placed_rows[placed_idx], 2},
+                                 {placed_rows[placed_idx], 4}};
+    for (int neighbor_idx = 0; neighbor_idx < 4; neighbor_idx++) {
+      const int row = neighbors[neighbor_idx][0];
+      const int col = neighbors[neighbor_idx][1];
+      if (!counted[row][col] && board_is_empty(board, row, col)) {
+        counted[row][col] = true;
+        perimeter++;
+      }
+    }
+  }
+  assert(perimeter > 0);
+  lamc_test_extract(game, moves, PLAY_FEATURE_PERIMETER, values);
+  assert(
+      within_epsilon(values[play_of[LAMC_TEST_PLACEMENT]], (double)perimeter));
+  assert(within_epsilon(values[play_of[LAMC_TEST_EXCHANGE]], 0.0));
+  assert(within_epsilon(values[play_of[LAMC_TEST_PASS]], 0.0));
   config_destroy(config);
 }
 
@@ -2652,6 +2814,7 @@ void test_lamc(void) {
   test_gp_fit_by_likelihood_on_noise();
   test_gp_bounds();
   test_play_features();
+  test_play_feature_meanings();
   test_play_feature_pass_with_empty_bag();
   test_play_feature_bag_after_unknown_rack();
   test_play_feature_premium_leaves_covered_squares();

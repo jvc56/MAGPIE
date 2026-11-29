@@ -945,6 +945,157 @@ static void test_rlamc_ended_rollout_scored_as_finish(void) {
   }
 }
 
+// The first level of spec, which must parse.
+static RlamcLevel rlamc_test_parsed_level(const char *spec) {
+  RlamcArgs args;
+  ErrorStack *error_stack = error_stack_create();
+  rlamc_args_parse(spec, &args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  assert(args.enabled && args.depth >= 1);
+  return args.levels[0];
+}
+
+// Whether spec is rejected as a bad spec.
+static bool rlamc_test_spec_rejected(const char *spec) {
+  RlamcArgs args;
+  ErrorStack *error_stack = error_stack_create();
+  rlamc_args_parse(spec, &args, error_stack);
+  const bool rejected =
+      error_stack_top(error_stack) == ERROR_STATUS_RLAMC_BAD_SPEC;
+  error_stack_destroy(error_stack);
+  return rejected;
+}
+
+// An integer key of the -rlamc spec and its range.
+typedef struct RlamcTestIntKey {
+  const char *key;
+  int min;
+  int max;
+} RlamcTestIntKey;
+
+// Every key the -rlamc spec takes: its default (with "on"), the values at
+// each end of its range, and the values just past them and of the wrong
+// kind, which are rejected.
+static void test_rlamc_parse_keys(void) {
+  RlamcLevel defaults;
+  rlamc_level_set_defaults(&defaults);
+  const RlamcLevel on = rlamc_test_parsed_level("on");
+  assert(on.plies_mask == RLAMC_DEFAULT_PLIES_MASK);
+  assert(on.num_candidates == RLAMC_DEFAULT_CANDIDATES);
+  assert(on.num_samples == RLAMC_DEFAULT_SAMPLES);
+  assert(on.horizon_plies == RLAMC_DEFAULT_PLIES);
+  assert(on.margin == RLAMC_DEFAULT_MARGIN);
+  assert(on.alloc == RLAMC_ALLOC_UNIFORM && on.race_z == defaults.race_z);
+  assert(on.switch_margin == 0.0 && !on.share && on.decision_cache);
+  assert(on.universe == 0 && on.static_seeds == RLAMC_DEFAULT_STATIC_SEEDS);
+  assert(on.lamc_search && on.pool_size == RLAMC_DEFAULT_POOL_SIZE);
+  assert(on.keep == RLAMC_DEFAULT_KEEP && on.rounds == RLAMC_DEFAULT_ROUNDS);
+  assert(on.ucb_beta == defaults.ucb_beta && !on.paired && !on.skip_finish);
+
+  // Integer keys at both ends of their ranges, and past them.
+  const RlamcTestIntKey int_keys[] = {
+      {"k", 1, RLAMC_MAX_CANDIDATES},    {"m", 1, RLAMC_MAX_SAMPLES},
+      {"h", 0, RLAMC_MAX_PLIES},         {"margin", 0, 1000},
+      {"pool", 2, RLAMC_MAX_POOL_SIZE},  {"keep", 1, RLAMC_MAX_POOL_SIZE},
+      {"rounds", 1, RLAMC_MAX_ROUNDS},   {"universe", 0, RLAMC_MAX_UNIVERSE},
+      {"seeds", 1, RLAMC_MAX_CANDIDATES}};
+  for (int key_idx = 0; key_idx < (int)(sizeof(int_keys) / sizeof(int_keys[0]));
+       key_idx++) {
+    const RlamcTestIntKey *key = &int_keys[key_idx];
+    for (int end_idx = 0; end_idx < 2; end_idx++) {
+      const int value = end_idx == 0 ? key->min : key->max;
+      char *spec = get_formatted_string("lamc=0,%s=%d", key->key, value);
+      const RlamcLevel level = rlamc_test_parsed_level(spec);
+      free(spec);
+      int parsed = 0;
+      if (strings_equal(key->key, "k")) {
+        parsed = level.num_candidates;
+      } else if (strings_equal(key->key, "m")) {
+        parsed = level.num_samples;
+      } else if (strings_equal(key->key, "h")) {
+        parsed = level.horizon_plies;
+      } else if (strings_equal(key->key, "margin")) {
+        parsed = level.margin;
+      } else if (strings_equal(key->key, "pool")) {
+        parsed = level.pool_size;
+      } else if (strings_equal(key->key, "keep")) {
+        parsed = level.keep;
+      } else if (strings_equal(key->key, "rounds")) {
+        parsed = level.rounds;
+      } else if (strings_equal(key->key, "universe")) {
+        parsed = level.universe;
+      } else {
+        parsed = level.static_seeds;
+      }
+      assert(parsed == value);
+      char *past = get_formatted_string(
+          "%s=%d", key->key, end_idx == 0 ? key->min - 1 : key->max + 1);
+      assert(rlamc_test_spec_rejected(past));
+      free(past);
+    }
+    char *word = get_formatted_string("%s=x", key->key);
+    assert(rlamc_test_spec_rejected(word));
+    free(word);
+  }
+
+  // Switches: 0 or 1, nothing else.
+  assert(!rlamc_test_parsed_level("lamc=0").lamc_search);
+  assert(rlamc_test_parsed_level("lamc=1").lamc_search);
+  assert(rlamc_test_parsed_level("fin=0").skip_finish);
+  assert(!rlamc_test_parsed_level("fin=1").skip_finish);
+  assert(rlamc_test_parsed_level("pair=1").paired);
+  assert(!rlamc_test_parsed_level("pair=0").paired);
+  assert(!rlamc_test_parsed_level("dcache=0").decision_cache);
+  assert(rlamc_test_parsed_level("dcache=1").decision_cache);
+  assert(rlamc_test_parsed_level("lamc=0,share=1").share);
+  assert(!rlamc_test_parsed_level("share=0").share);
+  const char *const switches[] = {"lamc", "fin", "pair", "dcache", "share"};
+  const char *const bad_values[] = {"2", "-1", "x"};
+  for (int switch_idx = 0; switch_idx < 5; switch_idx++) {
+    for (int bad_idx = 0; bad_idx < 3; bad_idx++) {
+      char *spec = get_formatted_string("%s=%s", switches[switch_idx],
+                                        bad_values[bad_idx]);
+      assert(rlamc_test_spec_rejected(spec));
+      free(spec);
+    }
+  }
+
+  // Real-valued keys.
+  assert(rlamc_test_parsed_level("z=2.5").race_z == 2.5);
+  assert(rlamc_test_parsed_level("switch=-0.25").switch_margin == -0.25);
+  assert(rlamc_test_parsed_level("beta=0").ucb_beta == 0.0);
+  assert(rlamc_test_spec_rejected("z=x"));
+  assert(rlamc_test_spec_rejected("switch=x"));
+  assert(rlamc_test_spec_rejected("beta=x"));
+
+  // alloc: uniform or race.
+  assert(rlamc_test_parsed_level("alloc=race").alloc == RLAMC_ALLOC_RACE);
+  assert(rlamc_test_parsed_level("alloc=uniform").alloc == RLAMC_ALLOC_UNIFORM);
+  assert(rlamc_test_spec_rejected("alloc=x"));
+
+  // plies: plies 0 to RLAMC_MAX_PLY_INDEX joined by '+'.
+  assert(rlamc_test_parsed_level("plies=0").plies_mask == 1U);
+  char *highest = get_formatted_string("plies=1+%d", RLAMC_MAX_PLY_INDEX);
+  assert(rlamc_test_parsed_level(highest).plies_mask ==
+         (2U | (1U << RLAMC_MAX_PLY_INDEX)));
+  free(highest);
+  char *past_ply = get_formatted_string("plies=%d", RLAMC_MAX_PLY_INDEX + 1);
+  assert(rlamc_test_spec_rejected(past_ply));
+  free(past_ply);
+  assert(rlamc_test_spec_rejected("plies=-1"));
+  assert(rlamc_test_spec_rejected("plies=x"));
+
+  // Removed keys and malformed settings.
+  const char *const removed[] = {"dyn=1",     "step=2",   "stop=1",
+                                 "cycle=1",   "cv=1",     "finalists=5",
+                                 "stage=0.5", "maxbag=7", "minbag=1"};
+  for (int removed_idx = 0; removed_idx < 9; removed_idx++) {
+    assert(rlamc_test_spec_rejected(removed[removed_idx]));
+  }
+  assert(rlamc_test_spec_rejected("k=2=3"));
+}
+
 static void test_rlamc_parse(void) {
   RlamcArgs args;
   ErrorStack *error_stack = error_stack_create();
@@ -2754,6 +2905,7 @@ static void test_rlamc_sim_defaults(void) {
 
 void test_rlamc(void) {
   test_rlamc_parse();
+  test_rlamc_parse_keys();
   test_rlamc_sim_defaults();
   test_rlamc_ended_rollout_scored_as_finish();
   test_rlamc_late_game_caches();
