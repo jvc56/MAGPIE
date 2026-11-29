@@ -44,7 +44,8 @@ typedef struct LamcArgs {
   // surrogate means are fewest standard deviations from the cut. On by
   // default: without it the search may stop after a fraction of its share,
   // with a few samples a play, and miss strong plays that static equity
-  // ranks low, such as exchanges (RLAMC.md, log 78).
+  // ranks low, such as exchanges (docs/lamc-plan.md, "Measurements behind
+  // the defaults").
   bool refine;
   // The surrogate's length scale, in standard deviations of each feature. Fits
   // choose among multiples of it by marginal likelihood.

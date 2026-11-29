@@ -566,7 +566,8 @@ defaults have changed since: the search now considers every play
 (`-lamcuniverse` 100000; `-lamcfloor`, since removed, was raised to 1000)
 at any bag (`-lamcmaxbag` 1000), sample reuse (`-lamcreuse`) was removed
 because it caused the bag 12–19 loss, and `-lamcrefine` is on. [How a search runs](#how-a-search-runs)
-gives the current defaults, and `RLAMC.md` the current results.
+gives the current defaults, and [Measurements behind the
+defaults](#measurements-behind-the-defaults) the runs that set them.
 
 Phase 1 works, and it helps only a little and only late in the game.
 
@@ -593,8 +594,9 @@ Phase 1 works, and it helps only a little and only late in the game.
   the surrogate is no better than static equity), acquisition by upper
   confidence bound rather than the slides' gradient step, keeping static
   equity's best plays in the pool and among the candidates, and letting the
-  sim continue the search's samples (since turned off: it caused the bag
-  12–19 loss, `RLAMC.md`).
+  sim continue the search's samples (since removed: it caused the bag
+  12–19 loss; see [Measurements behind the
+  defaults](#measurements-behind-the-defaults)).
 
 Against the plan's acceptance criteria: the `lamc` test passes (with the
 sanitizers), and every file builds with `BOARD_DIM=21` and for Windows;
@@ -1600,8 +1602,9 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
 
 - `-rlamc <spec>` (and `-rlamc1`, `-rlamc2` in autoplay): `off`; `on`,
   the defaults (`plies=0+1,lamc=1,dcache=1,m=4,h=5,fin=1`; the best
-  setting measured had `h=1` and `fin=0`, but before the surrogate fix of
-  `RLAMC.md` logs 78–80, and `h=5` and `fin=1` have not been gated since);
+  setting measured had `h=1` and `fin=0`, but before the surrogate fix,
+  and `h=5` and `fin=1` have not been gated since; see [Measurements
+  behind the defaults](#measurements-behind-the-defaults));
   or comma-separated `key=value`
   settings that change the defaults: `plies` (joined by `+`; 0 is the
   reply to the candidate), `k` (candidates), `m` (recursive rollouts each), `h`
@@ -1702,10 +1705,55 @@ levels never disturb one another.
   settings' plays at bag 2 (`rlamcpeg`, `rlamcpegm`), and per-rollout data
   (`rlamcvar`).
 
-### Results
+### Measurements behind the defaults
 
-The results, the current defaults and the log of every run are in
-`RLAMC.md` at the repository root.
+The runs that set today's defaults, in brief. Strength is continuation
+regret (`rlamccr`): where two settings choose different plays, both plays
+are played to the end many times on common random numbers by a fixed
+engine, and a setting's result is its play's mean result, in win%
+points per position.
+
+- **Where RLAMC helps.** `-lamc true -rlamc on` (then `h=1,fin=0`, 8,000
+  rollouts) against the standard sim at 50,000, 128 continuations: at bag
+  4-7, +0.41 win% per position (SE 0.20, 180 positions), at 108 s per
+  choice against 11 s. No gain at 8 tiles or more: bag 8-11 -0.29 (0.24),
+  12-15 +0.12 (0.15), 16-19 +0.06 (0.29), 20-27 -0.58 (0.37), 60
+  positions each. A depth 1 gate by the rollout ply's bag (`maxbag=7`,
+  since removed) was no better: 8-11 +0.12 (0.18), 12-15 +0.02 (0.16).
+  Bag 1-3 is left to the pre-endgame solver.
+- **The depth 0 search over every play, at any bag.** Phase 1's replay
+  suggested searching only with 20 or fewer tiles in the bag, with a
+  search of the plays within 30 points of the best. The recursive search
+  runs used the search over every play at every bag; at bag 2,
+  against PEG, it neither helped nor hurt RLAMC (-0.03, SE 0.09).
+- **No reuse of the search's samples.** With the sim's results starting
+  from the search's samples while BAI started from zero, a play kept for a
+  few lucky search samples was set aside by BAI and still chosen on its
+  mixed mean: at bag 15 the sim chose 12E ARRAS on 16 rollouts over a
+  play with 580, and at bag 11 14D DEV on 16 over one with 1,393. That was the bag
+  12-19 loss; the sim now starts afresh, from a salted seed.
+- **The surrogate's signal variance by likelihood.** The surrogate's
+  signal variance was a moment estimate (the residuals' variance less the
+  noise), which came out negative and was floored, so every prediction was
+  the line in static equity: at 55430/21 (bag 7) the 101 plays handed on
+  were exactly the top 101 by static equity, and the strong exchanges
+  (EELLT 162nd, EELLNT 179th, AEELLNT 197th) were dropped. Both depths now
+  choose it among fixed values, 1e-5 to 0.1, by marginal likelihood. At
+  depth 1 the fix raised the share of decisions that leave the top static
+  play from 27% to 67% at bag 5, and from 13% to 27% at bag 12.
+- **Refinement (`-lamcrefine`, on).** Without it the depth 0 search
+  stopped after 256-672 of its 2,400 rollouts, with its top plays stable
+  after a few samples each. With it, after the fix above, the handoff at
+  55430/21 held every strong exchange (AEELLNT 2nd at 87.6 win%, EELLT 6th
+  at 86.2, behind B6 ALLEE at 89.1). It costs about 1.10 times the time
+  per choice at bag 4-7.
+- **Depth 1's horizon and finish (`h=5,fin=1`).** Not gated since the
+  surrogate fix. The best setting measured before it was `h=1,fin=0`. At
+  two of Nigel Richards's positions, after the fix, his play's deficit to
+  each setting's choice (win%; standard sim, then `h=1,fin=0`, `h=1,fin=1`,
+  `h=2,fin=0`, `h=2,fin=1`, `h=5,fin=1`): 55430/21 (bag 7, his exch EELLT)
+  10.9, 5.8, 1.5, 0.9, 0.5, 1.7; 60822/22 (bag 5, his 13H REO) 12.9, 0.0,
+  5.8, 7.5, 11.4, 12.3. `h=5` with the finish is Josh's choice.
 
 ---
 

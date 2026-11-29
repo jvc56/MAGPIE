@@ -35,10 +35,9 @@ enum {
   LAMC_MAX_ROUNDS = 1000,
   LAMC_MAX_UNIVERSE = 100000,
   // By default LAMC considers every play: no limit on their number or on
-  // the bag.
-  // The recursive search work found the search over every play at any bag
-  // best (RLAMC.md); the replay that first suggested 20 tiles had a
-  // narrower search.
+  // the bag. The recursive search runs used the search over every play at
+  // every bag; Phase 1's replay, which suggested 20 tiles, had a narrower
+  // search (docs/lamc-plan.md, "Measurements behind the defaults").
   LAMC_DEFAULT_MAX_UNIVERSE = LAMC_MAX_UNIVERSE,
   LAMC_MAX_EVALUATED = 2048,
   // A bag limit at least this large never stops a search.

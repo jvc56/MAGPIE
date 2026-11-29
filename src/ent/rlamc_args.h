@@ -39,12 +39,13 @@ enum {
   // The most levels of recursive search: a level's recursive rollouts may
   // choose plays by a search of the next level.
   RLAMC_MAX_DEPTH = 4,
-  // The defaults (RLAMC.md): a LAMC search at rollout plies 0 and 1 (bits 0
-  // and 1), 4 rollouts a play, decisions cached; rollouts that reach an empty
-  // bag play the game out (skip_finish off), and a recursive rollout plays 5
-  // static plies after its play. The best setting measured before the
-  // surrogate fix (RLAMC.md logs 78-80) had h=1 and the finish off; h=5 and
-  // the finish have not been gated since.
+  // The defaults: a LAMC search at rollout plies 0 and 1 (bits 0 and 1), 4
+  // rollouts a play, decisions cached; rollouts that reach an empty bag play
+  // the game out (skip_finish off), and a recursive rollout plays 5 static
+  // plies after its play. The best setting measured before the surrogate's
+  // signal variance was fixed had h=1 and the finish off; h=5 and the finish
+  // have not been gated since (docs/lamc-plan.md, "Measurements behind the
+  // defaults").
   RLAMC_DEFAULT_PLIES_MASK = 3,
   // The sim's own defaults while RLAMC is on, for the values the user has
   // not set: a per-play minimum of 50 rollouts (the standard sim's 500 would
