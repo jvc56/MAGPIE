@@ -670,13 +670,14 @@ void test_rlamc_cr(void) {
 }
 
 // A fingerprint of a recursive sim's results, of cgp (a cgp command) with
-// extra settings, its totals in *totals_out if not NULL.
+// extra settings, which give its iterations, its totals in *totals_out if
+// not NULL.
 static uint64_t rlamc_test_sim_of(const int num_threads, const char *cgp,
                                   const char *extra, const char *rlamc,
                                   RlamcTotals *totals_out) {
   char *settings = get_formatted_string(
       "set -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-numplays 5 -plies 3 -threads %d -iterations 300 "
+      "-numplays 5 -plies 3 -threads %d "
       "-minplayiterations 10 -scond none -tlim 0 -seed 42 -sinfer false "
       "-savesettings false -hr false %s -rlamc %s",
       num_threads, extra, rlamc);
@@ -729,12 +730,6 @@ static uint64_t rlamc_test_sim_of(const int num_threads, const char *cgp,
   return hash;
 }
 
-// A fingerprint of a recursive sim of JOSH2_CGP.
-static uint64_t rlamc_test_sim(const int num_threads, const char *rlamc) {
-  return rlamc_test_sim_of(num_threads, "cgp " JOSH2_CGP, "-lamc false", rlamc,
-                           NULL);
-}
-
 // The settings users run, -lamc true with -rlamc on, at 4 in the bag, where
 // depth 1 rollouts finish the game and the finish, rollout and decision
 // caches are in use: the same results at 1 and 4 threads, whose workers fill
@@ -745,7 +740,7 @@ static void test_rlamc_late_game_caches(void) {
       "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
       "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
       "12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 -lex CSW24";
-  const char *extra = "-lamc true -lamcpool 8 -sfinish true";
+  const char *extra = "-lamc true -lamcpool 8 -sfinish true -iterations 300";
   // With the defaults (h=5), depth 1 games end inside the horizon, from
   // rollouts the rollout cache holds; with h=1 they finish, from the finish
   // cache.
@@ -2711,21 +2706,36 @@ void test_rlamc(void) {
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
   test_rlamc_autoplay_player_settings();
-  const char *const specs[] = {
-      "off",
-      "on",
-      "plies=0,lamc=0,k=4,m=3,h=1,dcache=0",
-      "plies=0+1,lamc=0,k=3,m=2,h=2,alloc=race,z=1,dcache=0",
-      "plies=0+1,lamc=0,k=5,m=4,share=1,dcache=0",
-      "plies=0+1,lamc=0,k=4,m=3,dcache=1",
-      "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,dcache=0",
-      "plies=0,lamc=0,k=3,m=2,h=1,dcache=0/plies=0,k=2,m=1,dcache=1",
-      "plies=0,lamc=1,pool=4,keep=2,rounds=2,m=2,dcache=1/plies=0,lamc=0,k=2",
-      "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,pair=1,dcache=0"};
+  // Each spec gives the same results at 1 and 4 threads: without the depth
+  // 0 search, and on the path users run, -lamc true with -sfinish, where the
+  // depth 0 search's own rollouts make depth 1 decisions.
+  const char *const lamc_off = "-lamc false -iterations 300";
+  const char *const lamc_on =
+      "-lamc true -lamcpool 8 -sfinish true -iterations 150";
+  const char *const specs[][2] = {
+      {lamc_off, "off"},
+      {lamc_off, "on"},
+      {lamc_off, "plies=0,lamc=0,k=4,m=3,h=1,dcache=0"},
+      {lamc_off, "plies=0+1,lamc=0,k=3,m=2,h=2,alloc=race,z=1,dcache=0"},
+      {lamc_off, "plies=0+1,lamc=0,k=5,m=4,share=1,dcache=0"},
+      {lamc_off, "plies=0+1,lamc=0,k=4,m=3,dcache=1"},
+      {lamc_off, "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,dcache=0"},
+      {lamc_off,
+       "plies=0,lamc=0,k=3,m=2,h=1,dcache=0/plies=0,k=2,m=1,dcache=1"},
+      {lamc_off,
+       "plies=0,lamc=1,pool=4,keep=2,rounds=2,m=2,dcache=1/plies=0,lamc=0,k=2"},
+      {lamc_off, "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,pair=1,dcache=0"},
+      // The user's defaults, at fewer iterations: the depth 0 search's first
+      // round and BAI's minimum.
+      {"-lamc true -lamcpool 8 -sfinish true -iterations 60", "on"},
+      {lamc_on, "h=1,fin=0"},
+      {lamc_on, "plies=0,pool=4,rounds=2,m=2/plies=0,m=1,pool=2,rounds=1"}};
   for (int spec_idx = 0; spec_idx < (int)(sizeof(specs) / sizeof(specs[0]));
        spec_idx++) {
-    const uint64_t one = rlamc_test_sim(1, specs[spec_idx]);
-    const uint64_t several = rlamc_test_sim(4, specs[spec_idx]);
+    const uint64_t one = rlamc_test_sim_of(
+        1, "cgp " JOSH2_CGP, specs[spec_idx][0], specs[spec_idx][1], NULL);
+    const uint64_t several = rlamc_test_sim_of(
+        4, "cgp " JOSH2_CGP, specs[spec_idx][0], specs[spec_idx][1], NULL);
     assert(one == several);
   }
 }
