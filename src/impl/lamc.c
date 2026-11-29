@@ -118,8 +118,6 @@ struct LamcCtx {
   // How many of the candidates hold places reserved whatever their score:
   // the top plays by static equity.
   int num_reserved_candidates;
-  // Whether the last fit succeeded; if not, predictions are the prior mean.
-  bool fitted;
 };
 
 static void lamc_ctx_free_buffers(LamcCtx *ctx) {
@@ -450,6 +448,8 @@ static void lamc_mark_pool_evaluated(LamcCtx *ctx) {
 }
 
 // The surrogate's mean, and optionally its variance, at a universe play.
+// After a fit that failed, the process keeps no points (gp_fit), so this is
+// the prior mean, with the prior's variance.
 static void lamc_predict(LamcCtx *ctx, const int play_idx, double *mean,
                          double *variance) {
   double residual = 0.0;
@@ -547,10 +547,9 @@ static void lamc_fit(LamcCtx *ctx) {
     ctx->gp_num_dims = num_columns;
   }
   const bool fitted = gp_fit_by_likelihood(
-      ctx->gp, GP_KERNEL_MATERN52, 0.0, ctx->inverse_length_scales,
+      ctx->gp, GP_KERNEL_MATERN52, ctx->inverse_length_scales,
       lamc_length_scale_multiples, LAMC_NUM_LENGTH_SCALE_MULTIPLES,
       ctx->gp_points, ctx->gp_values, ctx->gp_noise, num_evaluated);
-  ctx->fitted = fitted;
 
   // Rank by the surrogate's mean; by the raw mean if no fit succeeded. Ties
   // keep the order of static equity, the universe's order.
@@ -1021,11 +1020,9 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
     }
   }
   move_list_set_rack(ctx->finalists, move_list_get_rack(sim_args->move_list));
-  report->num_evaluated = ctx->num_evaluated;
   report->num_rounds = rounds;
   report->explore_rollouts = lamc_get_search_rollouts(ctx);
   report->explore_seconds = ctimer_elapsed_seconds(&timer);
-  report->num_finalists = count;
 
   atomic_fetch_add(&lamc_total_searches, 1);
   atomic_fetch_add(&lamc_total_rounds, (uint64_t)rounds);

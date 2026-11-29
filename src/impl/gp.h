@@ -30,14 +30,14 @@ bool gp_fit(GaussianProcess *gp, const GaussianProcessParams *params,
             const double *points, const double *values,
             const double *noise_variances, int num_points);
 
-// Fits as gp_fit does, with the kernel and prior mean given, choosing two
+// Fits as gp_fit does, with the kernel given and a prior mean of 0 (both
+// LAMC searches take their prior line off the values first), choosing two
 // hyperparameters by log marginal likelihood: the signal variance, among
 // fixed values for values on the scale of win percentages (from 0 to 1),
 // and a multiple of the length scales of base_inverse_length_scales (one
 // per dimension), among the num_length_multiples length_multiples. Returns
 // false if no choice fits.
 bool gp_fit_by_likelihood(GaussianProcess *gp, gp_kernel_t kernel,
-                          double prior_mean,
                           const double *base_inverse_length_scales,
                           const double *length_multiples,
                           int num_length_multiples, const double *points,

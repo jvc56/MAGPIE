@@ -206,7 +206,6 @@ static void gp_set_trial_length_scales(GaussianProcess *gp,
 }
 
 bool gp_fit_by_likelihood(GaussianProcess *gp, const gp_kernel_t kernel,
-                          const double prior_mean,
                           const double *base_inverse_length_scales,
                           const double *length_multiples,
                           const int num_length_multiples, const double *points,
@@ -216,7 +215,7 @@ bool gp_fit_by_likelihood(GaussianProcess *gp, const gp_kernel_t kernel,
       .kernel = kernel,
       .inverse_length_scales = gp->trial_inverse_length_scales,
       .signal_variance = gp_signal_variances[0],
-      .prior_mean = prior_mean,
+      .prior_mean = 0.0,
   };
   int best_signal = -1;
   int best_length = -1;

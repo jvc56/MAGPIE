@@ -199,8 +199,8 @@ static void test_gp_fit_by_likelihood(void) {
   assert(value_squares / LAMC_TEST_LIKELIHOOD_POINTS < 0.02);
   const double unit_scale[1] = {1.0};
   const double multiples[3] = {1.0, 2.0, 4.0};
-  assert(gp_fit_by_likelihood(gp, GP_KERNEL_MATERN52, 0.0, unit_scale,
-                              multiples, 3, points, values, noise,
+  assert(gp_fit_by_likelihood(gp, GP_KERNEL_MATERN52, unit_scale, multiples, 3,
+                              points, values, noise,
                               LAMC_TEST_LIKELIHOOD_POINTS));
   // The signal's peak, at 3 pi, and its trough, at 9 pi.
   const double peak = 9.42477796;
@@ -345,7 +345,7 @@ static void test_gp_log_marginal_likelihood(void) {
   gp_destroy(gp);
 }
 
-// Values that are only noise about the prior mean: the likelihood must
+// Values that are only noise about the prior mean of 0: the likelihood must
 // prefer a small signal variance, so the fit shrinks every prediction to
 // the prior mean instead of following each value's noise. A likelihood that
 // always preferred the largest signal variance would predict about each
@@ -356,29 +356,27 @@ static void test_gp_fit_by_likelihood_on_noise(void) {
   double values[LAMC_TEST_LIKELIHOOD_POINTS];
   double noise[LAMC_TEST_LIKELIHOOD_POINTS];
   uint64_t state = 2024;
-  const double prior_mean = 0.5;
   // Uniform noise on [-0.245, 0.245] has a variance of 0.02.
   const double noise_variance = 0.02;
   const double half_width = sqrt(3.0 * noise_variance);
   for (int point_idx = 0; point_idx < LAMC_TEST_LIKELIHOOD_POINTS;
        point_idx++) {
     points[point_idx] = point_idx;
-    values[point_idx] =
-        prior_mean + (2.0 * lamc_test_uniform(&state) - 1.0) * half_width;
+    values[point_idx] = (2.0 * lamc_test_uniform(&state) - 1.0) * half_width;
     noise[point_idx] = noise_variance;
   }
   const double unit_scale[1] = {1.0};
   const double multiples[3] = {1.0, 2.0, 4.0};
-  assert(gp_fit_by_likelihood(gp, GP_KERNEL_MATERN52, prior_mean, unit_scale,
-                              multiples, 3, points, values, noise,
+  assert(gp_fit_by_likelihood(gp, GP_KERNEL_MATERN52, unit_scale, multiples, 3,
+                              points, values, noise,
                               LAMC_TEST_LIKELIHOOD_POINTS));
   double largest_shift = 0.0;
   for (int point_idx = 0; point_idx < LAMC_TEST_LIKELIHOOD_POINTS;
        point_idx++) {
     double mean;
     gp_predict(gp, &points[point_idx], &mean, NULL);
-    if (fabs(mean - prior_mean) > largest_shift) {
-      largest_shift = fabs(mean - prior_mean);
+    if (fabs(mean) > largest_shift) {
+      largest_shift = fabs(mean);
     }
   }
   // The noise moves values by up to 0.245. The fit moves no prediction by
@@ -411,8 +409,8 @@ static void test_gp_bounds(void) {
   for (int kernel_idx = 0; kernel_idx < 2; kernel_idx++) {
     GaussianProcess *gp =
         gp_create(LAMC_TEST_BOUND_POINTS, LAMC_TEST_BOUND_DIMS);
-    assert(gp_fit_by_likelihood(gp, kernels[kernel_idx], 0.0, base_scales,
-                                multiples, 3, points, values, noise,
+    assert(gp_fit_by_likelihood(gp, kernels[kernel_idx], base_scales, multiples,
+                                3, points, values, noise,
                                 LAMC_TEST_BOUND_POINTS));
     double mean_bound = 0.0;
     double variance_bound = 0.0;
@@ -2333,9 +2331,9 @@ static double lamc_test_refit(const LamcCtx *ctx, const SimArgs *sim_args,
     inverse_length_scales[column] = 1.0 / args->length_scale;
   }
   GaussianProcess *gp = gp_create(num_evaluated, num_columns);
-  assert(gp_fit_by_likelihood(gp, GP_KERNEL_MATERN52, 0.0,
-                              inverse_length_scales, multiples, num_multiples,
-                              points, values, noise, num_evaluated));
+  assert(gp_fit_by_likelihood(gp, GP_KERNEL_MATERN52, inverse_length_scales,
+                              multiples, num_multiples, points, values, noise,
+                              num_evaluated));
   for (int play_idx = 0; play_idx < num_plays; play_idx++) {
     double residual = 0.0;
     gp_predict(gp, embedding + (ptrdiff_t)play_idx * num_columns, &residual,

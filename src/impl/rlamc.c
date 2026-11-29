@@ -1499,7 +1499,7 @@ static bool rlamc_fit(RlamcWorker *worker, const RlamcLevel *args,
     worker->inverse_length_scales[column] = 1.0 / RLAMC_LENGTH_SCALE;
   }
   return gp_fit_by_likelihood(
-      worker->gp, GP_KERNEL_MATERN52, 0.0, worker->inverse_length_scales,
+      worker->gp, GP_KERNEL_MATERN52, worker->inverse_length_scales,
       rlamc_length_multiples,
       (int)(sizeof(rlamc_length_multiples) / sizeof(rlamc_length_multiples[0])),
       worker->gp_points, worker->gp_values, worker->gp_noise, num_evaluated);

@@ -2343,8 +2343,8 @@ static double rlamc_test_refit(const RlamcTestGapProbe *probe,
   }
   GaussianProcess *gp = gp_create(num_evaluated, num_columns);
   const bool fitted = gp_fit_by_likelihood(
-      gp, GP_KERNEL_MATERN52, 0.0, inverse_length_scales, multiples,
-      num_multiples, points, values, noise, num_evaluated);
+      gp, GP_KERNEL_MATERN52, inverse_length_scales, multiples, num_multiples,
+      points, values, noise, num_evaluated);
   assert(fitted);
   for (int play_idx = 0; play_idx < num_plays; play_idx++) {
     double residual = 0.0;

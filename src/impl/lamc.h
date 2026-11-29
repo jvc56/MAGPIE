@@ -88,15 +88,13 @@ uint64_t lamc_get_search_rollouts(const LamcCtx *ctx);
 
 // What one search did.
 typedef struct LamcReport {
-  // The plays the search considered and evaluated.
+  // The plays the search considered, and its rounds.
   int num_universe;
-  int num_evaluated;
   int num_rounds;
   uint64_t explore_rollouts;
   double explore_seconds;
   // The candidates it chose that are not among the plays a sim without LAMC
   // would simulate.
-  int num_finalists;
   int finalists_outside_static;
 } LamcReport;
 
