@@ -1448,8 +1448,11 @@ static void test_rlamc_parse_keys(void) {
   assert(!on.length_scale_4x);
   assert(rlamc_test_parsed_level("ls4=1").length_scale_4x);
   assert(!rlamc_test_parsed_level("ls4=0").length_scale_4x);
-  const char *const switches[] = {"lamc",   "fin",   "pair",
-                                  "dcache", "share", "ls4"};
+  assert(!on.skip_twins);
+  assert(rlamc_test_parsed_level("twin=1").skip_twins);
+  assert(!rlamc_test_parsed_level("twin=0").skip_twins);
+  const char *const switches[] = {"lamc",  "fin", "pair", "dcache",
+                                  "share", "ls4", "twin"};
   const char *const bad_values[] = {"2", "-1", "x"};
   for (int switch_idx = 0;
        switch_idx < (int)(sizeof(switches) / sizeof(switches[0]));
@@ -2481,6 +2484,12 @@ static void test_rlamc_empty_bag_chosen_by_exact_values(void) {
   config_destroy(config);
 }
 
+// CSW24 game 60822 at turn 22, bag 5, with the opponent's rack unknown.
+#define RLAMC_TEST_60822_CGP                                                   \
+  "CUMIN1OXO6/W4TRUEING3/MANATIS4L3/3J6NA3/2DIRT3GODS2/2U5DIV1T2/"             \
+  "2E3Q3A1A2/6IFF1T1R2/2POA2LI1E1K2/1ZA1BYGONEs1E2/2HOYA1BA3R2/"               \
+  "3DEEV1L1WUS2/15/15/15 CEINORS/ 344/376 0 -lex CSW24;"
+
 // A bag-6 position from a depth 1 rollout of NWL23 game 55430 at turn 21.
 #define RLAMC_TEST_BAG6_CGP                                                    \
   "VIRGA2O3V3/4BARITONES2/2J4D3GO2/2UMMA1I2HAW2/2D1aL1AG1ON3/2Y1C3OHO4/"       \
@@ -2504,6 +2513,56 @@ static void test_rlamc_noisy_twins_ranked_by_surrogate(void) {
   assert(strcmp(choice, "H12 CAIN") == 0);
   free(choice);
   config_destroy(config);
+}
+
+// How many plays a depth 1 LAMC search of 60822's position, with spec,
+// evaluated after its first pool at the embedding row of another evaluated
+// play, over RLAMC_TEST_LAMC_SEEDS seeds; and the plays it evaluated after
+// its first pool, in *new_plays.
+static int rlamc_test_twins_added(const char *spec, int *new_plays) {
+  RlamcTestGapProbe probe;
+  rlamc_test_gap_probe_create_with(&probe, "", "cgp " RLAMC_TEST_60822_CGP,
+                                   spec, false);
+  const int pool_size = probe.args.levels[0].pool_size;
+  int twins = 0;
+  *new_plays = 0;
+  for (uint64_t seed = 1; seed <= RLAMC_TEST_LAMC_SEEDS; seed++) {
+    rlamc_choose_move(probe.worker, &probe.args, &probe.eval, probe.game, seed,
+                      NULL);
+    const int num_columns = rlamc_get_num_columns(probe.worker);
+    const int num_evaluated = rlamc_get_num_evaluated(probe.worker);
+    for (int eval_idx = pool_size; eval_idx < num_evaluated; eval_idx++) {
+      (*new_plays)++;
+      const double *row = rlamc_get_embedding_row(
+          probe.worker, rlamc_get_evaluated(probe.worker, eval_idx));
+      for (int other_idx = 0; other_idx < num_evaluated; other_idx++) {
+        if (other_idx != eval_idx &&
+            memcmp(
+                row,
+                rlamc_get_embedding_row(
+                    probe.worker, rlamc_get_evaluated(probe.worker, other_idx)),
+                sizeof(double) * (size_t)num_columns) == 0) {
+          twins++;
+          break;
+        }
+      }
+    }
+  }
+  rlamc_test_gap_probe_destroy(&probe);
+  return twins;
+}
+
+// With twin=1 and tiles in the bag, a depth 1 LAMC search's rounds add no
+// play at the embedding row of another evaluated play; without it, at 60822
+// (bag 5, rack CEINORS), 8 of their 80 new plays over 8 seeds are such twins.
+static void test_rlamc_lamc_rounds_skip_twins(void) {
+  int new_plays = 0;
+  const int twins_off =
+      rlamc_test_twins_added("plies=0,lamc=1,dcache=0", &new_plays);
+  assert(new_plays > 0 && twins_off > 0);
+  const int twins_on =
+      rlamc_test_twins_added("plies=0,lamc=1,dcache=0,twin=1", &new_plays);
+  assert(new_plays > 0 && twins_on == 0);
 }
 
 // A probe for a depth 1 LAMC search (lamc=1) of the position of cgp (a cgp
@@ -3362,6 +3421,7 @@ void test_rlamc(void) {
   test_rlamc_lamc_prior_line_weighted();
   test_rlamc_lamc_fit_chooses_length_scale();
   test_rlamc_lamc_fit_offers_4x_length_scale();
+  test_rlamc_lamc_rounds_skip_twins();
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
   test_rlamc_autoplay_player_settings();

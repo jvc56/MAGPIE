@@ -1613,7 +1613,9 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   (`uniform` or `race`), `z`, `switch`, `share` (0/1), `dcache` (0/1),
   `lamc` (0/1, with `pool`, `keep`, `rounds`,
   `beta`), `universe`, `seeds`, `fin`, `pair`, and, experimental and
-  off by default, `ls4` (1: the fits also offer 4 times the length scale).
+  off by default, `ls4` (1: the fits also offer 4 times the length scale)
+  and `twin` (1: with tiles in the bag, rounds add at most one play per
+  embedding row, and none at a sampled play's row).
   Levels are
   separated by `/`: each level
   starts from the settings of the one before it, and its search chooses
