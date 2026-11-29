@@ -22,8 +22,8 @@ enum {
   RLAMC_MAX_CANDIDATES = 64,
   RLAMC_MAX_SAMPLES = 4096,
   RLAMC_MAX_PLIES = 16,
-  // The most plays a diverse pick chooses from, and the LAMC search's play
-  // list when RlamcLevel.universe is 0.
+  // The LAMC search's play list when RlamcLevel.universe is 0, and the
+  // most universe may be.
   RLAMC_MAX_UNIVERSE = 5000,
   RLAMC_DEFAULT_STATIC_SEEDS = 3,
   // The LAMC search's bounds and defaults (RlamcLevel.lamc_search).
@@ -99,10 +99,9 @@ typedef struct RlamcLevel {
   // whichever rollout makes it. Late in the game, where few racks are
   // possible, decisions repeat often.
   bool decision_cache;
-  // With universe > 0, the candidates are not the top num_candidates by
-  // static equity but a diverse pick from the top universe: the best
-  // static_seeds, then plays spread over the Phase 1 play embedding by
-  // farthest-point sampling. margin does not apply.
+  // LAMC search only (lamc_search): the most plays searched, best by static
+  // equity first (RLAMC_MAX_UNIVERSE when 0), and the plays of the first
+  // pool taken by static equity (see below).
   int universe;
   int static_seeds;
   // Whether a recursive search is a LAMC search (as Phase 1's, at the root):

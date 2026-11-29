@@ -175,8 +175,7 @@ struct RlamcWorker {
   uint64_t *rollout_keys;
   double *rollout_values;
   // The play features, and the embedding of the generated plays with its
-  // scratch: the LAMC search's (RlamcLevel.lamc_search), which the diverse
-  // pick of top-k candidates (RlamcLevel.universe) also uses.
+  // scratch: the LAMC search's (RlamcLevel.lamc_search).
   bool features[NUMBER_OF_PLAY_FEATURES];
   bool features_ready;
   PlayFeatureCtx feature_ctx;
@@ -547,34 +546,16 @@ static int rlamc_farthest_points(RlamcWorker *worker, const int num_columns,
   return picks;
 }
 
-// Picks the worker's candidates from its generated plays by the play
-// embedding: the best static_seeds plays, then plays spread over the
-// embedding by farthest-point sampling, until there are num_candidates.
-static void rlamc_pick_diverse(RlamcWorker *worker, const RlamcLevel *args,
-                               const Game *game) {
-  const int num_columns = rlamc_embed(worker, game);
-  const int picks = rlamc_farthest_points(
-      worker, num_columns, args->num_candidates, args->static_seeds);
-  worker->num_candidates = 0;
-  for (int pick = 0; pick < picks; pick++) {
-    move_copy(&worker->candidates[worker->num_candidates++],
-              move_list_get_move(worker->candidate_list, worker->pool[pick]));
-  }
-}
-
 // Generates the candidates of the player on turn in game. For a LAMC search
 // (lamc_search), every play up to universe, or RLAMC_MAX_UNIVERSE when it is
 // 0, left in candidate_list for rlamc_choose_lamc. For top-k, up to
-// num_candidates plays by static equity, within margin points of the best,
-// or with a universe, a diverse pick from that many (rlamc_pick_diverse).
+// num_candidates plays by static equity, within margin points of the best.
 static void rlamc_generate_candidates(RlamcWorker *worker,
                                       const RlamcLevel *args,
                                       const Game *game) {
   int capacity = args->num_candidates;
   if (args->lamc_search) {
     capacity = args->universe > 0 ? args->universe : RLAMC_MAX_UNIVERSE;
-  } else if (args->universe > 0) {
-    capacity = args->universe;
   }
   if (worker->candidate_capacity != capacity) {
     move_list_destroy(worker->candidate_list);
@@ -606,10 +587,6 @@ static void rlamc_generate_candidates(RlamcWorker *worker,
     if (count == capacity && move_get_type(last) != GAME_EVENT_PASS) {
       move_set_as_pass(worker->candidate_list->moves[count - 1]);
     }
-    return;
-  }
-  if (args->universe > 0) {
-    rlamc_pick_diverse(worker, args, game);
     return;
   }
   const Equity best =
