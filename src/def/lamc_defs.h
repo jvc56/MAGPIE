@@ -8,6 +8,17 @@ typedef enum {
   GP_KERNEL_SQUARED_EXPONENTIAL,
 } gp_kernel_t;
 
+// How a LAMC search standardizes an embedding column or its static equity
+// (lamc_standardize). The two searches grew apart here; each keeps its own
+// until a measurement says which to use.
+typedef enum {
+  // The depth 0 search's: the mean, then the mean squared deviation from it.
+  LAMC_STANDARDIZE_TWO_PASS,
+  // The depth 1 search's: the mean and the mean square in one pass, the
+  // variance their difference.
+  LAMC_STANDARDIZE_ONE_PASS,
+} lamc_standardize_t;
+
 enum {
   LAMC_DEFAULT_POOL_SIZE = 16,
   LAMC_DEFAULT_KEEP = 4,
@@ -39,5 +50,12 @@ enum {
 #define LAMC_DEFAULT_EXPLORE_SHARE 0.3
 #define LAMC_DEFAULT_LENGTH_SCALE 1.5
 #define LAMC_DEFAULT_UCB_BETA 1.0
+// Both LAMC searches: the floor on a rollout utility's variance (win%
+// blended with spread), the variance assumed before any play has two
+// samples, and the standard deviation below which an embedding column (or
+// static equity) is constant and zeroed.
+#define LAMC_MIN_ROLLOUT_VARIANCE 1e-4
+#define LAMC_DEFAULT_ROLLOUT_VARIANCE 0.1
+#define LAMC_MIN_COLUMN_STDEV 1e-9
 
 #endif

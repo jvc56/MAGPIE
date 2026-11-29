@@ -1,7 +1,6 @@
 #include "rlamc.h"
 
 #include "../def/board_defs.h"
-#include "../def/equity_defs.h"
 #include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
 #include "../def/lamc_defs.h"
@@ -28,7 +27,7 @@
 #include "census_rollout.h"
 #include "gameplay.h"
 #include "gp.h"
-#include "move_gen.h"
+#include "lamc_common.h"
 #include "play_feature_registry.h"
 #include "rack_draw.h"
 #include <math.h>
@@ -61,13 +60,6 @@ enum {
   RLAMC_ROLLOUT_CACHE_BITS = 16,
 };
 
-// A feature column whose standard deviation is below this is constant.
-#define RLAMC_MIN_COLUMN_STDEV 1e-9
-// The LAMC search's rollout variance floor and the rollout variance it
-// assumes before any play has two samples (as Phase 1's, in lamc.c). Its
-// signal variance is chosen by gp_fit_by_likelihood.
-#define RLAMC_MIN_ROLLOUT_VARIANCE 1e-4
-#define RLAMC_DEFAULT_ROLLOUT_VARIANCE 0.1
 // The LAMC search's length scale, in standard deviations of each column.
 #define RLAMC_LENGTH_SCALE 1.5
 // The relative slack on the LAMC search's bound on upper confidence bounds.
@@ -103,25 +95,6 @@ static int rlamc_equity_rank_compare(const void *a, const void *b) {
 // The multiples of RLAMC_LENGTH_SCALE each fit of the LAMC search chooses
 // among.
 static const double rlamc_length_multiples[] = {0.5, 1.0, 2.0};
-
-// Standardizes count values, stride apart: a constant column becomes zeros.
-static void rlamc_standardize(double *values, const int stride,
-                              const int count) {
-  double sum = 0.0;
-  double squares = 0.0;
-  for (int value_idx = 0; value_idx < count; value_idx++) {
-    const double value = values[(ptrdiff_t)value_idx * stride];
-    sum += value;
-    squares += value * value;
-  }
-  const double mean = sum / count;
-  const double variance = squares / count - mean * mean;
-  const double stdev = variance > 0.0 ? sqrt(variance) : 0.0;
-  for (int value_idx = 0; value_idx < count; value_idx++) {
-    double *value = values + (ptrdiff_t)value_idx * stride;
-    *value = stdev < RLAMC_MIN_COLUMN_STDEV ? 0.0 : (*value - mean) / stdev;
-  }
-}
 
 struct RlamcWorker {
   // The level of search the worker makes (an index into RlamcArgs.levels),
@@ -187,8 +160,7 @@ struct RlamcWorker {
   bool *picked;
   // For the LAMC search (RlamcLevel.lamc_search), per generated play: its
   // standardized static equity, its recursive rollouts' sums and count, and
-  // its upper confidence bound; the pool, the evaluated plays, and the
-  // surrogate.
+  // its upper confidence bound; the evaluated plays, and the surrogate.
   double *static_equity;
   double *play_sums;
   double *play_squares;
@@ -206,7 +178,6 @@ struct RlamcWorker {
   int seed_capacity;
   double *seed_effects;
   int *seed_plays;
-  int pool[RLAMC_MAX_UNIVERSE];
   int evaluated[RLAMC_MAX_EVALUATED];
   int num_evaluated;
   double gp_points[RLAMC_MAX_EVALUATED * RLAMC_MAX_COLUMNS];
@@ -433,13 +404,7 @@ static int rlamc_embed(RlamcWorker *worker, const Game *game) {
     error_stack_destroy(error_stack);
     worker->features_ready = true;
   }
-  int num_columns = 0;
-  for (int feature_idx = 0; feature_idx < NUMBER_OF_PLAY_FEATURES;
-       feature_idx++) {
-    if (worker->features[feature_idx]) {
-      num_columns += play_feature_get_num_columns((play_feature_t)feature_idx);
-    }
-  }
+  const int num_columns = lamc_embedding_num_columns(worker->features);
   if (worker->embedding_capacity < count * num_columns ||
       worker->play_capacity < count) {
     free(worker->embedding);
@@ -467,83 +432,12 @@ static int rlamc_embed(RlamcWorker *worker, const Game *game) {
         malloc_or_die(sizeof(RlamcEquityRank) * (size_t)count);
     worker->eval_index = malloc_or_die(sizeof(int) * (size_t)count);
   }
-  double *embedding = worker->embedding;
   play_feature_ctx_init(&worker->feature_ctx, game);
-  int column = 0;
-  for (int feature_idx = 0; feature_idx < NUMBER_OF_PLAY_FEATURES;
-       feature_idx++) {
-    if (!worker->features[feature_idx]) {
-      continue;
-    }
-    const play_feature_t feature = (play_feature_t)feature_idx;
-    play_feature_prepare(feature, &worker->feature_ctx);
-    play_feature_extract(feature, &worker->feature_ctx, plays, num_columns,
-                         embedding + column);
-    const int feature_columns = play_feature_get_num_columns(feature);
-    if (play_feature_get_kind(feature) == PLAY_FEATURE_KIND_CONTINUOUS) {
-      for (int offset = 0; offset < feature_columns; offset++) {
-        rlamc_standardize(embedding + column + offset, num_columns, count);
-      }
-    }
-    column += feature_columns;
-  }
-  play_feature_extract(PLAY_FEATURE_EQUITY, &worker->feature_ctx, plays, 1,
-                       worker->static_equity);
-  rlamc_standardize(worker->static_equity, 1, count);
+  lamc_embed_plays(&worker->feature_ctx, plays, worker->features, num_columns,
+                   LAMC_STANDARDIZE_ONE_PASS, worker->embedding);
+  lamc_static_equity(&worker->feature_ctx, plays, LAMC_STANDARDIZE_ONE_PASS,
+                     worker->static_equity);
   return num_columns;
-}
-
-static double rlamc_distance_squared(const double *first_row,
-                                     const double *second_row,
-                                     const int num_columns) {
-  double distance = 0.0;
-  for (int col = 0; col < num_columns; col++) {
-    const double diff = first_row[col] - second_row[col];
-    distance += diff * diff;
-  }
-  return distance;
-}
-
-// Picks wanted plays of the embedded worker->candidate_list into
-// worker->pool: the first num_seeds (the best by static equity), then each
-// time the play farthest from those already picked.
-static int rlamc_farthest_points(RlamcWorker *worker, const int num_columns,
-                                 const int wanted, int num_seeds) {
-  const int count = move_list_get_count(worker->candidate_list);
-  const double *embedding = worker->embedding;
-  if (num_seeds < 1) {
-    num_seeds = 1;
-  }
-  for (int play_idx = 0; play_idx < count; play_idx++) {
-    worker->min_distance[play_idx] = INFINITY;
-    worker->picked[play_idx] = false;
-  }
-  int picks = 0;
-  for (int pick = 0; pick < wanted && pick < count; pick++) {
-    int chosen = pick;
-    if (pick >= num_seeds) {
-      double farthest = -1.0;
-      for (int play_idx = 0; play_idx < count; play_idx++) {
-        if (!worker->picked[play_idx] &&
-            worker->min_distance[play_idx] > farthest) {
-          farthest = worker->min_distance[play_idx];
-          chosen = play_idx;
-        }
-      }
-    }
-    worker->picked[chosen] = true;
-    worker->pool[picks++] = chosen;
-    const double *chosen_row = embedding + (ptrdiff_t)chosen * num_columns;
-    for (int play_idx = 0; play_idx < count; play_idx++) {
-      const double distance =
-          rlamc_distance_squared(embedding + (ptrdiff_t)play_idx * num_columns,
-                                 chosen_row, num_columns);
-      if (distance < worker->min_distance[play_idx]) {
-        worker->min_distance[play_idx] = distance;
-      }
-    }
-  }
-  return picks;
 }
 
 // Generates the candidates of the player on turn in game. For a LAMC search
@@ -562,31 +456,15 @@ static void rlamc_generate_candidates(RlamcWorker *worker,
     worker->candidate_list = move_list_create(capacity);
     worker->candidate_capacity = capacity;
   }
-  const MoveGenArgs gen_args = {
-      .game = game,
-      .move_list = worker->candidate_list,
-      .move_record_type = MOVE_RECORD_ALL,
-      .move_sort_type = MOVE_SORT_EQUITY,
-      .override_kwg = NULL,
-      .eq_margin_movegen = 0,
-      .target_equity = EQUITY_MAX_VALUE,
-  };
-  generate_moves(&gen_args);
-  move_list_sort_moves(worker->candidate_list);
-  const int count = move_list_get_count(worker->candidate_list);
+  const int count =
+      lamc_generate_plays(game, worker->candidate_list, MOVE_SORT_EQUITY);
   worker->num_candidates = 0;
   if (count == 0) {
     return;
   }
   if (args->lamc_search) {
-    // rlamc_choose_lamc searches the plays as generated. A list filled to
-    // its capacity drops the play of lowest equity as each play past it is
-    // generated, and the pass, generated last, is that play, so it takes the
-    // place of the last play.
-    const Move *last = move_list_get_move(worker->candidate_list, count - 1);
-    if (count == capacity && move_get_type(last) != GAME_EVENT_PASS) {
-      move_set_as_pass(worker->candidate_list->moves[count - 1]);
-    }
+    // rlamc_choose_lamc searches the plays as generated, the pass among them.
+    lamc_keep_pass(worker->candidate_list);
     return;
   }
   const Equity best =
@@ -1352,8 +1230,8 @@ static bool rlamc_paired_estimates(RlamcWorker *worker,
     }
   }
   double paired_variance = residual_squares / dof;
-  if (paired_variance < RLAMC_MIN_ROLLOUT_VARIANCE) {
-    paired_variance = RLAMC_MIN_ROLLOUT_VARIANCE;
+  if (paired_variance < LAMC_MIN_ROLLOUT_VARIANCE) {
+    paired_variance = LAMC_MIN_ROLLOUT_VARIANCE;
   }
   for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
     const int samples = worker->play_counts[worker->evaluated[eval_idx]];
@@ -1425,68 +1303,30 @@ static bool rlamc_fit(RlamcWorker *worker, const RlamcLevel *args,
   double pooled_dof = 0.0;
   for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
     const int play_idx = worker->evaluated[eval_idx];
-    const double num_samples = worker->play_counts[play_idx];
-    const double mean = worker->play_sums[play_idx] / num_samples;
-    if (num_samples > 1) {
-      const double variance =
-          (worker->play_squares[play_idx] / num_samples - mean * mean) *
-          num_samples / (num_samples - 1);
-      pooled_squares += (variance > 0 ? variance : 0.0) * (num_samples - 1);
-      pooled_dof += num_samples - 1;
-    }
-    worker->gp_values[eval_idx] = mean;
+    worker->gp_values[eval_idx] = lamc_pool_samples(
+        worker->play_counts[play_idx], worker->play_sums[play_idx],
+        worker->play_squares[play_idx], &pooled_squares, &pooled_dof);
     memcpy(worker->gp_points + (ptrdiff_t)eval_idx * num_columns,
            worker->embedding + (ptrdiff_t)play_idx * num_columns,
            sizeof(double) * num_columns);
   }
-  double rollout_variance = pooled_dof > 0 ? pooled_squares / pooled_dof
-                                           : RLAMC_DEFAULT_ROLLOUT_VARIANCE;
-  if (rollout_variance < RLAMC_MIN_ROLLOUT_VARIANCE) {
-    rollout_variance = RLAMC_MIN_ROLLOUT_VARIANCE;
-  }
+  const double rollout_variance =
+      lamc_pooled_rollout_variance(pooled_squares, pooled_dof);
   const bool paired =
       args->paired && rlamc_paired_estimates(worker, rollout_variance);
-  double weight_sum = 0.0;
-  double equity_sum = 0.0;
-  double value_sum = 0.0;
-  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
-    const int play_idx = worker->evaluated[eval_idx];
-    if (!paired) {
+  if (!paired) {
+    for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
       worker->gp_noise[eval_idx] =
-          rollout_variance / (double)worker->play_counts[play_idx];
+          rollout_variance /
+          (double)worker->play_counts[worker->evaluated[eval_idx]];
     }
-    const double weight = 1.0 / worker->gp_noise[eval_idx];
-    weight_sum += weight;
-    equity_sum += weight * worker->static_equity[play_idx];
-    value_sum += weight * worker->gp_values[eval_idx];
   }
+  // The twin offsets read the plays' own values, before the line is taken
+  // off them.
   rlamc_set_twin_offsets(worker, num_columns);
-  const double equity_mean = equity_sum / weight_sum;
-  const double value_mean = value_sum / weight_sum;
-  double covariance = 0.0;
-  double equity_variance = 0.0;
-  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
-    const double weight = 1.0 / worker->gp_noise[eval_idx];
-    const double equity_diff =
-        worker->static_equity[worker->evaluated[eval_idx]] - equity_mean;
-    covariance +=
-        weight * equity_diff * (worker->gp_values[eval_idx] - value_mean);
-    equity_variance += weight * equity_diff * equity_diff;
-  }
-  // Static equity is evidence of a play's value, not against it: the line's
-  // slope is at least 0. A negative slope, fit to the noise of a few
-  // samples, would rank the plays lowest by static equity best, and the
-  // search would sample and choose those. Least squares under that
-  // constraint gives a flat line at the weighted mean.
-  worker->mean_slope = equity_variance > 0.0 && covariance > 0.0
-                           ? covariance / equity_variance
-                           : 0.0;
-  worker->mean_intercept = value_mean - worker->mean_slope * equity_mean;
-  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
-    worker->gp_values[eval_idx] -=
-        worker->mean_intercept +
-        worker->mean_slope * worker->static_equity[worker->evaluated[eval_idx]];
-  }
+  lamc_fit_prior_line(worker->static_equity, worker->evaluated,
+                      worker->gp_noise, num_evaluated, worker->gp_values,
+                      &worker->mean_intercept, &worker->mean_slope);
   if (worker->gp_num_dims != num_columns) {
     gp_destroy(worker->gp);
     worker->gp = gp_create(RLAMC_MAX_EVALUATED, num_columns);
@@ -1659,11 +1499,13 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   }
   qsort(worker->equity_order, (size_t)count, sizeof(RlamcEquityRank),
         rlamc_equity_rank_compare);
+  // The first pool: the best static_seeds plays by static equity, then each
+  // time the play farthest from those already picked.
   int pool[RLAMC_MAX_POOL_SIZE];
-  int pool_count = rlamc_farthest_points(
-      worker, num_columns, args->pool_size < count ? args->pool_size : count,
-      args->static_seeds);
-  memcpy(pool, worker->pool, sizeof(int) * (size_t)pool_count);
+  int pool_count = lamc_farthest_points(
+      worker->embedding, count, num_columns, NULL,
+      args->pool_size < count ? args->pool_size : count, args->static_seeds,
+      worker->min_distance, worker->picked, pool);
   uint64_t samples = 0;
   bool fitted = false;
   for (int round = 0; round < args->rounds; round++) {

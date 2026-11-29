@@ -2,10 +2,7 @@
 
 #include "../compat/ctime.h"
 #include "../def/bai_defs.h"
-#include "../def/equity_defs.h"
-#include "../def/game_history_defs.h"
 #include "../def/lamc_defs.h"
-#include "../def/move_defs.h"
 #include "../def/play_feature_defs.h"
 #include "../def/thread_control_defs.h"
 #include "../ent/bai_result.h"
@@ -21,7 +18,7 @@
 #include "../util/io_util.h"
 #include "bai.h"
 #include "gp.h"
-#include "move_gen.h"
+#include "lamc_common.h"
 #include "play_feature_registry.h"
 #include "random_variable.h"
 #include <math.h>
@@ -43,14 +40,6 @@ enum {
 static const double
     lamc_length_scale_multiples[LAMC_NUM_LENGTH_SCALE_MULTIPLES] = {0.5, 1.0,
                                                                     2.0, 4.0};
-
-// Variance floor of a rollout's utility (win% blended with spread).
-#define LAMC_MIN_ROLLOUT_VARIANCE 1e-4
-// A rollout's utility variance before any play has two samples.
-#define LAMC_DEFAULT_ROLLOUT_VARIANCE 0.1
-// Columns whose standard deviation across the plays is below this carry no
-// information and are zeroed.
-#define LAMC_MIN_COLUMN_STDEV 1e-9
 
 static atomic_uint_fast64_t lamc_total_searches;
 static atomic_uint_fast64_t lamc_total_rounds;
@@ -74,7 +63,6 @@ struct LamcCtx {
   PlayFeatureCtx feature_ctx;
   int num_columns;
   double inverse_length_scales[PLAY_EMBEDDING_MAX_COLUMNS];
-  bool column_is_continuous[PLAY_EMBEDDING_MAX_COLUMNS];
   // num_universe rows of num_columns, standardized.
   double *embedding;
   // Per universe play.
@@ -229,34 +217,18 @@ static void lamc_ctx_ensure_capacity(LamcCtx *ctx, const LamcArgs *args) {
 }
 
 // Generates every play into the universe, best by static equity first, and
-// keeps those within the equity floor of the best, and the pass.
+// the pass (lamc_keep_pass).
 static void lamc_build_universe(LamcCtx *ctx, const SimArgs *sim_args) {
   const Game *game = sim_args->game;
-  const MoveGenArgs gen_args = {
-      .game = game,
-      .move_list = ctx->universe,
-      .move_record_type = MOVE_RECORD_ALL,
-      .move_sort_type = player_get_move_sort_type(
-          game_get_player(game, game_get_player_on_turn_index(game))),
-      .override_kwg = NULL,
-      .eq_margin_movegen = 0,
-      .target_equity = EQUITY_MAX_VALUE,
-  };
-  generate_moves(&gen_args);
-  move_list_sort_moves(ctx->universe);
-  const int count = move_list_get_count(ctx->universe);
+  const int count =
+      lamc_generate_plays(game, ctx->universe,
+                          player_get_move_sort_type(game_get_player(
+                              game, game_get_player_on_turn_index(game))));
   if (count == 0) {
     ctx->num_universe = 0;
     return;
   }
-  // The pass's equity is a sentinel below any play's, so it sorts last. A
-  // universe filled to -lamcuniverse drops the play of lowest equity as each
-  // play past its capacity is generated, and the pass, generated last, is
-  // that play, so it takes the place of the last play.
-  const Move *last = move_list_get_move(ctx->universe, count - 1);
-  if (move_get_type(last) != GAME_EVENT_PASS) {
-    move_set_as_pass(ctx->universe->moves[count - 1]);
-  }
+  lamc_keep_pass(ctx->universe);
   ctx->num_universe = count;
 }
 
@@ -264,99 +236,24 @@ static double *lamc_row(const LamcCtx *ctx, const int universe_idx) {
   return ctx->embedding + (ptrdiff_t)universe_idx * ctx->num_columns;
 }
 
-// Embeds the universe, then standardizes each continuous column across it.
+// Embeds the universe, each continuous column standardized across it, and
+// each play's static equity, standardized, for the surrogate's prior mean.
 static void lamc_build_embedding(LamcCtx *ctx, const SimArgs *sim_args) {
   const LamcArgs *args = &sim_args->lamc_args;
-  PlayFeatureCtx *feature_ctx = &ctx->feature_ctx;
-  play_feature_ctx_init(feature_ctx, sim_args->game);
-  int num_columns = 0;
-  for (int feature_idx = 0; feature_idx < NUMBER_OF_PLAY_FEATURES;
-       feature_idx++) {
-    if (args->features[feature_idx]) {
-      num_columns += play_feature_get_num_columns((play_feature_t)feature_idx);
-    }
-  }
+  play_feature_ctx_init(&ctx->feature_ctx, sim_args->game);
+  const int num_columns = lamc_embedding_num_columns(args->features);
   ctx->num_columns = num_columns;
-  int column = 0;
-  for (int feature_idx = 0; feature_idx < NUMBER_OF_PLAY_FEATURES;
-       feature_idx++) {
-    if (!args->features[feature_idx]) {
-      continue;
-    }
-    const play_feature_t feature = (play_feature_t)feature_idx;
-    play_feature_prepare(feature, feature_ctx);
-    play_feature_extract(feature, feature_ctx, ctx->universe, num_columns,
-                         ctx->embedding + column);
-    const bool continuous =
-        play_feature_get_kind(feature) == PLAY_FEATURE_KIND_CONTINUOUS;
-    const int feature_columns = play_feature_get_num_columns(feature);
-    for (int offset = 0; offset < feature_columns; offset++) {
-      ctx->column_is_continuous[column + offset] = continuous;
-    }
-    column += feature_columns;
-  }
-  const int num_universe = ctx->num_universe;
-  for (column = 0; column < num_columns; column++) {
+  lamc_embed_plays(&ctx->feature_ctx, ctx->universe, args->features,
+                   num_columns, LAMC_STANDARDIZE_TWO_PASS, ctx->embedding);
+  for (int column = 0; column < num_columns; column++) {
     ctx->inverse_length_scales[column] = 1.0 / args->length_scale;
-    if (!ctx->column_is_continuous[column]) {
-      continue;
-    }
-    double sum = 0.0;
-    for (int play_idx = 0; play_idx < num_universe; play_idx++) {
-      sum += lamc_row(ctx, play_idx)[column];
-    }
-    const double mean = sum / num_universe;
-    double squares = 0.0;
-    for (int play_idx = 0; play_idx < num_universe; play_idx++) {
-      const double diff = lamc_row(ctx, play_idx)[column] - mean;
-      squares += diff * diff;
-    }
-    const double stdev = sqrt(squares / num_universe);
-    for (int play_idx = 0; play_idx < num_universe; play_idx++) {
-      double *value = &lamc_row(ctx, play_idx)[column];
-      *value = stdev < LAMC_MIN_COLUMN_STDEV ? 0.0 : (*value - mean) / stdev;
-    }
   }
-}
-
-// Each play's static equity, standardized across the universe, for the
-// surrogate's prior mean.
-static void lamc_build_static_equity(LamcCtx *ctx) {
-  const int num_universe = ctx->num_universe;
-  play_feature_extract(PLAY_FEATURE_EQUITY, &ctx->feature_ctx, ctx->universe, 1,
-                       ctx->static_equity);
-  double sum = 0.0;
-  for (int play_idx = 0; play_idx < num_universe; play_idx++) {
-    sum += ctx->static_equity[play_idx];
-  }
-  const double mean = sum / num_universe;
-  double squares = 0.0;
-  for (int play_idx = 0; play_idx < num_universe; play_idx++) {
-    const double diff = ctx->static_equity[play_idx] - mean;
-    squares += diff * diff;
-  }
-  const double stdev = sqrt(squares / num_universe);
-  for (int play_idx = 0; play_idx < num_universe; play_idx++) {
-    ctx->static_equity[play_idx] =
-        stdev < LAMC_MIN_COLUMN_STDEV
-            ? 0.0
-            : (ctx->static_equity[play_idx] - mean) / stdev;
-  }
-}
-
-static double lamc_distance_squared(const LamcCtx *ctx, const double *first_row,
-                                    const double *second_row) {
-  double sum = 0.0;
-  for (int column = 0; column < ctx->num_columns; column++) {
-    const double diff = (first_row[column] - second_row[column]) *
-                        ctx->inverse_length_scales[column];
-    sum += diff * diff;
-  }
-  return sum;
+  lamc_static_equity(&ctx->feature_ctx, ctx->universe,
+                     LAMC_STANDARDIZE_TWO_PASS, ctx->static_equity);
 }
 
 // The first pool: the best plays by static equity, then plays chosen one at a
-// time as far as possible from those already chosen.
+// time as far as possible, in length scales, from those already chosen.
 static void lamc_init_pool(LamcCtx *ctx, const LamcArgs *args) {
   const int num_universe = ctx->num_universe;
   int pool_size =
@@ -364,38 +261,10 @@ static void lamc_init_pool(LamcCtx *ctx, const LamcArgs *args) {
   if (pool_size > ctx->evaluated_capacity) {
     pool_size = ctx->evaluated_capacity;
   }
-  int num_seeded = args->seed_plays < pool_size ? args->seed_plays : pool_size;
-  if (num_seeded < 1) {
-    num_seeded = 1;
-  }
-  for (int play_idx = 0; play_idx < num_universe; play_idx++) {
-    ctx->min_distance[play_idx] = INFINITY;
-    ctx->is_proposed[play_idx] = false;
-  }
-  ctx->pool_count = 0;
-  for (int pool_idx = 0; pool_idx < pool_size; pool_idx++) {
-    int chosen = pool_idx;
-    if (pool_idx >= num_seeded) {
-      double farthest = -1.0;
-      for (int play_idx = 0; play_idx < num_universe; play_idx++) {
-        if (!ctx->is_proposed[play_idx] &&
-            ctx->min_distance[play_idx] > farthest) {
-          farthest = ctx->min_distance[play_idx];
-          chosen = play_idx;
-        }
-      }
-    }
-    ctx->is_proposed[chosen] = true;
-    ctx->pool[ctx->pool_count++] = chosen;
-    const double *chosen_row = lamc_row(ctx, chosen);
-    for (int play_idx = 0; play_idx < num_universe; play_idx++) {
-      const double distance =
-          lamc_distance_squared(ctx, chosen_row, lamc_row(ctx, play_idx));
-      if (distance < ctx->min_distance[play_idx]) {
-        ctx->min_distance[play_idx] = distance;
-      }
-    }
-  }
+  ctx->pool_count = lamc_farthest_points(
+      ctx->embedding, num_universe, ctx->num_columns,
+      ctx->inverse_length_scales, pool_size, args->seed_plays,
+      ctx->min_distance, ctx->is_proposed, ctx->pool);
 }
 
 // Samples every play in the pool shallow_samples more times.
@@ -458,47 +327,6 @@ static void lamc_predict(LamcCtx *ctx, const int play_idx, double *mean,
           residual;
 }
 
-// Fits the prior mean, linear in static equity, by least squares weighted by
-// each value's precision, and leaves the residuals in values.
-static void lamc_fit_prior_mean(LamcCtx *ctx, double *values) {
-  const int num_evaluated = ctx->num_evaluated;
-  double weight_sum = 0.0;
-  double equity_sum = 0.0;
-  double value_sum = 0.0;
-  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
-    const double weight = 1.0 / ctx->gp_noise[eval_idx];
-    weight_sum += weight;
-    equity_sum += weight * ctx->static_equity[ctx->evaluated[eval_idx]];
-    value_sum += weight * values[eval_idx];
-  }
-  // No play is evaluated only when a time limit ran out before the first
-  // sample: the prior is then 0, as the surrogate's is.
-  const double equity_mean = weight_sum > 0.0 ? equity_sum / weight_sum : 0.0;
-  const double value_mean = weight_sum > 0.0 ? value_sum / weight_sum : 0.0;
-  double covariance = 0.0;
-  double variance = 0.0;
-  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
-    const double weight = 1.0 / ctx->gp_noise[eval_idx];
-    const double equity_diff =
-        ctx->static_equity[ctx->evaluated[eval_idx]] - equity_mean;
-    covariance += weight * equity_diff * (values[eval_idx] - value_mean);
-    variance += weight * equity_diff * equity_diff;
-  }
-  // At least 0: a play better by static equity is not expected to be worse,
-  // so a negative fit, which noise gives a decided or flat surface, would
-  // send acquisition to the bottom of the static order.
-  double slope = 0.0;
-  if (variance > 0.0 && covariance > 0.0) {
-    slope = covariance / variance;
-  }
-  ctx->mean_slope = slope;
-  ctx->mean_intercept = value_mean - slope * equity_mean;
-  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
-    values[eval_idx] -= ctx->mean_intercept +
-                        slope * ctx->static_equity[ctx->evaluated[eval_idx]];
-  }
-}
-
 // Fits the surrogate to the evaluated plays' utilities, choosing the
 // length scale and signal variance by marginal likelihood, and ranks them by
 // its mean.
@@ -511,35 +339,27 @@ static void lamc_fit(LamcCtx *ctx) {
     const int play_idx = ctx->evaluated[eval_idx];
     const double num_samples =
         (double)atomic_load(&ctx->sample_counts[play_idx]);
-    const double sample_mean =
-        num_samples > 0 ? (double)atomic_load(&ctx->sample_sums[play_idx]) /
-                              (double)BAI_FIXED_POINT_SCALE / num_samples
-                        : 0.0;
-    if (num_samples > 1) {
-      const double square_mean =
-          (double)atomic_load(&ctx->sample_squares[play_idx]) /
-          (double)BAI_FIXED_POINT_SCALE / num_samples;
-      const double variance = (square_mean - sample_mean * sample_mean) *
-                              num_samples / (num_samples - 1);
-      pooled_squares += (variance > 0 ? variance : 0.0) * (num_samples - 1);
-      pooled_dof += num_samples - 1;
-    }
-    ctx->gp_values[eval_idx] = sample_mean;
+    ctx->gp_values[eval_idx] =
+        lamc_pool_samples(num_samples,
+                          (double)atomic_load(&ctx->sample_sums[play_idx]) /
+                              (double)BAI_FIXED_POINT_SCALE,
+                          (double)atomic_load(&ctx->sample_squares[play_idx]) /
+                              (double)BAI_FIXED_POINT_SCALE,
+                          &pooled_squares, &pooled_dof);
     ctx->gp_noise[eval_idx] = num_samples;
     memcpy(ctx->gp_points + (ptrdiff_t)eval_idx * num_columns,
            lamc_row(ctx, play_idx), sizeof(double) * num_columns);
   }
-  double rollout_variance = pooled_dof > 0 ? pooled_squares / pooled_dof
-                                           : LAMC_DEFAULT_ROLLOUT_VARIANCE;
-  if (rollout_variance < LAMC_MIN_ROLLOUT_VARIANCE) {
-    rollout_variance = LAMC_MIN_ROLLOUT_VARIANCE;
-  }
+  const double rollout_variance =
+      lamc_pooled_rollout_variance(pooled_squares, pooled_dof);
   for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
     const double num_samples = ctx->gp_noise[eval_idx];
     ctx->gp_noise[eval_idx] =
         rollout_variance / (num_samples > 0 ? num_samples : 1.0);
   }
-  lamc_fit_prior_mean(ctx, ctx->gp_values);
+  lamc_fit_prior_line(ctx->static_equity, ctx->evaluated, ctx->gp_noise,
+                      num_evaluated, ctx->gp_values, &ctx->mean_intercept,
+                      &ctx->mean_slope);
 
   if (ctx->gp_num_dims != num_columns) {
     gp_destroy(ctx->gp);
@@ -724,7 +544,6 @@ int lamc_build(LamcCtx *ctx, const SimArgs *sim_args) {
   lamc_build_universe(ctx, sim_args);
   if (ctx->num_universe > 0) {
     lamc_build_embedding(ctx, sim_args);
-    lamc_build_static_equity(ctx);
   }
   ctx->num_evaluated = 0;
   return ctx->num_universe;

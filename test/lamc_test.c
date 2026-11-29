@@ -86,7 +86,7 @@ enum {
 };
 
 #define LAMC_TEST_GUARD_VALUE (-12345.0)
-// As LAMC_MIN_COLUMN_STDEV in lamc.c: a column whose standard deviation is
+// As LAMC_MIN_COLUMN_STDEV in lamc_defs.h: a column whose standard deviation is
 // below this is constant.
 #define LAMC_TEST_MIN_COLUMN_STDEV 1e-9
 // The relative slack a brute-force farthest pick allows a near tie, whose

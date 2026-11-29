@@ -133,7 +133,7 @@ enum {
 static const double RLAMC_TEST_DISTANCE_TOLERANCE = 1e-9;
 
 // The rollout variance a depth 1 LAMC search assumes before any play has two
-// rollouts (RLAMC_DEFAULT_ROLLOUT_VARIANCE in rlamc.c), how far from it the
+// rollouts (LAMC_DEFAULT_ROLLOUT_VARIANCE in lamc_defs.h), how far from it the
 // pooled variance of the noise check must be for the check to tell the two
 // apart, and the relative slack of each noise variance.
 static const double RLAMC_TEST_ASSUMED_VARIANCE = 0.1;

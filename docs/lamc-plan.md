@@ -615,6 +615,7 @@ it stays behind `-lamc` and should not become a default.
 | `src/impl/gp.c/.h` | The Gaussian process: Matern 5/2 kernel (the searches') or squared exponential, fit, predict, gradient of the mean, log marginal likelihood |
 | `src/def/lamc_defs.h`, `src/ent/lamc_args.h` | Kernel and proposal enums, defaults, `LamcArgs` (a field of `SimArgs`) |
 | `src/impl/lamc.c/.h` | The search: universe, embedding, rounds, fit, proposals, candidates |
+| `src/impl/lamc_common.c/.h` | What both depths' searches share: the play list with its pass, the embedding and static equity, the first pool's farthest-point pick, the pooled rollout variance and the prior line |
 | `src/impl/random_variable.c/.h` | Two new types: `RANDOM_VARIABLES_SUBSET`, a view of some arms of another random variable that can accumulate their samples, and `RANDOM_VARIABLES_TABLE`, which replays recorded samples |
 | `src/impl/simmer.c` | The hook: after inference, before the standard sim |
 | `test/lamc_test.c` | The `lamc` CI test and the `lamcautoplay` on-demand test (the `lamcreplay` harness below has since been removed) |
