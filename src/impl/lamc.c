@@ -424,8 +424,28 @@ static void lamc_add_to_next_pool(LamcCtx *ctx, const int play_idx) {
   ctx->next_pool[ctx->next_pool_count++] = play_idx;
 }
 
+// Whether universe plays first and second have the same embedding row.
+static bool lamc_same_row(const LamcCtx *ctx, const int first,
+                          const int second) {
+  return memcmp(lamc_row(ctx, first), lamc_row(ctx, second),
+                sizeof(double) * (size_t)ctx->num_columns) == 0;
+}
+
+// Takes every unproposed play at play_idx's embedding row out of the
+// acquisition scores in min_distance (LamcArgs.skip_twins).
+static void lamc_drop_twins(LamcCtx *ctx, const int play_idx) {
+  for (int other_idx = 0; other_idx < ctx->num_universe; other_idx++) {
+    if (!ctx->is_proposed[other_idx] &&
+        ctx->min_distance[other_idx] != -INFINITY &&
+        lamc_same_row(ctx, other_idx, play_idx)) {
+      ctx->min_distance[other_idx] = -INFINITY;
+    }
+  }
+}
+
 // Adds up to count unevaluated plays with the highest upper confidence bound,
-// each computed once.
+// each computed once; with skip_twins, at most one a row, and none at the row
+// of an evaluated play.
 static void lamc_propose_by_acquisition(LamcCtx *ctx, const LamcArgs *args,
                                         int count) {
   if (count <= 0) {
@@ -441,6 +461,11 @@ static void lamc_propose_by_acquisition(LamcCtx *ctx, const LamcArgs *args,
     lamc_predict(ctx, play_idx, &mean, &variance);
     ctx->min_distance[play_idx] = mean + args->ucb_beta * sqrt(variance);
   }
+  if (args->skip_twins) {
+    for (int eval_idx = 0; eval_idx < ctx->num_evaluated; eval_idx++) {
+      lamc_drop_twins(ctx, ctx->evaluated[eval_idx]);
+    }
+  }
   while (count > 0) {
     int best_play = -1;
     double best_bound = -INFINITY;
@@ -455,6 +480,9 @@ static void lamc_propose_by_acquisition(LamcCtx *ctx, const LamcArgs *args,
       return;
     }
     lamc_add_to_next_pool(ctx, best_play);
+    if (args->skip_twins) {
+      lamc_drop_twins(ctx, best_play);
+    }
     count--;
   }
 }
@@ -661,6 +689,16 @@ uint64_t lamc_get_search_rollouts(const LamcCtx *ctx) {
     samples += atomic_load(&ctx->sample_counts[ctx->evaluated[eval_idx]]);
   }
   return samples;
+}
+
+int lamc_get_evaluated_play(const LamcCtx *ctx, const int eval_idx) {
+  return ctx->evaluated[eval_idx];
+}
+
+int lamc_get_num_columns(const LamcCtx *ctx) { return ctx->num_columns; }
+
+const double *lamc_get_embedding_row(const LamcCtx *ctx, const int play_idx) {
+  return lamc_row(ctx, play_idx);
 }
 
 const SimResults *lamc_get_search_results(const LamcCtx *ctx) {

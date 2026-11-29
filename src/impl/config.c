@@ -1667,6 +1667,13 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
             "iterations. Once its rounds end, it samples the plays nearest "
             "the cut for the plays it hands the simulation. On by default.";
     break;
+  case ARG_TOKEN_LAMC_TWINS:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    *text = "Experimental. Specifies whether each LAMC round adds at most one "
+            "play per point of its feature space, the best by static equity, "
+            "and none at the point of a play it sampled. Off by default.";
+    break;
   case ARG_TOKEN_P1_LAMC:
   case ARG_TOKEN_P2_LAMC:
     usages[0] = "<true_or_false>";
@@ -3650,6 +3657,7 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_LAMC_MAX_BAG:
     case ARG_TOKEN_LAMC_STATIC_FINALISTS:
     case ARG_TOKEN_LAMC_REFINE:
+    case ARG_TOKEN_LAMC_TWINS:
     case ARG_TOKEN_P1_LAMC:
     case ARG_TOKEN_P2_LAMC:
     case ARG_TOKEN_RLAMC:
@@ -15189,6 +15197,8 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
   config_load_int(config, ARG_TOKEN_LAMC_STATIC_FINALISTS, 0,
                   LAMC_MAX_POOL_SIZE, &args->static_finalists, error_stack);
   config_load_bool(config, ARG_TOKEN_LAMC_REFINE, &args->refine, error_stack);
+  config_load_bool(config, ARG_TOKEN_LAMC_TWINS, &args->skip_twins,
+                   error_stack);
   config_load_double(config, ARG_TOKEN_LAMC_LENGTH, 0.01, 100.0,
                      &args->length_scale, error_stack);
   config_load_double(config, ARG_TOKEN_LAMC_BETA, 0.0, 100.0, &args->ucb_beta,
@@ -17992,6 +18002,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_LAMC_MAX_BAG, "lamcmaxbag", 1, 1);
   arg(ARG_TOKEN_LAMC_STATIC_FINALISTS, "lamcfinalstatic", 1, 1);
   arg(ARG_TOKEN_LAMC_REFINE, "lamcrefine", 1, 1);
+  arg(ARG_TOKEN_LAMC_TWINS, "lamctwins", 1, 1);
   arg(ARG_TOKEN_USE_HEAT_MAP, "useheatmap", 1, 1);
   arg(ARG_TOKEN_HUMAN_READABLE, "hr", 1, 1);
   arg(ARG_TOKEN_SHOW_MISTAKES, "mistakes", 1, 1);
@@ -18580,6 +18591,7 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_LAMC_MAX_BAG:
     case ARG_TOKEN_LAMC_STATIC_FINALISTS:
     case ARG_TOKEN_LAMC_REFINE:
+    case ARG_TOKEN_LAMC_TWINS:
     case ARG_TOKEN_P1_LAMC:
     case ARG_TOKEN_P2_LAMC:
     case ARG_TOKEN_RLAMC:

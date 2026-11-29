@@ -109,6 +109,12 @@ typedef struct LamcReport {
 const MoveList *lamc_choose_candidates(const SimArgs *sim_args, LamcCtx **ctx,
                                        int baseline_plays, LamcReport *report);
 
+// For tests: the built play (its index) that the last search evaluated
+// eval_idx-th, in the order it first sampled them; the play embedding's
+// columns, and a built play's row in it.
+int lamc_get_evaluated_play(const LamcCtx *ctx, int eval_idx);
+int lamc_get_num_columns(const LamcCtx *ctx);
+const double *lamc_get_embedding_row(const LamcCtx *ctx, int play_idx);
 // For tests: the results the last search's samples went to, whose play k
 // is the built play k.
 const SimResults *lamc_get_search_results(const LamcCtx *ctx);

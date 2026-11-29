@@ -671,7 +671,9 @@ better, and those are the defaults now.
    floored fit ranked every play by static equity.
 6. **Keep and propose.** The top `-lamckeep` (4) by the surrogate stay; the
    rest of the pool is the new plays of highest upper confidence bound,
-   `-lamcbeta` (1) standard deviations. (The slides' gradient ascent,
+   `-lamcbeta` (1) standard deviations. Experimental and off by default,
+   `-lamctwins true` takes at most one new play per embedding row and none
+   at a sampled play's row. (The slides' gradient ascent,
    `-lamcproposal ascent`, lost to it and was removed.)
 7. **Stop** after `-lamcrounds` (12) rounds, when the kept plays are the
    same for `-lamcstable` (3) rounds, when the surrogate is full

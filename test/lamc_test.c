@@ -1159,6 +1159,76 @@ static void test_lamc_skipped_when_every_place_reserved(void) {
   assert(searched != plain);
 }
 
+// CSW24 game 60822 at turn 22, bag 5, with the opponent's rack unknown.
+#define LAMC_TEST_60822_CGP                                                    \
+  "CUMIN1OXO6/W4TRUEING3/MANATIS4L3/3J6NA3/2DIRT3GODS2/2U5DIV1T2/"             \
+  "2E3Q3A1A2/6IFF1T1R2/2POA2LI1E1K2/1ZA1BYGONEs1E2/2HOYA1BA3R2/"               \
+  "3DEEV1L1WUS2/15/15/15 CEINORS/ 344/376 0 -lex CSW24;"
+
+// How many of the plays a depth 0 search of 60822 evaluated after its first
+// pool share the embedding row of another evaluated play, with the settings
+// given; and how many it evaluated after its first pool, in *new_plays.
+static int lamc_test_twins_added(const char *extra, int *new_plays) {
+  char *settings = get_formatted_string(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 30 -plies 2 -threads 1 -iterations 3000 "
+      "-minplayiterations 10 -scond none -tlim 0 -seed 42 -sinfer false "
+      "-sbagcycle false -lamc true -lamcrefine false -savesettings false "
+      "-hr false %s",
+      extra);
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  load_and_exec_config_or_die(config, "cgp " LAMC_TEST_60822_CGP);
+  load_and_exec_config_or_die(config, "gen");
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  SimArgs sim_args;
+  config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);
+  thread_control_set_status(config_get_thread_control(config),
+                            THREAD_CONTROL_STATUS_STARTED);
+  LamcCtx *ctx = NULL;
+  LamcReport report;
+  const MoveList *candidates = lamc_choose_candidates(
+      &sim_args, &ctx, move_list_get_count(sim_args.move_list), &report);
+  assert(candidates != NULL);
+  const int num_columns = lamc_get_num_columns(ctx);
+  const int num_evaluated = lamc_get_num_evaluated(ctx);
+  int twins = 0;
+  *new_plays = 0;
+  for (int eval_idx = sim_args.lamc_args.pool_size; eval_idx < num_evaluated;
+       eval_idx++) {
+    (*new_plays)++;
+    const double *row =
+        lamc_get_embedding_row(ctx, lamc_get_evaluated_play(ctx, eval_idx));
+    for (int other_idx = 0; other_idx < num_evaluated; other_idx++) {
+      if (other_idx != eval_idx &&
+          memcmp(row,
+                 lamc_get_embedding_row(
+                     ctx, lamc_get_evaluated_play(ctx, other_idx)),
+                 sizeof(double) * (size_t)num_columns) == 0) {
+        twins++;
+        break;
+      }
+    }
+  }
+  lamc_ctx_destroy(ctx);
+  config_destroy(config);
+  return twins;
+}
+
+// With -lamctwins, the depth 0 search's rounds add no play at the embedding
+// row of another evaluated play; without it, at 60822, 14 of the 112 plays
+// its rounds add are such twins.
+static void test_lamc_rounds_skip_twins(void) {
+  int new_plays = 0;
+  const int twins_off = lamc_test_twins_added("", &new_plays);
+  assert(new_plays > 0 && twins_off > 0);
+  const int twins_on = lamc_test_twins_added("-lamctwins true", &new_plays);
+  assert(new_plays > 0 && twins_on == 0);
+}
+
 // The search keeps to its share of the sim's rollouts, so that BAI keeps the
 // rest, also when the share is less than a round: with 100 iterations and
 // -lamcexplore 0.1, the first round (8 plays, 3 samples each, 24 rollouts)
@@ -2837,6 +2907,7 @@ void test_lamc(void) {
   test_lamc_sim();
   test_lamc_search_keeps_to_share();
   test_lamc_skipped_when_every_place_reserved();
+  test_lamc_rounds_skip_twins();
   test_lamc_with_inference();
   test_lamc_search_rollouts_are_the_sims();
 }
