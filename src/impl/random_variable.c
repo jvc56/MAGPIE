@@ -5,7 +5,6 @@
 #include "../compat/memory_info.h"
 #include "../def/bai_defs.h"
 #include "../def/game_defs.h"
-#include "../def/game_history_defs.h"
 #include "../def/rack_defs.h"
 #include "../ent/alias_method.h"
 #include "../ent/bag.h"
