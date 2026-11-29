@@ -20,6 +20,7 @@
 #include "../src/def/pat_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/ent/bag.h"
+#include "../src/ent/bit_rack.h"
 #include "../src/ent/board.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
@@ -31,9 +32,11 @@
 #include "../src/ent/player.h"
 #include "../src/ent/pool_shift.h"
 #include "../src/ent/rack.h"
+#include "../src/ent/rack_value_table.h"
 #include "../src/ent/sim_args.h"
 #include "../src/ent/sim_results.h"
 #include "../src/ent/stats.h"
+#include "../src/ent/wmp.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
@@ -70,6 +73,48 @@ static void eqnet_counts(const Game *game, const Rack *rack, char *dest) {
   dest[ld_size < EQNET_RACK_CHARS - 1 ? ld_size : EQNET_RACK_CHARS - 1] = '\0';
 }
 
+// What a full rack that holds a word of RACK_SIZE letters is worth in the
+// bingo table (EQNET_FEATURES_ONLY=4), in points: a leave's exact value by
+// that table, over this, is the chance its draw makes such a rack.
+enum { EQNET_BINGO_RACK_POINTS = 1000 };
+
+// Values every rack the distribution can deal from letter ml on, added to
+// the tiles of bit_rack: EQNET_BINGO_RACK_POINTS if its tiles make a word,
+// blanks as any letters, and 0 if not.
+static void eqnet_value_bingo_racks(const LetterDistribution *ld,
+                                    const WMP *wmp, RackValueTable *rvt,
+                                    BitRack *bit_rack, int ml, int tiles,
+                                    long *racks, long *bingo_racks) {
+  if (tiles == RACK_SIZE) {
+    const bool bingo = wmp_get_word_entry(wmp, bit_rack, RACK_SIZE) != NULL;
+    const bool valued = rack_value_table_set(
+        rvt, bit_rack, bingo ? int_to_equity(EQNET_BINGO_RACK_POINTS) : 0);
+    assert(valued);
+    (void)valued;
+    (*racks)++;
+    *bingo_racks += bingo;
+    return;
+  }
+  if (ml == ld_get_size(ld)) {
+    return;
+  }
+  eqnet_value_bingo_racks(ld, wmp, rvt, bit_rack, ml + 1, tiles, racks,
+                          bingo_racks);
+  int added = 0;
+  for (int count = 1;
+       count <= ld_get_dist(ld, (MachineLetter)ml) &&
+       tiles + count <= RACK_SIZE;
+       count++) {
+    bit_rack_add_letter(bit_rack, (MachineLetter)ml);
+    added++;
+    eqnet_value_bingo_racks(ld, wmp, rvt, bit_rack, ml + 1, tiles + count,
+                            racks, bingo_racks);
+  }
+  for (; added > 0; added--) {
+    bit_rack_take_letter(bit_rack, (MachineLetter)ml);
+  }
+}
+
 void test_eqnet_data(void) {
   const char *out_path = getenv("EQNET_OUT");
   if (out_path == NULL || out_path[0] == '\0') {
@@ -88,7 +133,13 @@ void test_eqnet_data(void) {
   const int min_position = eqnet_env_int("EQNET_MIN_POSITION", 0);
   // EQNET_FEATURES_ONLY=1 replays the positions without sims and writes
   // only the second set of bingo-window features.
-  const bool features_only = eqnet_env_int("EQNET_FEATURES_ONLY", 0) != 0;
+  // EQNET_FEATURES_ONLY=4 writes, for each candidate, "G" and the chance
+  // that its leave and a draw from the unseen tiles make a rack that holds a
+  // word of RACK_SIZE letters: the leave's exact value for the pool, by a
+  // table of full racks that values those racks alone. -1 where the exact
+  // values do not apply (a rack that is not full, a bag short of a rack).
+  const int features_mode = eqnet_env_int("EQNET_FEATURES_ONLY", 0);
+  const bool features_only = features_mode != 0;
   // EQNET_OPENING_ONLY=1 labels only each game's opening move, on the empty
   // board, which the other runs skip.
   const bool opening_only = eqnet_env_int("EQNET_OPENING_ONLY", 0) != 0;
@@ -130,6 +181,41 @@ void test_eqnet_data(void) {
   char rack_counts[EQNET_RACK_CHARS];
   char leave_counts[EQNET_RACK_CHARS];
   int32_t features[PAT_NUM_FEATURES];
+
+  RackValueTable *bingo_racks = NULL;
+  PoolShiftTable *bingo_table = NULL;
+  if (features_mode == 4) {
+    const Player *first_player = game_get_player(game, 0);
+    const KLV *klv = player_get_klv(first_player);
+    uint8_t letter_counts[MAX_ALPHABET_SIZE];
+    for (int ml = 0; ml < ld_get_size(ld); ml++) {
+      letter_counts[ml] = (uint8_t)ld_get_dist(ld, (MachineLetter)ml);
+    }
+    bingo_racks = rack_value_table_create_unvalued(
+        letter_counts, ld_get_size(ld), klv_get_hash(klv));
+    BitRack bit_rack = bit_rack_create_empty();
+    long racks = 0;
+    long with_word = 0;
+    eqnet_value_bingo_racks(ld, player_get_wmp(first_player), bingo_racks,
+                            &bit_rack, 0, 0, &racks, &with_word);
+    bingo_table = pool_shift_table_create(klv, ld);
+    const bool set =
+        pool_shift_table_set_exact_values(bingo_table, bingo_racks, ld);
+    if (!set) {
+      log_fatal("eqnetdata: the bingo table does not fit the leaves");
+    }
+    // The chance of such a rack from a full bag, as a check.
+    Rack none;
+    rack_set_dist_size_and_reset(&none, ld_get_size(ld));
+    const Equity fresh = pool_shift_get_leave_shift(
+        bingo_table, klv, POOL_SHIFT_EXACT_WEIGHT_MILLI, ld,
+        game_get_bag(game), &none, &none, RACK_SIZE,
+        bag_get_letters(game_get_bag(game)));
+    (void)fprintf(stderr,
+                  "EQNETDATA bingo racks %ld of %ld; from a full bag %.5f\n",
+                  with_word, racks,
+                  equity_to_double(fresh) / EQNET_BINGO_RACK_POINTS);
+  }
 
   int position = 0;
   for (uint64_t game_idx = 0; position < positions; game_idx++) {
@@ -178,16 +264,44 @@ void test_eqnet_data(void) {
             }
           }
           double before2[EQNET_BINGO_FEATURES2];
-          eqnet_bingo_features2(game_get_board(game), ld, &unseen, before2);
+          if (features_mode != 4) {
+            eqnet_bingo_features2(game_get_board(game), ld, &unseen, before2);
+          }
           fprintf(out, "P %d %llu %d %d", position,
                   (unsigned long long)game_idx, turn, bag_tiles);
-          for (int idx = 0; idx < EQNET_BINGO_FEATURES2; idx++) {
+          for (int idx = 0; features_mode != 4 && idx < EQNET_BINGO_FEATURES2;
+               idx++) {
             fprintf(out, " %.6g", before2[idx]);
           }
           fprintf(out, "\n");
           for (int move_idx = 0; move_idx < move_list_get_count(moves);
                move_idx++) {
             const Move *move = move_list_get_move(moves, move_idx);
+            if (features_mode == 4) {
+              const KLV *klv = player_get_klv(mover_player);
+              const Rack *mover_rack = player_get_rack(mover_player);
+              Rack leave_rack;
+              eqnet_move_leave(move, mover_rack, &leave_rack);
+              double chance = -1;
+              if (pool_shift_applies(bingo_table, klv,
+                                     POOL_SHIFT_EXACT_WEIGHT_MILLI,
+                                     rack_get_total_letters(mover_rack),
+                                     bag_tiles) &&
+                  rack_get_total_letters(&leave_rack) < RACK_SIZE) {
+                const Equity shift = pool_shift_get_leave_shift(
+                    bingo_table, klv, POOL_SHIFT_EXACT_WEIGHT_MILLI, ld,
+                    game_get_bag(game), other_rack, &leave_rack, RACK_SIZE,
+                    bag_tiles);
+                chance = equity_to_double(
+                             shift + klv_get_leave_value(klv, &leave_rack)) /
+                         EQNET_BINGO_RACK_POINTS;
+              }
+              fprintf(out, "C %d %.3f %d %d G %.6f\n", position,
+                      (double)move_get_equity(move) / 1000.0,
+                      equity_to_int(move_get_score(move)),
+                      move_get_tiles_played(move), chance);
+              continue;
+            }
             game_copy(after, game);
             play_move_without_drawing_tiles(move, after);
             double after2[EQNET_BINGO_FEATURES2];
@@ -374,6 +488,8 @@ void test_eqnet_data(void) {
   fclose(out);
   game_destroy(after);
   sim_ctx_destroy(sim_ctx);
+  pool_shift_table_destroy(bingo_table);
+  rack_value_table_destroy(bingo_racks);
   sim_results_destroy(results);
   move_list_destroy(best);
   move_list_destroy(moves);
