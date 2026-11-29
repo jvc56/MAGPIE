@@ -1160,6 +1160,76 @@ static void test_sim_finish_after_last_ply_empties_bag(void) {
   config_destroy(config);
 }
 
+// -sfinish scores a game that ends within the rollout by its final spread,
+// without leftover leaves, whether the game ends in the finish or on the
+// rollout's last ply. With the opponent's rack known and both plays emptying
+// the bag, each play's rollout is one deterministic game: the opponent's
+// reply, then the mover goes out. With 2 plies the game ends on the last
+// ply, with 3 in the finish; the equity is the final spread's change either
+// way.
+static void test_sim_finish_ended_game_has_no_leftover(const int plies) {
+  StringBuilder *settings = string_builder_create();
+  string_builder_add_formatted_string(
+      settings,
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1 -plies %d -numplays 2 -it 12 -minplayiterations 2 "
+      "-scond none -tlim 0 -seed 42 -sinfer false -sfinish true "
+      "-sbagcycle false -lamc false -rlamc off -savesettings false -hr false",
+      plies);
+  Config *config = config_create_or_die(string_builder_peek(settings));
+  string_builder_destroy(settings);
+  load_and_exec_config_or_die(
+      config, "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+              "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/"
+              "4S8U1/12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 "
+              "-lex CSW24");
+  load_and_exec_config_or_die(config, "addmoves 3F OP.IN,3G P.ION");
+  const Game *game = config_get_game(config);
+  const int mover = game_get_player_on_turn_index(game);
+  Rack known_opp_rack;
+  rack_copy(&known_opp_rack, player_get_rack(game_get_player(game, 1 - mover)));
+  SimResults *sim_results = config_get_sim_results(config);
+  thread_control_set_status(config_get_thread_control(config),
+                            THREAD_CONTROL_STATUS_STARTED);
+  ErrorStack *error_stack = error_stack_create();
+  config_simulate(config, NULL, &known_opp_rack, sim_results, NULL, 0,
+                  error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+
+  MoveList *top = move_list_create(1);
+  const int num_plays = sim_results_get_number_of_plays(sim_results);
+  assert(num_plays == 2);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const SimmedPlay *simmed_play =
+        sim_results_get_simmed_play(sim_results, play_idx);
+    const Move *move = simmed_play_get_move(simmed_play);
+    Game *playout = game_duplicate(game);
+    const Equity initial_spread =
+        player_get_score(game_get_player(playout, mover)) -
+        player_get_score(game_get_player(playout, 1 - mover));
+    play_move(move, playout, NULL);
+    int game_plies = 0;
+    while (!game_over(playout)) {
+      play_move(get_top_equity_move(playout, top), playout, NULL);
+      game_plies++;
+    }
+    // The opponent's reply and the mover's going out.
+    assert(game_plies == 2);
+    const Equity final_spread =
+        player_get_score(game_get_player(playout, mover)) -
+        player_get_score(game_get_player(playout, 1 - mover));
+    game_destroy(playout);
+    const Stat *equity_stat = simmed_play_get_equity_stat(simmed_play);
+    assert(stat_get_num_samples(equity_stat) >= 2);
+    assert(within_epsilon(stat_get_mean(equity_stat),
+                          equity_to_double(final_spread - initial_spread)));
+    assert(within_epsilon(stat_get_stdev(equity_stat), 0.0));
+  }
+  move_list_destroy(top);
+  config_destroy(config);
+}
+
 void test_sim_avoid_prune(void) {
   Config *config = config_create_or_die(
       "set -lex NWL20 -wmp true -s1 score -s2 score -r1 all -r2 all "
@@ -1934,6 +2004,8 @@ void test_sim(void) {
     test_sim_ctx();
     test_sim_endgame();
     test_sim_finish_after_last_ply_empties_bag();
+    test_sim_finish_ended_game_has_no_leftover(2);
+    test_sim_finish_ended_game_has_no_leftover(3);
     test_sim_best_move_equity_tiebreak();
     test_sim_show_bu();
     test_sim_avoid_prune();

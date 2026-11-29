@@ -768,12 +768,15 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
       sim_results_increment_node_count(sim_results);
       extra_plies++;
     }
-    if (game_over(game)) {
-      leftover = 0;
-    } else {
+    if (!game_over(game)) {
       horizon_plies_odd =
           game_get_player_on_turn_index(game) == simmer->initial_player;
     }
+  }
+  // With finish_endgame, a game that has ended is scored by its final spread
+  // alone, whether it ended in the finish or within the rollout's plies.
+  if (simmer->finish_endgame && game_over(game)) {
+    leftover = 0;
   }
 
   const Equity spread =
