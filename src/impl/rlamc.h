@@ -112,7 +112,9 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
 //   switch  switch_margin
 //   share   1 to share recursive rollouts (see above), 0 not to; only for the
 //           deepest level, and only a top-k search (lamc=0) reads it
-//   dcache  1 to cache decisions (RlamcLevel.decision_cache), 0 not to
+//   dcache  1 to cache decisions (RlamcLevel.decision_cache), 0 not to, and
+//           experimental, 2 to cache only decisions at an empty bag
+//           (RlamcLevel.decision_cache_empty_bag_only)
 //   universe, seeds  RlamcLevel.universe and static_seeds (lamc=1 only):
 //           the most plays searched (5,000 when 0) and the first pool's
 //           plays taken by static equity

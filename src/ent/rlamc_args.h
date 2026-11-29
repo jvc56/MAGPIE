@@ -106,6 +106,11 @@ typedef struct RlamcLevel {
   // whichever rollout makes it. Late in the game, where few racks are
   // possible, decisions repeat often.
   bool decision_cache;
+  // Experimental, off by default (dcache=2): with decision_cache, whether
+  // only decisions at an empty bag are cached. With tiles in the bag a
+  // cached decision, seeded from its key, hands every rollout that reaches
+  // the key the same search error; at an empty bag the search has none.
+  bool decision_cache_empty_bag_only;
   // LAMC search only (lamc_search): the most plays searched, best by static
   // equity first (RLAMC_MAX_UNIVERSE when 0), and the plays of the first
   // pool taken by static equity (see below).
@@ -174,6 +179,7 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->switch_margin = 0.0;
   args->share = false;
   args->decision_cache = true;
+  args->decision_cache_empty_bag_only = false;
   args->universe = 0;
   args->static_seeds = RLAMC_DEFAULT_STATIC_SEEDS;
   args->lamc_search = true;
