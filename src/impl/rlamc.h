@@ -30,9 +30,9 @@
 //      static equity;
 //   4. scores the result for the player on turn: an ended game by its result
 //      and final spread, as the sim does; otherwise the win percentage table
-//      at the spread plus the last two plays' leaves, blended with that same
-//      spread plus leaves by the sim's utility weights (the sim blends with
-//      the spread alone).
+//      at the spread plus the last two plays' leaves, blended with the
+//      spread alone by the sim's utility weights, as the sim scores its own
+//      rollouts (without -smarginforecast, which depth 1 does not apply).
 
 // With RlamcLevel.share, a recursive rollout plays only the other player's
 // reply (horizon_plies is 1, with no finish), and the search shares those

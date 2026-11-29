@@ -1638,10 +1638,12 @@ played.
 
 In a recursive rollout the other player's rack is drawn again from the
 tiles the player on turn cannot see (the bag and that rack), the play being
-judged is played, then `h` static plies, and the result is scored almost
-as the sim scores a rollout: the win percentage table at spread plus the
-last two leaves, blended by the sim's utility weights with that same spread
-plus leaves, where the sim blends with the spread alone. With `-sfinish`
+judged is played, then `h` static plies, and the result is scored as the
+sim scores a rollout: the win percentage table at spread plus the last two
+leaves, blended by the sim's utility weights with the spread alone (until
+11-29 depth 1 blended with spread plus leaves; scoring as the sim does
+changed the chosen play in 0.8% of depth 1 decisions at 55430, bag 18).
+`-smarginforecast` applies to the sim's rollouts only. With `-sfinish`
 and `fin=1`, the defaults, it is played to the end when the bag is empty,
 and an ended game is scored by its result and final spread, as the sim
 scores one. Every

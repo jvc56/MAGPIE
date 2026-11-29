@@ -1200,8 +1200,8 @@ static double rlamc_test_switch_threshold(RlamcTestGapProbe *probe,
 // and final spread for the mover. One that does not is scored by the win%
 // table at the spread plus the leaves the last two plays keep, each with
 // the sign of the player who keeps it, looked up from the view of the
-// player on turn and turned to the mover's, blended with that spread plus
-// leaves. Sets *final_spread to the mover's spread where the rollout stops
+// player on turn and turned to the mover's, blended with the spread alone.
+// Sets *final_spread to the mover's spread where the rollout stops
 // and *ended to whether the game ended.
 static double rlamc_test_rollout_value(const Game *base, const RlamcEval *eval,
                                        const Move *candidate, const int horizon,
@@ -1266,7 +1266,7 @@ static double rlamc_test_rollout_value(const Game *base, const RlamcEval *eval,
       win_pct = 1.0 - win_pct;
     }
     value =
-        sim_utility_blend(win_pct, spread + leftover, eval->utility_w_winpct,
+        sim_utility_blend(win_pct, spread, eval->utility_w_winpct,
                           eval->utility_w_spread, eval->utility_spread_scale);
   }
   *final_spread = spread;

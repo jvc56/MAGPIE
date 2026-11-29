@@ -495,9 +495,9 @@ static double rlamc_ended_score(const RlamcEval *eval, const Equity spread) {
 
 // The utility for player mover of the recursive rollout's last state. An
 // ended game is scored by rlamc_ended_score. Otherwise the win% table is
-// looked up at the spread plus the last two leaves, as the sim does, and
-// blended with that same spread plus leaves, where the sim's rollout
-// (sim_rollout) blends with the spread alone.
+// looked up at the spread plus the last two leaves and blended with the
+// spread alone, as the sim's rollout (sim_rollout) is scored without
+// -smarginforecast.
 static double rlamc_score(const RlamcEval *eval, const Game *game,
                           const int mover, const Equity leftover) {
   const Equity spread = player_get_score(game_get_player(game, mover)) -
@@ -521,7 +521,7 @@ static double rlamc_score(const RlamcEval *eval, const Game *game,
   if (on_turn != mover) {
     win_pct = 1.0 - win_pct;
   }
-  return sim_utility_blend(win_pct, spread + leftover, eval->utility_w_winpct,
+  return sim_utility_blend(win_pct, spread, eval->utility_w_winpct,
                            eval->utility_w_spread, eval->utility_spread_scale);
 }
 
