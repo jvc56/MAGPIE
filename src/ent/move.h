@@ -743,9 +743,11 @@ static inline void move_list_resize(MoveList *ml, int new_capacity) {
   }
 }
 
+// Whether the list holds the same play as m, whatever either's equity: a play
+// valued another way (by addmoves, say) is still the same play.
 static inline bool move_list_move_exists(const MoveList *ml, const Move *m) {
   for (int i = 0; i < ml->count; i++) {
-    if (compare_moves(ml->moves[i], m, true) == -1) {
+    if (compare_moves_without_equity(ml->moves[i], m, true) == -1) {
       return true;
     }
   }

@@ -1986,6 +1986,79 @@ static void assert_partly_known_position(const Game *game, int real_bag,
 // generator and for moves entered as text; the first position of each game
 // with an empty bag is checked too, however many tiles the game's bag holds
 // by then.
+// A move entered as text gets the equity the move generator gives it when
+// the PAT weights carry the utility correction, which reads the mover's lead
+// and the bag: validation used to leave the correction out, so an exchange
+// typed with addmoves was valued differently and listed twice beside the
+// generated one.
+static void test_pat_validated_moves_get_utility(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
+      "-winpct winpct_english");
+  PATWeights *pat = pat_create_zeroed("validated_utility");
+  for (int feature_index = 0; feature_index < PAT_NUM_FEATURES;
+       feature_index++) {
+    pat_set_weight(pat, feature_index, -40 - 3 * (feature_index % 7));
+  }
+  pat_set_utility_adjust(pat, 2000.0, config_get_win_pcts(config));
+  players_data_set_data(config_get_players_data(config), PLAYERS_DATA_TYPE_PAT,
+                        0, pat);
+  players_data_set_data(config_get_players_data(config), PLAYERS_DATA_TYPE_PAT,
+                        1, pat);
+  players_data_set_is_shared(config_get_players_data(config),
+                             PLAYERS_DATA_TYPE_PAT, true);
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/3NARCEIN5/15/15/15/15/15/15/15 "
+              "AEELLNT/ 120/310 0");
+  Game *game = config_get_game(config);
+  pat_prepare_hook_flex(pat, player_get_kwg(game_get_player(game, 0)),
+                        game_get_ld(game));
+  for (int player_index = 0; player_index < 2; player_index++) {
+    player_update(config_get_players_data(config),
+                  game_get_player(game, player_index));
+  }
+  MoveList *move_list = move_list_create(PAT_UNKNOWN_RACKS_LIST_CAPACITY);
+  generate_all_moves_sorted(game, move_list);
+  const int count = move_list_get_count(move_list);
+  int exchanges_checked = 0;
+  int utility_nonzero = 0;
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    const Move *move = move_list_get_move(move_list, move_idx);
+    const bool exchange = move_get_type(move) == GAME_EVENT_EXCHANGE;
+    if (move_get_type(move) == GAME_EVENT_PASS ||
+        (!exchange && move_idx % 25 != 0)) {
+      continue;
+    }
+    assert(get_validated_equity(game, move) == move_get_equity(move));
+    exchanges_checked += exchange ? 1 : 0;
+  }
+  // The correction is in play here, or the test checks nothing.
+  PATEvalContext *ctx = malloc_or_die(sizeof(PATEvalContext));
+  pat_eval_context_load(
+      ctx, pat,
+      board_get_readonly_lanes(game_get_board(game),
+                               board_get_cross_set_index(false, 0)),
+      game_get_ld(game), player_get_rack(game_get_player(game, 0)),
+      PAT_CLASS_MASK_ALL, RACK_SIZE);
+  const Equity without = pat_eval_non_placement_penalty(ctx);
+  pat_eval_context_set_utility(ctx, 120 - 310,
+                               bag_get_letters(game_get_bag(game)));
+  utility_nonzero = pat_eval_non_placement_penalty(ctx) != without;
+  free(ctx);
+  assert(exchanges_checked > 50);
+  assert(utility_nonzero);
+
+  // The same play entered again is not listed twice, whatever its equity.
+  load_and_exec_config_or_die(config, "gen -numplays 1000");
+  MoveList *config_list = config_get_move_list(config);
+  const int before = move_list_get_count(config_list);
+  load_and_exec_config_or_die(config, "addmoves ex EELLT");
+  assert(move_list_get_count(config_list) == before);
+
+  move_list_destroy(move_list);
+  config_destroy(config);
+}
+
 static void test_pat_unknown_racks(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
@@ -3092,6 +3165,7 @@ void test_pat(void) {
   test_pat_movegen_integration();
   test_pat_path_parity();
   test_pat_unknown_racks();
+  test_pat_validated_moves_get_utility();
   test_pat_wmp_parity();
   test_pat_usage_options();
   test_pat_default_weights();

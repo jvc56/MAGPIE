@@ -485,17 +485,24 @@ void validated_move_load(ValidatedMove *vm, const Game *game, int player_index,
       PATEvalContext pat_eval_ctx;
       pat_eval_context_disable(&pat_eval_ctx);
       const PATWeights *pat = player_get_pat(player);
-      if (pat && real_bag_size > 0 && !board_get_transposed(board) &&
-          board_get_cross_sets_valid(board)) {
+      if (pat && !player_get_pat_disabled(player) && real_bag_size > 0 &&
+          !board_get_transposed(board) && board_get_cross_sets_valid(board)) {
+        const Player *opponent = game_get_player(game, 1 - player_index);
         pat_eval_context_load(
             &pat_eval_ctx, pat,
             board_get_readonly_lanes(
                 board, board_get_cross_set_index(
                            game_get_data_is_shared(game, PLAYERS_DATA_TYPE_KWG),
                            player_index)),
-            ld, player_get_rack(player), PAT_CLASS_MASK_ALL, RACK_SIZE);
+            ld, player_get_rack(player),
+            PAT_CLASS_MASK_ALL & ~player_get_pat_disabled_classes_mask(player),
+            RACK_SIZE);
         pat_eval_context_set_kwg(&pat_eval_ctx, player_get_kwg(player),
                                  game_get_variant(game));
+        pat_eval_context_set_utility(&pat_eval_ctx,
+                                     equity_to_int(player_get_score(player) -
+                                                   player_get_score(opponent)),
+                                     real_bag_size);
       }
       // The leave's value with its pool shift, as the move generator's is.
       const Rack *opponent_rack =
