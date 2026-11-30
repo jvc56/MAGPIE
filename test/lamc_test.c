@@ -861,19 +861,23 @@ static void test_play_feature_meanings(void) {
   // column 3, from 0), the board's center without any.
   const double center = (double)(BOARD_DIM - 1) / 2.0;
   lamc_test_extract(game, moves, PLAY_FEATURE_LOCATION, values);
-  assert(within_epsilon(values[2 * play_of[LAMC_TEST_PLACEMENT]], 54.0 / 5.0));
-  assert(within_epsilon(values[2 * play_of[LAMC_TEST_PLACEMENT] + 1], 3.0));
+  assert(within_epsilon(values[(ptrdiff_t)2 * play_of[LAMC_TEST_PLACEMENT]],
+                        54.0 / 5.0));
+  assert(within_epsilon(values[(ptrdiff_t)2 * play_of[LAMC_TEST_PLACEMENT] + 1],
+                        3.0));
   for (int kind = LAMC_TEST_EXCHANGE; kind <= LAMC_TEST_PASS; kind++) {
-    assert(within_epsilon(values[2 * play_of[kind]], center));
-    assert(within_epsilon(values[2 * play_of[kind] + 1], center));
+    assert(within_epsilon(values[(ptrdiff_t)2 * play_of[kind]], center));
+    assert(within_epsilon(values[(ptrdiff_t)2 * play_of[kind] + 1], center));
   }
   // direction: one-hot horizontal, vertical; neither without tiles placed.
   lamc_test_extract(game, moves, PLAY_FEATURE_DIRECTION, values);
-  assert(within_epsilon(values[2 * play_of[LAMC_TEST_PLACEMENT]], 0.0));
-  assert(within_epsilon(values[2 * play_of[LAMC_TEST_PLACEMENT] + 1], 1.0));
+  assert(
+      within_epsilon(values[(ptrdiff_t)2 * play_of[LAMC_TEST_PLACEMENT]], 0.0));
+  assert(within_epsilon(values[(ptrdiff_t)2 * play_of[LAMC_TEST_PLACEMENT] + 1],
+                        1.0));
   for (int kind = LAMC_TEST_EXCHANGE; kind <= LAMC_TEST_PASS; kind++) {
-    assert(within_epsilon(values[2 * play_of[kind]], 0.0));
-    assert(within_epsilon(values[2 * play_of[kind] + 1], 0.0));
+    assert(within_epsilon(values[(ptrdiff_t)2 * play_of[kind]], 0.0));
+    assert(within_epsilon(values[(ptrdiff_t)2 * play_of[kind] + 1], 0.0));
   }
   // perimeter: the empty squares next to a tile placed, each once.
   const Board *board = game_get_board(game);

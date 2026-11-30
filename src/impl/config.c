@@ -1665,8 +1665,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
   case ARG_TOKEN_LAMC_BETA:
     usages[0] = "<weight>";
     examples[0] = "1";
-    *text = "Specifies the weight of the standard deviation in the upper "
-            "confidence bound by which LAMC proposes new plays.";
+    *text = "Specifies the weight of the standard deviation in LAMC's upper "
+            "confidence bound for new plays.";
     break;
   case ARG_TOKEN_LAMC_MAX_BAG:
     usages[0] = "<number_of_tiles>";
@@ -1692,9 +1692,10 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
   case ARG_TOKEN_LAMC_TWINS:
     usages[0] = "<true_or_false>";
     examples[0] = "true";
-    *text = "Specifies whether each LAMC round adds at most one play per "
-            "point of its feature space, the best by static equity, and none "
-            "at the point of a play it sampled. On by default.";
+    *text = "Specifies whether LAMC rounds skip twins, plays at the same "
+            "point of the feature space. A round then adds at most one play "
+            "per point, the best by static equity, and none at the point of "
+            "a play it sampled. On by default.";
     break;
   case ARG_TOKEN_P1_LAMC:
   case ARG_TOKEN_P2_LAMC:
@@ -3190,7 +3191,7 @@ static void help_entry_fill(const Config *config, int token,
       examples[0] = "100";
       examples[1] = "500";
       text = "Specifies the minimum number of iterations a candidate move must "
-             "receive when running simulations, 500 by default, or 50 with "
+             "receive when running simulations. 500 by default, or 50 with "
              "rlamc on.";
       break;
     case ARG_TOKEN_USE_GAME_PAIRS:
@@ -3347,7 +3348,7 @@ static void help_entry_fill(const Config *config, int token,
       usages[0] = "<time_limit>";
       examples[0] = "10";
       examples[1] = "0.05";
-      text = "Specifies the time limit in seconds for simulations, 60 by "
+      text = "Specifies the time limit in seconds for simulations. 60 by "
              "default, or 180 with rlamc on; 0 is unlimited. It bounds only "
              "simulations: the endgame "
              "and pre-endgame solvers have their own limits (-etlim, "
@@ -15331,6 +15332,153 @@ static void config_load_sim_bag_cycle(Config *config, ErrorStack *error_stack) {
                    &config->p2_sim_bag_cycle, error_stack);
 }
 
+// Loads the board display options: color, tile glyphs, border, column
+// labels and the on-turn marker, color and score style.
+static void config_load_board_display(Config *config, ErrorStack *error_stack) {
+  // Board color
+
+  const char *board_color_str =
+      config_get_parg_value(config, ARG_TOKEN_BOARD_COLOR, 0);
+  if (board_color_str) {
+    if (has_iprefix(board_color_str, GAME_STRING_BOARD_COLOR_NONE_STRING)) {
+      config->game_string_options->board_color = GAME_STRING_BOARD_COLOR_NONE;
+    } else if (has_iprefix(board_color_str,
+                           GAME_STRING_BOARD_COLOR_ANSI_STRING)) {
+      config->game_string_options->board_color = GAME_STRING_BOARD_COLOR_ANSI;
+    } else if (has_iprefix(board_color_str,
+                           GAME_STRING_BOARD_COLOR_XTERM_256_STRING)) {
+      config->game_string_options->board_color =
+          GAME_STRING_BOARD_COLOR_XTERM_256;
+    } else if (has_iprefix(board_color_str,
+                           GAME_STRING_BOARD_COLOR_TRUECOLOR_STRING)) {
+      config->game_string_options->board_color =
+          GAME_STRING_BOARD_COLOR_TRUECOLOR;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_COLOR,
+          get_formatted_string("invalid board color: %s", board_color_str));
+      return;
+    }
+  }
+
+  // Board tile glyphs
+
+  const char *board_tiles_str =
+      config_get_parg_value(config, ARG_TOKEN_BOARD_TILE_GLYPHS, 0);
+  if (board_tiles_str) {
+    if (strings_iequal(board_tiles_str, "primary")) {
+      config->game_string_options->board_tile_glyphs =
+          GAME_STRING_BOARD_TILE_GLYPHS_PRIMARY;
+    } else if (strings_iequal(board_tiles_str, "alt")) {
+      config->game_string_options->board_tile_glyphs =
+          GAME_STRING_BOARD_TILE_GLYPHS_ALT;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_TILES,
+          get_formatted_string("invalid board tiles: %s", board_tiles_str));
+      return;
+    }
+  }
+
+  // Board border
+
+  const char *board_border_str =
+      config_get_parg_value(config, ARG_TOKEN_BOARD_BORDER, 0);
+  if (board_border_str) {
+    if (strings_iequal(board_border_str, "ascii")) {
+      config->game_string_options->board_border =
+          GAME_STRING_BOARD_BORDER_ASCII;
+    } else if (strings_iequal(board_border_str, "box")) {
+      config->game_string_options->board_border =
+          GAME_STRING_BOARD_BORDER_BOX_DRAWING;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_BORDER,
+          get_formatted_string("invalid board border: %s", board_border_str));
+      return;
+    }
+  }
+
+  // Board column labels
+
+  const char *board_columns_str =
+      config_get_parg_value(config, ARG_TOKEN_BOARD_COLUMN_LABEL, 0);
+  if (board_columns_str) {
+    if (strings_iequal(board_columns_str, "ascii")) {
+      config->game_string_options->board_column_label =
+          GAME_STRING_BOARD_COLUMN_LABEL_ASCII;
+    } else if (strings_iequal(board_columns_str, "fullwidth")) {
+      config->game_string_options->board_column_label =
+          GAME_STRING_BOARD_COLUMN_LABEL_FULLWIDTH;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_COLUMNS,
+          get_formatted_string("invalid board columns: %s", board_columns_str));
+      return;
+    }
+  }
+
+  // On-turn marker
+
+  const char *on_turn_marker_str =
+      config_get_parg_value(config, ARG_TOKEN_ON_TURN_MARKER, 0);
+  if (on_turn_marker_str) {
+    if (strings_iequal(on_turn_marker_str, "ascii")) {
+      config->game_string_options->on_turn_marker =
+          GAME_STRING_ON_TURN_MARKER_ASCII;
+    } else if (strings_iequal(on_turn_marker_str, "arrowhead")) {
+      config->game_string_options->on_turn_marker =
+          GAME_STRING_ON_TURN_MARKER_ARROWHEAD;
+    } else {
+      error_stack_push(error_stack,
+                       ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_MARKER,
+                       get_formatted_string("invalid on-turn marker: %s",
+                                            on_turn_marker_str));
+      return;
+    }
+  }
+
+  // On-turn color
+
+  const char *on_turn_color_str =
+      config_get_parg_value(config, ARG_TOKEN_ON_TURN_COLOR, 0);
+  if (on_turn_color_str) {
+    if (strings_iequal(on_turn_color_str, "none")) {
+      config->game_string_options->on_turn_color =
+          GAME_STRING_ON_TURN_COLOR_NONE;
+    } else if (strings_iequal(on_turn_color_str, "green")) {
+      config->game_string_options->on_turn_color =
+          GAME_STRING_ON_TURN_COLOR_ANSI_GREEN;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_COLOR,
+          get_formatted_string("invalid on-turn color: %s", on_turn_color_str));
+      return;
+    }
+  }
+
+  // On-turn score style
+
+  const char *on_turn_score_str =
+      config_get_parg_value(config, ARG_TOKEN_ON_TURN_SCORE_STYLE, 0);
+  if (on_turn_score_str) {
+    if (strings_iequal(on_turn_score_str, "normal")) {
+      config->game_string_options->on_turn_score_style =
+          GAME_STRING_ON_TURN_SCORE_NORMAL;
+    } else if (strings_iequal(on_turn_score_str, "bold")) {
+      config->game_string_options->on_turn_score_style =
+          GAME_STRING_ON_TURN_SCORE_BOLD;
+    } else {
+      error_stack_push(
+          error_stack,
+          ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_SCORE_STYLE,
+          get_formatted_string("invalid on-turn score style: %s",
+                               on_turn_score_str));
+      return;
+    }
+  }
+}
+
 void config_load_data(Config *config, ErrorStack *error_stack) {
   const char *new_path = config_get_parg_value(config, ARG_TOKEN_DATA_PATH, 0);
   if (new_path) {
@@ -15716,147 +15864,9 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
-  // Board color
-
-  const char *board_color_str =
-      config_get_parg_value(config, ARG_TOKEN_BOARD_COLOR, 0);
-  if (board_color_str) {
-    if (has_iprefix(board_color_str, GAME_STRING_BOARD_COLOR_NONE_STRING)) {
-      config->game_string_options->board_color = GAME_STRING_BOARD_COLOR_NONE;
-    } else if (has_iprefix(board_color_str,
-                           GAME_STRING_BOARD_COLOR_ANSI_STRING)) {
-      config->game_string_options->board_color = GAME_STRING_BOARD_COLOR_ANSI;
-    } else if (has_iprefix(board_color_str,
-                           GAME_STRING_BOARD_COLOR_XTERM_256_STRING)) {
-      config->game_string_options->board_color =
-          GAME_STRING_BOARD_COLOR_XTERM_256;
-    } else if (has_iprefix(board_color_str,
-                           GAME_STRING_BOARD_COLOR_TRUECOLOR_STRING)) {
-      config->game_string_options->board_color =
-          GAME_STRING_BOARD_COLOR_TRUECOLOR;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_COLOR,
-          get_formatted_string("invalid board color: %s", board_color_str));
-      return;
-    }
-  }
-
-  // Board tile glyphs
-
-  const char *board_tiles_str =
-      config_get_parg_value(config, ARG_TOKEN_BOARD_TILE_GLYPHS, 0);
-  if (board_tiles_str) {
-    if (strings_iequal(board_tiles_str, "primary")) {
-      config->game_string_options->board_tile_glyphs =
-          GAME_STRING_BOARD_TILE_GLYPHS_PRIMARY;
-    } else if (strings_iequal(board_tiles_str, "alt")) {
-      config->game_string_options->board_tile_glyphs =
-          GAME_STRING_BOARD_TILE_GLYPHS_ALT;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_TILES,
-          get_formatted_string("invalid board tiles: %s", board_tiles_str));
-      return;
-    }
-  }
-
-  // Board border
-
-  const char *board_border_str =
-      config_get_parg_value(config, ARG_TOKEN_BOARD_BORDER, 0);
-  if (board_border_str) {
-    if (strings_iequal(board_border_str, "ascii")) {
-      config->game_string_options->board_border =
-          GAME_STRING_BOARD_BORDER_ASCII;
-    } else if (strings_iequal(board_border_str, "box")) {
-      config->game_string_options->board_border =
-          GAME_STRING_BOARD_BORDER_BOX_DRAWING;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_BORDER,
-          get_formatted_string("invalid board border: %s", board_border_str));
-      return;
-    }
-  }
-
-  // Board column labels
-
-  const char *board_columns_str =
-      config_get_parg_value(config, ARG_TOKEN_BOARD_COLUMN_LABEL, 0);
-  if (board_columns_str) {
-    if (strings_iequal(board_columns_str, "ascii")) {
-      config->game_string_options->board_column_label =
-          GAME_STRING_BOARD_COLUMN_LABEL_ASCII;
-    } else if (strings_iequal(board_columns_str, "fullwidth")) {
-      config->game_string_options->board_column_label =
-          GAME_STRING_BOARD_COLUMN_LABEL_FULLWIDTH;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_COLUMNS,
-          get_formatted_string("invalid board columns: %s", board_columns_str));
-      return;
-    }
-  }
-
-  // On-turn marker
-
-  const char *on_turn_marker_str =
-      config_get_parg_value(config, ARG_TOKEN_ON_TURN_MARKER, 0);
-  if (on_turn_marker_str) {
-    if (strings_iequal(on_turn_marker_str, "ascii")) {
-      config->game_string_options->on_turn_marker =
-          GAME_STRING_ON_TURN_MARKER_ASCII;
-    } else if (strings_iequal(on_turn_marker_str, "arrowhead")) {
-      config->game_string_options->on_turn_marker =
-          GAME_STRING_ON_TURN_MARKER_ARROWHEAD;
-    } else {
-      error_stack_push(error_stack,
-                       ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_MARKER,
-                       get_formatted_string("invalid on-turn marker: %s",
-                                            on_turn_marker_str));
-      return;
-    }
-  }
-
-  // On-turn color
-
-  const char *on_turn_color_str =
-      config_get_parg_value(config, ARG_TOKEN_ON_TURN_COLOR, 0);
-  if (on_turn_color_str) {
-    if (strings_iequal(on_turn_color_str, "none")) {
-      config->game_string_options->on_turn_color =
-          GAME_STRING_ON_TURN_COLOR_NONE;
-    } else if (strings_iequal(on_turn_color_str, "green")) {
-      config->game_string_options->on_turn_color =
-          GAME_STRING_ON_TURN_COLOR_ANSI_GREEN;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_COLOR,
-          get_formatted_string("invalid on-turn color: %s", on_turn_color_str));
-      return;
-    }
-  }
-
-  // On-turn score style
-
-  const char *on_turn_score_str =
-      config_get_parg_value(config, ARG_TOKEN_ON_TURN_SCORE_STYLE, 0);
-  if (on_turn_score_str) {
-    if (strings_iequal(on_turn_score_str, "normal")) {
-      config->game_string_options->on_turn_score_style =
-          GAME_STRING_ON_TURN_SCORE_NORMAL;
-    } else if (strings_iequal(on_turn_score_str, "bold")) {
-      config->game_string_options->on_turn_score_style =
-          GAME_STRING_ON_TURN_SCORE_BOLD;
-    } else {
-      error_stack_push(
-          error_stack,
-          ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_SCORE_STYLE,
-          get_formatted_string("invalid on-turn score style: %s",
-                               on_turn_score_str));
-      return;
-    }
+  config_load_board_display(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
   }
 
   // Pretty mode - sets multiple board options at once

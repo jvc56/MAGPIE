@@ -442,16 +442,35 @@ enum { SIM_FINISH_MAX_PLIES = 40 };
 static const uint64_t SIMMER_CROSS_SET_SALT_STEP = 0xD1B54A32D192ED03ULL;
 
 typedef struct Simmer {
-  Equity initial_spread;
-  int initial_player;
-  int dist_size;
   Rack *known_opp_rack;
   SimmerWorker **workers;
   // Owned by the caller
   const WinPct *win_pcts;
-  bool use_inference;
-  bool use_alias_method;
   const InferenceResults *inference_results;
+  // Utility blend weights consumed by rv_sim_sample (see sim_utility_blend
+  // in sim_args.h). Copied from SimArgs on create/reset.
+  double utility_w_winpct;
+  double utility_w_spread;
+  double utility_spread_scale;
+  ThreadControl *thread_control;
+  SimResults *sim_results;
+  // The best moves the current simulation's playouts found, by rack, shared
+  // by all of its workers.
+  BestMoveCarry *best_move_carry;
+  // Made by the first sim that uses the census (see use_census_rollout).
+  CensusRollout *census_rollout;
+  // The leaves of the pool of the tiles neither player has played, which
+  // the sim's rollouts read when the mover's leave values are exact (see
+  // PoolLeaves), and a copy of the sim's game whose players have them, for
+  // the census: NULL for any other sim.
+  PoolLeaves *pool_leaves;
+  Game *pool_leaves_game;
+  // How SimArgs.rlamc_args's recursive rollouts are scored, and the args.
+  RlamcEval rlamc_eval;
+  RlamcArgs rlamc_args;
+  Equity initial_spread;
+  int initial_player;
+  int dist_size;
   int num_threads;
   // In PGP mode, each autoplay worker has its own simmer with num_threads
   // workers indexed 0..num_threads-1. However, the global rvs_thread_index
@@ -462,34 +481,16 @@ typedef struct Simmer {
   int print_interval;
   int max_num_display_plays;
   int max_num_display_plies;
-  // Utility blend weights consumed by rv_sim_sample (see sim_utility_blend
-  // in sim_args.h). Copied from SimArgs on create/reset.
-  double utility_w_winpct;
-  double utility_w_spread;
-  double utility_spread_scale;
+  bool use_inference;
+  bool use_alias_method;
   bool use_margin_forecast;
   // SimArgs.bag_cycle.
   bool bag_cycle;
-  ThreadControl *thread_control;
-  SimResults *sim_results;
-  // The best moves the current simulation's playouts found, by rack, shared
-  // by all of its workers.
-  BestMoveCarry *best_move_carry;
   // Whether this sim's rollouts are steered by the census, which the first
   // sim that uses it makes (SimArgs.use_census_rollout).
   bool use_census_rollout;
-  CensusRollout *census_rollout;
-  // SimArgs.rlamc_args, and how its recursive rollouts are scored.
-  RlamcArgs rlamc_args;
-  RlamcEval rlamc_eval;
   // SimArgs.finish_endgame.
   bool finish_endgame;
-  // The leaves of the pool of the tiles neither player has played, which
-  // the sim's rollouts read when the mover's leave values are exact (see
-  // PoolLeaves), and a copy of the sim's game whose players have them, for
-  // the census: NULL for any other sim.
-  PoolLeaves *pool_leaves;
-  Game *pool_leaves_game;
 } Simmer;
 
 // A worker's copy of the game plays the sim's rollouts, so both of its
