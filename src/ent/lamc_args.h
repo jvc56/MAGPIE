@@ -54,10 +54,6 @@ typedef struct LamcArgs {
   // on the same squares) are one point to the surrogate; one left out keeps
   // the prediction it shares. Refinement is unchanged.
   bool skip_twins;
-  // Experimental, 0 (none) by default (-lamcrefinecap): refinement never
-  // picks a play that already has this many samples, so that it does not
-  // spend its rollouts on plays settled at the cut.
-  int refine_sample_cap;
   // The surrogate's length scale, in standard deviations of each feature. Fits
   // choose among multiples of it by marginal likelihood.
   double length_scale;
@@ -86,7 +82,6 @@ static inline void lamc_args_set_defaults(LamcArgs *args) {
   args->static_finalists = LAMC_DEFAULT_STATIC_FINALISTS;
   args->refine = true;
   args->skip_twins = false;
-  args->refine_sample_cap = 0;
   args->length_scale = LAMC_DEFAULT_LENGTH_SCALE;
   args->ucb_beta = LAMC_DEFAULT_UCB_BETA;
   for (int feature_idx = 0; feature_idx < NUMBER_OF_PLAY_FEATURES;
