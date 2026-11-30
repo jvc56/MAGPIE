@@ -124,8 +124,6 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
 //   fin     0 for rollouts that skip the static finish from an empty bag,
 //           1 (the default) for rollouts that play it (RlamcLevel.skip_finish)
 // Experimental keys, off by default, for a LAMC search:
-//   ls4     1 to let its fits choose 4 times the length scale too
-//           (RlamcLevel.length_scale_4x)
 //   ebm, ebpool  rollouts a play a round and pool size at an empty bag, in
 //           place of m and pool; 0 (the default) keeps m and pool
 //           (RlamcLevel.empty_bag_samples and empty_bag_pool_size)

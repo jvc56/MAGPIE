@@ -1696,7 +1696,7 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "settings that change the defaults: plies (joined by +, 0 is the "
         "reply to the candidate), lamc (1 for a LAMC search over every "
         "play, with pool, keep, rounds, beta, seeds, universe, pair and the "
-        "experimental ls4, ebm and ebpool; 0 "
+        "experimental ebm and ebpool; 0 "
         "for the top k plays by static equity within "
         "margin points of the best, with alloc, z and share), m (recursive "
         "rollouts per play), h (static plies after the play in a recursive "
