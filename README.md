@@ -433,6 +433,7 @@ magpie> threats - 50
 | `simulate` (`sim`) `[<opponent rack>]`           | Simulates the moves in the list.                      |
 | `gsimulate` (`gs`)                               | Generates, then simulates.                            |
 | `rgsimulate` (`rgs`) `<rack>`                    | Sets the rack, generates, then simulates.             |
+| `rsimulate` (`rs`) `[<opponent rack>]`           | Simulates with RLAMC on for this simulation only.     |
 | `snoprune` (`sn`) `<moves>`                      | Simulates without ever pruning the given moves.       |
 | `heatmap` (`hea`) `<play> [<ply>] [all\|bingos]` | Shows where a simulated play's rollouts placed tiles. |
 

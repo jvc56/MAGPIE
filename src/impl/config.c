@@ -1267,10 +1267,15 @@ char *status_generic(Config *config) {
   return status_str;
 }
 
-// Returns NUMBER_OF_ARG_TOKENS if there was an error or no token was found
+// Returns NUMBER_OF_ARG_TOKENS if there was an error or no token was found.
+// A name typed as a command (prefer_command, with no dash) resolves to a
+// command over an option, and one typed with an option's dash to an option
+// over a command, should the two ever share an exact name.
 arg_token_t get_token_from_string(Config *config, const char *arg_name,
+                                  const bool prefer_command,
                                   ErrorStack *error_stack) {
   arg_token_t current_arg_token = NUMBER_OF_ARG_TOKENS;
+  arg_token_t other_kind_exact_token = NUMBER_OF_ARG_TOKENS;
   bool parg_has_prefix[NUMBER_OF_ARG_TOKENS] = {false};
   bool is_ambiguous = false;
   for (int k = 0; k < NUMBER_OF_ARG_TOKENS; k++) {
@@ -1282,7 +1287,12 @@ arg_token_t get_token_from_string(Config *config, const char *arg_name,
     // (e.g. "rit" is a prefix of "rit1"/"rit2", but typing "rit" should
     // resolve to the rit token itself).
     if (strings_equal(arg_name, config->pargs[k]->name)) {
-      return k;
+      if (config->pargs[k]->is_command == prefer_command) {
+        return k;
+      }
+      if (other_kind_exact_token == NUMBER_OF_ARG_TOKENS) {
+        other_kind_exact_token = k;
+      }
     }
     if (has_prefix(arg_name, config->pargs[k]->name)) {
       parg_has_prefix[k] = true;
@@ -1292,6 +1302,10 @@ arg_token_t get_token_from_string(Config *config, const char *arg_name,
         current_arg_token = k;
       }
     }
+  }
+
+  if (other_kind_exact_token != NUMBER_OF_ARG_TOKENS) {
+    return other_kind_exact_token;
   }
 
   if (current_arg_token == NUMBER_OF_ARG_TOKENS) {
@@ -1309,8 +1323,11 @@ arg_token_t get_token_from_string(Config *config, const char *arg_name,
   string_builder_add_formatted_string(
       sb, "ambiguous command '%s' could be:", arg_name);
   for (int k = 0; k < NUMBER_OF_ARG_TOKENS; k++) {
+    // The dash tells apart a command and an option of one name.
     if (parg_has_prefix[k]) {
-      string_builder_add_formatted_string(sb, " %s,", config->pargs[k]->name);
+      string_builder_add_formatted_string(
+          sb, " %s%s,", config->pargs[k]->is_command ? "" : "-",
+          config->pargs[k]->name);
     }
   }
   // Remove the trailing comma
@@ -2363,6 +2380,16 @@ static void help_entry_fill(const Config *config, int token,
              "known rack from the game history is used. If the game history "
              "has a known rack for the opponent, you can use '-' to force the "
              "sim to use a completely random rack.";
+      break;
+    case ARG_TOKEN_RLAMC_SIM:
+      usages[0] = "[<opponent_known_rack>]";
+      examples[0] = "";
+      examples[1] = "ABCD";
+      examples[2] = "-";
+      text = "Runs simulate with RLAMC (see -rlamc) on for this simulation "
+             "only. A later simulate runs as -rlamc says. It uses the -rlamc "
+             "settings when -rlamc is on, and otherwise the ones '-rlamc on' "
+             "gives.";
       break;
     case ARG_TOKEN_SNOPRUNE:
       usages[0] = "[[<opponent_known_rack>], <move1>[,<move2>,...]]";
@@ -3939,8 +3966,11 @@ static bool add_help_topic(const Config *config, const char *help_arg,
 }
 
 // Adds the help for what the help command was given.
+// help_prefers_command is false for a subject typed with an option's dash,
+// which asks about an option rather than a command.
 static void add_help_subject(Config *config, const char *help_arg,
-                             StringBuilder *sb, ErrorStack *error_stack) {
+                             const bool help_prefers_command, StringBuilder *sb,
+                             ErrorStack *error_stack) {
   const async_token_t async_token = get_help_async_token(help_arg);
   if (async_token != NUMBER_OF_ASYNC_COMMAND_TOKENS) {
     add_help_arg_to_string_builder(config, async_token, sb, true);
@@ -3949,8 +3979,8 @@ static void add_help_subject(Config *config, const char *help_arg,
   if (add_help_topic(config, help_arg, sb)) {
     return;
   }
-  const arg_token_t arg_token =
-      get_token_from_string(config, help_arg, error_stack);
+  const arg_token_t arg_token = get_token_from_string(
+      config, help_arg, help_prefers_command, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -4008,12 +4038,14 @@ static void add_help_index(const Config *config, StringBuilder *sb) {
 
 char *impl_help(Config *config, ErrorStack *error_stack) {
   const char *help_arg = config_get_parg_value(config, ARG_TOKEN_HELP, 0);
+  bool help_prefers_command = true;
   if (help_arg && help_arg[0] == '-' && help_arg[1] != '\0') {
     help_arg++;
+    help_prefers_command = false;
   }
   StringBuilder *sb = string_builder_create();
   if (help_arg) {
-    add_help_subject(config, help_arg, sb, error_stack);
+    add_help_subject(config, help_arg, help_prefers_command, sb, error_stack);
   } else {
     add_help_index(config, sb);
   }
@@ -11505,7 +11537,7 @@ void config_load_parsed_args(Config *config,
       }
 
       arg_token_t current_arg_token =
-          get_token_from_string(config, arg_name, error_stack);
+          get_token_from_string(config, arg_name, is_cmd, error_stack);
 
       if (!error_stack_is_empty(error_stack)) {
         return;
@@ -16695,6 +16727,35 @@ char *str_api_sim(Config *config, ErrorStack *error_stack) {
   return impl_show_moves_or_sim_results(config, error_stack);
 }
 
+// Simulates as the sim command does with RLAMC on for this simulation only:
+// the -rlamc settings when they are on, else the ones -rlamc on gives. The
+// -rlamc setting is then restored, so that a later sim runs as before.
+static void impl_rlamc_sim(Config *config, ErrorStack *error_stack) {
+  const RlamcArgs saved_rlamc = config->sim_rlamc;
+  if (!config->sim_rlamc.enabled) {
+    rlamc_args_set_defaults(&config->sim_rlamc);
+    config->sim_rlamc.enabled = true;
+  }
+  impl_sim(config, ARG_TOKEN_RLAMC_SIM, 0, error_stack);
+  config->sim_rlamc = saved_rlamc;
+}
+
+void execute_rlamc_sim(Config *config, ErrorStack *error_stack) {
+  impl_rlamc_sim(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  execute_show_moves_or_sim_results(config, error_stack);
+}
+
+char *str_api_rlamc_sim(Config *config, ErrorStack *error_stack) {
+  impl_rlamc_sim(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return empty_string();
+  }
+  return impl_show_moves_or_sim_results(config, error_stack);
+}
+
 void execute_snoprune(Config *config, ErrorStack *error_stack) {
   impl_snoprune(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -17890,6 +17951,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_RANDOM_RACK, "rrack", 0, 0, set_random_rack, generic, true);
   cmd(ARG_TOKEN_GEN, "generate", 0, 0, move_gen, generic, true);
   cmd(ARG_TOKEN_SIM, "simulate", 0, 1, sim, sim, false);
+  cmd(ARG_TOKEN_RLAMC_SIM, "rsimulate", 0, 1, rlamc_sim, sim, false);
   cmd(ARG_TOKEN_SNOPRUNE, "snoprune", 0, 1, snoprune, snoprune, false);
   cmd(ARG_TOKEN_GEN_AND_SIM, "gsimulate", 0, 1, gen_and_sim, gen_and_sim,
       false);
@@ -18639,6 +18701,7 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_RANDOM_RACK:
     case ARG_TOKEN_GEN:
     case ARG_TOKEN_SIM:
+    case ARG_TOKEN_RLAMC_SIM:
     case ARG_TOKEN_SNOPRUNE:
     case ARG_TOKEN_GEN_AND_SIM:
     case ARG_TOKEN_RACK_AND_GEN:
@@ -19681,8 +19744,9 @@ static void config_settings_line_split(Config *config, const char *line,
     return;
   }
   ErrorStack *command_error_stack = error_stack_create();
-  const arg_token_t command_token = get_token_from_string(
-      config, string_splitter_get_item(items, 0), command_error_stack);
+  const arg_token_t command_token =
+      get_token_from_string(config, string_splitter_get_item(items, 0),
+                            /*prefer_command=*/true, command_error_stack);
   error_stack_destroy(command_error_stack);
   if (command_token != ARG_TOKEN_SET) {
     char *warning = get_formatted_string(

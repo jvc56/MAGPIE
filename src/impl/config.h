@@ -164,6 +164,8 @@ void config_destroy(Config *config);
 // list shows of it.
 void config_add_help_summary(const Config *config, arg_token_t arg_token,
                              StringBuilder *sb);
+// The name a command or option is typed by.
+const char *config_get_parg_name(const Config *config, arg_token_t arg_token);
 
 void config_load_command(Config *config, const char *cmd,
                          ErrorStack *error_stack);

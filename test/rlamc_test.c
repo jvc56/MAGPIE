@@ -1269,20 +1269,9 @@ static void test_rlamc_reused_sim_ctx(void) {
       "plies=0,h=1/plies=0,lamc=0,k=2,m=2", 50, true);
 }
 
-// A fingerprint of a recursive sim of cgp, whose bag is empty, with every
-// play's exact win% and equity means and sample count.
-static uint64_t rlamc_test_empty_bag_sim(const char *cgp, const char *rlamc) {
-  char *settings = get_formatted_string(
-      "set -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-numplays 40 -plies 2 -threads 1 -iterations 1000 "
-      "-minplayiterations 1 -scond none -tlim 0 -seed 7 -sinfer false "
-      "-sfinish true -lamc false -savesettings false -hr false -rlamc %s",
-      rlamc);
-  Config *config = config_create_or_die(settings);
-  free(settings);
-  load_and_exec_config_or_die(config, cgp);
-  load_and_exec_config_or_die(config, "gen");
-  load_and_exec_config_or_die(config, "sim");
+// A fingerprint of the config's sim results: every play's exact win% and
+// equity means and sample count.
+static uint64_t rlamc_test_sim_results_hash(const Config *config) {
   const SimResults *sim_results = config_get_sim_results(config);
   uint64_t hash = FNV_64_OFFSET_BASIS;
   const int num_plays = sim_results_get_number_of_plays(sim_results);
@@ -1301,6 +1290,24 @@ static uint64_t rlamc_test_empty_bag_sim(const char *cgp, const char *rlamc) {
     hash = fnv64a_step(
         hash, stat_get_num_samples(simmed_play_get_equity_stat(simmed_play)));
   }
+  return hash;
+}
+
+// A fingerprint of a recursive sim of cgp, whose bag is empty, with every
+// play's exact win% and equity means and sample count.
+static uint64_t rlamc_test_empty_bag_sim(const char *cgp, const char *rlamc) {
+  char *settings = get_formatted_string(
+      "set -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 40 -plies 2 -threads 1 -iterations 1000 "
+      "-minplayiterations 1 -scond none -tlim 0 -seed 7 -sinfer false "
+      "-sfinish true -lamc false -savesettings false -hr false -rlamc %s",
+      rlamc);
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  load_and_exec_config_or_die(config, cgp);
+  load_and_exec_config_or_die(config, "gen");
+  load_and_exec_config_or_die(config, "sim");
+  const uint64_t hash = rlamc_test_sim_results_hash(config);
   config_destroy(config);
   return hash;
 }
@@ -3375,10 +3382,77 @@ static void test_rlamc_sim_defaults(void) {
   config_destroy(config);
 }
 
+// What the rlamc_test_command_sim run saw.
+typedef struct RlamcTestCommandRun {
+  uint64_t hash;
+  // The recursive searches of the command's sim, and of a sim after it.
+  uint64_t searches;
+  uint64_t later_sim_searches;
+  // Whether -rlamc is on after the command.
+  bool rlamc_on_after;
+} RlamcTestCommandRun;
+
+// Runs command (sim or rsimulate) at a bag-6 position with -rlamc set to rlamc,
+// then a sim.
+static RlamcTestCommandRun rlamc_test_command_sim(const char *rlamc,
+                                                  const char *command) {
+  char *settings = get_formatted_string(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 4 -plies 2 -threads 1 -iterations 40 "
+      "-minplayiterations 1 -scond none -tlim 0 -seed 7 -sinfer false "
+      "-sfinish true -lamc false -savesettings false -hr false -rlamc %s",
+      rlamc);
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  load_and_exec_config_or_die(
+      config, "cgp VIRGA2O3V3/4BARITONES2/2J4D3GO2/2UMMA1I2HAW2/2D1aL1AG1ON3/"
+              "2Y1C3OHO4/4A3PEER3/4BARFI1YE3/4R3K2P3/4EXIT2QUIZ1/4r4WIT1OF/"
+              "8LOSE1NU/9E1D1EN/13S1/15 ACEINRS/AEELNTT 326/382 0 -lex CSW21");
+  load_and_exec_config_or_die(config, "gen");
+  RlamcTestCommandRun run;
+  rlamc_totals_reset();
+  load_and_exec_config_or_die(config, command);
+  run.searches = rlamc_get_totals().searches;
+  run.hash = rlamc_test_sim_results_hash(config);
+  run.rlamc_on_after = config_get_sim_rlamc(config);
+  rlamc_totals_reset();
+  load_and_exec_config_or_die(config, "sim");
+  run.later_sim_searches = rlamc_get_totals().searches;
+  config_destroy(config);
+  return run;
+}
+
+// The rsimulate command (rs for short) simulates as sim does with -rlamc on,
+// with the -rlamc settings when they are on and -rlamc on's otherwise, and
+// leaves -rlamc as it was.
+static void test_rlamc_command(void) {
+  const RlamcTestCommandRun command_run =
+      rlamc_test_command_sim("off", "rsimulate");
+  const RlamcTestCommandRun sim_run = rlamc_test_command_sim("on", "sim");
+  assert(command_run.searches > 0);
+  assert(command_run.hash == sim_run.hash);
+  assert(command_run.searches == sim_run.searches);
+  assert(!command_run.rlamc_on_after);
+  assert(command_run.later_sim_searches == 0);
+  assert(sim_run.rlamc_on_after);
+  assert(sim_run.later_sim_searches > 0);
+
+  const char *spec = "plies=0,lamc=0,k=2,m=2,h=1";
+  const RlamcTestCommandRun spec_command_run =
+      rlamc_test_command_sim(spec, "rs");
+  const RlamcTestCommandRun spec_sim_run = rlamc_test_command_sim(spec, "sim");
+  assert(spec_command_run.searches > 0);
+  assert(spec_command_run.hash == spec_sim_run.hash);
+  assert(spec_command_run.hash != command_run.hash);
+  assert(spec_command_run.rlamc_on_after);
+  assert(spec_command_run.later_sim_searches > 0);
+}
+
 void test_rlamc(void) {
   test_rlamc_parse();
   test_rlamc_parse_keys();
   test_rlamc_sim_defaults();
+  test_rlamc_command();
   test_rlamc_ended_rollout_scored_as_finish();
   test_rlamc_late_game_caches();
   test_rlamc_reused_sim_ctx();
