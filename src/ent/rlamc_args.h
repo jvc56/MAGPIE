@@ -138,13 +138,6 @@ typedef struct RlamcLevel {
   // times the length scale, as the depth 0 search's do (0.5, 1, 2 and 4
   // times it instead of 0.5, 1 and 2).
   bool length_scale_4x;
-  // Experimental, off by default: whether, with tiles in the bag, a LAMC
-  // search's rounds add at most one play per embedding row (the best by
-  // static equity, which has the highest upper confidence bound of its
-  // row), and none whose row already has a sampled play. Plays at one row
-  // ("twins", such as anagrams on the same squares) are one point to the
-  // surrogate; one left out keeps the prediction it shares.
-  bool skip_twins;
   // Experimental, 0 (off) by default: a LAMC search's rollouts a play a
   // round and pool size at an empty bag, in place of num_samples and
   // pool_size. Every rollout of a play is then the same game, so one is its
@@ -184,7 +177,6 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->paired = false;
   args->skip_finish = false;
   args->length_scale_4x = false;
-  args->skip_twins = false;
   args->empty_bag_samples = 0;
   args->empty_bag_pool_size = 0;
 }

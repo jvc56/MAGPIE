@@ -1404,7 +1404,7 @@ static uint64_t rlamc_sample_pool(RlamcWorker *worker, const RlamcLevel *args,
 // first, until even that is below the wanted-th highest bound found.
 static void rlamc_set_upper_bounds(RlamcWorker *worker, const RlamcLevel *args,
                                    const int num_columns, const int count,
-                                   const int wanted, const bool *excluded) {
+                                   const int wanted) {
   for (int play_idx = 0; play_idx < count; play_idx++) {
     worker->upper_bounds[play_idx] = -INFINITY;
   }
@@ -1428,8 +1428,7 @@ static void rlamc_set_upper_bounds(RlamcWorker *worker, const RlamcLevel *args,
       wanted < RLAMC_MAX_POOL_SIZE ? wanted : RLAMC_MAX_POOL_SIZE;
   for (int rank = 0; rank < count; rank++) {
     const int play_idx = worker->equity_order[rank].play_idx;
-    if (worker->play_counts[play_idx] > 0 ||
-        (excluded != NULL && excluded[play_idx])) {
+    if (worker->play_counts[play_idx] > 0) {
       continue;
     }
     const double prior = worker->mean_intercept +
@@ -1455,58 +1454,6 @@ static void rlamc_set_upper_bounds(RlamcWorker *worker, const RlamcLevel *args,
       }
     }
   }
-}
-
-// Whether plays first and second have the same embedding row.
-static bool rlamc_same_row(const RlamcWorker *worker, const int num_columns,
-                           const int first, const int second) {
-  return memcmp(worker->embedding + (ptrdiff_t)first * num_columns,
-                worker->embedding + (ptrdiff_t)second * num_columns,
-                sizeof(double) * (size_t)num_columns) == 0;
-}
-
-// Marks picked every unevaluated play at play_idx's embedding row.
-static void rlamc_mark_twins(RlamcWorker *worker, const int num_columns,
-                             const int count, const int play_idx) {
-  for (int other_idx = 0; other_idx < count; other_idx++) {
-    if (!worker->picked[other_idx] && worker->play_counts[other_idx] == 0 &&
-        rlamc_same_row(worker, num_columns, other_idx, play_idx)) {
-      worker->picked[other_idx] = true;
-    }
-  }
-}
-
-// RlamcLevel.skip_twins: fills the rest of the round's pool, after its kept
-// plays, with the unevaluated plays of highest upper confidence bound, one
-// at a time, leaving out the plays at the row of a sampled play or of a play
-// added this round. Returns the pool's new size.
-static int rlamc_add_untwinned(RlamcWorker *worker, const RlamcLevel *args,
-                               const int num_columns, const int count,
-                               int *pool, int pool_count) {
-  for (int eval_idx = 0; eval_idx < worker->num_evaluated; eval_idx++) {
-    rlamc_mark_twins(worker, num_columns, count, worker->evaluated[eval_idx]);
-  }
-  while (pool_count < args->pool_size &&
-         worker->num_evaluated + pool_count - args->keep <
-             RLAMC_MAX_EVALUATED) {
-    rlamc_set_upper_bounds(worker, args, num_columns, count, 1, worker->picked);
-    int best = -1;
-    double best_bound = -INFINITY;
-    for (int play_idx = 0; play_idx < count; play_idx++) {
-      if (!worker->picked[play_idx] &&
-          worker->upper_bounds[play_idx] > best_bound) {
-        best_bound = worker->upper_bounds[play_idx];
-        best = play_idx;
-      }
-    }
-    if (best < 0) {
-      break;
-    }
-    worker->picked[best] = true;
-    pool[pool_count++] = best;
-    rlamc_mark_twins(worker, num_columns, count, best);
-  }
-  return pool_count;
 }
 
 // Chooses by a LAMC search over every generated play of the position in
@@ -1624,12 +1571,7 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
                RLAMC_MAX_EVALUATED) {
       wanted++;
     }
-    if (args->skip_twins && bag_get_letters(game_get_bag(worker->game)) > 0) {
-      pool_count = rlamc_add_untwinned(worker, args, num_columns, count, pool,
-                                       pool_count);
-      continue;
-    }
-    rlamc_set_upper_bounds(worker, args, num_columns, count, wanted, NULL);
+    rlamc_set_upper_bounds(worker, args, num_columns, count, wanted);
     while (pool_count < args->pool_size &&
            worker->num_evaluated + pool_count - args->keep <
                RLAMC_MAX_EVALUATED) {
@@ -1952,9 +1894,6 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   }
   if (strings_iequal(key, "ls4")) {
     return rlamc_parse_switch(value, &args->length_scale_4x);
-  }
-  if (strings_iequal(key, "twin")) {
-    return rlamc_parse_switch(value, &args->skip_twins);
   }
   if (strings_iequal(key, "ebm")) {
     return rlamc_parse_int(value, 0, RLAMC_MAX_SAMPLES,

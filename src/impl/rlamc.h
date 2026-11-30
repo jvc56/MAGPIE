@@ -126,9 +126,6 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
 // Experimental keys, off by default, for a LAMC search:
 //   ls4     1 to let its fits choose 4 times the length scale too
 //           (RlamcLevel.length_scale_4x)
-//   twin    1 for rounds that add at most one play per embedding row with
-//           tiles in the bag, and none at a sampled play's row
-//           (RlamcLevel.skip_twins)
 //   ebm, ebpool  rollouts a play a round and pool size at an empty bag, in
 //           place of m and pool; 0 (the default) keeps m and pool
 //           (RlamcLevel.empty_bag_samples and empty_bag_pool_size)

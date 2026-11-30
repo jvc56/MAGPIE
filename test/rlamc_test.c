@@ -1453,16 +1453,13 @@ static void test_rlamc_parse_keys(void) {
   assert(!on.length_scale_4x);
   assert(rlamc_test_parsed_level("ls4=1").length_scale_4x);
   assert(!rlamc_test_parsed_level("ls4=0").length_scale_4x);
-  assert(!on.skip_twins);
   assert(on.empty_bag_samples == 0 && on.empty_bag_pool_size == 0);
   assert(rlamc_test_parsed_level("ebm=1").empty_bag_samples == 1);
   assert(rlamc_test_parsed_level("ebpool=0").empty_bag_pool_size == 0);
   assert(rlamc_test_parsed_level("ebpool=2").empty_bag_pool_size == 2);
   assert(rlamc_test_spec_rejected("ebpool=1"));
-  assert(rlamc_test_parsed_level("twin=1").skip_twins);
-  assert(!rlamc_test_parsed_level("twin=0").skip_twins);
-  const char *const switches[] = {"lamc",  "fin", "pair", "dcache",
-                                  "share", "ls4", "twin"};
+  const char *const switches[] = {"lamc",   "fin",   "pair",
+                                  "dcache", "share", "ls4"};
   const char *const bad_values[] = {"2", "-1", "x"};
   for (int switch_idx = 0;
        switch_idx < (int)(sizeof(switches) / sizeof(switches[0]));
@@ -1501,10 +1498,12 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_spec_rejected("plies=x"));
 
   // Removed keys and malformed settings.
-  const char *const removed[] = {"dyn=1",     "step=2",   "stop=1",
-                                 "cycle=1",   "cv=1",     "finalists=5",
-                                 "stage=0.5", "maxbag=7", "minbag=1"};
-  for (int removed_idx = 0; removed_idx < 9; removed_idx++) {
+  const char *const removed[] = {
+      "dyn=1",       "step=2",    "stop=1",   "cycle=1",  "cv=1",
+      "finalists=5", "stage=0.5", "maxbag=7", "minbag=1", "twin=1"};
+  for (int removed_idx = 0;
+       removed_idx < (int)(sizeof(removed) / sizeof(removed[0]));
+       removed_idx++) {
     assert(rlamc_test_spec_rejected(removed[removed_idx]));
   }
   assert(rlamc_test_spec_rejected("k=2=3"));
@@ -2525,56 +2524,6 @@ static void test_rlamc_noisy_twins_ranked_by_surrogate(void) {
   config_destroy(config);
 }
 
-// How many plays a depth 1 LAMC search of 60822's position, with spec,
-// evaluated after its first pool at the embedding row of another evaluated
-// play, over RLAMC_TEST_LAMC_SEEDS seeds; and the plays it evaluated after
-// its first pool, in *new_plays.
-static int rlamc_test_twins_added(const char *spec, int *new_plays) {
-  RlamcTestGapProbe probe;
-  rlamc_test_gap_probe_create_with(&probe, "", "cgp " RLAMC_TEST_60822_CGP,
-                                   spec, false);
-  const int pool_size = probe.args.levels[0].pool_size;
-  int twins = 0;
-  *new_plays = 0;
-  for (uint64_t seed = 1; seed <= RLAMC_TEST_LAMC_SEEDS; seed++) {
-    rlamc_choose_move(probe.worker, &probe.args, &probe.eval, probe.game, seed,
-                      NULL);
-    const int num_columns = rlamc_get_num_columns(probe.worker);
-    const int num_evaluated = rlamc_get_num_evaluated(probe.worker);
-    for (int eval_idx = pool_size; eval_idx < num_evaluated; eval_idx++) {
-      (*new_plays)++;
-      const double *row = rlamc_get_embedding_row(
-          probe.worker, rlamc_get_evaluated(probe.worker, eval_idx));
-      for (int other_idx = 0; other_idx < num_evaluated; other_idx++) {
-        if (other_idx != eval_idx &&
-            memcmp(
-                row,
-                rlamc_get_embedding_row(
-                    probe.worker, rlamc_get_evaluated(probe.worker, other_idx)),
-                sizeof(double) * (size_t)num_columns) == 0) {
-          twins++;
-          break;
-        }
-      }
-    }
-  }
-  rlamc_test_gap_probe_destroy(&probe);
-  return twins;
-}
-
-// With twin=1 and tiles in the bag, a depth 1 LAMC search's rounds add no
-// play at the embedding row of another evaluated play; without it, at 60822
-// (bag 5, rack CEINORS), 8 of their 80 new plays over 8 seeds are such twins.
-static void test_rlamc_lamc_rounds_skip_twins(void) {
-  int new_plays = 0;
-  const int twins_off =
-      rlamc_test_twins_added("plies=0,lamc=1,dcache=0", &new_plays);
-  assert(new_plays > 0 && twins_off > 0);
-  const int twins_on =
-      rlamc_test_twins_added("plies=0,lamc=1,dcache=0,twin=1", &new_plays);
-  assert(new_plays > 0 && twins_on == 0);
-}
-
 // The plays a depth 1 LAMC search of 60822's position with spec evaluates,
 // and the most rollouts it gives one, at seed 1; with empty_bag, of the
 // position after static plays from it, the other player's rack drawn, empty
@@ -3498,7 +3447,6 @@ void test_rlamc(void) {
   test_rlamc_lamc_prior_line_weighted();
   test_rlamc_lamc_fit_chooses_length_scale();
   test_rlamc_lamc_fit_offers_4x_length_scale();
-  test_rlamc_lamc_rounds_skip_twins();
   test_rlamc_lamc_empty_bag_pool();
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
