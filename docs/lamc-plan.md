@@ -1614,14 +1614,16 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   of static equity below the best), `alloc`
   (`uniform` or `race`), `z`, `switch`, `share` (0/1), `dcache` (0/1),
   `lamc` (0/1, with `pool`, `keep`, `rounds`,
-  `beta`), `universe`, `seeds`, `fin`, `pair`, and, experimental and
+  `beta`), `universe`, `seeds`, `fin`, and, experimental and
   off by default, `ebm`, `ebpool`
   (at an empty bag, the rollouts a play a round and the pool size in place
-  of `m` and `pool`; 0 keeps them). The experimental keys `ls4` (1: the
-  fits also offer 4 times the length scale) and `twin` (1: with tiles in
-  the bag, rounds add at most one play per embedding row, and none at a
-  sampled play's row) were removed on 11-30: `ls4` changed nothing in the
-  depth 1 screen, and `twin` gained nothing in the bag 4-7 head-to-head.
+  of `m` and `pool`; 0 keeps them). Three keys were removed on 11-30:
+  `pair` (1: the LAMC search models the luck its common seeds share) and
+  the experimental `ls4` (1: the fits also offer 4 times the length scale)
+  and `twin` (1: with tiles in the bag, rounds add at most one play per
+  embedding row, and none at a sampled play's row). `ls4` changed nothing
+  in the depth 1 screen, and `pair` and `twin` together changed 5 of 60
+  choices and gained nothing in the bag 4-7 head-to-head.
   Levels are
   separated by `/`: each level
   starts from the settings of the one before it, and its search chooses

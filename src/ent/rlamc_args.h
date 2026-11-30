@@ -125,11 +125,6 @@ typedef struct RlamcLevel {
   int keep;
   int rounds;
   double ucb_beta;
-  // Whether a LAMC search models the luck its common seeds share: a play's
-  // n-th rollout of every play draws the same racks, so each value is taken
-  // as the play's mean plus the seed's effect plus noise, and the surrogate
-  // fits the plays' means with the noise that is left.
-  bool paired;
   // Whether this depth's rollouts skip the static finish that -sfinish plays
   // from an empty bag, and score the position after their plies as rollouts
   // without -sfinish do.
@@ -170,7 +165,6 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->keep = RLAMC_DEFAULT_KEEP;
   args->rounds = RLAMC_DEFAULT_ROUNDS;
   args->ucb_beta = 1.0;
-  args->paired = false;
   args->skip_finish = false;
   args->empty_bag_samples = 0;
   args->empty_bag_pool_size = 0;

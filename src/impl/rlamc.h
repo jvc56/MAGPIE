@@ -119,8 +119,6 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
 //   lamc    1 for a LAMC search over every play (RlamcLevel.lamc_search),
 //           with pool, keep, rounds and beta, seeds and universe; 0 for the
 //           top k plays by static equity (k, margin, alloc, z, share)
-//   pair    1 for a LAMC search that models the luck of common seeds
-//           (RlamcLevel.paired)
 //   fin     0 for rollouts that skip the static finish from an empty bag,
 //           1 (the default) for rollouts that play it (RlamcLevel.skip_finish)
 // Experimental keys, off by default, for a LAMC search:

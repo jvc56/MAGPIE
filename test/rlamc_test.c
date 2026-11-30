@@ -1380,7 +1380,7 @@ static void test_rlamc_parse_keys(void) {
   assert(on.universe == 0 && on.static_seeds == RLAMC_DEFAULT_STATIC_SEEDS);
   assert(on.lamc_search && on.pool_size == RLAMC_DEFAULT_POOL_SIZE);
   assert(on.keep == RLAMC_DEFAULT_KEEP && on.rounds == RLAMC_DEFAULT_ROUNDS);
-  assert(on.ucb_beta == defaults.ucb_beta && !on.paired && !on.skip_finish);
+  assert(on.ucb_beta == defaults.ucb_beta && !on.skip_finish);
 
   // Integer keys at both ends of their ranges, and past them.
   const RlamcTestIntKey int_keys[] = {
@@ -1438,8 +1438,6 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_parsed_level("lamc=1").lamc_search);
   assert(rlamc_test_parsed_level("fin=0").skip_finish);
   assert(!rlamc_test_parsed_level("fin=1").skip_finish);
-  assert(rlamc_test_parsed_level("pair=1").paired);
-  assert(!rlamc_test_parsed_level("pair=0").paired);
   assert(!rlamc_test_parsed_level("dcache=0").decision_cache);
   assert(rlamc_test_parsed_level("dcache=1").decision_cache);
   assert(rlamc_test_parsed_level("lamc=0,share=1").share);
@@ -1449,7 +1447,7 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_parsed_level("ebpool=0").empty_bag_pool_size == 0);
   assert(rlamc_test_parsed_level("ebpool=2").empty_bag_pool_size == 2);
   assert(rlamc_test_spec_rejected("ebpool=1"));
-  const char *const switches[] = {"lamc", "fin", "pair", "dcache", "share"};
+  const char *const switches[] = {"lamc", "fin", "dcache", "share"};
   const char *const bad_values[] = {"2", "-1", "x"};
   for (int switch_idx = 0;
        switch_idx < (int)(sizeof(switches) / sizeof(switches[0]));
@@ -1489,8 +1487,8 @@ static void test_rlamc_parse_keys(void) {
 
   // Removed keys and malformed settings.
   const char *const removed[] = {
-      "dyn=1",     "step=2",   "stop=1",   "cycle=1", "cv=1", "finalists=5",
-      "stage=0.5", "maxbag=7", "minbag=1", "twin=1",  "ls4=1"};
+      "dyn=1",     "step=2",   "stop=1",   "cycle=1", "cv=1",  "finalists=5",
+      "stage=0.5", "maxbag=7", "minbag=1", "twin=1",  "ls4=1", "pair=1"};
   for (int removed_idx = 0;
        removed_idx < (int)(sizeof(removed) / sizeof(removed[0]));
        removed_idx++) {
@@ -1525,10 +1523,6 @@ static void test_rlamc_parse(void) {
   assert(args.levels[1].plies_mask == 1U);
   assert(args.levels[1].num_samples == 2);
   assert(args.levels[1].lamc_search);
-  assert(!args.levels[0].paired);
-  rlamc_args_parse("plies=0,lamc=1,pair=1", &args, error_stack);
-  assert(error_stack_is_empty(error_stack));
-  assert(args.levels[0].paired);
   assert(!args.levels[0].skip_finish);
   rlamc_args_parse("plies=0,lamc=1,fin=0", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
@@ -2588,7 +2582,6 @@ static void rlamc_test_lamc_probe_create(RlamcTestGapProbe *probe,
                                          const char *cgp, const char *spec) {
   rlamc_test_gap_probe_create_with(probe, "", cgp, spec, false);
   assert(probe->args.levels[0].lamc_search);
-  assert(!probe->args.levels[0].paired);
   assert(!probe->args.levels[0].decision_cache);
 }
 
@@ -3423,7 +3416,6 @@ void test_rlamc(void) {
        "plies=0,lamc=0,k=3,m=2,h=1,dcache=0/plies=0,k=2,m=1,dcache=1"},
       {lamc_off,
        "plies=0,lamc=1,pool=4,keep=2,rounds=2,m=2,dcache=1/plies=0,lamc=0,k=2"},
-      {lamc_off, "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,pair=1,dcache=0"},
       // The user's defaults, at fewer iterations: the depth 0 search's first
       // round and BAI's minimum.
       {"-lamc true -lamcpool 8 -lamcfinalstatic 2 -sfinish true -iterations 60",
