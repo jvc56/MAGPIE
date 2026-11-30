@@ -99,8 +99,9 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
                               uint64_t seed, BestMoveCarry *carry);
 
 // Parses a recursive search spec into args: "off"; "on", which turns recursive
-// rollouts on with the defaults (plies=0+1,lamc=1,dcache=1,m=4,h=5,fin=1;
-// see RlamcArgs for where they come from); or levels separated by '/', each
+// rollouts on with the defaults (plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,
+// ebm=1,ebpool=16; see RlamcArgs for where they come from); or levels
+// separated by '/', each
 // comma-separated key=value settings that change the defaults, which also turn
 // recursive rollouts on. A level starts from the settings of the level before
 // it. Keys:
@@ -121,9 +122,9 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
 //           top k plays by static equity (k, margin, alloc, z, share)
 //   fin     0 for rollouts that skip the static finish from an empty bag,
 //           1 (the default) for rollouts that play it (RlamcLevel.skip_finish)
-// Experimental keys, off by default, for a LAMC search:
-//   ebm, ebpool  rollouts a play a round and pool size at an empty bag, in
-//           place of m and pool; 0 (the default) keeps m and pool
+//   ebm, ebpool  for a LAMC search, rollouts a play a round and pool size
+//           at an empty bag, in place of m and pool (1 and 16 by default;
+//           ebpool=32 looks wider at a higher cost); 0 keeps m and pool
 //           (RlamcLevel.empty_bag_samples and empty_bag_pool_size)
 // For example "plies=0+1/plies=0,lamc=0,k=3,m=2" runs a LAMC search at the
 // sim's first two rollout plies, and a search of the top 3 static plays, of 2

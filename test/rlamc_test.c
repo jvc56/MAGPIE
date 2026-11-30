@@ -1442,8 +1442,9 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_parsed_level("dcache=1").decision_cache);
   assert(rlamc_test_parsed_level("lamc=0,share=1").share);
   assert(!rlamc_test_parsed_level("share=0").share);
-  assert(on.empty_bag_samples == 0 && on.empty_bag_pool_size == 0);
-  assert(rlamc_test_parsed_level("ebm=1").empty_bag_samples == 1);
+  assert(on.empty_bag_samples == 1 && on.empty_bag_pool_size == 16);
+  assert(rlamc_test_parsed_level("ebm=0").empty_bag_samples == 0);
+  assert(rlamc_test_parsed_level("ebm=2").empty_bag_samples == 2);
   assert(rlamc_test_parsed_level("ebpool=0").empty_bag_pool_size == 0);
   assert(rlamc_test_parsed_level("ebpool=2").empty_bag_pool_size == 2);
   assert(rlamc_test_spec_rejected("ebpool=1"));
@@ -1527,11 +1528,14 @@ static void test_rlamc_parse(void) {
   rlamc_args_parse("plies=0,lamc=1,fin=0", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.levels[0].skip_finish);
-  // Defaults: plies=0+1, lamc=1, dcache=1, m=4, h=5, fin=1.
+  // Defaults: plies=0+1+2, lamc=1, dcache=1, m=4, h=5, fin=1, ebm=1,
+  // ebpool=16.
   rlamc_args_parse("on", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.enabled && args.depth == 1);
-  assert(args.levels[0].plies_mask == 3U);
+  assert(args.levels[0].plies_mask == 7U);
+  assert(args.levels[0].empty_bag_samples == 1);
+  assert(args.levels[0].empty_bag_pool_size == 16);
   assert(args.levels[0].lamc_search);
   assert(args.levels[0].decision_cache);
   assert(args.levels[0].num_samples == 4);
@@ -2550,12 +2554,12 @@ static int rlamc_test_evaluated_plays(const char *spec, const bool empty_bag,
 // At an empty bag, ebm and ebpool take the place of m and pool. With ebm=1
 // and ebpool=32 the three rounds evaluate 32 plays, then 29 new ones each
 // (keep 3): 90 plays, none given more than one rollout a round; with
-// ebpool=16, 16 + 13 + 13 = 42. With tiles in the bag the search is
-// unchanged.
+// ebpool=16 (the default), 16 + 13 + 13 = 42; with both 0, m and pool, at
+// most 18. With tiles in the bag the search is unchanged.
 static void test_rlamc_lamc_empty_bag_pool(void) {
   int most_rollouts = 0;
   int num_plays = 0;
-  const char *plain = "plies=0,lamc=1,dcache=0";
+  const char *plain = "plies=0,lamc=1,dcache=0,ebm=0,ebpool=0";
   const char *wide = "plies=0,lamc=1,dcache=0,ebm=1,ebpool=32";
   const int plain_empty =
       rlamc_test_evaluated_plays(plain, true, &most_rollouts, &num_plays);
@@ -2563,9 +2567,8 @@ static void test_rlamc_lamc_empty_bag_pool(void) {
   const int wide_empty =
       rlamc_test_evaluated_plays(wide, true, &most_rollouts, &num_plays);
   assert(wide_empty == 90 && most_rollouts <= 3);
-  const int narrower_empty =
-      rlamc_test_evaluated_plays("plies=0,lamc=1,dcache=0,ebm=1,ebpool=16",
-                                 true, &most_rollouts, &num_plays);
+  const int narrower_empty = rlamc_test_evaluated_plays(
+      "plies=0,lamc=1,dcache=0", true, &most_rollouts, &num_plays);
   assert(narrower_empty == 42 && most_rollouts <= 3);
   const int plain_tiles =
       rlamc_test_evaluated_plays(plain, false, &most_rollouts, &num_plays);

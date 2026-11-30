@@ -47,12 +47,13 @@ typedef struct LamcArgs {
   // ranks low, such as exchanges (docs/lamc-plan.md, "Measurements behind
   // the defaults").
   bool refine;
-  // Experimental, off by default (-lamctwins): whether each round's new
+  // On by default (-lamctwins): whether each round's new
   // plays take at most one play per embedding row (the best by static
   // equity, which has its row's highest upper confidence bound) and none at
   // the row of a sampled play. Plays at one row ("twins", such as anagrams
   // on the same squares) are one point to the surrogate; one left out keeps
-  // the prediction it shares. Refinement is unchanged.
+  // the prediction it shares. Refinement is unchanged. A second twin's
+  // samples teach the surrogate nothing more samples of the first would not.
   bool skip_twins;
   // The surrogate's length scale, in standard deviations of each feature. Fits
   // choose among multiples of it by marginal likelihood.
@@ -81,7 +82,7 @@ static inline void lamc_args_set_defaults(LamcArgs *args) {
   args->num_finalists = 0;
   args->static_finalists = LAMC_DEFAULT_STATIC_FINALISTS;
   args->refine = true;
-  args->skip_twins = false;
+  args->skip_twins = true;
   args->length_scale = LAMC_DEFAULT_LENGTH_SCALE;
   args->ucb_beta = LAMC_DEFAULT_UCB_BETA;
   for (int feature_idx = 0; feature_idx < NUMBER_OF_PLAY_FEATURES;

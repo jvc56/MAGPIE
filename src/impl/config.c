@@ -231,6 +231,10 @@ struct Config {
   bool p2_min_play_iterations_set;
   bool p1_time_limit_set;
   bool p2_time_limit_set;
+  // Whether the user has set -lamcevaluated and -lamcrounds: a sim with
+  // RLAMC on takes RLAMC's own depth 0 defaults for the ones not set.
+  bool lamc_max_evaluated_set;
+  bool lamc_max_rounds_set;
   // Each player's movegen budget for one move (-movebudget, -mb1, -mb2), and
   // the one a single player's analysis uses; 0 is none.
   uint64_t movegen_budget;
@@ -1593,7 +1597,7 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     examples[0] = "12";
     *text = "Specifies the most rounds LAMC runs before it refines. With "
             "lamcrefine, the search then refines until its lamcexplore "
-            "share is spent.";
+            "share is spent. 12 by default, 24 with rlamc on.";
     break;
   case ARG_TOKEN_LAMC_STABLE:
     usages[0] = "<number_of_rounds>";
@@ -1617,7 +1621,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
   case ARG_TOKEN_LAMC_EVALUATED:
     usages[0] = "<number_of_plays>";
     examples[0] = "128";
-    *text = "Specifies the most plays LAMC samples in one search.";
+    *text = "Specifies the most plays LAMC samples in one search. 128 by "
+            "default, 256 with rlamc on.";
     break;
   case ARG_TOKEN_LAMC_FINALISTS:
     usages[0] = "<number_of_plays>";
@@ -1670,9 +1675,9 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
   case ARG_TOKEN_LAMC_TWINS:
     usages[0] = "<true_or_false>";
     examples[0] = "true";
-    *text = "Experimental. Specifies whether each LAMC round adds at most one "
-            "play per point of its feature space, the best by static equity, "
-            "and none at the point of a play it sampled. Off by default.";
+    *text = "Specifies whether each LAMC round adds at most one play per "
+            "point of its feature space, the best by static equity, and none "
+            "at the point of a play it sampled. On by default.";
     break;
   case ARG_TOKEN_P1_LAMC:
   case ARG_TOKEN_P2_LAMC:
@@ -1692,11 +1697,13 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "of a simulation's rollouts. Without it they play by static "
         "equity; rlamc1 and rlamc2 set it for each player in "
         "autoplay. off, on (the defaults: "
-        "plies=0+1,lamc=1,dcache=1,m=4,h=5,fin=1), or comma-separated "
+        "plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,ebm=1,ebpool=16), or "
+        "comma-separated "
         "settings that change the defaults: plies (joined by +, 0 is the "
         "reply to the candidate), lamc (1 for a LAMC search over every "
-        "play, with pool, keep, rounds, beta, seeds, universe and the "
-        "experimental ebm and ebpool; 0 "
+        "play, with pool, keep, rounds, beta, seeds, universe, and ebm and "
+        "ebpool, its rollouts a play a round and pool at an empty bag, 0 to "
+        "keep m and pool; 0 "
         "for the top k plays by static equity within "
         "margin points of the best, with alloc, z and share), m (recursive "
         "rollouts per play), h (static plies after the play in a recursive "
@@ -1708,7 +1715,9 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "Settings after a / are a deeper level, whose search chooses plays "
         "in the recursive rollouts of the level before it, starting from "
         "that level's settings. Off by default. With rlamc on, a simulation "
-        "whose minplayiterations and tlim are not set takes 50 and 180.";
+        "whose minplayiterations and tlim are not set takes 50 and 180, and "
+        "one whose lamcevaluated and lamcrounds are not set takes 256 and "
+        "24.";
     break;
   case ARG_TOKEN_P1_SIM_FINISH:
   case ARG_TOKEN_P2_SIM_FINISH:
@@ -4597,14 +4606,23 @@ static void config_set_sim_args_pat_rollout(const Config *config,
 // defaults for the per-play minimum and the time limit where the user has
 // set neither (RLAMC_DEFAULT_SIM_*): the standard sim's defaults suit its
 // fast rollouts, and with RLAMC's slow ones its 500-rollout minimum would
-// keep BAI in round robin for the whole time limit.
-static void config_set_sim_args_rlamc(const RlamcArgs *rlamc_args,
+// keep BAI in round robin for the whole time limit. Likewise for the depth 0
+// search's surrogate capacity and rounds (RLAMC_DEFAULT_LAMC_*), measured
+// only with RLAMC's rollouts. Call after config_set_sim_args_lamc.
+static void config_set_sim_args_rlamc(const Config *config,
+                                      const RlamcArgs *rlamc_args,
                                       const bool min_play_iterations_set,
                                       const bool time_limit_set,
                                       SimArgs *sim_args) {
   sim_args->rlamc_args = *rlamc_args;
   if (!rlamc_args->enabled) {
     return;
+  }
+  if (!config->lamc_max_evaluated_set) {
+    sim_args->lamc_args.max_evaluated = RLAMC_DEFAULT_LAMC_MAX_EVALUATED;
+  }
+  if (!config->lamc_max_rounds_set) {
+    sim_args->lamc_args.max_rounds = RLAMC_DEFAULT_LAMC_MAX_ROUNDS;
   }
   if (!min_play_iterations_set) {
     sim_args->bai_options.sample_minimum =
@@ -4642,7 +4660,8 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
   sim_args->bag_cycle = config->sim_bag_cycle;
   sim_args->use_census_rollout = config->sim_census_rollout;
   config_set_sim_args_lamc(config, config->sim_lamc, sim_args);
-  config_set_sim_args_rlamc(&config->sim_rlamc, config->min_play_iterations_set,
+  config_set_sim_args_rlamc(config, &config->sim_rlamc,
+                            config->min_play_iterations_set,
                             config->time_limit_set, sim_args);
   sim_args->finish_endgame = config->sim_finish;
   sim_args->census_rollout_auto = config->sim_census_rollout_auto;
@@ -6156,7 +6175,7 @@ void config_fill_autoplay_args(const Config *config,
   config_set_sim_args_lamc(config, config->p1_sim_lamc,
                            &autoplay_args->p1_sim_args);
   config_set_sim_args_rlamc(
-      &config->p1_sim_rlamc, config->p1_min_play_iterations_set,
+      config, &config->p1_sim_rlamc, config->p1_min_play_iterations_set,
       config->p1_time_limit_set, &autoplay_args->p1_sim_args);
   autoplay_args->p1_sim_args.finish_endgame = config->p1_sim_finish;
 
@@ -6177,7 +6196,7 @@ void config_fill_autoplay_args(const Config *config,
   config_set_sim_args_lamc(config, config->p2_sim_lamc,
                            &autoplay_args->p2_sim_args);
   config_set_sim_args_rlamc(
-      &config->p2_sim_rlamc, config->p2_min_play_iterations_set,
+      config, &config->p2_sim_rlamc, config->p2_min_play_iterations_set,
       config->p2_time_limit_set, &autoplay_args->p2_sim_args);
   autoplay_args->p2_sim_args.finish_endgame = config->p2_sim_finish;
 
@@ -15182,6 +15201,9 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
                   &args->shallow_samples, error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_ROUNDS, 1, LAMC_MAX_ROUNDS,
                   &args->max_rounds, error_stack);
+  if (config_get_parg_value(config, ARG_TOKEN_LAMC_ROUNDS, 0) != NULL) {
+    config->lamc_max_rounds_set = true;
+  }
   config_load_int(config, ARG_TOKEN_LAMC_STABLE, 1, LAMC_MAX_ROUNDS,
                   &args->stable_rounds, error_stack);
   config_load_double(config, ARG_TOKEN_LAMC_EXPLORE, 0.01, 0.95,
@@ -15190,6 +15212,9 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
                   &args->max_universe, error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_EVALUATED, 2, LAMC_MAX_EVALUATED,
                   &args->max_evaluated, error_stack);
+  if (config_get_parg_value(config, ARG_TOKEN_LAMC_EVALUATED, 0) != NULL) {
+    config->lamc_max_evaluated_set = true;
+  }
   config_load_int(config, ARG_TOKEN_LAMC_FINALISTS, 0, LAMC_MAX_POOL_SIZE,
                   &args->num_finalists, error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_MAX_BAG, 0, LAMC_MAX_BAG,
@@ -18189,6 +18214,8 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->p2_min_play_iterations_set = false;
   config->p1_time_limit_set = false;
   config->p2_time_limit_set = false;
+  config->lamc_max_evaluated_set = false;
+  config->lamc_max_rounds_set = false;
   config->endgame_time_limit_seconds = 0;
   config->peg_time_limit_seconds = 0;
   config->num_threads = get_num_cores();

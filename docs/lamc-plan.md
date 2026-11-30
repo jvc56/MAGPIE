@@ -671,13 +671,16 @@ better, and those are the defaults now.
    floored fit ranked every play by static equity.
 6. **Keep and propose.** The top `-lamckeep` (4) by the surrogate stay; the
    rest of the pool is the new plays of highest upper confidence bound,
-   `-lamcbeta` (1) standard deviations. Experimental and off by default,
-   `-lamctwins true` takes at most one new play per embedding row and none
-   at a sampled play's row. (The slides' gradient ascent,
+   `-lamcbeta` (1) standard deviations. On by default since 11-30,
+   `-lamctwins` takes at most one new play per embedding row and none
+   at a sampled play's row (a second twin's samples teach the surrogate
+   nothing more samples of the first would not; in the depth 0 screen of
+   11-29 it handed on the best play at one more of 80 positions and at none
+   fewer). (The slides' gradient ascent,
    `-lamcproposal ascent`, lost to it and was removed.)
-7. **Stop** after `-lamcrounds` (12) rounds, when the kept plays are the
+7. **Stop** after `-lamcrounds` (12; 24 with RLAMC) rounds, when the kept plays are the
    same for `-lamcstable` (3) rounds, when the surrogate is full
-   (`-lamcevaluated`, 128; the usual stop at bag 5-7, after 11 rounds at
+   (`-lamcevaluated`, 128; 256 with RLAMC; the usual stop at bag 5-7, after 11 rounds at
    the defaults), or when less than half a round's rollouts are left in the
    `-lamcexplore` (0.3) share of the sim's rollouts, or its time is spent.
    With `-lamcrefine` (on), rollouts left in the share then go to rounds of
@@ -1603,7 +1606,9 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
 ### Options
 
 - `-rlamc <spec>` (and `-rlamc1`, `-rlamc2` in autoplay): `off`; `on`,
-  the defaults (`plies=0+1,lamc=1,dcache=1,m=4,h=5,fin=1`; the best
+  the defaults (`plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,ebm=1,ebpool=16`;
+  ply 2 and the empty-bag pool joined on 11-30, see [Sim defaults with
+  RLAMC](#sim-defaults-with-rlamc); the best
   setting measured had `h=1` and `fin=0`, but before the surrogate fix,
   and `h=5` and `fin=1` have not been gated since; see [Measurements
   behind the defaults](#measurements-behind-the-defaults));
@@ -1614,10 +1619,11 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   of static equity below the best), `alloc`
   (`uniform` or `race`), `z`, `switch`, `share` (0/1), `dcache` (0/1),
   `lamc` (0/1, with `pool`, `keep`, `rounds`,
-  `beta`), `universe`, `seeds`, `fin`, and, experimental and
-  off by default, `ebm`, `ebpool`
+  `beta`), `universe`, `seeds`, `fin`, `ebm` and `ebpool`
   (at an empty bag, the rollouts a play a round and the pool size in place
-  of `m` and `pool`; 0 keeps them). Three keys were removed on 11-30:
+  of `m` and `pool`; 0 keeps them; `ebpool=32` looks at about 90 plays in
+  place of about 42, at about 3 times pool 16's time for that decision).
+  Three keys were removed on 11-30:
   `pair` (1: the LAMC search models the luck its common seeds share) and
   the experimental `ls4` (1: the fits also offer 4 times the length scale)
   and `twin` (1: with tiles in the bag, rounds add at most one play per
@@ -1650,6 +1656,26 @@ noisy means: at 60822 (bag 5) three seeds chose three different plays,
 each on about 190 rollouts (SE 3.3-3.9 win%). With a minimum of 50 and
 25,000 rollouts, BAI left round robin early and both seeds chose the same
 play (4D (J)O) on about 1,700 rollouts, 3.4-4.0 win% clear of the next.
+
+Likewise the depth 0 search takes a surrogate of 256 plays
+(`-lamcevaluated`) and 24 rounds (`-lamcrounds`) with RLAMC on, unless the
+user sets them. In the depth 0 screen of 11-29 (80 bag 4-7 positions,
+standard rollouts standing in) the 256-play search handed on the
+reference's best play at 77 of 80 positions against 75, the largest gain of
+the options screened. Its time was measured only with RLAMC's rollouts,
+so the standard sim keeps 128 and 12.
+
+The bag 4-7 head-to-head of 11-29/11-30 (CSW24, 180 positions, 512
+continuations of each chosen play, inference on) set the other defaults
+that changed. RLAMC as it was beat the standard sim by +0.75 win% (SE 0.34,
+95% +0.08 to +1.43). Of the changes the screens passed, tested at equal
+time per choice: depth 1 at ply 2 as well, with the 256-play depth 0
+search, gained +0.12 (SE 0.22) and +0.76 (0.46) in two batches of 60 and
+went in; `pair` and `twin` changed 5 of 60 choices and gained nothing; the
+empty-bag pool of 16 with `dcache=2` was a wash (+0.06, SE 0.26) at twice
+the time. The pool of 16 went in anyway, without `dcache=2`: at exact
+values on 171 empty-bag positions it gained +2.5 win% (SE 0.9) a decision,
+and it costs little where the bag is not empty.
 
 ### A recursive search
 

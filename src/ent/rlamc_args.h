@@ -39,14 +39,24 @@ enum {
   // The most levels of recursive search: a level's recursive rollouts may
   // choose plays by a search of the next level.
   RLAMC_MAX_DEPTH = 4,
-  // The defaults: a LAMC search at rollout plies 0 and 1 (bits 0 and 1), 4
+  // The defaults: a LAMC search at rollout plies 0, 1 and 2 (bits 0 to 2), 4
   // rollouts a play, decisions cached; rollouts that reach an empty bag play
   // the game out (skip_finish off), and a recursive rollout plays 5 static
   // plies after its play. The best setting measured before the surrogate's
   // signal variance was fixed had h=1 and the finish off; h=5 and the finish
   // have not been gated since (docs/lamc-plan.md, "Measurements behind the
-  // defaults").
-  RLAMC_DEFAULT_PLIES_MASK = 3,
+  // defaults"). Ply 2 joined in the bag 4-7 head-to-head of 11-29/11-30.
+  RLAMC_DEFAULT_PLIES_MASK = 7,
+  // At an empty bag a LAMC search takes 1 rollout a play a round and a pool
+  // of 16 (see RlamcLevel.empty_bag_samples): about 42 plays for 96 rollouts
+  // in place of about 18.
+  RLAMC_DEFAULT_EMPTY_BAG_SAMPLES = 1,
+  RLAMC_DEFAULT_EMPTY_BAG_POOL_SIZE = 16,
+  // The depth 0 search's own defaults while RLAMC is on, for the values the
+  // user has not set (-lamcevaluated, -lamcrounds): a surrogate of 256 plays
+  // and the rounds to fill it. docs/lamc-plan.md, "Sim defaults with RLAMC".
+  RLAMC_DEFAULT_LAMC_MAX_EVALUATED = 256,
+  RLAMC_DEFAULT_LAMC_MAX_ROUNDS = 24,
   // The sim's own defaults while RLAMC is on, for the values the user has
   // not set: a per-play minimum of 50 rollouts (the standard sim's 500 would
   // take RLAMC's whole time in round robin) and a 180 s time limit (the
@@ -129,10 +139,13 @@ typedef struct RlamcLevel {
   // from an empty bag, and score the position after their plies as rollouts
   // without -sfinish do.
   bool skip_finish;
-  // Experimental, 0 (off) by default: a LAMC search's rollouts a play a
-  // round and pool size at an empty bag, in place of num_samples and
-  // pool_size. Every rollout of a play is then the same game, so one is its
-  // exact value, and a wider pool looks at more plays.
+  // A LAMC search's rollouts a play a round and pool size at an empty bag,
+  // in place of num_samples and pool_size; 0 keeps those. Every rollout of a
+  // play is then the same game, so one is its exact value, and a wider pool
+  // looks at more plays (RLAMC_DEFAULT_EMPTY_BAG_*). Against 4 and the
+  // level's pool, an empty-bag decision takes about 2.1 times as long with
+  // the default pool of 16, and about 6.8 times with a pool of 32 (about 90
+  // plays).
   int empty_bag_samples;
   int empty_bag_pool_size;
 } RlamcLevel;
@@ -166,8 +179,8 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->rounds = RLAMC_DEFAULT_ROUNDS;
   args->ucb_beta = 1.0;
   args->skip_finish = false;
-  args->empty_bag_samples = 0;
-  args->empty_bag_pool_size = 0;
+  args->empty_bag_samples = RLAMC_DEFAULT_EMPTY_BAG_SAMPLES;
+  args->empty_bag_pool_size = RLAMC_DEFAULT_EMPTY_BAG_POOL_SIZE;
 }
 
 static inline void rlamc_args_set_defaults(RlamcArgs *args) {

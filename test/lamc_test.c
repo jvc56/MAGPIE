@@ -1218,14 +1218,14 @@ static int lamc_test_twins_added(const char *extra, int *new_plays) {
   return twins;
 }
 
-// With -lamctwins, the depth 0 search's rounds add no play at the embedding
-// row of another evaluated play; without it, at 60822, 14 of the 112 plays
-// its rounds add are such twins.
+// With -lamctwins (the default), the depth 0 search's rounds add no play at
+// the embedding row of another evaluated play; without it, at 60822, 14 of
+// the 112 plays its rounds add are such twins.
 static void test_lamc_rounds_skip_twins(void) {
   int new_plays = 0;
-  const int twins_off = lamc_test_twins_added("", &new_plays);
+  const int twins_off = lamc_test_twins_added("-lamctwins false", &new_plays);
   assert(new_plays > 0 && twins_off > 0);
-  const int twins_on = lamc_test_twins_added("-lamctwins true", &new_plays);
+  const int twins_on = lamc_test_twins_added("", &new_plays);
   assert(new_plays > 0 && twins_on == 0);
 }
 
@@ -2003,8 +2003,8 @@ static LamcCtx *lamc_test_refine_search(const lamc_test_planted_mean_t mean_of,
   Config *config = config_create_or_die(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-numplays 10 -plies 2 -threads 1 -iterations 1000 -scond none "
-      "-tlim 0 -seed 42 -sinfer false -lamc true -savesettings false "
-      "-hr false");
+      "-tlim 0 -seed 42 -sinfer false -lamc true -lamctwins false "
+      "-savesettings false -hr false");
   load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
   load_and_exec_config_or_die(config, "gen");
   config_fill_sim_args(config, NULL, NULL, NULL, NULL, sim_args);
