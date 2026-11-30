@@ -229,6 +229,24 @@ static const char *rcr_env_string(const char *name, const char *fallback) {
 
 #define RCR_DEFAULT_TABLES "-wit true -rit true -ritmmap true"
 
+// A config that starts from the command line program's defaults (as
+// exec.c makes it: auto tables, and each lexicon's own PAT weights,
+// pre-endgame adjustments, outplay check and inference temperatures), not
+// the tests' (config_create_default_test turns PAT off, infers with no
+// margin and sets other test defaults), with cmd applied. The on demand
+// harnesses measure what a user of the program gets.
+static Config *rcr_cli_config(const char *cmd) {
+  ErrorStack *error_stack = error_stack_create();
+  const ConfigArgs args = {.data_paths = DEFAULT_TEST_DATA_PATH,
+                           .use_wmp = true,
+                           .auto_tables = true};
+  Config *config = config_create(&args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  load_and_exec_config_or_die(config, cmd);
+  return config;
+}
+
 static const char *rcr_tables(void) {
   return rcr_env_string("RCR_TABLES", RCR_DEFAULT_TABLES);
 }
@@ -721,9 +739,9 @@ static Config *rcr_config(const char *lexicon, const char *settings,
   }
   char *full = get_formatted_string(
       "set -lex %s -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-threads 1 -savesettings false -hr false %s %s %s",
+      "-threads 1 -savesettings false -autosave false -hr false %s %s %s",
       lexicon, sinfer, rcr_tables(), settings);
-  Config *config = config_create_or_die(full);
+  Config *config = rcr_cli_config(full);
   free(full);
   // Without options: EMPTY_CGP names CSW21, which would replace the lexicon.
   load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
@@ -3523,7 +3541,7 @@ void test_rlamc_bench(void) {
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-sinfer false -savesettings false -hr false %s",
       settings);
-  Config *config = config_create_or_die(full);
+  Config *config = rcr_cli_config(full);
   free(full);
   char *load = get_formatted_string("cgp %s", cgp);
   load_and_exec_config_or_die(config, load);
@@ -3802,7 +3820,7 @@ void test_rlamc_trace(void) {
       "-threads 1 -savesettings false -hr false %s %s",
       rcr_env_string("RCR_LEX", "CSW24"), rcr_tables(),
       rcr_env_string("RT_SETTINGS", ""));
-  Config *config = config_create_or_die(settings);
+  Config *config = rcr_cli_config(settings);
   free(settings);
   RtShared shared;
   memset(&shared, 0, sizeof(shared));
