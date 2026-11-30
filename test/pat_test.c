@@ -2010,7 +2010,7 @@ static void test_pat_validated_moves_get_utility(void) {
   load_and_exec_config_or_die(
       config, "cgp 15/15/15/15/15/15/15/3NARCEIN5/15/15/15/15/15/15/15 "
               "AEELLNT/ 120/310 0");
-  Game *game = config_get_game(config);
+  const Game *game = config_get_game(config);
   pat_prepare_hook_flex(pat, player_get_kwg(game_get_player(game, 0)),
                         game_get_ld(game));
   for (int player_index = 0; player_index < 2; player_index++) {
@@ -2050,7 +2050,7 @@ static void test_pat_validated_moves_get_utility(void) {
 
   // The same play entered again is not listed twice, whatever its equity.
   load_and_exec_config_or_die(config, "gen -numplays 1000");
-  MoveList *config_list = config_get_move_list(config);
+  const MoveList *config_list = config_get_move_list(config);
   const int before = move_list_get_count(config_list);
   load_and_exec_config_or_die(config, "addmoves ex EELLT");
   assert(move_list_get_count(config_list) == before);
