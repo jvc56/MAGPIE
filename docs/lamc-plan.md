@@ -1612,8 +1612,7 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   reply to the candidate), `k` (candidates), `m` (recursive rollouts each), `h`
   (static plies after the candidate in a recursive rollout), `margin` (points
   of static equity below the best), `alloc`
-  (`uniform` or `race`), `z`, `switch`, `share` (0/1), `dcache` (0/1, or
-  2, experimental: only decisions at an empty bag),
+  (`uniform` or `race`), `z`, `switch`, `share` (0/1), `dcache` (0/1),
   `lamc` (0/1, with `pool`, `keep`, `rounds`,
   `beta`), `universe`, `seeds`, `fin`, `pair`, and, experimental and
   off by default, `ls4` (1: the fits also offer 4 times the length scale)

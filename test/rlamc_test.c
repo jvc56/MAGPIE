@@ -1448,13 +1448,6 @@ static void test_rlamc_parse_keys(void) {
   assert(!rlamc_test_parsed_level("pair=0").paired);
   assert(!rlamc_test_parsed_level("dcache=0").decision_cache);
   assert(rlamc_test_parsed_level("dcache=1").decision_cache);
-  assert(!on.decision_cache_empty_bag_only);
-  assert(!rlamc_test_parsed_level("dcache=1").decision_cache_empty_bag_only);
-  assert(rlamc_test_parsed_level("dcache=2").decision_cache);
-  assert(rlamc_test_parsed_level("dcache=2").decision_cache_empty_bag_only);
-  assert(rlamc_test_spec_rejected("dcache=3"));
-  assert(rlamc_test_spec_rejected("dcache=-1"));
-  assert(rlamc_test_spec_rejected("dcache=x"));
   assert(rlamc_test_parsed_level("lamc=0,share=1").share);
   assert(!rlamc_test_parsed_level("share=0").share);
   assert(!on.length_scale_4x);
@@ -1468,7 +1461,7 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_spec_rejected("ebpool=1"));
   assert(rlamc_test_parsed_level("twin=1").skip_twins);
   assert(!rlamc_test_parsed_level("twin=0").skip_twins);
-  const char *const switches[] = {"lamc",  "fin", "pair",
+  const char *const switches[] = {"lamc",  "fin", "pair", "dcache",
                                   "share", "ls4", "twin"};
   const char *const bad_values[] = {"2", "-1", "x"};
   for (int switch_idx = 0;
@@ -2649,38 +2642,6 @@ static void test_rlamc_lamc_empty_bag_pool(void) {
   assert(wide_tiles == plain_tiles && most_rollouts == plain_most);
 }
 
-// The decision-cache hits of two searches of the same decision at cgp with
-// spec, on one worker.
-static uint64_t rlamc_test_repeat_hits(const char *cgp, const char *spec) {
-  RlamcTestGapProbe probe;
-  rlamc_test_gap_probe_create_with(&probe, "", cgp, spec, false);
-  rlamc_totals_reset();
-  for (int repeat_idx = 0; repeat_idx < 2; repeat_idx++) {
-    rlamc_choose_move(probe.worker, &probe.args, &probe.eval, probe.game, 1,
-                      NULL);
-  }
-  rlamc_test_gap_probe_destroy(&probe);
-  return rlamc_get_totals().decision_hits;
-}
-
-// dcache=2 caches only decisions at an empty bag: a decision repeated at an
-// empty bag is found in the cache, one with tiles in the bag is searched
-// again, where dcache=1 finds both.
-static void test_rlamc_decision_cache_empty_bag_only(void) {
-  const char *empty_bag = rlamc_test_empty_bag_cgps[0];
-  const char *with_tiles = "cgp " RLAMC_TEST_60822_CGP;
-  const uint64_t empty_all =
-      rlamc_test_repeat_hits(empty_bag, "plies=0,dcache=1");
-  const uint64_t tiles_all =
-      rlamc_test_repeat_hits(with_tiles, "plies=0,dcache=1");
-  const uint64_t empty_only =
-      rlamc_test_repeat_hits(empty_bag, "plies=0,dcache=2");
-  const uint64_t tiles_only =
-      rlamc_test_repeat_hits(with_tiles, "plies=0,dcache=2");
-  assert(empty_all == 1 && tiles_all == 1);
-  assert(empty_only == 1 && tiles_only == 0);
-}
-
 // A probe for a depth 1 LAMC search (lamc=1) of the position of cgp (a cgp
 // command) with the recursive spec given, on the probe's worker. The caller
 // destroys the probe.
@@ -3539,7 +3500,6 @@ void test_rlamc(void) {
   test_rlamc_lamc_fit_offers_4x_length_scale();
   test_rlamc_lamc_rounds_skip_twins();
   test_rlamc_lamc_empty_bag_pool();
-  test_rlamc_decision_cache_empty_bag_only();
   test_rlamc_searches_named_plies();
   test_rlamc_standard_sim_pinned();
   test_rlamc_autoplay_player_settings();

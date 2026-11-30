@@ -1770,8 +1770,7 @@ static const Move *rlamc_choose_level(RlamcWorker *worker,
                                       const uint64_t seed,
                                       BestMoveCarry *carry) {
   const RlamcLevel *args = &worker->spec->levels[worker->level];
-  if (!args->decision_cache || (args->decision_cache_empty_bag_only &&
-                                bag_get_letters(game_get_bag(game)) > 0)) {
+  if (!args->decision_cache) {
     return rlamc_choose_move_uncached(worker, args, eval, game, seed, carry);
   }
   if (worker->decision_keys == NULL) {
@@ -1974,11 +1973,10 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   }
   if (strings_iequal(key, "dcache")) {
     int cache = 0;
-    if (!rlamc_parse_int(value, 0, 2, &cache)) {
+    if (!rlamc_parse_int(value, 0, 1, &cache)) {
       return false;
     }
-    args->decision_cache = cache >= 1;
-    args->decision_cache_empty_bag_only = cache == 2;
+    args->decision_cache = cache == 1;
     return true;
   }
   if (strings_iequal(key, "share")) {
