@@ -1654,7 +1654,7 @@ static bool rlamc_parse_plies(const char *value, uint32_t *mask) {
 }
 
 static bool rlamc_parse_setting(const char *key, const char *value,
-                                RlamcArgs *spec, RlamcLevel *args) {
+                                RlamcLevel *args) {
   if (strings_iequal(key, "plies")) {
     return rlamc_parse_plies(value, &args->plies_mask);
   }
@@ -1752,8 +1752,8 @@ static bool rlamc_parse_setting(const char *key, const char *value,
 
 // Parses one level's comma-separated settings into level. Returns false,
 // with an error on error_stack, for a bad one.
-static bool rlamc_parse_level(const char *settings_spec, RlamcArgs *spec,
-                              RlamcLevel *level, ErrorStack *error_stack) {
+static bool rlamc_parse_level(const char *settings_spec, RlamcLevel *level,
+                              ErrorStack *error_stack) {
   StringSplitter *settings = split_string(settings_spec, ',', true);
   const int count = string_splitter_get_number_of_items(settings);
   bool ok = true;
@@ -1762,8 +1762,7 @@ static bool rlamc_parse_level(const char *settings_spec, RlamcArgs *spec,
     StringSplitter *key_value = split_string(setting, '=', false);
     ok = string_splitter_get_number_of_items(key_value) == 2 &&
          rlamc_parse_setting(string_splitter_get_item(key_value, 0),
-                             string_splitter_get_item(key_value, 1), spec,
-                             level);
+                             string_splitter_get_item(key_value, 1), level);
     string_splitter_destroy(key_value);
     if (!ok) {
       error_stack_push(
@@ -1802,7 +1801,7 @@ void rlamc_args_parse(const char *spec, RlamcArgs *args,
     if (level_idx > 0) {
       parsed.levels[level_idx] = parsed.levels[level_idx - 1];
     }
-    if (!rlamc_parse_level(string_splitter_get_item(levels, level_idx), &parsed,
+    if (!rlamc_parse_level(string_splitter_get_item(levels, level_idx),
                            &parsed.levels[level_idx], error_stack)) {
       string_splitter_destroy(levels);
       return;
