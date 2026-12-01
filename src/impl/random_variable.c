@@ -714,7 +714,9 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
     }
 
     const Move *best_play;
-    if (simmer->rlamc_args.enabled && rlamc_applies(&simmer->rlamc_args, ply)) {
+    if (simmer->rlamc_args.enabled &&
+        rlamc_applies_at(&simmer->rlamc_args, ply,
+                         bag_get_letters(game_get_bag(game)))) {
       rlamc_worker_set_census(
           simmer_worker->rlamc_worker,
           simmer->use_census_rollout ? simmer_worker->census_rollout_worker
@@ -770,9 +772,22 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   if (simmer->finish_endgame && !game_over(game) &&
       bag_get_letters(game_get_bag(game)) == 0) {
     int extra_plies = 0;
+    // With the first level's low_bag, both players finish by search too.
+    const bool search_finish =
+        simmer->rlamc_args.enabled && simmer->rlamc_args.levels[0].low_bag >= 0;
     while (!game_over(game) && extra_plies < SIM_FINISH_MAX_PLIES) {
-      const Move *play = get_top_equity_move_with_carry(
-          game, move_list, simmer->best_move_carry);
+      const Move *play;
+      if (search_finish) {
+        rlamc_worker_set_census(simmer_worker->rlamc_worker, NULL, NULL, 0);
+        play = rlamc_choose_move(simmer_worker->rlamc_worker,
+                                 &simmer->rlamc_args, &simmer->rlamc_eval, game,
+                                 seed ^ ((uint64_t)(plies + extra_plies + 1) *
+                                         0xA24BAED4963EE407ULL),
+                                 simmer->best_move_carry);
+      } else {
+        play = get_top_equity_move_with_carry(game, move_list,
+                                              simmer->best_move_carry);
+      }
       play_move(play, game, NULL);
       sim_results_increment_node_count(sim_results);
       extra_plies++;

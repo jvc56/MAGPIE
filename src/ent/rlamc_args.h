@@ -148,6 +148,14 @@ typedef struct RlamcLevel {
   // plays).
   int empty_bag_samples;
   int empty_bag_pool_size;
+  // First level only: the sim's rollouts choose by this level at its plies
+  // only while the bag holds more than min_bag tiles (-1: at any bag), and at
+  // every ply, and in the finish, once it holds low_bag or fewer (-1: never).
+  // min_bag leaves the last few tiles static for both players; low_bag
+  // searches them for both, so that no searched play is answered by a static
+  // one once the bag is nearly out (see rlamc_applies_at).
+  int min_bag;
+  int low_bag;
 } RlamcLevel;
 
 typedef struct RlamcArgs {
@@ -181,6 +189,8 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->skip_finish = false;
   args->empty_bag_samples = RLAMC_DEFAULT_EMPTY_BAG_SAMPLES;
   args->empty_bag_pool_size = RLAMC_DEFAULT_EMPTY_BAG_POOL_SIZE;
+  args->min_bag = -1;
+  args->low_bag = -1;
 }
 
 static inline void rlamc_args_set_defaults(RlamcArgs *args) {

@@ -41,6 +41,10 @@
 //   RCR_C, RCR_D    a third and a fourth arm, when set (D only with C)
 //   RCR_SINFER      0: the arms do not infer (default 1, as the CLI); an
 //                   arm's own -sinfer overrides it
+//   RCR_JUDGE_INFER 0: the random-rack judge draws the opponent's rack
+//                   evenly from the unseen tiles (default 1: from the leaves
+//                   inferred from the opponent's last play, as the sim draws
+//                   them)
 //   RCR_ACTUAL_RACK 1: judge with the opponent's actual rack as well
 //   RCR_CONT        the continuation engine's sim settings (it never infers)
 //   RCR_CONTS       continuations per disagreement (default 32)
@@ -75,6 +79,7 @@
 #include "../src/def/move_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
+#include "../src/ent/alias_method.h"
 #include "../src/ent/autoplay_solver_settings.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/cross_set_cache.h"
@@ -94,12 +99,14 @@
 #include "../src/ent/thread_control.h"
 #include "../src/ent/transposition_table.h"
 #include "../src/ent/win_pct.h"
+#include "../src/ent/xoshiro.h"
 #include "../src/impl/autoplay.h"
 #include "../src/impl/autoplay_solvers.h"
 #include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/gp.h"
+#include "../src/impl/inference.h"
 #include "../src/impl/lamc.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/rlamc.h"
@@ -297,6 +304,9 @@ typedef struct RcrShared {
   int show;
   // RCR_CHOOSE: the one arm that chooses, or -1 for every arm.
   int choose_only;
+  // RCR_JUDGE_INFER: whether the random-rack judge draws the opponent's rack
+  // from the inference of its last play.
+  bool judge_infers;
   atomic_int next_position;
 } RcrShared;
 
@@ -318,6 +328,12 @@ typedef struct RcrWorker {
   double *cont_wins;
   double *cont_spreads;
   ErrorStack *error_stack;
+  // RCR_JUDGE_INFER: the inference the random-rack judge draws the
+  // opponent's rack from, for the position being judged.
+  InferenceCtx *judge_infer_ctx;
+  InferenceResults *judge_inference;
+  XoshiroPRNG *judge_prng;
+  bool judge_inferred;
 } RcrWorker;
 
 // Points sim_args's inference at the opponent's last play before position,
@@ -445,6 +461,50 @@ static double rcr_play_out(RcrWorker *worker, const int mover,
   return final_spread == 0 ? 0.5 : 0.0;
 }
 
+// Infers the opponent's rack from its last play before position, as the
+// arms' sims do, into the worker's judge inference; judge_inferred says
+// whether the judge then draws from it.
+static void rcr_judge_infer(RcrWorker *worker, const RcrPosition *position) {
+  worker->judge_inferred = false;
+  if (!worker->shared->judge_infers) {
+    return;
+  }
+  SimArgs sim_args = worker->shared->base_args[RCR_METHOD_A];
+  sim_args.use_inference = true;
+  rcr_set_inference(worker, position, &sim_args);
+  if (!sim_args.use_inference) {
+    return;
+  }
+  infer(&sim_args.inference_args, &worker->judge_infer_ctx,
+        worker->judge_inference, worker->error_stack);
+  if (!error_stack_is_empty(worker->error_stack)) {
+    error_stack_print_and_reset(worker->error_stack);
+    log_fatal("RLAMC continuation regret: the judge's inference failed");
+  }
+  worker->judge_inferred = true;
+}
+
+// Draws the opponent's rack in game for a continuation: a leave drawn from
+// the judge's inference when there is one, as the sim draws it, filled from
+// the bag shuffled by cont_seed; otherwise a rack from the unseen tiles.
+static void rcr_draw_opponent(RcrWorker *worker, Game *game, const int other,
+                              const uint64_t cont_seed) {
+  return_rack_to_bag(game, other);
+  game_seed(game, cont_seed);
+  if (worker->judge_inferred) {
+    prng_seed(worker->judge_prng, cont_seed ^ UINT64_C(0xD1B54A32D192ED03));
+    Rack inferred;
+    rack_set_dist_size_and_reset(&inferred, ld_get_size(game_get_ld(game)));
+    if (alias_method_sample(
+            inference_results_get_alias_method(worker->judge_inference),
+            worker->judge_prng, &inferred)) {
+      set_random_rack(game, other, &inferred);
+      return;
+    }
+  }
+  draw_to_full_rack(game, other);
+}
+
 // The index of a continuation's result in a worker's arrays.
 static size_t rcr_cont_slot(const RcrShared *shared, const int judge,
                             const int play_idx, const int cont_idx) {
@@ -467,6 +527,7 @@ static void rcr_evaluate(RcrWorker *worker, RcrPosition *position,
   for (int arm = 0; arm < shared->num_arms; arm++) {
     distinct[position->play_of_arm[arm]] = arm;
   }
+  rcr_judge_infer(worker, position);
   for (int judge = 0; judge < shared->num_judges; judge++) {
     for (int cont_idx = 0; cont_idx < shared->num_conts; cont_idx++) {
       const uint64_t cont_seed = rcr_mix(pos_seed ^ (0x51ED27ULL + cont_idx));
@@ -474,10 +535,8 @@ static void rcr_evaluate(RcrWorker *worker, RcrPosition *position,
         game_copy(worker->game, position->game);
         if (judge == RCR_JUDGE_RANDOM) {
           // The opponent's rack, as the mover sees it: drawn from the
-          // unseen tiles.
-          return_rack_to_bag(worker->game, other);
-          game_seed(worker->game, cont_seed);
-          draw_to_full_rack(worker->game, other);
+          // unseen tiles, by the inference of its last play by default.
+          rcr_draw_opponent(worker, worker->game, other, cont_seed);
         } else {
           game_seed(worker->game, cont_seed);
         }
@@ -840,6 +899,7 @@ void test_rlamc_cr(void) {
     shared.num_arms = method_settings[3][0] != '\0' ? 4 : 3;
   }
   shared.num_judges = rcr_env_int("RCR_ACTUAL_RACK", 0) != 0 ? 2 : 1;
+  shared.judge_infers = rcr_env_int("RCR_JUDGE_INFER", 1) != 0;
   shared.num_threads = num_threads;
   shared.num_conts = rcr_env_int("RCR_CONTS", 32);
   shared.eg_plies = rcr_env_int("RCR_EG_PLIES", 4);
@@ -959,6 +1019,9 @@ void test_rlamc_cr(void) {
     worker->solver_settings.endgame_plies = shared.eg_plies;
     worker->solver_settings.peg_max_bag = 0;
     worker->error_stack = error_stack_create();
+    worker->judge_infer_ctx = NULL;
+    worker->judge_inference = inference_results_create(NULL);
+    worker->judge_prng = prng_create(1);
     cpthread_create(&threads[worker_idx], rcr_worker_run, worker);
   }
   for (int worker_idx = 0; worker_idx < num_threads; worker_idx++) {
@@ -1057,6 +1120,9 @@ void test_rlamc_cr(void) {
       sim_results_destroy(worker->results[method]);
     }
     inference_results_destroy(worker->inference_results);
+    inference_results_destroy(worker->judge_inference);
+    inference_ctx_destroy(worker->judge_infer_ctx);
+    prng_destroy(worker->judge_prng);
     free(worker->cont_wins);
     free(worker->cont_spreads);
     autoplay_solver_ctx_destroy(worker->solver);
@@ -1329,6 +1395,28 @@ static uint64_t rlamc_test_empty_bag_sim(const char *cgp, const char *rlamc) {
   return hash;
 }
 
+// The recursive searches a sim of cgp makes with the spec rlamc.
+static uint64_t rlamc_test_searches_of(const char *cgp, const char *rlamc) {
+  rlamc_totals_reset();
+  (void)rlamc_test_empty_bag_sim(cgp, rlamc);
+  return rlamc_get_totals().searches;
+}
+
+// minbag and lowbag gate the first level's searches by the rollout's bag:
+// with the bag empty, minbag=0 leaves every rollout ply static, and
+// lowbag=0 searches every ply and the finish, beyond the plies named.
+static void test_rlamc_bag_limits(void) {
+  const char *const cgp =
+      "cgp 9A1PIXY/9S1L3/2ToWNLETS1O3/9U1DA1R/3GERANIAL1U1I/9g2T1C/8WE2OBI/"
+      "6EMU4ON/6AID3GO1/5HUN4ET1/4ZA1T4ME1/1Q1FAKEY3JOES/FIVE1E5IT1C/"
+      "5SPORRAN2A/6ORE2N2D BGIV/DEHILOR 384/389 0 -lex NWL20";
+  const uint64_t named = rlamc_test_searches_of(cgp, "plies=0+1,lamc=1");
+  assert(named > 0);
+  assert(rlamc_test_searches_of(cgp, "plies=0+1,lamc=1,minbag=0") == 0);
+  const uint64_t reply_only = rlamc_test_searches_of(cgp, "plies=0,lamc=1");
+  assert(rlamc_test_searches_of(cgp, "plies=0,lamc=1,lowbag=0") > reply_only);
+}
+
 // With an empty bag, a depth 1 rollout that plays its horizon to the end of
 // the game and one that goes straight to its finish play the same static
 // plays, so they reach the same final spread and must score alike: an
@@ -1472,6 +1560,13 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_parsed_level("ebpool=0").empty_bag_pool_size == 0);
   assert(rlamc_test_parsed_level("ebpool=2").empty_bag_pool_size == 2);
   assert(rlamc_test_spec_rejected("ebpool=1"));
+  assert(on.min_bag == -1 && on.low_bag == -1);
+  assert(rlamc_test_parsed_level("minbag=3").min_bag == 3);
+  assert(rlamc_test_parsed_level("lowbag=2").low_bag == 2);
+  assert(rlamc_test_parsed_level("minbag=0").min_bag == 0);
+  assert(rlamc_test_spec_rejected("minbag=8"));
+  assert(rlamc_test_spec_rejected("lowbag=-1"));
+  assert(rlamc_test_spec_rejected("lowbag=x"));
   const char *const switches[] = {"lamc", "fin", "dcache", "share"};
   const char *const bad_values[] = {"2", "-1", "x"};
   for (int switch_idx = 0;
@@ -1512,8 +1607,8 @@ static void test_rlamc_parse_keys(void) {
 
   // Removed keys and malformed settings.
   const char *const removed[] = {
-      "dyn=1",     "step=2",   "stop=1",   "cycle=1", "cv=1",  "finalists=5",
-      "stage=0.5", "maxbag=7", "minbag=1", "twin=1",  "ls4=1", "pair=1"};
+      "dyn=1",     "step=2",   "stop=1", "cycle=1", "cv=1",  "finalists=5",
+      "stage=0.5", "maxbag=7", "twin=1", "ls4=1",   "pair=1"};
   for (int removed_idx = 0;
        removed_idx < (int)(sizeof(removed) / sizeof(removed[0]));
        removed_idx++) {
@@ -3471,6 +3566,7 @@ void test_rlamc(void) {
   test_rlamc_sim_defaults();
   test_rlamc_command();
   test_rlamc_ended_rollout_scored_as_finish();
+  test_rlamc_bag_limits();
   test_rlamc_late_game_caches();
   test_rlamc_reused_sim_ctx();
   test_rlamc_unfinished_rollout_values();

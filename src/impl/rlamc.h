@@ -92,6 +92,18 @@ static inline bool rlamc_applies(const RlamcArgs *args, const int ply) {
   return args->enabled && rlamc_level_applies(&args->levels[0], ply);
 }
 
+// Whether the sim's rollout chooses its play at ply, with bag tiles in the
+// bag, by a recursive search: at the first level's plies while the bag holds
+// more than its min_bag, and at every ply once it holds its low_bag or fewer.
+static inline bool rlamc_applies_at(const RlamcArgs *args, const int ply,
+                                    const int bag) {
+  const RlamcLevel *level = &args->levels[0];
+  if (bag <= level->low_bag) {
+    return args->enabled;
+  }
+  return rlamc_applies(args, ply) && bag > level->min_bag;
+}
+
 // The play the player on turn in game makes by a recursive search. game is left
 // unchanged. The play stays valid until the worker's next search.
 const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
