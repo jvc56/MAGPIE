@@ -713,7 +713,7 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
       break;
     }
 
-    const Move *best_play;
+    const Move *best_play = NULL;
     if (simmer->rlamc_args.enabled &&
         rlamc_applies_at(&simmer->rlamc_args, ply,
                          bag_get_letters(game_get_bag(game)))) {
@@ -726,6 +726,13 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
           simmer_worker->rlamc_worker, &simmer->rlamc_args, &simmer->rlamc_eval,
           game, seed ^ ((uint64_t)(ply + 1) * 0xA24BAED4963EE407ULL),
           simmer->best_move_carry);
+    } else if (simmer->rlamc_args.enabled) {
+      // With the bag empty, RLAMC's endgame rule, when it has one.
+      best_play = rlamc_endgame_play(simmer_worker->rlamc_worker,
+                                     &simmer->rlamc_args, game);
+    }
+    if (best_play != NULL) {
+      // Chosen above.
     } else if (simmer->use_census_rollout) {
       best_play = census_rollout_get_best_move(
           simmer_worker->census_rollout_worker, simmer->census_rollout, game,
@@ -785,8 +792,14 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
                                          0xA24BAED4963EE407ULL),
                                  simmer->best_move_carry);
       } else {
-        play = get_top_equity_move_with_carry(game, move_list,
-                                              simmer->best_move_carry);
+        play = simmer->rlamc_args.enabled
+                   ? rlamc_endgame_play(simmer_worker->rlamc_worker,
+                                        &simmer->rlamc_args, game)
+                   : NULL;
+        if (play == NULL) {
+          play = get_top_equity_move_with_carry(game, move_list,
+                                                simmer->best_move_carry);
+        }
       }
       play_move(play, game, NULL);
       sim_results_increment_node_count(sim_results);

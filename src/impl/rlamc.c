@@ -1,6 +1,7 @@
 #include "rlamc.h"
 
 #include "../def/board_defs.h"
+#include "../def/equity_defs.h"
 #include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
 #include "../def/lamc_defs.h"
@@ -28,6 +29,7 @@
 #include "gameplay.h"
 #include "gp.h"
 #include "lamc_common.h"
+#include "move_gen.h"
 #include "play_feature_registry.h"
 #include "rack_draw.h"
 #include <math.h>
@@ -109,6 +111,13 @@ struct RlamcWorker {
   Move candidates[RLAMC_MAX_CANDIDATES];
   // For the static plies of recursive rollouts.
   MoveList *reply_list;
+  // RlamcLevel.endgame_candidates: the game the greedy rule plays its
+  // candidates and replies on, its candidates, the reply and the play it
+  // chose. Made at the first endgame play.
+  Game *endgame_game;
+  MoveList *endgame_list;
+  MoveList *endgame_reply_list;
+  Move endgame_chosen;
   // Per candidate: whether it is still in the race, and its utility sums.
   bool alive[RLAMC_MAX_CANDIDATES];
   double sums[RLAMC_MAX_CANDIDATES];
@@ -248,6 +257,9 @@ static RlamcWorker *rlamc_worker_create_level(const Game *game,
   worker->candidate_capacity = 0;
   worker->num_candidates = 0;
   worker->reply_list = move_list_create(1);
+  worker->endgame_game = NULL;
+  worker->endgame_list = NULL;
+  worker->endgame_reply_list = NULL;
   worker->values = NULL;
   worker->values_capacity = 0;
   worker->sim_seed = 0;
@@ -296,10 +308,81 @@ void rlamc_worker_set_census(RlamcWorker *worker,
   worker->reply_ply = reply_ply;
 }
 
+// With the bag empty, the play of the player on turn in game among its
+// candidates best by static equity after which, once the opponent has
+// answered with its own best play by static equity, the player's spread is
+// highest; an answer that goes out ends the game, and its rack bonus counts.
+// Ties go to the better play by static equity. Both racks are known with the
+// bag empty, so the choice is a function of the position, as a static play
+// is. The play stays valid until the worker's next endgame play.
+static const Move *rlamc_endgame_greedy(RlamcWorker *worker, Game *game,
+                                        const int candidates) {
+  if (worker->endgame_game == NULL) {
+    worker->endgame_game = game_duplicate(game);
+    worker->endgame_list = move_list_create(RLAMC_MAX_ENDGAME_CANDIDATES);
+    worker->endgame_reply_list = move_list_create(1);
+  }
+  // A list over its capacity drops its worst play, so it keeps the best.
+  move_list_reset(worker->endgame_list);
+  const MoveGenArgs gen_args = {
+      .game = game,
+      .move_list = worker->endgame_list,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&gen_args);
+  move_list_sort_moves(worker->endgame_list);
+  const int mover = game_get_player_on_turn_index(game);
+  int count = move_list_get_count(worker->endgame_list);
+  if (count > candidates) {
+    count = candidates;
+  }
+  int best_idx = 0;
+  Equity best_spread = EQUITY_MIN_VALUE;
+  for (int cand_idx = 0; cand_idx < count; cand_idx++) {
+    const Move *candidate = move_list_get_move(worker->endgame_list, cand_idx);
+    game_copy(worker->endgame_game, game);
+    game_set_backup_mode(worker->endgame_game, BACKUP_MODE_OFF);
+    play_move(candidate, worker->endgame_game, NULL);
+    if (!game_over(worker->endgame_game)) {
+      play_move(
+          get_top_equity_move(worker->endgame_game, worker->endgame_reply_list),
+          worker->endgame_game, NULL);
+    }
+    const Equity spread =
+        player_get_score(game_get_player(worker->endgame_game, mover)) -
+        player_get_score(game_get_player(worker->endgame_game, 1 - mover));
+    if (spread > best_spread) {
+      best_spread = spread;
+      best_idx = cand_idx;
+    }
+  }
+  move_copy(&worker->endgame_chosen,
+            move_list_get_move(worker->endgame_list, best_idx));
+  return &worker->endgame_chosen;
+}
+
+const Move *rlamc_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
+                               Game *game) {
+  const int candidates = args->levels[0].endgame_candidates;
+  if (candidates <= 0 || bag_get_letters(game_get_bag(game)) != 0) {
+    return NULL;
+  }
+  return rlamc_endgame_greedy(worker, game, candidates);
+}
+
 // The top static play of the player on turn in game, steered by the census
-// when the sim has one: the same play, found faster.
+// when the sim has one: the same play, found faster. With the bag empty and
+// the level's endgame_candidates, the 2-ply greedy play instead.
 static const Move *rlamc_top_play(RlamcWorker *worker, Game *game,
                                   const int ply, BestMoveCarry *carry) {
+  const int candidates = worker->spec->levels[worker->level].endgame_candidates;
+  if (candidates > 0 && bag_get_letters(game_get_bag(game)) == 0) {
+    return rlamc_endgame_greedy(worker, game, candidates);
+  }
   if (worker->census != NULL) {
     return census_rollout_get_best_move(worker->census_worker, worker->census,
                                         game, worker->reply_list, ply);
@@ -340,6 +423,9 @@ void rlamc_worker_destroy(RlamcWorker *worker) {
   game_destroy(worker->game);
   move_list_destroy(worker->candidate_list);
   move_list_destroy(worker->reply_list);
+  game_destroy(worker->endgame_game);
+  move_list_destroy(worker->endgame_list);
+  move_list_destroy(worker->endgame_reply_list);
   free(worker->values);
   free(worker->cache_keys);
   free(worker->cache_replies);
@@ -1721,6 +1807,10 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   }
   if (strings_iequal(key, "lowbag")) {
     return rlamc_parse_int(value, 0, RACK_SIZE, &args->low_bag);
+  }
+  if (strings_iequal(key, "eg")) {
+    return rlamc_parse_int(value, 0, RLAMC_MAX_ENDGAME_CANDIDATES,
+                           &args->endgame_candidates);
   }
   if (strings_iequal(key, "ebm")) {
     return rlamc_parse_int(value, 0, RLAMC_MAX_SAMPLES,

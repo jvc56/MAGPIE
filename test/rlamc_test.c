@@ -1417,6 +1417,66 @@ static void test_rlamc_bag_limits(void) {
   assert(rlamc_test_searches_of(cgp, "plies=0,lamc=1,lowbag=0") > reply_only);
 }
 
+// The mover's spread after play and the opponent's best static answer.
+static Equity rlamc_test_two_ply_spread(const Game *game, const Move *play,
+                                        MoveList *reply_list) {
+  Game *copy = game_duplicate(game);
+  const int mover = game_get_player_on_turn_index(copy);
+  play_move(play, copy, NULL);
+  if (!game_over(copy)) {
+    play_move(get_top_equity_move(copy, reply_list), copy, NULL);
+  }
+  const Equity spread = player_get_score(game_get_player(copy, mover)) -
+                        player_get_score(game_get_player(copy, 1 - mover));
+  game_destroy(copy);
+  return spread;
+}
+
+// With the bag empty, eg's play is never worse after the opponent's best
+// static answer than the top static play, and it is the top static play
+// with one candidate.
+static void test_rlamc_endgame_play(void) {
+  const char *const cgps[] = {
+      "cgp 9A1PIXY/9S1L3/2ToWNLETS1O3/9U1DA1R/3GERANIAL1U1I/9g2T1C/8WE2OBI/"
+      "6EMU4ON/6AID3GO1/5HUN4ET1/4ZA1T4ME1/1Q1FAKEY3JOES/FIVE1E5IT1C/"
+      "5SPORRAN2A/6ORE2N2D BGIV/DEHILOR 384/389 0 -lex NWL20",
+      "cgp AIDER2U7/b1E1E2N1Z5/AWN1T2M1ATT3/LI1COBLE2OW3/OP2U2E2AA3/"
+      "NE2CUSTARDS1Q1/ER1OH5I2U1/S2K2FOB1ERGOT/5HEXYLS2I1/4JIN6N1/"
+      "2GOOP2NAIVEsT/1DIRE10/2GAY10/15/15 AEFILMR/DIV 371/412 0 -lex NWL20",
+  };
+  for (int cgp_idx = 0; cgp_idx < 2; cgp_idx++) {
+    Config *config = config_create_or_die(
+        "set -wmp true -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+    load_and_exec_config_or_die(config, cgps[cgp_idx]);
+    Game *game = config_get_game(config);
+    assert(bag_get_letters(game_get_bag(game)) == 0);
+    CrossSetCache *cache = cross_set_cache_create(16);
+    RlamcWorker *worker = rlamc_worker_create(game, cache);
+    MoveList *reply_list = move_list_create(1);
+    Move top;
+    move_copy(&top, get_top_equity_move(game, reply_list));
+    const Equity top_spread = rlamc_test_two_ply_spread(game, &top, reply_list);
+    ErrorStack *error_stack = error_stack_create();
+    RlamcArgs args;
+    rlamc_args_parse("eg=8", &args, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    Move chosen;
+    move_copy(&chosen, rlamc_endgame_play(worker, &args, game));
+    assert(rlamc_test_two_ply_spread(game, &chosen, reply_list) >= top_spread);
+    rlamc_args_parse("eg=1", &args, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    assert(compare_moves_without_equity(rlamc_endgame_play(worker, &args, game),
+                                        &top, true) == -1);
+    rlamc_args_parse("eg=0", &args, error_stack);
+    assert(rlamc_endgame_play(worker, &args, game) == NULL);
+    error_stack_destroy(error_stack);
+    move_list_destroy(reply_list);
+    rlamc_worker_destroy(worker);
+    cross_set_cache_destroy(cache);
+    config_destroy(config);
+  }
+}
+
 // With an empty bag, a depth 1 rollout that plays its horizon to the end of
 // the game and one that goes straight to its finish play the same static
 // plays, so they reach the same final spread and must score alike: an
@@ -1567,6 +1627,10 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_spec_rejected("minbag=8"));
   assert(rlamc_test_spec_rejected("lowbag=-1"));
   assert(rlamc_test_spec_rejected("lowbag=x"));
+  assert(on.endgame_candidates == 0);
+  assert(rlamc_test_parsed_level("eg=8").endgame_candidates == 8);
+  assert(rlamc_test_spec_rejected("eg=65"));
+  assert(rlamc_test_spec_rejected("eg=-1"));
   const char *const switches[] = {"lamc", "fin", "dcache", "share"};
   const char *const bad_values[] = {"2", "-1", "x"};
   for (int switch_idx = 0;
@@ -3567,6 +3631,7 @@ void test_rlamc(void) {
   test_rlamc_command();
   test_rlamc_ended_rollout_scored_as_finish();
   test_rlamc_bag_limits();
+  test_rlamc_endgame_play();
   test_rlamc_late_game_caches();
   test_rlamc_reused_sim_ctx();
   test_rlamc_unfinished_rollout_values();

@@ -20,6 +20,8 @@ enum {
   // search: the most samples it takes and static plies a recursive rollout
   // plays after its play.
   RLAMC_MAX_CANDIDATES = 64,
+  // The most plays the endgame's greedy rule considers (eg).
+  RLAMC_MAX_ENDGAME_CANDIDATES = 64,
   RLAMC_MAX_SAMPLES = 4096,
   RLAMC_MAX_PLIES = 16,
   // The LAMC search's play list when RlamcLevel.universe is 0, and the
@@ -156,6 +158,11 @@ typedef struct RlamcLevel {
   // one once the bag is nearly out (see rlamc_applies_at).
   int min_bag;
   int low_bag;
+  // With the bag empty, the static plays of this level's rollouts and
+  // finishes, and for the first level those of the sim's rollouts too, are
+  // chosen by a 2-ply greedy rule over the player's endgame_candidates best
+  // plays by static equity (see rlamc_endgame_play); 0 keeps static equity.
+  int endgame_candidates;
 } RlamcLevel;
 
 typedef struct RlamcArgs {
@@ -191,6 +198,7 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->empty_bag_pool_size = RLAMC_DEFAULT_EMPTY_BAG_POOL_SIZE;
   args->min_bag = -1;
   args->low_bag = -1;
+  args->endgame_candidates = 0;
 }
 
 static inline void rlamc_args_set_defaults(RlamcArgs *args) {

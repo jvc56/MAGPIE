@@ -110,6 +110,13 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
                               const RlamcEval *eval, const Game *game,
                               uint64_t seed, BestMoveCarry *carry);
 
+// With the bag empty and the first level's endgame_candidates, the 2-ply
+// greedy play of the player on turn in game (see RlamcLevel), which the sim's
+// rollouts play in place of their static plays; otherwise NULL. The play
+// stays valid until the worker's next endgame play.
+const Move *rlamc_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
+                               Game *game);
+
 // Parses a recursive search spec into args: "off"; "on", which turns recursive
 // rollouts on with the defaults (plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,
 // ebm=1,ebpool=16; see RlamcArgs for where they come from); or levels
