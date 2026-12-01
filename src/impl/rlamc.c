@@ -376,11 +376,17 @@ const Move *rlamc_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
 
 // The top static play of the player on turn in game, steered by the census
 // when the sim has one: the same play, found faster. With the bag empty and
-// the level's endgame_candidates, the 2-ply greedy play instead.
+// the level's endgame_candidates, the 2-ply greedy play instead, within the
+// level's endgame_plies of a rollout: rollout_ply is the play's index among
+// a rollout's static plies after the searched play, -1 in a finish.
 static const Move *rlamc_top_play(RlamcWorker *worker, Game *game,
-                                  const int ply, BestMoveCarry *carry) {
-  const int candidates = worker->spec->levels[worker->level].endgame_candidates;
-  if (candidates > 0 && bag_get_letters(game_get_bag(game)) == 0) {
+                                  const int ply, const int rollout_ply,
+                                  BestMoveCarry *carry) {
+  const RlamcLevel *level = &worker->spec->levels[worker->level];
+  const int candidates = level->endgame_candidates;
+  if (candidates > 0 && bag_get_letters(game_get_bag(game)) == 0 &&
+      (level->endgame_plies == 0 ||
+       (rollout_ply >= 0 && rollout_ply < level->endgame_plies))) {
     return rlamc_endgame_greedy(worker, game, candidates);
   }
   if (worker->census != NULL) {
@@ -623,7 +629,7 @@ static const Move *rlamc_ply_play(RlamcWorker *worker, const RlamcEval *eval,
         rlamc_mix(sample_seed ^ ((uint64_t)(ply + 1) * 0xA24BAED4963EE407ULL)),
         carry);
   }
-  return rlamc_top_play(worker, game, worker->reply_ply + ply, carry);
+  return rlamc_top_play(worker, game, worker->reply_ply + ply, ply, carry);
 }
 
 // A hash of a square holding a letter.
@@ -728,7 +734,7 @@ static bool rlamc_finish(RlamcWorker *worker, Game *game, const int mover,
   }
   for (int extra = 0; extra < RLAMC_FINISH_MAX_PLIES && !game_over(game);
        extra++) {
-    play_move(rlamc_top_play(worker, game, RLAMC_FINISH_PLY, carry), game,
+    play_move(rlamc_top_play(worker, game, RLAMC_FINISH_PLY, -1, carry), game,
               NULL);
   }
   if (!game_over(game)) {
@@ -1045,7 +1051,8 @@ static void rlamc_fill_replies(RlamcWorker *worker, const RlamcLevel *args,
     }
     draw_rack_from_bag(game, replier, &replier_rack);
     draw_rack_from_bag(game, other, &other_rack);
-    const Move *reply = rlamc_top_play(worker, game, worker->reply_ply, carry);
+    const Move *reply =
+        rlamc_top_play(worker, game, worker->reply_ply, 0, carry);
     const Equity leave = get_leftover_value_for_move(game, replier, reply);
     const int leave_tiles =
         (int)rack_get_total_letters(player_get_rack(replier_player)) -
@@ -1811,6 +1818,9 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   if (strings_iequal(key, "eg")) {
     return rlamc_parse_int(value, 0, RLAMC_MAX_ENDGAME_CANDIDATES,
                            &args->endgame_candidates);
+  }
+  if (strings_iequal(key, "egply")) {
+    return rlamc_parse_int(value, 0, RLAMC_MAX_PLIES, &args->endgame_plies);
   }
   if (strings_iequal(key, "ebm")) {
     return rlamc_parse_int(value, 0, RLAMC_MAX_SAMPLES,

@@ -1637,6 +1637,10 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_parsed_level("eg=8").endgame_candidates == 8);
   assert(rlamc_test_spec_rejected("eg=65"));
   assert(rlamc_test_spec_rejected("eg=-1"));
+  assert(on.endgame_plies == 0);
+  assert(rlamc_test_parsed_level("egply=1").endgame_plies == 1);
+  assert(rlamc_test_spec_rejected("egply=-1"));
+  assert(rlamc_test_spec_rejected("egply=17"));
   const char *const switches[] = {"lamc", "fin", "dcache", "share"};
   const char *const bad_values[] = {"2", "-1", "x"};
   for (int switch_idx = 0;

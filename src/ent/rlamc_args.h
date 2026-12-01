@@ -166,7 +166,11 @@ typedef struct RlamcLevel {
   // finishes, and for the first level those of the sim's rollouts too, are
   // chosen by a 2-ply greedy rule over the player's endgame_candidates best
   // plays by static equity (see rlamc_endgame_play); 0 keeps static equity.
+  // In this level's rollouts, endgame_plies > 0 keeps the rule to the first
+  // endgame_plies static plies after the searched play, and leaves the rest
+  // and the finish static; 0 applies it to all of them.
   int endgame_candidates;
+  int endgame_plies;
 } RlamcLevel;
 
 typedef struct RlamcArgs {
@@ -203,6 +207,7 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->min_bag = -1;
   args->low_bag = RLAMC_DEFAULT_LOW_BAG;
   args->endgame_candidates = 0;
+  args->endgame_plies = 0;
 }
 
 static inline void rlamc_args_set_defaults(RlamcArgs *args) {
