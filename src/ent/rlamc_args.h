@@ -54,6 +54,10 @@ enum {
   // in place of about 18.
   RLAMC_DEFAULT_EMPTY_BAG_SAMPLES = 1,
   RLAMC_DEFAULT_EMPTY_BAG_POOL_SIZE = 16,
+  // Once a rollout's bag holds 1 tile or none, the first level searches every
+  // ply and the finish for both players, so that no searched play is answered
+  // by a static one the search could aim at (RLAMC.md rows 104-109).
+  RLAMC_DEFAULT_LOW_BAG = 1,
   // The depth 0 search's own defaults while RLAMC is on, for the values the
   // user has not set (-lamcevaluated, -lamcrounds): a surrogate of 256 plays
   // and the rounds to fill it. docs/lamc-plan.md, "Sim defaults with RLAMC".
@@ -197,7 +201,7 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->empty_bag_samples = RLAMC_DEFAULT_EMPTY_BAG_SAMPLES;
   args->empty_bag_pool_size = RLAMC_DEFAULT_EMPTY_BAG_POOL_SIZE;
   args->min_bag = -1;
-  args->low_bag = -1;
+  args->low_bag = RLAMC_DEFAULT_LOW_BAG;
   args->endgame_candidates = 0;
 }
 

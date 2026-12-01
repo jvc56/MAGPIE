@@ -62,6 +62,15 @@ section now ends with its outcome where one exists (branch HEAD 1b8581be).
   Josh's rule bag 12-15 and 16-20 did not run. RLAMC is shown to be worth
   its time at bag 4-7 only (RLAMC.md, "Strength across bag stages:
   results").
+- Exploitation at a nearly empty bag (Josh, 12-01). With `plies=0+1+2` a
+  searched play near the end of the bag could be aimed at the static reply
+  that follows it (RLAMC.md rows 104-109; PR #1042). Josh chose `lowbag`:
+  RLAMC's default becomes `plies=0+1+2,lowbag=1`, so once a rollout's bag
+  holds 1 tile or none, every ply and the finish are searched for both
+  players (`lowbag=-1` restores the old behavior). The bag 4-7 batch (60
+  positions) found it level with `0+1+2` and `0+1`, at 1.31 times the time
+  of `0+1`. No head-to-head at equal time (Josh). `minbag` and `eg` stay as
+  keys, off by default.
 
 Words used throughout:
 

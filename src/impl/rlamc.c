@@ -1803,10 +1803,10 @@ static bool rlamc_parse_setting(const char *key, const char *value,
     return true;
   }
   if (strings_iequal(key, "minbag")) {
-    return rlamc_parse_int(value, 0, RACK_SIZE, &args->min_bag);
+    return rlamc_parse_int(value, -1, RACK_SIZE, &args->min_bag);
   }
   if (strings_iequal(key, "lowbag")) {
-    return rlamc_parse_int(value, 0, RACK_SIZE, &args->low_bag);
+    return rlamc_parse_int(value, -1, RACK_SIZE, &args->low_bag);
   }
   if (strings_iequal(key, "eg")) {
     return rlamc_parse_int(value, 0, RLAMC_MAX_ENDGAME_CANDIDATES,

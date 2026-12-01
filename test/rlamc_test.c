@@ -1410,11 +1410,16 @@ static void test_rlamc_bag_limits(void) {
       "cgp 9A1PIXY/9S1L3/2ToWNLETS1O3/9U1DA1R/3GERANIAL1U1I/9g2T1C/8WE2OBI/"
       "6EMU4ON/6AID3GO1/5HUN4ET1/4ZA1T4ME1/1Q1FAKEY3JOES/FIVE1E5IT1C/"
       "5SPORRAN2A/6ORE2N2D BGIV/DEHILOR 384/389 0 -lex NWL20";
-  const uint64_t named = rlamc_test_searches_of(cgp, "plies=0+1,lamc=1");
+  const uint64_t named =
+      rlamc_test_searches_of(cgp, "plies=0+1,lamc=1,lowbag=-1");
   assert(named > 0);
-  assert(rlamc_test_searches_of(cgp, "plies=0+1,lamc=1,minbag=0") == 0);
-  const uint64_t reply_only = rlamc_test_searches_of(cgp, "plies=0,lamc=1");
+  assert(rlamc_test_searches_of(cgp, "plies=0+1,lamc=1,lowbag=-1,minbag=0") ==
+         0);
+  const uint64_t reply_only =
+      rlamc_test_searches_of(cgp, "plies=0,lamc=1,lowbag=-1");
   assert(rlamc_test_searches_of(cgp, "plies=0,lamc=1,lowbag=0") > reply_only);
+  // The default lowbag=1 searches beyond the plies named at an empty bag.
+  assert(rlamc_test_searches_of(cgp, "plies=0,lamc=1") > reply_only);
 }
 
 // The mover's spread after play and the opponent's best static answer.
@@ -1620,12 +1625,13 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_parsed_level("ebpool=0").empty_bag_pool_size == 0);
   assert(rlamc_test_parsed_level("ebpool=2").empty_bag_pool_size == 2);
   assert(rlamc_test_spec_rejected("ebpool=1"));
-  assert(on.min_bag == -1 && on.low_bag == -1);
+  assert(on.min_bag == -1 && on.low_bag == 1);
+  assert(rlamc_test_parsed_level("lowbag=-1").low_bag == -1);
   assert(rlamc_test_parsed_level("minbag=3").min_bag == 3);
   assert(rlamc_test_parsed_level("lowbag=2").low_bag == 2);
   assert(rlamc_test_parsed_level("minbag=0").min_bag == 0);
   assert(rlamc_test_spec_rejected("minbag=8"));
-  assert(rlamc_test_spec_rejected("lowbag=-1"));
+  assert(rlamc_test_spec_rejected("lowbag=-2"));
   assert(rlamc_test_spec_rejected("lowbag=x"));
   assert(on.endgame_candidates == 0);
   assert(rlamc_test_parsed_level("eg=8").endgame_candidates == 8);
@@ -1711,12 +1717,13 @@ static void test_rlamc_parse(void) {
   rlamc_args_parse("plies=0,lamc=1,fin=0", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.levels[0].skip_finish);
-  // Defaults: plies=0+1+2, lamc=1, dcache=1, m=4, h=5, fin=1, ebm=1,
-  // ebpool=16.
+  // Defaults: plies=0+1+2, lowbag=1, lamc=1, dcache=1, m=4, h=5, fin=1,
+  // ebm=1, ebpool=16.
   rlamc_args_parse("on", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.enabled && args.depth == 1);
   assert(args.levels[0].plies_mask == 7U);
+  assert(args.levels[0].low_bag == 1);
   assert(args.levels[0].empty_bag_samples == 1);
   assert(args.levels[0].empty_bag_pool_size == 16);
   assert(args.levels[0].lamc_search);

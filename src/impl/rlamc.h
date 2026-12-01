@@ -118,8 +118,8 @@ const Move *rlamc_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
                                Game *game);
 
 // Parses a recursive search spec into args: "off"; "on", which turns recursive
-// rollouts on with the defaults (plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,
-// ebm=1,ebpool=16; see RlamcArgs for where they come from); or levels
+// rollouts on with the defaults (plies=0+1+2,lowbag=1,lamc=1,dcache=1,m=4,h=5,
+// fin=1,ebm=1,ebpool=16; see RlamcArgs for where they come from); or levels
 // separated by '/', each
 // comma-separated key=value settings that change the defaults, which also turn
 // recursive rollouts on. A level starts from the settings of the level before
