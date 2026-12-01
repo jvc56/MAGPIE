@@ -84,9 +84,7 @@ test('local and downloaded WMPs persist, match ordinary move generation, and can
   expect(report.files.map(f=>f.lexicon).sort()).toEqual(['CSW24','NWL23']);
   expect(report.cachedLoads).toBe(2);
   expect(report.cachedStages.some(stage => stage.startsWith('Building'))).toBe(false);
-  expect(report.files.every(file => !('wit_bytes' in file))).toBe(true);
   expect(report.hashesMatch).toBe(true);
-  expect(report.stages.some(stage => stage.includes('WIT'))).toBe(false);
   expect(report.remaining.map(f=>f.lexicon)).toEqual(['NWL23']);
   expect(report.empty).toEqual([]);
   for (const result of Object.values(report.output)) {
@@ -111,7 +109,6 @@ test('WMP settings cache and remove both lexica with file sizes', async ({page})
   await page.getByRole('button', {name:'Cache NWL23 WMP', exact:true}).click();
   await expect(page.getByRole('button', {name:'Remove NWL23 WMP', exact:true})).toBeEnabled({timeout:45000});
   await expect(page.locator('#wmp-files')).toContainText('MiB');
-  await expect(page.locator('#wmp-files')).not.toContainText('WIT');
   await page.screenshot({path:test.info().outputPath('wmp-settings.png'),fullPage:true});
   await page.locator('#back-to-game').click();
   await page.reload();
@@ -209,7 +206,6 @@ test('local builds need no hosted tables and caching is opt-in', async ({page}) 
   expect(report.removed).toBeNull();
   expect(report.keys).toEqual([]);
   expect(report.stages.some(stage => stage.startsWith('Building WMP'))).toBe(true);
-  expect(report.stages.some(stage => stage.includes('WIT'))).toBe(false);
 });
 
 test('a WIT saved by an earlier release is deleted and its WMP kept', async ({page}) => {

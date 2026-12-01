@@ -28,8 +28,6 @@
 #include "../ent/rack.h"
 #include "../ent/rack_info_table.h"
 #include "../ent/static_eval.h"
-#include "../ent/wmp.h"
-#include "../ent/word_info_table.h"
 #include "../util/io_util.h"
 #include "wmp_move_gen.h"
 #include <assert.h>
@@ -103,14 +101,6 @@ typedef struct MovegenBudget {
   _Atomic uint64_t spent;
 } MovegenBudget;
 
-// The plays generate_best_small_move_with_pool keeps of a pool anchor, of
-// fewer tiles than the rack holds.
-enum {
-  BEST_SMALL_POOL_PLAYS = 4,
-  // The plays of as many tiles as the rack holds, one for each set of tiles.
-  BEST_SMALL_POOL_OUTS = 8,
-};
-
 typedef struct MoveGen {
   // Move generations made on this MoveGen: generate_moves and
   // generate_small_moves_in_lanes calls, by whichever thread holds it. Never
@@ -182,10 +172,6 @@ typedef struct MoveGen {
   // locality it bought, so move generation reads the board in place.
   const Square *board_lanes;
   const Square *row_squares;
-  // Parallel WIT block data for the current lane (see Board.wit_block_rows),
-  // set alongside row_squares. NULL when no word info table is loaded.
-  const uint32_t *const *wit_row_lane;
-  const uint8_t *wit_len_lane;
   uint8_t row_number_of_anchors_cache[(BOARD_DIM) * 2];
   Equity opening_move_word_penalties[(BOARD_DIM) * 2];
   Equity opening_move_letter_penalties[(BOARD_DIM) * 2];
@@ -247,11 +233,6 @@ typedef struct MoveGen {
   // Shadow plays
   int current_left_col;
   int current_right_col;
-  // The initial complete board block is immutable while shadow explores
-  // left starts. Each rightward branch keeps its allowed lengths locally.
-  const uint32_t *shadow_position_row;
-  int shadow_position_col;
-  int shadow_position_length;
 
   // Used to calculate the maximum score for an anchor. We don't know which
   // tiles will go in which unrestricted squares, so effective multipliers are
@@ -312,10 +293,6 @@ typedef struct MoveGen {
   // old table's entries -- unmapped, a crash; still mapped, the wrong
   // lexicon's bingos and leaves.
   uint64_t rit_instance_id_at_load;
-  // Optional precomputed word info table (loaded with -wit). When non-NULL,
-  // wmp_move_gen prunes subracks whose letters cannot appear in any word
-  // containing the playthrough blocks. NULL disables the optimization.
-  const WordInfoTable *word_info_table;
   // RIT entry for the current player_rack, looked up once in
   // gen_look_up_leaves_and_record_exchanges and cached here for the duration
   // of this move generation. NULL if rack_info_table is NULL, the rack isn't
@@ -404,31 +381,6 @@ typedef struct MoveGen {
   // subrack_cache_epoch + 1 here. A pool-shifted generation takes such an
   // entry while the epoch is the same, and recomputes its leave values.
   uint64_t pool_shift_subrack_epochs[MOVEGEN_SUBRACK_CACHE_SIZE];
-  // MOVE_RECORD_BEST_SMALL with an out bonus, the full word list and a
-  // BitRack-compatible alphabet: the number of tiles on the rack, for which
-  // the small shadow skips a window that no word using the whole rack can
-  // fill (see small_shadow_whole_rack_word_may_fit); -1 otherwise, which
-  // reads neither field after it. Then the player's word map and the rack as
-  // a BitRack.
-  int best_small_out_wmp_tiles;
-  const WMP *best_small_out_wmp;
-  BitRack best_small_out_bit_rack;
-  // generate_best_out_play_and_count_lanes, for the anchor it searches: by
-  // column of the lane, the most empty squares a play of the anchor can still
-  // fill from that square on (see gen_set_out_room). Read only by
-  // recursive_gen_small_out.
-  int8_t best_small_out_room[BOARD_DIM];
-  // generate_best_small_move_with_pool: the most tiles a play of the pool
-  // places, read only by recursive_gen_small_capped, and the best plays the
-  // search of an anchor has found, best first.
-  int best_small_tile_cap;
-  int best_small_pool_play_count;
-  AnchorPlayEntry best_small_pool_plays[BEST_SMALL_POOL_PLAYS];
-  // The same for the plays of as many tiles as the rack holds.
-  // One for each set of tiles, with the tiles sorted and packed.
-  int best_small_pool_out_count;
-  AnchorPlayEntry best_small_pool_outs[BEST_SMALL_POOL_OUTS];
-  uint64_t best_small_pool_out_tiles[BEST_SMALL_POOL_OUTS];
 } MoveGen;
 
 // Cache getter functions

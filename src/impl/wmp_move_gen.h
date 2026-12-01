@@ -12,7 +12,6 @@
 #include "../ent/leave_map.h"
 #include "../ent/rack_info_table.h"
 #include "../ent/wmp.h"
-#include "../ent/word_info_table.h"
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -130,13 +129,6 @@ typedef struct WMPMoveGen {
   int word_length;
   int num_words;
   Equity leave_value;
-  // AND, over this anchor's playthrough blocks, of each block's word info table
-  // letter set at this anchor's word length (bit ml set iff some word of that
-  // length containing the block uses ml). Accumulated for free while scanning
-  // the blocks in wmp_move_gen_set_playthrough_bit_rack. Every placed tile must
-  // be one of these letters, so move generation can skip the whole anchor when
-  // the rack cannot supply enough of them. All-ones when no table is loaded.
-  uint32_t playthrough_addable;
   // Absolute row positions occupied by this anchor's playthrough tiles.
   // Collected during the same block scan as playthrough_bit_rack.
   uint32_t playthrough_positions;
@@ -756,20 +748,14 @@ static inline void wmp_move_gen_update_anchor_score_bases(
 }
 
 static inline void wmp_move_gen_set_playthrough_bit_rack(
-    WMPMoveGen *wmp_move_gen, const Anchor *anchor, const Square *row_cache,
-    const uint32_t *const *wit_row_lane, const uint8_t *wit_len_lane,
-    const WordInfoTable *wit) {
+    WMPMoveGen *wmp_move_gen, const Anchor *anchor, const Square *row_cache) {
   wmp_move_gen_reset_playthrough(wmp_move_gen);
-  wmp_move_gen->playthrough_addable = 0xFFFFFFFFu;
   wmp_move_gen->playthrough_positions = 0;
   if (anchor->playthrough_blocks == 0) {
     return;
   }
   bool in_block = false;
   int blocks_found = 0;
-  const uint32_t *positional_values = NULL;
-  int positional_block_length = 0;
-  int positional_block_col = 0;
   for (int col = anchor->rightmost_start_col; col < BOARD_DIM; col++) {
     const MachineLetter ml = row_cache[col].letter;
     if (ml == ALPHABET_EMPTY_SQUARE_MARKER) {
@@ -787,93 +773,9 @@ static inline void wmp_move_gen_set_playthrough_bit_rack(
     if (!in_block) {
       in_block = true;
       blocks_found++;
-      // `col` is this block's leftmost tile; fold in the cached letters
-      // outside this fixed block. A NULL row means uncached
-      // or no table loaded (treat as permit-all).
-      const uint32_t *block_row =
-          wit_row_lane != NULL ? wit_row_lane[col] : NULL;
-      if (block_row != NULL) {
-        const int block_len = wit_len_lane[col];
-        const int extension_len = anchor->word_length - block_len;
-        // Shadow anchors can begin inside a longer cached board block. That
-        // block is not wholly contained in this candidate word, so its WIT
-        // row has no entry at this (negative) extension length. Skipping this
-        // optional prune is conservative; normal playthrough validation
-        // still rejects candidates that do not match the board.
-        if (extension_len >= 0) {
-          wmp_move_gen->playthrough_addable &= block_row[extension_len];
-          if (anchor->playthrough_blocks >= 2 && wit != NULL &&
-              block_len >= WPF_MIN_BLOCK_LENGTH &&
-              block_len <= WPF_MAX_BLOCK_LENGTH &&
-              block_len > positional_block_length &&
-              wit->word_plus_floater[block_len] != NULL) {
-            // Shared-KWG board lanes can borrow the other player's WIT.
-            // Derive a value ID only for rows owned by the passed table;
-            // pointer subtraction between different allocations is undefined.
-            const uintptr_t row_address = (uintptr_t)block_row;
-            const uintptr_t values_address =
-                (uintptr_t)wit->tries[block_len].values;
-            const size_t row_bytes =
-                (size_t)wit_stride_for_len(block_len) * sizeof(uint32_t);
-            if (row_address >= values_address) {
-              const uintptr_t offset = row_address - values_address;
-              if (offset <
-                      (size_t)wit->tries[block_len].num_values * row_bytes &&
-                  offset % row_bytes == 0) {
-                const size_t value_index = (size_t)offset / row_bytes;
-                positional_values =
-                    wit->word_plus_floater[block_len] +
-                    value_index * word_plus_floater_cells_per_key(block_len);
-                positional_block_length = block_len;
-                positional_block_col = col;
-              }
-            }
-          }
-        }
-      }
     }
   }
   assert(blocks_found == anchor->playthrough_blocks);
-  if (positional_values == NULL || anchor->playthrough_blocks < 2 ||
-      wmp_move_gen->playthrough_addable == 0) {
-    return;
-  }
-  const int extension = anchor->word_length - positional_block_length;
-  const int first_length_cell = extension * (extension - 1);
-  for (int col = anchor->rightmost_start_col; col < BOARD_DIM; col++) {
-    if ((wmp_move_gen->playthrough_positions & (1U << col)) == 0 ||
-        (col >= positional_block_col &&
-         col < positional_block_col + positional_block_length)) {
-      continue;
-    }
-    const MachineLetter floater =
-        get_unblanked_machine_letter(row_cache[col].letter);
-    if (floater < 1 || floater > WPF_ALPHABET_SIZE) {
-      continue;
-    }
-    const int delta = col - positional_block_col;
-    int offset_index;
-    if (delta < 0) {
-      if (delta < -extension) {
-        wmp_move_gen->playthrough_addable = 0;
-        return;
-      }
-      offset_index = delta + extension;
-    } else {
-      if (delta >= positional_block_length + extension) {
-        wmp_move_gen->playthrough_addable = 0;
-        return;
-      }
-      offset_index = extension + delta - positional_block_length;
-    }
-    const size_t cell =
-        (size_t)(first_length_cell + offset_index) * WPF_ALPHABET_SIZE +
-        floater - 1;
-    wmp_move_gen->playthrough_addable &= positional_values[cell];
-    if (wmp_move_gen->playthrough_addable == 0) {
-      return;
-    }
-  }
 }
 
 static inline int

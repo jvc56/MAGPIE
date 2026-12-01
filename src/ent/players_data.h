@@ -8,14 +8,12 @@
 #include "klv.h"
 #include "kwg.h"
 #include "letter_distribution.h"
-#include "outplay_check_weights.h"
 #include "pat.h"
 #include "peg_adjust.h"
 #include "pool_shift.h"
 #include "rack_info_table.h"
 #include "rack_value_table.h"
 #include "wmp.h"
-#include "word_info_table.h"
 #include <stdbool.h>
 
 typedef struct PlayersData PlayersData;
@@ -35,16 +33,11 @@ KLV *players_data_get_klv(const PlayersData *players_data, int player_index);
 WMP *players_data_get_wmp(const PlayersData *players_data, int player_index);
 RackInfoTable *players_data_get_rack_info_table(const PlayersData *players_data,
                                                 int player_index);
-WordInfoTable *players_data_get_word_info_table(const PlayersData *players_data,
-                                                int player_index);
 PATWeights *players_data_get_pat(const PlayersData *players_data,
                                  int player_index);
 InferenceTemperatures *
 players_data_get_inference_temperatures(const PlayersData *players_data,
                                         int player_index);
-OutplayCheckWeights *
-players_data_get_outplay_check(const PlayersData *players_data,
-                               int player_index);
 PegAdjust *players_data_get_peg_adjust(const PlayersData *players_data,
                                        int player_index);
 uint32_t
@@ -139,13 +132,6 @@ void players_data_set(PlayersData *players_data,
 void players_data_set_data(PlayersData *players_data,
                            players_data_t players_data_type, int player_index,
                            void *data);
-void players_data_validate_word_info_tables(const PlayersData *players_data,
-                                            ErrorStack *error_stack);
-// Whether player `player_index`'s word info table, if any, was built from that
-// player's KWG. A table that does not record one cannot be checked, and
-// matches.
-bool players_data_wit_matches_kwg(const PlayersData *players_data,
-                                  int player_index);
 // Whether player `player_index`'s rack info table, if any, was built from
 // that player's lexicon and leaves. A table that records neither (built
 // before version 13) cannot be checked, and matches.

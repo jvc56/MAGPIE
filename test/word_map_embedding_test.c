@@ -2,15 +2,11 @@
 
 #include "../src/compat/cfile.h"
 #include "../src/def/board_defs.h"
-#include "../src/def/letter_distribution_defs.h"
 #include "../src/def/wmp_defs.h"
-#include "../src/ent/dictionary_word.h"
 #include "../src/ent/wmp.h"
-#include "../src/ent/word_info_table.h"
 #include "../src/impl/cmd_api.h"
 #include "../src/impl/cmd_api_wmp.h"
 #include "../src/impl/wmp_maker.h"
-#include "../src/impl/word_info_table_maker.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "test_platform.h"
@@ -39,15 +35,6 @@ static void test_word_map_atomic_write(const WMP *wmp) {
   free(directory);
 }
 
-static void write_map(const WMP *wmp, const WordInfoTable *wit,
-                      const char *filename, ErrorStack *errors) {
-  if (wit) {
-    word_info_table_write_to_file(wit, filename, errors);
-  } else {
-    wmp_write_to_file(wmp, filename, errors);
-  }
-}
-
 // That `path`'s permission bits are `expected`, where they are POSIX's;
 // Windows has none to compare.
 static void assert_permissions(const char *path, unsigned int expected) {
@@ -66,12 +53,12 @@ static int64_t file_size(const char *path) {
 
 // Writes through symlinks in `directory`, where `linkname` already links to
 // the not yet written `filename`'s base name, "table".
-static void test_map_symlinks(const WMP *wmp, const WordInfoTable *wit,
-                              const char *directory, const char *filename,
-                              const char *linkname, ErrorStack *errors) {
+static void test_map_symlinks(const WMP *wmp, const char *directory,
+                              const char *filename, const char *linkname,
+                              ErrorStack *errors) {
   // A relative symlink must survive and update the actual target.
   write_string_to_file(filename, "w", "stale", errors);
-  write_map(wmp, wit, linkname, errors);
+  wmp_write_to_file(wmp, linkname, errors);
   assert(error_stack_is_empty(errors));
   assert(test_platform_is_symlink(linkname));
   assert(file_size(filename) > 5);
@@ -83,7 +70,7 @@ static void test_map_symlinks(const WMP *wmp, const WordInfoTable *wit,
   const char *targets[] = {"table", filename};
   for (int target_idx = 0; target_idx < 2; target_idx++) {
     assert(test_platform_symlink(targets[target_idx], linkname));
-    write_map(wmp, wit, linkname, errors);
+    wmp_write_to_file(wmp, linkname, errors);
     assert(error_stack_is_empty(errors));
     assert(test_platform_is_symlink(linkname));
     assert(file_size(filename) > 5);
@@ -94,20 +81,20 @@ static void test_map_symlinks(const WMP *wmp, const WordInfoTable *wit,
   char *chain = get_formatted_string("%s/chain", directory);
   assert(test_platform_symlink("link", chain));
   assert(test_platform_symlink("table", linkname));
-  write_map(wmp, wit, chain, errors);
+  wmp_write_to_file(wmp, chain, errors);
   assert(error_stack_is_empty(errors));
   assert(file_size(filename) > 5);
   remove_or_die(filename);
   remove_or_die(linkname);
   assert(test_platform_symlink("chain", linkname));
-  write_map(wmp, wit, chain, errors);
+  wmp_write_to_file(wmp, chain, errors);
   assert(!error_stack_is_empty(errors));
   remove_or_die(chain);
   remove_or_die(linkname);
   free(chain);
 }
 
-static void test_map_permissions(const WMP *wmp, const WordInfoTable *wit) {
+static void test_map_permissions(const WMP *wmp) {
   char *directory = test_platform_make_temporary_directory("magpie-map-mode-");
   char *filename = get_formatted_string("%s/table", directory);
   char *linkname = get_formatted_string("%s/link", directory);
@@ -116,15 +103,15 @@ static void test_map_permissions(const WMP *wmp, const WordInfoTable *wit) {
     printf("word_map_embedding: skipped the permission bits: none here\n");
   }
   const unsigned int original_mask = test_platform_set_umask(0022);
-  write_map(wmp, wit, filename, errors);
+  wmp_write_to_file(wmp, filename, errors);
   assert(error_stack_is_empty(errors));
   assert_permissions(filename, 0644);
   assert(test_platform_set_permissions(filename, 0664));
-  write_map(wmp, wit, filename, errors);
+  wmp_write_to_file(wmp, filename, errors);
   assert(error_stack_is_empty(errors));
   assert_permissions(filename, 0664);
   if (test_platform_symlink("table", linkname)) {
-    test_map_symlinks(wmp, wit, directory, filename, linkname, errors);
+    test_map_symlinks(wmp, directory, filename, linkname, errors);
   } else {
     printf("word_map_embedding: skipped the symlink cases: this process may "
            "not create symlinks\n");
@@ -136,17 +123,6 @@ static void test_map_permissions(const WMP *wmp, const WordInfoTable *wit) {
   free(linkname);
   free(filename);
   free(directory);
-}
-
-// A WIT file is written like a WMP file. Its contents do not matter here, so a
-// one-word table keeps the test quick.
-static WordInfoTable *make_one_word_wit(void) {
-  DictionaryWordList *words = dictionary_word_list_create();
-  const MachineLetter at[] = {1, 20};
-  dictionary_word_list_add_word(words, at, 2);
-  WordInfoTable *wit = make_word_info_table_from_words(words);
-  dictionary_word_list_destroy(words);
-  return wit;
 }
 
 static void test_word_map_write_errno(const WMP *wmp) {
@@ -207,7 +183,7 @@ void test_word_map_embedding(void) {
   WMP *wmp = cmd_api_build_wmp(mp, 2, progress);
   assert(wmp != NULL);
   test_word_map_atomic_write(wmp);
-  test_map_permissions(wmp, NULL);
+  test_map_permissions(wmp);
   test_word_map_write_errno(wmp);
   wmp_build_stage_t stage;
   int completed;
@@ -216,9 +192,6 @@ void test_word_map_embedding(void) {
   assert(stage == WMP_BUILD_INDEXES);
   assert(completed == BOARD_DIM - 1);
   assert(total == BOARD_DIM - 1);
-  WordInfoTable *wit = make_one_word_wit();
-  test_map_permissions(wmp, wit);
-  word_info_table_destroy(wit);
   // Failed installation leaves ownership with the caller and the engine usable.
   char *name = wmp->name;
   wmp->name = string_duplicate("wrong-lexicon");

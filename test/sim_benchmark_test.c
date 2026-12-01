@@ -11,7 +11,6 @@
 //   SIMBENCH_RIT    "true" / "false" — toggles the RIT file (default true)
 //   SIMBENCH_TLIM   seconds per turn (default 2)
 //   SIMBENCH_THREADS worker threads (default detected hardware concurrency)
-//   SIMBENCH_WIT    "true" / "false" — toggles the WIT file (default false)
 
 #include "sim_benchmark_test.h"
 
@@ -45,8 +44,6 @@ void test_sim_benchmark(void) {
   const char *rit = (rit_env != NULL) ? rit_env : "true";
   const char *wmp_env = getenv("SIMBENCH_WMP");
   const char *wmp = (wmp_env != NULL) ? wmp_env : "true";
-  const char *wit_env = getenv("SIMBENCH_WIT");
-  const char *wit = (wit_env != NULL) ? wit_env : "false";
   const char *tlim_env = getenv("SIMBENCH_TLIM");
   const char *tlim = (tlim_env != NULL) ? tlim_env : "2";
   const char *threads_env = getenv("SIMBENCH_THREADS");
@@ -54,11 +51,11 @@ void test_sim_benchmark(void) {
                                           : get_num_cores();
   char cmd[256];
   (void)snprintf(cmd, sizeof(cmd),
-                 "set -lex CSW24 -wmp %s -rit %s -wit %s -s1 equity "
+                 "set -lex CSW24 -wmp %s -rit %s -s1 equity "
                  "-s2 equity "
                  "-r1 all -r2 all -numplays 15 -plies %d -threads %d "
                  "-tlim %s -seed 42 -sr tt -minplayiterations %s",
-                 wmp, rit, wit, plies, threads, tlim, mi);
+                 wmp, rit, plies, threads, tlim, mi);
   Config *config = config_create_or_die(cmd);
 
   load_and_exec_config_or_die(config, "autoplay games 1");
@@ -81,17 +78,15 @@ void test_play_chooser_benchmark(void) {
   const char *threads_env = getenv("PCBENCH_THREADS");
   const int threads = threads_env != NULL ? (int)strtol(threads_env, NULL, 10)
                                           : get_num_cores();
-  const char *wit_env = getenv("PCBENCH_WIT");
-  const char *wit = wit_env != NULL ? wit_env : "false";
 
   char settings[512];
   (void)snprintf(
       settings, sizeof(settings),
-      "set -lex CSW24 -wmp true -rit true -ritmmap true -wit %s -s1 equity "
+      "set -lex CSW24 -wmp true -rit true -ritmmap true -s1 equity "
       "-s2 equity -r1 best -r2 best -numplays 1 -threads %d "
       "-pfrequency 0 -hr false -savesettings false -autosavegcg false "
       "-fgrequired false",
-      wit, threads);
+      threads);
   Config *config = config_create_or_die(settings);
   char command[256];
   (void)snprintf(command, sizeof(command),

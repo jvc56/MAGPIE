@@ -100,7 +100,7 @@ def main():
                 'workers': args.workers, 'game_budget_ms_per_player': args.budget_ms,
                 'seed': args.seed, 'binary': str(binary),
                 'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
-                'lexicon': 'CSW24', 'wmp': True, 'rit': True, 'wit': True,
+                'lexicon': 'CSW24', 'wmp': True, 'rit': True,
                 'bag_cycle': True, 'sim_plies': 2, 'candidates': 15,
                 'softmax_margin': 10000, 'softmax_temperature': 8,
                 'control_inference': False, 'PAT': False, 'game_pairs': True,

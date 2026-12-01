@@ -597,8 +597,8 @@ static void test_peg_adjust_auto_default(void) {
   char output[4096];
   // Only this test's directory has a table for this lexicon, and not yet.
   exec_capturing_output(config,
-                        "set -lex CSW21_ab -ld english_ab -wmp false -wit "
-                        "false -rit false -s1 equity -s2 equity -r1 best -r2 "
+                        "set -lex CSW21_ab -ld english_ab -wmp false "
+                        "-rit false -s1 equity -s2 equity -r1 best -r2 "
                         "best -numplays 1 -threads 1 -savesettings false",
                         output, sizeof(output));
   assert_peg_adjust_names(players_data, NULL, NULL);
@@ -647,8 +647,8 @@ static void test_peg_adjust_auto_default(void) {
   write_peg_adjust_file(dir, table, "8,nan\n");
   Config *reloaded = config_create(&args, error_stack);
   assert(error_stack_is_empty(error_stack));
-  load_and_exec_config_or_die(
-      reloaded, "set -wmp false -wit false -rit false -savesettings false");
+  load_and_exec_config_or_die(reloaded,
+                              "set -wmp false -rit false -savesettings false");
   load_settings_capturing_output(reloaded, string_builder_peek(saved), output,
                                  sizeof(output));
   string_builder_destroy(saved);
@@ -1557,19 +1557,18 @@ void test_peg_adjust(void) {
        cmd_idx++) {
     test_peg_adjust_config_movegen(set_cmds[cmd_idx]);
   }
-  // The rack info table has its own exchange path, and the word info table
-  // its own bounds. They are in the data directory where make prepare_data
-  // has built them, for the standard board. (DEFAULT_BOARD_DIM is an enum
-  // constant, which a preprocessor #if reads as 0.)
+  // The rack info table has its own exchange path. It is in the data
+  // directory where make prepare_data has built it, for the standard board.
+  // (DEFAULT_BOARD_DIM is an enum constant, which a preprocessor #if reads as
+  // 0.)
   // NOLINTNEXTLINE(misc-redundant-expression)
   const bool is_standard_board = BOARD_DIM == DEFAULT_BOARD_DIM;
-  const bool have_tables =
+  const bool have_table =
       is_standard_board &&
-      cfile_access("./data/lexica/CSW24.rit", CFILE_ACCESS_READ) &&
-      cfile_access("./data/lexica/CSW24.wit", CFILE_ACCESS_READ);
-  if (have_tables) {
+      cfile_access("./data/lexica/CSW24.rit", CFILE_ACCESS_READ);
+  if (have_table) {
     test_peg_adjust_config_movegen(
-        "set -lex CSW24 -wmp true -rit true -wit true -s1 equity -s2 equity "
+        "set -lex CSW24 -wmp true -rit true -s1 equity -s2 equity "
         "-r1 all -r2 all -numplays 1");
   }
   // The census, which reads the table for its rollouts itself, serves the

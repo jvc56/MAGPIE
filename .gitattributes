@@ -8,7 +8,6 @@
 *.kwg binary
 *.klv2 binary
 *.wmp binary
-*.wit binary
 *.rit binary
 *.dawg binary
 *.gz binary

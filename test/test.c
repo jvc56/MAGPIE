@@ -63,7 +63,6 @@
 #include "move_gen_test.h"
 #include "move_test.h"
 #include "movegen_budget_test.h"
-#include "outplay_check_test.h"
 #include "pass_inference_test.h"
 #include "pat_eval_test.h"
 #include "pat_features_test.h"
@@ -89,7 +88,6 @@
 #include "pool_leaves_bench_test.h"
 #include "pool_leaves_equivalence_test.h"
 #include "pool_shift_test.h"
-#include "position_lengths_test.h"
 #include "rack_info_table_test.h"
 #include "rack_list_test.h"
 #include "rack_test.h"
@@ -110,15 +108,11 @@
 #include "transposition_table_test.h"
 #include "validated_move_test.h"
 #include "win_pct_test.h"
-#include "wit_cache_test.h"
-#include "wit_upgrade_test.h"
 #include "wmp_maker_test.h"
 #include "wmp_move_gen_test.h"
 #include "wmp_test.h"
 #include "woadwage_test.h"
-#include "word_info_table_test.h"
 #include "word_map_embedding_test.h"
-#include "word_plus_floater_maker_test.h"
 #include "word_prune_test.h"
 #include "word_test.h"
 #include "xs_test.h"
@@ -148,11 +142,6 @@ static TestEntry test_table[] = {
     {"rit", test_rack_info_table},
     {"rvt", test_rack_value_table},
     {"passinfer", test_pass_inference},
-    {"wit", test_word_info_table},
-    {"wpfmaker", test_word_plus_floater_maker},
-    {"positionlengths", test_position_lengths},
-    {"witcache", test_wit_cache},
-    {"witsweep", test_wit_equivalence_sweep},
     {"kwg", test_kwg_alpha},
     {"bag", test_bag},
     {"rack", test_rack},
@@ -244,7 +233,6 @@ static TestEntry test_table[] = {
     {"pegtopkall", test_peg_pegtopk_all},
     {"pegfit", test_peg_fit},
     {"inftemps", test_inference_temperatures},
-    {"outcheck", test_outplay_check},
     {"playchooser", test_play_chooser},
     {NULL, NULL} // Sentinel value to mark end of array
 };
@@ -259,11 +247,6 @@ static TestEntry on_demand_test_table[] = {
     {"egdepth", test_endgame_depth_bench},
     {"pegspeedbench1", test_peg_speed_bench_1},
     {"pegspeedbench2", test_peg_speed_bench_2},
-    {"positionloaded", test_position_lengths_loaded},
-    {"witdiff", test_wit_cache_differential},
-    {"witcopy", test_wit_cache_copy},
-    {"witundo", test_wit_cache_undo},
-    {"witconfig", test_wit_cache_config},
     {"peginterrupt", test_peg_interrupted_candidate_outcomes},
     {"pegstatus", test_peg_status_output},
     {"playchooserfixed", test_play_chooser_fixed_short_budget},
@@ -398,8 +381,6 @@ void run_test(const char *subtest) {
 }
 
 void run_all_super(void) {
-  test_wit_upgrade();
-  test_position_lengths();
   test_bit_rack();
   test_board_layout_super();
   test_pat_rollout_default_classes();

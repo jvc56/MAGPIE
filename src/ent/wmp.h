@@ -114,12 +114,18 @@ typedef struct WMPForLength {
   uint32_t num_blank_entries;
   uint32_t *blank_bucket_starts;
   WMPEntry *blank_map_entries;
+  // Miss filter over the blank entries, like word_filter below.
+  uint64_t *blank_filter;
+  uint32_t blank_filter_shift;
 
   // Double Blanks
   uint32_t num_double_blank_buckets;
   uint32_t num_double_blank_entries;
   uint32_t *double_blank_bucket_starts;
   WMPEntry *double_blank_map_entries;
+  // Miss filter over the double blank entries, like word_filter below.
+  uint64_t *double_blank_filter;
+  uint32_t double_blank_filter_shift;
 
   // Blankless lookup index, built from the word entries when the WMP is
   // loaded or made. It holds copies of the entries in buckets of
@@ -131,7 +137,9 @@ typedef struct WMPForLength {
   uint32_t word_index_bucket_mask;
   uint32_t word_index_shift;
   // Blocked Bloom filter over the same hash: each entry sets two bits of one
-  // 64-bit word. Most absent racks fail it without reading the index.
+  // 64-bit word. Most absent racks fail it without reading the index. The
+  // blank maps have one each too, built with the index: most racks looked up
+  // in them are absent, and a miss there costs a bucket start and an entry.
   uint64_t *word_filter;
   uint32_t word_filter_shift;
 } WMPForLength;
@@ -308,6 +316,35 @@ static inline bool wmp_entry_key_is_empty(const WMPEntry *entry) {
   return (bit_rack_get_low_64(&key) | bit_rack_get_high_64(&key)) == 0;
 }
 
+// Whether the filter's word for the hash has both of the hash's bits.
+static inline bool wmp_filter_may_contain(const uint64_t *filter,
+                                          uint32_t filter_shift,
+                                          uint64_t hash) {
+  const uint64_t bits = wmp_filter_word_bits(hash, filter_shift);
+  return (filter[hash >> filter_shift] & bits) == bits;
+}
+
+// Makes the miss filter of a map's entries and sets *filter_shift to the
+// shift that picks a hash's filter word.
+static inline uint64_t *wmp_filter_create(const WMPEntry *entries,
+                                          uint32_t num_entries,
+                                          uint32_t *filter_shift) {
+  uint32_t num_filter_words = WMP_FILTER_MIN_WORDS;
+  while ((uint64_t)num_filter_words * 64 <
+         (uint64_t)num_entries * WMP_FILTER_BITS_PER_ENTRY) {
+    num_filter_words <<= 1;
+  }
+  uint64_t *filter = calloc_or_die(num_filter_words, sizeof(uint64_t));
+  const uint32_t shift = wmp_index_shift_for_power_of_2(num_filter_words);
+  for (uint32_t entry_idx = 0; entry_idx < num_entries; entry_idx++) {
+    const BitRack key = wmp_entry_read_bit_rack(&entries[entry_idx]);
+    const uint64_t hash = wmp_index_hash(&key);
+    filter[hash >> shift] |= wmp_filter_word_bits(hash, shift);
+  }
+  *filter_shift = shift;
+  return filter;
+}
+
 static inline void wfl_build_word_index(WMPForLength *wfl) {
   const uint32_t num_entries = wfl->num_word_entries;
   const uint64_t min_slots =
@@ -329,20 +366,18 @@ static inline void wfl_build_word_index(WMPForLength *wfl) {
   wfl->word_index_bucket_mask = num_buckets - 1;
   wfl->word_index_shift = wmp_index_shift_for_power_of_2(num_buckets);
 
-  uint32_t num_filter_words = WMP_FILTER_MIN_WORDS;
-  while ((uint64_t)num_filter_words * 64 <
-         (uint64_t)num_entries * WMP_FILTER_BITS_PER_ENTRY) {
-    num_filter_words <<= 1;
-  }
-  wfl->word_filter = calloc_or_die(num_filter_words, sizeof(uint64_t));
-  wfl->word_filter_shift = wmp_index_shift_for_power_of_2(num_filter_words);
+  wfl->word_filter = wmp_filter_create(wfl->word_map_entries, num_entries,
+                                       &wfl->word_filter_shift);
+  wfl->blank_filter = wmp_filter_create(
+      wfl->blank_map_entries, wfl->num_blank_entries, &wfl->blank_filter_shift);
+  wfl->double_blank_filter = wmp_filter_create(wfl->double_blank_map_entries,
+                                               wfl->num_double_blank_entries,
+                                               &wfl->double_blank_filter_shift);
 
   for (uint32_t entry_idx = 0; entry_idx < num_entries; entry_idx++) {
     const WMPEntry *entry = &wfl->word_map_entries[entry_idx];
     const BitRack key = wmp_entry_read_bit_rack(entry);
     const uint64_t hash = wmp_index_hash(&key);
-    wfl->word_filter[hash >> wfl->word_filter_shift] |=
-        wmp_filter_word_bits(hash, wfl->word_filter_shift);
     uint32_t bucket_idx = (uint32_t)(hash >> wfl->word_index_shift);
     bool placed = false;
     while (!placed) {
@@ -532,6 +567,8 @@ static inline void wmp_destroy(WMP *wmp) {
 
     portable_aligned_free(wfl->word_index_slots);
     free(wfl->word_filter);
+    free(wfl->blank_filter);
+    free(wfl->double_blank_filter);
   }
   free(wmp);
 }
@@ -774,9 +811,7 @@ static inline const WMPEntry *wfl_index_get_entry(const WMPForLength *wfl,
 
 static inline bool wfl_filter_may_contain(const WMPForLength *wfl,
                                           uint64_t hash) {
-  const uint64_t word = wfl->word_filter[hash >> wfl->word_filter_shift];
-  const uint64_t bits = wmp_filter_word_bits(hash, wfl->word_filter_shift);
-  return (word & bits) == bits;
+  return wmp_filter_may_contain(wfl->word_filter, wfl->word_filter_shift, hash);
 }
 
 static inline const WMPEntry *wfl_get_word_entry(const WMPForLength *wfl,
@@ -847,8 +882,10 @@ wmp_entry_write_blanks_to_buffer(const WMPEntry *entry, const WMPForLength *wfl,
   return bytes_written;
 }
 
-static inline const WMPEntry *wfl_get_blank_entry(const WMPForLength *wfl,
-                                                  const BitRack *bit_rack) {
+// For a rack whose entry is known to exist, the filter would only add a
+// load.
+static inline const WMPEntry *
+wfl_get_present_blank_entry(const WMPForLength *wfl, const BitRack *bit_rack) {
   if (wfl->num_blank_buckets == 0) {
     return NULL;
   }
@@ -866,9 +903,21 @@ static inline const WMPEntry *wfl_get_blank_entry(const WMPForLength *wfl,
   return NULL;
 }
 
+static inline const WMPEntry *wfl_get_blank_entry(const WMPForLength *wfl,
+                                                  const BitRack *bit_rack) {
+  if (!wmp_filter_may_contain(wfl->blank_filter, wfl->blank_filter_shift,
+                              wmp_index_hash(bit_rack))) {
+    return NULL;
+  }
+  return wfl_get_present_blank_entry(wfl, bit_rack);
+}
+
 static inline const WMPEntry *
 wfl_get_double_blank_entry(const WMPForLength *wfl, const BitRack *bit_rack) {
-  if (wfl->num_double_blank_buckets == 0) {
+  if (wfl->num_double_blank_buckets == 0 ||
+      !wmp_filter_may_contain(wfl->double_blank_filter,
+                              wfl->double_blank_filter_shift,
+                              wmp_index_hash(bit_rack))) {
     return NULL;
   }
   const uint32_t bucket_index =
@@ -933,41 +982,14 @@ wmp_get_word_entry(const WMP *wmp, const BitRack *bit_rack, int word_length) {
   return entry;
 }
 
-// Starts the first load wmp_get_word_entry makes for the rack, so that a
-// caller with several racks to look up has their loads overlap.
-static inline void wmp_prefetch_word_entry(const WMP *wmp,
-                                           const BitRack *bit_rack,
-                                           int word_length) {
-  const WMPForLength *wfl = &wmp->wfls[word_length];
-  switch (bit_rack_get_letter(bit_rack, BLANK_MACHINE_LETTER)) {
-  case 0:
-    __builtin_prefetch(
-        &wfl->word_filter[wmp_index_hash(bit_rack) >> wfl->word_filter_shift]);
-    break;
-  case 1:
-    if (wfl->num_blank_buckets != 0) {
-      __builtin_prefetch(&wfl->blank_bucket_starts[bit_rack_get_bucket_index(
-          bit_rack, wfl->num_blank_buckets)]);
-    }
-    break;
-  case 2:
-    if (wfl->num_double_blank_buckets != 0) {
-      __builtin_prefetch(
-          &wfl->double_blank_bucket_starts[bit_rack_get_bucket_index(
-              bit_rack, wfl->num_double_blank_buckets)]);
-    }
-    break;
-  default:
-    break;
-  }
-}
-
+// Called for the letters a double blank entry says complete a word, so the
+// one-blank rack is known to be present.
 static inline int wfl_write_blanks_to_buffer(const WMPForLength *wfl,
                                              const BitRack *bit_rack,
                                              int word_length,
                                              MachineLetter min_ml,
                                              uint8_t *buffer) {
-  const WMPEntry *entry = wfl_get_blank_entry(wfl, bit_rack);
+  const WMPEntry *entry = wfl_get_present_blank_entry(wfl, bit_rack);
   if (entry == NULL) {
     return 0;
   }

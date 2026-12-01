@@ -208,8 +208,6 @@ typedef enum {
   // WMP errors
   ERROR_STATUS_WMP_UNSUPPORTED_VERSION,
   ERROR_STATUS_WMP_INCOMPATIBLE_BOARD_DIM,
-  // WIT errors
-  ERROR_STATUS_WIT_KWG_MISMATCH,
   // PAT errors
   ERROR_STATUS_PAT_INVALID_HEADER,
   ERROR_STATUS_PAT_UNSUPPORTED_VERSION,
@@ -352,8 +350,6 @@ typedef enum {
   // An inference temperature file has a malformed row, a temperature out of
   // range, bags not in ascending order or an exchange row given twice.
   ERROR_STATUS_INFERENCE_TEMPERATURES_INVALID_ROW,
-  // A row of an out-play check file (see outplay_check_weights.h).
-  ERROR_STATUS_OUTPLAY_CHECK_INVALID_ROW,
   // inftempfit's self-play gave no tile placements to fit to.
   ERROR_STATUS_INFERENCE_TEMPERATURE_FIT_NO_PLAYS,
 } error_code_t;

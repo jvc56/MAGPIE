@@ -20,11 +20,9 @@ static const char *const filepath_type_names[] = {"kwg",
                                                   "wordmap",
                                                   "rack info table",
                                                   "packed dawg",
-                                                  "word info table",
                                                   "positional adjustment table",
                                                   "pre-endgame adjustments",
                                                   "inference temperatures",
-                                                  "out-play check weights",
                                                   "rack value table"};
 
 void string_builder_add_directory_for_data_type(StringBuilder *sb,
@@ -38,7 +36,6 @@ void string_builder_add_directory_for_data_type(StringBuilder *sb,
   case DATA_FILEPATH_TYPE_LEAVES:
   case DATA_FILEPATH_TYPE_RACK_INFO_TABLE:
   case DATA_FILEPATH_TYPE_DAWG_PACKED:
-  case DATA_FILEPATH_TYPE_WORD_INFO_TABLE:
   case DATA_FILEPATH_TYPE_RACK_VALUE_TABLE:
     string_builder_add_formatted_string(sb, "%s/lexica/", data_path);
     break;
@@ -49,7 +46,6 @@ void string_builder_add_directory_for_data_type(StringBuilder *sb,
   case DATA_FILEPATH_TYPE_PAT:
   case DATA_FILEPATH_TYPE_PEG_ADJUST:
   case DATA_FILEPATH_TYPE_INFERENCE_TEMPERATURES:
-  case DATA_FILEPATH_TYPE_OUTPLAY_CHECK:
     string_builder_add_formatted_string(sb, "%s/strategy/", data_path);
     break;
   case DATA_FILEPATH_TYPE_LD:
@@ -87,9 +83,6 @@ char *get_filepath(const char *data_path, const char *data_name,
   case DATA_FILEPATH_TYPE_DAWG_PACKED:
     file_ext = DAWG_PACKED_EXTENSION;
     break;
-  case DATA_FILEPATH_TYPE_WORD_INFO_TABLE:
-    file_ext = WORD_INFO_TABLE_EXTENSION;
-    break;
   case DATA_FILEPATH_TYPE_RACK_VALUE_TABLE:
     file_ext = RACK_VALUE_TABLE_EXTENSION;
     break;
@@ -101,7 +94,6 @@ char *get_filepath(const char *data_path, const char *data_name,
   case DATA_FILEPATH_TYPE_LEAVES:
   case DATA_FILEPATH_TYPE_PEG_ADJUST:
   case DATA_FILEPATH_TYPE_INFERENCE_TEMPERATURES:
-  case DATA_FILEPATH_TYPE_OUTPLAY_CHECK:
     file_ext = CSV_EXTENSION;
     break;
   case DATA_FILEPATH_TYPE_GCG:

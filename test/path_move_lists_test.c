@@ -55,8 +55,7 @@ static void assert_matches_scratch(const SmallMove *derived, int count,
 // both root selections, then follow passes far enough to derive from a slot.
 // Empty cached lists are valid even when they have never allocated storage.
 static void test_pass_path(int empty_side) {
-  Config *config =
-      config_create_or_die("set -lex NWL20 -wmp false -rit false -wit false");
+  Config *config = config_create_or_die("set -lex NWL20 -wmp false -rit false");
   load_and_exec_config_or_die(config, "new");
   Game *game = config_get_game(config);
   MoveList *move_list = move_list_create_small(16);
@@ -139,8 +138,7 @@ static void test_tile_placement_paths(void) {
       {{"H8 ATE", "H7 RATE", "H6 CRATE", "H6 CRATES", "pass", "pass", NULL},
        {"H8 ATE", "H7 RATE", "H6 CRATE", "H6 CRATEs", "pass", "pass", NULL}},
   };
-  Config *config =
-      config_create_or_die("set -lex NWL20 -wmp false -rit false -wit false");
+  Config *config = config_create_or_die("set -lex NWL20 -wmp false -rit false");
   Game *game = config_game_create(config);
   MoveList *move_list = move_list_create_small(100000);
   const MoveGenArgs args = {
@@ -182,8 +180,7 @@ static void test_tile_placement_paths(void) {
 // plays. The solver must append a pass to an empty regenerated list. Disable
 // the TT so exact greedy-leaf entries cannot bypass that interior node.
 static void test_empty_derived_endgame(void) {
-  Config *config =
-      config_create_or_die("set -lex NWL20 -wmp false -rit false -wit false");
+  Config *config = config_create_or_die("set -lex NWL20 -wmp false -rit false");
   load_and_exec_config_or_die(config, "new");
   Game *game = config_get_game(config);
   bag_set_to_tiles(game_get_bag(game), NULL, 0);
@@ -649,8 +646,7 @@ static void test_best_play_random_paths(void) {
        "0/0 0"),
       "15/15/15/15/15/15/15/7AT6/15/15/15/15/15/15/15 CE?/RS? 0/0 0",
   };
-  Config *config =
-      config_create_or_die("set -lex NWL20 -wmp false -rit false -wit false");
+  Config *config = config_create_or_die("set -lex NWL20 -wmp false -rit false");
   Game *game = config_game_create(config);
   MoveList *move_list = move_list_create_small(100000);
   MoveList *best_move_list =
@@ -888,8 +884,7 @@ static void test_tiles_played_in_lanes_random_paths(void) {
        "3W1AJI1Y1TAP1/FAIN1WOO1G2LI1/L2I5Y3V1/U2E11/R2SH10/R2TO10/I3B10/"
        "E1DEsKMEN6/S4IURE6 AADMNV/CNQ 435/440 0"),
   };
-  Config *config =
-      config_create_or_die("set -lex CSW21 -wmp false -rit false -wit false");
+  Config *config = config_create_or_die("set -lex CSW21 -wmp false -rit false");
   Game *game = config_game_create(config);
   MoveList *move_list = move_list_create_small(100000);
   const MoveGenArgs args = {
@@ -999,8 +994,7 @@ static void test_tiles_played_in_lanes_random_paths(void) {
 // A pass-only path never regenerates; best_play and best_play_alone must
 // report no play when the side has none, and agree with moves_at when it does.
 static void test_best_play_pass_path(int empty_side) {
-  Config *config =
-      config_create_or_die("set -lex NWL20 -wmp false -rit false -wit false");
+  Config *config = config_create_or_die("set -lex NWL20 -wmp false -rit false");
   load_and_exec_config_or_die(config, "new");
   Game *game = config_get_game(config);
   MoveList *move_list = move_list_create_small(16);
