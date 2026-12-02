@@ -1740,7 +1740,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     examples[1] = "false";
     *text = "Specifies whether simulation rollouts play out the game from an "
             "empty bag. A rollout whose bag is empty at its last ply then "
-            "plays on to the end of the game by static equity, and counts "
+            "plays on to the end of the game by static equity (with RLAMC "
+            "on, by its search), and counts "
             "the game's result instead of the win percentage table's "
             "estimate; a rollout whose game has ended is scored without "
             "leftover leaves. On by default.";

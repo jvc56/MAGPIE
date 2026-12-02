@@ -1987,6 +1987,22 @@ static void test_lamc_evaluated_limit_per_search(void) {
   config_destroy(config);
 }
 
+// A sim whose time limit stops the depth 0 search before its first round
+// simulates its own plays: the search has no fit of its own, and selecting
+// from the surrogate read a GP that was never made (a segfault on a fresh
+// context) or, on a reused one, the last position's.
+static void test_lamc_search_without_rounds(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 15 -plies 2 -threads 1 -sinfer false -lamc true -rlamc off "
+      "-tlim 0.0001 -seed 1 -savesettings false -hr false");
+  load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+  load_and_exec_config_or_die(config, "gen");
+  load_and_exec_config_or_die(config, "sim");
+  assert(sim_results_get_number_of_plays(config_get_sim_results(config)) == 15);
+  config_destroy(config);
+}
+
 // After a search, BAI draws from seeds other than the search's
 // (SIM_LAMC_SEED_SALT in simmer.c): every arm's n-th sample shares its seed,
 // so on the search's seeds BAI's first samples of each candidate would
@@ -3017,6 +3033,7 @@ void test_lamc(void) {
   test_lamc_sim_keeps_added_play();
   test_lamc_sim_added_plays_counted();
   test_lamc_evaluated_limit_per_search();
+  test_lamc_search_without_rounds();
   test_lamc_sim_draws_other_seeds();
   test_lamc_sim();
   test_lamc_search_keeps_to_share();

@@ -172,19 +172,6 @@ void validate_tiles_played_with_mls(const Board *board,
     }
   }
   move_set_tiles_length(move, number_of_machine_letters);
-  // The move generator lists an exchange's tiles in increasing order, so an
-  // exchange typed in any order is the same move as the generated one.
-  if (is_exchange) {
-    for (int i = 1; i < number_of_machine_letters; i++) {
-      const MachineLetter ml = move_get_tile(move, i);
-      int j = i;
-      while (j > 0 && move_get_tile(move, j - 1) > ml) {
-        move_set_tile(move, move_get_tile(move, j - 1), j);
-        j--;
-      }
-      move_set_tile(move, ml, j);
-    }
-  }
 
   if (move_get_type(move) == GAME_EVENT_EXCHANGE) {
     move_set_tiles_played(move, number_of_machine_letters);
@@ -674,8 +661,30 @@ const FormedWords *validated_moves_get_formed_words(const ValidatedMoves *vms,
   return vms->moves[i]->formed_words;
 }
 
+// Puts an exchange's tiles in increasing order, as the move generator lists
+// them, so that an exchange typed in any order is the generated move. A game
+// event keeps the order typed; only plays added to a move list are sorted.
+static void move_sort_exchange_tiles(Move *move) {
+  if (move_get_type(move) != GAME_EVENT_EXCHANGE) {
+    return;
+  }
+  const int length = move_get_tiles_length(move);
+  for (int tile_idx = 1; tile_idx < length; tile_idx++) {
+    const MachineLetter ml = move_get_tile(move, tile_idx);
+    int insert_idx = tile_idx;
+    while (insert_idx > 0 && move_get_tile(move, insert_idx - 1) > ml) {
+      move_set_tile(move, move_get_tile(move, insert_idx - 1), insert_idx);
+      insert_idx--;
+    }
+    move_set_tile(move, ml, insert_idx);
+  }
+}
+
 int validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
                                             MoveList *ml, bool *new_moves) {
+  for (int i = 0; i < vms->number_of_moves; i++) {
+    move_sort_exchange_tiles(vms->moves[i]->move);
+  }
   Move **moves_to_add =
       (Move **)malloc_or_die(sizeof(Move *) * vms->number_of_moves);
   int number_of_moves_to_add = 0;

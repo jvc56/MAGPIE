@@ -891,6 +891,12 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
           args->num_finalists > 0 ? args->num_finalists : baseline_plays,
   };
   const int rounds = lamc_search(ctx, args, ctx->explore_rvs, &limits);
+  // A search that the time limit stopped before its first round has no fit
+  // of its own (on a reused context, the last position's would score this
+  // one's plays): the sim simulates its own plays.
+  if (rounds == 0) {
+    return NULL;
+  }
 
   // The candidates: the top plays by static equity, then the best by the
   // surrogate's mean among all plays (lamc_select_candidates).
