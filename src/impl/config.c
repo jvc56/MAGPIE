@@ -1696,26 +1696,25 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     usages[0] = "<spec>";
     examples[0] = "on";
     examples[1] = "plies=0,lamc=0,k=6,m=8,h=1";
-    examples[2] = "plies=0+1/plies=0,lamc=0,k=3,m=2";
+    examples[2] = "plies=1/plies=0,lamc=0,k=3,m=2";
     *text =
         "Specifies the RLAMC search that picks the plays of some plies "
         "of a simulation's rollouts. Without it they play by static "
         "equity; rlamc1 and rlamc2 set it for each player in "
         "autoplay. off, on (the defaults: "
-        "plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3), or "
-        "comma-separated settings that change the defaults: plies (the "
-        "rollout plies it searches, joined by +, 0 being the reply to the "
-        "candidate), peg (1 for a pre-endgame rule: with 1 or 2 tiles in "
+        "plies=1,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3), or "
+        "comma-separated settings that change the defaults: plies (the last "
+        "rollout ply it searches, from ply 0, the reply to the candidate: 0 "
+        "searches the reply alone, 1 the reply and the next play), peg (1 for "
+        "a pre-endgame rule: with 1 or 2 tiles in "
         "the bag, the reply to the candidate is the play with the best mean "
         "win% over every way the unseen tiles could lie, each played out to "
         "the end; off by default) and dcache (0 to search every decision "
         "again rather than cache it). For development: m (recursive rollouts "
         "per play a round), h (static plies after the play in a recursive "
         "rollout), fin (0 to skip playing out the game from an empty bag), "
-        "pool, rounds and universe (the LAMC search's pool, rounds and most "
-        "plays, 0 for every play), switch (the "
-        "recursive utility a play other than the static best must gain), "
-        "and lamc (0 for a search of the top k plays by static equity within "
+        "pool and rounds (the LAMC search's pool and rounds), and lamc (0 for "
+        "a search of the top k plays by static equity within "
         "margin points of the best). Once the bag holds 1 tile or none, every "
         "play of the sim's rollouts, and its finish, is chosen by the first "
         "level's search. "

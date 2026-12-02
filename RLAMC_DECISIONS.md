@@ -101,6 +101,11 @@ section now ends with its outcome where one exists (branch HEAD 1b8581be).
   two-play searches with them. The `-rlamc` help presents `plies`, `peg`
   and `dcache` to users and the rest as development settings. RLAMC.md,
   "Still to tune", lists every setting and constant still to measure.
+- Plies and the last two development keys (Josh, 12-02). `plies=N` now
+  means rollout plies 0 to N (`0+1` is `1`), and the default is back to
+  plies 0 and 1 (`plies=1`), Josh's choice. `switch` and `universe` are
+  removed; the tests read candidate values directly. The RLAMC branches
+  (#1042, #1043 and this) are merged into `lamc-phase1`.
 
 Words used throughout:
 

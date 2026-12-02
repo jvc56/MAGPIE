@@ -83,7 +83,7 @@ been gated since.
 
 | Option | What it is and what it does | Default | Best setting |
 |---|---|---|---|
-| `-rlamc <spec>` | Turns RLAMC (depth 1 and deeper) on with the spec below: `on` uses the spec defaults (`plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`); `off` turns it off. The sim reads it for every sim it runs, including autoplay and the depth 0 search's rollouts; those are ordinary sim rollouts, so with both on they make depth 1 decisions too | `off` | `on` |
+| `-rlamc <spec>` | Turns RLAMC (depth 1 and deeper) on with the spec below: `on` uses the spec defaults (`plies=1,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`); `off` turns it off. The sim reads it for every sim it runs, including autoplay and the depth 0 search's rollouts; those are ordinary sim rollouts, so with both on they make depth 1 decisions too | `off` | `on` |
 | `-rlamc1`, `-rlamc2` | `-rlamc` for one player in autoplay | `-rlamc`'s value | |
 | `-sfinish true\|false` | On main a rollout always stops after `-plies` plies. With `-sfinish`, a rollout whose bag is empty at its last ply keeps playing top static plays until the game ends, at most 40 more plies (`SIM_FINISH_MAX_PLIES`), and is scored by the real result: win% 1, 0.5 or 0, the spread part of the utility from the final spread, and no leftover leaves. A game that ends within the rollout's plies is also scored without leftover leaves (721f0aae). A game the 40 plies do not end is scored as usual from where it stopped. Why: with an empty bag the real outcome is cheap to reach, and the win% table and leave values are poor guides by then. It applies to depth 0 rollouts, and to depth 1 rollouts unless their spec says `fin=0` | `true` | `true` |
 | `-sfinish1`, `-sfinish2` | `-sfinish` for one player in autoplay | `-sfinish`'s value | |
@@ -129,33 +129,31 @@ Defaults are in `src/def/lamc_defs.h`.
 `off`, `on`, or comma-separated `key=value` settings. A `/` starts the next
 depth's settings, which begin as a copy of the depth before (so a deeper
 top-k search needs its own `lamc=0`). Keys a spec leaves out keep their
-defaults: `-rlamc on` is `-rlamc plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`. The fields are in
+defaults: `-rlamc on` is `-rlamc plies=1,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`. The fields are in
 `src/ent/rlamc_args.h` (`RlamcLevel`, `RlamcArgs`); parsing is
 `rlamc_args_parse` in `src/impl/rlamc.c`. Settings that were keys until
 12-02 and are now constants are in the next table; those still worth
 measuring are in "Still to tune" below.
 
 For users: `plies`, `peg` and `dcache`. The rest are for development: the
-search's budget and horizon, which are still to be tuned, and the settings
-tests use to make small, exact searches.
+search's budget and horizon, which are still to be tuned, and the top-k
+search tests use as a cheap, exact baseline.
 
 | Key | Field | What it is and what it does | Default |
 |---|---|---|---|
-| `plies` | `plies_mask` | The rollout plies of the depth above at which this depth chooses by a search, joined by `+`, counted after the candidate. At depth 0, ply 0 is the opponent's reply, ply 1 the mover's next play, ply 2 the opponent's next, and so on; at a deeper depth they are the plies of the depth 1 rollout. Any set from 0 to 31 is accepted. Once a rollout's bag holds `RLAMC_LOW_BAG` (1) tiles or fewer, the first depth also searches every ply and the finish, for both players. Ply 2 joined in the bag 4-7 head-to-head of 11-29/11-30 (+0.12, SE 0.22, and +0.76, SE 0.46, in two batches of 60 at equal time) | `0+1+2` |
+| `plies` | `last_ply` | The last rollout ply of the depth above at which this depth chooses by a search: plies 0 to N are searched, counted after the candidate (until 12-02 the plies were listed, joined by `+`: `0+1` is now `1`, `0+1+2` is `2`). At depth 0, ply 0 is the opponent's reply, ply 1 the mover's next play, ply 2 the opponent's next, and so on; at a deeper depth they are the plies of the depth 1 rollout. 0 to 31. Once a rollout's bag holds `RLAMC_LOW_BAG` (1) tiles or fewer, the first depth also searches every ply and the finish, for both players. 2 was the default from 11-30 (the bag 4-7 head-to-head of 11-29/11-30: +0.12, SE 0.22, and +0.76, SE 0.46, in two batches of 60 at equal time); Josh set it back to 1 on 12-02 (row 123) | `1` |
 | `peg` | `pre_endgame` | First depth only. 1: with 1 or 2 tiles in the bag, the reply to the candidate (rollout ply 0) is the play with the best mean win% over every way the unseen tiles could lie between the bag and the other rack, each played out by static plays; the player never sees the other rack. On AEELLNT it brings `0+1+2` from 15.9 to 6.0 from the PEG judge; it costs about 1.15 times the time at bag 7-8 and 3.3 times at bag 4-6 (rows 114-121) | 0 |
 | `dcache` | `decision_cache` | The decision cache. A decision is a function of a key: the board, the decider's rack, which player decides, the spread and the scoreless turns. Its rollouts are seeded from that key and the sim's seed, so the same decision met again in another rollout is identical and is read from the cache. 16,384 slots per thread (`RLAMC_CACHE_BITS`). It saves 4-8% of the time at bag 5 and 26% at bag 7, but rollouts that reach the same key share one search's error: at 60822 a play's win% varied 4.0 times as much as the sim's standard error claimed (1.2 times without the cache) | 1 |
-| `lamc` | `lamc_search` | The kind of search. 1: a LAMC search, the depth 0 search scaled down: every legal play up to `universe`; a first pool of `pool` plays (`RLAMC_STATIC_SEEDS` by static equity, the rest farthest-point picks over the play embedding); `rounds` rounds of `m` rollouts for each pool play, keeping the `RLAMC_KEEP` best by predicted mean between rounds and adding the unsampled plays of highest upper confidence bound; it plays the sampled play of best predicted mean (with the bag empty, of best own mean, which is then exact), after `switch`. Defaults: 3 x 8 x 4 = 96 rollouts over 18 distinct plays; at an empty bag 1 rollout a play and a pool of 16, 42 plays. The features are the default set, the prior is the line in static equity, and the base length scale is `RLAMC_LENGTH_SCALE`. 0: a top-k search, the best `k` plays by static equity within `margin` points of the best, one rollout each per round on that round's seed for `m` rounds, the highest mean after `switch`. Top-k is the tests' cheap, exact baseline | 1 |
+| `lamc` | `lamc_search` | The kind of search. 1: a LAMC search, the depth 0 search scaled down: every legal play (up to `RLAMC_MAX_UNIVERSE`, every play in practice); a first pool of `pool` plays (`RLAMC_STATIC_SEEDS` by static equity, the rest farthest-point picks over the play embedding); `rounds` rounds of `m` rollouts for each pool play, keeping the `RLAMC_KEEP` best by predicted mean between rounds and adding the unsampled plays of highest upper confidence bound; it plays the sampled play of best predicted mean (with the bag empty, of best own mean, which is then exact). Defaults: 3 x 8 x 4 = 96 rollouts over 18 distinct plays; at an empty bag 1 rollout a play and a pool of 16, 42 plays. The features are the default set, the prior is the line in static equity, and the base length scale is `RLAMC_LENGTH_SCALE`. 0: a top-k search, the best `k` plays by static equity within `margin` points of the best, one rollout each per round on that round's seed for `m` rounds, the highest mean. Top-k is the tests' cheap, exact baseline | 1 |
 | `m` | `num_samples` | Rollouts each play gets per round (LAMC), or rounds of one rollout per candidate (top-k). 4 beat 8 (+1.06, SE 0.39, at bag 4-7, the time saved spent on depth 0 rollouts); 2 was worse (-0.41) | 4 |
 | `h` | `horizon_plies` | Static plies a recursive rollout plays after the judged play before it is scored. 5 is Josh's choice (log 81), not gated since the surrogate fix | 5 |
 | `fin` | `skip_finish` | With `-sfinish` on, 1 lets recursive rollouts play the game out from an empty bag, as depth 0 rollouts do; 0 scores them after their plies. Not gated since the surrogate fix | 1 |
 | `pool` | `pool_size` | LAMC: plays in each round's pool. Set by hand | 8 |
 | `rounds` | `rounds` | LAMC: rounds; all of them run. Set by hand; `rounds=2` had no effect | 3 |
-| `universe` | `universe` | LAMC: the most plays considered, best by static equity first; 0 is up to `RLAMC_MAX_UNIVERSE` (5,000), every play in practice. Tests set it to search the top few plays | 0 |
-| `switch` | `switch_margin` | At the final choice, every play but the top static play gives up this much utility, so the decider leaves its top static play only when another beats it by this much. 0.02 made no difference; tests use it to read the gap between a search's values | 0 |
 | `k` | `num_candidates` | Top-k: the most candidates. Set by hand | 6 |
 | `margin` | `margin` | Top-k: candidates must be within this many points of static equity of the best, which is always included. Set by hand | 30 |
 
-Dropped keys: `pair`, `twin`, `ls4`, `dcache=2`, `dyn`, `step`, `stop`, `cycle` (review rounds, 11-29); `minbag`, `lowbag`, `eg`, `egply` and the `peg` tuning keys (row 121); `alloc`, `z` (the top-k race allocation) and `share` (the top-k reply cache), never adopted (row 122). A dropped key is refused as an unknown setting.
+Dropped keys: `pair`, `twin`, `ls4`, `dcache=2`, `dyn`, `step`, `stop`, `cycle` (review rounds, 11-29); `minbag`, `lowbag`, `eg`, `egply` and the `peg` tuning keys (row 121); `alloc`, `z` (the top-k race allocation) and `share` (the top-k reply cache), never adopted (row 122); `switch` and `universe` (row 123). A dropped key is refused as an unknown setting.
 
 ### Still to tune
 
@@ -167,7 +165,7 @@ no longer hold. Each is a candidate for a head-to-head at equal time
 |---|---|---|---|
 | `h`, `fin` | 5, 1 | Chosen without a test (Josh, logs 77 and 81). The last measurements predate the surrogate fix and favoured `h=1,fin=0` | Before the fix: `fin=0` +0.66 (SE 0.25) at bag 8-19 at equal time; `h=2` no better than `h=1`. After it, two of Nigel's positions were mixed |
 | `m`, `rounds`, `pool` | 4, 3, 8 | The search's budget (96 rollouts over 18 plays), set by hand. `m=4` beat 8 before the surrogate fix | Single-decision screens: `rounds=4` +0.91 (SE 0.56) at bag 5 and +0.29 (0.24) at bag 7 at 1.3x; `m=6` +1.09 (0.53) and +0.05 at 1.4-1.7x. Never run head-to-head |
-| `plies` | `0+1+2` | Small, noisy gains over `0+1` at bag 4-7; on AEELLNT `0+1` is closer to the PEG judge | Bag 4-7: +0.28 win% (SE 0.66), +2.1 spread (1.1) at 1.18x. AEELLNT: `0+1` 10.3, `0+1+2` 15.9 |
+| `plies` | `1` (2 until 12-02) | Small, noisy gains for 2 over 1 at bag 4-7; on AEELLNT 1 is closer to the PEG judge | Bag 4-7: +0.28 win% (SE 0.66), +2.1 spread (1.1) at 1.18x. AEELLNT: `0+1` 10.3, `0+1+2` 15.9 |
 | `dcache` | 1 | Saves time but makes the sim's standard errors too small where rollouts share decisions | Variance 4.0x the claimed against 1.2x without it, at 60822. Caching only empty-bag decisions was a wash in the stack |
 | `peg` | 0 | Helps where the opponent can fish after the candidate; costly at bag 4-6 | AEELLNT 15.9 to 6.0; 0 of 12 choices changed at bag 7-8 (1.15x), 1 of 12 at bag 4-7 (3.3x). A version gated on the root's bag (7 or more) was proposed, not built |
 | `RLAMC_KEEP`, `RLAMC_STATIC_SEEDS` | 3, 3 | Set by hand, scaled down from depth 0 | `seeds=8` made no difference |
@@ -190,12 +188,12 @@ Compile-time values; changing one needs a rebuild. A spec beyond one of the
 | `RLAMC_MAX_CANDIDATES` | 64 | Most `k` |
 | `RLAMC_MAX_SAMPLES` | 4096 | Most `m` |
 | `RLAMC_MAX_PLIES` | 16 | Most `h` |
-| `RLAMC_MAX_UNIVERSE` | 5000 | Most `universe`, and the LAMC search's play list when `universe` is 0 |
+| `RLAMC_MAX_UNIVERSE` | 5000 | The LAMC search's play list: every play in practice |
 | `RLAMC_MAX_POOL_SIZE` | 64 | Most `pool` |
 | `RLAMC_MAX_ROUNDS` | 32 | Most `rounds` |
 | `RLAMC_MAX_EVALUATED` | 256 | Most distinct plays one depth 1 LAMC search can sample, the surrogate's capacity; the defaults sample 18 |
 | `RLAMC_MAX_COLUMNS` | 64 | Most embedding columns a depth 1 search holds; the default features use 17, and exceeding it is a fatal error |
-| `RLAMC_DEFAULT_PLIES_MASK` | 7 | Default of `plies` (bits 0 to 2: `0+1+2`) |
+| `RLAMC_DEFAULT_LAST_PLY` | 1 | Default of `plies`: plies 0 and 1 |
 | `RLAMC_DEFAULT_CANDIDATES`, `_SAMPLES`, `_PLIES`, `_MARGIN` | 6, 4, 5, 30 | Defaults of `k`, `m`, `h`, `margin`. `lamc`, `dcache` and `fin` default to 1, 1 and 1 in `rlamc_level_set_defaults` (`fin=1` is `skip_finish` false) |
 | `RLAMC_DEFAULT_POOL_SIZE`, `_ROUNDS` | 8, 3 | Defaults of `pool` and `rounds` |
 | `RLAMC_KEEP`, `RLAMC_STATIC_SEEDS` | 3, 3 | The LAMC search's plays kept between rounds, and the plays of its first pool taken by static equity (the keys `keep` and `seeds` until 12-02) |
@@ -226,8 +224,9 @@ Compile-time values; changing one needs a rebuild. A spec beyond one of the
 options and `-sfinish` now default to the recommended values
 (`-lamcmaxbag 1000 -lamcuniverse 100000 -lamcrefine true
 -sfinish true`), so only `-lamc` and `-rlamc`, off by default, need setting.
-`-rlamc on` is `plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`
-(the empty-bag pool of 16 since 11-30, f3138f1b, a constant since 12-02), and with it on `-lamcevaluated` and `-lamcrounds`
+`-rlamc on` is `plies=1,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`
+(the empty-bag pool of 16 since 11-30, f3138f1b, a constant since 12-02;
+plies 0 to 2 from 11-30 to 12-02), and with it on `-lamcevaluated` and `-lamcrounds`
 default to 256 and 24 and `-lamctwins` is on; see "Strength across bag
 stages: results" below. The paragraph that follows predates that. The best setting
 measured, on 11-24, was `h=1,fin=0`, but that was before the surrogate fix
@@ -375,7 +374,7 @@ before was decisive. A is the standard sim (`-it 50000
 | 8–11 | 180 | the final RLAMC, `-it 20000` | +0.21 (0.17), −0.11 to +0.54 | 1,188 vs 20 |
 | 12–15, 16–20 | not run | | bag 8–11 was not decisive | |
 
-The final RLAMC is today's defaults (`plies=0+1+2`, `-lamcevaluated 256
+The final RLAMC is the defaults of 11-30 (plies 0 to 2, `-lamcevaluated 256
 -lamcrounds 24`, `-lamctwins`) without pool 16, which joined after bag
 8–11 started; RLAMC reaches an empty bag only at the low end of 8–11. At
 bag 4–7 the final settings were measured against the older defaults
@@ -1378,3 +1377,4 @@ The order will change with what the profile shows.
 | 120 | 12-02 | B's settings on AEELLNT (fixed list, 6 cores, seed 7, PEG judge): 0+1+2,lowbag=1 plus peg=2,pegk=1024,pegscreen=8,pegfinal=16,pegeg=0,pegwin=1, with pegply=1 and pegply=2 | — | pegply=1: 6.00 (296 s), exchanges minus ALLEE +4.7, +6.8, +5.0, ALLEE 75.3% and sixth of eight. pegply=2: 7.91 (312 s). For comparison: 0+1+2,lowbag=1 without the rule 15.9 (66 s, row 111); with the rule over every play 4.64 (1,301 s); 0+1 with the rule and the screen 0.84 (253 s) | With the rule the default sim ranks all five exchanges above ALLEE, as the judge does, at 4.5x its time here; 0+1 gets closer but is worse at bag 4-7 (row 118). The rule on our own next play (pegply=2) does not help | Recommendation to Josh |
 | 121 | 12-02 | Josh: peg off by default; review every key and constant the branch adds, then "Implement all of your recommendations" | — | Dropped: minbag, lowbag (now the constant RLAMC_LOW_BAG = 1), eg, egply and the greedy endgame rule, pegk, pegscreen, pegfinal, pegply, pegeg, pegwin, peglamc, pegpool, pegrounds, and the harness's RCR_RULE and RCR_PEG_SIDE. peg is now 0/1 with constants RLAMC_PEG_BAG 2, RLAMC_PEG_MAX_CANDIDATES 1024, RLAMC_PEG_SCREEN 8, RLAMC_PEG_FINAL 16, win% alone, rollout ply 0 only. Check: `plies=0+1+2,peg=1` on the AEELLNT fixed list reproduces row 120's pegply=1 run exactly (distance 6.00, every line identical). The sanitize suite's rlamc test found a signed overflow in the top-k search's margin floor when a pass is the only play (reachable since the lowbag finish searches); fixed, no choice changes. rlamc and config tests pass | The branch adds one key, peg, off by default, and the fixed lowbag | Update PR #1042 |
 | 122 | 12-02 | Josh: make constants of the keys a user will not change, and keep a list of what is still to tune (branch rlamc-constants, stacked on rlamc-lowbag) | — | Constants: keep (RLAMC_KEEP 3), seeds (RLAMC_STATIC_SEEDS 3), beta (RLAMC_UCB_BETA 1.0), ebm and ebpool (RLAMC_EMPTY_BAG_SAMPLES 1, RLAMC_EMPTY_BAG_POOL_SIZE 16). Removed with their code: alloc and z (the top-k race allocation) and share (the top-k reply cache), with RLAMC_RACE_MIN_ROUNDS, RLAMC_CACHE_PROBES, RLAMC_MAX_POOL and the totals' cache hits and misses. Kept, against the first recommendation: switch, which about ten tests use to read the gap between a search's values (as RLAMC_DECISIONS.md 4.1 had found), and universe, which the cache tests' scoreless cases use for a two-play LAMC search. The -rlamc help names plies, peg and dcache for users and the rest for development. Keys go from 21 to 13. Check: plies=0+1+2,peg=1 on the AEELLNT fixed list matches row 121's run line for line; rlamc (sanitize, no UBSAN reports) and config pass | Choices unchanged by construction; the section "Still to tune" lists every setting and constant still to measure, with its evidence | — |
+| 123 | 12-02 | Josh: drop switch and universe, set the default back to plies 0 and 1, write plies as the last ply searched (1 for 0+1, 2 for 0+1+2), and merge the RLAMC branches into lamc-phase1 | — | plies=N searches rollout plies 0 to N (field last_ply, default RLAMC_DEFAULT_LAST_PLY 1); the '+' form is refused. switch and universe removed. The tests that read value gaps by bisecting on switch now read the top-k search's candidate means (rlamc_get_candidate_mean); the cache tests compare every evaluated play's value fresh and after a warm search, and the decision cache test checks hits; the scoreless cases search every play instead of a two-play universe (positions' values differ by 0.80, 0.69 and 0.011; after a warm search, 0). The spec parser no longer reads an empty value as 0 ("h=" was h=0). rlamc (sanitize, no UBSAN reports), config, lamc, censusrollout, sim and contribute pass | Keys: plies, peg, dcache, and for development m, h, fin, pool, rounds, lamc, k, margin | — |

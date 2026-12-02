@@ -25,8 +25,7 @@ enum {
   RLAMC_PEG_BAG = 2,
   RLAMC_MAX_SAMPLES = 4096,
   RLAMC_MAX_PLIES = 16,
-  // The LAMC search's play list when RlamcLevel.universe is 0 (every play in
-  // practice), and the most universe may be.
+  // The LAMC search's play list: every play in practice.
   RLAMC_MAX_UNIVERSE = 5000,
   // The LAMC search's bounds and defaults (RlamcLevel.lamc_search).
   RLAMC_MAX_POOL_SIZE = 64,
@@ -51,19 +50,20 @@ enum {
   // level's own settings (docs/lamc-plan.md, "Sim defaults with RLAMC").
   RLAMC_EMPTY_BAG_SAMPLES = 1,
   RLAMC_EMPTY_BAG_POOL_SIZE = 16,
-  // Plies at or past this are never recursive.
+  // The highest last ply a level may search (RlamcLevel.last_ply).
   RLAMC_MAX_PLY_INDEX = 31,
   // The most levels of recursive search: a level's recursive rollouts may
   // choose plays by a search of the next level.
   RLAMC_MAX_DEPTH = 4,
-  // The defaults: a LAMC search at rollout plies 0, 1 and 2 (bits 0 to 2), 4
+  // The defaults: a LAMC search at rollout plies 0 and 1 (plies=1), 4
   // rollouts a play, decisions cached; rollouts that reach an empty bag play
   // the game out (skip_finish off), and a recursive rollout plays 5 static
   // plies after its play. The best setting measured before the surrogate's
   // signal variance was fixed had h=1 and the finish off; h=5 and the finish
   // have not been gated since (docs/lamc-plan.md, "Measurements behind the
-  // defaults"). Ply 2 joined in the bag 4-7 head-to-head of 11-29/11-30.
-  RLAMC_DEFAULT_PLIES_MASK = 7,
+  // defaults"). Ply 2 joined in the bag 4-7 head-to-head of 11-29/11-30;
+  // Josh set the default back to plies 0 and 1 on 12-02 (RLAMC.md row 123).
+  RLAMC_DEFAULT_LAST_PLY = 1,
   // Once a rollout's bag holds this many tiles or fewer, the first level
   // searches every ply and the finish for both players, so that no searched
   // play is answered by a static one the search could aim at (RLAMC.md rows
@@ -94,11 +94,11 @@ enum {
 
 // The settings of one level of recursive search.
 typedef struct RlamcLevel {
-  // Bit p: rollout ply p (0 is the reply to the candidate) chooses by a
-  // search of this level. For the first level these are the sim's rollout
-  // plies; for a deeper level, the plies of the recursive rollouts of the level
-  // above it.
-  uint32_t plies_mask;
+  // Rollout plies 0 to last_ply (0 is the reply to the candidate) choose by
+  // a search of this level. For the first level these are the sim's rollout
+  // plies; for a deeper level, the plies of the recursive rollouts of the
+  // level above it.
+  int last_ply;
   // Top-k (lamc=0): the most plays a recursive search considers, best by
   // static equity first. The LAMC search does not read it.
   int num_candidates;
@@ -110,22 +110,14 @@ typedef struct RlamcLevel {
   // Top-k (lamc=0): candidates more than this many points of static equity
   // below the best are not considered. The LAMC search does not read it.
   int margin;
-  // A candidate other than the best by static equity must beat it by at
-  // least this much recursive utility to be chosen. 0.02 made no difference;
-  // tests set it to read the gap between a search's two best values.
-  double switch_margin;
   // Whether a search's decision is cached, by the board, the rack of the
   // player on turn, the spread and the scoreless turns, and the search's
   // recursive rollouts are seeded from that key, so that a decision is the same
   // whichever rollout makes it. Late in the game, where few racks are
   // possible, decisions repeat often.
   bool decision_cache;
-  // LAMC search only (lamc_search): the most plays searched, best by static
-  // equity first (RLAMC_MAX_UNIVERSE when 0). Tests set it to search just
-  // the top few plays.
-  int universe;
   // Whether a recursive search is a LAMC search (as Phase 1's, at the root):
-  // over every play, at most universe of them if universe is set; a first pool
+  // over every play (up to RLAMC_MAX_UNIVERSE); a first pool
   // of pool_size plays (a few best by static equity, the rest spread over the
   // play embedding), num_samples recursive rollouts each a round; a Gaussian
   // process with a prior mean linear in static equity; then rounds that keep
@@ -162,14 +154,12 @@ typedef struct RlamcArgs {
 } RlamcArgs;
 
 static inline void rlamc_level_set_defaults(RlamcLevel *args) {
-  args->plies_mask = RLAMC_DEFAULT_PLIES_MASK;
+  args->last_ply = RLAMC_DEFAULT_LAST_PLY;
   args->num_candidates = RLAMC_DEFAULT_CANDIDATES;
   args->num_samples = RLAMC_DEFAULT_SAMPLES;
   args->horizon_plies = RLAMC_DEFAULT_PLIES;
   args->margin = RLAMC_DEFAULT_MARGIN;
-  args->switch_margin = 0.0;
   args->decision_cache = true;
-  args->universe = 0;
   args->lamc_search = true;
   args->pool_size = RLAMC_DEFAULT_POOL_SIZE;
   args->rounds = RLAMC_DEFAULT_ROUNDS;

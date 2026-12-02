@@ -1606,26 +1606,27 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
 ### Options
 
 - `-rlamc <spec>` (and `-rlamc1`, `-rlamc2` in autoplay): `off`; `on`,
-  the defaults (`plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`;
-  ply 2 and the empty-bag pool joined on 11-30, see [Sim defaults with
+  the defaults (`plies=1,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`;
+  the empty-bag pool joined on 11-30, and ply 2 from 11-30 to 12-02, see [Sim defaults with
   RLAMC](#sim-defaults-with-rlamc); the best
   setting measured had `h=1` and `fin=0`, but before the surrogate fix,
   and `h=5` and `fin=1` have not been gated since; see [Measurements
   behind the defaults](#measurements-behind-the-defaults));
   or comma-separated `key=value`
-  settings that change the defaults: `plies` (joined by `+`; 0 is the
-  reply to the candidate), `peg` (0/1, a pre-endgame rule for the reply to
+  settings that change the defaults: `plies` (the last rollout ply
+  searched, from 0, the reply to the candidate: `1` searches plies 0 and
+  1; until 12-02 the plies were joined by `+`), `peg` (0/1, a pre-endgame rule for the reply to
   the candidate at bag 1-2), `dcache` (0/1), and for development `m`
   (recursive rollouts each), `h` (static plies after the candidate in a
-  recursive rollout), `fin`, `lamc` (0/1, with `pool`, `rounds` and
-  `universe`), `switch`, and for a top-k search `k` (candidates) and
-  `margin` (points of static equity below the best). At an empty bag the
+  recursive rollout), `fin`, `lamc` (0/1, with `pool` and `rounds`), and
+  for a top-k search `k` (candidates) and `margin` (points of static equity
+  below the best). At an empty bag the
   LAMC search takes 1 rollout a play a round and a pool of 16 in place of
   `m` and `pool` (`RLAMC_EMPTY_BAG_*`). On 12-02 `keep`, `seeds`, `beta`,
   `ebm` and `ebpool` became constants (`RLAMC_KEEP`, `RLAMC_STATIC_SEEDS`,
   `RLAMC_UCB_BETA`, `RLAMC_EMPTY_BAG_SAMPLES`, `RLAMC_EMPTY_BAG_POOL_SIZE`),
   and `alloc`, `z` and `share` were removed with the top-k race and reply
-  cache; RLAMC.md, "Still to tune", lists what is left to measure.
+  cache, and `switch` and `universe` with them; RLAMC.md, "Still to tune", lists what is left to measure.
   Three keys were removed on 11-30:
   `pair` (1: the LAMC search models the luck its common seeds share) and
   the experimental `ls4` (1: the fits also offer 4 times the length scale)
@@ -1637,7 +1638,7 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   separated by `/`: each level
   starts from the settings of the one before it, and its search chooses
   the plays at its `plies` of the recursive rollouts of the level before it.
-  For example `plies=0+1/plies=0,lamc=0,k=3,m=2` runs a LAMC
+  For example `plies=1/plies=0,lamc=0,k=3,m=2` runs a LAMC
   search at the sim's first two rollout plies, and in each of its recursive
   rollouts the reply to its candidate is chosen by a top-3 search of 2
   samples each: triply recursive Monte Carlo, counting the sim. At most 4

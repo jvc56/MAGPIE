@@ -117,8 +117,8 @@ struct RlamcWorker {
   Move peg_chosen;
   uint64_t *peg_keys;
   Move *peg_moves;
-  // Per candidate of a top-k search: its utility sum.
-  double sums[RLAMC_MAX_CANDIDATES];
+  // Per candidate of a top-k search: its utility sum, then its mean.
+  double means[RLAMC_MAX_CANDIDATES];
   Move chosen;
   // The sim's seed, which seeds the decision cache's searches.
   uint64_t sim_seed;
@@ -418,15 +418,15 @@ static int rlamc_embed(RlamcWorker *worker, const Game *game) {
 }
 
 // Generates the candidates of the player on turn in game. For a LAMC search
-// (lamc_search), every play up to universe, or RLAMC_MAX_UNIVERSE when it is
-// 0, left in candidate_list for rlamc_choose_lamc. For top-k, up to
-// num_candidates plays by static equity, within margin points of the best.
+// (lamc_search), every play up to RLAMC_MAX_UNIVERSE, left in candidate_list
+// for rlamc_choose_lamc. For top-k, up to num_candidates plays by static
+// equity, within margin points of the best.
 static void rlamc_generate_candidates(RlamcWorker *worker,
                                       const RlamcLevel *args,
                                       const Game *game) {
   int capacity = args->num_candidates;
   if (args->lamc_search) {
-    capacity = args->universe > 0 ? args->universe : RLAMC_MAX_UNIVERSE;
+    capacity = RLAMC_MAX_UNIVERSE;
   }
   if (worker->candidate_capacity != capacity) {
     move_list_destroy(worker->candidate_list);
@@ -1070,13 +1070,13 @@ static const Move *rlamc_choose_plain(RlamcWorker *worker,
                                       BestMoveCarry *carry) {
   const int num_candidates = worker->num_candidates;
   for (int cand_idx = 0; cand_idx < num_candidates; cand_idx++) {
-    worker->sums[cand_idx] = 0.0;
+    worker->means[cand_idx] = 0.0;
   }
   uint64_t samples = 0;
   for (int round = 0; round < args->num_samples; round++) {
     const uint64_t sample_seed = rlamc_mix(seed + (uint64_t)round);
     for (int cand_idx = 0; cand_idx < num_candidates; cand_idx++) {
-      worker->sums[cand_idx] +=
+      worker->means[cand_idx] +=
           rlamc_rollout(worker, args, eval, &worker->candidates[cand_idx],
                         sample_seed, carry);
       samples++;
@@ -1087,10 +1087,8 @@ static const Move *rlamc_choose_plain(RlamcWorker *worker,
   int best = -1;
   double best_value = 0.0;
   for (int cand_idx = 0; cand_idx < num_candidates; cand_idx++) {
-    double value = worker->sums[cand_idx] / args->num_samples;
-    if (cand_idx != 0) {
-      value -= args->switch_margin;
-    }
+    worker->means[cand_idx] /= args->num_samples;
+    const double value = worker->means[cand_idx];
     if (best < 0 || value > best_value) {
       best = cand_idx;
       best_value = value;
@@ -1431,9 +1429,6 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
     } else {
       value = worker->play_sums[play_idx] / worker->play_counts[play_idx];
     }
-    if (play_idx != 0) {
-      value -= args->switch_margin;
-    }
     if (value > best_value) {
       best_value = value;
       best = play_idx;
@@ -1444,6 +1439,10 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   }
   move_copy(&worker->chosen, move_list_get_move(plays, best));
   return &worker->chosen;
+}
+
+double rlamc_get_candidate_mean(const RlamcWorker *worker, const int cand_idx) {
+  return worker->means[cand_idx];
 }
 
 const MoveList *rlamc_get_plays(const RlamcWorker *worker) {
@@ -1585,6 +1584,10 @@ rlamc_choose_move_uncached(RlamcWorker *worker, const RlamcLevel *args,
 
 static bool rlamc_parse_int(const char *value, const int min, const int max,
                             int *out) {
+  // An empty value is not 0.
+  if (value[0] == '\0') {
+    return false;
+  }
   ErrorStack *error_stack = error_stack_create();
   const int parsed = string_to_int(value, error_stack);
   const bool ok =
@@ -1596,30 +1599,10 @@ static bool rlamc_parse_int(const char *value, const int min, const int max,
   return ok;
 }
 
-static bool rlamc_parse_plies(const char *value, uint32_t *mask) {
-  StringSplitter *plies = split_string(value, '+', true);
-  const int count = string_splitter_get_number_of_items(plies);
-  uint32_t parsed_mask = 0;
-  bool ok = count > 0;
-  for (int item_idx = 0; ok && item_idx < count; item_idx++) {
-    int ply = 0;
-    ok = rlamc_parse_int(string_splitter_get_item(plies, item_idx), 0,
-                         RLAMC_MAX_PLY_INDEX, &ply);
-    if (ok) {
-      parsed_mask |= 1U << ply;
-    }
-  }
-  string_splitter_destroy(plies);
-  if (ok) {
-    *mask = parsed_mask;
-  }
-  return ok;
-}
-
 static bool rlamc_parse_setting(const char *key, const char *value,
                                 RlamcLevel *args) {
   if (strings_iequal(key, "plies")) {
-    return rlamc_parse_plies(value, &args->plies_mask);
+    return rlamc_parse_int(value, 0, RLAMC_MAX_PLY_INDEX, &args->last_ply);
   }
   if (strings_iequal(key, "k")) {
     return rlamc_parse_int(value, 1, RLAMC_MAX_CANDIDATES,
@@ -1633,16 +1616,6 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   }
   if (strings_iequal(key, "margin")) {
     return rlamc_parse_int(value, 0, 1000, &args->margin);
-  }
-  if (strings_iequal(key, "switch")) {
-    ErrorStack *error_stack = error_stack_create();
-    const double parsed = string_to_double(value, error_stack);
-    const bool ok = error_stack_is_empty(error_stack);
-    error_stack_destroy(error_stack);
-    if (ok) {
-      args->switch_margin = parsed;
-    }
-    return ok;
   }
   if (strings_iequal(key, "lamc")) {
     int lamc = 0;
@@ -1673,9 +1646,6 @@ static bool rlamc_parse_setting(const char *key, const char *value,
     }
     args->pre_endgame = on == 1;
     return true;
-  }
-  if (strings_iequal(key, "universe")) {
-    return rlamc_parse_int(value, 0, RLAMC_MAX_UNIVERSE, &args->universe);
   }
   if (strings_iequal(key, "dcache")) {
     int cache = 0;

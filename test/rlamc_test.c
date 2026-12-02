@@ -167,8 +167,6 @@ enum {
   RLAMC_TEST_REDRAW_SEEDS = 8,
   // The plays the pinned sims below simulate.
   RLAMC_TEST_PINNED_PLAYS = 4,
-  // The most halvings of the interval a switch threshold is searched in.
-  RLAMC_TEST_THRESHOLD_STEPS = 200,
   // The sims of the reused context check: a fresh context's, and those of
   // contexts reused from two earlier sims.
   RLAMC_TEST_REUSE_RUNS = 3,
@@ -210,15 +208,12 @@ static const double rlamc_test_length_multiples[RLAMC_TEST_LENGTH_MULTIPLES] = {
 static const double RLAMC_TEST_REFIT_TOLERANCE = 1e-9;
 static const double RLAMC_TEST_REFIT_GAP = 1e-4;
 
-// How near the gap between two depth 1 candidates' values a switch margin
-// must be to find it.
+// How near a depth 1 search's value must be to the value it is checked
+// against.
 static const double RLAMC_TEST_GAP_TOLERANCE = 1e-9;
 
-// The switch thresholds searched for lie within this of 0.
-static const double RLAMC_TEST_MARGIN_BOUND = 16.0;
-
-// How far apart two positions' switch thresholds must be for a value cached
-// from one and used in the other to show.
+// How far apart two positions' values must be for a value cached from one
+// and used in the other to show.
 static const double RLAMC_TEST_STALE_GAP = 1e-4;
 
 // The fingerprint of test_rlamc_standard_sim_pinned's standard sim.
@@ -1621,7 +1616,7 @@ static uint64_t rlamc_test_searches_of(const char *cgp, const char *rlamc) {
 
 // Once a rollout's bag holds RLAMC_LOW_BAG tiles or fewer, the first level
 // searches every ply and the finish, whatever plies it names: at an empty bag
-// a sim naming only ply 0 searches as often as one naming plies 0, 1 and 2.
+// a sim searching only ply 0 searches as often as one searching plies 0 to 2.
 static void test_rlamc_low_bag(void) {
   const char *const cgp =
       "cgp 9A1PIXY/9S1L3/2ToWNLETS1O3/9U1DA1R/3GERANIAL1U1I/9g2T1C/8WE2OBI/"
@@ -1629,7 +1624,7 @@ static void test_rlamc_low_bag(void) {
       "5SPORRAN2A/6ORE2N2D BGIV/DEHILOR 384/389 0 -lex NWL20";
   const uint64_t reply_only = rlamc_test_searches_of(cgp, "plies=0,lamc=1");
   assert(reply_only > 0);
-  assert(rlamc_test_searches_of(cgp, "plies=0+1+2,lamc=1") == reply_only);
+  assert(rlamc_test_searches_of(cgp, "plies=2,lamc=1") == reply_only);
 }
 
 // Plays a game of top static plays from seed's racks until the bag holds 1
@@ -1773,9 +1768,9 @@ static void test_rlamc_ended_rollout_scored_as_finish(void) {
   };
   for (int cgp_idx = 0; cgp_idx < 3; cgp_idx++) {
     const uint64_t finished =
-        rlamc_test_empty_bag_sim(cgps[cgp_idx], "plies=0+1,lamc=1,h=0,fin=1");
+        rlamc_test_empty_bag_sim(cgps[cgp_idx], "plies=1,lamc=1,h=0,fin=1");
     const uint64_t ended =
-        rlamc_test_empty_bag_sim(cgps[cgp_idx], "plies=0+1,lamc=1,h=16,fin=0");
+        rlamc_test_empty_bag_sim(cgps[cgp_idx], "plies=1,lamc=1,h=16,fin=0");
     if (getenv("RLAMC_TEST_DEBUG")) {
       (void)fprintf(stderr, "ENDED %d %llx %llx\n", cgp_idx,
                     (unsigned long long)finished, (unsigned long long)ended);
@@ -1820,22 +1815,20 @@ static void test_rlamc_parse_keys(void) {
   RlamcLevel defaults;
   rlamc_level_set_defaults(&defaults);
   const RlamcLevel on = rlamc_test_parsed_level("on");
-  assert(on.plies_mask == RLAMC_DEFAULT_PLIES_MASK);
+  assert(on.last_ply == RLAMC_DEFAULT_LAST_PLY);
   assert(on.num_candidates == RLAMC_DEFAULT_CANDIDATES);
   assert(on.num_samples == RLAMC_DEFAULT_SAMPLES);
   assert(on.horizon_plies == RLAMC_DEFAULT_PLIES);
   assert(on.margin == RLAMC_DEFAULT_MARGIN);
-  assert(on.switch_margin == defaults.switch_margin && on.decision_cache);
+  assert(on.decision_cache);
   assert(on.lamc_search && on.pool_size == RLAMC_DEFAULT_POOL_SIZE);
   assert(on.rounds == RLAMC_DEFAULT_ROUNDS && !on.skip_finish);
-  assert(on.universe == 0);
 
   // Integer keys at both ends of their ranges, and past them.
   const RlamcTestIntKey int_keys[] = {
-      {"k", 1, RLAMC_MAX_CANDIDATES},     {"m", 1, RLAMC_MAX_SAMPLES},
-      {"h", 0, RLAMC_MAX_PLIES},          {"margin", 0, 1000},
-      {"pool", 2, RLAMC_MAX_POOL_SIZE},   {"rounds", 1, RLAMC_MAX_ROUNDS},
-      {"universe", 0, RLAMC_MAX_UNIVERSE}};
+      {"k", 1, RLAMC_MAX_CANDIDATES},   {"m", 1, RLAMC_MAX_SAMPLES},
+      {"h", 0, RLAMC_MAX_PLIES},        {"margin", 0, 1000},
+      {"pool", 2, RLAMC_MAX_POOL_SIZE}, {"rounds", 1, RLAMC_MAX_ROUNDS}};
   for (int key_idx = 0; key_idx < (int)(sizeof(int_keys) / sizeof(int_keys[0]));
        key_idx++) {
     const RlamcTestIntKey *key = &int_keys[key_idx];
@@ -1855,10 +1848,8 @@ static void test_rlamc_parse_keys(void) {
         parsed = level.margin;
       } else if (strings_equal(key->key, "pool")) {
         parsed = level.pool_size;
-      } else if (strings_equal(key->key, "rounds")) {
-        parsed = level.rounds;
       } else {
-        parsed = level.universe;
+        parsed = level.rounds;
       }
       assert(parsed == value);
       char *past = get_formatted_string(
@@ -1888,7 +1879,8 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_spec_rejected("pegk=16"));
   // Settings made constants or dropped.
   const char *const gone[] = {"keep=3",    "seeds=3",    "beta=1", "ebm=1",
-                              "ebpool=16", "alloc=race", "z=2",    "share=1"};
+                              "ebpool=16", "alloc=race", "z=2",    "share=1",
+                              "switch=0",  "universe=2"};
   for (int gone_idx = 0; gone_idx < (int)(sizeof(gone) / sizeof(gone[0]));
        gone_idx++) {
     assert(rlamc_test_spec_rejected(gone[gone_idx]));
@@ -1906,16 +1898,14 @@ static void test_rlamc_parse_keys(void) {
     }
   }
 
-  // The real-valued key.
-  assert(rlamc_test_parsed_level("switch=-0.25").switch_margin == -0.25);
-  assert(rlamc_test_spec_rejected("switch=x"));
-
-  // plies: plies 0 to RLAMC_MAX_PLY_INDEX joined by '+'.
-  assert(rlamc_test_parsed_level("plies=0").plies_mask == 1U);
-  char *highest = get_formatted_string("plies=1+%d", RLAMC_MAX_PLY_INDEX);
-  assert(rlamc_test_parsed_level(highest).plies_mask ==
-         (2U | (1U << RLAMC_MAX_PLY_INDEX)));
+  // plies: the last ply searched, 0 to RLAMC_MAX_PLY_INDEX. The old form,
+  // plies joined by '+', is refused.
+  assert(rlamc_test_parsed_level("plies=0").last_ply == 0);
+  assert(rlamc_test_parsed_level("plies=2").last_ply == 2);
+  char *highest = get_formatted_string("plies=%d", RLAMC_MAX_PLY_INDEX);
+  assert(rlamc_test_parsed_level(highest).last_ply == RLAMC_MAX_PLY_INDEX);
   free(highest);
+  assert(rlamc_test_spec_rejected("plies=0+1"));
   char *past_ply = get_formatted_string("plies=%d", RLAMC_MAX_PLY_INDEX + 1);
   assert(rlamc_test_spec_rejected(past_ply));
   free(past_ply);
@@ -1937,36 +1927,33 @@ static void test_rlamc_parse_keys(void) {
 static void test_rlamc_parse(void) {
   RlamcArgs args;
   ErrorStack *error_stack = error_stack_create();
-  rlamc_args_parse("plies=0+2,k=4,m=3,h=2,margin=12,switch=0.01", &args,
-                   error_stack);
+  rlamc_args_parse("plies=2,k=4,m=3,h=2,margin=12", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.enabled);
   assert(args.depth == 1);
-  assert(args.levels[0].plies_mask == 5U);
+  assert(args.levels[0].last_ply == 2);
   assert(args.levels[0].num_candidates == 4);
   assert(args.levels[0].num_samples == 3);
   assert(args.levels[0].horizon_plies == 2);
   assert(args.levels[0].margin == 12);
-  assert(args.levels[0].switch_margin == 0.01);
   // Levels: each starts from the one before it.
-  rlamc_args_parse("plies=0+1,lamc=1,m=6/plies=0,m=2", &args, error_stack);
+  rlamc_args_parse("plies=1,lamc=1,m=6/plies=0,m=2", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.depth == 2);
-  assert(args.levels[0].plies_mask == 3U);
+  assert(args.levels[0].last_ply == 1);
   assert(args.levels[0].num_samples == 6);
-  assert(args.levels[1].plies_mask == 1U);
+  assert(args.levels[1].last_ply == 0);
   assert(args.levels[1].num_samples == 2);
   assert(args.levels[1].lamc_search);
   assert(!args.levels[0].skip_finish);
   rlamc_args_parse("plies=0,lamc=1,fin=0", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.levels[0].skip_finish);
-  // Defaults: plies=0+1+2, lamc=1, dcache=1, m=4, h=5, fin=1, pool=8,
-  // rounds=3.
+  // Defaults: plies=1, lamc=1, dcache=1, m=4, h=5, fin=1, pool=8, rounds=3.
   rlamc_args_parse("on", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.enabled && args.depth == 1);
-  assert(args.levels[0].plies_mask == 7U);
+  assert(args.levels[0].last_ply == 1);
   assert(!args.levels[0].pre_endgame);
   assert(args.levels[0].pool_size == 8 && args.levels[0].rounds == 3);
   assert(args.levels[0].lamc_search);
@@ -1977,10 +1964,11 @@ static void test_rlamc_parse(void) {
   rlamc_args_parse("off", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(!args.enabled);
-  const char *const bad[] = {
-      "k=0",   "plies=",  "m=x",     "alloc=fast",          "q=1",
-      "k",     "k=2/k=0", "share=1", "m=1/m=1/m=1/m=1/m=1", "pair=2",
-      "dyn=1", "fin=2",   "cv=1"};
+  const char *const bad[] = {"k=0",        "plies=",  "m=x",
+                             "alloc=fast", "q=1",     "k",
+                             "k=2/k=0",    "share=1", "m=1/m=1/m=1/m=1/m=1",
+                             "pair=2",     "dyn=1",   "fin=2",
+                             "cv=1",       "h="};
   for (int bad_idx = 0; bad_idx < (int)(sizeof(bad) / sizeof(bad[0]));
        bad_idx++) {
     rlamc_args_parse(bad[bad_idx], &args, error_stack);
@@ -1992,10 +1980,8 @@ static void test_rlamc_parse(void) {
 
 // A top-2 recursive search of one position, for the depth 1 rollout checks
 // below. Its candidates are the two plays of highest static equity, and with
-// one sample each, it chooses the second when the second's rollout value
-// less the first's exceeds the switch margin: setting the margin on either
-// side of a value reveals whether the gap between the two rollouts is that
-// value.
+// one sample each, each candidate's mean (rlamc_get_candidate_mean) is the
+// value of its one rollout.
 typedef struct RlamcTestGapProbe {
   Config *config;
   // The config's game.
@@ -2088,78 +2074,81 @@ static void rlamc_test_gap_probe_destroy(RlamcTestGapProbe *probe) {
   config_destroy(probe->config);
 }
 
-// Whether the probe's search with seed chooses its second candidate, with
-// the switch margin switch_margin.
-static bool rlamc_test_picks_second(RlamcTestGapProbe *probe,
-                                    const uint64_t seed,
-                                    const double switch_margin) {
-  probe->args.levels[0].switch_margin = switch_margin;
-  const Move *chosen = rlamc_choose_move(probe->worker, &probe->args,
-                                         &probe->eval, probe->game, seed, NULL);
-  if (compare_moves_without_equity(chosen, &probe->top_two[1], true) == -1) {
-    return true;
-  }
-  assert(compare_moves_without_equity(chosen, &probe->top_two[0], true) == -1);
-  return false;
+// The gap between the second and first candidates' rollout values in the
+// probe's search with seed.
+static double rlamc_test_gap(RlamcTestGapProbe *probe, const uint64_t seed) {
+  rlamc_choose_move(probe->worker, &probe->args, &probe->eval, probe->game,
+                    seed, NULL);
+  return rlamc_get_candidate_mean(probe->worker, 1) -
+         rlamc_get_candidate_mean(probe->worker, 0);
 }
 
 // Whether, in the probe's search with seed, the second candidate's rollout
 // value less the first's is expected, to within RLAMC_TEST_GAP_TOLERANCE.
 static bool rlamc_test_gap_is(RlamcTestGapProbe *probe, const uint64_t seed,
                               const double expected) {
-  return rlamc_test_picks_second(probe, seed,
-                                 expected - RLAMC_TEST_GAP_TOLERANCE) &&
-         !rlamc_test_picks_second(probe, seed,
-                                  expected + RLAMC_TEST_GAP_TOLERANCE);
+  return fabs(rlamc_test_gap(probe, seed) - expected) <=
+         RLAMC_TEST_GAP_TOLERANCE;
 }
 
-// Whether a search of the probe's position with seed and the switch margin
-// switch_margin, on a new worker, keeps its first candidate, the top play by
-// static equity. With warm, the worker first searches warm's position, with
-// the same seed, which fills its finish and rollout caches.
-static bool rlamc_test_keeps_first(RlamcTestGapProbe *probe,
-                                   const RlamcTestGapProbe *warm,
-                                   const uint64_t seed,
-                                   const double switch_margin) {
+// The values a search of the probe's position (with its spec's search) gives
+// its plays: for a top-k search each candidate's mean, by candidate; for a
+// LAMC search each evaluated play's own mean, by play.
+typedef struct RlamcTestValues {
+  int count;
+  int plays[RLAMC_MAX_EVALUATED];
+  double values[RLAMC_MAX_EVALUATED];
+} RlamcTestValues;
+
+// The values of a search of the probe's position with seed on a new worker,
+// in values. With warm, the worker first searches warm's position, with the
+// same seed, which fills its finish and rollout caches.
+static void rlamc_test_search_values(RlamcTestGapProbe *probe,
+                                     const RlamcTestGapProbe *warm,
+                                     const uint64_t seed,
+                                     RlamcTestValues *values) {
   RlamcWorker *worker =
       rlamc_worker_create(probe->game, probe->cross_set_cache);
   rlamc_worker_reset(worker, 12345);
   if (warm != NULL) {
     rlamc_choose_move(worker, &warm->args, &warm->eval, warm->game, seed, NULL);
   }
-  probe->args.levels[0].switch_margin = switch_margin;
-  const Move *chosen = rlamc_choose_move(worker, &probe->args, &probe->eval,
-                                         probe->game, seed, NULL);
-  const bool keeps_first =
-      compare_moves_without_equity(chosen, &probe->top_two[0], true) == -1;
-  rlamc_worker_destroy(worker);
-  return keeps_first;
-}
-
-// The switch margin from which a search of the probe's position (see
-// rlamc_test_keeps_first) keeps its first candidate: how much more its best
-// other candidate is worth to the search than the first.
-static double rlamc_test_switch_threshold(RlamcTestGapProbe *probe,
-                                          const RlamcTestGapProbe *warm,
-                                          const uint64_t seed) {
-  double low = -RLAMC_TEST_MARGIN_BOUND;
-  double high = RLAMC_TEST_MARGIN_BOUND;
-  const bool keeps_at_low = rlamc_test_keeps_first(probe, warm, seed, low);
-  const bool keeps_at_high = rlamc_test_keeps_first(probe, warm, seed, high);
-  assert(!keeps_at_low);
-  assert(keeps_at_high);
-  for (int step = 0; step < RLAMC_TEST_THRESHOLD_STEPS; step++) {
-    const double middle = 0.5 * (low + high);
-    if (middle <= low || middle >= high) {
-      break;
+  rlamc_choose_move(worker, &probe->args, &probe->eval, probe->game, seed,
+                    NULL);
+  if (probe->args.levels[0].lamc_search) {
+    values->count = rlamc_get_num_evaluated(worker);
+    for (int eval_idx = 0; eval_idx < values->count; eval_idx++) {
+      const int play_idx = rlamc_get_evaluated(worker, eval_idx);
+      int count = 0;
+      double sum = 0.0;
+      double squares = 0.0;
+      rlamc_get_play_samples(worker, play_idx, &count, &sum, &squares);
+      assert(count > 0);
+      values->plays[eval_idx] = play_idx;
+      values->values[eval_idx] = sum / count;
     }
-    if (rlamc_test_keeps_first(probe, warm, seed, middle)) {
-      high = middle;
-    } else {
-      low = middle;
+  } else {
+    values->count = 2;
+    for (int cand_idx = 0; cand_idx < 2; cand_idx++) {
+      values->plays[cand_idx] = cand_idx;
+      values->values[cand_idx] = rlamc_get_candidate_mean(worker, cand_idx);
     }
   }
-  return high;
+  rlamc_worker_destroy(worker);
+}
+
+// The largest difference between two searches' values of the same plays,
+// which must be the same plays in the same order.
+static double rlamc_test_values_differ(const RlamcTestValues *first,
+                                       const RlamcTestValues *second) {
+  assert(first->count == second->count && first->count > 0);
+  double most = 0.0;
+  for (int value_idx = 0; value_idx < first->count; value_idx++) {
+    assert(first->plays[value_idx] == second->plays[value_idx]);
+    most =
+        fmax(most, fabs(first->values[value_idx] - second->values[value_idx]));
+  }
+  return most;
 }
 
 // The utility for the player on turn in base (the mover) of a depth 1
@@ -2400,9 +2389,9 @@ static void test_rlamc_finish_after_horizon_values(void) {
 // One check of the depth 1 finish and rollout caches (see
 // test_rlamc_caches_match_fresh): the position of cgp, with the config
 // settings extra and the recursive spec, searched on a worker that first
-// searched the position of warm_cgp, must give the switch threshold that a
-// new worker gives, while the warm position's own threshold differs. With
-// a pass flag, the player on turn in that cgp passes first.
+// searched the position of warm_cgp, must give its plays the values that a
+// new worker gives, while the warm position's own values differ. With a
+// pass flag, the player on turn in that cgp passes first.
 static void rlamc_test_cache_matches_fresh(const char *extra,
                                            const char *warm_cgp,
                                            const bool warm_pass,
@@ -2418,19 +2407,20 @@ static void rlamc_test_cache_matches_fresh(const char *extra,
     assert(compare_moves_without_equity(&warm.top_two[cand_idx],
                                         &probe.top_two[cand_idx], true) == -1);
   }
-  const double fresh = rlamc_test_switch_threshold(&probe, NULL, 1);
-  const double warm_fresh = rlamc_test_switch_threshold(&warm, NULL, 1);
+  RlamcTestValues fresh;
+  RlamcTestValues warm_fresh;
+  RlamcTestValues after_warm;
+  rlamc_test_search_values(&probe, NULL, 1, &fresh);
+  rlamc_test_search_values(&warm, NULL, 1, &warm_fresh);
+  rlamc_test_search_values(&probe, &warm, 1, &after_warm);
+  const double positions_differ = rlamc_test_values_differ(&fresh, &warm_fresh);
+  const double after_differs = rlamc_test_values_differ(&fresh, &after_warm);
   if (getenv("RLAMC_TEST_DEBUG")) {
-    (void)fprintf(stderr, "CACHE fresh %.17g warm position %.17g\n", fresh,
-                  warm_fresh);
+    (void)fprintf(stderr, "CACHE positions differ %.17g after warm %.17g\n",
+                  positions_differ, after_differs);
   }
-  assert(fabs(fresh - warm_fresh) > RLAMC_TEST_STALE_GAP);
-  const bool keeps_below = rlamc_test_keeps_first(
-      &probe, &warm, 1, fresh - RLAMC_TEST_GAP_TOLERANCE);
-  const bool keeps_above = rlamc_test_keeps_first(
-      &probe, &warm, 1, fresh + RLAMC_TEST_GAP_TOLERANCE);
-  assert(!keeps_below);
-  assert(keeps_above);
+  assert(positions_differ > RLAMC_TEST_STALE_GAP);
+  assert(after_differs <= RLAMC_TEST_GAP_TOLERANCE);
   rlamc_test_gap_probe_destroy(&probe);
   rlamc_test_gap_probe_destroy(&warm);
 }
@@ -2476,7 +2466,7 @@ static void test_rlamc_caches_match_fresh(void) {
       get_formatted_string("%s 4 -lex NWL20", scoreless_board);
   rlamc_test_cache_matches_fresh(
       "", scoreless_warm, false, scoreless_cgp, false,
-      "plies=0,lamc=1,universe=2,pool=2,rounds=1,m=1,h=5,dcache=0");
+      "plies=0,lamc=1,pool=2,rounds=1,m=1,h=5,dcache=0");
   free(scoreless_warm);
   free(scoreless_cgp);
 
@@ -2493,13 +2483,13 @@ static void test_rlamc_caches_match_fresh(void) {
 }
 
 // One check of the decision cache (see
-// test_rlamc_decision_cache_matches_fresh): the positions of cgp and warm_cgp,
-// with the config settings extra and the recursive spec, which caches
-// decisions, choose differently at a switch margin between their switch
-// thresholds; with that margin, the position of cgp, searched on a worker that
-// first searched the position of warm_cgp, must choose as on a new worker.
-// Searched twice on one worker, it is found in the cache the second time. With
-// a pass flag, the player on turn in that cgp passes first.
+// test_rlamc_decision_cache_matches_fresh): the position of cgp, with the
+// config settings extra and the recursive spec, which caches decisions,
+// searched on a worker that first searched the position of warm_cgp, must
+// miss the cache, whose key would otherwise hand it warm_cgp's play, and
+// choose as on a new worker. Searched twice on one worker, it is found in
+// the cache the second time. With a pass flag, the player on turn in that
+// cgp passes first.
 static void
 rlamc_test_decision_cache_matches_fresh(const char *extra, const char *warm_cgp,
                                         const bool warm_pass, const char *cgp,
@@ -2514,29 +2504,26 @@ rlamc_test_decision_cache_matches_fresh(const char *extra, const char *warm_cgp,
     assert(compare_moves_without_equity(&warm.top_two[cand_idx],
                                         &probe.top_two[cand_idx], true) == -1);
   }
-  const double fresh = rlamc_test_switch_threshold(&probe, NULL, 1);
-  const double warm_fresh = rlamc_test_switch_threshold(&warm, NULL, 1);
-  if (getenv("RLAMC_TEST_DEBUG")) {
-    (void)fprintf(stderr, "DECISION fresh %.17g warm position %.17g\n", fresh,
-                  warm_fresh);
-  }
-  assert(fabs(fresh - warm_fresh) > RLAMC_TEST_STALE_GAP);
-  const double switch_margin = 0.5 * (fresh + warm_fresh);
-  const bool keeps_fresh =
-      rlamc_test_keeps_first(&probe, NULL, 1, switch_margin);
-  const bool warm_keeps_fresh =
-      rlamc_test_keeps_first(&warm, NULL, 1, switch_margin);
-  assert(keeps_fresh != warm_keeps_fresh);
-  warm.args.levels[0].switch_margin = switch_margin;
+  RlamcWorker *fresh_worker =
+      rlamc_worker_create(probe.game, probe.cross_set_cache);
+  rlamc_worker_reset(fresh_worker, 12345);
+  Move fresh;
+  move_copy(&fresh, rlamc_choose_move(fresh_worker, &probe.args, &probe.eval,
+                                      probe.game, 1, NULL));
+  rlamc_worker_destroy(fresh_worker);
+  RlamcWorker *worker = rlamc_worker_create(probe.game, probe.cross_set_cache);
+  rlamc_worker_reset(worker, 12345);
+  rlamc_choose_move(worker, &warm.args, &warm.eval, warm.game, 1, NULL);
   rlamc_totals_reset();
-  const bool keeps_after_warm =
-      rlamc_test_keeps_first(&probe, &warm, 1, switch_margin);
-  assert(keeps_after_warm == keeps_fresh);
+  const Move *after_warm =
+      rlamc_choose_move(worker, &probe.args, &probe.eval, probe.game, 1, NULL);
+  assert(compare_moves_without_equity(after_warm, &fresh, true) == -1);
   assert(rlamc_get_totals().decision_hits == 0);
-  const bool keeps_again =
-      rlamc_test_keeps_first(&probe, &probe, 1, switch_margin);
-  assert(keeps_again == keeps_fresh);
+  const Move *again =
+      rlamc_choose_move(worker, &probe.args, &probe.eval, probe.game, 1, NULL);
+  assert(compare_moves_without_equity(again, &fresh, true) == -1);
   assert(rlamc_get_totals().decision_hits == 1);
+  rlamc_worker_destroy(worker);
   rlamc_test_gap_probe_destroy(&probe);
   rlamc_test_gap_probe_destroy(&warm);
 }
@@ -2573,7 +2560,7 @@ static void test_rlamc_decision_cache_matches_fresh(void) {
       get_formatted_string("%s 4 -lex NWL20", RLAMC_TEST_SCORELESS_BOARD);
   rlamc_test_decision_cache_matches_fresh(
       "", scoreless_warm, false, scoreless_cgp, false,
-      "plies=0,lamc=1,universe=2,pool=2,rounds=1,m=1,h=5,dcache=1");
+      "plies=0,lamc=1,pool=2,rounds=1,m=1,h=5,dcache=1");
   free(scoreless_warm);
   free(scoreless_cgp);
 
@@ -2999,12 +2986,10 @@ static void rlamc_test_lamc_probe_create(RlamcTestGapProbe *probe,
   assert(!probe->args.levels[0].decision_cache);
 }
 
-// The evaluated play of the probe's last LAMC search with the best value
-// less the switch margin, which every play but the top static one (play 0)
-// gives up: by the surrogate's posterior mean, or with raw by the mean of its
-// own rollouts.
+// The evaluated play of the probe's last LAMC search with the best value: by
+// the surrogate's posterior mean, or with raw by the mean of its own
+// rollouts.
 static int rlamc_test_lamc_best(RlamcTestGapProbe *probe, const bool raw) {
-  const double switch_margin = probe->args.levels[0].switch_margin;
   int best = -1;
   double best_value = -INFINITY;
   for (int eval_idx = 0; eval_idx < rlamc_get_num_evaluated(probe->worker);
@@ -3021,9 +3006,6 @@ static int rlamc_test_lamc_best(RlamcTestGapProbe *probe, const bool raw) {
     } else {
       rlamc_get_posterior(probe->worker, play_idx, &value, NULL);
     }
-    if (play_idx != 0) {
-      value -= switch_margin;
-    }
     if (value > best_value) {
       best_value = value;
       best = play_idx;
@@ -3033,7 +3015,7 @@ static int rlamc_test_lamc_best(RlamcTestGapProbe *probe, const bool raw) {
 }
 
 // A depth 1 LAMC search chooses by its surrogate: the evaluated play of best
-// posterior mean, less the switch margin, not the play whose own few
+// posterior mean, not the play whose own few
 // rollouts ran best. The surrogate's shrinkage is what keeps a play with a
 // few lucky rollouts from winning. At this bag-6 position the surrogate
 // chooses plays other than the top static one at some seeds, and the two
@@ -3042,7 +3024,7 @@ static int rlamc_test_lamc_best(RlamcTestGapProbe *probe, const bool raw) {
 static void test_rlamc_lamc_chooses_by_posterior(void) {
   RlamcTestGapProbe probe;
   rlamc_test_lamc_probe_create(&probe, "cgp " RLAMC_TEST_BAG6_CGP,
-                               "plies=0,lamc=1,switch=0.002,dcache=0");
+                               "plies=0,lamc=1,dcache=0");
   int raw_differs = 0;
   int switches = 0;
   for (uint64_t seed = 1; seed <= RLAMC_TEST_LAMC_SEEDS; seed++) {
@@ -3593,11 +3575,11 @@ static void test_rlamc_lamc_rounds_propose_by_upper_bound(void) {
   rlamc_test_gap_probe_destroy(&probe);
 }
 
-// A recursive search chooses the play at the rollout plies its spec names
-// (plies=0 for the reply to the play simulated, plies=1 for the play after
-// it), and at no other: with the search at ply 1, every play's statistics
-// of ply 0 are the standard sim's, and those of ply 1 are not; with it at
-// ply 0, those of ply 0 are not.
+// A recursive search chooses the play at rollout plies 0 to the last its
+// spec names (plies=0 for the reply to the play simulated, plies=1 for that
+// and the play after it), and at no other: with the search at ply 0, every
+// play's statistics of ply 0 are not the standard sim's; with it at plies 0
+// and 1, those of ply 0 are the ply 0 search's, and those of ply 1 are not.
 static void test_rlamc_searches_named_plies(void) {
   uint64_t standard[2];
   uint64_t first[2];
@@ -3612,8 +3594,8 @@ static void test_rlamc_searches_named_plies(void) {
   assert(totals.switched > 0);
   rlamc_test_sim_fingerprints("plies=1,lamc=0,k=3,m=2,h=1,dcache=0", second,
                               &results_hash, &totals);
-  assert(second[0] == standard[0]);
-  assert(second[1] != standard[1]);
+  assert(second[0] == first[0]);
+  assert(second[1] != first[1]);
   assert(totals.switched > 0);
 }
 
@@ -3891,8 +3873,8 @@ void test_rlamc(void) {
       {lamc_off, "off"},
       {lamc_off, "on"},
       {lamc_off, "plies=0,lamc=0,k=4,m=3,h=1,dcache=0"},
-      {lamc_off, "plies=0+1,lamc=0,k=3,m=2,h=2,dcache=0"},
-      {lamc_off, "plies=0+1,lamc=0,k=4,m=3,dcache=1"},
+      {lamc_off, "plies=1,lamc=0,k=3,m=2,h=2,dcache=0"},
+      {lamc_off, "plies=1,lamc=0,k=4,m=3,dcache=1"},
       {lamc_off, "plies=0,lamc=1,pool=5,rounds=3,m=2,dcache=0"},
       {lamc_off,
        "plies=0,lamc=0,k=3,m=2,h=1,dcache=0/plies=0,k=2,m=1,dcache=1"},

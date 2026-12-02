@@ -48,7 +48,7 @@
 // searches at the sim's first ply only, with a second level whose searches,
 // at the first ply of each of those rollouts, give each play a rollout of 1
 // ply a round.
-#define CENSUS_ROLLOUT_TEST_RLAMC_SPEC "plies=0+1,m=2,h=2"
+#define CENSUS_ROLLOUT_TEST_RLAMC_SPEC "plies=1,m=2,h=2"
 #define CENSUS_ROLLOUT_TEST_RLAMC_TWO_LEVEL_SPEC                               \
   "plies=0,m=2,h=2/plies=0,m=1,h=1"
 // The LAMC search of the sims whose candidates it chooses: rounds of 8 plays
