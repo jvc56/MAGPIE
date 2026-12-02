@@ -443,3 +443,21 @@ found no case within a sim; fixed anyway, as the other caches are cleared).
 
 CI at 87e7b93d: cppcheck flagged `rcr_read_play`'s game as a pointer to
 const (fixed).
+
+## Loop 2, round 2 (12-02, at 312ac219)
+
+8 findings; 6 high or medium verified, all confirmed.
+
+| id | area | severity | where | finding | status |
+|---|---|---|---|---|---|
+| L2.2.1 | rlamc | high | `src/impl/rlamc.c:889` | At bag 2 the screen values a play on only 4 to 6 scenarios, and plays with the same draw count share them, so values tie in coarse groups and the 16 finalists missed the exact best in 15 of 100 greedy-game positions (CSW21; NWL20 16 of 98), 2.0 win% a decision, up to 53 | fixed: RLAMC_PEG_FINAL 48 (3 of 100, 0.08 win%, about 1.35 times the rule's work, as the reviewer measured) |
+| L2.2.2 | sim | medium | `src/ent/validated_move.c:175` | Round 1's exchange sort ran in the parser GCG loading shares, so loaded exchanges lost their typed order: the gcg unit test aborted (CI) and GCG export wrote -IKO for -KOI | fixed: only plays added to a move list are sorted |
+| L2.2.3 | lamc | high | `src/impl/lamc.c:736` | A depth 0 search the time limit stopped before its first round selected candidates from a GP never made (segfault at -tlim 0.0001 on a fresh context) or, on a reused one, from the last position's fit | fixed: such a search hands on nothing, and the sim simulates its own plays |
+| L2.2.4 | tests | medium | `test/rlamc_test.c:4387` | rlamctrace scored with fixed utility weights, ignoring RT_SETTINGS | fixed |
+| L2.2.5 | tests | medium | `test/rlamc_test.c:989` | rlamcpeg built its config with the unit-test defaults (PAT off), not the program's; RLAMC.md row 116's static ranks came from it | fixed: rcr_cli_config; row 116 annotated |
+| L2.2.6 | tests | medium | `test/rlamc_test.c:852` | rlamccr's pos-file mode printed bag plus the unknown opponent rack (14 for a bag of 7) | fixed: the real bag |
+
+Low, recorded: the -sfinish help and SimArgs.finish_endgame said the finish
+is by static equity, which with RLAMC on is by search (help fixed);
+rlamccr's pos-file mode takes one RCR_LAST_MOVE for every line, and runs
+without inference when it is not given.

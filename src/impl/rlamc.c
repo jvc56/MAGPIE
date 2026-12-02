@@ -54,14 +54,18 @@ enum {
   RLAMC_PEG_MAX_CANDIDATES = 1024,
   // The pre-endgame rule's screen, with 2 tiles in the bag: every play is
   // first valued on every RLAMC_PEG_SCREEN-th of its scenarios, then the
-  // RLAMC_PEG_FINAL best by that on all of them (RLAMC.md row 117: as close
-  // to the PEG judge as valuing every play exactly, in a fifth of the time).
+  // RLAMC_PEG_FINAL best by that on all of them. A play sees only 4 to 6 of
+  // its scenarios, so many tie: with 16 finalists the rule chose below its
+  // own exact best in 15 of 100 greedy-game positions (2.0 win% a decision),
+  // with 48 in 3 (0.08 win%), for about 1.35 times the rule's work
+  // (RLAMC_REVIEW.md L2.2.1; on AEELLNT 16 was already as close to the PEG
+  // judge as every play exact, RLAMC.md row 117).
   // With 1 tile in the bag a play has at most one scenario per unseen
   // letter, 8 at most, so the screen would see one: every play is valued
   // exactly there (about 6 times the screen's time, and rare: only after a
   // candidate that plays 6 or 7 tiles from a bag of 7 or 8).
   RLAMC_PEG_SCREEN = 8,
-  RLAMC_PEG_FINAL = 16,
+  RLAMC_PEG_FINAL = 48,
 };
 
 // The LAMC search's length scale, in standard deviations of each column.

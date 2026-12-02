@@ -846,7 +846,8 @@ static int rcr_load_positions(Config *config, const char *path,
       string_builder_destroy(sb);
     }
     position->game = game;
-    position->bag = bag_get_letters(game_get_bag(game));
+    // The real bag: a GCG position may not know the opponent's rack.
+    position->bag = game_get_real_bag_size(game);
     made++;
   }
   error_stack_destroy(error_stack);
@@ -992,7 +993,8 @@ void test_rlamc_peg_values(void) {
       *bar = '\0';
     }
     if (config == NULL) {
-      config = config_create_or_die(rest);
+      // The command line program's defaults, as the other harnesses use.
+      config = rcr_cli_config(rest);
     } else {
       load_and_exec_config_or_die(config, rest);
     }
@@ -1772,23 +1774,12 @@ static void test_rlamc_pre_endgame_play(void) {
   config_destroy(config);
 }
 
-// With 1 tile in the bag the pre-endgame rule values every play exactly: a
-// play has at most one scenario per unseen letter there, so the screen,
-// which values a play on every RLAMC_PEG_SCREEN-th, saw one fixed scenario
-// and often left the best play out of its finalists. The choice has the
-// highest exact value of every play, by win% alone, in positions of greedy
-// CSW21 games that reach a bag of 1, with the mover's spread set so that
-// few plays win or lose outright. Before, at the first two seeds the rule
-// chose G2 ASEA (37.5%) over C11 (E)AU (62.5%), and 12K ODIUM (87.5%) over
-// 1N MI (100%).
-static void test_rlamc_pre_endgame_play_bag_one(void) {
-  Config *config = config_create_or_die(
-      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-threads 1");
-  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
-  ErrorStack *error_stack = error_stack_create();
-  config_load_win_pcts(config, error_stack);
-  assert(error_stack_is_empty(error_stack));
+// Whether the pre-endgame rule, in the position a greedy CSW21 game from
+// seed reaches with 1 or 2 tiles in the bag (bag tiles), with the mover's
+// spread set so that few plays win or lose outright, chooses a play of the
+// highest exact value of every play, by win% alone.
+static bool rlamc_test_peg_picks_best(Config *config, const uint64_t seed,
+                                      const int bag) {
   const RlamcEval eval = {
       .win_pcts = config_get_win_pcts(config),
       .utility_w_winpct = 1.0,
@@ -1796,51 +1787,73 @@ static void test_rlamc_pre_endgame_play_bag_one(void) {
       .utility_spread_scale = 100.0,
       .finish_endgame = true,
   };
+  ErrorStack *error_stack = error_stack_create();
   RlamcArgs args;
   rlamc_args_parse("on", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
-  const uint64_t seeds[] = {70, 80, 107, 133};
-  for (size_t seed_idx = 0; seed_idx < sizeof(seeds) / sizeof(seeds[0]);
-       seed_idx++) {
-    const uint64_t seed = seeds[seed_idx];
-    assert(rlamc_test_play_to_small_bag(config, seed));
-    Game *game = config_get_game(config);
-    assert(bag_get_letters(game_get_bag(game)) == 1);
-    const int mover = game_get_player_on_turn_index(game);
-    player_set_score(game_get_player(game, 1 - mover), int_to_equity(300));
-    player_set_score(game_get_player(game, mover),
-                     int_to_equity(300 + (int)(seed % 7) * 5 - 15));
-    CrossSetCache *cache = cross_set_cache_create(16);
-    RlamcWorker *worker = rlamc_worker_create(game, cache);
-    Move chosen;
-    move_copy(&chosen, rlamc_pre_endgame_play(worker, &args, &eval, game, 0));
-    MoveList *list = move_list_create(1024);
-    const MoveGenArgs gen_args = {
-        .game = game,
-        .move_list = list,
-        .move_record_type = MOVE_RECORD_ALL,
-        .move_sort_type = MOVE_SORT_EQUITY,
-        .override_kwg = NULL,
-        .eq_margin_movegen = 0,
-        .target_equity = EQUITY_MAX_VALUE,
-    };
-    generate_moves(&gen_args);
-    double best = -INFINITY;
-    double chosen_value = NAN;
-    for (int play_idx = 0; play_idx < move_list_get_count(list); play_idx++) {
-      const Move *play = move_list_get_move(list, play_idx);
-      const double value = rlamc_pre_endgame_value(worker, &eval, game, play);
-      best = fmax(best, value);
-      if (compare_moves_without_equity(play, &chosen, true) == -1) {
-        chosen_value = value;
-      }
+  assert(rlamc_test_play_to_small_bag(config, seed));
+  Game *game = config_get_game(config);
+  assert(bag_get_letters(game_get_bag(game)) == bag);
+  const int mover = game_get_player_on_turn_index(game);
+  player_set_score(game_get_player(game, 1 - mover), int_to_equity(300));
+  player_set_score(game_get_player(game, mover),
+                   int_to_equity(300 + (int)(seed % 7) * 5 - 15));
+  CrossSetCache *cache = cross_set_cache_create(16);
+  RlamcWorker *worker = rlamc_worker_create(game, cache);
+  Move chosen;
+  move_copy(&chosen, rlamc_pre_endgame_play(worker, &args, &eval, game, 0));
+  MoveList *list = move_list_create(1024);
+  const MoveGenArgs gen_args = {
+      .game = game,
+      .move_list = list,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&gen_args);
+  double best = -INFINITY;
+  double chosen_value = NAN;
+  for (int play_idx = 0; play_idx < move_list_get_count(list); play_idx++) {
+    const Move *play = move_list_get_move(list, play_idx);
+    const double value = rlamc_pre_endgame_value(worker, &eval, game, play);
+    best = fmax(best, value);
+    if (compare_moves_without_equity(play, &chosen, true) == -1) {
+      chosen_value = value;
     }
-    assert(chosen_value == best);
-    move_list_destroy(list);
-    rlamc_worker_destroy(worker);
-    cross_set_cache_destroy(cache);
   }
+  move_list_destroy(list);
+  rlamc_worker_destroy(worker);
+  cross_set_cache_destroy(cache);
+  return chosen_value == best;
+}
+
+// The pre-endgame rule's choice is its own exact best where its screen used
+// to miss it. With 1 tile in the bag it values every play exactly: a play
+// has at most one scenario per unseen letter there, so the screen saw one
+// and often left the best play out of its finalists (at the first two
+// seeds it chose G2 ASEA at 37.5% over C11 (E)AU at 62.5%, and 12K ODIUM at
+// 87.5% over 1N MI at 100%). With 2, its 48 finalists hold the best play at
+// seed 315, which the 16 it had left out: it chose N8 (I)N at 44.4%, below
+// all four bingos, 12G RECL(E)ANS at 97.2% the best.
+static void test_rlamc_pre_endgame_play_finalists(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  const uint64_t bag_one_seeds[] = {70, 80, 107, 133};
+  for (size_t seed_idx = 0;
+       seed_idx < sizeof(bag_one_seeds) / sizeof(bag_one_seeds[0]);
+       seed_idx++) {
+    assert(rlamc_test_peg_picks_best(config, bag_one_seeds[seed_idx], 1));
+  }
+  assert(rlamc_test_peg_picks_best(config, 315, 2));
   config_destroy(config);
 }
 
@@ -4002,7 +4015,7 @@ void test_rlamc(void) {
   test_rlamc_ended_rollout_scored_as_finish();
   test_rlamc_low_bag();
   test_rlamc_pre_endgame_play();
-  test_rlamc_pre_endgame_play_bag_one();
+  test_rlamc_pre_endgame_play_finalists();
   test_rlamc_pre_endgame_root_bag();
   test_rlamc_late_game_caches();
   test_rlamc_reused_sim_ctx();
@@ -4373,9 +4386,9 @@ void test_rlamc_trace(void) {
   error_stack_destroy(error_stack);
   shared.eval = (RlamcEval){
       .win_pcts = config_get_win_pcts(config),
-      .utility_w_winpct = 1.0,
-      .utility_w_spread = 0.5,
-      .utility_spread_scale = 100.0,
+      .utility_w_winpct = config_get_utility_w_winpct(config),
+      .utility_w_spread = config_get_utility_w_spread(config),
+      .utility_spread_scale = config_get_utility_spread_scale(config),
       .finish_endgame = rcr_env_int("RT_FINISH", 1) != 0,
   };
   const RlamcLevel *level = &shared.args.levels[0];
