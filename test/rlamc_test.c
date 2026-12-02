@@ -784,7 +784,7 @@ static int rcr_load_positions(Config *config, const char *path,
   ErrorStack *error_stack = error_stack_create();
   while (made < max_positions && fgets(line, sizeof(line), file) != NULL) {
     line[strcspn(line, "\r\n")] = '\0';
-    char *fields[2 + RCR_MAX_ARMS];
+    char *fields[2 + RCR_MAX_ARMS] = {NULL};
     int num_fields = 0;
     char *rest = line;
     while (num_fields < 2 + num_arms) {
@@ -796,13 +796,18 @@ static int rcr_load_positions(Config *config, const char *path,
       *tab = '\0';
       rest = tab + 1;
     }
-    if (num_fields < 2 + num_arms) {
+    if (num_fields < 2 + num_arms || num_fields < 2) {
       continue;
     }
     char *load = get_formatted_string("load %s", fields[0]);
     load_and_exec_config_or_die(config, load);
     free(load);
-    const int turn = atoi(fields[1]);
+    const int turn = string_to_int(fields[1], error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      error_stack_print_and_reset(error_stack);
+      log_fatal("RLAMC continuation regret: bad turn '%s' in %s", fields[1],
+                path);
+    }
     RcrPosition *position = &positions[made];
     memset(position, 0, sizeof(*position));
     position->has_last = last_play[0] != '\0' && turn > 0;

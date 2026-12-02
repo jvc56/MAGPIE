@@ -8,7 +8,6 @@
 #include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
 #include "../def/play_feature_defs.h"
-#include "../def/rack_defs.h"
 #include "../ent/bag.h"
 #include "../ent/best_move_carry.h"
 #include "../ent/board.h"
@@ -31,7 +30,6 @@
 #include "lamc_common.h"
 #include "move_gen.h"
 #include "play_feature_registry.h"
-#include "rack_draw.h"
 #include <math.h>
 #include <stdatomic.h>
 #include <stdbool.h>
