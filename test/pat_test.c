@@ -1974,18 +1974,6 @@ static void assert_partly_known_position(const Game *game, int real_bag,
   game_destroy(position);
 }
 
-// PAT reads two facts about what the mover cannot see: the size of the
-// opponent's rack, which caps how far a threat reaches, and the tiles in the
-// bag, for its gate and its utility correction. Neither changes with how
-// many of those tiles the game knows: a game keeps the tiles of a rack that
-// is not known, or known only in part, in its bag, as in a position entered
-// with one rack. Positions of games played with both racks known are given
-// again with the opponent's rack not known, with half of it known, and with
-// half of the mover's rack and none of the opponent's known. Each has the
-// moves and equities that assert_partly_known_position names, in the move
-// generator and for moves entered as text; the first position of each game
-// with an empty bag is checked too, however many tiles the game's bag holds
-// by then.
 // A move entered as text gets the equity the move generator gives it when
 // the PAT weights carry the utility correction, which reads the mover's lead
 // and the bag: validation used to leave the correction out, so an exchange
@@ -2059,6 +2047,18 @@ static void test_pat_validated_moves_get_utility(void) {
   config_destroy(config);
 }
 
+// PAT reads two facts about what the mover cannot see: the size of the
+// opponent's rack, which caps how far a threat reaches, and the tiles in the
+// bag, for its gate and its utility correction. Neither changes with how
+// many of those tiles the game knows: a game keeps the tiles of a rack that
+// is not known, or known only in part, in its bag, as in a position entered
+// with one rack. Positions of games played with both racks known are given
+// again with the opponent's rack not known, with half of it known, and with
+// half of the mover's rack and none of the opponent's known. Each has the
+// moves and equities that assert_partly_known_position names, in the move
+// generator and for moves entered as text; the first position of each game
+// with an empty bag is checked too, however many tiles the game's bag holds
+// by then.
 static void test_pat_unknown_racks(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1 "

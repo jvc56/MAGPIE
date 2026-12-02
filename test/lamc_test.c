@@ -1879,6 +1879,114 @@ static void test_lamc_sim_keeps_added_play(void) {
   config_destroy(config);
 }
 
+// addmoves lists each play once and counts only the plays it adds: the
+// same play twice in one command is added once (it used to abort the
+// program); an exchange typed in another tile order is the generated
+// exchange; a play already listed takes no place from a LAMC search, which
+// still hands on -numplays plays (one fewer for each such addmoves, before);
+// and a move list made only of added plays, with -lamcfinal, is searched
+// without reading before the search's play list (it used to).
+static void test_lamc_sim_added_plays_counted(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 40 -plies 2 -threads 1 -iterations 1200 "
+      "-minplayiterations 10 -scond none -tlim 0 -seed 42 -lamc true "
+      "-lamcpool 8 -lamckeep 2 -lamcshallow 3 -lamcexplore 0.4 "
+      "-lamcfinalstatic 2 -savesettings false -hr false");
+  load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+  load_and_exec_config_or_die(config, "gen");
+  const MoveList *move_list = config_get_move_list(config);
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_move_description(sb, move_list_get_move(move_list, 39),
+                                      config_get_ld(config));
+  char *fortieth = string_duplicate(string_builder_peek(sb));
+  string_builder_clear(sb);
+  string_builder_add_move_description(sb, move_list_get_move(move_list, 1),
+                                      config_get_ld(config));
+  char *second = string_duplicate(string_builder_peek(sb));
+  string_builder_destroy(sb);
+
+  load_and_exec_config_or_die(config, "set -numplays 6");
+  load_and_exec_config_or_die(config, "gen");
+  char *twice = get_formatted_string("addmoves %s,%s", fortieth, fortieth);
+  load_and_exec_config_or_die(config, twice);
+  free(twice);
+  assert(move_list_get_count(config_get_move_list(config)) == 7);
+
+  load_and_exec_config_or_die(config, "set -numplays 5000");
+  load_and_exec_config_or_die(config, "gen");
+  const int all_plays = move_list_get_count(config_get_move_list(config));
+  load_and_exec_config_or_die(config, "addmoves ex RLL");
+  assert(move_list_get_count(config_get_move_list(config)) == all_plays);
+
+  load_and_exec_config_or_die(config, "set -numplays 6");
+  load_and_exec_config_or_die(config, "gen");
+  char *add_second = get_formatted_string("addmoves %s", second);
+  load_and_exec_config_or_die(config, add_second);
+  load_and_exec_config_or_die(config, add_second);
+  free(add_second);
+  load_and_exec_config_or_die(config, "sim");
+  assert(sim_results_get_number_of_plays(config_get_sim_results(config)) == 6);
+  config_destroy(config);
+
+  config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -threads 1 -iterations 1200 -minplayiterations 10 "
+      "-scond none -tlim 0 -seed 42 -lamc true -lamcfinal 5 -lamcpool 8 "
+      "-lamckeep 2 -lamcshallow 3 -lamcexplore 0.4 -savesettings false "
+      "-hr false");
+  load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+  char *add_fortieth = get_formatted_string("addmoves %s", fortieth);
+  load_and_exec_config_or_die(config, add_fortieth);
+  free(add_fortieth);
+  Move added;
+  move_copy(&added, move_list_get_move(config_get_move_list(config), 0));
+  load_and_exec_config_or_die(config, "sim");
+  const SimResults *sim_results = config_get_sim_results(config);
+  assert(sim_results_get_number_of_plays(sim_results) >= 5);
+  assert(lamc_test_find_simmed(sim_results, &added) != NULL);
+  config_destroy(config);
+  free(fortieth);
+  free(second);
+}
+
+// A search on a context an earlier search sized for more plays evaluates
+// no more than its own -lamcevaluated: the surrogate's buffers keep their
+// size, but not its limit. Before, at 60822 the second search on one
+// context evaluated 256 plays for -lamcevaluated 128; in autoplay, where a
+// worker's players share one context, a player with RLAMC off took the 256
+// of an RLAMC player's searches.
+static void test_lamc_evaluated_limit_per_search(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 30 -plies 2 -threads 1 -iterations 8000 "
+      "-minplayiterations 10 -scond none -tlim 0 -seed 42 -sinfer false "
+      "-sbagcycle false -lamc true -lamcrefine false -lamcstable 1000 "
+      "-lamcrounds 40 -savesettings false -hr false");
+  load_and_exec_config_or_die(config, "cgp " LAMC_TEST_60822_CGP);
+  load_and_exec_config_or_die(config, "gen");
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  SimArgs sim_args;
+  config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);
+  thread_control_set_status(config_get_thread_control(config),
+                            THREAD_CONTROL_STATUS_STARTED);
+  const int baseline = move_list_get_count(sim_args.move_list);
+  LamcCtx *ctx = NULL;
+  LamcReport report;
+  const int limits[3] = {128, 256, 128};
+  for (int search_idx = 0; search_idx < 3; search_idx++) {
+    sim_args.lamc_args.max_evaluated = limits[search_idx];
+    assert(lamc_choose_candidates(&sim_args, &ctx, baseline, &report) != NULL);
+    // The search fills its surrogate, so it evaluates exactly its limit.
+    assert(lamc_get_num_evaluated(ctx) == limits[search_idx]);
+  }
+  lamc_ctx_destroy(ctx);
+  config_destroy(config);
+}
+
 // After a search, BAI draws from seeds other than the search's
 // (SIM_LAMC_SEED_SALT in simmer.c): every arm's n-th sample shares its seed,
 // so on the search's seeds BAI's first samples of each candidate would
@@ -2907,6 +3015,8 @@ void test_lamc(void) {
   test_lamc_finds_planted_exchanges();
   test_lamc_sim_keeps_protected_play();
   test_lamc_sim_keeps_added_play();
+  test_lamc_sim_added_plays_counted();
+  test_lamc_evaluated_limit_per_search();
   test_lamc_sim_draws_other_seeds();
   test_lamc_sim();
   test_lamc_search_keeps_to_share();

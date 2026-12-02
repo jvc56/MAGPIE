@@ -109,6 +109,10 @@ typedef struct SimArgs {
   // plays like any other. sim_args_fill clears them.
   const int *added_play_indices;
   int num_added_plays;
+  // How many of those addmoves put in move_list, which did not hold them:
+  // the sim would simulate the rest of the list without them, so a LAMC
+  // search hands on that many plays. sim_args_fill clears it.
+  int num_new_added_plays;
 } SimArgs;
 
 // Unlike endgame_args_fill and peg_args_fill, this does NOT take a parameter
@@ -183,6 +187,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->census_rollout_auto = false;
   sim_args->added_play_indices = NULL;
   sim_args->num_added_plays = 0;
+  sim_args->num_new_added_plays = 0;
   // Start fresh, not resuming a prior SimResults. Only the TUI's analysis-
   // resume path sets this true; every other caller fills SimArgs through
   // here, so leaving it uninitialized let stack garbage spuriously trigger

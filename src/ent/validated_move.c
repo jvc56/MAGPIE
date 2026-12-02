@@ -172,6 +172,19 @@ void validate_tiles_played_with_mls(const Board *board,
     }
   }
   move_set_tiles_length(move, number_of_machine_letters);
+  // The move generator lists an exchange's tiles in increasing order, so an
+  // exchange typed in any order is the same move as the generated one.
+  if (is_exchange) {
+    for (int i = 1; i < number_of_machine_letters; i++) {
+      const MachineLetter ml = move_get_tile(move, i);
+      int j = i;
+      while (j > 0 && move_get_tile(move, j - 1) > ml) {
+        move_set_tile(move, move_get_tile(move, j - 1), j);
+        j--;
+      }
+      move_set_tile(move, ml, j);
+    }
+  }
 
   if (move_get_type(move) == GAME_EVENT_EXCHANGE) {
     move_set_tiles_played(move, number_of_machine_letters);
@@ -661,15 +674,24 @@ const FormedWords *validated_moves_get_formed_words(const ValidatedMoves *vms,
   return vms->moves[i]->formed_words;
 }
 
-// Adds moves in vms to ml that do not already exist in ml
-// Assumes the movelist is sorted
-void validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
-                                             MoveList *ml) {
+int validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
+                                            MoveList *ml, bool *new_moves) {
   Move **moves_to_add =
       (Move **)malloc_or_die(sizeof(Move *) * vms->number_of_moves);
   int number_of_moves_to_add = 0;
   for (int i = 0; i < vms->number_of_moves; i++) {
-    if (!move_list_move_exists(ml, vms->moves[i]->move)) {
+    const Move *move = vms->moves[i]->move;
+    // A move given twice is added once: a sorted list refuses duplicates.
+    bool is_new = !move_list_move_exists(ml, move);
+    for (int added_idx = 0; is_new && added_idx < number_of_moves_to_add;
+         added_idx++) {
+      is_new = compare_moves_without_equity(moves_to_add[added_idx], move,
+                                            true) != -1;
+    }
+    if (new_moves != NULL) {
+      new_moves[i] = is_new;
+    }
+    if (is_new) {
       moves_to_add[number_of_moves_to_add++] = vms->moves[i]->move;
     }
   }
@@ -686,6 +708,7 @@ void validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
   }
 
   free(moves_to_add);
+  return number_of_moves_to_add;
 }
 
 void validated_moves_set_rack_to_played_letters(const ValidatedMoves *vms,

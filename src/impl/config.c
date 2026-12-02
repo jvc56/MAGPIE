@@ -266,10 +266,12 @@ struct Config {
   GameHistory *game_history;
   GameHistory *game_history_backup;
   MoveList *move_list;
-  // The plays addmoves added to move_list since it was last reset, which a
-  // sim with LAMC simulates whatever the search picks (SimArgs.
-  // added_play_indices).
+  // The plays addmoves added to move_list since it was last reset, each
+  // once, which a sim with LAMC simulates whatever the search picks (SimArgs.
+  // added_play_indices); and for each, whether addmoves put it in the list,
+  // which held it already otherwise.
   Move *added_moves;
+  bool *added_moves_new;
   int num_added_moves;
   int added_moves_capacity;
   EndgameCtx *endgame_ctx;
@@ -1718,7 +1720,7 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "a search of the top k plays by static equity within "
         "margin points of the best). Once the bag holds 1 tile or none, every "
         "play of the sim's rollouts, and its finish, is chosen by the first "
-        "level's search. "
+        "level's search, except a reply peg chooses. "
         "Settings after a / are a deeper level, whose search chooses plays "
         "in the recursive rollouts of the level before it, starting from "
         "that level's settings. Off by default. With rlamc on, a simulation "
@@ -4088,8 +4090,10 @@ char *impl_add_moves(Config *config, ErrorStack *error_stack) {
                                                ld, board);
     phonies_str = string_builder_dump_and_destroy(phonies_sb, NULL);
     config_init_move_list(config, number_of_new_moves);
+    bool *listed_now =
+        malloc_or_die(sizeof(bool) * (size_t)number_of_new_moves);
     validated_moves_add_to_sorted_move_list(new_validated_moves,
-                                            config->move_list);
+                                            config->move_list, listed_now);
     if (config->num_added_moves + number_of_new_moves >
         config->added_moves_capacity) {
       config->added_moves_capacity =
@@ -4097,11 +4101,26 @@ char *impl_add_moves(Config *config, ErrorStack *error_stack) {
       config->added_moves =
           realloc_or_die(config->added_moves,
                          sizeof(Move) * (size_t)config->added_moves_capacity);
+      config->added_moves_new =
+          realloc_or_die(config->added_moves_new,
+                         sizeof(bool) * (size_t)config->added_moves_capacity);
     }
     for (int move_idx = 0; move_idx < number_of_new_moves; move_idx++) {
-      move_copy(&config->added_moves[config->num_added_moves++],
-                validated_moves_get_move(new_validated_moves, move_idx));
+      const Move *move =
+          validated_moves_get_move(new_validated_moves, move_idx);
+      bool recorded = false;
+      for (int added_idx = 0; !recorded && added_idx < config->num_added_moves;
+           added_idx++) {
+        recorded = compare_moves_without_equity(&config->added_moves[added_idx],
+                                                move, true) == -1;
+      }
+      if (!recorded) {
+        move_copy(&config->added_moves[config->num_added_moves], move);
+        config->added_moves_new[config->num_added_moves++] =
+            listed_now[move_idx];
+      }
     }
+    free(listed_now);
   } else {
     phonies_str = empty_string();
   }
@@ -4770,9 +4789,11 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
                        &args);
   args.bai_options.arm_avoid_prune = arm_avoid_prune;
   args.bai_options.num_arm_avoid_prune = num_arm_avoid_prune;
-  // The added plays still in the move list, by their index there.
+  // The added plays still in the move list, by their index there, and how
+  // many of them addmoves put in the list.
   int *added_play_indices = NULL;
   int num_added_plays = 0;
+  int num_new_added_plays = 0;
   if (config->num_added_moves > 0 && config->move_list != NULL) {
     added_play_indices =
         malloc_or_die(sizeof(int) * (size_t)config->num_added_moves);
@@ -4783,6 +4804,7 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
                 &config->added_moves[added_idx],
                 move_list_get_move(config->move_list, move_idx), true) == -1) {
           added_play_indices[num_added_plays++] = move_idx;
+          num_new_added_plays += config->added_moves_new[added_idx] ? 1 : 0;
           break;
         }
       }
@@ -4790,6 +4812,7 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
   }
   args.added_play_indices = added_play_indices;
   args.num_added_plays = num_added_plays;
+  args.num_new_added_plays = num_new_added_plays;
   if (game_history_get_most_recent_move_event_index(config->game_history) < 0) {
     args.use_inference = false;
   }
@@ -13753,7 +13776,7 @@ static bool contribute_load_candidates(Config *config, const char *rack_str,
         valid && move_list_move_exists(config->move_list,
                                        validated_moves_get_move(vms, 0));
     if (valid && !repeated) {
-      validated_moves_add_to_sorted_move_list(vms, config->move_list);
+      validated_moves_add_to_sorted_move_list(vms, config->move_list, NULL);
     }
     validated_moves_destroy(vms);
     error_stack_destroy(move_errors);
@@ -17997,6 +18020,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->game_backup = NULL;
   config->move_list = NULL;
   config->added_moves = NULL;
+  config->added_moves_new = NULL;
   config->num_added_moves = 0;
   config->added_moves_capacity = 0;
   config->game_history = game_history_create();
@@ -18039,6 +18063,7 @@ void config_destroy(Config *config) {
   endgame_ctx_destroy(config->endgame_ctx);
   move_list_destroy(config->move_list);
   free(config->added_moves);
+  free(config->added_moves_new);
   sim_results_destroy(config->sim_results);
   inference_results_destroy(config->inference_results);
   endgame_results_destroy(config->endgame_results);

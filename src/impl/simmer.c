@@ -318,7 +318,7 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
   const int original_num_arm_avoid_prune =
       sim_args->bai_options.num_arm_avoid_prune;
   const int baseline_plays =
-      move_list_get_count(original_move_list) - sim_args->num_added_plays;
+      move_list_get_count(original_move_list) - sim_args->num_new_added_plays;
   bool searched = false;
   if (sim_args->lamc_args.enabled && root_bag > 0 &&
       root_bag <= sim_args->lamc_args.max_bag) {

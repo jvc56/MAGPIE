@@ -8,6 +8,7 @@
 #include "letter_distribution.h"
 #include "move.h"
 #include "words.h"
+#include <stdbool.h>
 
 typedef struct ValidatedMoves ValidatedMoves;
 
@@ -26,8 +27,12 @@ const FormedWords *validated_moves_get_formed_words(const ValidatedMoves *vms,
 
 bool validated_moves_is_phony(const ValidatedMoves *vms, int vm_index);
 
-void validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
-                                             MoveList *ml);
+// Adds the moves of vms that ml does not hold yet to ml, which must be
+// sorted, each once. new_moves, if not NULL, gets for each move of vms
+// whether this call added it (false for one already in ml or earlier in
+// vms). Returns the number of moves added.
+int validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
+                                            MoveList *ml, bool *new_moves);
 void validated_moves_set_rack_to_played_letters(const ValidatedMoves *vms,
                                                 int i, Rack *rack_to_set);
 #endif

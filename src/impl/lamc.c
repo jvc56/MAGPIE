@@ -82,6 +82,9 @@ struct LamcCtx {
   atomic_int_least64_t *sample_sums;
   atomic_int_least64_t *sample_squares;
   RVSubsetStats subset_stats;
+  // The surrogate's buffers hold evaluated_capacity plays, the most any
+  // search on this context has asked for; the current search evaluates at
+  // most max_evaluated (LamcArgs.max_evaluated) of them, below.
   int evaluated_capacity;
   int gp_num_dims;
   GaussianProcess *gp;
@@ -89,6 +92,7 @@ struct LamcCtx {
   // sampled, and the same plays ranked by the surrogate's mean.
   int *evaluated;
   int num_evaluated;
+  int max_evaluated;
   int *ranked;
   double *posterior_means;
   double *gp_points;
@@ -175,8 +179,10 @@ LamcCtx *lamc_ctx_create(void) {
   return ctx;
 }
 
-// Sizes the buffers for the args, keeping those already large enough.
+// Sizes the buffers for the args, keeping those already large enough, and
+// sets the search's own limit on the plays it evaluates.
 static void lamc_ctx_ensure_capacity(LamcCtx *ctx, const LamcArgs *args) {
+  ctx->max_evaluated = args->max_evaluated;
   if (ctx->universe_capacity < args->max_universe) {
     lamc_ctx_free_buffers(ctx);
     const int capacity = args->max_universe;
@@ -258,8 +264,8 @@ static void lamc_init_pool(LamcCtx *ctx, const LamcArgs *args) {
   const int num_universe = ctx->num_universe;
   int pool_size =
       args->pool_size < num_universe ? args->pool_size : num_universe;
-  if (pool_size > ctx->evaluated_capacity) {
-    pool_size = ctx->evaluated_capacity;
+  if (pool_size > ctx->max_evaluated) {
+    pool_size = ctx->max_evaluated;
   }
   ctx->pool_count = lamc_farthest_points(
       ctx->embedding, num_universe, ctx->num_columns,
@@ -502,7 +508,7 @@ static int lamc_propose(LamcCtx *ctx, const LamcArgs *args) {
     lamc_add_to_next_pool(ctx, ctx->evaluated[ctx->ranked[rank]]);
   }
   int wanted = args->pool_size - keep;
-  const int room = ctx->evaluated_capacity - ctx->num_evaluated;
+  const int room = ctx->max_evaluated - ctx->num_evaluated;
   if (wanted > room) {
     wanted = room;
   }
@@ -548,7 +554,7 @@ static int lamc_propose_refine(LamcCtx *ctx, const LamcArgs *args,
   }
   ctx->next_pool_count = 0;
   int new_plays = 0;
-  const int room = ctx->evaluated_capacity - ctx->num_evaluated;
+  const int room = ctx->max_evaluated - ctx->num_evaluated;
   while (ctx->next_pool_count < args->pool_size) {
     int closest = -1;
     for (int play_idx = 0; play_idx < num_universe; play_idx++) {
@@ -923,7 +929,8 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
 
 void lamc_note_choice(const LamcCtx *ctx, const Move *chosen,
                       const int baseline_plays) {
-  if (!ctx || !chosen || ctx->num_universe <= baseline_plays) {
+  if (!ctx || !chosen || baseline_plays <= 0 ||
+      ctx->num_universe <= baseline_plays) {
     return;
   }
   const Equity cutoff =
