@@ -106,6 +106,14 @@ section now ends with its outcome where one exists (branch HEAD 1b8581be).
   plies 0 and 1 (`plies=1`), Josh's choice. `switch` and `universe` are
   removed; the tests read candidate values directly. The RLAMC branches
   (#1042, #1043 and this) are merged into `lamc-phase1`.
+- `peg` on by default where the sim starts with 7 or more tiles in the
+  bag (Josh, 12-02). The 12-01 runs where plies 0 and 1 rated the exchanges
+  above ALLEE had the low-bag rule off; with it on, as it now always is,
+  they fall 4 to 7 points (RLAMC.md row 125). With `peg` the default sim
+  chooses exch EELLNT on AEELLNT. The gate keeps the rule out of bag 4-6,
+  where it cost 3.3 times the time; at bag 7-8 it cost 1.15 times and
+  changed no choice in 12 positions. Not gated by a strength test beyond
+  those batches.
 
 Words used throughout:
 

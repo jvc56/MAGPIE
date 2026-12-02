@@ -107,7 +107,7 @@ double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcEval *eval,
                                const Game *game, const Move *candidate);
 
 // Parses a recursive search spec into args: "off"; "on", which turns recursive
-// rollouts on with the defaults (plies=1,lamc=1,dcache=1,m=4,h=5,fin=1,
+// rollouts on with the defaults (plies=1,peg=1,lamc=1,dcache=1,m=4,h=5,fin=1,
 // pool=8,rounds=3; see RlamcArgs for where they come from); or levels
 // separated by '/', each
 // comma-separated key=value settings that change the defaults, which also turn
@@ -124,7 +124,9 @@ double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcEval *eval,
 //           (k, margin)
 //   fin     0 for rollouts that skip the static finish from an empty bag,
 //           1 (the default) for rollouts that play it (RlamcLevel.skip_finish)
-//   peg     1 for the pre-endgame rule (RlamcLevel.pre_endgame)
+//   peg     1 (the default) for the pre-endgame rule in sims that start with
+//           RLAMC_PEG_MIN_ROOT_BAG or more tiles in the bag, 0 for none
+//           (RlamcLevel.pre_endgame)
 // For example "plies=1/plies=0,lamc=0,k=3,m=2" runs a LAMC search at the
 // sim's first two rollout plies, and a search of the top 3 static plays, of 2
 // samples each, at the reply of each of its recursive rollouts.

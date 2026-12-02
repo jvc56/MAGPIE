@@ -21,8 +21,12 @@ enum {
   // plays after its play.
   RLAMC_MAX_CANDIDATES = 64,
   // The pre-endgame rule (peg) plays with 1 to this many tiles in the bag
-  // (RLAMC.md rows 114-120).
+  // (RLAMC.md rows 114-120), and only in sims whose bag holds at least
+  // RLAMC_PEG_MIN_ROOT_BAG tiles when they start: where an exchange is
+  // possible, and it cost about 1.15 times the time at bag 7-8 against 3.3
+  // times at bag 4-6 (rows 118-119; Josh, 12-02).
   RLAMC_PEG_BAG = 2,
+  RLAMC_PEG_MIN_ROOT_BAG = 7,
   RLAMC_MAX_SAMPLES = 4096,
   RLAMC_MAX_PLIES = 16,
   // The LAMC search's play list: every play in practice.
@@ -139,7 +143,8 @@ typedef struct RlamcLevel {
   // highest over every way the tiles the player can't see could lie between
   // the bag and the other rack, each played out to the end by static plays.
   // The player never sees the other rack, so nothing can be aimed at it (see
-  // rlamc_pre_endgame_play). Off by default.
+  // rlamc_pre_endgame_play). On by default; a sim turns it off when its bag
+  // holds fewer than RLAMC_PEG_MIN_ROOT_BAG tiles at the start.
   bool pre_endgame;
 } RlamcLevel;
 
@@ -164,7 +169,7 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->pool_size = RLAMC_DEFAULT_POOL_SIZE;
   args->rounds = RLAMC_DEFAULT_ROUNDS;
   args->skip_finish = false;
-  args->pre_endgame = false;
+  args->pre_endgame = true;
 }
 
 static inline void rlamc_args_set_defaults(RlamcArgs *args) {

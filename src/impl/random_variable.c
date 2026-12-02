@@ -1192,6 +1192,11 @@ static bool rv_sim_can_resume(const SimArgs *sim_args,
 static void simmer_set_rlamc(Simmer *simmer, const SimArgs *sim_args) {
   simmer->finish_endgame = sim_args->finish_endgame;
   simmer->rlamc_args = sim_args->rlamc_args;
+  // The pre-endgame rule plays only in sims that start with
+  // RLAMC_PEG_MIN_ROOT_BAG tiles or more in the bag.
+  if (game_get_real_bag_size(sim_args->game) < RLAMC_PEG_MIN_ROOT_BAG) {
+    simmer->rlamc_args.levels[0].pre_endgame = false;
+  }
   simmer->rlamc_eval.win_pcts = sim_args->win_pcts;
   simmer->rlamc_eval.utility_w_winpct = sim_args->utility_w_winpct;
   simmer->rlamc_eval.utility_w_spread = sim_args->utility_w_spread;

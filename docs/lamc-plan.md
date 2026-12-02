@@ -1606,7 +1606,7 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
 ### Options
 
 - `-rlamc <spec>` (and `-rlamc1`, `-rlamc2` in autoplay): `off`; `on`,
-  the defaults (`plies=1,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`;
+  the defaults (`plies=1,peg=1,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`;
   the empty-bag pool joined on 11-30, and ply 2 from 11-30 to 12-02, see [Sim defaults with
   RLAMC](#sim-defaults-with-rlamc); the best
   setting measured had `h=1` and `fin=0`, but before the surrogate fix,
@@ -1616,7 +1616,8 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   settings that change the defaults: `plies` (the last rollout ply
   searched, from 0, the reply to the candidate: `1` searches plies 0 and
   1; until 12-02 the plies were joined by `+`), `peg` (0/1, a pre-endgame rule for the reply to
-  the candidate at bag 1-2), `dcache` (0/1), and for development `m`
+  the candidate at bag 1-2, on by default in sims that start with 7 or more
+  tiles in the bag), `dcache` (0/1), and for development `m`
   (recursive rollouts each), `h` (static plies after the candidate in a
   recursive rollout), `fin`, `lamc` (0/1, with `pool` and `rounds`), and
   for a top-k search `k` (candidates) and `margin` (points of static equity

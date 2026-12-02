@@ -1672,7 +1672,7 @@ static void test_rlamc_pre_endgame_play(void) {
   rlamc_args_parse("peg=1", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   RlamcArgs off;
-  rlamc_args_parse("on", &off, error_stack);
+  rlamc_args_parse("peg=0", &off, error_stack);
   assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
   int tested = 0;
@@ -1753,6 +1753,74 @@ static void test_rlamc_pre_endgame_play(void) {
   }
   assert(tested == 2);
   config_destroy(config);
+}
+
+// Nigel Richards's position from cross-tables game 55430, turn 21: he holds
+// AEELLNT, 53 ahead, with 7 tiles in the bag, so B6 ALLEE leaves 2 there.
+// The second position is the same with one of the unseen tiles, an S, put
+// on the board at O15, leaving 6 in the bag.
+#define RLAMC_TEST_NIGEL_BOARD                                                 \
+  "VIRGA2O3V3/4BARITONES2/2J4D3GO2/2UMMA1I2HAW2/2D1a2AG1ON3/2Y1C3OHO4/"        \
+  "4A3PEER3/4BARFI1YE3/4R3K2P3/4EXIT2QUIZ1/4r4WIT1OF/8LOSE1NU/9E1D1EN/13S1/"
+#define RLAMC_TEST_NIGEL_RACKS " AEELLNT/ 379/326 0 -lex NWL20"
+
+// The recursive searches and a fingerprint of the results of a sim of cgp
+// (a cgp command) over B6 ALLEE and B6 ANELE, which both leave 2 tiles in
+// the bag of RLAMC_TEST_NIGEL_BOARD's position, with the recursive spec.
+static uint64_t rlamc_test_nigel_sim(const char *cgp, const char *rlamc,
+                                     uint64_t *searches) {
+  char *settings = get_formatted_string(
+      "set -wmp true -s1 equity -s2 equity -r1 all -r2 all -plies 3 "
+      "-threads 1 -iterations 100 -minplayiterations 10 -scond none -tlim 0 "
+      "-seed 42 -sinfer false -lamc false -savesettings false -hr false "
+      "-rlamc %s",
+      rlamc);
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  load_and_exec_config_or_die(config, cgp);
+  load_and_exec_config_or_die(config, "addmoves B6 ALLEE,B6 ANELE");
+  rlamc_totals_reset();
+  load_and_exec_config_or_die(config, "sim");
+  *searches = rlamc_get_totals().searches;
+  const SimResults *sim_results = config_get_sim_results(config);
+  uint64_t hash = FNV_64_OFFSET_BASIS;
+  for (int play_idx = 0;
+       play_idx < sim_results_get_number_of_plays(sim_results); play_idx++) {
+    const double mean = simmed_play_get_exact_win_pct_mean(
+        sim_results_get_simmed_play(sim_results, play_idx));
+    uint64_t bits;
+    memcpy(&bits, &mean, sizeof(bits));
+    hash = fnv64a_step(hash, bits);
+  }
+  config_destroy(config);
+  return hash;
+}
+
+// The pre-endgame rule is on by default, but a sim uses it only when its
+// bag holds RLAMC_PEG_MIN_ROOT_BAG tiles or more at the start. With 7 in
+// the bag, where the reply to either play comes with 2 in the bag, the rule
+// takes the place of some of the reply's searches, and peg=0 changes the
+// results; with 6, it changes nothing.
+static void test_rlamc_pre_endgame_root_bag(void) {
+  const char *const cgps[2] = {
+      "cgp " RLAMC_TEST_NIGEL_BOARD "15" RLAMC_TEST_NIGEL_RACKS,
+      "cgp " RLAMC_TEST_NIGEL_BOARD "14S" RLAMC_TEST_NIGEL_RACKS};
+  const char *const spec = "plies=0,lamc=0,k=2,m=1,h=1,dcache=0";
+  const char *const spec_off = "plies=0,lamc=0,k=2,m=1,h=1,dcache=0,peg=0";
+  for (int cgp_idx = 0; cgp_idx < 2; cgp_idx++) {
+    uint64_t on_searches = 0;
+    uint64_t off_searches = 0;
+    const uint64_t on = rlamc_test_nigel_sim(cgps[cgp_idx], spec, &on_searches);
+    const uint64_t off =
+        rlamc_test_nigel_sim(cgps[cgp_idx], spec_off, &off_searches);
+    if (cgp_idx == 0) {
+      assert(on_searches < off_searches);
+      assert(on != off);
+    } else {
+      assert(on_searches == off_searches);
+      assert(on == off);
+    }
+  }
 }
 
 // With an empty bag, a depth 1 rollout that plays its horizon to the end of
@@ -1874,7 +1942,7 @@ static void test_rlamc_parse_keys(void) {
   assert(!rlamc_test_parsed_level("fin=1").skip_finish);
   assert(!rlamc_test_parsed_level("dcache=0").decision_cache);
   assert(rlamc_test_parsed_level("dcache=1").decision_cache);
-  assert(!on.pre_endgame);
+  assert(on.pre_endgame);
   assert(rlamc_test_parsed_level("peg=1").pre_endgame);
   assert(!rlamc_test_parsed_level("peg=0").pre_endgame);
   assert(rlamc_test_spec_rejected("peg=2"));
@@ -1959,7 +2027,7 @@ static void test_rlamc_parse(void) {
   assert(error_stack_is_empty(error_stack));
   assert(args.enabled && args.depth == 1);
   assert(args.levels[0].last_ply == 1);
-  assert(!args.levels[0].pre_endgame);
+  assert(args.levels[0].pre_endgame);
   assert(args.levels[0].pool_size == 8 && args.levels[0].rounds == 3);
   assert(args.levels[0].lamc_search);
   assert(args.levels[0].decision_cache);
@@ -3847,6 +3915,7 @@ void test_rlamc(void) {
   test_rlamc_ended_rollout_scored_as_finish();
   test_rlamc_low_bag();
   test_rlamc_pre_endgame_play();
+  test_rlamc_pre_endgame_root_bag();
   test_rlamc_late_game_caches();
   test_rlamc_reused_sim_ctx();
   test_rlamc_unfinished_rollout_values();
