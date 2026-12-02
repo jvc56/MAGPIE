@@ -93,6 +93,14 @@ section now ends with its outcome where one exists (branch HEAD 1b8581be).
   - The judge harness drops `RCR_RULE` and `RCR_PEG_SIDE`; `RCR_POS_FILE`,
     `RCR_LAST_MOVE`, `RCR_PEG_BAG`, `RCR_PEG_NESTED`, `RCR_PEG_TOP` and the
     `rlamcpeg` diagnostic stay.
+- Fewer keys (Josh, 12-02; branch `rlamc-constants`, stacked on #1042).
+  Settings a user will not change become constants: `keep`, `seeds`,
+  `beta`, `ebm` and `ebpool`. The top-k race (`alloc`, `z`) and reply
+  cache (`share`), never adopted, are removed with their code. `switch` and
+  `universe` stay as keys because the tests read value gaps and run
+  two-play searches with them. The `-rlamc` help presents `plies`, `peg`
+  and `dcache` to users and the rest as development settings. RLAMC.md,
+  "Still to tune", lists every setting and constant still to measure.
 
 Words used throughout:
 

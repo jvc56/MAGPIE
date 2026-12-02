@@ -1410,7 +1410,7 @@ static uint64_t rlamc_test_sim_of(const int num_threads, const char *cgp,
     assert(totals.searches == 0);
   } else {
     assert(totals.searches > 0);
-    assert(totals.samples + totals.cache_misses > 0);
+    assert(totals.samples > 0);
   }
   if (totals_out) {
     *totals_out = totals;
@@ -1825,21 +1825,17 @@ static void test_rlamc_parse_keys(void) {
   assert(on.num_samples == RLAMC_DEFAULT_SAMPLES);
   assert(on.horizon_plies == RLAMC_DEFAULT_PLIES);
   assert(on.margin == RLAMC_DEFAULT_MARGIN);
-  assert(on.alloc == RLAMC_ALLOC_UNIFORM && on.race_z == defaults.race_z);
-  assert(on.switch_margin == 0.0 && !on.share && on.decision_cache);
-  assert(on.universe == 0 && on.static_seeds == RLAMC_DEFAULT_STATIC_SEEDS);
+  assert(on.switch_margin == defaults.switch_margin && on.decision_cache);
   assert(on.lamc_search && on.pool_size == RLAMC_DEFAULT_POOL_SIZE);
-  assert(on.keep == RLAMC_DEFAULT_KEEP && on.rounds == RLAMC_DEFAULT_ROUNDS);
-  assert(on.ucb_beta == defaults.ucb_beta && !on.skip_finish);
+  assert(on.rounds == RLAMC_DEFAULT_ROUNDS && !on.skip_finish);
+  assert(on.universe == 0);
 
   // Integer keys at both ends of their ranges, and past them.
   const RlamcTestIntKey int_keys[] = {
       {"k", 1, RLAMC_MAX_CANDIDATES},     {"m", 1, RLAMC_MAX_SAMPLES},
       {"h", 0, RLAMC_MAX_PLIES},          {"margin", 0, 1000},
-      {"pool", 2, RLAMC_MAX_POOL_SIZE},   {"keep", 1, RLAMC_MAX_POOL_SIZE},
-      {"rounds", 1, RLAMC_MAX_ROUNDS},    {"universe", 0, RLAMC_MAX_UNIVERSE},
-      {"seeds", 1, RLAMC_MAX_CANDIDATES}, {"ebm", 0, RLAMC_MAX_SAMPLES},
-      {"ebpool", 0, RLAMC_MAX_POOL_SIZE}};
+      {"pool", 2, RLAMC_MAX_POOL_SIZE},   {"rounds", 1, RLAMC_MAX_ROUNDS},
+      {"universe", 0, RLAMC_MAX_UNIVERSE}};
   for (int key_idx = 0; key_idx < (int)(sizeof(int_keys) / sizeof(int_keys[0]));
        key_idx++) {
     const RlamcTestIntKey *key = &int_keys[key_idx];
@@ -1859,18 +1855,10 @@ static void test_rlamc_parse_keys(void) {
         parsed = level.margin;
       } else if (strings_equal(key->key, "pool")) {
         parsed = level.pool_size;
-      } else if (strings_equal(key->key, "keep")) {
-        parsed = level.keep;
       } else if (strings_equal(key->key, "rounds")) {
         parsed = level.rounds;
-      } else if (strings_equal(key->key, "universe")) {
-        parsed = level.universe;
-      } else if (strings_equal(key->key, "ebm")) {
-        parsed = level.empty_bag_samples;
-      } else if (strings_equal(key->key, "ebpool")) {
-        parsed = level.empty_bag_pool_size;
       } else {
-        parsed = level.static_seeds;
+        parsed = level.universe;
       }
       assert(parsed == value);
       char *past = get_formatted_string(
@@ -1890,14 +1878,6 @@ static void test_rlamc_parse_keys(void) {
   assert(!rlamc_test_parsed_level("fin=1").skip_finish);
   assert(!rlamc_test_parsed_level("dcache=0").decision_cache);
   assert(rlamc_test_parsed_level("dcache=1").decision_cache);
-  assert(rlamc_test_parsed_level("lamc=0,share=1").share);
-  assert(!rlamc_test_parsed_level("share=0").share);
-  assert(on.empty_bag_samples == 1 && on.empty_bag_pool_size == 16);
-  assert(rlamc_test_parsed_level("ebm=0").empty_bag_samples == 0);
-  assert(rlamc_test_parsed_level("ebm=2").empty_bag_samples == 2);
-  assert(rlamc_test_parsed_level("ebpool=0").empty_bag_pool_size == 0);
-  assert(rlamc_test_parsed_level("ebpool=2").empty_bag_pool_size == 2);
-  assert(rlamc_test_spec_rejected("ebpool=1"));
   assert(!on.pre_endgame);
   assert(rlamc_test_parsed_level("peg=1").pre_endgame);
   assert(!rlamc_test_parsed_level("peg=0").pre_endgame);
@@ -1906,7 +1886,14 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_spec_rejected("lowbag=1"));
   assert(rlamc_test_spec_rejected("eg=4"));
   assert(rlamc_test_spec_rejected("pegk=16"));
-  const char *const switches[] = {"lamc", "fin", "dcache", "share"};
+  // Settings made constants or dropped.
+  const char *const gone[] = {"keep=3",    "seeds=3",    "beta=1", "ebm=1",
+                              "ebpool=16", "alloc=race", "z=2",    "share=1"};
+  for (int gone_idx = 0; gone_idx < (int)(sizeof(gone) / sizeof(gone[0]));
+       gone_idx++) {
+    assert(rlamc_test_spec_rejected(gone[gone_idx]));
+  }
+  const char *const switches[] = {"lamc", "fin", "dcache", "peg"};
   const char *const bad_values[] = {"2", "-1", "x"};
   for (int switch_idx = 0;
        switch_idx < (int)(sizeof(switches) / sizeof(switches[0]));
@@ -1919,18 +1906,9 @@ static void test_rlamc_parse_keys(void) {
     }
   }
 
-  // Real-valued keys.
-  assert(rlamc_test_parsed_level("z=2.5").race_z == 2.5);
+  // The real-valued key.
   assert(rlamc_test_parsed_level("switch=-0.25").switch_margin == -0.25);
-  assert(rlamc_test_parsed_level("beta=0").ucb_beta == 0.0);
-  assert(rlamc_test_spec_rejected("z=x"));
   assert(rlamc_test_spec_rejected("switch=x"));
-  assert(rlamc_test_spec_rejected("beta=x"));
-
-  // alloc: uniform or race.
-  assert(rlamc_test_parsed_level("alloc=race").alloc == RLAMC_ALLOC_RACE);
-  assert(rlamc_test_parsed_level("alloc=uniform").alloc == RLAMC_ALLOC_UNIFORM);
-  assert(rlamc_test_spec_rejected("alloc=x"));
 
   // plies: plies 0 to RLAMC_MAX_PLY_INDEX joined by '+'.
   assert(rlamc_test_parsed_level("plies=0").plies_mask == 1U);
@@ -1959,9 +1937,8 @@ static void test_rlamc_parse_keys(void) {
 static void test_rlamc_parse(void) {
   RlamcArgs args;
   ErrorStack *error_stack = error_stack_create();
-  rlamc_args_parse("plies=0+2,k=4,m=3,h=2,margin=12,alloc=race,z=1.5,"
-                   "switch=0.01",
-                   &args, error_stack);
+  rlamc_args_parse("plies=0+2,k=4,m=3,h=2,margin=12,switch=0.01", &args,
+                   error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.enabled);
   assert(args.depth == 1);
@@ -1970,8 +1947,6 @@ static void test_rlamc_parse(void) {
   assert(args.levels[0].num_samples == 3);
   assert(args.levels[0].horizon_plies == 2);
   assert(args.levels[0].margin == 12);
-  assert(args.levels[0].alloc == RLAMC_ALLOC_RACE);
-  assert(args.levels[0].race_z == 1.5);
   assert(args.levels[0].switch_margin == 0.01);
   // Levels: each starts from the one before it.
   rlamc_args_parse("plies=0+1,lamc=1,m=6/plies=0,m=2", &args, error_stack);
@@ -1986,40 +1961,25 @@ static void test_rlamc_parse(void) {
   rlamc_args_parse("plies=0,lamc=1,fin=0", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.levels[0].skip_finish);
-  // Defaults: plies=0+1+2, lamc=1, dcache=1, m=4, h=5, fin=1, ebm=1,
-  // ebpool=16.
+  // Defaults: plies=0+1+2, lamc=1, dcache=1, m=4, h=5, fin=1, pool=8,
+  // rounds=3.
   rlamc_args_parse("on", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(args.enabled && args.depth == 1);
   assert(args.levels[0].plies_mask == 7U);
   assert(!args.levels[0].pre_endgame);
-  assert(args.levels[0].empty_bag_samples == 1);
-  assert(args.levels[0].empty_bag_pool_size == 16);
+  assert(args.levels[0].pool_size == 8 && args.levels[0].rounds == 3);
   assert(args.levels[0].lamc_search);
   assert(args.levels[0].decision_cache);
   assert(args.levels[0].num_samples == 4);
-  assert(args.levels[0].horizon_plies == 5);
-  assert(!args.levels[0].skip_finish);
-  // A shared search values every candidate after one reply, so its rollouts
-  // of a candidate that empties the bag stop there too.
-  rlamc_args_parse("plies=0+1,lamc=0,k=5,m=4,share=1", &args, error_stack);
-  assert(error_stack_is_empty(error_stack));
-  assert(args.levels[0].share);
-  assert(args.levels[0].horizon_plies == 1);
-  assert(args.levels[0].skip_finish);
-  // A LAMC search ignores share, so its rollouts keep their horizon and
-  // finish.
-  rlamc_args_parse("share=1,h=5", &args, error_stack);
-  assert(error_stack_is_empty(error_stack));
-  assert(args.levels[0].lamc_search);
   assert(args.levels[0].horizon_plies == 5);
   assert(!args.levels[0].skip_finish);
   rlamc_args_parse("off", &args, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(!args.enabled);
   const char *const bad[] = {
-      "k=0",   "plies=",  "m=x",         "alloc=fast",          "q=1",
-      "k",     "k=2/k=0", "share=1/k=2", "m=1/m=1/m=1/m=1/m=1", "pair=2",
+      "k=0",   "plies=",  "m=x",     "alloc=fast",          "q=1",
+      "k",     "k=2/k=0", "share=1", "m=1/m=1/m=1/m=1/m=1", "pair=2",
       "dyn=1", "fin=2",   "cv=1"};
   for (int bad_idx = 0; bad_idx < (int)(sizeof(bad) / sizeof(bad[0]));
        bad_idx++) {
@@ -3010,31 +2970,23 @@ static int rlamc_test_evaluated_plays(const char *spec, const bool empty_bag,
   return num_evaluated;
 }
 
-// At an empty bag, ebm and ebpool take the place of m and pool. With ebm=1
-// and ebpool=32 the three rounds evaluate 32 plays, then 29 new ones each
-// (keep 3): 90 plays, none given more than one rollout a round; with
-// ebpool=16 (the default), 16 + 13 + 13 = 42; with both 0, m and pool, at
-// most 18. With tiles in the bag the search is unchanged.
+// At an empty bag, RLAMC_EMPTY_BAG_SAMPLES and RLAMC_EMPTY_BAG_POOL_SIZE take
+// the place of m and pool: the three rounds evaluate 16 plays, then 13 new
+// ones each (keep 3), 42 plays, none given more than one rollout a round,
+// whatever m and pool are. With tiles in the bag, m and pool hold: the
+// default pool of 8 and 5 new plays a round, at most 18.
 static void test_rlamc_lamc_empty_bag_pool(void) {
   int most_rollouts = 0;
   int num_plays = 0;
-  const char *plain = "plies=0,lamc=1,dcache=0,ebm=0,ebpool=0";
-  const char *wide = "plies=0,lamc=1,dcache=0,ebm=1,ebpool=32";
-  const int plain_empty =
-      rlamc_test_evaluated_plays(plain, true, &most_rollouts, &num_plays);
-  assert(num_plays > 90 && plain_empty <= 18 && most_rollouts > 3);
-  const int wide_empty =
-      rlamc_test_evaluated_plays(wide, true, &most_rollouts, &num_plays);
-  assert(wide_empty == 90 && most_rollouts <= 3);
-  const int narrower_empty = rlamc_test_evaluated_plays(
-      "plies=0,lamc=1,dcache=0", true, &most_rollouts, &num_plays);
-  assert(narrower_empty == 42 && most_rollouts <= 3);
-  const int plain_tiles =
-      rlamc_test_evaluated_plays(plain, false, &most_rollouts, &num_plays);
-  const int plain_most = most_rollouts;
-  const int wide_tiles =
-      rlamc_test_evaluated_plays(wide, false, &most_rollouts, &num_plays);
-  assert(wide_tiles == plain_tiles && most_rollouts == plain_most);
+  const int empty = rlamc_test_evaluated_plays("plies=0,lamc=1,dcache=0", true,
+                                               &most_rollouts, &num_plays);
+  assert(num_plays > 42 && empty == 42 && most_rollouts <= 3);
+  const int other_settings = rlamc_test_evaluated_plays(
+      "plies=0,lamc=1,dcache=0,m=6,pool=4", true, &most_rollouts, &num_plays);
+  assert(other_settings == 42 && most_rollouts <= 3);
+  const int tiles = rlamc_test_evaluated_plays("plies=0,lamc=1,dcache=0", false,
+                                               &most_rollouts, &num_plays);
+  assert(tiles <= 18 && most_rollouts > 3);
 }
 
 // A probe for a depth 1 LAMC search (lamc=1) of the position of cgp (a cgp
@@ -3113,7 +3065,7 @@ static void test_rlamc_lamc_chooses_by_posterior(void) {
   rlamc_test_gap_probe_destroy(&probe);
 }
 
-// The first pool of a depth 1 LAMC search: the top static_seeds plays by
+// The first pool of a depth 1 LAMC search: the top RLAMC_STATIC_SEEDS plays by
 // static equity, then plays chosen one at a time as far as possible in the
 // play embedding from those chosen before, so that the first fit sees plays
 // unlike the top static ones. After one round the evaluated plays are that
@@ -3125,7 +3077,7 @@ static void test_rlamc_lamc_first_pool_spreads(void) {
   rlamc_test_lamc_probe_create(&probe, "cgp " JOSH2_CGP,
                                "plies=0,lamc=1,rounds=1,dcache=0");
   const int pool_size = probe.args.levels[0].pool_size;
-  const int num_seeds = probe.args.levels[0].static_seeds;
+  const int num_seeds = RLAMC_STATIC_SEEDS;
   assert(num_seeds > 1 && num_seeds < pool_size);
   rlamc_choose_move(probe.worker, &probe.args, &probe.eval, probe.game, 1,
                     NULL);
@@ -3534,27 +3486,27 @@ static void test_rlamc_lamc_fit_chooses_length_scale(void) {
   rlamc_test_gap_probe_destroy(&probe);
 }
 
-// After a round, a depth 1 LAMC search keeps its keep best evaluated plays by
-// the surrogate's mean and fills the rest of the next pool with the
+// After a round, a depth 1 LAMC search keeps its RLAMC_KEEP best evaluated
+// plays by the surrogate's mean and fills the rest of the next pool with the
 // unevaluated plays of highest upper confidence bound (the surrogate's mean
-// plus ucb_beta standard deviations), highest first. The state after r
+// plus RLAMC_UCB_BETA standard deviations), highest first. The state after r
 // rounds is an r-round search's; the plays an (r+1)-round search with the
 // same seed keeps and adds are checked against a brute-force ranking of
 // every play by that state, which also checks the scan that skips plays
 // whose bound cannot reach the pool. After the first round the surrogate is
 // often nearly flat, its deviation the same at every play, so later rounds
 // are checked too: at some of them, ranking by the lower bound (the mean
-// less ucb_beta deviations) would add other plays.
+// less RLAMC_UCB_BETA deviations) would add other plays.
 static void test_rlamc_lamc_rounds_propose_by_upper_bound(void) {
   RlamcTestGapProbe probe;
   rlamc_test_lamc_probe_create(&probe, "cgp " JOSH2_CGP,
                                "plies=0,lamc=1,dcache=0");
   const RlamcLevel *level = &probe.args.levels[0];
   const int pool_size = level->pool_size;
-  const int keep = level->keep;
+  const int keep = RLAMC_KEEP;
   const int num_new = pool_size - keep;
   const int samples_each = level->num_samples;
-  assert(keep > 0 && num_new > 0 && level->ucb_beta > 0.0);
+  assert(keep > 0 && num_new > 0);
   int bounds_differ = 0;
   int *first_evaluated = malloc_or_die(sizeof(int) * RLAMC_MAX_EVALUATED);
   int *first_counts = malloc_or_die(sizeof(int) * RLAMC_MAX_EVALUATED);
@@ -3581,7 +3533,7 @@ static void test_rlamc_lamc_rounds_propose_by_upper_bound(void) {
         rlamc_get_posterior(probe.worker, play_idx, &means[eval_idx], NULL);
         kept[eval_idx] = false;
       }
-      // The keep best evaluated plays by the surrogate's mean.
+      // The RLAMC_KEEP best evaluated plays by the surrogate's mean.
       for (int kept_idx = 0; kept_idx < keep; kept_idx++) {
         int best = -1;
         for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
@@ -3595,10 +3547,10 @@ static void test_rlamc_lamc_rounds_propose_by_upper_bound(void) {
       // highest first, and of highest lower bound, which a search that
       // proposed by the wrong side of the bound would take.
       int expected_new[RLAMC_MAX_POOL_SIZE];
-      rlamc_test_top_bounds(&probe, is_evaluated, level->ucb_beta, num_new,
+      rlamc_test_top_bounds(&probe, is_evaluated, RLAMC_UCB_BETA, num_new,
                             expected_new);
       int lower_new[RLAMC_MAX_POOL_SIZE];
-      rlamc_test_top_bounds(&probe, is_evaluated, -level->ucb_beta, num_new,
+      rlamc_test_top_bounds(&probe, is_evaluated, -RLAMC_UCB_BETA, num_new,
                             lower_new);
       free(is_evaluated);
       for (int new_idx = 0; new_idx < num_new; new_idx++) {
@@ -3939,14 +3891,13 @@ void test_rlamc(void) {
       {lamc_off, "off"},
       {lamc_off, "on"},
       {lamc_off, "plies=0,lamc=0,k=4,m=3,h=1,dcache=0"},
-      {lamc_off, "plies=0+1,lamc=0,k=3,m=2,h=2,alloc=race,z=1,dcache=0"},
-      {lamc_off, "plies=0+1,lamc=0,k=5,m=4,share=1,dcache=0"},
+      {lamc_off, "plies=0+1,lamc=0,k=3,m=2,h=2,dcache=0"},
       {lamc_off, "plies=0+1,lamc=0,k=4,m=3,dcache=1"},
-      {lamc_off, "plies=0,lamc=1,pool=5,keep=2,rounds=3,m=2,dcache=0"},
+      {lamc_off, "plies=0,lamc=1,pool=5,rounds=3,m=2,dcache=0"},
       {lamc_off,
        "plies=0,lamc=0,k=3,m=2,h=1,dcache=0/plies=0,k=2,m=1,dcache=1"},
       {lamc_off,
-       "plies=0,lamc=1,pool=4,keep=2,rounds=2,m=2,dcache=1/plies=0,lamc=0,k=2"},
+       "plies=0,lamc=1,pool=4,rounds=2,m=2,dcache=1/plies=0,lamc=0,k=2"},
       // The user's defaults, at fewer iterations: the depth 0 search's first
       // round and BAI's minimum.
       {"-lamc true -lamcpool 8 -lamcfinalstatic 2 -sfinish true -iterations 60",
@@ -4009,8 +3960,7 @@ void test_rlamc_bench(void) {
   const SimResults *sim_results = config_get_sim_results(config);
   printf(
       "RB %.3f s, %llu rollouts, RLAMC searches %llu, candidates %.2f, "
-      "switched %.1f%%, samples %llu, cache hits %llu misses %llu "
-      "(%.1f%% hit), decision hits %llu, inner searches %llu, "
+      "switched %.1f%%, samples %llu, decision hits %llu, inner searches %llu, "
       "finishes %llu (hits %llu), static rollouts %llu (hits %llu)\n",
       seconds, (unsigned long long)sim_results_get_iteration_count(sim_results),
       (unsigned long long)totals.searches,
@@ -4019,12 +3969,7 @@ void test_rlamc_bench(void) {
       totals.searches
           ? 100.0 * (double)totals.switched / (double)totals.searches
           : 0.0,
-      (unsigned long long)totals.samples, (unsigned long long)totals.cache_hits,
-      (unsigned long long)totals.cache_misses,
-      (totals.cache_hits + totals.cache_misses) > 0
-          ? 100.0 * (double)totals.cache_hits /
-                (double)(totals.cache_hits + totals.cache_misses)
-          : 0.0,
+      (unsigned long long)totals.samples,
       (unsigned long long)totals.decision_hits,
       (unsigned long long)totals.inner_searches,
       (unsigned long long)totals.finishes,

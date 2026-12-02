@@ -41,14 +41,8 @@
 #include <string.h>
 
 enum {
-  // Rounds every candidate gets before a race may drop any.
-  RLAMC_RACE_MIN_ROUNDS = 2,
-  // The shared cache's entries, a power of 2, and the most probes a lookup
-  // makes before it gives up and computes the entry again.
+  // The decision cache's entries, a power of 2.
   RLAMC_CACHE_BITS = 14,
-  RLAMC_CACHE_PROBES = 8,
-  // The most tiles a pool holds.
-  RLAMC_MAX_POOL = 1024,
   // The most static plies a recursive rollout plays to finish a game, and the
   // ply it tells the census they are (past any the census serves).
   RLAMC_FINISH_MAX_PLIES = 40,
@@ -73,16 +67,6 @@ enum {
 #define RLAMC_LENGTH_SCALE 1.5
 // The relative slack on the LAMC search's bound on upper confidence bounds.
 #define RLAMC_BOUND_SLACK 1e-9
-
-// One cached reply: the replying player's best play to a board, from one
-// sample's racks.
-typedef struct RlamcReply {
-  // The reply's score plus the value of the leave it keeps.
-  Equity equity;
-  // After the reply: tiles in the bag, and on the replier's rack.
-  uint8_t bag_after;
-  uint8_t replier_rack_after;
-} RlamcReply;
 
 // A play and its standardized static equity, for ordering plays by the LAMC
 // search's prior mean.
@@ -133,19 +117,11 @@ struct RlamcWorker {
   Move peg_chosen;
   uint64_t *peg_keys;
   Move *peg_moves;
-  // Per candidate: whether it is still in the race, and its utility sums.
-  bool alive[RLAMC_MAX_CANDIDATES];
+  // Per candidate of a top-k search: its utility sum.
   double sums[RLAMC_MAX_CANDIDATES];
-  int counts[RLAMC_MAX_CANDIDATES];
-  // Per candidate and round: the utilities, for paired differences.
-  double *values;
-  int values_capacity;
   Move chosen;
-  // The shared cache: keys, and num_samples replies per entry.
+  // The sim's seed, which seeds the decision cache's searches.
   uint64_t sim_seed;
-  uint64_t *cache_keys;
-  RlamcReply *cache_replies;
-  int cache_samples;
   // Whether the worker's game holds the search's position.
   bool game_is_current;
   // The census that steers the sim's rollouts, if one does, the thread's
@@ -215,8 +191,6 @@ static _Atomic uint64_t rlamc_total_inner_searches;
 static _Atomic uint64_t rlamc_total_samples;
 static _Atomic uint64_t rlamc_total_candidates;
 static _Atomic uint64_t rlamc_total_switched;
-static _Atomic uint64_t rlamc_total_cache_hits;
-static _Atomic uint64_t rlamc_total_cache_misses;
 static _Atomic uint64_t rlamc_total_decision_hits;
 static _Atomic uint64_t rlamc_total_finishes;
 static _Atomic uint64_t rlamc_total_finish_hits;
@@ -229,8 +203,6 @@ void rlamc_totals_reset(void) {
   atomic_store(&rlamc_total_samples, 0);
   atomic_store(&rlamc_total_candidates, 0);
   atomic_store(&rlamc_total_switched, 0);
-  atomic_store(&rlamc_total_cache_hits, 0);
-  atomic_store(&rlamc_total_cache_misses, 0);
   atomic_store(&rlamc_total_decision_hits, 0);
   atomic_store(&rlamc_total_finishes, 0);
   atomic_store(&rlamc_total_finish_hits, 0);
@@ -245,8 +217,6 @@ RlamcTotals rlamc_get_totals(void) {
       .samples = atomic_load(&rlamc_total_samples),
       .candidates = atomic_load(&rlamc_total_candidates),
       .switched = atomic_load(&rlamc_total_switched),
-      .cache_hits = atomic_load(&rlamc_total_cache_hits),
-      .cache_misses = atomic_load(&rlamc_total_cache_misses),
       .decision_hits = atomic_load(&rlamc_total_decision_hits),
       .finishes = atomic_load(&rlamc_total_finishes),
       .finish_hits = atomic_load(&rlamc_total_finish_hits),
@@ -278,12 +248,7 @@ static RlamcWorker *rlamc_worker_create_level(const Game *game,
   worker->peg_reply_list = NULL;
   worker->peg_keys = NULL;
   worker->peg_moves = NULL;
-  worker->values = NULL;
-  worker->values_capacity = 0;
   worker->sim_seed = 0;
-  worker->cache_keys = NULL;
-  worker->cache_replies = NULL;
-  worker->cache_samples = 0;
   worker->game_is_current = false;
   worker->census_worker = NULL;
   worker->census = NULL;
@@ -342,10 +307,6 @@ void rlamc_worker_reset(RlamcWorker *worker, const uint64_t sim_seed) {
   if (worker->inner != NULL) {
     rlamc_worker_reset(worker->inner, sim_seed);
   }
-  if (worker->cache_keys != NULL) {
-    memset(worker->cache_keys, 0,
-           sizeof(uint64_t) * ((size_t)1 << RLAMC_CACHE_BITS));
-  }
   if (worker->decision_keys != NULL) {
     memset(worker->decision_keys, 0,
            sizeof(uint64_t) * ((size_t)1 << RLAMC_CACHE_BITS));
@@ -376,9 +337,6 @@ void rlamc_worker_destroy(RlamcWorker *worker) {
   move_list_destroy(worker->peg_reply_list);
   free(worker->peg_keys);
   free(worker->peg_moves);
-  free(worker->values);
-  free(worker->cache_keys);
-  free(worker->cache_replies);
   free(worker->decision_keys);
   free(worker->decision_moves);
   free(worker->finish_keys);
@@ -596,29 +554,6 @@ static uint64_t rlamc_board_hash(const Board *board) {
         hash ^= rlamc_square_hash(row, col, letter);
       }
     }
-  }
-  return hash;
-}
-
-// The hash of the board move leaves, from the hash of the board it is
-// played on. Exchanges and passes leave the board as it is.
-static uint64_t rlamc_board_hash_after(const uint64_t board_hash,
-                                       const Move *move) {
-  if (move_get_type(move) != GAME_EVENT_TILE_PLACEMENT_MOVE) {
-    return board_hash;
-  }
-  uint64_t hash = board_hash;
-  const int row_start = move_get_row_start(move);
-  const int col_start = move_get_col_start(move);
-  const bool vertical = move_get_dir(move) == BOARD_VERTICAL_DIRECTION;
-  for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
-    const MachineLetter letter = move_get_tile(move, tile_idx);
-    if (letter == PLAYED_THROUGH_MARKER) {
-      continue;
-    }
-    const int row = vertical ? row_start + tile_idx : row_start;
-    const int col = vertical ? col_start : col_start + tile_idx;
-    hash ^= rlamc_square_hash(row, col, letter);
   }
   return hash;
 }
@@ -1126,29 +1061,6 @@ static double rlamc_rollout(RlamcWorker *worker, const RlamcLevel *args,
   return utility;
 }
 
-// Whether candidate cand_idx trails the leader by more than race_z standard
-// errors of their paired difference over the rounds played.
-static bool rlamc_trails(const RlamcWorker *worker, const int cand_idx,
-                         const int leader_idx, const int rounds,
-                         const double race_z) {
-  const double *values = worker->values;
-  double sum = 0.0;
-  double sum_sq = 0.0;
-  for (int round = 0; round < rounds; round++) {
-    const double diff = values[round * RLAMC_MAX_CANDIDATES + cand_idx] -
-                        values[round * RLAMC_MAX_CANDIDATES + leader_idx];
-    sum += diff;
-    sum_sq += diff * diff;
-  }
-  const double mean = sum / rounds;
-  double variance = (sum_sq - sum * mean) / (rounds - 1);
-  if (variance < 0.0) {
-    variance = 0.0;
-  }
-  const double se = sqrt(variance / rounds);
-  return mean + race_z * se < 0.0;
-}
-
 // Chooses among the worker's candidates by plain recursive rollouts, from the
 // position in the worker's game.
 static const Move *rlamc_choose_plain(RlamcWorker *worker,
@@ -1157,61 +1069,25 @@ static const Move *rlamc_choose_plain(RlamcWorker *worker,
                                       const uint64_t seed,
                                       BestMoveCarry *carry) {
   const int num_candidates = worker->num_candidates;
-  const int rounds_capacity = args->num_samples * RLAMC_MAX_CANDIDATES;
-  if (worker->values_capacity < rounds_capacity) {
-    free(worker->values);
-    worker->values = malloc_or_die(sizeof(double) * (size_t)rounds_capacity);
-    worker->values_capacity = rounds_capacity;
-  }
   for (int cand_idx = 0; cand_idx < num_candidates; cand_idx++) {
-    worker->alive[cand_idx] = true;
     worker->sums[cand_idx] = 0.0;
-    worker->counts[cand_idx] = 0;
   }
-  int num_alive = num_candidates;
   uint64_t samples = 0;
-  for (int round = 0; round < args->num_samples && num_alive > 1; round++) {
+  for (int round = 0; round < args->num_samples; round++) {
     const uint64_t sample_seed = rlamc_mix(seed + (uint64_t)round);
     for (int cand_idx = 0; cand_idx < num_candidates; cand_idx++) {
-      if (!worker->alive[cand_idx]) {
-        continue;
-      }
-      const double value =
+      worker->sums[cand_idx] +=
           rlamc_rollout(worker, args, eval, &worker->candidates[cand_idx],
                         sample_seed, carry);
-      worker->values[round * RLAMC_MAX_CANDIDATES + cand_idx] = value;
-      worker->sums[cand_idx] += value;
-      worker->counts[cand_idx]++;
       samples++;
-    }
-    if (args->alloc == RLAMC_ALLOC_RACE && round + 1 >= RLAMC_RACE_MIN_ROUNDS) {
-      int leader = -1;
-      for (int cand_idx = 0; cand_idx < num_candidates; cand_idx++) {
-        if (worker->alive[cand_idx] &&
-            (leader < 0 || worker->sums[cand_idx] > worker->sums[leader])) {
-          leader = cand_idx;
-        }
-      }
-      for (int cand_idx = 0; cand_idx < num_candidates; cand_idx++) {
-        if (cand_idx != leader && worker->alive[cand_idx] &&
-            rlamc_trails(worker, cand_idx, leader, round + 1, args->race_z)) {
-          worker->alive[cand_idx] = false;
-          num_alive--;
-        }
-      }
     }
   }
   atomic_fetch_add_explicit(&rlamc_total_samples, samples,
                             memory_order_relaxed);
-  // Every candidate alive at the end has the same count; the others dropped
-  // out behind one of them.
   int best = -1;
   double best_value = 0.0;
   for (int cand_idx = 0; cand_idx < num_candidates; cand_idx++) {
-    if (!worker->alive[cand_idx]) {
-      continue;
-    }
-    double value = worker->sums[cand_idx] / worker->counts[cand_idx];
+    double value = worker->sums[cand_idx] / args->num_samples;
     if (cand_idx != 0) {
       value -= args->switch_margin;
     }
@@ -1220,230 +1096,6 @@ static const Move *rlamc_choose_plain(RlamcWorker *worker,
       best_value = value;
     }
   }
-  if (best != 0) {
-    atomic_fetch_add_explicit(&rlamc_total_switched, 1, memory_order_relaxed);
-  }
-  move_copy(&worker->chosen, &worker->candidates[best]);
-  return &worker->chosen;
-}
-
-// The tiles a placement takes from the bag's count: the tiles it places. An
-// exchange or a pass leaves the bag's count as it is.
-static int rlamc_tiles_drawn(const Move *move) {
-  return move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE
-             ? move_get_tiles_played(move)
-             : 0;
-}
-
-typedef struct RlamcTilePriority {
-  uint64_t priority;
-  MachineLetter letter;
-} RlamcTilePriority;
-
-static int rlamc_compare_priorities(const void *a, const void *b) {
-  const uint64_t first_priority = ((const RlamcTilePriority *)a)->priority;
-  const uint64_t second_priority = ((const RlamcTilePriority *)b)->priority;
-  if (first_priority < second_priority) {
-    return -1;
-  }
-  return first_priority > second_priority ? 1 : 0;
-}
-
-// Fills the replies of the board in the worker's game, whose player on turn
-// is the replier and whose bag and racks hold every tile not on the board:
-// for each sample, the replier's rack and the other player's are the tiles of
-// lowest priority for that sample, and the replier plays its best play.
-static void rlamc_fill_replies(RlamcWorker *worker, const RlamcLevel *args,
-                               RlamcReply *replies, BestMoveCarry *carry) {
-  Game *game = worker->game;
-  const int replier = game_get_player_on_turn_index(game);
-  const int other = 1 - replier;
-  return_rack_to_bag(game, replier);
-  return_rack_to_bag(game, other);
-  const Bag *bag = game_get_bag(game);
-  const LetterDistribution *ld = game_get_ld(game);
-  const int dist_size = ld_get_size(ld);
-  RlamcTilePriority pool[RLAMC_MAX_POOL];
-  const Player *replier_player = game_get_player(game, replier);
-  for (int sample = 0; sample < args->num_samples; sample++) {
-    int pool_size = 0;
-    for (int letter = 0; letter < dist_size; letter++) {
-      const int count = bag_get_letter(bag, (MachineLetter)letter);
-      for (int copy = 0; copy < count && pool_size < RLAMC_MAX_POOL; copy++) {
-        pool[pool_size].priority =
-            rlamc_mix(worker->sim_seed ^ ((uint64_t)sample << 32) ^
-                      ((uint64_t)letter << 12) ^ (uint64_t)copy);
-        pool[pool_size].letter = (MachineLetter)letter;
-        pool_size++;
-      }
-    }
-    qsort(pool, (size_t)pool_size, sizeof(RlamcTilePriority),
-          rlamc_compare_priorities);
-    Rack replier_rack;
-    Rack other_rack;
-    rack_set_dist_size_and_reset(&replier_rack, dist_size);
-    rack_set_dist_size_and_reset(&other_rack, dist_size);
-    int taken = 0;
-    for (; taken < pool_size && taken < RACK_SIZE; taken++) {
-      rack_add_letter(&replier_rack, pool[taken].letter);
-    }
-    for (; taken < pool_size && taken < 2 * RACK_SIZE; taken++) {
-      rack_add_letter(&other_rack, pool[taken].letter);
-    }
-    draw_rack_from_bag(game, replier, &replier_rack);
-    draw_rack_from_bag(game, other, &other_rack);
-    const Move *reply = rlamc_top_play(worker, game, worker->reply_ply, carry);
-    const Equity leave = get_leftover_value_for_move(game, replier, reply);
-    const int leave_tiles =
-        (int)rack_get_total_letters(player_get_rack(replier_player)) -
-        move_get_tiles_played(reply);
-    const int bag_tiles = bag_get_letters(bag);
-    int drawn = rlamc_tiles_drawn(reply);
-    if (drawn > bag_tiles) {
-      drawn = bag_tiles;
-    }
-    replies[sample].equity = move_get_score(reply) + leave;
-    replies[sample].bag_after = (uint8_t)(bag_tiles - drawn);
-    replies[sample].replier_rack_after = (uint8_t)(leave_tiles + drawn);
-    return_rack_to_bag(game, replier);
-    return_rack_to_bag(game, other);
-  }
-}
-
-// The cached replies to the board key names, which the worker's candidate
-// leaves, computed and cached if they are not there yet.
-static const RlamcReply *
-rlamc_get_replies(RlamcWorker *worker, const RlamcLevel *args, const Game *game,
-                  const Move *candidate, const uint64_t key,
-                  BestMoveCarry *carry) {
-  const uint64_t mask = ((uint64_t)1 << RLAMC_CACHE_BITS) - 1;
-  uint64_t slot = key & mask;
-  uint64_t free_slot = UINT64_MAX;
-  for (int probe = 0; probe < RLAMC_CACHE_PROBES; probe++) {
-    const uint64_t probe_slot = (slot + (uint64_t)probe) & mask;
-    if (worker->cache_keys[probe_slot] == key) {
-      atomic_fetch_add_explicit(&rlamc_total_cache_hits, 1,
-                                memory_order_relaxed);
-      return &worker->cache_replies[probe_slot * (uint64_t)args->num_samples];
-    }
-    if (worker->cache_keys[probe_slot] == 0 && free_slot == UINT64_MAX) {
-      free_slot = probe_slot;
-    }
-  }
-  atomic_fetch_add_explicit(&rlamc_total_cache_misses, 1, memory_order_relaxed);
-  // A full neighborhood overwrites its first slot.
-  slot = free_slot != UINT64_MAX ? free_slot : slot;
-  if (!worker->game_is_current) {
-    game_copy(worker->game, game);
-    worker->game_is_current = true;
-  }
-  Game *worker_game = worker->game;
-  game_set_backup_mode(worker_game, BACKUP_MODE_SIMULATION);
-  play_move(candidate, worker_game, NULL);
-  game_set_backup_mode(worker_game, BACKUP_MODE_OFF);
-  RlamcReply *replies =
-      &worker->cache_replies[slot * (uint64_t)args->num_samples];
-  rlamc_fill_replies(worker, args, replies, carry);
-  game_unplay_last_move(worker_game);
-  worker->cache_keys[slot] = key;
-  return replies;
-}
-
-// The value for the player on turn of candidate, which scores score and keeps
-// leave, against the cached replies to the board it leaves. spread is the
-// player's spread before it.
-static double
-rlamc_value_from_replies(const RlamcLevel *args, const RlamcEval *eval,
-                         const RlamcReply *replies, const Equity spread_after,
-                         const Equity leave, const int mover_rack_after) {
-  double sum = 0.0;
-  for (int sample = 0; sample < args->num_samples; sample++) {
-    const RlamcReply *reply = &replies[sample];
-    const Equity spread_plus_leftover = spread_after + leave - reply->equity;
-    // After the reply, the player is on turn again.
-    const double win_pct = (double)win_pct_get(
-        eval->win_pcts, (int)lround(equity_to_double(spread_plus_leftover)),
-        (unsigned int)reply->bag_after, (unsigned int)mover_rack_after,
-        (unsigned int)reply->replier_rack_after);
-    sum +=
-        sim_utility_blend(win_pct, spread_plus_leftover, eval->utility_w_winpct,
-                          eval->utility_w_spread, eval->utility_spread_scale);
-  }
-  return sum / args->num_samples;
-}
-
-// Chooses among the worker's candidates, of the position in game, by shared
-// recursive rollouts; a candidate that would empty the bag gets plain ones.
-static const Move *rlamc_choose_shared(RlamcWorker *worker,
-                                       const RlamcLevel *args,
-                                       const RlamcEval *eval, const Game *game,
-                                       const uint64_t seed,
-                                       BestMoveCarry *carry) {
-  if (worker->cache_keys == NULL ||
-      worker->cache_samples != args->num_samples) {
-    free(worker->cache_keys);
-    free(worker->cache_replies);
-    const size_t entries = (size_t)1 << RLAMC_CACHE_BITS;
-    worker->cache_keys = calloc_or_die(entries, sizeof(uint64_t));
-    worker->cache_replies =
-        malloc_or_die(sizeof(RlamcReply) * entries * (size_t)args->num_samples);
-    worker->cache_samples = args->num_samples;
-  }
-  const int mover = game_get_player_on_turn_index(game);
-  const Player *mover_player = game_get_player(game, mover);
-  const Equity spread = player_get_score(mover_player) -
-                        player_get_score(game_get_player(game, 1 - mover));
-  const int bag_tiles = bag_get_letters(game_get_bag(game));
-  const uint64_t board_hash =
-      rlamc_board_hash(game_get_board(game)) ^
-      rlamc_mix(0x5851F42D4C957F2DULL + (uint64_t)(1 - mover));
-  int best = 0;
-  double best_value = 0.0;
-  uint64_t samples = 0;
-  for (int cand_idx = 0; cand_idx < worker->num_candidates; cand_idx++) {
-    const Move *candidate = &worker->candidates[cand_idx];
-    int drawn = rlamc_tiles_drawn(candidate);
-    double value;
-    if (bag_tiles - drawn < 1) {
-      // The bag empties: the other player's rack is no longer hidden.
-      if (!worker->game_is_current) {
-        game_copy(worker->game, game);
-        worker->game_is_current = true;
-      }
-      double sum = 0.0;
-      for (int sample = 0; sample < args->num_samples; sample++) {
-        sum += rlamc_rollout(worker, args, eval, candidate,
-                             rlamc_mix(seed + (uint64_t)sample), carry);
-      }
-      value = sum / args->num_samples;
-      samples += (uint64_t)args->num_samples;
-    } else {
-      const uint64_t key = rlamc_board_hash_after(board_hash, candidate) | 1ULL;
-      const RlamcReply *replies =
-          rlamc_get_replies(worker, args, game, candidate, key, carry);
-      const Equity leave = get_leftover_value_for_move(game, mover, candidate);
-      const int leave_tiles =
-          (int)rack_get_total_letters(player_get_rack(mover_player)) -
-          move_get_tiles_played(candidate);
-      // An exchange draws as many tiles as it returns.
-      if (move_get_type(candidate) == GAME_EVENT_EXCHANGE) {
-        drawn = move_get_tiles_played(candidate);
-      }
-      const int mover_rack_after = leave_tiles + drawn;
-      value = rlamc_value_from_replies(
-          args, eval, replies, spread + move_get_score(candidate), leave,
-          mover_rack_after > RACK_SIZE ? RACK_SIZE : mover_rack_after);
-    }
-    if (cand_idx != 0) {
-      value -= args->switch_margin;
-    }
-    if (cand_idx == 0 || value > best_value) {
-      best = cand_idx;
-      best_value = value;
-    }
-  }
-  atomic_fetch_add_explicit(&rlamc_total_samples, samples,
-                            memory_order_relaxed);
   if (best != 0) {
     atomic_fetch_add_explicit(&rlamc_total_switched, 1, memory_order_relaxed);
   }
@@ -1591,9 +1243,8 @@ static uint64_t rlamc_sample_pool(RlamcWorker *worker, const RlamcLevel *args,
 // play's bound is at most its prior mean plus the process's bounds on the
 // residual mean and variance, so plays are visited by prior mean, highest
 // first, until even that is below the wanted-th highest bound found.
-static void rlamc_set_upper_bounds(RlamcWorker *worker, const RlamcLevel *args,
-                                   const int num_columns, const int count,
-                                   const int wanted) {
+static void rlamc_set_upper_bounds(RlamcWorker *worker, const int num_columns,
+                                   const int count, const int wanted) {
   for (int play_idx = 0; play_idx < count; play_idx++) {
     worker->upper_bounds[play_idx] = -INFINITY;
   }
@@ -1603,11 +1254,9 @@ static void rlamc_set_upper_bounds(RlamcWorker *worker, const RlamcLevel *args,
   double mean_bound = 0.0;
   double variance_bound = 0.0;
   gp_get_bounds(worker->gp, &mean_bound, &variance_bound);
-  double excess = mean_bound;
-  if (args->ucb_beta > 0.0) {
-    excess +=
-        args->ucb_beta * sqrt(variance_bound > 0.0 ? variance_bound : 0.0);
-  }
+  double excess =
+      mean_bound +
+      RLAMC_UCB_BETA * sqrt(variance_bound > 0.0 ? variance_bound : 0.0);
   // Room for rounding in sums taken in another order.
   excess += RLAMC_BOUND_SLACK * (1.0 + fabs(excess));
   // The wanted highest bounds so far, highest first.
@@ -1629,7 +1278,7 @@ static void rlamc_set_upper_bounds(RlamcWorker *worker, const RlamcLevel *args,
     double variance = 0.0;
     rlamc_posterior(worker, num_columns, play_idx, &mean, &variance);
     const double bound =
-        mean + args->ucb_beta * sqrt(variance > 0.0 ? variance : 0.0);
+        mean + RLAMC_UCB_BETA * sqrt(variance > 0.0 ? variance : 0.0);
     worker->upper_bounds[play_idx] = bound;
     if (num_top < kept_top || bound > top[num_top - 1]) {
       int insert_at = num_top < kept_top ? num_top : kept_top - 1;
@@ -1655,19 +1304,14 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
                                      const RlamcEval *eval, const Game *game,
                                      const uint64_t seed,
                                      BestMoveCarry *carry) {
-  // At an empty bag, the level's empty-bag settings, if it has any, take the
-  // place of its rollouts a play and pool size.
+  // At an empty bag, RLAMC_EMPTY_BAG_SAMPLES and RLAMC_EMPTY_BAG_POOL_SIZE
+  // take the place of the level's rollouts a play and pool size.
   const RlamcLevel *args = level;
   RlamcLevel empty_bag_level;
-  if ((level->empty_bag_samples > 0 || level->empty_bag_pool_size > 0) &&
-      bag_get_letters(game_get_bag(game)) == 0) {
+  if (bag_get_letters(game_get_bag(game)) == 0) {
     empty_bag_level = *level;
-    if (level->empty_bag_samples > 0) {
-      empty_bag_level.num_samples = level->empty_bag_samples;
-    }
-    if (level->empty_bag_pool_size > 0) {
-      empty_bag_level.pool_size = level->empty_bag_pool_size;
-    }
+    empty_bag_level.num_samples = RLAMC_EMPTY_BAG_SAMPLES;
+    empty_bag_level.pool_size = RLAMC_EMPTY_BAG_POOL_SIZE;
     args = &empty_bag_level;
   }
   const MoveList *plays = worker->candidate_list;
@@ -1695,12 +1339,12 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   }
   qsort(worker->equity_order, (size_t)count, sizeof(RlamcEquityRank),
         rlamc_equity_rank_compare);
-  // The first pool: the best static_seeds plays by static equity, then each
-  // time the play farthest from those already picked.
+  // The first pool: the best RLAMC_STATIC_SEEDS plays by static equity, then
+  // each time the play farthest from those already picked.
   int pool[RLAMC_MAX_POOL_SIZE];
   int pool_count = lamc_farthest_points(
       worker->embedding, count, num_columns, NULL,
-      args->pool_size < count ? args->pool_size : count, args->static_seeds,
+      args->pool_size < count ? args->pool_size : count, RLAMC_STATIC_SEEDS,
       worker->min_distance, worker->picked, pool);
   uint64_t samples = 0;
   bool fitted = false;
@@ -1721,7 +1365,7 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
       rlamc_posterior(worker, num_columns, worker->evaluated[eval_idx],
                       &eval_means[eval_idx], NULL);
     }
-    for (int kept = 0; kept < args->keep && kept < worker->num_evaluated;
+    for (int kept = 0; kept < RLAMC_KEEP && kept < worker->num_evaluated;
          kept++) {
       int best = -1;
       double best_mean = -INFINITY;
@@ -1742,13 +1386,13 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
     // The rest: the unevaluated plays of highest upper confidence bound.
     int wanted = 0;
     while (pool_count + wanted < args->pool_size &&
-           worker->num_evaluated + pool_count + wanted - args->keep <
+           worker->num_evaluated + pool_count + wanted - RLAMC_KEEP <
                RLAMC_MAX_EVALUATED) {
       wanted++;
     }
-    rlamc_set_upper_bounds(worker, args, num_columns, count, wanted);
+    rlamc_set_upper_bounds(worker, num_columns, count, wanted);
     while (pool_count < args->pool_size &&
-           worker->num_evaluated + pool_count - args->keep <
+           worker->num_evaluated + pool_count - RLAMC_KEEP <
                RLAMC_MAX_EVALUATED) {
       int best = -1;
       double best_bound = -INFINITY;
@@ -1934,9 +1578,6 @@ rlamc_choose_move_uncached(RlamcWorker *worker, const RlamcLevel *args,
     move_copy(&worker->chosen, &worker->candidates[0]);
     return &worker->chosen;
   }
-  if (args->share) {
-    return rlamc_choose_shared(worker, args, eval, game, seed, carry);
-  }
   game_copy(worker->game, game);
   worker->game_is_current = true;
   return rlamc_choose_plain(worker, args, eval, seed, carry);
@@ -1948,17 +1589,6 @@ static bool rlamc_parse_int(const char *value, const int min, const int max,
   const int parsed = string_to_int(value, error_stack);
   const bool ok =
       error_stack_is_empty(error_stack) && parsed >= min && parsed <= max;
-  error_stack_destroy(error_stack);
-  if (ok) {
-    *out = parsed;
-  }
-  return ok;
-}
-
-static bool rlamc_parse_double(const char *value, double *out) {
-  ErrorStack *error_stack = error_stack_create();
-  const double parsed = string_to_double(value, error_stack);
-  const bool ok = error_stack_is_empty(error_stack);
   error_stack_destroy(error_stack);
   if (ok) {
     *out = parsed;
@@ -2004,22 +1634,15 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   if (strings_iequal(key, "margin")) {
     return rlamc_parse_int(value, 0, 1000, &args->margin);
   }
-  if (strings_iequal(key, "alloc")) {
-    if (strings_iequal(value, "uniform")) {
-      args->alloc = RLAMC_ALLOC_UNIFORM;
-      return true;
-    }
-    if (strings_iequal(value, "race")) {
-      args->alloc = RLAMC_ALLOC_RACE;
-      return true;
-    }
-    return false;
-  }
-  if (strings_iequal(key, "z")) {
-    return rlamc_parse_double(value, &args->race_z);
-  }
   if (strings_iequal(key, "switch")) {
-    return rlamc_parse_double(value, &args->switch_margin);
+    ErrorStack *error_stack = error_stack_create();
+    const double parsed = string_to_double(value, error_stack);
+    const bool ok = error_stack_is_empty(error_stack);
+    error_stack_destroy(error_stack);
+    if (ok) {
+      args->switch_margin = parsed;
+    }
+    return ok;
   }
   if (strings_iequal(key, "lamc")) {
     int lamc = 0;
@@ -2032,14 +1655,8 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   if (strings_iequal(key, "pool")) {
     return rlamc_parse_int(value, 2, RLAMC_MAX_POOL_SIZE, &args->pool_size);
   }
-  if (strings_iequal(key, "keep")) {
-    return rlamc_parse_int(value, 1, RLAMC_MAX_POOL_SIZE, &args->keep);
-  }
   if (strings_iequal(key, "rounds")) {
     return rlamc_parse_int(value, 1, RLAMC_MAX_ROUNDS, &args->rounds);
-  }
-  if (strings_iequal(key, "beta")) {
-    return rlamc_parse_double(value, &args->ucb_beta);
   }
   if (strings_iequal(key, "fin")) {
     int finish = 1;
@@ -2057,20 +1674,8 @@ static bool rlamc_parse_setting(const char *key, const char *value,
     args->pre_endgame = on == 1;
     return true;
   }
-  if (strings_iequal(key, "ebm")) {
-    return rlamc_parse_int(value, 0, RLAMC_MAX_SAMPLES,
-                           &args->empty_bag_samples);
-  }
-  if (strings_iequal(key, "ebpool")) {
-    return rlamc_parse_int(value, 0, RLAMC_MAX_POOL_SIZE,
-                           &args->empty_bag_pool_size) &&
-           args->empty_bag_pool_size != 1;
-  }
   if (strings_iequal(key, "universe")) {
     return rlamc_parse_int(value, 0, RLAMC_MAX_UNIVERSE, &args->universe);
-  }
-  if (strings_iequal(key, "seeds")) {
-    return rlamc_parse_int(value, 1, RLAMC_MAX_CANDIDATES, &args->static_seeds);
   }
   if (strings_iequal(key, "dcache")) {
     int cache = 0;
@@ -2078,14 +1683,6 @@ static bool rlamc_parse_setting(const char *key, const char *value,
       return false;
     }
     args->decision_cache = cache == 1;
-    return true;
-  }
-  if (strings_iequal(key, "share")) {
-    int share = 0;
-    if (!rlamc_parse_int(value, 0, 1, &share)) {
-      return false;
-    }
-    args->share = share == 1;
     return true;
   }
   return false;
@@ -2144,23 +1741,6 @@ void rlamc_args_parse(const char *spec, RlamcArgs *args,
     }
     if (!rlamc_parse_level(string_splitter_get_item(levels, level_idx),
                            &parsed.levels[level_idx], error_stack)) {
-      string_splitter_destroy(levels);
-      return;
-    }
-    // A shared search values a candidate after the other player's reply
-    // alone, so its rollouts of a candidate that empties the bag must stop
-    // there too, unfinished, for the two values to be compared. A LAMC
-    // search ignores share, so its rollouts keep their horizon and finish.
-    if (parsed.levels[level_idx].share &&
-        !parsed.levels[level_idx].lamc_search) {
-      parsed.levels[level_idx].horizon_plies = 1;
-      parsed.levels[level_idx].skip_finish = true;
-    }
-    // A shared search's recursive rollouts play only static replies.
-    if (level_idx > 0 && parsed.levels[level_idx - 1].share) {
-      error_stack_push(error_stack, ERROR_STATUS_RLAMC_BAD_SPEC,
-                       string_duplicate("only the deepest RLAMC level may "
-                                        "share its rollouts"));
       string_splitter_destroy(levels);
       return;
     }

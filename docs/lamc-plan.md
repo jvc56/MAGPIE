@@ -1606,7 +1606,7 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
 ### Options
 
 - `-rlamc <spec>` (and `-rlamc1`, `-rlamc2` in autoplay): `off`; `on`,
-  the defaults (`plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,ebm=1,ebpool=16`;
+  the defaults (`plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`;
   ply 2 and the empty-bag pool joined on 11-30, see [Sim defaults with
   RLAMC](#sim-defaults-with-rlamc); the best
   setting measured had `h=1` and `fin=0`, but before the surrogate fix,
@@ -1614,15 +1614,18 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
   behind the defaults](#measurements-behind-the-defaults));
   or comma-separated `key=value`
   settings that change the defaults: `plies` (joined by `+`; 0 is the
-  reply to the candidate), `k` (candidates), `m` (recursive rollouts each), `h`
-  (static plies after the candidate in a recursive rollout), `margin` (points
-  of static equity below the best), `alloc`
-  (`uniform` or `race`), `z`, `switch`, `share` (0/1), `dcache` (0/1),
-  `lamc` (0/1, with `pool`, `keep`, `rounds`,
-  `beta`), `universe`, `seeds`, `fin`, `ebm` and `ebpool`
-  (at an empty bag, the rollouts a play a round and the pool size in place
-  of `m` and `pool`; 0 keeps them; `ebpool=32` looks at about 90 plays in
-  place of about 42, at about 3 times pool 16's time for that decision).
+  reply to the candidate), `peg` (0/1, a pre-endgame rule for the reply to
+  the candidate at bag 1-2), `dcache` (0/1), and for development `m`
+  (recursive rollouts each), `h` (static plies after the candidate in a
+  recursive rollout), `fin`, `lamc` (0/1, with `pool`, `rounds` and
+  `universe`), `switch`, and for a top-k search `k` (candidates) and
+  `margin` (points of static equity below the best). At an empty bag the
+  LAMC search takes 1 rollout a play a round and a pool of 16 in place of
+  `m` and `pool` (`RLAMC_EMPTY_BAG_*`). On 12-02 `keep`, `seeds`, `beta`,
+  `ebm` and `ebpool` became constants (`RLAMC_KEEP`, `RLAMC_STATIC_SEEDS`,
+  `RLAMC_UCB_BETA`, `RLAMC_EMPTY_BAG_SAMPLES`, `RLAMC_EMPTY_BAG_POOL_SIZE`),
+  and `alloc`, `z` and `share` were removed with the top-k race and reply
+  cache; RLAMC.md, "Still to tune", lists what is left to measure.
   Three keys were removed on 11-30:
   `pair` (1: the LAMC search models the luck its common seeds share) and
   the experimental `ls4` (1: the fits also offer 4 times the length scale)

@@ -25,18 +25,32 @@ enum {
   RLAMC_PEG_BAG = 2,
   RLAMC_MAX_SAMPLES = 4096,
   RLAMC_MAX_PLIES = 16,
-  // The LAMC search's play list when RlamcLevel.universe is 0, and the
-  // most universe may be.
+  // The LAMC search's play list when RlamcLevel.universe is 0 (every play in
+  // practice), and the most universe may be.
   RLAMC_MAX_UNIVERSE = 5000,
-  RLAMC_DEFAULT_STATIC_SEEDS = 3,
   // The LAMC search's bounds and defaults (RlamcLevel.lamc_search).
   RLAMC_MAX_POOL_SIZE = 64,
   RLAMC_MAX_ROUNDS = 32,
   RLAMC_MAX_EVALUATED = 256,
   RLAMC_MAX_COLUMNS = 64,
   RLAMC_DEFAULT_POOL_SIZE = 8,
-  RLAMC_DEFAULT_KEEP = 3,
   RLAMC_DEFAULT_ROUNDS = 3,
+  // The LAMC search's plays kept from one round to the next, best by the
+  // surrogate's mean, and the plays of its first pool taken by static equity
+  // (the rest are spread over the play embedding). Set by hand when depth 1
+  // was built, scaled down from depth 0; 8 static seeds made no difference
+  // (RLAMC.md, "Still to tune").
+  RLAMC_KEEP = 3,
+  RLAMC_STATIC_SEEDS = 3,
+  // At an empty bag the LAMC search takes 1 rollout a play a round, in place
+  // of RlamcLevel.num_samples, and a pool of 16, in place of pool_size: every
+  // rollout of a play is then the same game, so one is its exact value, and
+  // the wider pool looks at more plays, about 42 for 96 rollouts in place of
+  // about 18. At exact values on 171 empty-bag positions it gained +2.5 win%
+  // (SE 0.9) a decision, at about 2.1 times the time of a decision with the
+  // level's own settings (docs/lamc-plan.md, "Sim defaults with RLAMC").
+  RLAMC_EMPTY_BAG_SAMPLES = 1,
+  RLAMC_EMPTY_BAG_POOL_SIZE = 16,
   // Plies at or past this are never recursive.
   RLAMC_MAX_PLY_INDEX = 31,
   // The most levels of recursive search: a level's recursive rollouts may
@@ -50,11 +64,6 @@ enum {
   // have not been gated since (docs/lamc-plan.md, "Measurements behind the
   // defaults"). Ply 2 joined in the bag 4-7 head-to-head of 11-29/11-30.
   RLAMC_DEFAULT_PLIES_MASK = 7,
-  // At an empty bag a LAMC search takes 1 rollout a play a round and a pool
-  // of 16 (see RlamcLevel.empty_bag_samples): about 42 plays for 96 rollouts
-  // in place of about 18.
-  RLAMC_DEFAULT_EMPTY_BAG_SAMPLES = 1,
-  RLAMC_DEFAULT_EMPTY_BAG_POOL_SIZE = 16,
   // Once a rollout's bag holds this many tiles or fewer, the first level
   // searches every ply and the finish for both players, so that no searched
   // play is answered by a static one the search could aim at (RLAMC.md rows
@@ -78,14 +87,10 @@ enum {
   RLAMC_DEFAULT_MARGIN = 30,
 };
 
-typedef enum {
-  // Every candidate gets the same number of recursive rollouts.
-  RLAMC_ALLOC_UNIFORM,
-  // Rollouts go to the candidates still in contention: after each round of
-  // one rollout for every candidate, candidates more than a few standard
-  // errors of their difference behind the best are dropped.
-  RLAMC_ALLOC_RACE,
-} rlamc_alloc_t;
+// The weight of the standard deviation in the upper confidence bound by which
+// the LAMC search adds plays to its pool. It does not touch the final choice,
+// which is by the surrogate's mean. Never tuned at depth 1.
+#define RLAMC_UCB_BETA 1.0
 
 // The settings of one level of recursive search.
 typedef struct RlamcLevel {
@@ -97,27 +102,18 @@ typedef struct RlamcLevel {
   // Top-k (lamc=0): the most plays a recursive search considers, best by
   // static equity first. The LAMC search does not read it.
   int num_candidates;
-  // Recursive rollouts per candidate.
+  // Recursive rollouts per candidate: per play a round for a LAMC search,
+  // rounds of one rollout per candidate for top-k.
   int num_samples;
   // Static plies a recursive rollout plays after its candidate.
   int horizon_plies;
   // Top-k (lamc=0): candidates more than this many points of static equity
   // below the best are not considered. The LAMC search does not read it.
   int margin;
-  rlamc_alloc_t alloc;
-  // With RLAMC_ALLOC_RACE, how many standard errors of the paired
-  // difference behind the leader drop a candidate.
-  double race_z;
   // A candidate other than the best by static equity must beat it by at
-  // least this much recursive utility to be chosen.
+  // least this much recursive utility to be chosen. 0.02 made no difference;
+  // tests set it to read the gap between a search's two best values.
   double switch_margin;
-  // Whether recursive rollouts are shared between searches (see
-  // rlamc.h): a candidate's value is its exact score and leave,
-  // and the other player's best responses to the board it leaves, which are
-  // cached by that board. On a top-k level it sets horizon_plies to 1 and
-  // skip_finish, so that a candidate that empties the bag is also valued
-  // after one reply; a LAMC search ignores it.
-  bool share;
   // Whether a search's decision is cached, by the board, the rack of the
   // player on turn, the spread and the scoreless turns, and the search's
   // recursive rollouts are seeded from that key, so that a decision is the same
@@ -125,37 +121,26 @@ typedef struct RlamcLevel {
   // possible, decisions repeat often.
   bool decision_cache;
   // LAMC search only (lamc_search): the most plays searched, best by static
-  // equity first (RLAMC_MAX_UNIVERSE when 0), and the plays of the first
-  // pool taken by static equity (see below).
+  // equity first (RLAMC_MAX_UNIVERSE when 0). Tests set it to search just
+  // the top few plays.
   int universe;
-  int static_seeds;
   // Whether a recursive search is a LAMC search (as Phase 1's, at the root):
-  // over every play, at most universe of them if universe is set; a first
-  // pool of pool_size plays (static_seeds best by static equity, the rest
-  // spread over the play embedding), num_samples recursive rollouts each a
-  // round; a Gaussian process with a prior mean linear in static equity;
-  // then rounds that keep its best keep plays and add the unevaluated plays
-  // of highest upper confidence bound (ucb_beta standard deviations). The
-  // play is the best evaluated by the surrogate's mean or, with the bag
-  // empty, by its own mean, which is then its exact value.
+  // over every play, at most universe of them if universe is set; a first pool
+  // of pool_size plays (a few best by static equity, the rest spread over the
+  // play embedding), num_samples recursive rollouts each a round; a Gaussian
+  // process with a prior mean linear in static equity; then rounds that keep
+  // its best few plays and add the unevaluated plays of highest upper
+  // confidence bound. The play is the best evaluated by the surrogate's mean
+  // or, with the bag empty, by its own mean, which is then its exact value.
+  // At an empty bag it takes 1 rollout a play and a pool of 16 in place of
+  // num_samples and pool_size. The fixed settings are in rlamc.c.
   bool lamc_search;
   int pool_size;
-  int keep;
   int rounds;
-  double ucb_beta;
   // Whether this depth's rollouts skip the static finish that -sfinish plays
   // from an empty bag, and score the position after their plies as rollouts
   // without -sfinish do.
   bool skip_finish;
-  // A LAMC search's rollouts a play a round and pool size at an empty bag,
-  // in place of num_samples and pool_size; 0 keeps those. Every rollout of a
-  // play is then the same game, so one is its exact value, and a wider pool
-  // looks at more plays (RLAMC_DEFAULT_EMPTY_BAG_*). Against 4 and the
-  // level's pool, an empty-bag decision takes about 2.1 times as long with
-  // the default pool of 16, and about 6.8 times with a pool of 32 (about 90
-  // plays).
-  int empty_bag_samples;
-  int empty_bag_pool_size;
   // First level only: while the bag holds 1 to RLAMC_PEG_BAG tiles, the
   // reply to the sim's candidate (rollout ply 0) is chosen by a pre-endgame
   // rule: of every play of the player on turn, the one whose mean win% is
@@ -182,21 +167,13 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->num_samples = RLAMC_DEFAULT_SAMPLES;
   args->horizon_plies = RLAMC_DEFAULT_PLIES;
   args->margin = RLAMC_DEFAULT_MARGIN;
-  args->alloc = RLAMC_ALLOC_UNIFORM;
-  args->race_z = 2.0;
   args->switch_margin = 0.0;
-  args->share = false;
   args->decision_cache = true;
   args->universe = 0;
-  args->static_seeds = RLAMC_DEFAULT_STATIC_SEEDS;
   args->lamc_search = true;
   args->pool_size = RLAMC_DEFAULT_POOL_SIZE;
-  args->keep = RLAMC_DEFAULT_KEEP;
   args->rounds = RLAMC_DEFAULT_ROUNDS;
-  args->ucb_beta = 1.0;
   args->skip_finish = false;
-  args->empty_bag_samples = RLAMC_DEFAULT_EMPTY_BAG_SAMPLES;
-  args->empty_bag_pool_size = RLAMC_DEFAULT_EMPTY_BAG_POOL_SIZE;
   args->pre_endgame = false;
 }
 

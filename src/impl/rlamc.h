@@ -34,26 +34,6 @@
 //      spread alone by the sim's utility weights, as the sim scores its own
 //      rollouts (without -smarginforecast, which depth 1 does not apply).
 
-// With RlamcLevel.share, a recursive rollout plays only the other player's
-// reply (horizon_plies is 1, with no finish), and the search shares those
-// replies between its candidates and between searches. A candidate's value
-// splits into what depends on the rollout (its score, and the leave it keeps
-// from the player's rack) and what depends only on the board it leaves: the
-// other player's best replies to that board, from racks drawn from the tiles
-// not on it. The replies are cached by the board, so every rollout whose player
-// can make the same play shares them, however its rack differs. Each cached
-// sample j draws its racks by priorities fixed for each tile and j, so that the
-// boards of two candidates, whose unseen tiles differ by the few each one
-// plays, get nearly the same racks: their comparison is on common random
-// numbers. A cache entry is a function of its board and the sim's seed alone,
-// so results do not depend on which thread fills it. A candidate that would
-// empty the bag is valued by plain recursive rollouts instead: then the other
-// player's rack is known to the player on turn.
-//
-// The racks drawn for a cached board come from every tile not on it, so the
-// player on turn's own leave can appear in the other player's rack: an
-// approximation that sharing between racks requires.
-
 typedef struct RlamcWorker RlamcWorker;
 
 // A worker for one thread's rollouts of games like game. The worker's copy
@@ -128,7 +108,7 @@ double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcEval *eval,
 
 // Parses a recursive search spec into args: "off"; "on", which turns recursive
 // rollouts on with the defaults (plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,
-// ebm=1,ebpool=16; see RlamcArgs for where they come from); or levels
+// pool=8,rounds=3; see RlamcArgs for where they come from); or levels
 // separated by '/', each
 // comma-separated key=value settings that change the defaults, which also turn
 // recursive rollouts on. A level starts from the settings of the level before
@@ -137,23 +117,16 @@ double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcEval *eval,
 //   k       candidates            m       samples per candidate
 //   h       static plies after the candidate in a recursive rollout
 //   margin  points of static equity below the best a candidate may be
-//   alloc   uniform or race       z       race_z
 //   switch  switch_margin
-//   share   1 to share recursive rollouts (see above), 0 not to; only for the
-//           deepest level, and only a top-k search (lamc=0) reads it
 //   dcache  1 to cache decisions (RlamcLevel.decision_cache), 0 not to
-//   universe, seeds  RlamcLevel.universe and static_seeds (lamc=1 only):
-//           the most plays searched (5,000 when 0) and the first pool's
-//           plays taken by static equity
+//   universe  the most plays a LAMC search considers (every play when 0)
 //   lamc    1 for a LAMC search over every play (RlamcLevel.lamc_search),
-//           with pool, keep, rounds and beta, seeds and universe; 0 for the
-//           top k plays by static equity (k, margin, alloc, z, share)
+//           with pool, rounds and universe; 0 for the top k plays by static
+//           equity
+//           (k, margin)
 //   fin     0 for rollouts that skip the static finish from an empty bag,
 //           1 (the default) for rollouts that play it (RlamcLevel.skip_finish)
-//   ebm, ebpool  for a LAMC search, rollouts a play a round and pool size
-//           at an empty bag, in place of m and pool (1 and 16 by default;
-//           ebpool=32 looks wider at a higher cost); 0 keeps m and pool
-//           (RlamcLevel.empty_bag_samples and empty_bag_pool_size)
+//   peg     1 for the pre-endgame rule (RlamcLevel.pre_endgame)
 // For example "plies=0+1/plies=0,lamc=0,k=3,m=2" runs a LAMC search at the
 // sim's first two rollout plies, and a search of the top 3 static plays, of 2
 // samples each, at the reply of each of its recursive rollouts.
@@ -170,9 +143,6 @@ typedef struct RlamcTotals {
   uint64_t candidates;
   // Searches whose play was not the top play by static equity.
   uint64_t switched;
-  // Shared searches' candidates found in the cache, and computed.
-  uint64_t cache_hits;
-  uint64_t cache_misses;
   // Searches answered by the decision cache.
   uint64_t decision_hits;
   // Finishes from an empty bag (see SimArgs.finish_endgame), and those found
