@@ -714,9 +714,10 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
     }
 
     const Move *best_play = NULL;
-    if (simmer->rlamc_args.enabled) {
+    if (simmer->rlamc_args.enabled &&
+        simmer->rlamc_args.levels[0].peg_bag > 0) {
       // With 1 to the first level's peg_bag tiles in the bag, RLAMC's
-      // pre-endgame rule, when it has one.
+      // pre-endgame rule.
       best_play = rlamc_pre_endgame_play(simmer_worker->rlamc_worker,
                                          &simmer->rlamc_args,
                                          &simmer->rlamc_eval, game, ply);
