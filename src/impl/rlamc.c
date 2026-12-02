@@ -488,7 +488,11 @@ static void rlamc_generate_candidates(RlamcWorker *worker,
   }
   const Equity best =
       move_get_equity(move_list_get_move(worker->candidate_list, 0));
-  const Equity floor = best - int_to_equity(args->margin);
+  // A pass alone has the sentinel EQUITY_PASS_VALUE, which the margin would
+  // overflow; it is then the only play.
+  const Equity margin = int_to_equity(args->margin);
+  const Equity floor =
+      best < EQUITY_MIN_VALUE + margin ? EQUITY_INITIAL_VALUE : best - margin;
   for (int move_idx = 0; move_idx < count; move_idx++) {
     const Move *move = move_list_get_move(worker->candidate_list, move_idx);
     if (move_idx > 0 && move_get_equity(move) < floor) {
