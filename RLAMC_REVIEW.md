@@ -482,3 +482,18 @@ gave 96 rollouts for 42 (fixed); RlamcWorker.game_is_current was never read
 (removed); RLAMC.md gave RLAMC_PEG_FINAL as 16 (fixed); rlamcpeg printed bag
 plus the unknown rack (fixed); RCR_PEG_TOP's doc said the stages halve to 2
 (fixed); pos-file mode judges one exchange typed in two orders as two plays.
+
+## Loop 2, round 4 (12-02, at 6bfd0806)
+
+9 findings; 1 high verified and confirmed. Nothing else above low.
+
+| id | area | severity | where | finding | status |
+|---|---|---|---|---|---|
+| L2.4.1 | tests | high (harness crash) | `test/rlamc_test.c:488` | rlamccr's judge reused arm A's inference settings, which a sim without inference leaves unset: RCR_SINFER=0 (or -sinfer false in RCR_A) with the default RCR_JUDGE_INFER=1 crashed on a NULL thread control | fixed: the combination is refused |
+
+Low, recorded: an -rlamc level of only commas, and integer values of spaces
+or past the int range (both gone with the spec parser, row 126); the
+analyze report header gives the standard sim's -tlim and
+-minplayiterations; the depth 0 search runs when -lamcfinal is at most
+-lamcfinalstatic; comments in lamc_test.c, rlamc_args.h and rlamc_test.c
+(fixed); pat_test's utility check reads the bag with the unknown rack.

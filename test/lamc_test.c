@@ -1236,7 +1236,7 @@ static void test_lamc_rounds_skip_twins(void) {
 // The search keeps to its share of the sim's rollouts, so that BAI keeps the
 // rest, also when the share is less than a round: with 100 iterations and
 // -lamcexplore 0.1, the first round (8 plays, 3 samples each, 24 rollouts)
-// is cut to the share's 10, and BAI takes the rest.
+// is cut short at the share, and BAI takes the rest.
 static void test_lamc_search_keeps_to_share(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "

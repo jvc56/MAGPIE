@@ -60,9 +60,9 @@
 //                   (default 0: never)
 //   RCR_PEG_NESTED  0: its pre-endgame solves take no nested lookahead
 //                   (default 1, as the CLI)
-//   RCR_PEG_TOP     if 2 or more, its pre-endgame halving stages start from
-//                   this many plays and halve while 2 or more remain (an
-//                   odd count ends at 3; default: the CLI's)
+//   RCR_PEG_TOP     if 2 or more, its pre-endgame stages take this many
+//                   plays, then half as many, rounded down, while 2 or more
+//                   (8: 8, 4, 2; 6: 6, 3; default: the CLI's)
 //   RCR_THREADS     positions solved at once, one thread each (default 10)
 //   RCR_DUMP        1: print each position: the opponent's last play and
 //                   actual rack, and the CGP, the opponent's rack unseen
@@ -1133,6 +1133,13 @@ void test_rlamc_cr(void) {
     config_fill_sim_args(configs[method], NULL, NULL, NULL, NULL,
                          &shared.base_args[method]);
     shared.num_plays[method] = shared.base_args[method].num_plays;
+  }
+  // The judge's inference reuses arm A's inference settings, which a sim
+  // without inference leaves unset.
+  if (shared.judge_infers && !shared.base_args[RCR_METHOD_A].use_inference) {
+    log_fatal("RLAMC continuation regret: RCR_JUDGE_INFER needs the arms to "
+              "infer; set RCR_JUDGE_INFER=0 with RCR_SINFER=0 or -sinfer "
+              "false");
   }
   shared.tt = transposition_table_create(RCR_TT_FRACTION);
   const char *pos_file = rcr_env_string("RCR_POS_FILE", "");

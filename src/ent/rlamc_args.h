@@ -48,8 +48,9 @@ enum {
   // At an empty bag the LAMC search takes 1 rollout a play a round, in place
   // of RlamcLevel.num_samples, and a pool of 16, in place of pool_size: every
   // rollout of a play is then the same game, so one is its exact value, and
-  // the wider pool looks at more plays, 42 (16 and 13 new in each of two more
-  // rounds) for 42 rollouts in place of 18 plays for 96. At exact values on 171
+  // the wider pool looks at more plays, 42 (16, then 13 new and 3 kept in
+  // each of two more rounds) for 48 rollouts, in place of 18 plays for 96. At
+  // exact values on 171
   // empty-bag positions it gained +2.5 win%
   // (SE 0.9) a decision, at about 2.1 times the time of a decision with the
   // level's own settings (docs/lamc-plan.md, "Sim defaults with RLAMC").
