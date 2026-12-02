@@ -67,10 +67,32 @@ section now ends with its outcome where one exists (branch HEAD 1b8581be).
   that follows it (RLAMC.md rows 104-109; PR #1042). Josh chose `lowbag`:
   RLAMC's default becomes `plies=0+1+2,lowbag=1`, so once a rollout's bag
   holds 1 tile or none, every ply and the finish are searched for both
-  players (`lowbag=-1` restores the old behavior). The bag 4-7 batch (60
-  positions) found it level with `0+1+2` and `0+1`, at 1.31 times the time
-  of `0+1`. No head-to-head at equal time (Josh). `minbag` and `eg` stay as
-  keys, off by default.
+  players. The bag 4-7 batch (60 positions) found it level with `0+1+2` and
+  `0+1`, at 1.31 times the time of `0+1`. No head-to-head at equal time
+  (Josh).
+- The pre-endgame rule and the keys of PR #1042 (Josh, 12-02). After the
+  rule's batches (RLAMC.md rows 114-120), Josh reviewed every key and
+  constant the branch adds and took each recommendation:
+  - `lowbag` becomes the constant `RLAMC_LOW_BAG` = 1 (values 1 to 4 and 7
+    measured the same); it can no longer be turned off.
+  - `minbag`, `eg` and `egply` are dropped, with the greedy endgame rule:
+    `minbag` was not chosen, and `eg` gained little against the PEG judge
+    (15.9 to about 13.3) at 1.74 times the time at bag 4-7.
+  - `peg` stays, as `peg=1`, off by default: with 1 or 2 tiles in the bag
+    the reply to the candidate (rollout ply 0 only) is the play of best
+    mean win% over every way the unseen tiles could lie, each played out by
+    static plays. On AEELLNT it brings `0+1+2` from 15.9 to 6.0 from the
+    PEG judge; it costs about 1.15 times the time at bag 7-8 and 3.3 times
+    at bag 4-6, and changed 1 of 24 batch choices.
+  - Its tuning becomes constants: every play (`RLAMC_PEG_MAX_CANDIDATES`,
+    the list's capacity), screened on every 8th scenario with the best 16
+    valued exactly (`RLAMC_PEG_SCREEN`, `RLAMC_PEG_FINAL`), bag 1-2
+    (`RLAMC_PEG_BAG`), win% alone. `pegk`, `pegscreen`, `pegfinal`,
+    `pegply`, `pegeg` and `pegwin` are dropped, and `peglamc`, `pegpool`
+    and `pegrounds` with the LAMC screen, which missed the best play.
+  - The judge harness drops `RCR_RULE` and `RCR_PEG_SIDE`; `RCR_POS_FILE`,
+    `RCR_LAST_MOVE`, `RCR_PEG_BAG`, `RCR_PEG_NESTED`, `RCR_PEG_TOP` and the
+    `rlamcpeg` diagnostic stay.
 
 Words used throughout:
 

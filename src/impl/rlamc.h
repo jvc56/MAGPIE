@@ -93,15 +93,14 @@ static inline bool rlamc_applies(const RlamcArgs *args, const int ply) {
 }
 
 // Whether the sim's rollout chooses its play at ply, with bag tiles in the
-// bag, by a recursive search: at the first level's plies while the bag holds
-// more than its min_bag, and at every ply once it holds its low_bag or fewer.
+// bag, by a recursive search: at the first level's plies, and at every ply
+// once the bag holds RLAMC_LOW_BAG tiles or fewer.
 static inline bool rlamc_applies_at(const RlamcArgs *args, const int ply,
                                     const int bag) {
-  const RlamcLevel *level = &args->levels[0];
-  if (bag <= level->low_bag) {
+  if (bag <= RLAMC_LOW_BAG) {
     return args->enabled;
   }
-  return rlamc_applies(args, ply) && bag > level->min_bag;
+  return rlamc_applies(args, ply);
 }
 
 // The play the player on turn in game makes by a recursive search. game is left
@@ -110,33 +109,26 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
                               const RlamcEval *eval, const Game *game,
                               uint64_t seed, BestMoveCarry *carry);
 
-// With the bag empty and the first level's endgame_candidates, the 2-ply
-// greedy play of the player on turn in game (see RlamcLevel), which the sim's
-// rollouts play in place of their static plays; otherwise NULL. The play
-// stays valid until the worker's next endgame play.
-const Move *rlamc_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
-                               Game *game);
-
-// While the bag holds 1 to the first level's peg_bag tiles, the play of the
-// player on turn in game by the pre-endgame rule (see RlamcLevel), which the
-// sim's rollouts play in place of their searched and static plays at their
-// ply ply (any ply below peg_plies; -1 outside a rollout); otherwise NULL.
-// game is left unchanged. The play stays valid until the worker's next
-// pre-endgame play.
+// With the first level's pre_endgame and 1 to RLAMC_PEG_BAG tiles in the bag,
+// the play of the player on turn in game by the pre-endgame rule (see
+// RlamcLevel), which the sim's rollouts play in place of their searched or
+// static play at ply 0, the reply to the candidate; otherwise NULL. ply is the
+// rollout's ply, -1 outside a rollout, where the rule always applies. game is
+// left unchanged. The play stays valid until the worker's next pre-endgame
+// play.
 const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
                                    const RlamcEval *eval, Game *game, int ply);
 
 // The pre-endgame rule's value of candidate, a play of the player on turn in
-// game with 1 to RLAMC_MAX_PEG_BAG tiles in the bag: its mean utility for
-// that player over the ways the tiles it can't see could lie, each played
-// out (see RlamcLevel.peg_bag). game is left unchanged.
-double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcArgs *args,
-                               const RlamcEval *eval, const Game *game,
-                               const Move *candidate);
+// game with 1 to RLAMC_PEG_BAG tiles in the bag: its mean win% for that
+// player over every way the tiles it can't see could lie, each played out
+// (see RlamcLevel.pre_endgame). game is left unchanged.
+double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcEval *eval,
+                               const Game *game, const Move *candidate);
 
 // Parses a recursive search spec into args: "off"; "on", which turns recursive
-// rollouts on with the defaults (plies=0+1+2,lowbag=1,lamc=1,dcache=1,m=4,h=5,
-// fin=1,ebm=1,ebpool=16; see RlamcArgs for where they come from); or levels
+// rollouts on with the defaults (plies=0+1+2,lamc=1,dcache=1,m=4,h=5,fin=1,
+// ebm=1,ebpool=16; see RlamcArgs for where they come from); or levels
 // separated by '/', each
 // comma-separated key=value settings that change the defaults, which also turn
 // recursive rollouts on. A level starts from the settings of the level before

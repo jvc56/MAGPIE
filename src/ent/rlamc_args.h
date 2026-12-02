@@ -20,16 +20,9 @@ enum {
   // search: the most samples it takes and static plies a recursive rollout
   // plays after its play.
   RLAMC_MAX_CANDIDATES = 64,
-  // The most plays the endgame's greedy rule considers (eg).
-  RLAMC_MAX_ENDGAME_CANDIDATES = 64,
-  // The pre-endgame rule (peg): the largest bag it plays at, the most plays
-  // it considers, and its defaults for those plays and for the endgame rule
-  // of its playouts.
-  RLAMC_MAX_PEG_BAG = 3,
-  RLAMC_MAX_PEG_CANDIDATES = 1024,
-  RLAMC_MAX_PEG_SCREEN = 64,
-  RLAMC_DEFAULT_PEG_CANDIDATES = 8,
-  RLAMC_DEFAULT_PEG_ENDGAME_CANDIDATES = 4,
+  // The pre-endgame rule (peg) plays with 1 to this many tiles in the bag
+  // (RLAMC.md rows 114-120).
+  RLAMC_PEG_BAG = 2,
   RLAMC_MAX_SAMPLES = 4096,
   RLAMC_MAX_PLIES = 16,
   // The LAMC search's play list when RlamcLevel.universe is 0, and the
@@ -62,10 +55,11 @@ enum {
   // in place of about 18.
   RLAMC_DEFAULT_EMPTY_BAG_SAMPLES = 1,
   RLAMC_DEFAULT_EMPTY_BAG_POOL_SIZE = 16,
-  // Once a rollout's bag holds 1 tile or none, the first level searches every
-  // ply and the finish for both players, so that no searched play is answered
-  // by a static one the search could aim at (RLAMC.md rows 104-109).
-  RLAMC_DEFAULT_LOW_BAG = 1,
+  // Once a rollout's bag holds this many tiles or fewer, the first level
+  // searches every ply and the finish for both players, so that no searched
+  // play is answered by a static one the search could aim at (RLAMC.md rows
+  // 104-111; 1 to 4 and 7 measured the same).
+  RLAMC_LOW_BAG = 1,
   // The depth 0 search's own defaults while RLAMC is on, for the values the
   // user has not set (-lamcevaluated, -lamcrounds): a surrogate of 256 plays
   // and the rounds to fill it. docs/lamc-plan.md, "Sim defaults with RLAMC".
@@ -162,52 +156,14 @@ typedef struct RlamcLevel {
   // plays).
   int empty_bag_samples;
   int empty_bag_pool_size;
-  // First level only: the sim's rollouts choose by this level at its plies
-  // only while the bag holds more than min_bag tiles (-1: at any bag), and at
-  // every ply, and in the finish, once it holds low_bag or fewer (-1: never).
-  // min_bag leaves the last few tiles static for both players; low_bag
-  // searches them for both, so that no searched play is answered by a static
-  // one once the bag is nearly out (see rlamc_applies_at).
-  int min_bag;
-  int low_bag;
-  // With the bag empty, the static plays of this level's rollouts and
-  // finishes, and for the first level those of the sim's rollouts too, are
-  // chosen by a 2-ply greedy rule over the player's endgame_candidates best
-  // plays by static equity (see rlamc_endgame_play); 0 keeps static equity.
-  // In this level's rollouts, endgame_plies > 0 keeps the rule to the first
-  // endgame_plies static plies after the searched play, and leaves the rest
-  // and the finish static; 0 applies it to all of them.
-  int endgame_candidates;
-  int endgame_plies;
-  // First level only: while the bag holds 1 to peg_bag tiles, the sim's
-  // rollouts choose each play by a pre-endgame rule (0: never): among the
-  // player's peg_candidates best plays by static equity, the one whose mean
-  // utility is highest over every way the tiles the player can't see could
-  // lie between the bag and the other rack, each played out to the end by
-  // static plays, by the endgame rule over peg_endgame_candidates plays once
-  // the bag is empty (0: static). The player never sees the other rack, so
-  // nothing can be aimed at it (see rlamc_pre_endgame_play).
-  int peg_bag;
-  int peg_candidates;
-  int peg_endgame_candidates;
-  // Whether the pre-endgame rule ranks its plays by win% alone, as PEG does,
-  // instead of by the sim's utility, which also weighs spread.
-  bool peg_win_only;
-  // peg_plies > 0 keeps the rule to the first peg_plies plies of the sim's
-  // rollouts; 0 applies it at every ply.
-  int peg_plies;
-  // peg_lamc chooses the plays the rule evaluates by a LAMC search over
-  // every play (in place of the peg_candidates best by static equity): a
-  // pool of peg_pool plays, then peg_rounds - 1 more of the level's keep best
-  // and the plays of highest upper confidence bound, as the level's own
-  // LAMC search picks plays to roll out.
-  bool peg_lamc;
-  int peg_pool;
-  int peg_rounds;
-  // peg_screen > 1 first values each candidate on every peg_screen-th of its
-  // scenarios, then values exactly the peg_final best by that.
-  int peg_screen;
-  int peg_final;
+  // First level only: while the bag holds 1 to RLAMC_PEG_BAG tiles, the
+  // reply to the sim's candidate (rollout ply 0) is chosen by a pre-endgame
+  // rule: of every play of the player on turn, the one whose mean win% is
+  // highest over every way the tiles the player can't see could lie between
+  // the bag and the other rack, each played out to the end by static plays.
+  // The player never sees the other rack, so nothing can be aimed at it (see
+  // rlamc_pre_endgame_play). Off by default.
+  bool pre_endgame;
 } RlamcLevel;
 
 typedef struct RlamcArgs {
@@ -241,20 +197,7 @@ static inline void rlamc_level_set_defaults(RlamcLevel *args) {
   args->skip_finish = false;
   args->empty_bag_samples = RLAMC_DEFAULT_EMPTY_BAG_SAMPLES;
   args->empty_bag_pool_size = RLAMC_DEFAULT_EMPTY_BAG_POOL_SIZE;
-  args->min_bag = -1;
-  args->low_bag = RLAMC_DEFAULT_LOW_BAG;
-  args->endgame_candidates = 0;
-  args->endgame_plies = 0;
-  args->peg_bag = 0;
-  args->peg_candidates = RLAMC_DEFAULT_PEG_CANDIDATES;
-  args->peg_endgame_candidates = RLAMC_DEFAULT_PEG_ENDGAME_CANDIDATES;
-  args->peg_win_only = false;
-  args->peg_plies = 0;
-  args->peg_lamc = false;
-  args->peg_pool = RLAMC_DEFAULT_POOL_SIZE;
-  args->peg_rounds = RLAMC_DEFAULT_ROUNDS;
-  args->peg_screen = 1;
-  args->peg_final = RLAMC_DEFAULT_PEG_CANDIDATES;
+  args->pre_endgame = false;
 }
 
 static inline void rlamc_args_set_defaults(RlamcArgs *args) {

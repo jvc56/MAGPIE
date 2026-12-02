@@ -58,6 +58,15 @@ enum {
   RLAMC_ROLLOUT_CACHE_BITS = 16,
   // The pre-endgame rule's cache of chosen plays: entries, a power of 2.
   RLAMC_PEG_CACHE_BITS = 14,
+  // The pre-endgame rule's move list: every play of a position, as far as
+  // this many.
+  RLAMC_PEG_MAX_CANDIDATES = 1024,
+  // The pre-endgame rule's screen: every play is first valued on every
+  // RLAMC_PEG_SCREEN-th of its scenarios, then the RLAMC_PEG_FINAL best by
+  // that on all of them (RLAMC.md row 117: as close to the PEG judge as
+  // valuing every play exactly, in a fifth of the time).
+  RLAMC_PEG_SCREEN = 8,
+  RLAMC_PEG_FINAL = 16,
 };
 
 // The LAMC search's length scale, in standard deviations of each column.
@@ -113,14 +122,7 @@ struct RlamcWorker {
   Move candidates[RLAMC_MAX_CANDIDATES];
   // For the static plies of recursive rollouts.
   MoveList *reply_list;
-  // RlamcLevel.endgame_candidates: the game the greedy rule plays its
-  // candidates and replies on, its candidates, the reply and the play it
-  // chose. Made at the first endgame play.
-  Game *endgame_game;
-  MoveList *endgame_list;
-  MoveList *endgame_reply_list;
-  Move endgame_chosen;
-  // RlamcLevel.peg_bag: the game a candidate of the pre-endgame rule is
+  // RlamcLevel.pre_endgame: the game a candidate of the pre-endgame rule is
   // played on without its draw, the game each scenario is played out on, the
   // candidates, the playouts' static plays, the chosen play, and the cache of
   // the play chosen at each position. Made at the first pre-endgame play.
@@ -131,9 +133,6 @@ struct RlamcWorker {
   Move peg_chosen;
   uint64_t *peg_keys;
   Move *peg_moves;
-  // While the rule's LAMC search runs (RlamcLevel.peg_lamc), the spec whose
-  // rule values the search's plays in place of rollouts; NULL otherwise.
-  const RlamcArgs *peg_values_spec;
   // Per candidate: whether it is still in the race, and its utility sums.
   bool alive[RLAMC_MAX_CANDIDATES];
   double sums[RLAMC_MAX_CANDIDATES];
@@ -273,16 +272,12 @@ static RlamcWorker *rlamc_worker_create_level(const Game *game,
   worker->candidate_capacity = 0;
   worker->num_candidates = 0;
   worker->reply_list = move_list_create(1);
-  worker->endgame_game = NULL;
-  worker->endgame_list = NULL;
-  worker->endgame_reply_list = NULL;
   worker->peg_template = NULL;
   worker->peg_game = NULL;
   worker->peg_list = NULL;
   worker->peg_reply_list = NULL;
   worker->peg_keys = NULL;
   worker->peg_moves = NULL;
-  worker->peg_values_spec = NULL;
   worker->values = NULL;
   worker->values_capacity = 0;
   worker->sim_seed = 0;
@@ -331,87 +326,10 @@ void rlamc_worker_set_census(RlamcWorker *worker,
   worker->reply_ply = reply_ply;
 }
 
-// With the bag empty, the play of the player on turn in game among its
-// candidates best by static equity after which, once the opponent has
-// answered with its own best play by static equity, the player's spread is
-// highest; an answer that goes out ends the game, and its rack bonus counts.
-// Ties go to the better play by static equity. Both racks are known with the
-// bag empty, so the choice is a function of the position, as a static play
-// is. The play stays valid until the worker's next endgame play.
-static const Move *rlamc_endgame_greedy(RlamcWorker *worker, Game *game,
-                                        const int candidates) {
-  if (worker->endgame_game == NULL) {
-    worker->endgame_game = game_duplicate(game);
-    worker->endgame_list = move_list_create(RLAMC_MAX_ENDGAME_CANDIDATES);
-    worker->endgame_reply_list = move_list_create(1);
-  }
-  // A list over its capacity drops its worst play, so it keeps the best.
-  move_list_reset(worker->endgame_list);
-  const MoveGenArgs gen_args = {
-      .game = game,
-      .move_list = worker->endgame_list,
-      .move_record_type = MOVE_RECORD_ALL,
-      .move_sort_type = MOVE_SORT_EQUITY,
-      .override_kwg = NULL,
-      .eq_margin_movegen = 0,
-      .target_equity = EQUITY_MAX_VALUE,
-  };
-  generate_moves(&gen_args);
-  move_list_sort_moves(worker->endgame_list);
-  const int mover = game_get_player_on_turn_index(game);
-  int count = move_list_get_count(worker->endgame_list);
-  if (count > candidates) {
-    count = candidates;
-  }
-  int best_idx = 0;
-  Equity best_spread = EQUITY_MIN_VALUE;
-  for (int cand_idx = 0; cand_idx < count; cand_idx++) {
-    const Move *candidate = move_list_get_move(worker->endgame_list, cand_idx);
-    game_copy(worker->endgame_game, game);
-    game_set_backup_mode(worker->endgame_game, BACKUP_MODE_OFF);
-    play_move(candidate, worker->endgame_game, NULL);
-    if (!game_over(worker->endgame_game)) {
-      play_move(
-          get_top_equity_move(worker->endgame_game, worker->endgame_reply_list),
-          worker->endgame_game, NULL);
-    }
-    const Equity spread =
-        player_get_score(game_get_player(worker->endgame_game, mover)) -
-        player_get_score(game_get_player(worker->endgame_game, 1 - mover));
-    if (spread > best_spread) {
-      best_spread = spread;
-      best_idx = cand_idx;
-    }
-  }
-  move_copy(&worker->endgame_chosen,
-            move_list_get_move(worker->endgame_list, best_idx));
-  return &worker->endgame_chosen;
-}
-
-const Move *rlamc_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
-                               Game *game) {
-  const int candidates = args->levels[0].endgame_candidates;
-  if (candidates <= 0 || bag_get_letters(game_get_bag(game)) != 0) {
-    return NULL;
-  }
-  return rlamc_endgame_greedy(worker, game, candidates);
-}
-
 // The top static play of the player on turn in game, steered by the census
-// when the sim has one: the same play, found faster. With the bag empty and
-// the level's endgame_candidates, the 2-ply greedy play instead, within the
-// level's endgame_plies of a rollout: rollout_ply is the play's index among
-// a rollout's static plies after the searched play, -1 in a finish.
+// when the sim has one: the same play, found faster.
 static const Move *rlamc_top_play(RlamcWorker *worker, Game *game,
-                                  const int ply, const int rollout_ply,
-                                  BestMoveCarry *carry) {
-  const RlamcLevel *level = &worker->spec->levels[worker->level];
-  const int candidates = level->endgame_candidates;
-  if (candidates > 0 && bag_get_letters(game_get_bag(game)) == 0 &&
-      (level->endgame_plies == 0 ||
-       (rollout_ply >= 0 && rollout_ply < level->endgame_plies))) {
-    return rlamc_endgame_greedy(worker, game, candidates);
-  }
+                                  const int ply, BestMoveCarry *carry) {
   if (worker->census != NULL) {
     return census_rollout_get_best_move(worker->census_worker, worker->census,
                                         game, worker->reply_list, ply);
@@ -452,9 +370,6 @@ void rlamc_worker_destroy(RlamcWorker *worker) {
   game_destroy(worker->game);
   move_list_destroy(worker->candidate_list);
   move_list_destroy(worker->reply_list);
-  game_destroy(worker->endgame_game);
-  move_list_destroy(worker->endgame_list);
-  move_list_destroy(worker->endgame_reply_list);
   game_destroy(worker->peg_template);
   game_destroy(worker->peg_game);
   move_list_destroy(worker->peg_list);
@@ -658,7 +573,7 @@ static const Move *rlamc_ply_play(RlamcWorker *worker, const RlamcEval *eval,
         rlamc_mix(sample_seed ^ ((uint64_t)(ply + 1) * 0xA24BAED4963EE407ULL)),
         carry);
   }
-  return rlamc_top_play(worker, game, worker->reply_ply + ply, ply, carry);
+  return rlamc_top_play(worker, game, worker->reply_ply + ply, carry);
 }
 
 // A hash of a square holding a letter.
@@ -763,7 +678,7 @@ static bool rlamc_finish(RlamcWorker *worker, Game *game, const int mover,
   }
   for (int extra = 0; extra < RLAMC_FINISH_MAX_PLIES && !game_over(game);
        extra++) {
-    play_move(rlamc_top_play(worker, game, RLAMC_FINISH_PLY, -1, carry), game,
+    play_move(rlamc_top_play(worker, game, RLAMC_FINISH_PLY, carry), game,
               NULL);
   }
   if (!game_over(game)) {
@@ -791,8 +706,8 @@ typedef struct RlamcPegScenarios {
   int mover;
   int drawn_count;
   int remaining_count;
-  MachineLetter drawn[RLAMC_MAX_PEG_BAG];
-  MachineLetter remaining[RLAMC_MAX_PEG_BAG];
+  MachineLetter drawn[RLAMC_PEG_BAG];
+  MachineLetter remaining[RLAMC_PEG_BAG];
   double weight_sum;
   double utility_sum;
   // Only every stride-th scenario, in the order dealt, is played out;
@@ -803,12 +718,10 @@ typedef struct RlamcPegScenarios {
 
 // Plays out one scenario of the candidate in worker->peg_template: the
 // candidate's draw and the bag are scenarios's, and the other player holds
-// the rest of the unseen tiles. Each play is the top static play, or the
-// endgame rule's once the bag is empty, as far as the end of the game.
-// Returns the utility for the mover.
+// the rest of the unseen tiles. Each play is the top static play, as far as
+// the end of the game. Returns the utility for the mover.
 static double rlamc_peg_playout(RlamcWorker *worker, const RlamcEval *eval,
-                                const RlamcPegScenarios *scenarios,
-                                const int endgame_candidates) {
+                                const RlamcPegScenarios *scenarios) {
   Game *game = worker->peg_game;
   game_copy(game, worker->peg_template);
   game_set_backup_mode(game, BACKUP_MODE_OFF);
@@ -840,13 +753,7 @@ static double rlamc_peg_playout(RlamcWorker *worker, const RlamcEval *eval,
     game_set_game_end_reason(game, GAME_END_REASON_NONE);
   }
   for (int ply = 0; ply < RLAMC_FINISH_MAX_PLIES && !game_over(game); ply++) {
-    const Move *play;
-    if (endgame_candidates > 0 && bag_get_letters(game_get_bag(game)) == 0) {
-      play = rlamc_endgame_greedy(worker, game, endgame_candidates);
-    } else {
-      play = get_top_equity_move(game, worker->peg_reply_list);
-    }
-    play_move(play, game, NULL);
+    play_move(get_top_equity_move(game, worker->peg_reply_list), game, NULL);
   }
   if (game_get_game_end_reason(game) != GAME_END_REASON_NONE) {
     const Equity spread = player_get_score(game_get_player(game, mover)) -
@@ -861,14 +768,13 @@ static double rlamc_peg_playout(RlamcWorker *worker, const RlamcEval *eval,
 // tiles can be taken from the unseen ones, and plays each out.
 static void rlamc_peg_deal_remaining(RlamcWorker *worker, const RlamcEval *eval,
                                      RlamcPegScenarios *scenarios,
-                                     const int endgame_candidates,
                                      const int tile_idx, const double weight) {
-  if (tile_idx >= scenarios->remaining_count || tile_idx >= RLAMC_MAX_PEG_BAG) {
+  if (tile_idx >= scenarios->remaining_count || tile_idx >= RLAMC_PEG_BAG) {
     if (scenarios->dealt++ % scenarios->stride != 0) {
       return;
     }
     scenarios->utility_sum +=
-        weight * rlamc_peg_playout(worker, eval, scenarios, endgame_candidates);
+        weight * rlamc_peg_playout(worker, eval, scenarios);
     scenarios->weight_sum += weight;
     return;
   }
@@ -879,8 +785,8 @@ static void rlamc_peg_deal_remaining(RlamcWorker *worker, const RlamcEval *eval,
     }
     scenarios->unseen[ml]--;
     scenarios->remaining[tile_idx] = (MachineLetter)ml;
-    rlamc_peg_deal_remaining(worker, eval, scenarios, endgame_candidates,
-                             tile_idx + 1, weight * count);
+    rlamc_peg_deal_remaining(worker, eval, scenarios, tile_idx + 1,
+                             weight * count);
     scenarios->unseen[ml]++;
   }
 }
@@ -891,12 +797,10 @@ static void rlamc_peg_deal_remaining(RlamcWorker *worker, const RlamcEval *eval,
 // unseen ones. Then deals the bag.
 static void rlamc_peg_deal_drawn(RlamcWorker *worker, const RlamcEval *eval,
                                  RlamcPegScenarios *scenarios,
-                                 const int endgame_candidates,
                                  const int tile_idx, const int first_ml,
                                  const double weight) {
-  if (tile_idx >= scenarios->drawn_count || tile_idx >= RLAMC_MAX_PEG_BAG) {
-    rlamc_peg_deal_remaining(worker, eval, scenarios, endgame_candidates, 0,
-                             weight);
+  if (tile_idx >= scenarios->drawn_count || tile_idx >= RLAMC_PEG_BAG) {
+    rlamc_peg_deal_remaining(worker, eval, scenarios, 0, weight);
     return;
   }
   for (int ml = first_ml; ml < scenarios->ld_size; ml++) {
@@ -913,8 +817,8 @@ static void rlamc_peg_deal_drawn(RlamcWorker *worker, const RlamcEval *eval,
     }
     scenarios->unseen[ml]--;
     scenarios->drawn[tile_idx] = (MachineLetter)ml;
-    rlamc_peg_deal_drawn(worker, eval, scenarios, endgame_candidates,
-                         tile_idx + 1, ml, weight * count / copies);
+    rlamc_peg_deal_drawn(worker, eval, scenarios, tile_idx + 1, ml,
+                         weight * count / copies);
     scenarios->unseen[ml]++;
   }
 }
@@ -942,7 +846,7 @@ static void rlamc_peg_prepare(RlamcWorker *worker, const Game *game) {
   }
   worker->peg_template = game_duplicate(game);
   worker->peg_game = game_duplicate(game);
-  worker->peg_list = move_list_create(RLAMC_MAX_PEG_CANDIDATES);
+  worker->peg_list = move_list_create(RLAMC_PEG_MAX_CANDIDATES);
   worker->peg_reply_list = move_list_create(1);
   worker->peg_keys =
       calloc_or_die((size_t)1 << RLAMC_PEG_CACHE_BITS, sizeof(uint64_t));
@@ -950,20 +854,15 @@ static void rlamc_peg_prepare(RlamcWorker *worker, const Game *game) {
       malloc_or_die(sizeof(Move) * ((size_t)1 << RLAMC_PEG_CACHE_BITS));
 }
 
-static const Move *rlamc_choose_lamc(RlamcWorker *worker,
-                                     const RlamcLevel *level,
-                                     const RlamcEval *eval, const Game *game,
-                                     uint64_t seed, BestMoveCarry *carry);
-
 // The pre-endgame rule's value of candidate from every stride-th of its
 // scenarios (see rlamc_pre_endgame_value, which takes them all).
-static double rlamc_peg_value(RlamcWorker *worker, const RlamcArgs *args,
-                              const RlamcEval *eval, const Game *game,
-                              const Move *candidate, const int stride) {
+static double rlamc_peg_value(RlamcWorker *worker, const RlamcEval *eval,
+                              const Game *game, const Move *candidate,
+                              const int stride) {
   const int bag_tiles = bag_get_letters(game_get_bag(game));
-  if (bag_tiles < 1 || bag_tiles > RLAMC_MAX_PEG_BAG) {
+  if (bag_tiles < 1 || bag_tiles > RLAMC_PEG_BAG) {
     log_fatal("the pre-endgame rule needs 1 to %d tiles in the bag, not %d",
-              RLAMC_MAX_PEG_BAG, bag_tiles);
+              RLAMC_PEG_BAG, bag_tiles);
   }
   rlamc_peg_prepare(worker, game);
   // The tiles the player on turn can't see: the bag and the other rack.
@@ -972,7 +871,7 @@ static double rlamc_peg_value(RlamcWorker *worker, const RlamcArgs *args,
   scenarios.mover = mover;
   scenarios.ld_size = ld_get_size(game_get_ld(game));
   memset(scenarios.unseen, 0, sizeof(scenarios.unseen));
-  MachineLetter bag_letters[RLAMC_MAX_PEG_BAG];
+  MachineLetter bag_letters[RLAMC_PEG_BAG];
   const int bag_count = bag_peek_tiles(game_get_bag(game), bag_letters);
   for (int tile_idx = 0; tile_idx < bag_count; tile_idx++) {
     scenarios.unseen[bag_letters[tile_idx]]++;
@@ -997,30 +896,28 @@ static double rlamc_peg_value(RlamcWorker *worker, const RlamcArgs *args,
   scenarios.utility_sum = 0.0;
   scenarios.stride = stride;
   scenarios.dealt = 0;
-  // With peg_win_only, each playout's utility is its win% alone.
+  // As PEG does, each playout's utility is its win% alone (RLAMC.md row 116:
+  // the sim's utility chose the same).
   RlamcEval win_eval = *eval;
-  if (args->levels[0].peg_win_only) {
-    win_eval.utility_w_winpct = 1.0;
-    win_eval.utility_w_spread = 0.0;
-  }
-  rlamc_peg_deal_drawn(worker, &win_eval, &scenarios,
-                       args->levels[0].peg_endgame_candidates, 0, 0, 1.0);
+  win_eval.utility_w_winpct = 1.0;
+  win_eval.utility_w_spread = 0.0;
+  rlamc_peg_deal_drawn(worker, &win_eval, &scenarios, 0, 0, 1.0);
   return scenarios.utility_sum / scenarios.weight_sum;
 }
 
-double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcArgs *args,
-                               const RlamcEval *eval, const Game *game,
-                               const Move *candidate) {
-  return rlamc_peg_value(worker, args, eval, game, candidate, 1);
+double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcEval *eval,
+                               const Game *game, const Move *candidate) {
+  return rlamc_peg_value(worker, eval, game, candidate, 1);
 }
 
 const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
                                    const RlamcEval *eval, Game *game,
                                    const int ply) {
-  const RlamcLevel *level = &args->levels[0];
   const int bag_tiles = bag_get_letters(game_get_bag(game));
-  if (bag_tiles < 1 || bag_tiles > level->peg_bag ||
-      (level->peg_plies > 0 && ply >= level->peg_plies)) {
+  // Only the reply to the candidate: the rule at later plies too was further
+  // from the PEG judge (RLAMC.md rows 117 and 120).
+  if (!args->levels[0].pre_endgame || bag_tiles < 1 ||
+      bag_tiles > RLAMC_PEG_BAG || ply > 0) {
     return NULL;
   }
   rlamc_peg_prepare(worker, game);
@@ -1032,24 +929,6 @@ const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
   }
 
   // A list over its capacity drops its worst play, so it keeps the best.
-  if (level->peg_lamc) {
-    RlamcLevel search = *level;
-    search.lamc_search = true;
-    search.universe = 0;
-    search.pool_size = level->peg_pool;
-    search.rounds = level->peg_rounds;
-    search.switch_margin = 0.0;
-    search.empty_bag_samples = 0;
-    search.empty_bag_pool_size = 0;
-    rlamc_generate_candidates(worker, &search, game);
-    worker->peg_values_spec = args;
-    move_copy(&worker->peg_chosen,
-              rlamc_choose_lamc(worker, &search, eval, game, 0, NULL));
-    worker->peg_values_spec = NULL;
-    worker->peg_keys[slot] = key;
-    move_copy(&worker->peg_moves[slot], &worker->peg_chosen);
-    return &worker->peg_chosen;
-  }
   move_list_reset(worker->peg_list);
   const MoveGenArgs gen_args = {
       .game = game,
@@ -1062,27 +941,24 @@ const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
   };
   generate_moves(&gen_args);
   move_list_sort_moves(worker->peg_list);
-  int count = move_list_get_count(worker->peg_list);
-  if (count > level->peg_candidates) {
-    count = level->peg_candidates;
-  }
-  // With peg_screen, the candidates by their value on a sample of their
-  // scenarios, best first; only the first peg_final are valued exactly.
-  int order[RLAMC_MAX_PEG_CANDIDATES];
+  const int count = move_list_get_count(worker->peg_list);
+  // Every play by its value on a sample of its scenarios, best first; only
+  // the first RLAMC_PEG_FINAL are valued exactly.
+  int order[RLAMC_PEG_MAX_CANDIDATES];
   for (int cand_idx = 0; cand_idx < count; cand_idx++) {
     order[cand_idx] = cand_idx;
   }
   int finalists = count;
-  if (level->peg_screen > 1 && count > level->peg_final) {
-    double screened[RLAMC_MAX_PEG_CANDIDATES];
+  if (count > RLAMC_PEG_FINAL) {
+    double screened[RLAMC_PEG_MAX_CANDIDATES];
     for (int cand_idx = 0; cand_idx < count; cand_idx++) {
       screened[cand_idx] = rlamc_peg_value(
-          worker, args, eval, game,
-          move_list_get_move(worker->peg_list, cand_idx), level->peg_screen);
+          worker, eval, game, move_list_get_move(worker->peg_list, cand_idx),
+          RLAMC_PEG_SCREEN);
     }
-    // A partial selection sort: the peg_final best to the front, ties to the
-    // better play by static equity.
-    finalists = level->peg_final;
+    // A partial selection sort: the RLAMC_PEG_FINAL best to the front, ties
+    // to the better play by static equity.
+    finalists = RLAMC_PEG_FINAL;
     for (int rank = 0; rank < finalists; rank++) {
       int best_at = rank;
       for (int at = rank + 1; at < count; at++) {
@@ -1099,9 +975,8 @@ const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
   double best_utility = -INFINITY;
   for (int rank = 0; rank < finalists; rank++) {
     const int cand_idx = order[rank];
-    const double utility =
-        rlamc_pre_endgame_value(worker, args, eval, game,
-                                move_list_get_move(worker->peg_list, cand_idx));
+    const double utility = rlamc_pre_endgame_value(
+        worker, eval, game, move_list_get_move(worker->peg_list, cand_idx));
     if (utility > best_utility) {
       best_utility = utility;
       best_idx = cand_idx;
@@ -1413,8 +1288,7 @@ static void rlamc_fill_replies(RlamcWorker *worker, const RlamcLevel *args,
     }
     draw_rack_from_bag(game, replier, &replier_rack);
     draw_rack_from_bag(game, other, &other_rack);
-    const Move *reply =
-        rlamc_top_play(worker, game, worker->reply_ply, 0, carry);
+    const Move *reply = rlamc_top_play(worker, game, worker->reply_ply, carry);
     const Equity leave = get_leftover_value_for_move(game, replier, reply);
     const int leave_tiles =
         (int)rack_get_total_letters(player_get_rack(replier_player)) -
@@ -1693,19 +1567,6 @@ static uint64_t rlamc_sample_pool(RlamcWorker *worker, const RlamcLevel *args,
       worker->eval_index[play_idx] = worker->num_evaluated;
       worker->evaluated[worker->num_evaluated++] = play_idx;
     }
-    if (worker->peg_values_spec != NULL) {
-      // The pre-endgame rule's value is exact: one is all a play needs.
-      if (worker->play_counts[play_idx] == 0) {
-        const double value = rlamc_pre_endgame_value(
-            worker, worker->peg_values_spec, eval, worker->game,
-            move_list_get_move(worker->candidate_list, play_idx));
-        worker->play_sums[play_idx] = value;
-        worker->play_squares[play_idx] = value * value;
-        worker->play_counts[play_idx] = 1;
-        samples++;
-      }
-      continue;
-    }
     for (int sample = 0; sample < samples_each; sample++) {
       const double value = rlamc_rollout(
           worker, args, eval,
@@ -1911,8 +1772,7 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   // (every rollout of it is the same game; see rlamc_set_twin_offsets), and
   // the surrogate, whose rollout variance floor counts the small differences
   // between such values as noise, would pull them toward the static line.
-  const bool exact_means = bag_get_letters(game_get_bag(worker->game)) == 0 ||
-                           worker->peg_values_spec != NULL;
+  const bool exact_means = bag_get_letters(game_get_bag(worker->game)) == 0;
   int best = worker->evaluated[0];
   double best_value = -INFINITY;
   for (int eval_idx = 0; eval_idx < worker->num_evaluated; eval_idx++) {
@@ -2185,61 +2045,13 @@ static bool rlamc_parse_setting(const char *key, const char *value,
     args->skip_finish = finish == 0;
     return true;
   }
-  if (strings_iequal(key, "minbag")) {
-    return rlamc_parse_int(value, -1, RACK_SIZE, &args->min_bag);
-  }
-  if (strings_iequal(key, "lowbag")) {
-    return rlamc_parse_int(value, -1, RACK_SIZE, &args->low_bag);
-  }
-  if (strings_iequal(key, "eg")) {
-    return rlamc_parse_int(value, 0, RLAMC_MAX_ENDGAME_CANDIDATES,
-                           &args->endgame_candidates);
-  }
-  if (strings_iequal(key, "egply")) {
-    return rlamc_parse_int(value, 0, RLAMC_MAX_PLIES, &args->endgame_plies);
-  }
   if (strings_iequal(key, "peg")) {
-    return rlamc_parse_int(value, 0, RLAMC_MAX_PEG_BAG, &args->peg_bag);
-  }
-  if (strings_iequal(key, "pegk")) {
-    return rlamc_parse_int(value, 1, RLAMC_MAX_PEG_CANDIDATES,
-                           &args->peg_candidates);
-  }
-  if (strings_iequal(key, "pegscreen")) {
-    return rlamc_parse_int(value, 1, RLAMC_MAX_PEG_SCREEN, &args->peg_screen);
-  }
-  if (strings_iequal(key, "pegfinal")) {
-    return rlamc_parse_int(value, 1, RLAMC_MAX_PEG_CANDIDATES,
-                           &args->peg_final);
-  }
-  if (strings_iequal(key, "peglamc")) {
     int on = 0;
     if (!rlamc_parse_int(value, 0, 1, &on)) {
       return false;
     }
-    args->peg_lamc = on == 1;
+    args->pre_endgame = on == 1;
     return true;
-  }
-  if (strings_iequal(key, "pegpool")) {
-    return rlamc_parse_int(value, 1, RLAMC_MAX_POOL_SIZE, &args->peg_pool);
-  }
-  if (strings_iequal(key, "pegrounds")) {
-    return rlamc_parse_int(value, 1, RLAMC_MAX_ROUNDS, &args->peg_rounds);
-  }
-  if (strings_iequal(key, "pegply")) {
-    return rlamc_parse_int(value, 0, RLAMC_MAX_PLIES, &args->peg_plies);
-  }
-  if (strings_iequal(key, "pegwin")) {
-    int win_only = 0;
-    if (!rlamc_parse_int(value, 0, 1, &win_only)) {
-      return false;
-    }
-    args->peg_win_only = win_only == 1;
-    return true;
-  }
-  if (strings_iequal(key, "pegeg")) {
-    return rlamc_parse_int(value, 0, RLAMC_MAX_ENDGAME_CANDIDATES,
-                           &args->peg_endgame_candidates);
   }
   if (strings_iequal(key, "ebm")) {
     return rlamc_parse_int(value, 0, RLAMC_MAX_SAMPLES,
