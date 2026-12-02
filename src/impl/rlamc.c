@@ -56,6 +56,8 @@ enum {
   // The finish cache's and the rollout cache's entries, powers of 2.
   RLAMC_FINISH_CACHE_BITS = 16,
   RLAMC_ROLLOUT_CACHE_BITS = 16,
+  // The pre-endgame rule's cache of chosen plays: entries, a power of 2.
+  RLAMC_PEG_CACHE_BITS = 14,
 };
 
 // The LAMC search's length scale, in standard deviations of each column.
@@ -118,6 +120,20 @@ struct RlamcWorker {
   MoveList *endgame_list;
   MoveList *endgame_reply_list;
   Move endgame_chosen;
+  // RlamcLevel.peg_bag: the game a candidate of the pre-endgame rule is
+  // played on without its draw, the game each scenario is played out on, the
+  // candidates, the playouts' static plays, the chosen play, and the cache of
+  // the play chosen at each position. Made at the first pre-endgame play.
+  Game *peg_template;
+  Game *peg_game;
+  MoveList *peg_list;
+  MoveList *peg_reply_list;
+  Move peg_chosen;
+  uint64_t *peg_keys;
+  Move *peg_moves;
+  // While the rule's LAMC search runs (RlamcLevel.peg_lamc), the spec whose
+  // rule values the search's plays in place of rollouts; NULL otherwise.
+  const RlamcArgs *peg_values_spec;
   // Per candidate: whether it is still in the race, and its utility sums.
   bool alive[RLAMC_MAX_CANDIDATES];
   double sums[RLAMC_MAX_CANDIDATES];
@@ -260,6 +276,13 @@ static RlamcWorker *rlamc_worker_create_level(const Game *game,
   worker->endgame_game = NULL;
   worker->endgame_list = NULL;
   worker->endgame_reply_list = NULL;
+  worker->peg_template = NULL;
+  worker->peg_game = NULL;
+  worker->peg_list = NULL;
+  worker->peg_reply_list = NULL;
+  worker->peg_keys = NULL;
+  worker->peg_moves = NULL;
+  worker->peg_values_spec = NULL;
   worker->values = NULL;
   worker->values_capacity = 0;
   worker->sim_seed = 0;
@@ -432,6 +455,12 @@ void rlamc_worker_destroy(RlamcWorker *worker) {
   game_destroy(worker->endgame_game);
   move_list_destroy(worker->endgame_list);
   move_list_destroy(worker->endgame_reply_list);
+  game_destroy(worker->peg_template);
+  game_destroy(worker->peg_game);
+  move_list_destroy(worker->peg_list);
+  move_list_destroy(worker->peg_reply_list);
+  free(worker->peg_keys);
+  free(worker->peg_moves);
   free(worker->values);
   free(worker->cache_keys);
   free(worker->cache_replies);
@@ -750,6 +779,339 @@ static bool rlamc_finish(RlamcWorker *worker, Game *game, const int mover,
   *spread = player_get_score(game_get_player(game, mover)) -
             player_get_score(game_get_player(game, 1 - mover));
   return true;
+}
+
+// One candidate's scenarios for the pre-endgame rule: the tiles the player
+// on turn can't see, by letter, less those a scenario has dealt so far; the
+// tiles the candidate draws and those left in the bag after it, in the
+// bag's order; and the weighted sum of the scenarios' utilities.
+typedef struct RlamcPegScenarios {
+  uint8_t unseen[MAX_ALPHABET_SIZE];
+  int ld_size;
+  int mover;
+  int drawn_count;
+  int remaining_count;
+  MachineLetter drawn[RLAMC_MAX_PEG_BAG];
+  MachineLetter remaining[RLAMC_MAX_PEG_BAG];
+  double weight_sum;
+  double utility_sum;
+  // Only every stride-th scenario, in the order dealt, is played out;
+  // dealt counts them.
+  int stride;
+  int dealt;
+} RlamcPegScenarios;
+
+// Plays out one scenario of the candidate in worker->peg_template: the
+// candidate's draw and the bag are scenarios's, and the other player holds
+// the rest of the unseen tiles. Each play is the top static play, or the
+// endgame rule's once the bag is empty, as far as the end of the game.
+// Returns the utility for the mover.
+static double rlamc_peg_playout(RlamcWorker *worker, const RlamcEval *eval,
+                                const RlamcPegScenarios *scenarios,
+                                const int endgame_candidates) {
+  Game *game = worker->peg_game;
+  game_copy(game, worker->peg_template);
+  game_set_backup_mode(game, BACKUP_MODE_OFF);
+  const int mover = scenarios->mover;
+  Rack *other_rack = player_get_rack(game_get_player(game, 1 - mover));
+  Rack *mover_rack = player_get_rack(game_get_player(game, mover));
+  rack_reset(other_rack);
+  for (int ml = 0; ml < scenarios->ld_size; ml++) {
+    for (int count = 0; count < scenarios->unseen[ml]; count++) {
+      rack_add_letter(other_rack, (MachineLetter)ml);
+    }
+  }
+  bag_set_to_tiles(game_get_bag(game), scenarios->remaining,
+                   scenarios->remaining_count);
+  for (int tile_idx = 0; tile_idx < scenarios->drawn_count; tile_idx++) {
+    rack_add_letter(mover_rack, scenarios->drawn[tile_idx]);
+  }
+  // The candidate was played without its draw, which may have ended the
+  // game: a rack emptied before the draw refills it, and a scoreless ending
+  // costs each player the tiles this scenario left it (as in peg.c).
+  if (game_get_game_end_reason(game) == GAME_END_REASON_CONSECUTIVE_ZEROS) {
+    const LetterDistribution *ld = game_get_ld(game);
+    for (int player_idx = 0; player_idx < 2; player_idx++) {
+      Player *player = game_get_player(game, player_idx);
+      player_add_to_score(
+          player, calculate_end_rack_penalty(player_get_rack(player), ld));
+    }
+  } else if (!rack_is_empty(mover_rack)) {
+    game_set_game_end_reason(game, GAME_END_REASON_NONE);
+  }
+  for (int ply = 0; ply < RLAMC_FINISH_MAX_PLIES && !game_over(game); ply++) {
+    const Move *play;
+    if (endgame_candidates > 0 && bag_get_letters(game_get_bag(game)) == 0) {
+      play = rlamc_endgame_greedy(worker, game, endgame_candidates);
+    } else {
+      play = get_top_equity_move(game, worker->peg_reply_list);
+    }
+    play_move(play, game, NULL);
+  }
+  if (game_get_game_end_reason(game) != GAME_END_REASON_NONE) {
+    const Equity spread = player_get_score(game_get_player(game, mover)) -
+                          player_get_score(game_get_player(game, 1 - mover));
+    return rlamc_ended_score(eval, spread);
+  }
+  return rlamc_score(eval, game, mover, 0);
+}
+
+// Deals the tiles left in the bag after the candidate's draw, in the bag's
+// order from position tile_idx on, each scenario weighted by the ways its
+// tiles can be taken from the unseen ones, and plays each out.
+static void rlamc_peg_deal_remaining(RlamcWorker *worker, const RlamcEval *eval,
+                                     RlamcPegScenarios *scenarios,
+                                     const int endgame_candidates,
+                                     const int tile_idx, const double weight) {
+  if (tile_idx >= scenarios->remaining_count || tile_idx >= RLAMC_MAX_PEG_BAG) {
+    if (scenarios->dealt++ % scenarios->stride != 0) {
+      return;
+    }
+    scenarios->utility_sum +=
+        weight * rlamc_peg_playout(worker, eval, scenarios, endgame_candidates);
+    scenarios->weight_sum += weight;
+    return;
+  }
+  for (int ml = 0; ml < scenarios->ld_size; ml++) {
+    const int count = scenarios->unseen[ml];
+    if (count == 0) {
+      continue;
+    }
+    scenarios->unseen[ml]--;
+    scenarios->remaining[tile_idx] = (MachineLetter)ml;
+    rlamc_peg_deal_remaining(worker, eval, scenarios, endgame_candidates,
+                             tile_idx + 1, weight * count);
+    scenarios->unseen[ml]++;
+  }
+}
+
+// Deals the tiles the candidate draws, whose order does not matter, as
+// letters in increasing order from first_ml, from position tile_idx on: the
+// weight of a draw is the number of ways its tiles can be taken from the
+// unseen ones. Then deals the bag.
+static void rlamc_peg_deal_drawn(RlamcWorker *worker, const RlamcEval *eval,
+                                 RlamcPegScenarios *scenarios,
+                                 const int endgame_candidates,
+                                 const int tile_idx, const int first_ml,
+                                 const double weight) {
+  if (tile_idx >= scenarios->drawn_count || tile_idx >= RLAMC_MAX_PEG_BAG) {
+    rlamc_peg_deal_remaining(worker, eval, scenarios, endgame_candidates, 0,
+                             weight);
+    return;
+  }
+  for (int ml = first_ml; ml < scenarios->ld_size; ml++) {
+    const int count = scenarios->unseen[ml];
+    if (count == 0) {
+      continue;
+    }
+    // The copies of ml drawn so far are the last ones dealt, so this makes
+    // the weight of drawing d copies count * (count - 1) ... / d!.
+    int copies = 1;
+    while (copies <= tile_idx &&
+           scenarios->drawn[tile_idx - copies] == (MachineLetter)ml) {
+      copies++;
+    }
+    scenarios->unseen[ml]--;
+    scenarios->drawn[tile_idx] = (MachineLetter)ml;
+    rlamc_peg_deal_drawn(worker, eval, scenarios, endgame_candidates,
+                         tile_idx + 1, ml, weight * count / copies);
+    scenarios->unseen[ml]++;
+  }
+}
+
+// The key of a pre-endgame decision in game: the finish's key (the board,
+// the rack of the player on turn, which player that is and the scoreless
+// turns; the tiles that player can't see follow from them), the bag's size
+// and the spread, which with them fix the play the rule chooses.
+static uint64_t rlamc_peg_key(const Game *game) {
+  const int on_turn = game_get_player_on_turn_index(game);
+  const Equity spread = player_get_score(game_get_player(game, on_turn)) -
+                        player_get_score(game_get_player(game, 1 - on_turn));
+  uint64_t key =
+      rlamc_mix(rlamc_finish_key(game, rlamc_board_hash(game_get_board(game))) ^
+                0xD6E8FEB86659FD93ULL);
+  key = rlamc_mix(key ^ (uint64_t)bag_get_letters(game_get_bag(game)));
+  key = rlamc_mix(key ^ (uint64_t)(int64_t)spread);
+  return key | 1ULL;
+}
+
+// Makes the worker's pre-endgame games, lists and cache, if not yet made.
+static void rlamc_peg_prepare(RlamcWorker *worker, const Game *game) {
+  if (worker->peg_template != NULL) {
+    return;
+  }
+  worker->peg_template = game_duplicate(game);
+  worker->peg_game = game_duplicate(game);
+  worker->peg_list = move_list_create(RLAMC_MAX_PEG_CANDIDATES);
+  worker->peg_reply_list = move_list_create(1);
+  worker->peg_keys =
+      calloc_or_die((size_t)1 << RLAMC_PEG_CACHE_BITS, sizeof(uint64_t));
+  worker->peg_moves =
+      malloc_or_die(sizeof(Move) * ((size_t)1 << RLAMC_PEG_CACHE_BITS));
+}
+
+static const Move *rlamc_choose_lamc(RlamcWorker *worker,
+                                     const RlamcLevel *level,
+                                     const RlamcEval *eval, const Game *game,
+                                     uint64_t seed, BestMoveCarry *carry);
+
+// The pre-endgame rule's value of candidate from every stride-th of its
+// scenarios (see rlamc_pre_endgame_value, which takes them all).
+static double rlamc_peg_value(RlamcWorker *worker, const RlamcArgs *args,
+                              const RlamcEval *eval, const Game *game,
+                              const Move *candidate, const int stride) {
+  const int bag_tiles = bag_get_letters(game_get_bag(game));
+  if (bag_tiles < 1 || bag_tiles > RLAMC_MAX_PEG_BAG) {
+    log_fatal("the pre-endgame rule needs 1 to %d tiles in the bag, not %d",
+              RLAMC_MAX_PEG_BAG, bag_tiles);
+  }
+  rlamc_peg_prepare(worker, game);
+  // The tiles the player on turn can't see: the bag and the other rack.
+  RlamcPegScenarios scenarios;
+  const int mover = game_get_player_on_turn_index(game);
+  scenarios.mover = mover;
+  scenarios.ld_size = ld_get_size(game_get_ld(game));
+  memset(scenarios.unseen, 0, sizeof(scenarios.unseen));
+  MachineLetter bag_letters[RLAMC_MAX_PEG_BAG];
+  const int bag_count = bag_peek_tiles(game_get_bag(game), bag_letters);
+  for (int tile_idx = 0; tile_idx < bag_count; tile_idx++) {
+    scenarios.unseen[bag_letters[tile_idx]]++;
+  }
+  const Rack *other_rack = player_get_rack(game_get_player(game, 1 - mover));
+  for (int ml = 0; ml < scenarios.ld_size; ml++) {
+    scenarios.unseen[ml] += (uint8_t)rack_get_letter(other_rack, ml);
+  }
+  game_copy(worker->peg_template, game);
+  game_set_backup_mode(worker->peg_template, BACKUP_MODE_OFF);
+  play_move_without_drawing_tiles(candidate, worker->peg_template);
+  int drawn = 0;
+  if (move_get_type(candidate) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    drawn = move_get_tiles_played(candidate);
+  }
+  if (drawn > bag_tiles) {
+    drawn = bag_tiles;
+  }
+  scenarios.drawn_count = drawn;
+  scenarios.remaining_count = bag_tiles - drawn;
+  scenarios.weight_sum = 0.0;
+  scenarios.utility_sum = 0.0;
+  scenarios.stride = stride;
+  scenarios.dealt = 0;
+  // With peg_win_only, each playout's utility is its win% alone.
+  RlamcEval win_eval = *eval;
+  if (args->levels[0].peg_win_only) {
+    win_eval.utility_w_winpct = 1.0;
+    win_eval.utility_w_spread = 0.0;
+  }
+  rlamc_peg_deal_drawn(worker, &win_eval, &scenarios,
+                       args->levels[0].peg_endgame_candidates, 0, 0, 1.0);
+  return scenarios.utility_sum / scenarios.weight_sum;
+}
+
+double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcArgs *args,
+                               const RlamcEval *eval, const Game *game,
+                               const Move *candidate) {
+  return rlamc_peg_value(worker, args, eval, game, candidate, 1);
+}
+
+const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
+                                   const RlamcEval *eval, Game *game,
+                                   const int ply) {
+  const RlamcLevel *level = &args->levels[0];
+  const int bag_tiles = bag_get_letters(game_get_bag(game));
+  if (bag_tiles < 1 || bag_tiles > level->peg_bag ||
+      (level->peg_plies > 0 && ply >= level->peg_plies)) {
+    return NULL;
+  }
+  rlamc_peg_prepare(worker, game);
+  const uint64_t key = rlamc_peg_key(game);
+  const uint64_t slot = key & (((uint64_t)1 << RLAMC_PEG_CACHE_BITS) - 1);
+  if (worker->peg_keys[slot] == key) {
+    move_copy(&worker->peg_chosen, &worker->peg_moves[slot]);
+    return &worker->peg_chosen;
+  }
+
+  // A list over its capacity drops its worst play, so it keeps the best.
+  if (level->peg_lamc) {
+    RlamcLevel search = *level;
+    search.lamc_search = true;
+    search.universe = 0;
+    search.pool_size = level->peg_pool;
+    search.rounds = level->peg_rounds;
+    search.switch_margin = 0.0;
+    search.empty_bag_samples = 0;
+    search.empty_bag_pool_size = 0;
+    rlamc_generate_candidates(worker, &search, game);
+    worker->peg_values_spec = args;
+    move_copy(&worker->peg_chosen,
+              rlamc_choose_lamc(worker, &search, eval, game, 0, NULL));
+    worker->peg_values_spec = NULL;
+    worker->peg_keys[slot] = key;
+    move_copy(&worker->peg_moves[slot], &worker->peg_chosen);
+    return &worker->peg_chosen;
+  }
+  move_list_reset(worker->peg_list);
+  const MoveGenArgs gen_args = {
+      .game = game,
+      .move_list = worker->peg_list,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&gen_args);
+  move_list_sort_moves(worker->peg_list);
+  int count = move_list_get_count(worker->peg_list);
+  if (count > level->peg_candidates) {
+    count = level->peg_candidates;
+  }
+  // With peg_screen, the candidates by their value on a sample of their
+  // scenarios, best first; only the first peg_final are valued exactly.
+  int order[RLAMC_MAX_PEG_CANDIDATES];
+  for (int cand_idx = 0; cand_idx < count; cand_idx++) {
+    order[cand_idx] = cand_idx;
+  }
+  int finalists = count;
+  if (level->peg_screen > 1 && count > level->peg_final) {
+    double screened[RLAMC_MAX_PEG_CANDIDATES];
+    for (int cand_idx = 0; cand_idx < count; cand_idx++) {
+      screened[cand_idx] = rlamc_peg_value(
+          worker, args, eval, game,
+          move_list_get_move(worker->peg_list, cand_idx), level->peg_screen);
+    }
+    // A partial selection sort: the peg_final best to the front, ties to the
+    // better play by static equity.
+    finalists = level->peg_final;
+    for (int rank = 0; rank < finalists; rank++) {
+      int best_at = rank;
+      for (int at = rank + 1; at < count; at++) {
+        if (screened[order[at]] > screened[order[best_at]]) {
+          best_at = at;
+        }
+      }
+      const int swap = order[rank];
+      order[rank] = order[best_at];
+      order[best_at] = swap;
+    }
+  }
+  int best_idx = order[0];
+  double best_utility = -INFINITY;
+  for (int rank = 0; rank < finalists; rank++) {
+    const int cand_idx = order[rank];
+    const double utility =
+        rlamc_pre_endgame_value(worker, args, eval, game,
+                                move_list_get_move(worker->peg_list, cand_idx));
+    if (utility > best_utility) {
+      best_utility = utility;
+      best_idx = cand_idx;
+    }
+  }
+  move_copy(&worker->peg_chosen,
+            move_list_get_move(worker->peg_list, best_idx));
+  worker->peg_keys[slot] = key;
+  move_copy(&worker->peg_moves[slot], &worker->peg_chosen);
+  return &worker->peg_chosen;
 }
 
 // Whether, with an empty bag, every ply of a rollout of worker's search is
@@ -1331,6 +1693,19 @@ static uint64_t rlamc_sample_pool(RlamcWorker *worker, const RlamcLevel *args,
       worker->eval_index[play_idx] = worker->num_evaluated;
       worker->evaluated[worker->num_evaluated++] = play_idx;
     }
+    if (worker->peg_values_spec != NULL) {
+      // The pre-endgame rule's value is exact: one is all a play needs.
+      if (worker->play_counts[play_idx] == 0) {
+        const double value = rlamc_pre_endgame_value(
+            worker, worker->peg_values_spec, eval, worker->game,
+            move_list_get_move(worker->candidate_list, play_idx));
+        worker->play_sums[play_idx] = value;
+        worker->play_squares[play_idx] = value * value;
+        worker->play_counts[play_idx] = 1;
+        samples++;
+      }
+      continue;
+    }
     for (int sample = 0; sample < samples_each; sample++) {
       const double value = rlamc_rollout(
           worker, args, eval,
@@ -1536,7 +1911,8 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   // (every rollout of it is the same game; see rlamc_set_twin_offsets), and
   // the surrogate, whose rollout variance floor counts the small differences
   // between such values as noise, would pull them toward the static line.
-  const bool exact_means = bag_get_letters(game_get_bag(worker->game)) == 0;
+  const bool exact_means = bag_get_letters(game_get_bag(worker->game)) == 0 ||
+                           worker->peg_values_spec != NULL;
   int best = worker->evaluated[0];
   double best_value = -INFINITY;
   for (int eval_idx = 0; eval_idx < worker->num_evaluated; eval_idx++) {
@@ -1821,6 +2197,49 @@ static bool rlamc_parse_setting(const char *key, const char *value,
   }
   if (strings_iequal(key, "egply")) {
     return rlamc_parse_int(value, 0, RLAMC_MAX_PLIES, &args->endgame_plies);
+  }
+  if (strings_iequal(key, "peg")) {
+    return rlamc_parse_int(value, 0, RLAMC_MAX_PEG_BAG, &args->peg_bag);
+  }
+  if (strings_iequal(key, "pegk")) {
+    return rlamc_parse_int(value, 1, RLAMC_MAX_PEG_CANDIDATES,
+                           &args->peg_candidates);
+  }
+  if (strings_iequal(key, "pegscreen")) {
+    return rlamc_parse_int(value, 1, RLAMC_MAX_PEG_SCREEN, &args->peg_screen);
+  }
+  if (strings_iequal(key, "pegfinal")) {
+    return rlamc_parse_int(value, 1, RLAMC_MAX_PEG_CANDIDATES,
+                           &args->peg_final);
+  }
+  if (strings_iequal(key, "peglamc")) {
+    int on = 0;
+    if (!rlamc_parse_int(value, 0, 1, &on)) {
+      return false;
+    }
+    args->peg_lamc = on == 1;
+    return true;
+  }
+  if (strings_iequal(key, "pegpool")) {
+    return rlamc_parse_int(value, 1, RLAMC_MAX_POOL_SIZE, &args->peg_pool);
+  }
+  if (strings_iequal(key, "pegrounds")) {
+    return rlamc_parse_int(value, 1, RLAMC_MAX_ROUNDS, &args->peg_rounds);
+  }
+  if (strings_iequal(key, "pegply")) {
+    return rlamc_parse_int(value, 0, RLAMC_MAX_PLIES, &args->peg_plies);
+  }
+  if (strings_iequal(key, "pegwin")) {
+    int win_only = 0;
+    if (!rlamc_parse_int(value, 0, 1, &win_only)) {
+      return false;
+    }
+    args->peg_win_only = win_only == 1;
+    return true;
+  }
+  if (strings_iequal(key, "pegeg")) {
+    return rlamc_parse_int(value, 0, RLAMC_MAX_ENDGAME_CANDIDATES,
+                           &args->peg_endgame_candidates);
   }
   if (strings_iequal(key, "ebm")) {
     return rlamc_parse_int(value, 0, RLAMC_MAX_SAMPLES,

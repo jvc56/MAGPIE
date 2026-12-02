@@ -48,7 +48,23 @@
 //   RCR_ACTUAL_RACK 1: judge with the opponent's actual rack as well
 //   RCR_CONT        the continuation engine's sim settings (it never infers)
 //   RCR_CONTS       continuations per disagreement (default 32)
+//   RCR_POS_FILE    judge given plays at given positions instead: one a line,
+//                   tab-separated, a GCG path, the turn, and each arm's play
+//                   in the addmoves notation; no arm chooses
+//   RCR_LAST_MOVE   with RCR_POS_FILE, the opponent's play before the turn,
+//                   for the judge's inference
 //   RCR_EG_PLIES    the continuation's endgame depth (default 4)
+//   RCR_PEG_BAG     the largest bag the continuation solves as a pre-endgame
+//                   (default 0: never)
+//   RCR_PEG_NESTED  0: its pre-endgame solves take no nested lookahead
+//                   (default 1, as the CLI)
+//   RCR_PEG_TOP     if 2 or more, its pre-endgame halving stages start from
+//                   this many plays and halve to 2 (default: the CLI's)
+//   RCR_RULE        an RLAMC spec with peg=k: its pre-endgame rule plays the
+//                   continuation's turns with 1 to k tiles in the bag, in
+//                   place of PEG
+//   RCR_PEG_SIDE    1: only the player on turn at the position solves
+//                   pre-endgames, 2: only its opponent (default 0: both)
 //   RCR_THREADS     positions solved at once, one thread each (default 10)
 //   RCR_DUMP        1: print each position: the opponent's last play and
 //                   actual rack, and the CGP, the opponent's rack unseen
@@ -98,6 +114,7 @@
 #include "../src/ent/stats.h"
 #include "../src/ent/thread_control.h"
 #include "../src/ent/transposition_table.h"
+#include "../src/ent/validated_move.h"
 #include "../src/ent/win_pct.h"
 #include "../src/ent/xoshiro.h"
 #include "../src/impl/autoplay.h"
@@ -295,6 +312,15 @@ typedef struct RcrShared {
   int num_threads;
   int num_conts;
   int eg_plies;
+  int peg_bag;
+  bool peg_nested;
+  int peg_top;
+  int peg_side;
+  // RCR_RULE: an RLAMC spec whose pre-endgame rule plays the continuation's
+  // turns at its bags (in place of PEG), for the sides RCR_PEG_SIDE names.
+  bool rule_on;
+  RlamcArgs rule_args;
+  RlamcEval rule_eval;
   SimArgs base_args[RCR_NUM_METHODS];
   int num_plays[RCR_NUM_METHODS];
   TranspositionTable *tt;
@@ -304,6 +330,9 @@ typedef struct RcrShared {
   int show;
   // RCR_CHOOSE: the one arm that chooses, or -1 for every arm.
   int choose_only;
+  // RCR_POS_FILE: the positions and every arm's play are given, and no arm
+  // chooses.
+  bool fixed_plays;
   // RCR_JUDGE_INFER: whether the random-rack judge draws the opponent's rack
   // from the inference of its last play.
   bool judge_infers;
@@ -323,6 +352,10 @@ typedef struct RcrWorker {
   Rack nontarget_known_rack;
   AutoplaySolverCtx *solver;
   AutoplaySolverSettings solver_settings;
+  // RCR_RULE: the continuation's RLAMC pre-endgame rule, made at its first
+  // play.
+  CrossSetCache *rule_cache;
+  RlamcWorker *rule_worker;
   // Each continuation's results, by judge and distinct play, at
   // [(judge * RCR_MAX_ARMS + play) * num_conts + cont].
   double *cont_wins;
@@ -433,8 +466,23 @@ static double rcr_play_out(RcrWorker *worker, const int mover,
   Game *game = worker->game;
   Move move;
   for (int turn = 0; turn < RCR_MAX_TURNS && !game_over(game); turn++) {
-    if (bag_get_letters(game_get_bag(game)) == 0 &&
-        worker->shared->eg_plies > 0) {
+    const int bag_tiles = bag_get_letters(game_get_bag(game));
+    const bool on_turn_is_mover = game_get_player_on_turn_index(game) == mover;
+    // RCR_PEG_SIDE limits the pre-endgame solves to one side.
+    const bool peg_side_ok =
+        bag_tiles == 0 || worker->shared->peg_side == 0 ||
+        (worker->shared->peg_side == 1 ? on_turn_is_mover : !on_turn_is_mover);
+    if (worker->shared->rule_on && peg_side_ok && bag_tiles >= 1 &&
+        bag_tiles <= worker->shared->rule_args.levels[0].peg_bag) {
+      if (worker->rule_worker == NULL) {
+        worker->rule_cache = cross_set_cache_create(16);
+        worker->rule_worker = rlamc_worker_create(game, worker->rule_cache);
+      }
+      move_copy(&move, rlamc_pre_endgame_play(
+                           worker->rule_worker, &worker->shared->rule_args,
+                           &worker->shared->rule_eval, game, -1));
+    } else if (worker->shared->eg_plies > 0 && peg_side_ok &&
+               autoplay_solver_applies(&worker->solver_settings, game)) {
       const Move *solved = autoplay_solver_solve(
           worker->solver, &worker->solver_settings, game, worker->shared->tt, 1,
           rcr_mix(seed + 7919ULL * (uint64_t)turn) | 1ULL, NULL, false,
@@ -661,7 +709,7 @@ static void *rcr_worker_run(void *data) {
       }
     }
     const uint64_t pos_seed = rcr_mix(1000003ULL * (uint64_t)(pos_idx + 1));
-    for (int arm = 0; arm < shared->num_arms; arm++) {
+    for (int arm = 0; arm < shared->num_arms && !shared->fixed_plays; arm++) {
       if (shared->choose_only >= 0 && arm != shared->choose_only) {
         continue;
       }
@@ -742,6 +790,87 @@ static void *rcr_worker_run(void *data) {
     (void)fflush(stdout);
   }
   return NULL;
+}
+
+// The play text names for the player on turn in game, or dies.
+static void rcr_read_play(Game *game, const char *text, ErrorStack *error_stack,
+                          Move *out) {
+  ValidatedMoves *vms =
+      validated_moves_create(game, game_get_player_on_turn_index(game), text,
+                             false, true, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    error_stack_print_and_reset(error_stack);
+    log_fatal("RLAMC continuation regret: cannot read play '%s'", text);
+  }
+  move_copy(out, validated_moves_get_move(vms, 0));
+  validated_moves_destroy(vms);
+}
+
+// Positions from RCR_POS_FILE, one a line of tab-separated fields: a GCG
+// path, the turn to go to, and a play for each arm (in the addmoves
+// notation). last_play, if not empty, is the opponent's play just before
+// the turn, which the judge's inference reads.
+static int rcr_load_positions(Config *config, const char *path,
+                              const char *last_play, const int num_arms,
+                              RcrPosition *positions, const int max_positions) {
+  FILE *file = fopen_or_die(path, "r");
+  char line[2048];
+  int made = 0;
+  ErrorStack *error_stack = error_stack_create();
+  while (made < max_positions && fgets(line, sizeof(line), file) != NULL) {
+    line[strcspn(line, "\r\n")] = '\0';
+    char *fields[2 + RCR_MAX_ARMS];
+    int num_fields = 0;
+    char *rest = line;
+    while (num_fields < 2 + num_arms) {
+      fields[num_fields++] = rest;
+      char *tab = strchr(rest, '\t');
+      if (tab == NULL) {
+        break;
+      }
+      *tab = '\0';
+      rest = tab + 1;
+    }
+    if (num_fields < 2 + num_arms) {
+      continue;
+    }
+    char *load = get_formatted_string("load %s", fields[0]);
+    load_and_exec_config_or_die(config, load);
+    free(load);
+    const int turn = atoi(fields[1]);
+    RcrPosition *position = &positions[made];
+    memset(position, 0, sizeof(*position));
+    position->has_last = last_play[0] != '\0' && turn > 0;
+    if (position->has_last) {
+      char *go_before = get_formatted_string("goto %d", turn - 1);
+      load_and_exec_config_or_die(config, go_before);
+      free(go_before);
+      position->prev_game = game_duplicate(config_get_game(config));
+      rcr_read_play(position->prev_game, last_play, error_stack,
+                    &position->last_move);
+    } else {
+      position->prev_game = NULL;
+    }
+    char *go = get_formatted_string("goto %d", turn);
+    load_and_exec_config_or_die(config, go);
+    free(go);
+    Game *game = game_duplicate(config_get_game(config));
+    for (int arm = 0; arm < num_arms; arm++) {
+      rcr_read_play(game, fields[2 + arm], error_stack, &position->chosen[arm]);
+      StringBuilder *sb = string_builder_create();
+      string_builder_add_move(sb, game_get_board(game), &position->chosen[arm],
+                              game_get_ld(game), false);
+      (void)snprintf(position->chosen_string[arm], RCR_MOVE_STRING_SIZE, "%s",
+                     string_builder_peek(sb));
+      string_builder_destroy(sb);
+    }
+    position->game = game;
+    position->bag = bag_get_letters(game_get_bag(game));
+    made++;
+  }
+  error_stack_destroy(error_stack);
+  fclose_or_die(file);
+  return made;
 }
 
 // Positions from games of top static equity plays, each stopped once the bag
@@ -866,6 +995,102 @@ static void rcr_print_pairs(const RcrShared *shared, const int *counted,
   free(spread_diffs);
 }
 
+// On demand (rlamcpeg): the pre-endgame rule's value of each of the top
+// RPEG_TOP plays by static equity (default 20), and its choice, at the
+// position the CLI commands in RPEG_CMDS leave, separated by '|' (the first
+// creates the config), with the RLAMC spec RPEG_SPEC.
+void test_rlamc_peg_values(void) {
+  const char *commands = rcr_env_string("RPEG_CMDS", "");
+  const int top = rcr_env_int("RPEG_TOP", 20);
+  char *copy = string_duplicate(commands);
+  Config *config = NULL;
+  char *rest = copy;
+  while (rest != NULL && rest[0] != '\0') {
+    char *bar = strchr(rest, '|');
+    if (bar != NULL) {
+      *bar = '\0';
+    }
+    if (config == NULL) {
+      config = config_create_or_die(rest);
+    } else {
+      load_and_exec_config_or_die(config, rest);
+    }
+    if (config_get_game(config) != NULL) {
+      const Game *state = config_get_game(config);
+      printf(
+          "RPEG after '%s': bag %d, on turn %d, racks %d and %d\n", rest,
+          bag_get_letters(game_get_bag(state)),
+          game_get_player_on_turn_index(state),
+          rack_get_total_letters(player_get_rack(game_get_player(state, 0))),
+          rack_get_total_letters(player_get_rack(game_get_player(state, 1))));
+    }
+    rest = bar != NULL ? bar + 1 : NULL;
+  }
+  free(copy);
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  RlamcArgs args;
+  rlamc_args_parse(rcr_env_string("RPEG_SPEC", "peg=2"), &args, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    error_stack_print_and_reset(error_stack);
+    log_fatal("rlamcpeg: bad setup");
+  }
+  error_stack_destroy(error_stack);
+  Game *game = config_get_game(config);
+  // A position from a GCG may not know the other rack; the rule's values
+  // depend only on the tiles the player on turn can't see.
+  draw_to_full_rack(game, 1 - game_get_player_on_turn_index(game));
+  const RlamcEval eval = {
+      .win_pcts = config_get_win_pcts(config),
+      .utility_w_winpct = config_get_utility_w_winpct(config),
+      .utility_w_spread = config_get_utility_w_spread(config),
+      .utility_spread_scale = config_get_utility_spread_scale(config),
+      .finish_endgame = true,
+  };
+  CrossSetCache *cross_set_cache = cross_set_cache_create(16);
+  RlamcWorker *worker = rlamc_worker_create(game, cross_set_cache);
+  rlamc_worker_reset(worker, 1);
+  MoveList *list = move_list_create(top);
+  const MoveGenArgs gen_args = {
+      .game = game,
+      .move_list = list,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&gen_args);
+  move_list_sort_moves(list);
+  for (int play_idx = 0; play_idx < move_list_get_count(list); play_idx++) {
+    const Move *play = move_list_get_move(list, play_idx);
+    const double value =
+        rlamc_pre_endgame_value(worker, &args, &eval, game, play);
+    StringBuilder *sb = string_builder_create();
+    string_builder_add_move(sb, game_get_board(game), play, game_get_ld(game),
+                            false);
+    const bool is_pass = move_get_type(play) == GAME_EVENT_PASS;
+    printf("RPEG %2d %-20s tiles %d score %3d equity %7.2f value %.4f\n",
+           play_idx + 1, string_builder_peek(sb),
+           is_pass ? 0 : move_get_tiles_played(play),
+           equity_to_int(move_get_score(play)),
+           is_pass ? 0.0 : equity_to_double(move_get_equity(play)), value);
+    string_builder_destroy(sb);
+  }
+  const Move *chosen = rlamc_pre_endgame_play(worker, &args, &eval, game, -1);
+  if (chosen != NULL) {
+    StringBuilder *sb = string_builder_create();
+    string_builder_add_move(sb, game_get_board(game), chosen, game_get_ld(game),
+                            false);
+    printf("RPEG chosen %s\n", string_builder_peek(sb));
+    string_builder_destroy(sb);
+  }
+  move_list_destroy(list);
+  rlamc_worker_destroy(worker);
+  cross_set_cache_destroy(cross_set_cache);
+  config_destroy(config);
+}
+
 void test_rlamc_cr(void) {
   log_set_level(LOG_FATAL);
   const int num_positions = rcr_env_int("RCR_POSITIONS", 200);
@@ -903,6 +1128,12 @@ void test_rlamc_cr(void) {
   shared.num_threads = num_threads;
   shared.num_conts = rcr_env_int("RCR_CONTS", 32);
   shared.eg_plies = rcr_env_int("RCR_EG_PLIES", 4);
+  shared.peg_bag = rcr_env_int("RCR_PEG_BAG", 0);
+  shared.peg_nested = rcr_env_int("RCR_PEG_NESTED", 1) != 0;
+  shared.peg_top = rcr_env_int("RCR_PEG_TOP", 0);
+  shared.peg_side = rcr_env_int("RCR_PEG_SIDE", 0);
+  const char *rule_spec = rcr_env_string("RCR_RULE", "");
+  shared.rule_on = rule_spec[0] != '\0';
   Config *configs[RCR_NUM_METHODS] = {NULL};
   for (int method = 0; method < RCR_NUM_METHODS; method++) {
     if (method != RCR_METHOD_CONT && method >= shared.num_arms) {
@@ -923,23 +1154,51 @@ void test_rlamc_cr(void) {
     shared.num_plays[method] = shared.base_args[method].num_plays;
   }
   shared.tt = transposition_table_create(RCR_TT_FRACTION);
-  // The first skip positions of the set are made and dropped, so that
-  // batches of one set can be run apart (RCR_SKIP).
-  RcrPosition *generated =
-      calloc_or_die(skip + num_positions, sizeof(RcrPosition));
-  const int num_generated = rcr_make_positions(
-      config_get_game(configs[RCR_METHOD_A]), generated, skip + num_positions,
-      min_bag, max_bag, (uint64_t)rcr_env_int("RCR_FIRST_GAME", 0));
-  for (int pos_idx = 0; pos_idx < skip; pos_idx++) {
-    game_destroy(generated[pos_idx].game);
-    game_destroy(generated[pos_idx].prev_game);
+  if (shared.rule_on) {
+    Config *cont_config = configs[RCR_METHOD_CONT];
+    ErrorStack *rule_errors = error_stack_create();
+    rlamc_args_parse(rule_spec, &shared.rule_args, rule_errors);
+    config_load_win_pcts(cont_config, rule_errors);
+    if (!error_stack_is_empty(rule_errors)) {
+      error_stack_print_and_reset(rule_errors);
+      log_fatal("RLAMC continuation regret: bad RCR_RULE '%s'", rule_spec);
+    }
+    error_stack_destroy(rule_errors);
+    shared.rule_eval = (RlamcEval){
+        .win_pcts = config_get_win_pcts(cont_config),
+        .utility_w_winpct = config_get_utility_w_winpct(cont_config),
+        .utility_w_spread = config_get_utility_w_spread(cont_config),
+        .utility_spread_scale = config_get_utility_spread_scale(cont_config),
+        .finish_endgame = true,
+    };
   }
-  shared.first_index = skip;
-  shared.num_positions = num_generated - skip;
-  shared.positions = calloc_or_die(num_positions, sizeof(RcrPosition));
-  memcpy(shared.positions, generated + skip,
-         sizeof(RcrPosition) * shared.num_positions);
-  free(generated);
+  const char *pos_file = rcr_env_string("RCR_POS_FILE", "");
+  shared.fixed_plays = pos_file[0] != '\0';
+  if (shared.fixed_plays) {
+    shared.first_index = 0;
+    shared.positions = calloc_or_die(num_positions, sizeof(RcrPosition));
+    shared.num_positions = rcr_load_positions(
+        configs[RCR_METHOD_CONT], pos_file, rcr_env_string("RCR_LAST_MOVE", ""),
+        shared.num_arms, shared.positions, num_positions);
+  } else {
+    // The first skip positions of the set are made and dropped, so that
+    // batches of one set can be run apart (RCR_SKIP).
+    RcrPosition *generated =
+        calloc_or_die(skip + num_positions, sizeof(RcrPosition));
+    const int num_generated = rcr_make_positions(
+        config_get_game(configs[RCR_METHOD_A]), generated, skip + num_positions,
+        min_bag, max_bag, (uint64_t)rcr_env_int("RCR_FIRST_GAME", 0));
+    for (int pos_idx = 0; pos_idx < skip; pos_idx++) {
+      game_destroy(generated[pos_idx].game);
+      game_destroy(generated[pos_idx].prev_game);
+    }
+    shared.first_index = skip;
+    shared.num_positions = num_generated - skip;
+    shared.positions = calloc_or_die(num_positions, sizeof(RcrPosition));
+    memcpy(shared.positions, generated + skip,
+           sizeof(RcrPosition) * shared.num_positions);
+    free(generated);
+  }
   const char *only = rcr_env_string("RCR_ONLY", "");
   shared.only = only[0] != '\0' ? get_formatted_string(",%s,", only) : NULL;
   shared.show = rcr_env_int("RCR_SHOW", 0);
@@ -1015,9 +1274,21 @@ void test_rlamc_cr(void) {
     worker->cont_wins = malloc_or_die(sizeof(double) * (cont_values + 1));
     worker->cont_spreads = malloc_or_die(sizeof(double) * (cont_values + 1));
     worker->solver = autoplay_solver_ctx_create();
+    worker->rule_cache = NULL;
+    worker->rule_worker = NULL;
     autoplay_solver_settings_set_defaults(&worker->solver_settings);
     worker->solver_settings.endgame_plies = shared.eg_plies;
-    worker->solver_settings.peg_max_bag = 0;
+    worker->solver_settings.peg_max_bag = shared.peg_bag;
+    worker->solver_settings.peg_nested = shared.peg_nested;
+    if (shared.peg_top >= 2) {
+      int stage_count = 0;
+      for (int top_k = shared.peg_top;
+           top_k >= 2 && stage_count < AUTOPLAY_SOLVER_MAX_PEG_STAGES;
+           top_k /= 2) {
+        worker->solver_settings.peg_stage_top_k[stage_count++] = top_k;
+      }
+      worker->solver_settings.peg_num_stages = stage_count;
+    }
     worker->error_stack = error_stack_create();
     worker->judge_infer_ctx = NULL;
     worker->judge_inference = inference_results_create(NULL);
@@ -1126,6 +1397,8 @@ void test_rlamc_cr(void) {
     free(worker->cont_wins);
     free(worker->cont_spreads);
     autoplay_solver_ctx_destroy(worker->solver);
+    rlamc_worker_destroy(worker->rule_worker);
+    cross_set_cache_destroy(worker->rule_cache);
     error_stack_destroy(worker->error_stack);
   }
   free(workers);
@@ -1482,6 +1755,120 @@ static void test_rlamc_endgame_play(void) {
   }
 }
 
+// Plays a game of top static plays from seed's racks until the bag holds 1
+// or 2 tiles, in config's game; false if a play empties it from more.
+static bool rlamc_test_play_to_small_bag(Config *config, const uint64_t seed) {
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+  Game *game = config_get_game(config);
+  game_seed(game, seed);
+  draw_starting_racks(game);
+  MoveList *move_list = move_list_create(1);
+  while (bag_get_letters(game_get_bag(game)) > 2 && !game_over(game)) {
+    play_move(get_top_equity_move(game, move_list), game, NULL);
+  }
+  move_list_destroy(move_list);
+  const int bag = bag_get_letters(game_get_bag(game));
+  return !game_over(game) && bag >= 1 && bag <= 2;
+}
+
+// The pre-endgame rule: it plays only with 1 to peg tiles in the bag; it
+// chooses the play of highest value among its candidates; and it never sees
+// the other rack: dealing the unseen tiles differently between the bag and
+// that rack changes neither the values nor the choice.
+static void test_rlamc_pre_endgame_play(void) {
+  Config *config = config_create_or_die(
+      "set -lex NWL20 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const RlamcEval eval = {
+      .win_pcts = config_get_win_pcts(config),
+      .utility_w_winpct = 1.0,
+      .utility_w_spread = 0.5,
+      .utility_spread_scale = 100.0,
+      .finish_endgame = true,
+  };
+  RlamcArgs args;
+  rlamc_args_parse("peg=2,pegk=4", &args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  RlamcArgs off;
+  rlamc_args_parse("on", &off, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  int tested = 0;
+  for (uint64_t seed = 1; tested < 2 && seed < 50; seed++) {
+    if (!rlamc_test_play_to_small_bag(config, seed)) {
+      continue;
+    }
+    tested++;
+    Game *game = config_get_game(config);
+    CrossSetCache *cache = cross_set_cache_create(16);
+    RlamcWorker *worker = rlamc_worker_create(game, cache);
+    assert(rlamc_pre_endgame_play(worker, &off, &eval, game, -1) == NULL);
+    Move chosen;
+    move_copy(&chosen, rlamc_pre_endgame_play(worker, &args, &eval, game, -1));
+    MoveList *list = move_list_create(4);
+    const MoveGenArgs gen_args = {
+        .game = game,
+        .move_list = list,
+        .move_record_type = MOVE_RECORD_ALL,
+        .move_sort_type = MOVE_SORT_EQUITY,
+        .override_kwg = NULL,
+        .eq_margin_movegen = 0,
+        .target_equity = EQUITY_MAX_VALUE,
+    };
+    generate_moves(&gen_args);
+    move_list_sort_moves(list);
+    const int count = move_list_get_count(list);
+    double values[4];
+    double best = -INFINITY;
+    double chosen_value = NAN;
+    for (int play_idx = 0; play_idx < count; play_idx++) {
+      const Move *play = move_list_get_move(list, play_idx);
+      values[play_idx] =
+          rlamc_pre_endgame_value(worker, &args, &eval, game, play);
+      best = fmax(best, values[play_idx]);
+      if (compare_moves_without_equity(play, &chosen, true) == -1) {
+        chosen_value = values[play_idx];
+      }
+    }
+    assert(chosen_value == best);
+    // Swap a tile of the bag with a different one of the other rack.
+    const int other = 1 - game_get_player_on_turn_index(game);
+    Rack *other_rack = player_get_rack(game_get_player(game, other));
+    Bag *bag = game_get_bag(game);
+    MachineLetter bag_tiles[2];
+    const int bag_count = bag_peek_tiles(bag, bag_tiles);
+    int swap_ml = -1;
+    for (int ml = 0; ml < rack_get_dist_size(other_rack); ml++) {
+      if (rack_get_letter(other_rack, ml) > 0 && ml != bag_tiles[0]) {
+        swap_ml = ml;
+        break;
+      }
+    }
+    assert(swap_ml >= 0);
+    rack_take_letter(other_rack, (MachineLetter)swap_ml);
+    rack_add_letter(other_rack, bag_tiles[0]);
+    bag_tiles[0] = (MachineLetter)swap_ml;
+    bag_set_to_tiles(bag, bag_tiles, bag_count);
+    for (int play_idx = 0; play_idx < count; play_idx++) {
+      assert(rlamc_pre_endgame_value(worker, &args, &eval, game,
+                                     move_list_get_move(list, play_idx)) ==
+             values[play_idx]);
+    }
+    assert(compare_moves_without_equity(
+               rlamc_pre_endgame_play(worker, &args, &eval, game, -1), &chosen,
+               true) == -1);
+    move_list_destroy(list);
+    rlamc_worker_destroy(worker);
+    cross_set_cache_destroy(cache);
+  }
+  assert(tested == 2);
+  config_destroy(config);
+}
+
 // With an empty bag, a depth 1 rollout that plays its horizon to the end of
 // the game and one that goes straight to its finish play the same static
 // plays, so they reach the same final spread and must score alike: an
@@ -1639,6 +2026,15 @@ static void test_rlamc_parse_keys(void) {
   assert(rlamc_test_spec_rejected("eg=-1"));
   assert(on.endgame_plies == 0);
   assert(rlamc_test_parsed_level("egply=1").endgame_plies == 1);
+  assert(on.peg_bag == 0);
+  assert(on.peg_candidates == RLAMC_DEFAULT_PEG_CANDIDATES);
+  assert(on.peg_endgame_candidates == RLAMC_DEFAULT_PEG_ENDGAME_CANDIDATES);
+  assert(rlamc_test_parsed_level("peg=2").peg_bag == 2);
+  assert(rlamc_test_parsed_level("pegk=16").peg_candidates == 16);
+  assert(rlamc_test_parsed_level("pegeg=0").peg_endgame_candidates == 0);
+  assert(rlamc_test_spec_rejected("peg=4"));
+  assert(rlamc_test_spec_rejected("pegk=0"));
+  assert(rlamc_test_spec_rejected("pegeg=-1"));
   assert(rlamc_test_spec_rejected("egply=-1"));
   assert(rlamc_test_spec_rejected("egply=17"));
   const char *const switches[] = {"lamc", "fin", "dcache", "share"};
@@ -3643,6 +4039,7 @@ void test_rlamc(void) {
   test_rlamc_ended_rollout_scored_as_finish();
   test_rlamc_bag_limits();
   test_rlamc_endgame_play();
+  test_rlamc_pre_endgame_play();
   test_rlamc_late_game_caches();
   test_rlamc_reused_sim_ctx();
   test_rlamc_unfinished_rollout_values();

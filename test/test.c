@@ -268,6 +268,7 @@ static TestEntry on_demand_test_table[] = {
     {"infbench", test_infer_bench},
     {"censusrolloutbench", test_census_rollout_bench},
     {"rlamccr", test_rlamc_cr},
+    {"rlamcpeg", test_rlamc_peg_values},
     {"rlamcbench", test_rlamc_bench},
     {"rlamctrace", test_rlamc_trace},
     {"lamcautoplay", test_lamc_autoplay},
