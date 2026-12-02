@@ -46,6 +46,8 @@
 //                   inferred from the opponent's last play, as the sim draws
 //                   them)
 //   RCR_ACTUAL_RACK 1: judge with the opponent's actual rack as well
+//                   (generated positions only: a GCG position in
+//                   RCR_POS_FILE may not know that rack)
 //   RCR_CONT        the continuation engine's sim settings (it never infers)
 //   RCR_CONTS       continuations per disagreement (default 32)
 //   RCR_POS_FILE    judge given plays at given positions instead: one a line,
@@ -59,7 +61,8 @@
 //   RCR_PEG_NESTED  0: its pre-endgame solves take no nested lookahead
 //                   (default 1, as the CLI)
 //   RCR_PEG_TOP     if 2 or more, its pre-endgame halving stages start from
-//                   this many plays and halve to 2 (default: the CLI's)
+//                   this many plays and halve while 2 or more remain (an
+//                   odd count ends at 3; default: the CLI's)
 //   RCR_THREADS     positions solved at once, one thread each (default 10)
 //   RCR_DUMP        1: print each position: the opponent's last play and
 //                   actual rack, and the CGP, the opponent's rack unseen
@@ -1002,8 +1005,7 @@ void test_rlamc_peg_values(void) {
       const Game *state = config_get_game(config);
       printf(
           "RPEG after '%s': bag %d, on turn %d, racks %d and %d\n", rest,
-          bag_get_letters(game_get_bag(state)),
-          game_get_player_on_turn_index(state),
+          game_get_real_bag_size(state), game_get_player_on_turn_index(state),
           rack_get_total_letters(player_get_rack(game_get_player(state, 0))),
           rack_get_total_letters(player_get_rack(game_get_player(state, 1))));
     }
@@ -1159,6 +1161,10 @@ void test_rlamc_cr(void) {
     memcpy(shared.positions, generated + skip,
            sizeof(RcrPosition) * shared.num_positions);
     free(generated);
+  }
+  if (shared.fixed_plays && shared.num_judges > 1) {
+    log_fatal("RLAMC continuation regret: RCR_ACTUAL_RACK needs generated "
+              "positions; a GCG position may not know the opponent's rack");
   }
   if (shared.num_positions <= 0) {
     log_fatal(
@@ -2141,7 +2147,7 @@ static void test_rlamc_parse(void) {
                              "alloc=fast", "q=1",     "k",
                              "k=2/k=0",    "share=1", "m=1/m=1/m=1/m=1/m=1",
                              "pair=2",     "dyn=1",   "fin=2",
-                             "cv=1",       "h="};
+                             "cv=1",       "h=",      "plies=1/"};
   for (int bad_idx = 0; bad_idx < (int)(sizeof(bad) / sizeof(bad[0]));
        bad_idx++) {
     rlamc_args_parse(bad[bad_idx], &args, error_stack);

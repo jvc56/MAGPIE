@@ -127,8 +127,6 @@ struct RlamcWorker {
   Move chosen;
   // The sim's seed, which seeds the decision cache's searches.
   uint64_t sim_seed;
-  // Whether the worker's game holds the search's position.
-  bool game_is_current;
   // The census that steers the sim's rollouts, if one does, the thread's
   // worker of it, and the rollout ply of the replies the search plays.
   CensusRolloutWorker *census_worker;
@@ -254,7 +252,6 @@ static RlamcWorker *rlamc_worker_create_level(const Game *game,
   worker->peg_keys = NULL;
   worker->peg_moves = NULL;
   worker->sim_seed = 0;
-  worker->game_is_current = false;
   worker->census_worker = NULL;
   worker->census = NULL;
   worker->reply_ply = 0;
@@ -1323,7 +1320,6 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
     return &worker->chosen;
   }
   game_copy(worker->game, game);
-  worker->game_is_current = true;
   const int num_columns = rlamc_embed(worker, game);
   if (num_columns > RLAMC_MAX_COLUMNS) {
     log_fatal("the play embedding has more columns than RLAMC search holds");
@@ -1564,7 +1560,6 @@ static const Move *
 rlamc_choose_move_uncached(RlamcWorker *worker, const RlamcLevel *args,
                            const RlamcEval *eval, const Game *game,
                            const uint64_t seed, BestMoveCarry *carry) {
-  worker->game_is_current = false;
   rlamc_generate_candidates(worker, args, game);
   atomic_fetch_add_explicit(&rlamc_total_searches, 1, memory_order_relaxed);
   if (worker->level > 0) {
@@ -1582,7 +1577,6 @@ rlamc_choose_move_uncached(RlamcWorker *worker, const RlamcLevel *args,
     return &worker->chosen;
   }
   game_copy(worker->game, game);
-  worker->game_is_current = true;
   return rlamc_choose_plain(worker, args, eval, seed, carry);
 }
 
@@ -1666,6 +1660,13 @@ static bool rlamc_parse_setting(const char *key, const char *value,
 // with an error on error_stack, for a bad one.
 static bool rlamc_parse_level(const char *settings_spec, RlamcLevel *level,
                               ErrorStack *error_stack) {
+  // A level with no settings, as after a trailing '/', is a mistake, not a
+  // copy of the level before it.
+  if (settings_spec[0] == '\0') {
+    error_stack_push(error_stack, ERROR_STATUS_RLAMC_BAD_SPEC,
+                     string_duplicate("an RLAMC level has no settings"));
+    return false;
+  }
   StringSplitter *settings = split_string(settings_spec, ',', true);
   const int count = string_splitter_get_number_of_items(settings);
   bool ok = true;

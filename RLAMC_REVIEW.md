@@ -461,3 +461,24 @@ Low, recorded: the -sfinish help and SimArgs.finish_endgame said the finish
 is by static equity, which with RLAMC on is by search (help fixed);
 rlamccr's pos-file mode takes one RCR_LAST_MOVE for every line, and runs
 without inference when it is not given.
+
+## Loop 2, round 3 (12-02, at 404f68df)
+
+10 findings; 3 high or medium verified: 1 confirmed, 2 refuted to low. No
+high finding.
+
+| id | area | severity | where | finding | status |
+|---|---|---|---|---|---|
+| L2.3.1 | tests | medium | `test/rlamc_test.c:1108` | rlamccr accepted RCR_ACTUAL_RACK in pos-file mode, where a GCG position does not know the opponent's rack: the actual-rack judge played an opponent with no tiles (100% wins, +196 and +216 spread) | fixed: refused in pos-file mode |
+
+Refuted to low: added plays topped up past -it and -tlim after a LAMC
+search (the snoprune protection RLAMC_DECISIONS 3.1 chose); snoprune
+matching a typed exchange only in typed order (as on main and at
+745ecace).
+
+Low, recorded (fixed where cheap): a trailing '/' in an -rlamc spec added a
+copy of the level before it (refused now); the empty-bag constants' comment
+gave 96 rollouts for 42 (fixed); RlamcWorker.game_is_current was never read
+(removed); RLAMC.md gave RLAMC_PEG_FINAL as 16 (fixed); rlamcpeg printed bag
+plus the unknown rack (fixed); RCR_PEG_TOP's doc said the stages halve to 2
+(fixed); pos-file mode judges one exchange typed in two orders as two plays.
