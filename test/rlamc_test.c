@@ -499,18 +499,29 @@ static void rcr_judge_infer(RcrWorker *worker, const RcrPosition *position) {
 
 // Draws the opponent's rack in game for a continuation: a leave drawn from
 // the judge's inference when there is one, as the sim draws it, filled from
-// the bag shuffled by cont_seed; otherwise a rack from the unseen tiles.
+// the bag shuffled by cont_seed (after an exchange, without the tiles thrown
+// back, as random_variable.c does); otherwise a rack from the unseen tiles.
 static void rcr_draw_opponent(RcrWorker *worker, Game *game, const int other,
                               const uint64_t cont_seed) {
   return_rack_to_bag(game, other);
   game_seed(game, cont_seed);
   if (worker->judge_inferred) {
     prng_seed(worker->judge_prng, cont_seed ^ UINT64_C(0xD1B54A32D192ED03));
+    AliasMethod *alias_method =
+        inference_results_get_alias_method(worker->judge_inference);
+    const int dist_size = ld_get_size(game_get_ld(game));
     Rack inferred;
-    rack_set_dist_size_and_reset(&inferred, ld_get_size(game_get_ld(game)));
-    if (alias_method_sample(
-            inference_results_get_alias_method(worker->judge_inference),
-            worker->judge_prng, &inferred)) {
+    rack_set_dist_size_and_reset(&inferred, dist_size);
+    if (alias_method_has_exchanged_racks(alias_method)) {
+      Rack exchanged;
+      rack_set_dist_size_and_reset(&exchanged, dist_size);
+      if (alias_method_sample_exchange(alias_method, worker->judge_prng,
+                                       &inferred, &exchanged)) {
+        set_random_rack_after_exchange(game, other, &inferred, &exchanged);
+        return;
+      }
+    } else if (alias_method_sample(alias_method, worker->judge_prng,
+                                   &inferred)) {
       set_random_rack(game, other, &inferred);
       return;
     }
@@ -758,8 +769,8 @@ static void *rcr_worker_run(void *data) {
 }
 
 // The play text names for the player on turn in game, or dies.
-static void rcr_read_play(Game *game, const char *text, ErrorStack *error_stack,
-                          Move *out) {
+static void rcr_read_play(const Game *game, const char *text,
+                          ErrorStack *error_stack, Move *out) {
   ValidatedMoves *vms =
       validated_moves_create(game, game_get_player_on_turn_index(game), text,
                              false, true, error_stack);
@@ -1147,6 +1158,11 @@ void test_rlamc_cr(void) {
            sizeof(RcrPosition) * shared.num_positions);
     free(generated);
   }
+  if (shared.num_positions <= 0) {
+    log_fatal(
+        "RLAMC continuation regret: no positions (RCR_POS_FILE lines need "
+        "a GCG path, a turn and a play for each arm, tab-separated)");
+  }
   const char *only = rcr_env_string("RCR_ONLY", "");
   shared.only = only[0] != '\0' ? get_formatted_string(",%s,", only) : NULL;
   shared.show = rcr_env_int("RCR_SHOW", 0);
@@ -1174,7 +1190,7 @@ void test_rlamc_cr(void) {
                               game_get_ld(copy), false);
       return_rack_to_bag(copy, other);
       char *cgp = game_get_cgp(copy, true);
-      printf("RCR cgp %d bag %d last %s | %s\n", skip + local_idx,
+      printf("RCR cgp %d bag %d last %s | %s\n", shared.first_index + local_idx,
              position->bag, string_builder_peek(sb), cgp);
       string_builder_destroy(sb);
       free(cgp);
@@ -1251,7 +1267,8 @@ void test_rlamc_cr(void) {
   for (int local_idx = 0; local_idx < shared.num_positions; local_idx++) {
     bool listed = true;
     if (shared.only != NULL) {
-      char *delimited = get_formatted_string(",%d,", skip + local_idx);
+      char *delimited =
+          get_formatted_string(",%d,", shared.first_index + local_idx);
       listed = has_substring(shared.only, delimited);
       free(delimited);
     }
@@ -1269,7 +1286,7 @@ void test_rlamc_cr(void) {
       const int local_idx = counted[counted_idx];
       const RcrPosition *position = &shared.positions[local_idx];
       const char *chosen = position->chosen_string[shared.choose_only];
-      uint64_t value = (uint64_t)skip + (uint64_t)local_idx;
+      uint64_t value = (uint64_t)shared.first_index + (uint64_t)local_idx;
       for (int char_idx = 0; chosen[char_idx] != '\0'; char_idx++) {
         value = rcr_mix(value ^ (uint64_t)(unsigned char)chosen[char_idx]);
       }
@@ -1755,6 +1772,78 @@ static void test_rlamc_pre_endgame_play(void) {
   config_destroy(config);
 }
 
+// With 1 tile in the bag the pre-endgame rule values every play exactly: a
+// play has at most one scenario per unseen letter there, so the screen,
+// which values a play on every RLAMC_PEG_SCREEN-th, saw one fixed scenario
+// and often left the best play out of its finalists. The choice has the
+// highest exact value of every play, by win% alone, in positions of greedy
+// CSW21 games that reach a bag of 1, with the mover's spread set so that
+// few plays win or lose outright. Before, at the first two seeds the rule
+// chose G2 ASEA (37.5%) over C11 (E)AU (62.5%), and 12K ODIUM (87.5%) over
+// 1N MI (100%).
+static void test_rlamc_pre_endgame_play_bag_one(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const RlamcEval eval = {
+      .win_pcts = config_get_win_pcts(config),
+      .utility_w_winpct = 1.0,
+      .utility_w_spread = 0.0,
+      .utility_spread_scale = 100.0,
+      .finish_endgame = true,
+  };
+  RlamcArgs args;
+  rlamc_args_parse("on", &args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  const uint64_t seeds[] = {70, 80, 107, 133};
+  for (size_t seed_idx = 0; seed_idx < sizeof(seeds) / sizeof(seeds[0]);
+       seed_idx++) {
+    const uint64_t seed = seeds[seed_idx];
+    assert(rlamc_test_play_to_small_bag(config, seed));
+    Game *game = config_get_game(config);
+    assert(bag_get_letters(game_get_bag(game)) == 1);
+    const int mover = game_get_player_on_turn_index(game);
+    player_set_score(game_get_player(game, 1 - mover), int_to_equity(300));
+    player_set_score(game_get_player(game, mover),
+                     int_to_equity(300 + (int)(seed % 7) * 5 - 15));
+    CrossSetCache *cache = cross_set_cache_create(16);
+    RlamcWorker *worker = rlamc_worker_create(game, cache);
+    Move chosen;
+    move_copy(&chosen, rlamc_pre_endgame_play(worker, &args, &eval, game, 0));
+    MoveList *list = move_list_create(1024);
+    const MoveGenArgs gen_args = {
+        .game = game,
+        .move_list = list,
+        .move_record_type = MOVE_RECORD_ALL,
+        .move_sort_type = MOVE_SORT_EQUITY,
+        .override_kwg = NULL,
+        .eq_margin_movegen = 0,
+        .target_equity = EQUITY_MAX_VALUE,
+    };
+    generate_moves(&gen_args);
+    double best = -INFINITY;
+    double chosen_value = NAN;
+    for (int play_idx = 0; play_idx < move_list_get_count(list); play_idx++) {
+      const Move *play = move_list_get_move(list, play_idx);
+      const double value = rlamc_pre_endgame_value(worker, &eval, game, play);
+      best = fmax(best, value);
+      if (compare_moves_without_equity(play, &chosen, true) == -1) {
+        chosen_value = value;
+      }
+    }
+    assert(chosen_value == best);
+    move_list_destroy(list);
+    rlamc_worker_destroy(worker);
+    cross_set_cache_destroy(cache);
+  }
+  config_destroy(config);
+}
+
 // Nigel Richards's position from cross-tables game 55430, turn 21: he holds
 // AEELLNT, 53 ahead, with 7 tiles in the bag, so B6 ALLEE leaves 2 there.
 // The second position is the same with one of the unseen tiles, an S, put
@@ -1885,8 +1974,6 @@ typedef struct RlamcTestIntKey {
 // each end of its range, and the values just past them and of the wrong
 // kind, which are rejected.
 static void test_rlamc_parse_keys(void) {
-  RlamcLevel defaults;
-  rlamc_level_set_defaults(&defaults);
   const RlamcLevel on = rlamc_test_parsed_level("on");
   assert(on.last_ply == RLAMC_DEFAULT_LAST_PLY);
   assert(on.num_candidates == RLAMC_DEFAULT_CANDIDATES);
@@ -3915,6 +4002,7 @@ void test_rlamc(void) {
   test_rlamc_ended_rollout_scored_as_finish();
   test_rlamc_low_bag();
   test_rlamc_pre_endgame_play();
+  test_rlamc_pre_endgame_play_bag_one();
   test_rlamc_pre_endgame_root_bag();
   test_rlamc_late_game_caches();
   test_rlamc_reused_sim_ctx();

@@ -397,3 +397,49 @@ A cache check found 0 mismatches over 3,416 decision, 663 finish and
 
 Ten rounds. Every open question is in RLAMC_DECISIONS.md. The end-of-loop
 checks (full clang-tidy, cppcheck and test suite) are left for Josh.
+
+# Second loop (12-02): the changes since the first
+
+Josh, 12-02: an adversarial review of the changes since the first loop
+(63 commits, 745ecace..87e7b93d on lamc-phase1, without the merge from main),
+until no high or medium issue is left, then CI. Severity: high, can change
+the sim's choices or results, or a crash, undefined behaviour, a data race or
+thread-count dependence; medium, a real defect that cannot change choices
+(wrong output or help, a leak, a test or harness that checks or measures the
+wrong thing, a CI failure); low, the rest. The first loop's rules hold: no
+mutation testing, no test-gap findings. Each round: five area reviewers
+(the depth 1 search and pre-endgame rule; the sim integration and options;
+the depth 0 search; moves and threads; tests and harnesses), then one
+refuting verifier for each high or medium finding. Findings and votes:
+`~/rlamc_work/review2/`.
+
+## Loop 2, round 1 (12-02, at 87e7b93d)
+
+18 findings, 14 after merging duplicates; 8 high or medium verified: 7
+confirmed, 1 refuted (to low). Low findings are recorded without
+verification.
+
+| id | area | severity | where | finding | status |
+|---|---|---|---|---|---|
+| L2.1.1 | rlamc | high | `src/impl/rlamc.c:892` | With 1 tile in the bag a play has at most 8 scenarios, so the pre-endgame screen (every 8th) valued every play on one fixed scenario; the 16 finalists came from huge ties, and in 5 of 36 bag-1 positions the rule chose a play below its own exact best (mean loss 2.1 win% a decision). Also: screen ties did not go to the better static play, as the comment said | fixed: every play valued exactly at bag 1; ties by static order |
+| L2.1.2 | lamc | high | `src/impl/lamc.c:930` | A move list of added plays only, with -lamcfinal, read the search's play list at index -1 (heap overflow) | fixed: only plays addmoves listed are subtracted; guard on baseline 0 |
+| L2.1.3 | lamc | high | `src/impl/simmer.c:320` | addmoves of a play already listed (or the same play twice) took a place from the depth 0 search: -numplays 15 simulated 14, then 13 | fixed: each added play recorded once, with whether it lengthened the list |
+| L2.1.4 | lamc | high | `src/impl/lamc.c:505` | A reused depth 0 context bounded a search by the largest -lamcevaluated it had seen, not the search's own: in autoplay with RLAMC on for one player, the other player's searches evaluated 256 plays, not 128, depending on how games fell to workers | fixed: each search's own limit |
+| L2.1.5 | moves | high | `src/ent/validated_move.c:671` | addmoves with the same play twice in one command aborted the program (also on main) | fixed: added once |
+| L2.1.6 | moves | medium | `src/ent/validated_move.c:160` | An exchange typed in another tile order was listed twice | fixed: a typed exchange's tiles are sorted as the generator's |
+| L2.1.7 | tests | medium | `test/rlamc_test.c:510` | rlamccr's random-rack judge let an opponent who had just exchanged redraw the tiles it threw back (26% of draws in one RCR_POS_FILE case) | fixed: draws as random_variable.c does after an exchange |
+
+Low, recorded (fixed where cheap): the pre-endgame rule dropped the pass
+when a position has over 1024 plays (fixed: lamc_keep_pass); an enum
+comment in rlamc_args.h described the wrong constants (fixed); the -rlamc
+help and RLAMC_LOW_BAG's comment did not mention that peg chooses the reply
+at bag 1 (fixed); a pat test comment sat above the wrong function (fixed); a
+dead variable in test_rlamc_parse_keys (fixed); rlamccr crashed on a
+position file with no usable lines, and mixed RCR_SKIP into pos-file
+indices (fixed).
+
+Refuted to low: rlamc_worker_reset kept the pre-endgame cache (the verifier
+found no case within a sim; fixed anyway, as the other caches are cleared).
+
+CI at 87e7b93d: cppcheck flagged `rcr_read_play`'s game as a pointer to
+const (fixed).

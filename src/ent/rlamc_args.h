@@ -16,9 +16,7 @@
 // their mean utility.
 
 enum {
-  // Top-k (lamc=0): the most plays a recursive search considers. Any
-  // search: the most samples it takes and static plies a recursive rollout
-  // plays after its play.
+  // Top-k (lamc=0): the most plays a recursive search considers.
   RLAMC_MAX_CANDIDATES = 64,
   // The pre-endgame rule (peg) plays with 1 to this many tiles in the bag
   // (RLAMC.md rows 114-120), and only in sims whose bag holds at least
@@ -27,6 +25,8 @@ enum {
   // times at bag 4-6 (rows 118-119; Josh, 12-02).
   RLAMC_PEG_BAG = 2,
   RLAMC_PEG_MIN_ROOT_BAG = 7,
+  // Any search: the most samples it takes and static plies a recursive
+  // rollout plays after its play.
   RLAMC_MAX_SAMPLES = 4096,
   RLAMC_MAX_PLIES = 16,
   // The LAMC search's play list: every play in practice.
@@ -71,7 +71,8 @@ enum {
   // Once a rollout's bag holds this many tiles or fewer, the first level
   // searches every ply and the finish for both players, so that no searched
   // play is answered by a static one the search could aim at (RLAMC.md rows
-  // 104-111; 1 to 4 and 7 measured the same).
+  // 104-111; 1 to 4 and 7 measured the same). The pre-endgame rule, where it
+  // plays, still chooses the reply to the candidate.
   RLAMC_LOW_BAG = 1,
   // The depth 0 search's own defaults while RLAMC is on, for the values the
   // user has not set (-lamcevaluated, -lamcrounds): a surrogate of 256 plays

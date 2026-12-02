@@ -28,7 +28,6 @@
 #include "gameplay.h"
 #include "gp.h"
 #include "lamc_common.h"
-#include "move_gen.h"
 #include "play_feature_registry.h"
 #include <math.h>
 #include <stdatomic.h>
@@ -53,10 +52,14 @@ enum {
   // The pre-endgame rule's move list: every play of a position, as far as
   // this many.
   RLAMC_PEG_MAX_CANDIDATES = 1024,
-  // The pre-endgame rule's screen: every play is first valued on every
-  // RLAMC_PEG_SCREEN-th of its scenarios, then the RLAMC_PEG_FINAL best by
-  // that on all of them (RLAMC.md row 117: as close to the PEG judge as
-  // valuing every play exactly, in a fifth of the time).
+  // The pre-endgame rule's screen, with 2 tiles in the bag: every play is
+  // first valued on every RLAMC_PEG_SCREEN-th of its scenarios, then the
+  // RLAMC_PEG_FINAL best by that on all of them (RLAMC.md row 117: as close
+  // to the PEG judge as valuing every play exactly, in a fifth of the time).
+  // With 1 tile in the bag a play has at most one scenario per unseen
+  // letter, 8 at most, so the screen would see one: every play is valued
+  // exactly there (about 6 times the screen's time, and rare: only after a
+  // candidate that plays 6 or 7 tiles from a bag of 7 or 8).
   RLAMC_PEG_SCREEN = 8,
   RLAMC_PEG_FINAL = 16,
 };
@@ -309,8 +312,12 @@ void rlamc_worker_reset(RlamcWorker *worker, const uint64_t sim_seed) {
     memset(worker->decision_keys, 0,
            sizeof(uint64_t) * ((size_t)1 << RLAMC_CACHE_BITS));
   }
-  // A finish's plays and a rollout's utility depend on the players' settings
-  // and the sim's, which another sim may change.
+  // A finish's plays, a rollout's utility and a pre-endgame choice depend on
+  // the players' settings and the sim's, which another sim may change.
+  if (worker->peg_keys != NULL) {
+    memset(worker->peg_keys, 0,
+           sizeof(uint64_t) * ((size_t)1 << RLAMC_PEG_CACHE_BITS));
+  }
   if (worker->finish_keys != NULL) {
     memset(worker->finish_keys, 0,
            sizeof(uint64_t) * ((size_t)1 << RLAMC_FINISH_CACHE_BITS));
@@ -865,28 +872,21 @@ const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
     return &worker->peg_chosen;
   }
 
-  // A list over its capacity drops its worst play, so it keeps the best.
+  // A list over its capacity drops its worst play, so it keeps the best by
+  // static equity, and the pass, whose static equity says nothing here.
   move_list_reset(worker->peg_list);
-  const MoveGenArgs gen_args = {
-      .game = game,
-      .move_list = worker->peg_list,
-      .move_record_type = MOVE_RECORD_ALL,
-      .move_sort_type = MOVE_SORT_EQUITY,
-      .override_kwg = NULL,
-      .eq_margin_movegen = 0,
-      .target_equity = EQUITY_MAX_VALUE,
-  };
-  generate_moves(&gen_args);
-  move_list_sort_moves(worker->peg_list);
-  const int count = move_list_get_count(worker->peg_list);
-  // Every play by its value on a sample of its scenarios, best first; only
-  // the first RLAMC_PEG_FINAL are valued exactly.
+  const int count =
+      lamc_generate_plays(game, worker->peg_list, MOVE_SORT_EQUITY);
+  lamc_keep_pass(worker->peg_list);
+  // With 2 tiles in the bag, every play by its value on a sample of its
+  // scenarios, best first; only the first RLAMC_PEG_FINAL are valued
+  // exactly. With 1, every play is.
   int order[RLAMC_PEG_MAX_CANDIDATES];
   for (int cand_idx = 0; cand_idx < count; cand_idx++) {
     order[cand_idx] = cand_idx;
   }
   int finalists = count;
-  if (count > RLAMC_PEG_FINAL) {
+  if (bag_tiles > 1 && count > RLAMC_PEG_FINAL) {
     double screened[RLAMC_PEG_MAX_CANDIDATES];
     for (int cand_idx = 0; cand_idx < count; cand_idx++) {
       screened[cand_idx] = rlamc_peg_value(
@@ -899,7 +899,9 @@ const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
     for (int rank = 0; rank < finalists; rank++) {
       int best_at = rank;
       for (int at = rank + 1; at < count; at++) {
-        if (screened[order[at]] > screened[order[best_at]]) {
+        const double value = screened[order[at]];
+        const double best = screened[order[best_at]];
+        if (value > best || (value == best && order[at] < order[best_at])) {
           best_at = at;
         }
       }
