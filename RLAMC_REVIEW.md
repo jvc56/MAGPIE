@@ -509,3 +509,14 @@ Round 5 reviewed b4c18767, the change from the `-rlamc` spec to plain options, a
 | L2.5.3 | rlamc | medium (CI) | `src/impl/rlamc.c:858` | cppcheck constParameterPointer: `rlamc_pre_endgame_play`'s game (CI's cppcheck failed on b4c18767) | fixed: const |
 
 Low, fixed: the RLAMC switches now take a prefix of true or false like every other switch; `-rlamcpeg`, read only at the first level, takes one value; RLAMC.md, docs/lamc-plan.md and test comments that still described the spec; rlamccr refused an inferring judge under RCR_CHOOSE, where nothing is judged; rlamcpeg crashed without RPEG_CMDS; contribute dropped an exchange listed again in another tile order without refusing it (the list sorts the tiles as it adds them; 4b502b6c). The empty-value path clang-tidy found in the new loader is refused.
+
+## Loop 2, round 6 (12-02, at 7f06b74e)
+
+11 findings, 10 after merging; 1 medium verified and confirmed. Nothing high.
+
+| id | area | severity | where | finding | status |
+|---|---|---|---|---|---|
+| L2.6.1 | lamc | medium | `src/impl/config.c` (config_load_lamc) | A refused `-lamcrounds` or `-lamcevaluated` still marked the value as the user's, so every later RLAMC sim's depth 0 search took 12 rounds and 128 plays instead of RLAMC's 24 and 256 (JOSH2, seed 7: the table of an explicit `-lamcrounds 12`) | fixed: the flag is set only when the value loads |
+
+Low, fixed: the `-rlamcsamples` and `-rlamcpool` help now gives their empty-bag values, and the `-rlamcpeg` help the bag-2 screen; an empty comma-separated value is named as missing, not counted as too many; comments the rename split mid-sentence; rlamctrace's doc and header and the tests' "spec" wording; the rlamccr header names RCR_POS_FILE in place of the skip and bag range it ignores; docs/lamc-plan.md's search section names the options (the reply cache marked removed).
+Low, not changed: a setting that a command does not give keeps its earlier value at every level, as every other option keeps its value from command to command (design).

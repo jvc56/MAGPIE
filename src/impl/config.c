@@ -1744,7 +1744,9 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     *text = "Specifies whether RLAMC picks the reply to the candidate by a "
             "pre-endgame rule. With 1 or 2 tiles in the bag, the reply is the "
             "play with the best mean win% over every way the unseen tiles "
-            "could lie, each played out to the end. It acts only in "
+            "could lie, each played out to the end; with 2, only the best 48 "
+            "plays on a sample of those ways are valued over all of them. "
+            "It acts only in "
             "simulations that start with 7 or more tiles in the bag. On by "
             "default.";
     break;
@@ -1757,7 +1759,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
   case ARG_TOKEN_RLAMC_SAMPLES:
     usages[0] = "<rollouts>";
     *text = "Specifies RLAMC's recursive rollouts per play a round (4 by "
-            "default; for development).";
+            "default; for development). With the bag empty the LAMC search "
+            "takes 1.";
     break;
   case ARG_TOKEN_RLAMC_HORIZON:
     usages[0] = "<plies>";
@@ -1773,7 +1776,7 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
   case ARG_TOKEN_RLAMC_POOL:
     usages[0] = "<number_of_plays>";
     *text = "Specifies the plays in each round of RLAMC's LAMC search (8 by "
-            "default; for development).";
+            "default; for development). With the bag empty it takes 16.";
     break;
   case ARG_TOKEN_RLAMC_ROUNDS:
     usages[0] = "<rounds>";
@@ -14994,11 +14997,17 @@ static void config_load_rlamc_option(const Config *config,
   StringSplitter *split = split_string(text, ',', false);
   const int count = string_splitter_get_number_of_items(split);
   int values[RLAMC_MAX_DEPTH] = {0};
-  if (count < 1) {
+  bool has_empty_value = count < 1;
+  for (int item_idx = 0; item_idx < count; item_idx++) {
+    if (string_splitter_get_item(split, item_idx)[0] == '\0') {
+      has_empty_value = true;
+    }
+  }
+  if (has_empty_value) {
     error_stack_push(
         error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
-        get_formatted_string("%s needs a value",
-                             config_get_parg_name(config, arg_token)));
+        get_formatted_string("%s is missing a value in '%s'",
+                             config_get_parg_name(config, arg_token), text));
   } else if (count > max_count) {
     if (arg_token == ARG_TOKEN_RLAMC_PEG) {
       error_stack_push(
@@ -15120,6 +15129,10 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
                   &args->shallow_samples, error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_ROUNDS, 1, LAMC_MAX_ROUNDS,
                   &args->max_rounds, error_stack);
+  // A refused value is not the user's: RLAMC's default stays.
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
   if (config_get_parg_value(config, ARG_TOKEN_LAMC_ROUNDS, 0) != NULL) {
     config->lamc_max_rounds_set = true;
   }
@@ -15131,6 +15144,10 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
                   &args->max_universe, error_stack);
   config_load_int(config, ARG_TOKEN_LAMC_EVALUATED, 2, LAMC_MAX_EVALUATED,
                   &args->max_evaluated, error_stack);
+  // A refused value is not the user's: RLAMC's default stays.
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
   if (config_get_parg_value(config, ARG_TOKEN_LAMC_EVALUATED, 0) != NULL) {
     config->lamc_max_evaluated_set = true;
   }

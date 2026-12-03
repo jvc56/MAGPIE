@@ -49,10 +49,10 @@ enum {
   RLAMC_STATIC_SEEDS = 3,
   // At an empty bag the LAMC search takes 1 rollout a play a round, in place
   // of RlamcSettings.num_samples, and a pool of 16, in place of pool_size:
-  // every
-  // rollout of a play is then the same game, so one is its exact value, and
-  // the wider pool looks at more plays, 42 (16, then 13 new and 3 kept in
-  // each of two more rounds) for 48 rollouts, in place of 18 plays for 96.
+  // every rollout of a play is then the same game, so one is its exact
+  // value, and the wider pool looks at more plays, 42 (16, then 13 new and 3
+  // kept in each of two more rounds) for 48 rollouts, in place of 18 plays
+  // for 96.
   // At exact values on 171 empty-bag positions it gained +2.5 win% (SE 0.9)
   // a decision, at about 2.1 times the time of a decision with -rlamcsamples
   // and -rlamcpool (docs/lamc-plan.md, "Sim defaults with RLAMC").
@@ -68,9 +68,9 @@ enum {
   // the game out (skip_finish off), and a recursive rollout plays 5 static
   // plies after its play. The best setting measured before the surrogate's
   // signal variance was fixed had -rlamchorizon 1 and the finish off;
-  // -rlamchorizon 5 and the finish
-  // have not been gated since (docs/lamc-plan.md, "Measurements behind the
-  // defaults"). Ply 2 joined in the bag 4-7 head-to-head of 11-29/11-30;
+  // -rlamchorizon 5 and the finish have not been gated since
+  // (docs/lamc-plan.md, "Measurements behind the defaults"). Ply 2 joined in
+  // the bag 4-7 head-to-head of 11-29/11-30;
   // Josh set the default back to plies 0 and 1 on 12-02 (RLAMC.md row 123).
   RLAMC_DEFAULT_LAST_PLY = 1,
   // Once a rollout's bag holds this many tiles or fewer, the first level

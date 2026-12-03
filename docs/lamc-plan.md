@@ -1678,27 +1678,28 @@ and it costs little where the bag is not empty.
 ### A recursive search
 
 At a recursive ply, the player on turn chooses its play by a search of
-its own. By default (`lamc=1`) the search is Phase 1's, over every play of
+its own. By default (`-rlamcsearch lamc`) the search is Phase 1's, over every play of
 the position: a first pool of the best few static plays and plays spread
-over the play embedding by farthest-point sampling, `m` recursive rollouts
-each a round, a Gaussian process whose prior mean is linear in static
+over the play embedding by farthest-point sampling, `-rlamcsamples` recursive
+rollouts each a round, a Gaussian process whose prior mean is linear in static
 equity (with a slope of at least 0), then rounds that keep the surrogate's
 best plays and add the unevaluated plays of highest upper confidence bound.
 The play is the best evaluated by the surrogate's mean or, with the bag
-empty, by its own mean, which is then its exact value. With `lamc=0` it is
-a top-k search instead: the top `k` plays by static equity within `margin`
-points of the best, `m` recursive rollouts each, and the best mean is
+empty, by its own mean, which is then its exact value. With `-rlamcsearch
+topk` it is a top-k search instead: the top `-rlamck` plays by static
+equity within `-rlamcmargin` points of the best, `-rlamcsamples` recursive
+rollouts each, and the best mean is
 played.
 
 In a recursive rollout the other player's rack is drawn again from the
 tiles the player on turn cannot see (the bag and that rack), the play being
-judged is played, then `h` static plies, and the result is scored as the
+judged is played, then `-rlamchorizon` static plies, and the result is scored as the
 sim scores a rollout: the win percentage table at spread plus the last two
 leaves, blended by the sim's utility weights with the spread alone (until
 11-29 depth 1 blended with spread plus leaves; scoring as the sim does
 changed the chosen play in 0.8% of depth 1 decisions at 55430, bag 18).
 `-smarginforecast` applies to the sim's rollouts only. With `-sfinish`
-and `fin=1`, the defaults, it is played to the end when the bag is empty,
+and `-rlamcfinish true`, the defaults, it is played to the end when the bag is empty,
 and an ended game is scored by its result and final spread, as the sim
 scores one. Every
 play's j-th recursive rollout uses the same seed (common random numbers).
@@ -1711,17 +1712,11 @@ levels never disturb one another.
 
 ### Sharing (Phase 3)
 
-- **Reply cache (`share=1`).** With `h` 1, a candidate's value splits into
-  what depends on the rollout (its score and the leave it keeps) and what
-  depends on the board it leaves (the other player's best replies to that
-  board). The replies are cached by the board's hash, so every rollout
-  whose player can make the same play shares them, whatever its rack. Each
-  cached sample draws racks by priorities fixed per physical tile and
-  sample, so two boards whose unseen tiles differ by the few tiles each
-  candidate plays get nearly the same racks: rack similarity as coupling.
-  An entry is a function of its board and the sim's seed alone, so results
-  do not depend on which thread fills it.
-- **Decision cache (`dcache=1`).** A decision's key is the board, the rack
+- **Reply cache.** A cache of the other player's best replies by board
+  hash, shared by every rollout that leaves the same board, for the top-k
+  search with a horizon of 1. Removed on 12-02, never adopted (RLAMC.md
+  row 122).
+- **Decision cache (`-rlamccache true`).** A decision's key is the board, the rack
   of the player on turn, the spread and the scoreless turns; the search is
   seeded from the key, so a decision is a function of the key and can be
   cached per thread. Late in the game few racks are possible and decisions
@@ -1783,7 +1778,8 @@ points per position.
   55430/21 held every strong exchange (AEELLNT 2nd at 87.6 win%, EELLT 6th
   at 86.2, behind B6 ALLEE at 89.1). It costs about 1.10 times the time
   per choice at bag 4-7.
-- **Depth 1's horizon and finish (`h=5,fin=1`).** Not gated since the
+- **Depth 1's horizon and finish (`-rlamchorizon 5 -rlamcfinish true`,
+  written `h=5,fin=1` below).** Not gated since the
   surrogate fix. The best setting measured before it was `h=1,fin=0`. At
   two of Nigel Richards's positions, after the fix, his play's deficit to
   each setting's choice (win%; standard sim, then `h=1,fin=0`, `h=1,fin=1`,
