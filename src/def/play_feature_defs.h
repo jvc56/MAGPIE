@@ -22,9 +22,8 @@ typedef enum {
   NUMBER_OF_PLAY_FEATURES,
 } play_feature_t;
 
-// A continuous feature's columns are standardized across a position's plays
-// and followed by the search's gradient steps. A categorical feature's
-// columns are one-hot, left unscaled, and never stepped along.
+// A continuous feature's columns are standardized across a position's plays.
+// A categorical feature's columns are one-hot and left unscaled.
 typedef enum {
   PLAY_FEATURE_KIND_CONTINUOUS,
   PLAY_FEATURE_KIND_CATEGORICAL,

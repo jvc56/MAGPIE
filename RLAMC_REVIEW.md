@@ -563,3 +563,13 @@ Low, fixed: the per-player staging comment; the rlamccr header says "not run" fo
 | L2.10.2 | tests | medium (harness output) | `test/rlamc_test.c` (rlamccr) | With RCR_CHOOSE and RCR_POS_FILE, rlamccr reported and hashed the file's plays as the arm's choices | fixed: the combination is refused |
 
 Loop 2's rounds 5 to 10 kept finding one defect class, state a refused command leaves behind, one group at a time. The rollback in config_load_command covers every option of the rollout settings at once.
+
+## Loop 2, round 11 (12-03, at ded7ce6f)
+
+10 findings, 6 after merging; 1 medium verified and confirmed. Nothing high.
+
+| id | area | severity | where | finding | status |
+|---|---|---|---|---|---|
+| L2.11.1 | tests | medium | `src/impl/config.c` (ConfigRolloutState) | The rollback left out `-apstaticbag`, which loads with the rollout settings: `set -apstaticbag 3 -tl1 abc` (refused) kept 3, so later autoplay played static moves until the bag held 3 tiles | fixed: in the snapshot, and tested |
+
+Low, fixed: config_load_command's comment moved back above it; lamc_choose_candidates' doc names the time-limit case; play_feature_defs.h no longer mentions gradient steps (removed with the ascent proposal); seven asserts in rlamc_test.c that checked an error stack nothing wrote to; the census rollout test's "spec" names.

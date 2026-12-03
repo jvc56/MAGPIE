@@ -1773,10 +1773,8 @@ static void test_rlamc_pre_endgame_play(void) {
   };
   RlamcArgs args;
   args = rlamc_test_args_of("-rlamc true");
-  assert(error_stack_is_empty(error_stack));
   RlamcArgs off;
   off = rlamc_test_args_of("-rlamc true -rlamcpeg false");
-  assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
   int tested = 0;
   for (uint64_t seed = 1; tested < 2 && seed < 50; seed++) {
@@ -1871,11 +1869,7 @@ static bool rlamc_test_peg_picks_best(Config *config, const uint64_t seed,
       .utility_spread_scale = 100.0,
       .finish_endgame = true,
   };
-  ErrorStack *error_stack = error_stack_create();
-  RlamcArgs args;
-  args = rlamc_test_args_of("-rlamc true");
-  assert(error_stack_is_empty(error_stack));
-  error_stack_destroy(error_stack);
+  const RlamcArgs args = rlamc_test_args_of("-rlamc true");
   assert(rlamc_test_play_to_small_bag(config, seed));
   Game *game = config_get_game(config);
   assert(bag_get_letters(game_get_bag(game)) == bag);
@@ -2253,7 +2247,6 @@ static void rlamc_test_gap_probe_create_with(RlamcTestGapProbe *probe,
   config_load_win_pcts(probe->config, error_stack);
   assert(error_stack_is_empty(error_stack));
   probe->args = rlamc_test_args_of(rlamc_options);
-  assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
   probe->game = game;
   probe->eval = (RlamcEval){
@@ -2961,7 +2954,6 @@ static char *rlamc_test_lamc_choice(const char *cgp, RlamcEval *eval,
   assert(error_stack_is_empty(error_stack));
   RlamcArgs args;
   args = rlamc_test_args_of("-rlamc true -rlamccache false");
-  assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
   // The user's setting: a LAMC search whose rollouts play 5 plies, then
   // finish (with -sfinish, the default), as rlamc_test_play_value values
@@ -3067,7 +3059,6 @@ static void test_rlamc_empty_bag_chosen_by_exact_values(void) {
   assert(error_stack_is_empty(error_stack));
   RlamcArgs args;
   args = rlamc_test_args_of("-rlamc true -rlamccache false");
-  assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
   assert(args.levels[0].lamc_search);
   const Game *game = config_get_game(config);
@@ -4036,6 +4027,10 @@ static void test_rlamc_sim_defaults(void) {
          ERROR_STATUS_SUCCESS);
   assert(get_config_exec_status(config, "set -rlamcpool 4 -tl1 abc") !=
          ERROR_STATUS_SUCCESS);
+  const int static_bag_before = config_get_autoplay_static_bag(config);
+  assert(get_config_exec_status(config, "set -apstaticbag 3 -tl1 abc") !=
+         ERROR_STATUS_SUCCESS);
+  assert(config_get_autoplay_static_bag(config) == static_bag_before);
   assert(config_get_sim_lamc(config) == lamc_before);
   assert(config_get_rlamc_args(config)->levels[0].pool_size ==
          RLAMC_DEFAULT_POOL_SIZE);
@@ -4501,7 +4496,6 @@ void test_rlamc_trace(void) {
   const char *rlamc_options =
       rcr_env_string("RT_RLAMC", "-rlamc true -rlamcplies 0");
   shared.args = rlamc_test_args_of(rlamc_options);
-  assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
   shared.eval = (RlamcEval){
       .win_pcts = config_get_win_pcts(config),

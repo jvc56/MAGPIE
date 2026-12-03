@@ -16520,12 +16520,10 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   }
 }
 
-// Parses the arguments given by the cmd string and updates the state of
-// the config data values, but does not execute the command.
 // The settings that decide how a sim's rollouts search (-lamc*, -rlamc*,
-// -sfinish) and which of RLAMC's own defaults apply (the sim's per-play
-// minimum and time limit, shared and per player, and whether the user set
-// them). A command that any option refuses restores them, so none of them
+// -sfinish, -apstaticbag) and which of RLAMC's own defaults apply (the sim's
+// per-play minimum and time limit, shared and per player, and whether the user
+// set them). A command that any option refuses restores them, so none of them
 // changes, whichever of the command's options it was that was refused.
 typedef struct ConfigRolloutState {
   bool sim_lamc;
@@ -16540,6 +16538,7 @@ typedef struct ConfigRolloutState {
   bool sim_finish;
   bool p1_sim_finish;
   bool p2_sim_finish;
+  int autoplay_static_bag;
   uint64_t min_play_iterations;
   uint64_t p1_min_play_iterations;
   uint64_t p2_min_play_iterations;
@@ -16568,6 +16567,7 @@ static void config_rollout_state_save(const Config *config,
   state->sim_finish = config->sim_finish;
   state->p1_sim_finish = config->p1_sim_finish;
   state->p2_sim_finish = config->p2_sim_finish;
+  state->autoplay_static_bag = config->autoplay_static_bag;
   state->min_play_iterations = config->min_play_iterations;
   state->p1_min_play_iterations = config->p1_min_play_iterations;
   state->p2_min_play_iterations = config->p2_min_play_iterations;
@@ -16596,6 +16596,7 @@ static void config_rollout_state_restore(Config *config,
   config->sim_finish = state->sim_finish;
   config->p1_sim_finish = state->p1_sim_finish;
   config->p2_sim_finish = state->p2_sim_finish;
+  config->autoplay_static_bag = state->autoplay_static_bag;
   config->min_play_iterations = state->min_play_iterations;
   config->p1_min_play_iterations = state->p1_min_play_iterations;
   config->p2_min_play_iterations = state->p2_min_play_iterations;
@@ -16610,6 +16611,8 @@ static void config_rollout_state_restore(Config *config,
   config->p2_time_limit_set = state->p2_time_limit_set;
 }
 
+// Parses the arguments given by the cmd string and updates the state of
+// the config data values, but does not execute the command.
 void config_load_command(Config *config, const char *cmd,
                          ErrorStack *error_stack) {
   // If the command is empty, consider this a set options

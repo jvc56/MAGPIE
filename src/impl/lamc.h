@@ -102,7 +102,8 @@ typedef struct LamcReport {
 // run, and returns its candidates, or NULL when the search does not apply:
 // the position has no more plays than the sim would simulate anyway, or the
 // places reserved for the top static plays (LamcArgs.static_finalists) are
-// all the places it would hand on, as many as the sim simulates. The
+// all the places it would hand on, as many as the sim simulates, or the
+// time limit stopped the search before its first round. The
 // candidates are at most baseline_plays plays, unless the LAMC args ask for
 // another number, and stay valid until the next search with the same ctx.
 // The search's rollouts and time are in the report.

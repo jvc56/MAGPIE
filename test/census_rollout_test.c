@@ -48,9 +48,9 @@
 // searches at the sim's first ply only, with a second level whose searches,
 // at the first ply of each of those rollouts, give each play a rollout of 1
 // ply a round.
-#define CENSUS_ROLLOUT_TEST_RLAMC_SPEC                                         \
+#define CENSUS_ROLLOUT_TEST_RLAMC_OPTIONS                                      \
   "-rlamc true -rlamcplies 1 -rlamcsamples 2 -rlamchorizon 2"
-#define CENSUS_ROLLOUT_TEST_RLAMC_TWO_LEVEL_SPEC                               \
+#define CENSUS_ROLLOUT_TEST_RLAMC_TWO_LEVEL_OPTIONS                            \
   "-rlamc true -rlamcdepth 2 -rlamcplies 0 -rlamcsamples 2,1 -rlamchorizon "   \
   "2,1"
 // The LAMC search of the sims whose candidates it chooses: rounds of 8 plays
@@ -620,14 +620,14 @@ static void test_census_rollout_sim_matches_plain(void) {
   assert_census_rollout_sim_matches_plain(" -poolshift 1.2 -pat CSW21", 12);
 }
 
-// A single-threaded sim with recursive rollouts of rlamc_spec gives the same
+// A single-threaded sim with recursive rollouts of rlamc_options gives the same
 // results with the census as without it: a sim of the position a static game
 // reaches with at most bag_tiles tiles in the bag, its candidates chosen by
 // a LAMC search if lamc says so. Each rollout runs searches of its own, so
-// the sims are short. Their searches ran, at every level of the spec, and
+// the sims are short. Their searches ran, at every level of the options, and
 // with expect_finishes their recursive rollouts finished games.
 static void assert_census_rollout_rlamc_sim_matches_plain(
-    const char *rlamc_spec, const bool lamc, const int bag_tiles,
+    const char *rlamc_options, const bool lamc, const int bag_tiles,
     const bool expect_finishes) {
   char *command = get_formatted_string(
       "set -lex CSW21 -wmp true -threads 1 -plies 2 -numplays 8 -it %d "
@@ -635,7 +635,7 @@ static void assert_census_rollout_rlamc_sim_matches_plain(
       "-lamc %s %s",
       CENSUS_ROLLOUT_TEST_RLAMC_ITERATIONS,
       CENSUS_ROLLOUT_TEST_RLAMC_MIN_PLAY_ITERATIONS,
-      lamc ? CENSUS_ROLLOUT_TEST_RLAMC_LAMC : "false", rlamc_spec);
+      lamc ? CENSUS_ROLLOUT_TEST_RLAMC_LAMC : "false", rlamc_options);
   Config *config = config_create_or_die(command);
   free(command);
   load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
@@ -657,7 +657,7 @@ static void assert_census_rollout_rlamc_sim_matches_plain(
   assert_sim_snapshots_equal(&plain_snapshot, &census_snapshot);
   const RlamcTotals rlamc_totals = rlamc_get_totals();
   assert(rlamc_totals.searches > 0);
-  const bool two_levels = strstr(rlamc_spec, "-rlamcdepth 2") != NULL;
+  const bool two_levels = strstr(rlamc_options, "-rlamcdepth 2") != NULL;
   assert(!two_levels || rlamc_totals.inner_searches > 0);
   assert(!expect_finishes || rlamc_totals.finishes > 0);
   const LamcTotals lamc_totals = lamc_get_totals();
@@ -679,9 +679,9 @@ static void test_census_rollout_rlamc_sim_matches_plain(void) {
     return;
   }
   assert_census_rollout_rlamc_sim_matches_plain(
-      CENSUS_ROLLOUT_TEST_RLAMC_TWO_LEVEL_SPEC, false, 40, false);
-  assert_census_rollout_rlamc_sim_matches_plain(CENSUS_ROLLOUT_TEST_RLAMC_SPEC,
-                                                true, 12, true);
+      CENSUS_ROLLOUT_TEST_RLAMC_TWO_LEVEL_OPTIONS, false, 40, false);
+  assert_census_rollout_rlamc_sim_matches_plain(
+      CENSUS_ROLLOUT_TEST_RLAMC_OPTIONS, true, 12, true);
 }
 
 // Board-only PAT finds the same move from a cache that has seen the board,
