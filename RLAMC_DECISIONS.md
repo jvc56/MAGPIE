@@ -984,6 +984,14 @@ test.
 Most keys are not checked. **Recommendation:** write it after the removals
 in section 4, for the keys that remain.
 
+**Outcome (12-02).** The spec is gone. Josh chose plain options: `-rlamc
+true|false` (and `-rlamc1`, `-rlamc2` per player), `-rlamcdepth N` for the
+levels of recursive search, and one option per setting (`-rlamcplies`,
+`-rlamcpeg`, `-rlamccache`, `-rlamcsamples`, `-rlamchorizon`,
+`-rlamcfinish`, `-rlamcpool`, `-rlamcrounds`, `-rlamcsearch`, `-rlamck`,
+`-rlamcmargin`), each taking comma-separated values per level. The config
+loader checks every value's range, and `test_rlamc_options` tests them.
+
 ## 7. Fixes already in that changed choices
 
 ### 7.1 Keep them; part 8 measures them together

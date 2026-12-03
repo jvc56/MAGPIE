@@ -23,10 +23,10 @@
 //      sample's seed. Every candidate's j-th rollout uses the same seed, so
 //      candidates are compared on common random numbers;
 //   2. plays the candidate, then horizon_plies plies: top static equity
-//      plays, or, at the plies a deeper level names (RlamcArgs.levels),
-//      plays chosen by a search of that level, on its own worker and its own
-//      copy of the game;
-//   3. with fin=1 and the bag empty, plays on to the end of the game by
+//      plays, or, at the plies a deeper level searches (RlamcArgs.levels,
+//      -rlamcdepth), plays chosen by a search of that level, on its own
+//      worker and its own copy of the game;
+//   3. with -rlamcfinish and the bag empty, plays on to the end of the game by
 //      static equity;
 //   4. scores the result for the player on turn: an ended game by its result
 //      and final spread, as the sim does; otherwise the win percentage table
@@ -63,7 +63,8 @@ typedef struct RlamcEval {
 
 // Whether a search of level chooses the play at ply (of the rollout of the
 // level above it).
-static inline bool rlamc_level_applies(const RlamcLevel *level, const int ply) {
+static inline bool rlamc_level_applies(const RlamcSettings *level,
+                                       const int ply) {
   return ply >= 0 && ply <= level->last_ply;
 }
 
@@ -73,8 +74,8 @@ static inline bool rlamc_applies(const RlamcArgs *args, const int ply) {
 }
 
 // Whether the sim's rollout chooses its play at ply, with bag tiles in the
-// bag, by a recursive search: at the first level's plies, and at every ply
-// once the bag holds RLAMC_LOW_BAG tiles or fewer.
+// bag, by a recursive search: at the first level's plies (-rlamcplies), and at
+// every ply once the bag holds RLAMC_LOW_BAG tiles or fewer.
 static inline bool rlamc_applies_at(const RlamcArgs *args, const int ply,
                                     const int bag) {
   if (bag <= RLAMC_LOW_BAG) {
@@ -91,7 +92,7 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
 
 // With the first level's pre_endgame and 1 to RLAMC_PEG_BAG tiles in the bag,
 // the play of the player on turn in game by the pre-endgame rule (see
-// RlamcLevel), which the sim's rollouts play in place of their searched or
+// RlamcSettings), which the sim's rollouts play in place of their searched or
 // static play at ply 0, the reply to the candidate; otherwise NULL. ply is the
 // rollout's ply, -1 outside a rollout, where the rule always applies. game is
 // left unchanged. The play stays valid until the worker's next pre-endgame
@@ -102,37 +103,9 @@ const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
 // The pre-endgame rule's value of candidate, a play of the player on turn in
 // game with 1 to RLAMC_PEG_BAG tiles in the bag: its mean win% for that
 // player over every way the tiles it can't see could lie, each played out
-// (see RlamcLevel.pre_endgame). game is left unchanged.
+// (see RlamcSettings.pre_endgame). game is left unchanged.
 double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcEval *eval,
                                const Game *game, const Move *candidate);
-
-// Parses a recursive search spec into args: "off"; "on", which turns recursive
-// rollouts on with the defaults (plies=1,peg=1,lamc=1,dcache=1,m=4,h=5,fin=1,
-// pool=8,rounds=3; see RlamcArgs for where they come from); or levels
-// separated by '/', each
-// comma-separated key=value settings that change the defaults, which also turn
-// recursive rollouts on. A level starts from the settings of the level before
-// it. Keys:
-//   plies   the last recursive ply: 0 for the reply alone, 1 for plies 0
-//           and 1, and so on
-//   k       candidates            m       samples per candidate
-//   h       static plies after the candidate in a recursive rollout
-//   margin  points of static equity below the best a candidate may be
-//   dcache  1 to cache decisions (RlamcLevel.decision_cache), 0 not to
-//   lamc    1 for a LAMC search over every play (RlamcLevel.lamc_search),
-//           with pool and rounds; 0 for the top k plays by static equity
-//           (k, margin)
-//   fin     0 for rollouts that skip the static finish from an empty bag,
-//           1 (the default) for rollouts that play it (RlamcLevel.skip_finish)
-//   peg     1 (the default) for the pre-endgame rule in sims that start with
-//           RLAMC_PEG_MIN_ROOT_BAG or more tiles in the bag, 0 for none
-//           (RlamcLevel.pre_endgame)
-// For example "plies=1/plies=0,lamc=0,k=3,m=2" runs a LAMC search at the
-// sim's first two rollout plies, and a search of the top 3 static plays, of 2
-// samples each, at the reply of each of its recursive rollouts.
-// Settings not named keep their defaults.
-void rlamc_args_parse(const char *spec, RlamcArgs *args,
-                      ErrorStack *error_stack);
 
 // Totals over every recursive search since the last reset, for experiments.
 typedef struct RlamcTotals {
@@ -158,7 +131,7 @@ typedef struct RlamcTotals {
 void rlamc_totals_reset(void);
 RlamcTotals rlamc_get_totals(void);
 
-// For tests: the state of the worker's last LAMC search (lamc=1), after its
+// For tests: the state of the worker's last LAMC search, after its
 // last fit. Its plays, numbered as the search numbers them, best by static
 // equity first; the plays it evaluated, in the order it first sampled them;
 // a play's rollouts (their count, sum and sum of squares); an evaluated
@@ -168,7 +141,7 @@ RlamcTotals rlamc_get_totals(void);
 // line in the search's static equity (standardized over its plays), with a
 // play's static equity on that scale.
 const MoveList *rlamc_get_plays(const RlamcWorker *worker);
-// For tests, after a top-k search (lamc=0) that ran: the mean utility of its
+// For tests, after a top-k search (-rlamcsearch topk): the mean utility of its
 // candidate cand_idx, the candidates best by static equity first.
 double rlamc_get_candidate_mean(const RlamcWorker *worker, int cand_idx);
 int rlamc_get_num_evaluated(const RlamcWorker *worker);

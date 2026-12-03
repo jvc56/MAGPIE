@@ -17,6 +17,7 @@
 #include "../ent/move.h"
 #include "../ent/players_data.h"
 #include "../ent/rack.h"
+#include "../ent/rlamc_args.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
@@ -76,6 +77,8 @@ bool config_get_player_sim_lamc(const Config *config, int player_index);
 bool config_get_sim_lamc(const Config *config);
 bool config_get_player_sim_rlamc(const Config *config, int player_index);
 bool config_get_sim_rlamc(const Config *config);
+// The RLAMC settings of a sim (-rlamc and the -rlamc* options).
+const RlamcArgs *config_get_rlamc_args(const Config *config);
 int config_get_autoplay_static_bag(const Config *config);
 int config_get_player_num_plays(const Config *config, int player_index);
 uint64_t config_get_player_max_iterations(const Config *config,

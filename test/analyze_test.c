@@ -424,7 +424,7 @@ static void test_analyze_lamc_actual_play_ranked_last(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -plies 1 -it 200 -numplays 2 -minplayiterations 10 "
       "-threads 1 -sinfer false -seed 1 -lamc true -lamcfinalstatic 1 "
-      "-rlamc off");
+      "-rlamc false");
   load_game_history_with_gcg_string(config, MINIMAL_GCG_HEADER,
                                     ">Tim: QIRESIT 8H TI +4 4\n");
   (void)remove(PLAYER_NAMES_REPORT_PATH);

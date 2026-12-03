@@ -48,9 +48,11 @@
 // searches at the sim's first ply only, with a second level whose searches,
 // at the first ply of each of those rollouts, give each play a rollout of 1
 // ply a round.
-#define CENSUS_ROLLOUT_TEST_RLAMC_SPEC "plies=1,m=2,h=2"
+#define CENSUS_ROLLOUT_TEST_RLAMC_SPEC                                         \
+  "-rlamc true -rlamcplies 1 -rlamcsamples 2 -rlamchorizon 2"
 #define CENSUS_ROLLOUT_TEST_RLAMC_TWO_LEVEL_SPEC                               \
-  "plies=0,m=2,h=2/plies=0,m=1,h=1"
+  "-rlamc true -rlamcdepth 2 -rlamcplies 0 -rlamcsamples 2,1 -rlamchorizon "   \
+  "2,1"
 // The LAMC search of the sims whose candidates it chooses: rounds of 8 plays
 // of 2 rollouts each.
 #define CENSUS_ROLLOUT_TEST_RLAMC_LAMC                                         \
@@ -630,7 +632,7 @@ static void assert_census_rollout_rlamc_sim_matches_plain(
   char *command = get_formatted_string(
       "set -lex CSW21 -wmp true -threads 1 -plies 2 -numplays 8 -it %d "
       "-minp %d -scond none -sinfer false -sbagcycle false -sfinish true "
-      "-lamc %s -rlamc %s",
+      "-lamc %s %s",
       CENSUS_ROLLOUT_TEST_RLAMC_ITERATIONS,
       CENSUS_ROLLOUT_TEST_RLAMC_MIN_PLAY_ITERATIONS,
       lamc ? CENSUS_ROLLOUT_TEST_RLAMC_LAMC : "false", rlamc_spec);
@@ -655,7 +657,7 @@ static void assert_census_rollout_rlamc_sim_matches_plain(
   assert_sim_snapshots_equal(&plain_snapshot, &census_snapshot);
   const RlamcTotals rlamc_totals = rlamc_get_totals();
   assert(rlamc_totals.searches > 0);
-  const bool two_levels = strchr(rlamc_spec, '/') != NULL;
+  const bool two_levels = strstr(rlamc_spec, "-rlamcdepth 2") != NULL;
   assert(!two_levels || rlamc_totals.inner_searches > 0);
   assert(!expect_finishes || rlamc_totals.finishes > 0);
   const LamcTotals lamc_totals = lamc_get_totals();

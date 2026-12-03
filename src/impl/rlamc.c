@@ -23,7 +23,6 @@
 #include "../ent/sim_args.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
-#include "../util/string_util.h"
 #include "census_rollout.h"
 #include "gameplay.h"
 #include "gp.h"
@@ -99,7 +98,7 @@ struct RlamcWorker {
   // the settings of its current search, and the worker of the level below
   // it, made when first needed.
   int level;
-  const RlamcArgs *spec;
+  const RlamcArgs *rlamc_args;
   RlamcWorker *inner;
   CrossSetCache *cross_set_cache;
   // The copy of the rollout's game the recursive rollouts play on.
@@ -111,7 +110,7 @@ struct RlamcWorker {
   Move candidates[RLAMC_MAX_CANDIDATES];
   // For the static plies of recursive rollouts.
   MoveList *reply_list;
-  // RlamcLevel.pre_endgame: the game a candidate of the pre-endgame rule is
+  // RlamcSettings.pre_endgame: the game a candidate of the pre-endgame rule is
   // played on without its draw, the game each scenario is played out on, the
   // candidates, the playouts' static plays, the chosen play, and the cache of
   // the play chosen at each position. Made at the first pre-endgame play.
@@ -132,7 +131,7 @@ struct RlamcWorker {
   CensusRolloutWorker *census_worker;
   const CensusRollout *census;
   int reply_ply;
-  // The decision cache (RlamcLevel.decision_cache): keys, and the play each
+  // The decision cache (RlamcSettings.decision_cache): keys, and the play each
   // decision chose.
   uint64_t *decision_keys;
   Move *decision_moves;
@@ -147,7 +146,7 @@ struct RlamcWorker {
   uint64_t *rollout_keys;
   double *rollout_values;
   // The play features, and the embedding of the generated plays with its
-  // scratch: the LAMC search's (RlamcLevel.lamc_search).
+  // scratch: the LAMC search's (RlamcSettings.lamc_search).
   bool features[NUMBER_OF_PLAY_FEATURES];
   bool features_ready;
   PlayFeatureCtx feature_ctx;
@@ -157,7 +156,7 @@ struct RlamcWorker {
   int play_capacity;
   double *min_distance;
   bool *picked;
-  // For the LAMC search (RlamcLevel.lamc_search), per generated play: its
+  // For the LAMC search (RlamcSettings.lamc_search), per generated play: its
   // standardized static equity, its recursive rollouts' sums and count, and
   // its upper confidence bound; the evaluated plays, and the surrogate.
   double *static_equity;
@@ -234,7 +233,7 @@ static RlamcWorker *rlamc_worker_create_level(const Game *game,
                                               const int level) {
   RlamcWorker *worker = malloc_or_die(sizeof(RlamcWorker));
   worker->level = level;
-  worker->spec = NULL;
+  worker->rlamc_args = NULL;
   worker->inner = NULL;
   worker->cross_set_cache = cross_set_cache;
   worker->game = game_duplicate(game);
@@ -428,7 +427,7 @@ static int rlamc_embed(RlamcWorker *worker, const Game *game) {
 // for rlamc_choose_lamc. For top-k, up to num_candidates plays by static
 // equity, within margin points of the best.
 static void rlamc_generate_candidates(RlamcWorker *worker,
-                                      const RlamcLevel *args,
+                                      const RlamcSettings *args,
                                       const Game *game) {
   int capacity = args->num_candidates;
   if (args->lamc_search) {
@@ -522,17 +521,17 @@ static const Move *rlamc_ply_play(RlamcWorker *worker, const RlamcEval *eval,
                                   Game *game, const int ply,
                                   const uint64_t sample_seed,
                                   BestMoveCarry *carry) {
-  const RlamcArgs *spec = worker->spec;
+  const RlamcArgs *rlamc_args = worker->rlamc_args;
   const int inner_level = worker->level + 1;
-  if (inner_level < spec->depth &&
-      rlamc_level_applies(&spec->levels[inner_level], ply)) {
+  if (inner_level < rlamc_args->depth &&
+      rlamc_level_applies(&rlamc_args->levels[inner_level], ply)) {
     if (worker->inner == NULL) {
       worker->inner =
           rlamc_worker_create_level(game, worker->cross_set_cache, inner_level);
       worker->inner->sim_seed = worker->sim_seed;
     }
     RlamcWorker *inner = worker->inner;
-    inner->spec = spec;
+    inner->rlamc_args = rlamc_args;
     inner->census_worker = worker->census_worker;
     inner->census = worker->census;
     inner->reply_ply = worker->reply_ply + ply + 1;
@@ -932,14 +931,14 @@ const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
 // Whether, with an empty bag, every ply of a rollout of worker's search is
 // the top static play: no deeper level names any of them.
 static bool rlamc_horizon_is_static(const RlamcWorker *worker,
-                                    const RlamcLevel *args) {
-  const RlamcArgs *spec = worker->spec;
+                                    const RlamcSettings *args) {
+  const RlamcArgs *rlamc_args = worker->rlamc_args;
   const int inner_level = worker->level + 1;
-  if (inner_level >= spec->depth) {
+  if (inner_level >= rlamc_args->depth) {
     return true;
   }
   for (int ply = 0; ply < args->horizon_plies; ply++) {
-    if (rlamc_level_applies(&spec->levels[inner_level], ply)) {
+    if (rlamc_level_applies(&rlamc_args->levels[inner_level], ply)) {
       return false;
     }
   }
@@ -966,7 +965,7 @@ static uint64_t rlamc_rollout_key(const Game *game, const int mover) {
 // rack is drawn again from sample_seed's shuffle. Returns its utility for the
 // player on turn, and leaves the game as it found it, apart from the other
 // player's rack and the order of the bag.
-static double rlamc_rollout(RlamcWorker *worker, const RlamcLevel *args,
+static double rlamc_rollout(RlamcWorker *worker, const RlamcSettings *args,
                             const RlamcEval *eval, const Move *candidate,
                             const uint64_t sample_seed, BestMoveCarry *carry) {
   Game *game = worker->game;
@@ -1065,7 +1064,7 @@ static double rlamc_rollout(RlamcWorker *worker, const RlamcLevel *args,
 // Chooses among the worker's candidates by plain recursive rollouts, from the
 // position in the worker's game.
 static const Move *rlamc_choose_plain(RlamcWorker *worker,
-                                      const RlamcLevel *args,
+                                      const RlamcSettings *args,
                                       const RlamcEval *eval,
                                       const uint64_t seed,
                                       BestMoveCarry *carry) {
@@ -1148,11 +1147,12 @@ static void rlamc_set_twin_offsets(RlamcWorker *worker, const int num_columns) {
   }
 }
 
-// The LAMC search's surrogate of the evaluated plays (RlamcLevel.lamc_search),
-// as Phase 1's (lamc_fit): a prior mean linear in static equity with a slope of
-// at least 0, fit by least squares weighted by each mean's precision, and a
-// Gaussian process of the residuals whose length scale and signal variance are
-// chosen by marginal likelihood. Returns whether a fit succeeded.
+// The LAMC search's surrogate of the evaluated plays
+// (RlamcSettings.lamc_search), as Phase 1's (lamc_fit): a prior mean linear in
+// static equity with a slope of at least 0, fit by least squares weighted by
+// each mean's precision, and a Gaussian process of the residuals whose length
+// scale and signal variance are chosen by marginal likelihood. Returns whether
+// a fit succeeded.
 static bool rlamc_fit(RlamcWorker *worker, const int num_columns) {
   const int num_evaluated = worker->num_evaluated;
   double pooled_squares = 0.0;
@@ -1210,7 +1210,8 @@ static void rlamc_posterior(RlamcWorker *worker, const int num_columns,
 
 // Gives each play in pool samples_each more recursive rollouts. A play's n-th
 // rollout uses the n-th seed, the same for every play: common random numbers.
-static uint64_t rlamc_sample_pool(RlamcWorker *worker, const RlamcLevel *args,
+static uint64_t rlamc_sample_pool(RlamcWorker *worker,
+                                  const RlamcSettings *args,
                                   const RlamcEval *eval, const int *pool,
                                   const int pool_count, const int samples_each,
                                   const uint64_t seed, BestMoveCarry *carry) {
@@ -1294,19 +1295,19 @@ static void rlamc_set_upper_bounds(RlamcWorker *worker, const int num_columns,
 }
 
 // Chooses by a LAMC search over every generated play of the position in
-// game (RlamcLevel.lamc_search): a first pool of the best static plays and
+// game (RlamcSettings.lamc_search): a first pool of the best static plays and
 // plays spread over the play embedding, then rounds in which the surrogate's
 // best plays are kept and the rest of the pool is the unevaluated plays with
 // the highest upper confidence bounds.
 static const Move *rlamc_choose_lamc(RlamcWorker *worker,
-                                     const RlamcLevel *level,
+                                     const RlamcSettings *level,
                                      const RlamcEval *eval, const Game *game,
                                      const uint64_t seed,
                                      BestMoveCarry *carry) {
   // At an empty bag, RLAMC_EMPTY_BAG_SAMPLES and RLAMC_EMPTY_BAG_POOL_SIZE
   // take the place of the level's rollouts a play and pool size.
-  const RlamcLevel *args = level;
-  RlamcLevel empty_bag_level;
+  const RlamcSettings *args = level;
+  RlamcSettings empty_bag_level;
   if (bag_get_letters(game_get_bag(game)) == 0) {
     empty_bag_level = *level;
     empty_bag_level.num_samples = RLAMC_EMPTY_BAG_SAMPLES;
@@ -1512,7 +1513,7 @@ static uint64_t rlamc_decision_key(const Game *game) {
 }
 
 static const Move *rlamc_choose_move_uncached(RlamcWorker *worker,
-                                              const RlamcLevel *args,
+                                              const RlamcSettings *args,
                                               const RlamcEval *eval,
                                               const Game *game, uint64_t seed,
                                               BestMoveCarry *carry);
@@ -1520,7 +1521,7 @@ static const Move *rlamc_choose_move_uncached(RlamcWorker *worker,
 const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
                               const RlamcEval *eval, const Game *game,
                               const uint64_t seed, BestMoveCarry *carry) {
-  worker->spec = args;
+  worker->rlamc_args = args;
   return rlamc_choose_level(worker, eval, game, seed, carry);
 }
 
@@ -1529,7 +1530,7 @@ static const Move *rlamc_choose_level(RlamcWorker *worker,
                                       const RlamcEval *eval, const Game *game,
                                       const uint64_t seed,
                                       BestMoveCarry *carry) {
-  const RlamcLevel *args = &worker->spec->levels[worker->level];
+  const RlamcSettings *args = &worker->rlamc_args->levels[worker->level];
   if (!args->decision_cache) {
     return rlamc_choose_move_uncached(worker, args, eval, game, seed, carry);
   }
@@ -1557,7 +1558,7 @@ static const Move *rlamc_choose_level(RlamcWorker *worker,
 }
 
 static const Move *
-rlamc_choose_move_uncached(RlamcWorker *worker, const RlamcLevel *args,
+rlamc_choose_move_uncached(RlamcWorker *worker, const RlamcSettings *args,
                            const RlamcEval *eval, const Game *game,
                            const uint64_t seed, BestMoveCarry *carry) {
   rlamc_generate_candidates(worker, args, game);
@@ -1578,148 +1579,4 @@ rlamc_choose_move_uncached(RlamcWorker *worker, const RlamcLevel *args,
   }
   game_copy(worker->game, game);
   return rlamc_choose_plain(worker, args, eval, seed, carry);
-}
-
-static bool rlamc_parse_int(const char *value, const int min, const int max,
-                            int *out) {
-  // An empty value is not 0.
-  if (value[0] == '\0') {
-    return false;
-  }
-  ErrorStack *error_stack = error_stack_create();
-  const int parsed = string_to_int(value, error_stack);
-  const bool ok =
-      error_stack_is_empty(error_stack) && parsed >= min && parsed <= max;
-  error_stack_destroy(error_stack);
-  if (ok) {
-    *out = parsed;
-  }
-  return ok;
-}
-
-static bool rlamc_parse_setting(const char *key, const char *value,
-                                RlamcLevel *args) {
-  if (strings_iequal(key, "plies")) {
-    return rlamc_parse_int(value, 0, RLAMC_MAX_PLY_INDEX, &args->last_ply);
-  }
-  if (strings_iequal(key, "k")) {
-    return rlamc_parse_int(value, 1, RLAMC_MAX_CANDIDATES,
-                           &args->num_candidates);
-  }
-  if (strings_iequal(key, "m")) {
-    return rlamc_parse_int(value, 1, RLAMC_MAX_SAMPLES, &args->num_samples);
-  }
-  if (strings_iequal(key, "h")) {
-    return rlamc_parse_int(value, 0, RLAMC_MAX_PLIES, &args->horizon_plies);
-  }
-  if (strings_iequal(key, "margin")) {
-    return rlamc_parse_int(value, 0, 1000, &args->margin);
-  }
-  if (strings_iequal(key, "lamc")) {
-    int lamc = 0;
-    if (!rlamc_parse_int(value, 0, 1, &lamc)) {
-      return false;
-    }
-    args->lamc_search = lamc == 1;
-    return true;
-  }
-  if (strings_iequal(key, "pool")) {
-    return rlamc_parse_int(value, 2, RLAMC_MAX_POOL_SIZE, &args->pool_size);
-  }
-  if (strings_iequal(key, "rounds")) {
-    return rlamc_parse_int(value, 1, RLAMC_MAX_ROUNDS, &args->rounds);
-  }
-  if (strings_iequal(key, "fin")) {
-    int finish = 1;
-    if (!rlamc_parse_int(value, 0, 1, &finish)) {
-      return false;
-    }
-    args->skip_finish = finish == 0;
-    return true;
-  }
-  if (strings_iequal(key, "peg")) {
-    int on = 0;
-    if (!rlamc_parse_int(value, 0, 1, &on)) {
-      return false;
-    }
-    args->pre_endgame = on == 1;
-    return true;
-  }
-  if (strings_iequal(key, "dcache")) {
-    int cache = 0;
-    if (!rlamc_parse_int(value, 0, 1, &cache)) {
-      return false;
-    }
-    args->decision_cache = cache == 1;
-    return true;
-  }
-  return false;
-}
-
-// Parses one level's comma-separated settings into level. Returns false,
-// with an error on error_stack, for a bad one.
-static bool rlamc_parse_level(const char *settings_spec, RlamcLevel *level,
-                              ErrorStack *error_stack) {
-  // A level with no settings, as after a trailing '/', is a mistake, not a
-  // copy of the level before it.
-  if (settings_spec[0] == '\0') {
-    error_stack_push(error_stack, ERROR_STATUS_RLAMC_BAD_SPEC,
-                     string_duplicate("an RLAMC level has no settings"));
-    return false;
-  }
-  StringSplitter *settings = split_string(settings_spec, ',', true);
-  const int count = string_splitter_get_number_of_items(settings);
-  bool ok = true;
-  for (int item_idx = 0; ok && item_idx < count; item_idx++) {
-    const char *setting = string_splitter_get_item(settings, item_idx);
-    StringSplitter *key_value = split_string(setting, '=', false);
-    ok = string_splitter_get_number_of_items(key_value) == 2 &&
-         rlamc_parse_setting(string_splitter_get_item(key_value, 0),
-                             string_splitter_get_item(key_value, 1), level);
-    string_splitter_destroy(key_value);
-    if (!ok) {
-      error_stack_push(
-          error_stack, ERROR_STATUS_RLAMC_BAD_SPEC,
-          get_formatted_string("invalid RLAMC setting '%s'", setting));
-    }
-  }
-  string_splitter_destroy(settings);
-  return ok;
-}
-
-void rlamc_args_parse(const char *spec, RlamcArgs *args,
-                      ErrorStack *error_stack) {
-  RlamcArgs parsed;
-  rlamc_args_set_defaults(&parsed);
-  if (strings_iequal(spec, "off") || strings_iequal(spec, "false")) {
-    *args = parsed;
-    return;
-  }
-  parsed.enabled = true;
-  if (strings_iequal(spec, "on") || strings_iequal(spec, "true")) {
-    *args = parsed;
-    return;
-  }
-  StringSplitter *levels = split_string(spec, '/', false);
-  const int count = string_splitter_get_number_of_items(levels);
-  if (count > RLAMC_MAX_DEPTH) {
-    error_stack_push(error_stack, ERROR_STATUS_RLAMC_BAD_SPEC,
-                     get_formatted_string("RLAMC has at most %d levels, not %d",
-                                          RLAMC_MAX_DEPTH, count));
-    string_splitter_destroy(levels);
-    return;
-  }
-  parsed.depth = count;
-  for (int level_idx = 0; level_idx < count; level_idx++) {
-    if (level_idx > 0) {
-      parsed.levels[level_idx] = parsed.levels[level_idx - 1];
-    }
-    if (!rlamc_parse_level(string_splitter_get_item(levels, level_idx),
-                           &parsed.levels[level_idx], error_stack)) {
-      string_splitter_destroy(levels);
-      return;
-    }
-  }
-  string_splitter_destroy(levels);
-  *args = parsed;
 }

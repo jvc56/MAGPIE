@@ -2138,7 +2138,7 @@ static void test_capturing_positions_does_not_change_the_games(void) {
 static void test_player_settings_do_not_leak_between_tasks(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -plies 5 -sm1 true -sm2 true -sbagcycle false -lamc true "
-      "-rlamc on");
+      "-rlamc true");
   const JsonValue *request = NULL;
   const JsonValue *games =
       load_task_request_fixture(BIRDTEST_GAMES_FIXTURE, &request);
@@ -2198,7 +2198,7 @@ static void test_player_settings_do_not_leak_between_tasks(void) {
 static void test_shared_settings_do_not_leak_between_tasks(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -bb 35 -sp true -smargin true -sbagcycle false "
-      "-lamc true -rlamc on -apstaticbag 3");
+      "-lamc true -rlamc true -apstaticbag 3");
   assert(config_get_bingo_bonus(config) == 35);
   assert(config_get_use_small_plays(config));
   assert(config_get_sim_margin_forecast(config));

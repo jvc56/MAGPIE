@@ -1106,7 +1106,7 @@ static void test_sim_finish_after_last_ply_empties_bag(void) {
       "set -lex NWL20 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-threads 1 -plies 1 -numplays 6 -it 12 -minplayiterations 2 "
       "-scond none -tlim 0 -seed 7 -sinfer false -sfinish true -lamc false "
-      "-rlamc off -savesettings false -hr false");
+      "-rlamc false -savesettings false -hr false");
   load_and_exec_config_or_die(
       config, "cgp 15/3Q7U3/3U2TAURINE2/1CHANSONS2W3/2AI6JO3/DIRL1PO3IN3/"
               "E1D2EF3V4/F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/"
@@ -1174,7 +1174,7 @@ static void test_sim_finish_ended_game_has_no_leftover(const int plies) {
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-threads 1 -plies %d -numplays 2 -it 12 -minplayiterations 2 "
       "-scond none -tlim 0 -seed 42 -sinfer false -sfinish true "
-      "-sbagcycle false -lamc false -rlamc off -savesettings false -hr false",
+      "-sbagcycle false -lamc false -rlamc false -savesettings false -hr false",
       plies);
   Config *config = config_create_or_die(string_builder_peek(settings));
   string_builder_destroy(settings);

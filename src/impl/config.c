@@ -103,7 +103,6 @@
 #include "play_feature_registry.h"
 #include "rack_draw.h"
 #include "rack_info_table_maker.h"
-#include "rlamc.h"
 #include "simmer.h"
 #include <assert.h>
 #include <ctype.h>
@@ -1152,6 +1151,10 @@ bool config_get_player_sim_rlamc(const Config *config, int player_index) {
                            : config->p2_sim_rlamc.enabled;
 }
 
+const RlamcArgs *config_get_rlamc_args(const Config *config) {
+  return &config->sim_rlamc;
+}
+
 bool config_get_sim_rlamc(const Config *config) {
   return config->sim_rlamc.enabled;
 }
@@ -1693,40 +1696,106 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
             "to simulate in autoplay.";
     break;
   case ARG_TOKEN_RLAMC:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    examples[1] = "false";
+    *text =
+        "Specifies whether RLAMC (recursive LAMC) picks plays in a "
+        "simulation's rollouts. Without it every rollout play is the top play "
+        "by static equity. With it, the plays of rollout plies 0 to "
+        "rlamcplies (0 is the reply to the candidate) are chosen by a small "
+        "LAMC search of their own, in which the other player's rack is drawn "
+        "again from the tiles the player on turn cannot see; once the bag "
+        "holds 1 tile or none, every play and the finish are chosen that way "
+        "(except a reply rlamcpeg chooses); rlamcdepth sets deeper levels. "
+        "With RLAMC on, a simulation whose "
+        "minplayiterations and tlim are not set takes 50 and 180, and one "
+        "whose lamcevaluated and lamcrounds are not set takes 256 and 24. "
+        "Off by default.";
+    break;
   case ARG_TOKEN_P1_RLAMC:
   case ARG_TOKEN_P2_RLAMC:
-    usages[0] = "<spec>";
-    examples[0] = "on";
-    examples[1] = "plies=0,lamc=0,k=6,m=8,h=1";
-    examples[2] = "plies=1/plies=0,lamc=0,k=3,m=2";
-    *text =
-        "Specifies the RLAMC search that picks the plays of some plies "
-        "of a simulation's rollouts. Without it they play by static "
-        "equity; rlamc1 and rlamc2 set it for each player in "
-        "autoplay. off, on (the defaults: "
-        "plies=1,peg=1,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3), or "
-        "comma-separated settings that change the defaults: plies (the last "
-        "rollout ply it searches, from ply 0, the reply to the candidate: 0 "
-        "searches the reply alone, 1 the reply and the next play), peg (1, the "
-        "default, for a pre-endgame rule in sims that start with 7 or more "
-        "tiles in the bag: with 1 or 2 tiles in the bag, the reply to the "
-        "candidate is the play with the best mean win% over every way the "
-        "unseen tiles could lie, each played out to the end; 0 for none) and "
-        "dcache (0 to search every decision "
-        "again rather than cache it). For development: m (recursive rollouts "
-        "per play a round), h (static plies after the play in a recursive "
-        "rollout), fin (0 to skip playing out the game from an empty bag), "
-        "pool and rounds (the LAMC search's pool and rounds), and lamc (0 for "
-        "a search of the top k plays by static equity within "
-        "margin points of the best). Once the bag holds 1 tile or none, every "
-        "play of the sim's rollouts, and its finish, is chosen by the first "
-        "level's search, except a reply peg chooses. "
-        "Settings after a / are a deeper level, whose search chooses plays "
-        "in the recursive rollouts of the level before it, starting from "
-        "that level's settings. Off by default. With rlamc on, a simulation "
-        "whose minplayiterations and tlim are not set takes 50 and 180, and "
-        "one whose lamcevaluated and lamcrounds are not set takes 256 and "
-        "24.";
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether RLAMC (see rlamc) picks plays in player 1 or "
+            "2's simulation rollouts in autoplay.";
+    break;
+  case ARG_TOKEN_RLAMC_DEPTH:
+    usages[0] = "<levels>";
+    examples[0] = "2";
+    *text = "Specifies RLAMC's levels of recursive search, 1 (the default) to "
+            "4. A level's recursive rollouts choose plays at its plies by a "
+            "search of the next level. Each rlamc setting (rlamcplies and so "
+            "on) takes a value per level, comma-separated; a level without "
+            "one takes the level before it's. For example, -rlamcdepth 2 "
+            "-rlamcsearch lamc,topk -rlamcplies 1,0 -rlamck 6,2 searches "
+            "plies 0 and 1 of the sim's rollouts, and in each search's "
+            "rollouts the reply by the top 2 plays by static equity.";
+    break;
+  case ARG_TOKEN_RLAMC_PLIES:
+    usages[0] = "<ply>";
+    examples[0] = "1";
+    *text = "Specifies the last rollout ply RLAMC searches. Ply 0 is the "
+            "reply to the candidate: 0 searches the reply alone, 1 (the "
+            "default) the reply and the next play.";
+    break;
+  case ARG_TOKEN_RLAMC_PEG:
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether RLAMC picks the reply to the candidate by a "
+            "pre-endgame rule. With 1 or 2 tiles in the bag, the reply is the "
+            "play with the best mean win% over every way the unseen tiles "
+            "could lie, each played out to the end. It acts only in "
+            "simulations that start with 7 or more tiles in the bag. On by "
+            "default.";
+    break;
+  case ARG_TOKEN_RLAMC_CACHE:
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether RLAMC caches its decisions. A decision met "
+            "again in another rollout is then the same and free. On by "
+            "default.";
+    break;
+  case ARG_TOKEN_RLAMC_SAMPLES:
+    usages[0] = "<rollouts>";
+    *text = "Specifies RLAMC's recursive rollouts per play a round (4 by "
+            "default; for development).";
+    break;
+  case ARG_TOKEN_RLAMC_HORIZON:
+    usages[0] = "<plies>";
+    *text = "Specifies the static plies an RLAMC recursive rollout plays "
+            "after its play. 5 by default; for development.";
+    break;
+  case ARG_TOKEN_RLAMC_FINISH:
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether RLAMC's recursive rollouts play out the game "
+            "from an empty bag. With sfinish; on by default; for "
+            "development.";
+    break;
+  case ARG_TOKEN_RLAMC_POOL:
+    usages[0] = "<number_of_plays>";
+    *text = "Specifies the plays in each round of RLAMC's LAMC search (8 by "
+            "default; for development).";
+    break;
+  case ARG_TOKEN_RLAMC_ROUNDS:
+    usages[0] = "<rounds>";
+    *text = "Specifies the rounds of RLAMC's LAMC search (3 by default; for "
+            "development).";
+    break;
+  case ARG_TOKEN_RLAMC_SEARCH:
+    usages[0] = "<lamc_or_topk>";
+    examples[0] = "lamc";
+    examples[1] = "topk";
+    *text = "Specifies RLAMC's search, lamc (the default) or topk. lamc is a "
+            "LAMC search over every play; topk the top rlamck plays by static "
+            "equity within rlamcmargin points of the best. For development.";
+    break;
+  case ARG_TOKEN_RLAMC_K:
+    usages[0] = "<number_of_plays>";
+    *text = "Specifies the most plays RLAMC's top-k search considers (6 by "
+            "default; for development).";
+    break;
+  case ARG_TOKEN_RLAMC_MARGIN:
+    usages[0] = "<points>";
+    *text = "Specifies how far below the best by static equity RLAMC's top-k "
+            "plays may be. 30 by default; for development.";
     break;
   case ARG_TOKEN_P1_SIM_FINISH:
   case ARG_TOKEN_P2_SIM_FINISH:
@@ -2343,9 +2412,8 @@ static void help_entry_fill(const Config *config, int token,
       examples[1] = "ABCD";
       examples[2] = "-";
       text = "Runs simulate with RLAMC (see -rlamc) on for this simulation "
-             "only. A later simulate runs as -rlamc says. It uses the -rlamc "
-             "settings when -rlamc is on, and otherwise the ones '-rlamc on' "
-             "gives.";
+             "only, with the -rlamc* settings. A later simulate runs as -rlamc "
+             "says.";
       break;
     case ARG_TOKEN_SNOPRUNE:
       usages[0] = "[[<opponent_known_rack>], <move1>[,<move2>,...]]";
@@ -3643,6 +3711,18 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_RLAMC:
     case ARG_TOKEN_P1_RLAMC:
     case ARG_TOKEN_P2_RLAMC:
+    case ARG_TOKEN_RLAMC_DEPTH:
+    case ARG_TOKEN_RLAMC_PLIES:
+    case ARG_TOKEN_RLAMC_PEG:
+    case ARG_TOKEN_RLAMC_CACHE:
+    case ARG_TOKEN_RLAMC_SAMPLES:
+    case ARG_TOKEN_RLAMC_HORIZON:
+    case ARG_TOKEN_RLAMC_FINISH:
+    case ARG_TOKEN_RLAMC_POOL:
+    case ARG_TOKEN_RLAMC_ROUNDS:
+    case ARG_TOKEN_RLAMC_SEARCH:
+    case ARG_TOKEN_RLAMC_K:
+    case ARG_TOKEN_RLAMC_MARGIN:
     case ARG_TOKEN_P1_SIM_FINISH:
     case ARG_TOKEN_P2_SIM_FINISH:
     case ARG_TOKEN_SIM_FINISH:
@@ -14812,29 +14892,140 @@ static void config_set_lamc_defaults(Config *config) {
   config->p2_sim_finish = true;
 }
 
-// Loads -rlamc, and the per-player -rlamc1 and -rlamc2, which default to
-// it.
+// How an RLAMC option's values read (config_load_rlamc_option).
+typedef enum {
+  RLAMC_VALUE_INT,
+  RLAMC_VALUE_BOOL,
+  RLAMC_VALUE_SEARCH,
+} rlamc_value_t;
+
+// Sets the setting arg_token names in settings to value (a bool as 0 or 1,
+// -rlamcsearch as 1 for lamc and 0 for topk).
+static void rlamc_settings_set_value(RlamcSettings *settings,
+                                     const arg_token_t arg_token,
+                                     const int value) {
+  if (arg_token == ARG_TOKEN_RLAMC_PLIES) {
+    settings->last_ply = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_PEG) {
+    settings->pre_endgame = value != 0;
+  } else if (arg_token == ARG_TOKEN_RLAMC_CACHE) {
+    settings->decision_cache = value != 0;
+  } else if (arg_token == ARG_TOKEN_RLAMC_SAMPLES) {
+    settings->num_samples = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_HORIZON) {
+    settings->horizon_plies = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_FINISH) {
+    settings->skip_finish = value == 0;
+  } else if (arg_token == ARG_TOKEN_RLAMC_POOL) {
+    settings->pool_size = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_ROUNDS) {
+    settings->rounds = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_SEARCH) {
+    settings->lamc_search = value != 0;
+  } else if (arg_token == ARG_TOKEN_RLAMC_K) {
+    settings->num_candidates = value;
+  } else {
+    settings->margin = value;
+  }
+}
+
+// Loads an RLAMC setting, if the command gives it: one value per level of
+// search, comma-separated. A level without a value of its own takes the
+// level before it's, so a single value sets every level. More values than
+// the levels -rlamcdepth gives are refused.
+static void config_load_rlamc_option(Config *config,
+                                     const arg_token_t arg_token,
+                                     const rlamc_value_t kind, const int min,
+                                     const int max, ErrorStack *error_stack) {
+  const char *text = config_get_parg_value(config, arg_token, 0);
+  if (text == NULL) {
+    return;
+  }
+  StringSplitter *split = split_string(text, ',', false);
+  const int count = string_splitter_get_number_of_items(split);
+  int values[RLAMC_MAX_DEPTH];
+  bool ok = count >= 1 && count <= config->sim_rlamc.depth;
+  for (int level_idx = 0; ok && level_idx < count; level_idx++) {
+    const char *item = string_splitter_get_item(split, level_idx);
+    if (kind == RLAMC_VALUE_BOOL) {
+      ok = strings_iequal(item, "true") || strings_iequal(item, "false");
+      values[level_idx] = strings_iequal(item, "true") ? 1 : 0;
+    } else if (kind == RLAMC_VALUE_SEARCH) {
+      ok = strings_iequal(item, "lamc") || strings_iequal(item, "topk");
+      values[level_idx] = strings_iequal(item, "lamc") ? 1 : 0;
+    } else {
+      ErrorStack *item_errors = error_stack_create();
+      values[level_idx] =
+          item[0] == '\0' ? 0 : string_to_int(item, item_errors);
+      ok = item[0] != '\0' && error_stack_is_empty(item_errors) &&
+           values[level_idx] >= min && values[level_idx] <= max;
+      error_stack_destroy(item_errors);
+    }
+  }
+  string_splitter_destroy(split);
+  if (!ok) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_RLAMC_BAD_SPEC,
+        get_formatted_string(
+            "%s takes one value per level of search, comma-separated, for at "
+            "most -rlamcdepth (%d) levels, not %s",
+            config_get_parg_name(config, arg_token), config->sim_rlamc.depth,
+            text));
+    return;
+  }
+  for (int level_idx = 0; level_idx < RLAMC_MAX_DEPTH; level_idx++) {
+    rlamc_settings_set_value(&config->sim_rlamc.levels[level_idx], arg_token,
+                             values[level_idx < count ? level_idx : count - 1]);
+  }
+}
+
+// Loads -rlamc, -rlamcdepth and the settings of each level, which the players
+// share, and the per-player -rlamc1 and -rlamc2, which default to -rlamc.
 static void config_load_rlamc(Config *config, ErrorStack *error_stack) {
-  const char *shared = config_get_parg_value(config, ARG_TOKEN_RLAMC, 0);
-  if (shared) {
-    rlamc_args_parse(shared, &config->sim_rlamc, error_stack);
-    if (!error_stack_is_empty(error_stack)) {
-      return;
-    }
-    config->p1_sim_rlamc = config->sim_rlamc;
-    config->p2_sim_rlamc = config->sim_rlamc;
+  config_load_bool(config, ARG_TOKEN_RLAMC, &config->sim_rlamc.enabled,
+                   error_stack);
+  config_load_int(config, ARG_TOKEN_RLAMC_DEPTH, 1, RLAMC_MAX_DEPTH,
+                  &config->sim_rlamc.depth, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
   }
-  const char *p1 = config_get_parg_value(config, ARG_TOKEN_P1_RLAMC, 0);
-  if (p1) {
-    rlamc_args_parse(p1, &config->p1_sim_rlamc, error_stack);
-    if (!error_stack_is_empty(error_stack)) {
-      return;
-    }
+  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_PLIES, RLAMC_VALUE_INT, 0,
+                           RLAMC_MAX_PLY_INDEX, error_stack);
+  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_PEG, RLAMC_VALUE_BOOL, 0, 1,
+                           error_stack);
+  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_CACHE, RLAMC_VALUE_BOOL, 0,
+                           1, error_stack);
+  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_SAMPLES, RLAMC_VALUE_INT, 1,
+                           RLAMC_MAX_SAMPLES, error_stack);
+  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_HORIZON, RLAMC_VALUE_INT, 0,
+                           RLAMC_MAX_PLIES, error_stack);
+  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_FINISH, RLAMC_VALUE_BOOL, 0,
+                           1, error_stack);
+  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_POOL, RLAMC_VALUE_INT, 2,
+                           RLAMC_MAX_POOL_SIZE, error_stack);
+  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_ROUNDS, RLAMC_VALUE_INT, 1,
+                           RLAMC_MAX_ROUNDS, error_stack);
+  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_SEARCH, RLAMC_VALUE_SEARCH,
+                           0, 1, error_stack);
+  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_K, RLAMC_VALUE_INT, 1,
+                           RLAMC_MAX_CANDIDATES, error_stack);
+  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_MARGIN, RLAMC_VALUE_INT, 0,
+                           1000, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
   }
-  const char *p2 = config_get_parg_value(config, ARG_TOKEN_P2_RLAMC, 0);
-  if (p2) {
-    rlamc_args_parse(p2, &config->p2_sim_rlamc, error_stack);
+  const bool p1_enabled = config->p1_sim_rlamc.enabled;
+  const bool p2_enabled = config->p2_sim_rlamc.enabled;
+  config->p1_sim_rlamc = config->sim_rlamc;
+  config->p2_sim_rlamc = config->sim_rlamc;
+  if (config_get_parg_value(config, ARG_TOKEN_RLAMC, 0) == NULL) {
+    config->p1_sim_rlamc.enabled = p1_enabled;
+    config->p2_sim_rlamc.enabled = p2_enabled;
   }
+  config_load_bool(config, ARG_TOKEN_P1_RLAMC, &config->p1_sim_rlamc.enabled,
+                   error_stack);
+  config_load_bool(config, ARG_TOKEN_P2_RLAMC, &config->p2_sim_rlamc.enabled,
+                   error_stack);
 }
 
 // Loads -lamc, the per-player -lamc1 and -lamc2, which default to it, and the
@@ -16365,17 +16556,14 @@ char *str_api_sim(Config *config, ErrorStack *error_stack) {
   return impl_show_moves_or_sim_results(config, error_stack);
 }
 
-// Simulates as the sim command does with RLAMC on for this simulation only:
-// the -rlamc settings when they are on, else the ones -rlamc on gives. The
-// -rlamc setting is then restored, so that a later sim runs as before.
+// Simulates as the sim command does with RLAMC on for this simulation only,
+// with the -rlamc* settings; -rlamc is then restored, so that a later sim
+// runs as before.
 static void impl_rlamc_sim(Config *config, ErrorStack *error_stack) {
-  const RlamcArgs saved_rlamc = config->sim_rlamc;
-  if (!config->sim_rlamc.enabled) {
-    rlamc_args_set_defaults(&config->sim_rlamc);
-    config->sim_rlamc.enabled = true;
-  }
+  const bool was_enabled = config->sim_rlamc.enabled;
+  config->sim_rlamc.enabled = true;
   impl_sim(config, ARG_TOKEN_RLAMC_SIM, 0, error_stack);
-  config->sim_rlamc = saved_rlamc;
+  config->sim_rlamc.enabled = was_enabled;
 }
 
 void execute_rlamc_sim(Config *config, ErrorStack *error_stack) {
@@ -17768,6 +17956,18 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_RLAMC, "rlamc", 1, 1);
   arg(ARG_TOKEN_P1_RLAMC, "rlamc1", 1, 1);
   arg(ARG_TOKEN_P2_RLAMC, "rlamc2", 1, 1);
+  arg(ARG_TOKEN_RLAMC_DEPTH, "rlamcdepth", 1, 1);
+  arg(ARG_TOKEN_RLAMC_PLIES, "rlamcplies", 1, 1);
+  arg(ARG_TOKEN_RLAMC_PEG, "rlamcpeg", 1, 1);
+  arg(ARG_TOKEN_RLAMC_CACHE, "rlamccache", 1, 1);
+  arg(ARG_TOKEN_RLAMC_SAMPLES, "rlamcsamples", 1, 1);
+  arg(ARG_TOKEN_RLAMC_HORIZON, "rlamchorizon", 1, 1);
+  arg(ARG_TOKEN_RLAMC_FINISH, "rlamcfinish", 1, 1);
+  arg(ARG_TOKEN_RLAMC_POOL, "rlamcpool", 1, 1);
+  arg(ARG_TOKEN_RLAMC_ROUNDS, "rlamcrounds", 1, 1);
+  arg(ARG_TOKEN_RLAMC_SEARCH, "rlamcsearch", 1, 1);
+  arg(ARG_TOKEN_RLAMC_K, "rlamck", 1, 1);
+  arg(ARG_TOKEN_RLAMC_MARGIN, "rlamcmargin", 1, 1);
   arg(ARG_TOKEN_AUTOPLAY_STATIC_BAG, "apstaticbag", 1, 1);
   arg(ARG_TOKEN_SIM_FINISH, "sfinish", 1, 1);
   arg(ARG_TOKEN_P1_SIM_FINISH, "sfinish1", 1, 1);
@@ -18311,6 +18511,18 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_RLAMC:
     case ARG_TOKEN_P1_RLAMC:
     case ARG_TOKEN_P2_RLAMC:
+    case ARG_TOKEN_RLAMC_DEPTH:
+    case ARG_TOKEN_RLAMC_PLIES:
+    case ARG_TOKEN_RLAMC_PEG:
+    case ARG_TOKEN_RLAMC_CACHE:
+    case ARG_TOKEN_RLAMC_SAMPLES:
+    case ARG_TOKEN_RLAMC_HORIZON:
+    case ARG_TOKEN_RLAMC_FINISH:
+    case ARG_TOKEN_RLAMC_POOL:
+    case ARG_TOKEN_RLAMC_ROUNDS:
+    case ARG_TOKEN_RLAMC_SEARCH:
+    case ARG_TOKEN_RLAMC_K:
+    case ARG_TOKEN_RLAMC_MARGIN:
     case ARG_TOKEN_AUTOPLAY_STATIC_BAG:
     case ARG_TOKEN_SIM_FINISH:
     case ARG_TOKEN_P1_SIM_FINISH:

@@ -657,7 +657,7 @@ static void lamc_test_max_bag_search(const int max_bag,
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-numplays 4 -plies 2 -threads 1 -iterations 300 "
       "-minplayiterations 10 -scond none -tlim 0 -seed 42 -sinfer false "
-      "-lamc true -rlamc off -lamcmaxbag %d -lamcfinalstatic 2 "
+      "-lamc true -rlamc false -lamcmaxbag %d -lamcfinalstatic 2 "
       "-savesettings false -hr false",
       max_bag);
   Config *config = config_create_or_die(settings);
@@ -1313,7 +1313,9 @@ static Config *lamc_test_inference_config(const int num_threads,
 // inferred.
 static uint64_t lamc_test_inference_sim(const int num_threads) {
   Config *config = lamc_test_inference_config(
-      num_threads, "-rlamc plies=0,lamc=0,k=2,m=1,h=1,dcache=0");
+      num_threads,
+      "-rlamc true -rlamcplies 0 -rlamcsearch topk -rlamck 2 -rlamcsamples 1 "
+      "-rlamchorizon 1 -rlamccache false");
   lamc_totals_reset();
   load_and_exec_config_or_die(config, "sim");
   assert(lamc_get_totals().searches == 1);
@@ -1378,7 +1380,7 @@ static uint64_t lamc_test_inference_search(const Config *config,
 // the inference comes out other than the same search without it.
 static void test_lamc_with_inference(void) {
   assert(lamc_test_inference_sim(1) == lamc_test_inference_sim(4));
-  Config *config = lamc_test_inference_config(1, "-rlamc off");
+  Config *config = lamc_test_inference_config(1, "-rlamc false");
   // The sim infers, leaving its inference in the config's results.
   load_and_exec_config_or_die(config, "sim");
   assert(sim_results_get_num_infer_leaves(config_get_sim_results(config)) > 0);
@@ -1395,14 +1397,16 @@ static void test_lamc_with_inference(void) {
   "2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/12NaM/12ATE/13ST/14H "  \
   "ACEINOP/DEIINOS 361/397 0 -lex CSW24"
 
-// The recursive search spec the depth 0 search's rollouts run with -rlamc:
-// a cheap search of the top 2 static plays at the first rollout ply.
-#define LAMC_TEST_ROLLOUT_RLAMC "plies=0,lamc=0,k=2,m=1,h=1,dcache=0"
+// The recursive search the depth 0 search's rollouts run with -rlamc: a
+// cheap search of the top 2 static plays at the first rollout ply.
+#define LAMC_TEST_ROLLOUT_RLAMC                                                \
+  "-rlamc true -rlamcplies 0 -rlamcsearch topk -rlamck 2 -rlamcsamples 1 "     \
+  "-rlamchorizon 1 -rlamccache false"
 
 // A fingerprint of a depth 0 search (lamc_choose_candidates) of
 // LAMC_TEST_BAG4_CGP, with no sim after it, whose sim takes plies rollout
 // plies, finishes from an empty bag if finish, and runs the recursive
-// searches of the -rlamc spec rlamc: every play's samples and sample mean.
+// searches of the RLAMC options rlamc: every play's samples and sample mean.
 // The recursive searches the search's rollouts ran are in *rlamc_searches.
 static uint64_t lamc_test_rollout_search(const int plies, const bool finish,
                                          const char *rlamc,
@@ -1411,7 +1415,7 @@ static uint64_t lamc_test_rollout_search(const int plies, const bool finish,
       "set -wmp true -s1 equity -s2 equity -r1 all -r2 all -numplays 4 "
       "-threads 1 -iterations 400 -minplayiterations 10 -scond none -tlim 0 "
       "-seed 42 -sinfer false -lamc true -lamcpool 8 -lamcfinalstatic 2 "
-      "-savesettings false -hr false -plies %d -sfinish %s -rlamc %s",
+      "-savesettings false -hr false -plies %d -sfinish %s %s",
       plies, finish ? "true" : "false", rlamc);
   Config *config = config_create_or_die(settings);
   free(settings);
@@ -1458,7 +1462,7 @@ static void test_lamc_search_rollouts_are_the_sims(void) {
       2, true, LAMC_TEST_ROLLOUT_RLAMC, &rlamc_searches);
   assert(rlamc_searches > 0);
   const uint64_t no_rlamc_hash =
-      lamc_test_rollout_search(2, true, "off", &rlamc_searches);
+      lamc_test_rollout_search(2, true, "-rlamc false", &rlamc_searches);
   assert(rlamc_searches == 0);
   assert(no_rlamc_hash != base_hash);
   const uint64_t no_finish_hash = lamc_test_rollout_search(
@@ -1994,7 +1998,7 @@ static void test_lamc_evaluated_limit_per_search(void) {
 static void test_lamc_search_without_rounds(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-numplays 15 -plies 2 -threads 1 -sinfer false -lamc true -rlamc off "
+      "-numplays 15 -plies 2 -threads 1 -sinfer false -lamc true -rlamc false "
       "-tlim 0.0001 -seed 1 -savesettings false -hr false");
   load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
   load_and_exec_config_or_die(config, "gen");
@@ -2021,7 +2025,7 @@ static void test_lamc_sim_draws_other_seeds(void) {
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-numplays %d -plies 2 -threads 1 -iterations %d "
       "-minplayiterations %d -scond none -tlim 0 -seed 42 -sinfer false "
-      "-sbagcycle false -rlamc off -lamc true -lamcpool %d -lamckeep 2 "
+      "-sbagcycle false -rlamc false -lamc true -lamcpool %d -lamckeep 2 "
       "-lamcshallow %d -lamcexplore 0.6 -lamcmaxbag 1000 -lamcrefine false "
       "-lamcfinal %d -savesettings false -hr false",
       LAMC_TEST_SALT_PLAYS + 1, iterations, LAMC_TEST_SALT_SHALLOW,

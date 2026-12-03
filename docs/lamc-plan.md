@@ -1605,45 +1605,38 @@ by default (`-rlamc off`); `-sfinish`, built with them, is on.
 
 ### Options
 
-- `-rlamc <spec>` (and `-rlamc1`, `-rlamc2` in autoplay): `off`; `on`,
-  the defaults (`plies=1,peg=1,lamc=1,dcache=1,m=4,h=5,fin=1,pool=8,rounds=3`;
-  the empty-bag pool joined on 11-30, and ply 2 from 11-30 to 12-02, see [Sim defaults with
-  RLAMC](#sim-defaults-with-rlamc); the best
-  setting measured had `h=1` and `fin=0`, but before the surrogate fix,
-  and `h=5` and `fin=1` have not been gated since; see [Measurements
-  behind the defaults](#measurements-behind-the-defaults));
-  or comma-separated `key=value`
-  settings that change the defaults: `plies` (the last rollout ply
-  searched, from 0, the reply to the candidate: `1` searches plies 0 and
-  1; until 12-02 the plies were joined by `+`), `peg` (0/1, a pre-endgame rule for the reply to
-  the candidate at bag 1-2, on by default in sims that start with 7 or more
-  tiles in the bag), `dcache` (0/1), and for development `m`
-  (recursive rollouts each), `h` (static plies after the candidate in a
-  recursive rollout), `fin`, `lamc` (0/1, with `pool` and `rounds`), and
-  for a top-k search `k` (candidates) and `margin` (points of static equity
-  below the best). At an empty bag the
-  LAMC search takes 1 rollout a play a round and a pool of 16 in place of
-  `m` and `pool` (`RLAMC_EMPTY_BAG_*`). On 12-02 `keep`, `seeds`, `beta`,
-  `ebm` and `ebpool` became constants (`RLAMC_KEEP`, `RLAMC_STATIC_SEEDS`,
-  `RLAMC_UCB_BETA`, `RLAMC_EMPTY_BAG_SAMPLES`, `RLAMC_EMPTY_BAG_POOL_SIZE`),
-  and `alloc`, `z` and `share` were removed with the top-k race and reply
-  cache, and `switch` and `universe` with them; RLAMC.md, "Still to tune", lists what is left to measure.
-  Three keys were removed on 11-30:
-  `pair` (1: the LAMC search models the luck its common seeds share) and
-  the experimental `ls4` (1: the fits also offer 4 times the length scale)
-  and `twin` (1: with tiles in the bag, rounds add at most one play per
-  embedding row, and none at a sampled play's row). `ls4` changed nothing
-  in the depth 1 screen, and `pair` and `twin` together changed 5 of 60
-  choices and gained nothing in the bag 4-7 head-to-head.
-  Levels are
-  separated by `/`: each level
-  starts from the settings of the one before it, and its search chooses
-  the plays at its `plies` of the recursive rollouts of the level before it.
-  For example `plies=1/plies=0,lamc=0,k=3,m=2` runs a LAMC
-  search at the sim's first two rollout plies, and in each of its recursive
-  rollouts the reply to its candidate is chosen by a top-3 search of 2
-  samples each: triply recursive Monte Carlo, counting the sim. At most 4
-  levels.
+- `-rlamc true|false` (and `-rlamc1`, `-rlamc2` per player in autoplay),
+  off by default, with settings that are options of their own, shared by
+  both players: `-rlamcdepth N` (levels of recursive search, 1 to 4,
+  default 1; each setting below takes one value per level, comma-separated,
+  a level without one taking the level before it's), `-rlamcplies N` (the
+  last rollout ply searched, from 0, the
+  reply to the candidate; 1 by default, 2 from 11-30 to 12-02),
+  `-rlamcpeg` (a pre-endgame rule for the reply to the candidate at bag
+  1-2, on by default in sims that start with 7 or more tiles in the bag),
+  `-rlamccache` (the decision cache, on), and for development
+  `-rlamcsamples` (4), `-rlamchorizon` (5), `-rlamcfinish` (true),
+  `-rlamcpool` (8), `-rlamcrounds` (3), `-rlamcsearch lamc|topk`, and for a
+  top-k search `-rlamck` (6) and `-rlamcmargin` (30). The best setting
+  measured had a horizon of 1 and no finish, but before the surrogate fix;
+  5 and the finish have not been gated since (see [Measurements behind the
+  defaults](#measurements-behind-the-defaults)). At an empty bag the LAMC
+  search takes 1 rollout a play a round and a pool of 16 in place of
+  `-rlamcsamples` and `-rlamcpool` (`RLAMC_EMPTY_BAG_*`). Until 12-02
+  `-rlamc` took a spec of `key=value` settings (`plies`, `peg`, `dcache`,
+  `m`, `h`, `fin`, `pool`, `rounds`, `lamc`, `k`, `margin`), with `/`
+  between levels. For example `-rlamcdepth 2 -rlamcplies 1,0 -rlamcsearch
+  lamc,topk -rlamck 6,3 -rlamcsamples 4,2` (once `plies=1/plies=0,lamc=0,
+  k=3,m=2`) runs a LAMC search at the sim's first two rollout plies, and in
+  each of its recursive rollouts the reply to its candidate is chosen by a
+  top-3 search of 2 samples each: triply recursive Monte Carlo, counting the
+  sim. A third level gained +0.13, SE 0.09, at bag 2 for 2.8 times the
+  cost.
+  Settings dropped or made constants on the way: `pair`, `ls4` and `twin`
+  (11-30), `keep`, `seeds`, `beta`, `ebm` and `ebpool` (now `RLAMC_KEEP`,
+  `RLAMC_STATIC_SEEDS`, `RLAMC_UCB_BETA`, `RLAMC_EMPTY_BAG_*`), `alloc`,
+  `z`, `share`, `switch` and `universe`; RLAMC.md, "Still to tune", lists
+  what is left to measure.
 - `-sfinish true|false` (on by default; and `-sfinish1`, `-sfinish2`).
 - `-apstaticbag N`.
 
