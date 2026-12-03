@@ -552,3 +552,14 @@ Low, fixed: a refused command no longer writes one player's accepted `-tl1` or `
 
 Refuted as outside the review (before 745ecace), and fixed with L2.9.1 anyway: a refused `-lamc*` value made the valid options after it report as malformed. Refuted: an added play the depth 0 search also picks taking one of its places.
 Low, fixed: the per-player staging comment; the rlamccr header says "not run" for the arms RCR_CHOOSE skips; rlamccr refuses an RCR_CHOOSE that names no arm and runs at least one thread.
+
+## Loop 2, round 10 (12-03, at af8a24b1)
+
+6 findings, 4 after merging; 3 medium verified and confirmed (two the same defect). Nothing high.
+
+| id | area | severity | where | finding | status |
+|---|---|---|---|---|---|
+| L2.10.1 | rlamc, lamc | medium | `src/impl/config.c` (config_load_command) | Round 9 staged each group of options on its own, so a command refused by an option of a later group still kept the earlier groups' values: `set -lamcevaluated 128 -lamcrounds 12 -rlamcpool 1` (refused) left the RLAMC sims' depth 0 search at 128 plays and 12 rounds; `set -lamc true -rlamcpool 1` turned LAMC on; `set -rlamcpool 4 -tl1 abc` kept the pool | fixed: config_load_command saves the rollout settings (-lamc*, -rlamc*, -sfinish, the sims' per-play minimum and time limit, shared and per player, and their set flags) and restores them when any option refuses the command |
+| L2.10.2 | tests | medium (harness output) | `test/rlamc_test.c` (rlamccr) | With RCR_CHOOSE and RCR_POS_FILE, rlamccr reported and hashed the file's plays as the arm's choices | fixed: the combination is refused |
+
+Loop 2's rounds 5 to 10 kept finding one defect class, state a refused command leaves behind, one group at a time. The rollback in config_load_command covers every option of the rollout settings at once.

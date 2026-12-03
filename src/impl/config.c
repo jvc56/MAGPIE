@@ -15104,9 +15104,10 @@ static void config_load_rlamc(Config *config, ErrorStack *error_stack) {
 // Loads -lamc, the per-player -lamc1 and -lamc2, which default to it, and the
 // LAMC settings the players share.
 static void config_load_lamc(Config *config, ErrorStack *error_stack) {
-  // Loaded into copies and kept only once every value loads, so a refused
-  // command changes nothing, and stopping at the first refused value keeps
-  // the options after it from being reported as malformed.
+  // Loaded into copies and kept only once every value loads, stopping at
+  // the first refused value so that the options after it are not reported
+  // as malformed. A command that a later option refuses is undone by
+  // config_load_command (ConfigRolloutState).
   bool sim_lamc = config->sim_lamc;
   bool p1_sim_lamc = config->p1_sim_lamc;
   bool p2_sim_lamc = config->p2_sim_lamc;
@@ -16521,6 +16522,94 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
 
 // Parses the arguments given by the cmd string and updates the state of
 // the config data values, but does not execute the command.
+// The settings that decide how a sim's rollouts search (-lamc*, -rlamc*,
+// -sfinish) and which of RLAMC's own defaults apply (the sim's per-play
+// minimum and time limit, shared and per player, and whether the user set
+// them). A command that any option refuses restores them, so none of them
+// changes, whichever of the command's options it was that was refused.
+typedef struct ConfigRolloutState {
+  bool sim_lamc;
+  bool p1_sim_lamc;
+  bool p2_sim_lamc;
+  LamcArgs lamc_args;
+  bool lamc_max_evaluated_set;
+  bool lamc_max_rounds_set;
+  RlamcArgs sim_rlamc;
+  RlamcArgs p1_sim_rlamc;
+  RlamcArgs p2_sim_rlamc;
+  bool sim_finish;
+  bool p1_sim_finish;
+  bool p2_sim_finish;
+  uint64_t min_play_iterations;
+  uint64_t p1_min_play_iterations;
+  uint64_t p2_min_play_iterations;
+  double time_limit_seconds;
+  double p1_time_limit_seconds;
+  double p2_time_limit_seconds;
+  bool min_play_iterations_set;
+  bool p1_min_play_iterations_set;
+  bool p2_min_play_iterations_set;
+  bool time_limit_set;
+  bool p1_time_limit_set;
+  bool p2_time_limit_set;
+} ConfigRolloutState;
+
+static void config_rollout_state_save(const Config *config,
+                                      ConfigRolloutState *state) {
+  state->sim_lamc = config->sim_lamc;
+  state->p1_sim_lamc = config->p1_sim_lamc;
+  state->p2_sim_lamc = config->p2_sim_lamc;
+  state->lamc_args = config->lamc_args;
+  state->lamc_max_evaluated_set = config->lamc_max_evaluated_set;
+  state->lamc_max_rounds_set = config->lamc_max_rounds_set;
+  state->sim_rlamc = config->sim_rlamc;
+  state->p1_sim_rlamc = config->p1_sim_rlamc;
+  state->p2_sim_rlamc = config->p2_sim_rlamc;
+  state->sim_finish = config->sim_finish;
+  state->p1_sim_finish = config->p1_sim_finish;
+  state->p2_sim_finish = config->p2_sim_finish;
+  state->min_play_iterations = config->min_play_iterations;
+  state->p1_min_play_iterations = config->p1_min_play_iterations;
+  state->p2_min_play_iterations = config->p2_min_play_iterations;
+  state->time_limit_seconds = config->time_limit_seconds;
+  state->p1_time_limit_seconds = config->p1_time_limit_seconds;
+  state->p2_time_limit_seconds = config->p2_time_limit_seconds;
+  state->min_play_iterations_set = config->min_play_iterations_set;
+  state->p1_min_play_iterations_set = config->p1_min_play_iterations_set;
+  state->p2_min_play_iterations_set = config->p2_min_play_iterations_set;
+  state->time_limit_set = config->time_limit_set;
+  state->p1_time_limit_set = config->p1_time_limit_set;
+  state->p2_time_limit_set = config->p2_time_limit_set;
+}
+
+static void config_rollout_state_restore(Config *config,
+                                         const ConfigRolloutState *state) {
+  config->sim_lamc = state->sim_lamc;
+  config->p1_sim_lamc = state->p1_sim_lamc;
+  config->p2_sim_lamc = state->p2_sim_lamc;
+  config->lamc_args = state->lamc_args;
+  config->lamc_max_evaluated_set = state->lamc_max_evaluated_set;
+  config->lamc_max_rounds_set = state->lamc_max_rounds_set;
+  config->sim_rlamc = state->sim_rlamc;
+  config->p1_sim_rlamc = state->p1_sim_rlamc;
+  config->p2_sim_rlamc = state->p2_sim_rlamc;
+  config->sim_finish = state->sim_finish;
+  config->p1_sim_finish = state->p1_sim_finish;
+  config->p2_sim_finish = state->p2_sim_finish;
+  config->min_play_iterations = state->min_play_iterations;
+  config->p1_min_play_iterations = state->p1_min_play_iterations;
+  config->p2_min_play_iterations = state->p2_min_play_iterations;
+  config->time_limit_seconds = state->time_limit_seconds;
+  config->p1_time_limit_seconds = state->p1_time_limit_seconds;
+  config->p2_time_limit_seconds = state->p2_time_limit_seconds;
+  config->min_play_iterations_set = state->min_play_iterations_set;
+  config->p1_min_play_iterations_set = state->p1_min_play_iterations_set;
+  config->p2_min_play_iterations_set = state->p2_min_play_iterations_set;
+  config->time_limit_set = state->time_limit_set;
+  config->p1_time_limit_set = state->p1_time_limit_set;
+  config->p2_time_limit_set = state->p2_time_limit_set;
+}
+
 void config_load_command(Config *config, const char *cmd,
                          ErrorStack *error_stack) {
   // If the command is empty, consider this a set options
@@ -16537,7 +16626,12 @@ void config_load_command(Config *config, const char *cmd,
   config_load_parsed_args(config, cmd_split_string, cmd, error_stack);
 
   if (error_stack_is_empty(error_stack)) {
+    ConfigRolloutState saved;
+    config_rollout_state_save(config, &saved);
     config_load_data(config, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      config_rollout_state_restore(config, &saved);
+    }
   }
 
   string_splitter_destroy(cmd_split_string);

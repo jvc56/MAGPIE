@@ -75,7 +75,8 @@
 //                   "-rit false"
 //   RCR_CHOOSE      A, B, C or D: only that arm chooses, nothing is played
 //                   out, and the summary has a hash of its choices, for
-//                   timing and for checking that a speedup is exact
+//                   timing and for checking that a speedup is exact (not
+//                   with RCR_POS_FILE, whose plays no arm chooses)
 // Each position prints a line for people (RCR pos) and one for the batch
 // summaries (RCRP, see rcr_print_position); the summary gives every pair's
 // gain, by judge, with its standard error and 95% interval, and each arm's
@@ -1203,6 +1204,11 @@ void test_rlamc_cr(void) {
                 'A' + shared.num_arms - 1, choose);
     }
     shared.choose_only = choose[0] - 'A';
+    // The plays of RCR_POS_FILE are the file's: no arm chooses there.
+    if (shared.fixed_plays) {
+      log_fatal("RLAMC continuation regret: RCR_CHOOSE times an arm's "
+                "choices, and with RCR_POS_FILE no arm chooses");
+    }
   }
   // The judge's inference reuses arm A's inference settings, which a sim
   // without inference leaves unset. With RCR_CHOOSE nothing is judged.
@@ -4018,6 +4024,21 @@ static void test_rlamc_sim_defaults(void) {
   // The refused value is the error reported, not a valid one after it.
   assert(get_config_exec_status(config, "set -lamcpool 1 -lamckeep 4") ==
          ERROR_STATUS_CONFIG_LOAD_INT_ARG_OUT_OF_BOUNDS);
+  // Nor one in a command an option of another group refuses: a refused
+  // command changes none of the rollout settings.
+  const bool lamc_before = config_get_sim_lamc(config);
+  assert(get_config_exec_status(
+             config, "set -lamcevaluated 128 -lamcrounds 12 -rlamcpool 1") !=
+         ERROR_STATUS_SUCCESS);
+  assert(get_config_exec_status(config, "set -lamcrounds 12 -tl1 abc") !=
+         ERROR_STATUS_SUCCESS);
+  assert(get_config_exec_status(config, "set -lamc true -rlamcpool 1") !=
+         ERROR_STATUS_SUCCESS);
+  assert(get_config_exec_status(config, "set -rlamcpool 4 -tl1 abc") !=
+         ERROR_STATUS_SUCCESS);
+  assert(config_get_sim_lamc(config) == lamc_before);
+  assert(config_get_rlamc_args(config)->levels[0].pool_size ==
+         RLAMC_DEFAULT_POOL_SIZE);
   load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
   load_and_exec_config_or_die(config, "gen");
   config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);
