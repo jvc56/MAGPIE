@@ -541,3 +541,14 @@ The reviewers also swept the branch's options for state written before the value
 | L2.8.1 | sim | medium | `src/impl/config.c` (config_load_rlamc) | A refused `-rlamc` value went on to load `-rlamcdepth`, whose parser saw the earlier error and reported the valid depth as malformed, first: `set -rlamc maybe -rlamcdepth 2` printed "failed to parse integer value for rlamcdepth: 2" | fixed: a refused -rlamc stops the load; tested by the command's status |
 
 Low, fixed: a refused command no longer writes one player's accepted `-tl1` or `-mi1` (both players' values are kept only once both load); the `-rlamcdepth` help says a level searches at the next level's plies; rlamc.h's step 3 needs `-sfinish` as well; the rlamccr header says "not run" for the arms with RCR_POS_FILE and for the judge with RCR_CHOOSE, and that inference needs a known last play.
+
+## Loop 2, round 9 (12-02, at 4ae200d6)
+
+7 findings, 6 after merging; 1 medium verified and confirmed, 2 refuted. Nothing high.
+
+| id | area | severity | where | finding | status |
+|---|---|---|---|---|---|
+| L2.9.1 | lamc | medium | `src/impl/config.c` (config_load_lamc) | A command refused for a later `-lamc*` option still wrote `-lamcevaluated` or `-lamcrounds` and marked it as the user's: after `set -lamcevaluated 128 -lamcfinal 999` (refused) the RLAMC sims searched 128 plays at depth 0, not 256 (60822: the table of an accepted `-lamcevaluated 128`) | fixed: the LAMC options, -lamc, -lamc1 and -lamc2 load into copies kept only once every value loads; loading stops at the first refused value |
+
+Refuted as outside the review (before 745ecace), and fixed with L2.9.1 anyway: a refused `-lamc*` value made the valid options after it report as malformed. Refuted: an added play the depth 0 search also picks taking one of its places.
+Low, fixed: the per-player staging comment; the rlamccr header says "not run" for the arms RCR_CHOOSE skips; rlamccr refuses an RCR_CHOOSE that names no arm and runs at least one thread.

@@ -1098,6 +1098,9 @@ void test_rlamc_cr(void) {
   const int min_bag = rcr_env_int("RCR_MIN_BAG", 1);
   const int max_bag = rcr_env_int("RCR_MAX_BAG", 20);
   int num_threads = rcr_env_int("RCR_THREADS", 10);
+  if (num_threads < 1) {
+    num_threads = 1;
+  }
   if (num_threads > RCR_MAX_THREADS) {
     num_threads = RCR_MAX_THREADS;
   }
@@ -1192,7 +1195,13 @@ void test_rlamc_cr(void) {
   shared.show = rcr_env_int("RCR_SHOW", 0);
   const char *choose = rcr_env_string("RCR_CHOOSE", "");
   shared.choose_only = -1;
-  if (choose[0] >= 'A' && choose[0] < 'A' + shared.num_arms) {
+  if (choose[0] != '\0') {
+    if (choose[0] < 'A' || choose[0] >= 'A' + shared.num_arms ||
+        choose[1] != '\0') {
+      log_fatal("RLAMC continuation regret: RCR_CHOOSE names an arm, A to "
+                "%c, not %s",
+                'A' + shared.num_arms - 1, choose);
+    }
     shared.choose_only = choose[0] - 'A';
   }
   // The judge's inference reuses arm A's inference settings, which a sim
@@ -1245,7 +1254,8 @@ void test_rlamc_cr(void) {
   StringBuilder *inference = string_builder_create();
   for (int arm = 0; arm < shared.num_arms; arm++) {
     const char *state = "off";
-    if (shared.fixed_plays) {
+    if (shared.fixed_plays ||
+        (shared.choose_only >= 0 && arm != shared.choose_only)) {
       state = "not run";
     } else if (shared.base_args[arm].use_inference) {
       state = "on";
@@ -3999,6 +4009,15 @@ static void test_rlamc_sim_defaults(void) {
          ERROR_STATUS_SUCCESS);
   assert(get_config_exec_status(config, "set -lamcevaluated 1") !=
          ERROR_STATUS_SUCCESS);
+  // Nor is a value given in a command refused for another option.
+  assert(
+      get_config_exec_status(config, "set -lamcevaluated 128 -lamcfinal 999") !=
+      ERROR_STATUS_SUCCESS);
+  assert(get_config_exec_status(config, "set -lamcrounds 12 -lamcstable 0") !=
+         ERROR_STATUS_SUCCESS);
+  // The refused value is the error reported, not a valid one after it.
+  assert(get_config_exec_status(config, "set -lamcpool 1 -lamckeep 4") ==
+         ERROR_STATUS_CONFIG_LOAD_INT_ARG_OUT_OF_BOUNDS);
   load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
   load_and_exec_config_or_die(config, "gen");
   config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);

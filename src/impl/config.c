@@ -15104,70 +15104,85 @@ static void config_load_rlamc(Config *config, ErrorStack *error_stack) {
 // Loads -lamc, the per-player -lamc1 and -lamc2, which default to it, and the
 // LAMC settings the players share.
 static void config_load_lamc(Config *config, ErrorStack *error_stack) {
-  config_load_bool(config, ARG_TOKEN_LAMC, &config->sim_lamc, error_stack);
+  // Loaded into copies and kept only once every value loads, so a refused
+  // command changes nothing, and stopping at the first refused value keeps
+  // the options after it from being reported as malformed.
+  bool sim_lamc = config->sim_lamc;
+  bool p1_sim_lamc = config->p1_sim_lamc;
+  bool p2_sim_lamc = config->p2_sim_lamc;
+  config_load_bool(config, ARG_TOKEN_LAMC, &sim_lamc, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
   if (config_get_parg_value(config, ARG_TOKEN_LAMC, 0) != NULL) {
-    config->p1_sim_lamc = config->sim_lamc;
-    config->p2_sim_lamc = config->sim_lamc;
+    p1_sim_lamc = sim_lamc;
+    p2_sim_lamc = sim_lamc;
   }
-  config_load_bool(config, ARG_TOKEN_P1_LAMC, &config->p1_sim_lamc,
-                   error_stack);
+  config_load_bool(config, ARG_TOKEN_P1_LAMC, &p1_sim_lamc, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  config_load_bool(config, ARG_TOKEN_P2_LAMC, &config->p2_sim_lamc,
-                   error_stack);
+  config_load_bool(config, ARG_TOKEN_P2_LAMC, &p2_sim_lamc, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  LamcArgs *args = &config->lamc_args;
-  config_load_int(config, ARG_TOKEN_LAMC_POOL, 2, LAMC_MAX_POOL_SIZE,
-                  &args->pool_size, error_stack);
-  config_load_int(config, ARG_TOKEN_LAMC_KEEP, 1, LAMC_MAX_KEEP, &args->keep,
-                  error_stack);
-  config_load_int(config, ARG_TOKEN_LAMC_SEED_PLAYS, 1, LAMC_MAX_POOL_SIZE,
-                  &args->seed_plays, error_stack);
-  config_load_int(config, ARG_TOKEN_LAMC_SHALLOW, 1, LAMC_MAX_SHALLOW_SAMPLES,
-                  &args->shallow_samples, error_stack);
-  config_load_int(config, ARG_TOKEN_LAMC_ROUNDS, 1, LAMC_MAX_ROUNDS,
-                  &args->max_rounds, error_stack);
-  // A refused value is not the user's: RLAMC's default stays.
+  LamcArgs args = config->lamc_args;
+  const struct {
+    arg_token_t arg_token;
+    int min;
+    int max;
+    int *value;
+  } int_options[] = {
+      {ARG_TOKEN_LAMC_POOL, 2, LAMC_MAX_POOL_SIZE, &args.pool_size},
+      {ARG_TOKEN_LAMC_KEEP, 1, LAMC_MAX_KEEP, &args.keep},
+      {ARG_TOKEN_LAMC_SEED_PLAYS, 1, LAMC_MAX_POOL_SIZE, &args.seed_plays},
+      {ARG_TOKEN_LAMC_SHALLOW, 1, LAMC_MAX_SHALLOW_SAMPLES,
+       &args.shallow_samples},
+      {ARG_TOKEN_LAMC_ROUNDS, 1, LAMC_MAX_ROUNDS, &args.max_rounds},
+      {ARG_TOKEN_LAMC_STABLE, 1, LAMC_MAX_ROUNDS, &args.stable_rounds},
+      {ARG_TOKEN_LAMC_UNIVERSE, 2, LAMC_MAX_UNIVERSE, &args.max_universe},
+      {ARG_TOKEN_LAMC_EVALUATED, 2, LAMC_MAX_EVALUATED, &args.max_evaluated},
+      {ARG_TOKEN_LAMC_FINALISTS, 0, LAMC_MAX_POOL_SIZE, &args.num_finalists},
+      {ARG_TOKEN_LAMC_MAX_BAG, 0, LAMC_MAX_BAG, &args.max_bag},
+      {ARG_TOKEN_LAMC_STATIC_FINALISTS, 0, LAMC_MAX_POOL_SIZE,
+       &args.static_finalists},
+  };
+  for (size_t option_idx = 0;
+       option_idx < sizeof(int_options) / sizeof(int_options[0]);
+       option_idx++) {
+    config_load_int(config, int_options[option_idx].arg_token,
+                    int_options[option_idx].min, int_options[option_idx].max,
+                    int_options[option_idx].value, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+  }
+  const struct {
+    arg_token_t arg_token;
+    double min;
+    double max;
+    double *value;
+  } double_options[] = {
+      {ARG_TOKEN_LAMC_EXPLORE, 0.01, 0.95, &args.explore_share},
+      {ARG_TOKEN_LAMC_LENGTH, 0.01, 100.0, &args.length_scale},
+      {ARG_TOKEN_LAMC_BETA, 0.0, 100.0, &args.ucb_beta},
+  };
+  for (size_t option_idx = 0;
+       option_idx < sizeof(double_options) / sizeof(double_options[0]);
+       option_idx++) {
+    config_load_double(config, double_options[option_idx].arg_token,
+                       double_options[option_idx].min,
+                       double_options[option_idx].max,
+                       double_options[option_idx].value, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+  }
+  config_load_bool(config, ARG_TOKEN_LAMC_REFINE, &args.refine, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  if (config_get_parg_value(config, ARG_TOKEN_LAMC_ROUNDS, 0) != NULL) {
-    config->lamc_max_rounds_set = true;
-  }
-  config_load_int(config, ARG_TOKEN_LAMC_STABLE, 1, LAMC_MAX_ROUNDS,
-                  &args->stable_rounds, error_stack);
-  config_load_double(config, ARG_TOKEN_LAMC_EXPLORE, 0.01, 0.95,
-                     &args->explore_share, error_stack);
-  config_load_int(config, ARG_TOKEN_LAMC_UNIVERSE, 2, LAMC_MAX_UNIVERSE,
-                  &args->max_universe, error_stack);
-  config_load_int(config, ARG_TOKEN_LAMC_EVALUATED, 2, LAMC_MAX_EVALUATED,
-                  &args->max_evaluated, error_stack);
-  // A refused value is not the user's: RLAMC's default stays.
-  if (!error_stack_is_empty(error_stack)) {
-    return;
-  }
-  if (config_get_parg_value(config, ARG_TOKEN_LAMC_EVALUATED, 0) != NULL) {
-    config->lamc_max_evaluated_set = true;
-  }
-  config_load_int(config, ARG_TOKEN_LAMC_FINALISTS, 0, LAMC_MAX_POOL_SIZE,
-                  &args->num_finalists, error_stack);
-  config_load_int(config, ARG_TOKEN_LAMC_MAX_BAG, 0, LAMC_MAX_BAG,
-                  &args->max_bag, error_stack);
-  config_load_int(config, ARG_TOKEN_LAMC_STATIC_FINALISTS, 0,
-                  LAMC_MAX_POOL_SIZE, &args->static_finalists, error_stack);
-  config_load_bool(config, ARG_TOKEN_LAMC_REFINE, &args->refine, error_stack);
-  config_load_bool(config, ARG_TOKEN_LAMC_TWINS, &args->skip_twins,
-                   error_stack);
-  config_load_double(config, ARG_TOKEN_LAMC_LENGTH, 0.01, 100.0,
-                     &args->length_scale, error_stack);
-  config_load_double(config, ARG_TOKEN_LAMC_BETA, 0.0, 100.0, &args->ucb_beta,
-                     error_stack);
+  config_load_bool(config, ARG_TOKEN_LAMC_TWINS, &args.skip_twins, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -15179,7 +15194,18 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
     if (!error_stack_is_empty(error_stack)) {
       return;
     }
-    memcpy(args->features, active, sizeof(active));
+    memcpy(args.features, active, sizeof(active));
+  }
+  config->sim_lamc = sim_lamc;
+  config->p1_sim_lamc = p1_sim_lamc;
+  config->p2_sim_lamc = p2_sim_lamc;
+  config->lamc_args = args;
+  // A value the user gives is theirs: RLAMC's own defaults no longer apply.
+  if (config_get_parg_value(config, ARG_TOKEN_LAMC_ROUNDS, 0) != NULL) {
+    config->lamc_max_rounds_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_LAMC_EVALUATED, 0) != NULL) {
+    config->lamc_max_evaluated_set = true;
   }
 }
 
@@ -15946,7 +15972,8 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     config->p1_min_play_iterations_set = true;
     config->p2_min_play_iterations_set = true;
   }
-  // Kept only once both load: a refused command sets neither player's.
+  // Kept only once both load: a refused per-player value sets neither
+  // player's own value (a shared value given before it is already set).
   uint64_t p1_min_play_iterations = config->p1_min_play_iterations;
   uint64_t p2_min_play_iterations = config->p2_min_play_iterations;
   config_load_uint64(config, ARG_TOKEN_P1_MIN_PLAY_ITERATIONS, 1,
@@ -16028,7 +16055,8 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     config->p1_time_limit_set = true;
     config->p2_time_limit_set = true;
   }
-  // Kept only once both load: a refused command sets neither player's.
+  // Kept only once both load: a refused per-player value sets neither
+  // player's own value (a shared value given before it is already set).
   double p1_time_limit_seconds = config->p1_time_limit_seconds;
   double p2_time_limit_seconds = config->p2_time_limit_seconds;
   config_load_double(config, ARG_TOKEN_P1_TIME_LIMIT, 0, 1e9,
