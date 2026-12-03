@@ -98,7 +98,8 @@ const Move *rlamc_choose_move(RlamcWorker *worker, const RlamcArgs *args,
 // left unchanged. The play stays valid until the worker's next pre-endgame
 // play.
 const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
-                                   const RlamcEval *eval, Game *game, int ply);
+                                   const RlamcEval *eval, const Game *game,
+                                   int ply);
 
 // The pre-endgame rule's value of candidate, a play of the player on turn in
 // game with 1 to RLAMC_PEG_BAG tiles in the bag: its mean win% for that

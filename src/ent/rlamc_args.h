@@ -18,6 +18,8 @@
 enum {
   // Top-k (-rlamcsearch topk): the most plays a search considers.
   RLAMC_MAX_CANDIDATES = 64,
+  // Top-k: the largest -rlamcmargin, in points.
+  RLAMC_MAX_MARGIN = 1000,
   // The pre-endgame rule (peg) plays with 1 to this many tiles in the bag
   // (RLAMC.md rows 114-120), and only in sims whose bag holds at least
   // RLAMC_PEG_MIN_ROOT_BAG tiles when they start: where an exchange is
@@ -65,7 +67,8 @@ enum {
   // rollouts a play, decisions cached; rollouts that reach an empty bag play
   // the game out (skip_finish off), and a recursive rollout plays 5 static
   // plies after its play. The best setting measured before the surrogate's
-  // signal variance was fixed had h=1 and the finish off; h=5 and the finish
+  // signal variance was fixed had -rlamchorizon 1 and the finish off;
+  // -rlamchorizon 5 and the finish
   // have not been gated since (docs/lamc-plan.md, "Measurements behind the
   // defaults"). Ply 2 joined in the bag 4-7 head-to-head of 11-29/11-30;
   // Josh set the default back to plies 0 and 1 on 12-02 (RLAMC.md row 123).

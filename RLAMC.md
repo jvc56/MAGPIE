@@ -26,7 +26,7 @@ RLAMC makes the rollout policy a search of its own:
   player on turn cannot see, so it decides with the information that player
   really has. Its candidates are compared on common random numbers.
 
-More depths are possible (up to 4, separated by `/` in the spec), but depth
+More depths are possible (up to 4, with `-rlamcdepth`), but depth
 1 is where it pays. The **decision cache** keys a depth 1 decision by
 board, rack, spread and scoreless turns, and seeds it from that key, so a
 repeated decision is free. It matters at bag 1-3 (73% of decisions hit at
@@ -71,7 +71,7 @@ been gated since.
 
 | Term | What it is and what it does |
 |---|---|
-| Depth 0, 1, 2 | Depth 0 is the position the sim is run on. Depth 1 is a decision made inside one of its rollouts: at a rollout ply that the spec's `plies` names, the player on turn (the *decider*) does not take its top static play but chooses by a search of its own. Depth 2 is a decision inside a depth 1 rollout, and so on |
+| Depth 0, 1, 2 | Depth 0 is the position the sim is run on. Depth 1 is a decision made inside one of its rollouts: at a rollout ply up to `-rlamcplies`, the player on turn (the *decider*) does not take its top static play but chooses by a search of its own. Depth 2 is a decision inside a depth 1 rollout, and so on |
 | Depth 1 rollout | Judges one of the decider's plays in four steps. (1) Redraw: the other player's rack goes back to the bag, the bag is shuffled from the rollout's seed, and the other player draws a new rack, so the other rack comes from exactly the tiles the decider cannot see (no peeking at the depth 0 rollout's actual rack). (2) Play: the decider plays the play being judged. (3) Reply: `h` more plies follow, top static plays or a depth 2 search where a deeper level names the ply. (4) Score: the result is scored for the decider with the sim's utility weights, as the sim scores a rollout: the win% table at the spread plus the last two leaves, blended with the spread alone (since 11-29; before, depth 1 blended with spread plus leaves). An ended game is scored by its result and final spread, as the sim scores one. With `-sfinish` and `fin=1`, one whose bag is empty first plays on to the end of the game |
 | Common random numbers | In one depth 1 decision the n-th rollout of every play uses the same seed, so every play meets the same opponent racks and comparisons between plays cancel most of the luck |
 | Play embedding | Each legal play as a vector of features (`-lamcfeatures`: score, leave value, tiles played and so on). Continuous features are standardized across the position's plays (minus the mean, divided by the standard deviation); categorical ones, such as move type, are one-hot. Two plays are close when their vectors are close |
@@ -91,7 +91,7 @@ been gated since.
 | `-it N` (main) | Depth 0 rollouts. Shared: with `-lamc`, the depth 0 search spends up to `-lamcexplore` of them and BAI gets the rest | the sim's | 8,000 (about 100 s per choice on one thread at bag 4–7) |
 | `-minplayiterations N` (main) | BAI's per-play minimum before it leaves round robin. With `-rlamc` on and the value not set by the user, 50 instead of the standard sim's 500 (decision 2.8, 11-29): with RLAMC's slow rollouts 500 a play kept BAI in round robin for the whole minute. A value the user sets wins | 500; 50 with `-rlamc` on | 50 |
 | `-tlim S` (main) | The sim's time limit. With `-rlamc` on and the value not set by the user, 180 s instead of 60 s (decision 2.8). `-it` keeps the standard sim's default, no cap | 60; 180 with `-rlamc` on | 180 |
-| `-plies N` (main) | Plies of a depth 0 rollout. The spec's `plies` can only name plies below it | the sim's | 5 |
+| `-plies N` (main) | Plies of a depth 0 rollout. `-rlamcplies` searches only plies below it | the sim's | 5 |
 | `-numplays N` (main) | Plays the sim keeps. With `-lamc`, how many plays the depth 0 search hands BAI, unless `-lamcfinal` says otherwise; if the position has no more plays than this, the search is skipped | the sim's | 100 |
 | `-sbagcycle` (main) | Bag cycling, for depth 0 rollouts only. The depth 0 search's own rollouts and depth 1 never cycle | `true` | either (no measurable effect) |
 
@@ -183,24 +183,25 @@ no longer hold. Each is a candidate for a head-to-head at equal time
 
 ### Constants
 
-Compile-time values; changing one needs a rebuild. A spec beyond one of the
-`RLAMC_MAX_*` limits on spec values is refused with an error.
+Compile-time values; changing one needs a rebuild. An `-rlamc*` value beyond
+one of the `RLAMC_MAX_*` limits is refused with an error.
 
 | Constant | Value | What it is and what it does |
 |---|---|---|
-| `RLAMC_MAX_DEPTH` | 4 | Most depths a spec may have |
-| `RLAMC_MAX_PLY_INDEX` | 31 | The highest ply `plies` can name; plies at or past it never search |
-| `RLAMC_MAX_CANDIDATES` | 64 | Most `k` |
-| `RLAMC_MAX_SAMPLES` | 4096 | Most `m` |
-| `RLAMC_MAX_PLIES` | 16 | Most `h` |
+| `RLAMC_MAX_DEPTH` | 4 | The largest `-rlamcdepth` |
+| `RLAMC_MAX_PLY_INDEX` | 31 | The largest `-rlamcplies`; plies at or past it never search |
+| `RLAMC_MAX_CANDIDATES` | 64 | The largest `-rlamck` |
+| `RLAMC_MAX_MARGIN` | 1000 | The largest `-rlamcmargin` |
+| `RLAMC_MAX_SAMPLES` | 4096 | The largest `-rlamcsamples` |
+| `RLAMC_MAX_PLIES` | 16 | The largest `-rlamchorizon` |
 | `RLAMC_MAX_UNIVERSE` | 5000 | The LAMC search's play list: every play in practice |
-| `RLAMC_MAX_POOL_SIZE` | 64 | Most `pool` |
-| `RLAMC_MAX_ROUNDS` | 32 | Most `rounds` |
+| `RLAMC_MAX_POOL_SIZE` | 64 | The largest `-rlamcpool` |
+| `RLAMC_MAX_ROUNDS` | 32 | The largest `-rlamcrounds` |
 | `RLAMC_MAX_EVALUATED` | 256 | Most distinct plays one depth 1 LAMC search can sample, the surrogate's capacity; the defaults sample 18 |
 | `RLAMC_MAX_COLUMNS` | 64 | Most embedding columns a depth 1 search holds; the default features use 17, and exceeding it is a fatal error |
-| `RLAMC_DEFAULT_LAST_PLY` | 1 | Default of `plies`: plies 0 and 1 |
-| `RLAMC_DEFAULT_CANDIDATES`, `_SAMPLES`, `_PLIES`, `_MARGIN` | 6, 4, 5, 30 | Defaults of `k`, `m`, `h`, `margin`. `lamc`, `dcache` and `fin` default to 1, 1 and 1 in `rlamc_level_set_defaults` (`fin=1` is `skip_finish` false) |
-| `RLAMC_DEFAULT_POOL_SIZE`, `_ROUNDS` | 8, 3 | Defaults of `pool` and `rounds` |
+| `RLAMC_DEFAULT_LAST_PLY` | 1 | Default of `-rlamcplies`: plies 0 and 1 |
+| `RLAMC_DEFAULT_CANDIDATES`, `_SAMPLES`, `_PLIES`, `_MARGIN` | 6, 4, 5, 30 | Defaults of `-rlamck`, `-rlamcsamples`, `-rlamchorizon`, `-rlamcmargin`. `-rlamcsearch` defaults to lamc and `-rlamccache`, `-rlamcfinish` and `-rlamcpeg` to true in `rlamc_settings_set_defaults` |
+| `RLAMC_DEFAULT_POOL_SIZE`, `_ROUNDS` | 8, 3 | Defaults of `-rlamcpool` and `-rlamcrounds` |
 | `RLAMC_KEEP`, `RLAMC_STATIC_SEEDS` | 3, 3 | The LAMC search's plays kept between rounds, and the plays of its first pool taken by static equity (the keys `keep` and `seeds` until 12-02) |
 | `RLAMC_UCB_BETA` | 1.0 | The weight of the standard deviation in the upper confidence bound that picks new pool plays (the key `beta` until 12-02) |
 | `RLAMC_EMPTY_BAG_SAMPLES`, `RLAMC_EMPTY_BAG_POOL_SIZE` | 1, 16 | At an empty bag the LAMC search's rollouts a play a round and pool, in place of `m` and `pool`: 42 plays for 96 rollouts (the keys `ebm` and `ebpool` until 12-02) |
@@ -225,7 +226,7 @@ Compile-time values; changing one needs a rebuild. A spec beyond one of the
 
 ### One setting for every bag from 4 up
 
-`-lamc true -rlamc on`, at 8,000 depth 0 rollouts. The other `-lamc*`
+`-lamc true -rlamc true` (written `-rlamc on` before 12-02), at 8,000 depth 0 rollouts. The other `-lamc*`
 options and `-sfinish` now default to the recommended values
 (`-lamcmaxbag 1000 -lamcuniverse 100000 -lamcrefine true
 -sfinish true`), so only `-lamc` and `-rlamc`, off by default, need setting.
@@ -882,9 +883,9 @@ Rules:
 
 The suite is the on-demand test `rlamccr` with `RCR_CHOOSE=B` (log 2,
 bac7b271), with `RCR_B` set to the setting under test (by default
-`-rlamc on`). The on-demand test `rlamcbench` is different: it times one
+`-it 1000 -rlamc true`). The on-demand test `rlamcbench` is different: it times one
 sim of one position (`RB_CGP`, `RB_SETTINGS`, by default the user setting
-`-lamc true -sfinish true -rlamc on`) and prints the recursive totals.
+`-lamc true -sfinish true -rlamc true`) and prints the recursive totals.
 The suite's fixed set of 30 positions:
 
 | Bag | Positions |

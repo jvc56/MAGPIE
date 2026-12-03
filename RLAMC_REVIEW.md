@@ -497,3 +497,15 @@ analyze report header gives the standard sim's -tlim and
 -minplayiterations; the depth 0 search runs when -lamcfinal is at most
 -lamcfinalstatic; comments in lamc_test.c, rlamc_args.h and rlamc_test.c
 (fixed); pat_test's utility check reads the bag with the unknown rack.
+
+## Loop 2, round 5 (12-02, at b4c18767)
+
+Round 5 reviewed b4c18767, the change from the `-rlamc` spec to plain options, and 88dd150f. 24 findings, 16 after merging; 3 medium verified and confirmed. Nothing high.
+
+| id | area | severity | where | finding | status |
+|---|---|---|---|---|---|
+| L2.5.1 | rlamc | medium | `src/impl/config.c` (config_load_rlamc_option) | Every refused `-rlamc*` value got one message about the number of values per level, even for one value out of range or a bad word (`-rlamcplies 99`, `-rlamcpeg t`) | fixed: the message names the real reason (the range, true or false, lamc or topk, too many values, no value) |
+| L2.5.2 | lamc | medium | `src/impl/config.c` (config_load_rlamc) | A refused command still wrote `-rlamc` and `-rlamcdepth`: after `set -rlamc true -rlamcpool 1` the sim ran RLAMC and the autoplay players did not, until `-rlamc` was given again | fixed: the options load into a copy that is kept only when every value loads |
+| L2.5.3 | rlamc | medium (CI) | `src/impl/rlamc.c:858` | cppcheck constParameterPointer: `rlamc_pre_endgame_play`'s game (CI's cppcheck failed on b4c18767) | fixed: const |
+
+Low, fixed: the RLAMC switches now take a prefix of true or false like every other switch; `-rlamcpeg`, read only at the first level, takes one value; RLAMC.md, docs/lamc-plan.md and test comments that still described the spec; rlamccr refused an inferring judge under RCR_CHOOSE, where nothing is judged; rlamcpeg crashed without RPEG_CMDS; contribute dropped an exchange listed again in another tile order without refusing it (the list sorts the tiles as it adds them; 4b502b6c). The empty-value path clang-tidy found in the new loader is refused.

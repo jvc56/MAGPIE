@@ -1025,6 +1025,9 @@ void test_rlamc_peg_values(void) {
     rest = bar != NULL ? bar + 1 : NULL;
   }
   free(copy);
+  if (config == NULL || config_get_game(config) == NULL) {
+    log_fatal("rlamcpeg: RPEG_CMDS must set up a game");
+  }
   ErrorStack *error_stack = error_stack_create();
   config_load_win_pcts(config, error_stack);
   RlamcArgs args;
@@ -1147,13 +1150,6 @@ void test_rlamc_cr(void) {
                          &shared.base_args[method]);
     shared.num_plays[method] = shared.base_args[method].num_plays;
   }
-  // The judge's inference reuses arm A's inference settings, which a sim
-  // without inference leaves unset.
-  if (shared.judge_infers && !shared.base_args[RCR_METHOD_A].use_inference) {
-    log_fatal("RLAMC continuation regret: RCR_JUDGE_INFER needs the arms to "
-              "infer; set RCR_JUDGE_INFER=0 with RCR_SINFER=0 or -sinfer "
-              "false");
-  }
   shared.tt = transposition_table_create(RCR_TT_FRACTION);
   const char *pos_file = rcr_env_string("RCR_POS_FILE", "");
   shared.fixed_plays = pos_file[0] != '\0';
@@ -1198,6 +1194,14 @@ void test_rlamc_cr(void) {
   shared.choose_only = -1;
   if (choose[0] >= 'A' && choose[0] < 'A' + shared.num_arms) {
     shared.choose_only = choose[0] - 'A';
+  }
+  // The judge's inference reuses arm A's inference settings, which a sim
+  // without inference leaves unset. With RCR_CHOOSE nothing is judged.
+  if (shared.choose_only < 0 && shared.judge_infers &&
+      !shared.base_args[RCR_METHOD_A].use_inference) {
+    log_fatal("RLAMC continuation regret: RCR_JUDGE_INFER needs the arms to "
+              "infer; set RCR_JUDGE_INFER=0 with RCR_SINFER=0 or -sinfer "
+              "false");
   }
   if (rcr_env_int("RCR_DUMP", 0) != 0) {
     for (int local_idx = 0; local_idx < shared.num_positions; local_idx++) {
@@ -1476,9 +1480,9 @@ static void test_rlamc_late_game_caches(void) {
       "12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 -lex CSW24";
   const char *extra = "-lamc true -lamcpool 8 -lamcfinalstatic 2 -sfinish true "
                       "-iterations 300";
-  // With the defaults (h=5), depth 1 games end inside the horizon, from
-  // rollouts the rollout cache holds; with h=1 they finish, from the finish
-  // cache.
+  // With the defaults (-rlamchorizon 5), depth 1 games end inside the horizon,
+  // from rollouts the rollout cache holds; with -rlamchorizon 1 they finish,
+  // from the finish cache.
   const char *const specs[] = {"-rlamc true", "-rlamc true -rlamchorizon 1"};
   for (int spec_idx = 0; spec_idx < 2; spec_idx++) {
     RlamcTotals totals;
@@ -1931,8 +1935,8 @@ static uint64_t rlamc_test_nigel_sim(const char *cgp, const char *rlamc,
 // The pre-endgame rule is on by default, but a sim uses it only when its
 // bag holds RLAMC_PEG_MIN_ROOT_BAG tiles or more at the start. With 7 in
 // the bag, where the reply to either play comes with 2 in the bag, the rule
-// takes the place of some of the reply's searches, and peg=0 changes the
-// results; with 6, it changes nothing.
+// takes the place of some of the reply's searches, and -rlamcpeg false changes
+// the results; with 6, it changes nothing.
 static void test_rlamc_pre_endgame_root_bag(void) {
   const char *const cgps[2] = {
       "cgp " RLAMC_TEST_NIGEL_BOARD "15" RLAMC_TEST_NIGEL_RACKS,
@@ -2033,7 +2037,7 @@ static void test_rlamc_options(void) {
       {"rlamck", 1, RLAMC_MAX_CANDIDATES},
       {"rlamcsamples", 1, RLAMC_MAX_SAMPLES},
       {"rlamchorizon", 0, RLAMC_MAX_PLIES},
-      {"rlamcmargin", 0, 1000},
+      {"rlamcmargin", 0, RLAMC_MAX_MARGIN},
       {"rlamcpool", 2, RLAMC_MAX_POOL_SIZE},
       {"rlamcrounds", 1, RLAMC_MAX_ROUNDS},
       {"rlamcdepth", 1, RLAMC_MAX_DEPTH}};
@@ -2069,6 +2073,10 @@ static void test_rlamc_options(void) {
   assert(!rlamc_test_args_of("-rlamcsearch topk").levels[0].lamc_search);
   assert(rlamc_test_options_rejected("-rlamcsearch top"));
   assert(rlamc_test_options_rejected("-rlamcpeg 1"));
+  // The switches take what every other switch does: a prefix of true or
+  // false.
+  assert(!rlamc_test_args_of("-rlamccache f").levels[0].decision_cache);
+  assert(rlamc_test_args_of("-rlamcpeg TR").levels[0].pre_endgame);
   assert(rlamc_test_options_rejected("-rlamcplies 1,"));
 
   // Values per level: each level not given one takes the level before it's.
@@ -2084,6 +2092,8 @@ static void test_rlamc_options(void) {
   // More values than levels are refused.
   assert(rlamc_test_options_rejected("-rlamcplies 1,0"));
   assert(rlamc_test_options_rejected("-rlamcdepth 2 -rlamcplies 1,0,0"));
+  // -rlamcpeg acts at the first level only, so it takes one value.
+  assert(rlamc_test_options_rejected("-rlamcdepth 2 -rlamcpeg true,false"));
 
   Config *config = config_create_or_die(
       "set -savesettings false -hr false -rlamc true -rlamc2 false");
@@ -2095,6 +2105,22 @@ static void test_rlamc_options(void) {
   load_and_exec_config_or_die(config, "set -rlamc false -rlamc1 true");
   assert(config_get_player_sim_rlamc(config, 0));
   assert(!config_get_player_sim_rlamc(config, 1));
+  // A refused command changes none of the settings: neither its -rlamc,
+  // whose sim and players would then disagree, nor its -rlamcdepth.
+  assert(get_config_exec_status(config, "set -rlamc true -rlamcpool 1") !=
+         ERROR_STATUS_SUCCESS);
+  assert(get_config_exec_status(
+             config, "set -rlamcdepth 2 -rlamcplies 1,0 -rlamcsearch top") !=
+         ERROR_STATUS_SUCCESS);
+  assert(get_config_exec_status(config, "set -rlamc2 true -rlamc1 maybe") !=
+         ERROR_STATUS_SUCCESS);
+  load_and_exec_config_or_die(config, "set -rlamcsamples 3");
+  assert(!config_get_sim_rlamc(config));
+  assert(config_get_player_sim_rlamc(config, 0));
+  assert(!config_get_player_sim_rlamc(config, 1));
+  const RlamcArgs *kept = config_get_rlamc_args(config);
+  assert(kept->depth == 1 && kept->levels[1].last_ply == 2 &&
+         kept->levels[0].num_samples == 3);
   config_destroy(config);
 
   const char *const refused[] = {"-rlamc on", "-rlamc plies=1", "-rlamc off",
@@ -2402,12 +2428,13 @@ static const char *const rlamc_test_empty_bag_cgps[RLAMC_TEST_EMPTY_BAG_CGPS] =
         "EMIT1DALI2O1HA/RUNAGATE3D2Z ENNTV/L 406/476 0 -lex CSW21",
 };
 
-// The value of a depth 1 rollout that stops at its horizon (fin=0), from an
-// empty bag so that no draw is random: the win% table at the spread plus the
-// leaves the last two plays keep, each with the sign of the player who keeps
-// it, looked up from the view of the player on turn and turned to the
-// mover's. With h=1 the rollout stops with the mover on turn, with h=2 with
-// the other player on turn. Checked against rlamc_test_rollout_value.
+// The value of a depth 1 rollout that stops at its horizon (-rlamcfinish
+// false), from an empty bag so that no draw is random: the win% table at the
+// spread plus the leaves the last two plays keep, each with the sign of the
+// player who keeps it, looked up from the view of the player on turn and turned
+// to the mover's. With -rlamchorizon 1 the rollout stops with the mover on
+// turn, with -rlamchorizon 2 with the other player on turn. Checked against
+// rlamc_test_rollout_value.
 static void test_rlamc_unfinished_rollout_values(void) {
   for (int cgp_idx = 0; cgp_idx < RLAMC_TEST_EMPTY_BAG_CGPS; cgp_idx++) {
     for (int horizon = 1; horizon <= 2; horizon++) {
@@ -2424,10 +2451,11 @@ static void test_rlamc_unfinished_rollout_values(void) {
 
 // The value of a depth 1 rollout that ends the game: its result for the
 // mover, a win as 1 and a loss as 0, blended with its final spread, whether
-// the game ends in its finish (h=0,fin=1) or inside its horizon (h=16,fin=0).
-// From an empty bag, where the mover's top static play wins the game played
-// out and the second loses it, so a result scored from the wrong side would
-// show. Checked against rlamc_test_rollout_value.
+// the game ends in its finish (-rlamchorizon 0 -rlamcfinish true) or inside its
+// horizon (-rlamchorizon 16 -rlamcfinish false). From an empty bag, where the
+// mover's top static play wins the game played out and the second loses it, so
+// a result scored from the wrong side would show. Checked against
+// rlamc_test_rollout_value.
 static void test_rlamc_ended_rollout_values(void) {
   const char *cgp =
       "cgp 9A1PIXY/9S1L3/2ToWNLETS1O3/9U1DA1R/3GERANIAL1U1I/9g2T1C/8WE2OBI/"
@@ -2482,15 +2510,15 @@ static bool rlamc_test_ends_in_horizon(const Game *base, const Move *candidate,
   return ended;
 }
 
-// A depth 1 rollout that finishes the game (fin=1) from an empty bag plays
-// its last horizon ply with the cross-sets updated, as every other ply: the
-// finish that follows generates its plays on the board that ply leaves.
-// With h=1 and h=2, where neither candidate's rollout ends the game inside
-// its horizon, so the finish runs after the last horizon ply. Checked
-// against rlamc_test_rollout_value, which plays every ply with its
-// cross-sets updated; a finish from the cross-sets of the board before the
-// last horizon ply would miss plays that board allows or make plays it
-// does not, and change the values.
+// A depth 1 rollout that finishes the game (-rlamcfinish true) from an empty
+// bag plays its last horizon ply with the cross-sets updated, as every other
+// ply: the finish that follows generates its plays on the board that ply
+// leaves. With -rlamchorizon 1 and -rlamchorizon 2, where neither candidate's
+// rollout ends the game inside its horizon, so the finish runs after the last
+// horizon ply. Checked against rlamc_test_rollout_value, which plays every ply
+// with its cross-sets updated; a finish from the cross-sets of the board before
+// the last horizon ply would miss plays that board allows or make plays it does
+// not, and change the values.
 static void test_rlamc_finish_after_horizon_values(void) {
   for (int cgp_idx = 0; cgp_idx < RLAMC_TEST_EMPTY_BAG_CGPS; cgp_idx++) {
     for (int horizon = 1; horizon <= 2; horizon++) {
@@ -2660,8 +2688,8 @@ rlamc_test_decision_cache_matches_fresh(const char *extra, const char *warm_cgp,
   rlamc_test_gap_probe_destroy(&warm);
 }
 
-// A depth 1 search with the decision cache (dcache=1) hands back the play
-// cached under the key of its position: its board, the rack on turn, the
+// A depth 1 search with the decision cache (-rlamccache true) hands back the
+// play cached under the key of its position: its board, the rack on turn, the
 // player on turn, the spread and the scoreless turns. A cached play must be
 // the one the search would choose again. Each case searches a position on a
 // new worker, and on a worker that first searched a position that differs
@@ -2904,8 +2932,8 @@ static char *rlamc_test_lamc_choice(const char *cgp, RlamcEval *eval,
   return choice;
 }
 
-// The value of a depth 1 rollout (h=5, finished) of the play move_string
-// in the game of config, by rlamc_test_rollout_value.
+// The value of a depth 1 rollout (-rlamchorizon 5, finished) of the play
+// move_string in the game of config, by rlamc_test_rollout_value.
 static double rlamc_test_play_value(Config *config, const RlamcEval *eval,
                                     const char *move_string) {
   const Game *game = config_get_game(config);
@@ -3115,9 +3143,9 @@ static void test_rlamc_lamc_empty_bag_pool(void) {
   assert(tiles <= 18 && most_rollouts > 3);
 }
 
-// A probe for a depth 1 LAMC search (lamc=1) of the position of cgp (a cgp
-// command) with the recursive spec given, on the probe's worker. The caller
-// destroys the probe.
+// A probe for a depth 1 LAMC search (-rlamcsearch lamc) of the position of cgp
+// (a cgp command) with the recursive spec given, on the probe's worker. The
+// caller destroys the probe.
 static void rlamc_test_lamc_probe_create(RlamcTestGapProbe *probe,
                                          const char *cgp, const char *spec) {
   rlamc_test_gap_probe_create_with(probe, "", cgp, spec, false);
@@ -3719,11 +3747,11 @@ static void test_rlamc_lamc_rounds_propose_by_upper_bound(void) {
   rlamc_test_gap_probe_destroy(&probe);
 }
 
-// A recursive search chooses the play at rollout plies 0 to the last its
-// spec names (plies=0 for the reply to the play simulated, plies=1 for that
-// and the play after it), and at no other: with the search at ply 0, every
-// play's statistics of ply 0 are not the standard sim's; with it at plies 0
-// and 1, those of ply 0 are the ply 0 search's, and those of ply 1 are not.
+// A recursive search chooses the play at rollout plies 0 to
+// -rlamcplies (-rlamcplies 0 for the reply to the play simulated, -rlamcplies 1
+// for that and the play after it), and at no other: with the search at ply 0,
+// every play's statistics of ply 0 are not the standard sim's; with it at plies
+// 0 and 1, those of ply 0 are the ply 0 search's, and those of ply 1 are not.
 static void test_rlamc_searches_named_plies(void) {
   uint64_t standard[2];
   uint64_t first[2];
@@ -3960,8 +3988,7 @@ static RlamcTestCommandRun rlamc_test_command_sim(const char *rlamc,
 }
 
 // The rsimulate command (rs for short) simulates as sim does with -rlamc true,
-// with the -rlamc settings when they are on and -rlamc true's otherwise, and
-// leaves -rlamc as it was.
+// with the -rlamc* settings, and leaves -rlamc as it was.
 static void test_rlamc_command(void) {
   const RlamcTestCommandRun command_run =
       rlamc_test_command_sim("-rlamc false", "rsimulate");
@@ -3975,16 +4002,17 @@ static void test_rlamc_command(void) {
   assert(sim_run.rlamc_on_after);
   assert(sim_run.later_sim_searches > 0);
 
-  const char *spec = "-rlamc true -rlamcplies 0 -rlamcsearch topk -rlamck 2 "
-                     "-rlamcsamples 2 -rlamchorizon 1";
-  const RlamcTestCommandRun spec_command_run =
-      rlamc_test_command_sim(spec, "rs");
-  const RlamcTestCommandRun spec_sim_run = rlamc_test_command_sim(spec, "sim");
-  assert(spec_command_run.searches > 0);
-  assert(spec_command_run.hash == spec_sim_run.hash);
-  assert(spec_command_run.hash != command_run.hash);
-  assert(spec_command_run.rlamc_on_after);
-  assert(spec_command_run.later_sim_searches > 0);
+  const char *settings = "-rlamc true -rlamcplies 0 -rlamcsearch topk "
+                         "-rlamck 2 -rlamcsamples 2 -rlamchorizon 1";
+  const RlamcTestCommandRun settings_command_run =
+      rlamc_test_command_sim(settings, "rs");
+  const RlamcTestCommandRun settings_sim_run =
+      rlamc_test_command_sim(settings, "sim");
+  assert(settings_command_run.searches > 0);
+  assert(settings_command_run.hash == settings_sim_run.hash);
+  assert(settings_command_run.hash != command_run.hash);
+  assert(settings_command_run.rlamc_on_after);
+  assert(settings_command_run.later_sim_searches > 0);
 }
 
 void test_rlamc(void) {

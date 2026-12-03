@@ -1724,9 +1724,10 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     examples[0] = "2";
     *text = "Specifies RLAMC's levels of recursive search, 1 (the default) to "
             "4. A level's recursive rollouts choose plays at its plies by a "
-            "search of the next level. Each rlamc setting (rlamcplies and so "
-            "on) takes a value per level, comma-separated; a level without "
-            "one takes the level before it's. For example, -rlamcdepth 2 "
+            "search of the next level. Each rlamc setting but rlamcpeg, which "
+            "acts at the first level only, takes a value per level, "
+            "comma-separated; a level without one takes the level before "
+            "it's. For example, -rlamcdepth 2 "
             "-rlamcsearch lamc,topk -rlamcplies 1,0 -rlamck 6,2 searches "
             "plies 0 and 1 of the sim's rollouts, and in each search's "
             "rollouts the reply by the top 2 plays by static equity.";
@@ -13853,12 +13854,13 @@ static bool contribute_load_candidates(Config *config, const char *rack_str,
                                /*allow_playthrough=*/false, move_errors);
     const bool valid = error_stack_is_empty(move_errors) &&
                        validated_moves_get_number_of_moves(vms) == 1;
-    const bool repeated =
-        valid && move_list_move_exists(config->move_list,
-                                       validated_moves_get_move(vms, 0));
-    if (valid && !repeated) {
-      validated_moves_add_to_sorted_move_list(vms, config->move_list, NULL);
+    // The list sorts an exchange's tiles as it adds it, so it alone can tell
+    // an exchange listed again in another tile order.
+    bool is_new = true;
+    if (valid) {
+      validated_moves_add_to_sorted_move_list(vms, config->move_list, &is_new);
     }
+    const bool repeated = valid && !is_new;
     validated_moves_destroy(vms);
     error_stack_destroy(move_errors);
     free(parsable);
@@ -14929,103 +14931,161 @@ static void rlamc_settings_set_value(RlamcSettings *settings,
   }
 }
 
-// Loads an RLAMC setting, if the command gives it: one value per level of
-// search, comma-separated. A level without a value of its own takes the
-// level before it's, so a single value sets every level. More values than
-// the levels -rlamcdepth gives are refused.
-static void config_load_rlamc_option(Config *config,
+// Reads one value of an RLAMC option into *value (a bool as 0 or 1,
+// -rlamcsearch as 1 for lamc and 0 for topk), or pushes why it cannot.
+static void rlamc_read_value(const Config *config, const arg_token_t arg_token,
+                             const rlamc_value_t kind, const int min,
+                             const int max, const char *item, int *value,
+                             ErrorStack *error_stack) {
+  const char *name = config_get_parg_name(config, arg_token);
+  if (kind == RLAMC_VALUE_BOOL) {
+    if (item[0] != '\0' && has_iprefix(item, "true")) {
+      *value = 1;
+    } else if (item[0] != '\0' && has_iprefix(item, "false")) {
+      *value = 0;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+          get_formatted_string("%s takes true or false, not '%s'", name, item));
+    }
+    return;
+  }
+  if (kind == RLAMC_VALUE_SEARCH) {
+    if (strings_iequal(item, "lamc")) {
+      *value = 1;
+    } else if (strings_iequal(item, "topk")) {
+      *value = 0;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+          get_formatted_string("%s takes lamc or topk, not '%s'", name, item));
+    }
+    return;
+  }
+  ErrorStack *item_errors = error_stack_create();
+  const int parsed = item[0] == '\0' ? 0 : string_to_int(item, item_errors);
+  const bool ok = item[0] != '\0' && error_stack_is_empty(item_errors) &&
+                  parsed >= min && parsed <= max;
+  error_stack_destroy(item_errors);
+  if (!ok) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+        get_formatted_string("%s takes an integer from %d to %d, not '%s'",
+                             name, min, max, item));
+    return;
+  }
+  *value = parsed;
+}
+
+// Loads an RLAMC setting into rlamc_args, if the command gives it: one value
+// per level of search, comma-separated, for at most max_count levels. A level
+// without a value of its own takes the level before it's, so a single value
+// sets every level.
+static void config_load_rlamc_option(const Config *config,
+                                     RlamcArgs *rlamc_args,
                                      const arg_token_t arg_token,
                                      const rlamc_value_t kind, const int min,
-                                     const int max, ErrorStack *error_stack) {
+                                     const int max, const int max_count,
+                                     ErrorStack *error_stack) {
   const char *text = config_get_parg_value(config, arg_token, 0);
   if (text == NULL) {
     return;
   }
   StringSplitter *split = split_string(text, ',', false);
   const int count = string_splitter_get_number_of_items(split);
-  int values[RLAMC_MAX_DEPTH];
-  bool ok = count >= 1 && count <= config->sim_rlamc.depth;
-  for (int level_idx = 0; ok && level_idx < count; level_idx++) {
-    const char *item = string_splitter_get_item(split, level_idx);
-    if (kind == RLAMC_VALUE_BOOL) {
-      ok = strings_iequal(item, "true") || strings_iequal(item, "false");
-      values[level_idx] = strings_iequal(item, "true") ? 1 : 0;
-    } else if (kind == RLAMC_VALUE_SEARCH) {
-      ok = strings_iequal(item, "lamc") || strings_iequal(item, "topk");
-      values[level_idx] = strings_iequal(item, "lamc") ? 1 : 0;
+  int values[RLAMC_MAX_DEPTH] = {0};
+  if (count < 1) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+        get_formatted_string("%s needs a value",
+                             config_get_parg_name(config, arg_token)));
+  } else if (count > max_count) {
+    if (arg_token == ARG_TOKEN_RLAMC_PEG) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+          get_formatted_string("%s acts at the first level of search "
+                               "only, so it takes one value, not %s",
+                               config_get_parg_name(config, arg_token), text));
     } else {
-      ErrorStack *item_errors = error_stack_create();
-      values[level_idx] =
-          item[0] == '\0' ? 0 : string_to_int(item, item_errors);
-      ok = item[0] != '\0' && error_stack_is_empty(item_errors) &&
-           values[level_idx] >= min && values[level_idx] <= max;
-      error_stack_destroy(item_errors);
+      error_stack_push(
+          error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+          get_formatted_string(
+              "%s takes at most one value per level of search, and "
+              "-rlamcdepth is %d, so %d values (%s) are too many",
+              config_get_parg_name(config, arg_token), max_count, count, text));
     }
   }
+  for (int level_idx = 0;
+       error_stack_is_empty(error_stack) && level_idx < count; level_idx++) {
+    rlamc_read_value(config, arg_token, kind, min, max,
+                     string_splitter_get_item(split, level_idx),
+                     &values[level_idx], error_stack);
+  }
   string_splitter_destroy(split);
-  if (!ok) {
-    error_stack_push(
-        error_stack, ERROR_STATUS_RLAMC_BAD_SPEC,
-        get_formatted_string(
-            "%s takes one value per level of search, comma-separated, for at "
-            "most -rlamcdepth (%d) levels, not %s",
-            config_get_parg_name(config, arg_token), config->sim_rlamc.depth,
-            text));
+  if (!error_stack_is_empty(error_stack)) {
     return;
   }
   for (int level_idx = 0; level_idx < RLAMC_MAX_DEPTH; level_idx++) {
-    rlamc_settings_set_value(&config->sim_rlamc.levels[level_idx], arg_token,
+    rlamc_settings_set_value(&rlamc_args->levels[level_idx], arg_token,
                              values[level_idx < count ? level_idx : count - 1]);
   }
 }
 
 // Loads -rlamc, -rlamcdepth and the settings of each level, which the players
-// share, and the per-player -rlamc1 and -rlamc2, which default to -rlamc.
+// share, and the per-player -rlamc1 and -rlamc2, which default to -rlamc. A
+// command with any value refused changes none of them.
 static void config_load_rlamc(Config *config, ErrorStack *error_stack) {
-  config_load_bool(config, ARG_TOKEN_RLAMC, &config->sim_rlamc.enabled,
-                   error_stack);
+  RlamcArgs rlamc_args = config->sim_rlamc;
+  config_load_bool(config, ARG_TOKEN_RLAMC, &rlamc_args.enabled, error_stack);
   config_load_int(config, ARG_TOKEN_RLAMC_DEPTH, 1, RLAMC_MAX_DEPTH,
-                  &config->sim_rlamc.depth, error_stack);
+                  &rlamc_args.depth, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_PLIES, RLAMC_VALUE_INT, 0,
-                           RLAMC_MAX_PLY_INDEX, error_stack);
-  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_PEG, RLAMC_VALUE_BOOL, 0, 1,
-                           error_stack);
-  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_CACHE, RLAMC_VALUE_BOOL, 0,
-                           1, error_stack);
-  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_SAMPLES, RLAMC_VALUE_INT, 1,
-                           RLAMC_MAX_SAMPLES, error_stack);
-  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_HORIZON, RLAMC_VALUE_INT, 0,
-                           RLAMC_MAX_PLIES, error_stack);
-  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_FINISH, RLAMC_VALUE_BOOL, 0,
-                           1, error_stack);
-  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_POOL, RLAMC_VALUE_INT, 2,
-                           RLAMC_MAX_POOL_SIZE, error_stack);
-  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_ROUNDS, RLAMC_VALUE_INT, 1,
-                           RLAMC_MAX_ROUNDS, error_stack);
-  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_SEARCH, RLAMC_VALUE_SEARCH,
-                           0, 1, error_stack);
-  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_K, RLAMC_VALUE_INT, 1,
-                           RLAMC_MAX_CANDIDATES, error_stack);
-  config_load_rlamc_option(config, ARG_TOKEN_RLAMC_MARGIN, RLAMC_VALUE_INT, 0,
-                           1000, error_stack);
+  const int depth = rlamc_args.depth;
+  const struct {
+    arg_token_t arg_token;
+    rlamc_value_t kind;
+    int min;
+    int max;
+    int max_count;
+  } options[] = {
+      {ARG_TOKEN_RLAMC_PLIES, RLAMC_VALUE_INT, 0, RLAMC_MAX_PLY_INDEX, depth},
+      {ARG_TOKEN_RLAMC_PEG, RLAMC_VALUE_BOOL, 0, 1, 1},
+      {ARG_TOKEN_RLAMC_CACHE, RLAMC_VALUE_BOOL, 0, 1, depth},
+      {ARG_TOKEN_RLAMC_SAMPLES, RLAMC_VALUE_INT, 1, RLAMC_MAX_SAMPLES, depth},
+      {ARG_TOKEN_RLAMC_HORIZON, RLAMC_VALUE_INT, 0, RLAMC_MAX_PLIES, depth},
+      {ARG_TOKEN_RLAMC_FINISH, RLAMC_VALUE_BOOL, 0, 1, depth},
+      {ARG_TOKEN_RLAMC_POOL, RLAMC_VALUE_INT, 2, RLAMC_MAX_POOL_SIZE, depth},
+      {ARG_TOKEN_RLAMC_ROUNDS, RLAMC_VALUE_INT, 1, RLAMC_MAX_ROUNDS, depth},
+      {ARG_TOKEN_RLAMC_SEARCH, RLAMC_VALUE_SEARCH, 0, 1, depth},
+      {ARG_TOKEN_RLAMC_K, RLAMC_VALUE_INT, 1, RLAMC_MAX_CANDIDATES, depth},
+      {ARG_TOKEN_RLAMC_MARGIN, RLAMC_VALUE_INT, 0, RLAMC_MAX_MARGIN, depth},
+  };
+  for (size_t option_idx = 0; error_stack_is_empty(error_stack) &&
+                              option_idx < sizeof(options) / sizeof(options[0]);
+       option_idx++) {
+    config_load_rlamc_option(config, &rlamc_args, options[option_idx].arg_token,
+                             options[option_idx].kind, options[option_idx].min,
+                             options[option_idx].max,
+                             options[option_idx].max_count, error_stack);
+  }
+  bool p1_enabled = config->p1_sim_rlamc.enabled;
+  bool p2_enabled = config->p2_sim_rlamc.enabled;
+  if (config_get_parg_value(config, ARG_TOKEN_RLAMC, 0) != NULL) {
+    p1_enabled = rlamc_args.enabled;
+    p2_enabled = rlamc_args.enabled;
+  }
+  config_load_bool(config, ARG_TOKEN_P1_RLAMC, &p1_enabled, error_stack);
+  config_load_bool(config, ARG_TOKEN_P2_RLAMC, &p2_enabled, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  const bool p1_enabled = config->p1_sim_rlamc.enabled;
-  const bool p2_enabled = config->p2_sim_rlamc.enabled;
-  config->p1_sim_rlamc = config->sim_rlamc;
-  config->p2_sim_rlamc = config->sim_rlamc;
-  if (config_get_parg_value(config, ARG_TOKEN_RLAMC, 0) == NULL) {
-    config->p1_sim_rlamc.enabled = p1_enabled;
-    config->p2_sim_rlamc.enabled = p2_enabled;
-  }
-  config_load_bool(config, ARG_TOKEN_P1_RLAMC, &config->p1_sim_rlamc.enabled,
-                   error_stack);
-  config_load_bool(config, ARG_TOKEN_P2_RLAMC, &config->p2_sim_rlamc.enabled,
-                   error_stack);
+  config->sim_rlamc = rlamc_args;
+  config->p1_sim_rlamc = rlamc_args;
+  config->p2_sim_rlamc = rlamc_args;
+  config->p1_sim_rlamc.enabled = p1_enabled;
+  config->p2_sim_rlamc.enabled = p2_enabled;
 }
 
 // Loads -lamc, the per-player -lamc1 and -lamc2, which default to it, and the

@@ -3304,6 +3304,11 @@ static void test_rack_candidates_round_trip_every_reported_move(void) {
   assert(candidates_are_refused(config, "AEINRST", "[\"(exch QZ)\"]", true));
   assert(candidates_are_refused(config, "AEINRST",
                                 "[\"8H NITRES\", \"8H NITRES\"]", true));
+  // An exchange listed again in another tile order is the same exchange.
+  assert(candidates_are_refused(config, "AEINRST",
+                                "[\"(exch AE)\", \"(exch EA)\"]", true));
+  assert(candidates_are_refused(config, "AEINRST",
+                                "[\"(exch EA)\", \"(exch AE)\"]", true));
   assert(!candidates_are_refused(
       config, "AEINRST", "[\"8H NITRES\", \"(exch AE)\", \"pass\"]", true));
   assert(move_list_get_count(config_get_move_list(config)) == 3);

@@ -855,7 +855,7 @@ double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcEval *eval,
 }
 
 const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
-                                   const RlamcEval *eval, Game *game,
+                                   const RlamcEval *eval, const Game *game,
                                    const int ply) {
   const int bag_tiles = bag_get_letters(game_get_bag(game));
   // Only the reply to the candidate: the rule at later plies too was further

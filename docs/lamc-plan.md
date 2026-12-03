@@ -1591,14 +1591,14 @@ Phase 2 is the talk's "Locally Adaptive Monte Carlo on plies": rollouts in
 which a player chooses its play by a search of its own. Phase 3 is the
 second half of slide 31: making each permutation more informative, by
 letting rollouts with different racks share what they learn. Both are off
-by default (`-rlamc off`); `-sfinish`, built with them, is on.
+by default (`-rlamc false`); `-sfinish`, built with them, is on.
 
 ### The code
 
 | File | Contents |
 |---|---|
-| `src/ent/rlamc_args.h` | `RlamcArgs`: the levels of recursive search (`RlamcLevel`: which plies, candidates, samples, depth, margin, allocation, sharing, decision cache, LAMC search) |
-| `src/impl/rlamc.c/.h` | The recursive search: plain, shared (reply cache), LAMC, decision cache, census-steered replies, deeper levels, spec parsing, totals |
+| `src/ent/rlamc_args.h` | `RlamcArgs`: on or off, and the settings of each level of recursive search (`RlamcSettings`: the last ply searched, candidates, samples, horizon, margin, decision cache, LAMC or top-k search, pool, rounds, finish, pre-endgame rule) |
+| `src/impl/rlamc.c/.h` | The recursive search: top-k, LAMC, decision cache, census-steered replies, deeper levels, the pre-endgame rule, totals. `src/impl/config.c` loads the `-rlamc*` options |
 | `src/impl/random_variable.c` | The hook in `sim_rollout`, and `-sfinish` (rollouts played to the end of the game) |
 | `src/impl/autoplay.c` | `-apstaticbag` |
 | `test/rlamc_test.c` | `rlamc` (CI), and the on-demand `rlamccr`, `rlamctrace`, `rlamcbench` |
