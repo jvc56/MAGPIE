@@ -531,3 +531,13 @@ Low, not changed: a setting that a command does not give keeps its earlier value
 | L2.7.2 | tests | medium (harness output) | `test/rlamc_test.c` (rlamccr header) | The header printed "inference on" from RCR_SINFER alone, though an arm's own `-sinfer` overrides it and positions from RCR_POS_FILE without RCR_LAST_MOVE infer nothing; it never gave the random-rack judge's inference | fixed: each arm's and the judge's inference as they run |
 
 Low, fixed: the pre_endgame comment gives the bag-2 screen; the test_rlamc_options comment the rename garbled; RLAMC.md's `-lamctwins` default (true) and the removed `-lamcrefinecap` row; RLAMC.md's cache paragraph names `-rlamcfinish`; rlamctrace's header labels its valuing settings RT_VALUE_H and RT_VALUE_FIN, and the RT_VALUE_FIN doc gives RT_FINISH's effect.
+
+## Loop 2, round 8 (12-02, at afb6ce14)
+
+The reviewers also swept the branch's options for state written before the value is checked (L2.5.2, L2.6.1, L2.7.1). 1 medium verified and confirmed. Nothing high.
+
+| id | area | severity | where | finding | status |
+|---|---|---|---|---|---|
+| L2.8.1 | sim | medium | `src/impl/config.c` (config_load_rlamc) | A refused `-rlamc` value went on to load `-rlamcdepth`, whose parser saw the earlier error and reported the valid depth as malformed, first: `set -rlamc maybe -rlamcdepth 2` printed "failed to parse integer value for rlamcdepth: 2" | fixed: a refused -rlamc stops the load; tested by the command's status |
+
+Low, fixed: a refused command no longer writes one player's accepted `-tl1` or `-mi1` (both players' values are kept only once both load); the `-rlamcdepth` help says a level searches at the next level's plies; rlamc.h's step 3 needs `-sfinish` as well; the rlamccr header says "not run" for the arms with RCR_POS_FILE and for the judge with RCR_CHOOSE, and that inference needs a known last play.

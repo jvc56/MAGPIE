@@ -1236,19 +1236,31 @@ void test_rlamc_cr(void) {
                      : get_formatted_string("from %d, bag %d to %d", skip,
                                             min_bag, max_bag);
   // Inference as each arm ends up with it (an arm's own -sinfer overrides
-  // RCR_SINFER), and the random-rack judge's. Positions from RCR_POS_FILE
-  // without RCR_LAST_MOVE have no last play, so nothing infers.
+  // RCR_SINFER), and the random-rack judge's, where a position's last play
+  // is known (not at turn 0 or after a pass). With RCR_POS_FILE no arm
+  // chooses, and without RCR_LAST_MOVE nothing infers; with RCR_CHOOSE
+  // nothing is judged.
   const bool no_last_play =
       shared.fixed_plays && rcr_env_string("RCR_LAST_MOVE", "")[0] == '\0';
   StringBuilder *inference = string_builder_create();
   for (int arm = 0; arm < shared.num_arms; arm++) {
-    string_builder_add_formatted_string(
-        inference, "%s%c %s", arm > 0 ? ", " : "", 'A' + arm,
-        shared.base_args[arm].use_inference && !no_last_play ? "on" : "off");
+    const char *state = "off";
+    if (shared.fixed_plays) {
+      state = "not run";
+    } else if (shared.base_args[arm].use_inference) {
+      state = "on";
+    }
+    string_builder_add_formatted_string(inference, "%s%c %s",
+                                        arm > 0 ? ", " : "", 'A' + arm, state);
   }
-  string_builder_add_formatted_string(
-      inference, ", random-rack judge %s",
-      shared.judge_infers && !no_last_play ? "on" : "off");
+  const char *judge_state = "off";
+  if (shared.choose_only >= 0) {
+    judge_state = "not run";
+  } else if (shared.judge_infers && !no_last_play) {
+    judge_state = "on";
+  }
+  string_builder_add_formatted_string(inference, ", random-rack judge %s",
+                                      judge_state);
   printf("RCR: %d positions %s, %d continuations, %d threads, %d arms, "
          "inference: %s; judges: random rack%s\n"
          "RCR base: %s\n",
@@ -2116,6 +2128,13 @@ static void test_rlamc_options(void) {
   // More values than levels are refused.
   assert(rlamc_test_options_rejected("-rlamcplies 1,0"));
   assert(rlamc_test_options_rejected("-rlamcdepth 2 -rlamcplies 1,0,0"));
+  // A refused -rlamc is the only error: a valid -rlamcdepth after it is not
+  // reported as malformed.
+  Config *bad_switch =
+      config_create_or_die("set -savesettings false -hr false");
+  assert(get_config_exec_status(bad_switch, "set -rlamc maybe -rlamcdepth 2") ==
+         ERROR_STATUS_CONFIG_LOAD_MALFORMED_BOOL_ARG);
+  config_destroy(bad_switch);
   // -rlamcpeg acts at the first level only, so it takes one value.
   assert(rlamc_test_options_rejected("-rlamcdepth 2 -rlamcpeg true,false"));
 

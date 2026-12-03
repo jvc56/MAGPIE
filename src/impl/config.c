@@ -1723,8 +1723,9 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     usages[0] = "<levels>";
     examples[0] = "2";
     *text = "Specifies RLAMC's levels of recursive search, 1 (the default) to "
-            "4. A level's recursive rollouts choose plays at its plies by a "
-            "search of the next level. Each rlamc setting but rlamcpeg, which "
+            "4. A level's recursive rollouts choose plays by a search of the "
+            "next level, at the plies the next level's rlamcplies gives. Each "
+            "rlamc setting but rlamcpeg, which "
             "acts at the first level only, takes a value per level, "
             "comma-separated; a level without one takes the level before "
             "it's. For example, -rlamcdepth 2 "
@@ -15046,6 +15047,9 @@ static void config_load_rlamc_option(const Config *config,
 static void config_load_rlamc(Config *config, ErrorStack *error_stack) {
   RlamcArgs rlamc_args = config->sim_rlamc;
   config_load_bool(config, ARG_TOKEN_RLAMC, &rlamc_args.enabled, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
   config_load_int(config, ARG_TOKEN_RLAMC_DEPTH, 1, RLAMC_MAX_DEPTH,
                   &rlamc_args.depth, error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -15942,17 +15946,21 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     config->p1_min_play_iterations_set = true;
     config->p2_min_play_iterations_set = true;
   }
+  // Kept only once both load: a refused command sets neither player's.
+  uint64_t p1_min_play_iterations = config->p1_min_play_iterations;
+  uint64_t p2_min_play_iterations = config->p2_min_play_iterations;
   config_load_uint64(config, ARG_TOKEN_P1_MIN_PLAY_ITERATIONS, 1,
-                     &config->p1_min_play_iterations, error_stack);
+                     &p1_min_play_iterations, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
   config_load_uint64(config, ARG_TOKEN_P2_MIN_PLAY_ITERATIONS, 1,
-                     &config->p2_min_play_iterations, error_stack);
+                     &p2_min_play_iterations, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  // Set only once both load: a refused value is not the player's.
+  config->p1_min_play_iterations = p1_min_play_iterations;
+  config->p2_min_play_iterations = p2_min_play_iterations;
   if (config_get_parg_value(config, ARG_TOKEN_P1_MIN_PLAY_ITERATIONS, 0) !=
       NULL) {
     config->p1_min_play_iterations_set = true;
@@ -16020,17 +16028,21 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     config->p1_time_limit_set = true;
     config->p2_time_limit_set = true;
   }
+  // Kept only once both load: a refused command sets neither player's.
+  double p1_time_limit_seconds = config->p1_time_limit_seconds;
+  double p2_time_limit_seconds = config->p2_time_limit_seconds;
   config_load_double(config, ARG_TOKEN_P1_TIME_LIMIT, 0, 1e9,
-                     &config->p1_time_limit_seconds, error_stack);
+                     &p1_time_limit_seconds, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
   config_load_double(config, ARG_TOKEN_P2_TIME_LIMIT, 0, 1e9,
-                     &config->p2_time_limit_seconds, error_stack);
+                     &p2_time_limit_seconds, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  // Set only once both load: a refused value is not the player's.
+  config->p1_time_limit_seconds = p1_time_limit_seconds;
+  config->p2_time_limit_seconds = p2_time_limit_seconds;
   if (config_get_parg_value(config, ARG_TOKEN_P1_TIME_LIMIT, 0) != NULL) {
     config->p1_time_limit_set = true;
   }

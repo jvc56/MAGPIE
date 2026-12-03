@@ -26,8 +26,8 @@
 //      plays, or, at the plies a deeper level searches (RlamcArgs.levels,
 //      -rlamcdepth), plays chosen by a search of that level, on its own
 //      worker and its own copy of the game;
-//   3. with -rlamcfinish and the bag empty, plays on to the end of the game by
-//      static equity;
+//   3. with -sfinish and -rlamcfinish and the bag empty, plays on to the end
+//      of the game by static equity;
 //   4. scores the result for the player on turn: an ended game by its result
 //      and final spread, as the sim does; otherwise the win percentage table
 //      at the spread plus the last two plays' leaves, blended with the
