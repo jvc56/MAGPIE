@@ -147,10 +147,12 @@ typedef struct RlamcSettings {
   bool skip_finish;
   // First level only: while the bag holds 1 to RLAMC_PEG_BAG tiles, the
   // reply to the sim's candidate (rollout ply 0) is chosen by a pre-endgame
-  // rule (-rlamcpeg):
-  // of every play of the player on turn, the one whose mean win% is highest
-  // over every way the tiles the player can't see could lie between the bag
-  // and the other rack, each played out to the end by static plays. The
+  // rule (-rlamcpeg): of every play of the player on turn, the one whose
+  // mean win% is highest over every way the tiles the player can't see could
+  // lie between the bag and the other rack, each played out to the end by
+  // static plays. With 2 tiles in the bag and more than RLAMC_PEG_FINAL
+  // plays, every RLAMC_PEG_SCREEN-th way screens the plays first and only
+  // the best RLAMC_PEG_FINAL are valued over every way. The
   // player never sees the other rack, so nothing can be aimed at it (see
   // rlamc_pre_endgame_play). On by default; a sim turns it off when its bag
   // holds fewer than RLAMC_PEG_MIN_ROOT_BAG tiles at the start.

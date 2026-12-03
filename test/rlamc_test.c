@@ -1235,12 +1235,27 @@ void test_rlamc_cr(void) {
                      ? get_formatted_string("from %s", pos_file)
                      : get_formatted_string("from %d, bag %d to %d", skip,
                                             min_bag, max_bag);
+  // Inference as each arm ends up with it (an arm's own -sinfer overrides
+  // RCR_SINFER), and the random-rack judge's. Positions from RCR_POS_FILE
+  // without RCR_LAST_MOVE have no last play, so nothing infers.
+  const bool no_last_play =
+      shared.fixed_plays && rcr_env_string("RCR_LAST_MOVE", "")[0] == '\0';
+  StringBuilder *inference = string_builder_create();
+  for (int arm = 0; arm < shared.num_arms; arm++) {
+    string_builder_add_formatted_string(
+        inference, "%s%c %s", arm > 0 ? ", " : "", 'A' + arm,
+        shared.base_args[arm].use_inference && !no_last_play ? "on" : "off");
+  }
+  string_builder_add_formatted_string(
+      inference, ", random-rack judge %s",
+      shared.judge_infers && !no_last_play ? "on" : "off");
   printf("RCR: %d positions %s, %d continuations, %d threads, %d arms, "
-         "inference %s, judges: random rack%s\n"
+         "inference: %s; judges: random rack%s\n"
          "RCR base: %s\n",
          shared.num_positions, source, shared.num_conts, num_threads,
-         shared.num_arms, arms_infer ? "on" : "off",
+         shared.num_arms, string_builder_peek(inference),
          shared.num_judges > 1 ? ", actual rack" : "", base);
+  string_builder_destroy(inference);
   free(source);
   for (int arm = 0; arm < shared.num_arms; arm++) {
     printf("RCR %c: %s\n", 'A' + arm, method_settings[arm]);
@@ -2024,7 +2039,7 @@ typedef struct RlamcTestIntOption {
 // integer option at both ends of its range, and past them; the switches and
 // -rlamcsearch; -rlamc1 and -rlamc2, which default to -rlamc; values per
 // level with -rlamcdepth, a level without its own taking the level before
-// it's; and the rlamc_options -rlamc took until 12-02, and removed options,
+// it's; and the spec -rlamc took until 12-02, and removed options,
 // refused.
 static void test_rlamc_options(void) {
   const RlamcArgs off = rlamc_test_args_of("");
@@ -4204,7 +4219,8 @@ void test_rlamc_bench(void) {
 //   RT_VALUE_H   the valuing rollouts' static plies after the play (default:
 //                RT_RLAMC's -rlamchorizon at the first level)
 //   RT_VALUE_FIN 0 or 1: whether the valuing rollouts finish from an empty
-//                bag (default: as RT_RLAMC's -rlamcfinish at the first level)
+//                bag (default: as RT_RLAMC's -rlamcfinish at the first level,
+//                and 0 with RT_FINISH 0)
 //   RT_THREADS   samples searched at once, one thread each (default 1)
 //   RCR_LEX, RCR_TABLES as for rlamccr
 // Prints, for each sample as it is done,
@@ -4451,12 +4467,12 @@ void test_rlamc_trace(void) {
   }
   atomic_init(&shared.next_sample, 0);
   printf("RT options %s, %d samples (%s), %d threads; valuing: %d rollouts, "
-         "-rlamchorizon %d, -rlamcfinish %s; time: wall, one thread a "
+         "RT_VALUE_H %d, RT_VALUE_FIN %d; time: wall, one thread a "
          "sample\n",
          rlamc_options, shared.num_samples,
          cgps_path != NULL ? "RT_CGPS" : "RT_CGP", num_threads,
          shared.value_rollouts, shared.value_horizon,
-         shared.value_finish ? "true" : "false");
+         shared.value_finish ? 1 : 0);
   (void)fflush(stdout);
   const Game *first =
       shared.base != NULL ? shared.base : shared.samples[0].game;

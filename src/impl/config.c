@@ -15942,14 +15942,6 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     config->p1_min_play_iterations_set = true;
     config->p2_min_play_iterations_set = true;
   }
-  if (config_get_parg_value(config, ARG_TOKEN_P1_MIN_PLAY_ITERATIONS, 0) !=
-      NULL) {
-    config->p1_min_play_iterations_set = true;
-  }
-  if (config_get_parg_value(config, ARG_TOKEN_P2_MIN_PLAY_ITERATIONS, 0) !=
-      NULL) {
-    config->p2_min_play_iterations_set = true;
-  }
   config_load_uint64(config, ARG_TOKEN_P1_MIN_PLAY_ITERATIONS, 1,
                      &config->p1_min_play_iterations, error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -15959,6 +15951,15 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
                      &config->p2_min_play_iterations, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
+  }
+  // Set only once both load: a refused value is not the player's.
+  if (config_get_parg_value(config, ARG_TOKEN_P1_MIN_PLAY_ITERATIONS, 0) !=
+      NULL) {
+    config->p1_min_play_iterations_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_P2_MIN_PLAY_ITERATIONS, 0) !=
+      NULL) {
+    config->p2_min_play_iterations_set = true;
   }
 
   if (config_get_parg_value(config, ARG_TOKEN_SIM_WITH_INFERENCE, 0) != NULL) {
@@ -16019,12 +16020,6 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     config->p1_time_limit_set = true;
     config->p2_time_limit_set = true;
   }
-  if (config_get_parg_value(config, ARG_TOKEN_P1_TIME_LIMIT, 0) != NULL) {
-    config->p1_time_limit_set = true;
-  }
-  if (config_get_parg_value(config, ARG_TOKEN_P2_TIME_LIMIT, 0) != NULL) {
-    config->p2_time_limit_set = true;
-  }
   config_load_double(config, ARG_TOKEN_P1_TIME_LIMIT, 0, 1e9,
                      &config->p1_time_limit_seconds, error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -16034,6 +16029,13 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
                      &config->p2_time_limit_seconds, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
+  }
+  // Set only once both load: a refused value is not the player's.
+  if (config_get_parg_value(config, ARG_TOKEN_P1_TIME_LIMIT, 0) != NULL) {
+    config->p1_time_limit_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_P2_TIME_LIMIT, 0) != NULL) {
+    config->p2_time_limit_set = true;
   }
 
   config_load_movegen_budgets(config, error_stack);

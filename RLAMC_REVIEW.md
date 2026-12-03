@@ -520,3 +520,14 @@ Low, fixed: the RLAMC switches now take a prefix of true or false like every oth
 
 Low, fixed: the `-rlamcsamples` and `-rlamcpool` help now gives their empty-bag values, and the `-rlamcpeg` help the bag-2 screen; an empty comma-separated value is named as missing, not counted as too many; comments the rename split mid-sentence; rlamctrace's doc and header and the tests' "spec" wording; the rlamccr header names RCR_POS_FILE in place of the skip and bag range it ignores; docs/lamc-plan.md's search section names the options (the reply cache marked removed).
 Low, not changed: a setting that a command does not give keeps its earlier value at every level, as every other option keeps its value from command to command (design).
+
+## Loop 2, round 7 (12-02, at 1cfff323)
+
+12 findings, 7 after merging; 2 medium verified and confirmed. Nothing high.
+
+| id | area | severity | where | finding | status |
+|---|---|---|---|---|---|
+| L2.7.1 | sim | medium | `src/impl/config.c` (config_load_data) | L2.6.1 for the per-player options: a refused `-mi1`, `-mi2`, `-tl1` or `-tl2` still marked the value as the player's, so that player's RLAMC autoplay sims kept 500 rollouts or 60 s in place of RLAMC's 50 and 180 s | fixed: each flag is set once both players' values load (checked by a probe of the autoplay args: refused values leave 50 and 180, accepted ones apply) |
+| L2.7.2 | tests | medium (harness output) | `test/rlamc_test.c` (rlamccr header) | The header printed "inference on" from RCR_SINFER alone, though an arm's own `-sinfer` overrides it and positions from RCR_POS_FILE without RCR_LAST_MOVE infer nothing; it never gave the random-rack judge's inference | fixed: each arm's and the judge's inference as they run |
+
+Low, fixed: the pre_endgame comment gives the bag-2 screen; the test_rlamc_options comment the rename garbled; RLAMC.md's `-lamctwins` default (true) and the removed `-lamcrefinecap` row; RLAMC.md's cache paragraph names `-rlamcfinish`; rlamctrace's header labels its valuing settings RT_VALUE_H and RT_VALUE_FIN, and the RT_VALUE_FIN doc gives RT_FINISH's effect.
