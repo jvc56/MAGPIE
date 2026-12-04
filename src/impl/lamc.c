@@ -15,6 +15,7 @@
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
+#include "../util/fnv.h"
 #include "../util/io_util.h"
 #include "bai.h"
 #include "gp.h"
@@ -65,6 +66,12 @@ struct LamcCtx {
   double inverse_length_scales[PLAY_EMBEDDING_MAX_COLUMNS];
   // num_universe rows of num_columns, standardized.
   double *embedding;
+  // Per universe play: the next play with the same embedding row, in a ring
+  // through every such play (see lamc_link_twins), for LamcArgs.skip_twins;
+  // and the open-addressed table of twin_table_size slots that finds them.
+  int *twin_next;
+  int *twin_table;
+  int twin_table_size;
   // Per universe play.
   bool *is_evaluated;
   bool *is_proposed;
@@ -115,6 +122,8 @@ struct LamcCtx {
 static void lamc_ctx_free_buffers(LamcCtx *ctx) {
   move_list_destroy(ctx->universe);
   free(ctx->embedding);
+  free(ctx->twin_next);
+  free(ctx->twin_table);
   free(ctx->is_evaluated);
   free(ctx->is_proposed);
   free(ctx->min_distance);
@@ -134,6 +143,8 @@ static void lamc_ctx_free_buffers(LamcCtx *ctx) {
   ctx->sample_squares = NULL;
   ctx->universe = NULL;
   ctx->embedding = NULL;
+  ctx->twin_next = NULL;
+  ctx->twin_table = NULL;
   ctx->is_evaluated = NULL;
   ctx->is_proposed = NULL;
   ctx->min_distance = NULL;
@@ -190,6 +201,13 @@ static void lamc_ctx_ensure_capacity(LamcCtx *ctx, const LamcArgs *args) {
     ctx->universe = move_list_create(capacity);
     ctx->embedding = malloc_or_die(sizeof(double) * (size_t)capacity *
                                    PLAY_EMBEDDING_MAX_COLUMNS);
+    // At most half full, so that a probe ends soon.
+    ctx->twin_table_size = 1;
+    while (ctx->twin_table_size < 2 * capacity) {
+      ctx->twin_table_size *= 2;
+    }
+    ctx->twin_next = malloc_or_die(sizeof(int) * capacity);
+    ctx->twin_table = malloc_or_die(sizeof(int) * ctx->twin_table_size);
     ctx->is_evaluated = malloc_or_die(sizeof(bool) * capacity);
     ctx->is_proposed = malloc_or_die(sizeof(bool) * capacity);
     ctx->min_distance = malloc_or_die(sizeof(double) * capacity);
@@ -242,6 +260,51 @@ static double *lamc_row(const LamcCtx *ctx, const int universe_idx) {
   return ctx->embedding + (ptrdiff_t)universe_idx * ctx->num_columns;
 }
 
+// Whether universe plays first and second have the same embedding row.
+static bool lamc_same_row(const LamcCtx *ctx, const int first,
+                          const int second) {
+  return memcmp(lamc_row(ctx, first), lamc_row(ctx, second),
+                sizeof(double) * (size_t)ctx->num_columns) == 0;
+}
+
+// The hash of a universe play's embedding row, for lamc_link_twins.
+static uint64_t lamc_row_hash(const LamcCtx *ctx, const int universe_idx) {
+  const double *row = lamc_row(ctx, universe_idx);
+  uint64_t hash = FNV_64_OFFSET_BASIS;
+  for (int column = 0; column < ctx->num_columns; column++) {
+    uint64_t bits;
+    memcpy(&bits, &row[column], sizeof(bits));
+    hash = fnv64a_step(hash, bits ^ (bits >> 32));
+  }
+  // The table indexes by the low bits, which the high bits of the values
+  // have not reached.
+  return hash ^ (hash >> 32);
+}
+
+// Links each universe play into a ring with the plays of the same embedding
+// row (twin_next), so that lamc_drop_twins visits only a play's twins.
+static void lamc_link_twins(LamcCtx *ctx) {
+  const int table_mask = ctx->twin_table_size - 1;
+  for (int slot = 0; slot < ctx->twin_table_size; slot++) {
+    ctx->twin_table[slot] = -1;
+  }
+  for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
+    int slot = (int)(lamc_row_hash(ctx, play_idx) & (uint64_t)table_mask);
+    while (ctx->twin_table[slot] >= 0 &&
+           !lamc_same_row(ctx, ctx->twin_table[slot], play_idx)) {
+      slot = (slot + 1) & table_mask;
+    }
+    const int first = ctx->twin_table[slot];
+    if (first < 0) {
+      ctx->twin_table[slot] = play_idx;
+      ctx->twin_next[play_idx] = play_idx;
+    } else {
+      ctx->twin_next[play_idx] = ctx->twin_next[first];
+      ctx->twin_next[first] = play_idx;
+    }
+  }
+}
+
 // Embeds the universe, each continuous column standardized across it, and
 // each play's static equity, standardized, for the surrogate's prior mean.
 static void lamc_build_embedding(LamcCtx *ctx, const SimArgs *sim_args) {
@@ -256,6 +319,7 @@ static void lamc_build_embedding(LamcCtx *ctx, const SimArgs *sim_args) {
   }
   lamc_static_equity(&ctx->feature_ctx, ctx->universe,
                      LAMC_STANDARDIZE_TWO_PASS, ctx->static_equity);
+  lamc_link_twins(ctx);
 }
 
 // The first pool: the best plays by static equity, then plays chosen one at a
@@ -430,20 +494,12 @@ static void lamc_add_to_next_pool(LamcCtx *ctx, const int play_idx) {
   ctx->next_pool[ctx->next_pool_count++] = play_idx;
 }
 
-// Whether universe plays first and second have the same embedding row.
-static bool lamc_same_row(const LamcCtx *ctx, const int first,
-                          const int second) {
-  return memcmp(lamc_row(ctx, first), lamc_row(ctx, second),
-                sizeof(double) * (size_t)ctx->num_columns) == 0;
-}
-
 // Takes every unproposed play at play_idx's embedding row out of the
 // acquisition scores in min_distance (LamcArgs.skip_twins).
 static void lamc_drop_twins(LamcCtx *ctx, const int play_idx) {
-  for (int other_idx = 0; other_idx < ctx->num_universe; other_idx++) {
-    if (!ctx->is_proposed[other_idx] &&
-        ctx->min_distance[other_idx] != -INFINITY &&
-        lamc_same_row(ctx, other_idx, play_idx)) {
+  for (int other_idx = ctx->twin_next[play_idx]; other_idx != play_idx;
+       other_idx = ctx->twin_next[other_idx]) {
+    if (!ctx->is_proposed[other_idx]) {
       ctx->min_distance[other_idx] = -INFINITY;
     }
   }
