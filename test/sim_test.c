@@ -1335,6 +1335,21 @@ void test_sim_avoid_prune_multi(void) {
   config_destroy(config);
 }
 
+// An exchange typed in another tile order than the move generator's is the
+// listed exchange to snoprune too: it used to refuse ex QA, which addmoves
+// had listed as ex AQ, as not among the plays.
+static void test_sim_avoid_prune_exchange_order(void) {
+  Config *config = config_create_or_die(
+      "set -lex NWL20 -wmp true -s1 score -s2 score -r1 all -r2 all "
+      "-numplays 15 -plies 2 -threads 1 -iter 200 -scond none -seed 42");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
+  load_and_exec_config_or_die(config, "rack AEIQRST");
+  load_and_exec_config_or_die(config, "gen");
+  load_and_exec_config_or_die(config, "addmoves ex QA");
+  load_and_exec_config_or_die(config, "snoprune , ex QA");
+  config_destroy(config);
+}
+
 void test_sim_avoid_prune_cmd_multi(void) {
   Config *config = config_create_or_die(
       "set -lex NWL20 -wmp true -s1 score -s2 score -r1 all -r2 all "
@@ -2035,6 +2050,7 @@ void test_sim(void) {
     test_sim_avoid_prune_multi();
     test_sim_avoid_prune_cmd();
     test_sim_avoid_prune_cmd_multi();
+    test_sim_avoid_prune_exchange_order();
     test_snoprune_with_opp_rack_and_mixed_coords();
     test_snoprune_exchange_and_pass();
     test_sim_avoid_prune_errors();

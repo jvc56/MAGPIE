@@ -778,8 +778,10 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   // With finish_endgame, a rollout whose bag is empty at its horizon plays
   // on by static equity to the end of the game, which then scores it.
   bool horizon_plies_odd = plies % 2 == 1;
+  bool finish_ran = false;
   if (simmer->finish_endgame && !game_over(game) &&
       bag_get_letters(game_get_bag(game)) == 0) {
+    finish_ran = true;
     int extra_plies = 0;
     // With RLAMC, both players finish by search too (RLAMC_LOW_BAG).
     const bool search_finish = simmer->rlamc_args.enabled;
@@ -806,8 +808,10 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
     }
   }
   // With finish_endgame, a game that has ended is scored by its final spread
-  // alone, whether it ended in the finish or within the rollout's plies.
-  if (simmer->finish_endgame && game_over(game)) {
+  // alone, whether it ended in the finish or within the rollout's plies. So
+  // is one the finish stopped at SIM_FINISH_MAX_PLIES: the finish has played
+  // and scored the tiles whose leave values leftover holds.
+  if (simmer->finish_endgame && (finish_ran || game_over(game))) {
     leftover = 0;
   }
 
@@ -1380,8 +1384,17 @@ static void rv_table_destroy(RandomVariables *rvs) {
   free(table);
 }
 
-static void rv_table_reset(RandomVariables *rvs) {
+// Copies the samples of rvs->num_rvs arms, replacing any the table held, and
+// starts every arm over, so that a reset may change the arms and samples.
+static void rv_table_load(RandomVariables *rvs, const double *samples,
+                          const uint64_t num_samples) {
   RVTable *table = (RVTable *)rvs->data;
+  free(table->samples);
+  free(table->cursors);
+  table->num_samples = num_samples;
+  table->samples = malloc_or_die(sizeof(double) * rvs->num_rvs * num_samples);
+  memcpy(table->samples, samples, sizeof(double) * rvs->num_rvs * num_samples);
+  table->cursors = malloc_or_die(sizeof(uint64_t) * rvs->num_rvs);
   for (uint64_t arm = 0; arm < rvs->num_rvs; arm++) {
     table->cursors[arm] = 0;
   }
@@ -1394,13 +1407,11 @@ static void rv_table_create(RandomVariables *rvs, const double *samples,
   rvs->destroy_data_func = rv_table_destroy;
   rvs->get_best_arm_index_func = rv_unsupported_get_best_arm_index;
   RVTable *table = malloc_or_die(sizeof(RVTable));
-  table->num_samples = num_samples;
-  table->samples = malloc_or_die(sizeof(double) * rvs->num_rvs * num_samples);
-  memcpy(table->samples, samples, sizeof(double) * rvs->num_rvs * num_samples);
-  table->cursors = malloc_or_die(sizeof(uint64_t) * rvs->num_rvs);
+  table->samples = NULL;
+  table->cursors = NULL;
   cpthread_mutex_init(&table->mutex);
   rvs->data = table;
-  rv_table_reset(rvs);
+  rv_table_load(rvs, samples, num_samples);
 }
 
 typedef struct RVSubset {
@@ -1574,7 +1585,7 @@ void rvs_reset(RandomVariables *rvs, const RandomVariablesArgs *rvs_args) {
     rv_subset_point_at_base(rvs, rvs_args);
     break;
   case RANDOM_VARIABLES_TABLE:
-    rv_table_reset(rvs);
+    rv_table_load(rvs, rvs_args->samples, rvs_args->num_samples);
     break;
   }
 }

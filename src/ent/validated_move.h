@@ -27,11 +27,17 @@ const FormedWords *validated_moves_get_formed_words(const ValidatedMoves *vms,
 
 bool validated_moves_is_phony(const ValidatedMoves *vms, int vm_index);
 
+// Puts each exchange's tiles in the move generator's order (see
+// move_sort_exchange_tiles), so that the moves compare equal to generated
+// ones. Moves become game events in the order typed, so only callers that
+// look moves up among generated ones sort them.
+void validated_moves_sort_exchange_tiles(ValidatedMoves *vms);
+
 // Adds the moves of vms that ml does not hold yet to ml, which must be
-// sorted, each once, with an exchange's tiles put in the move generator's
-// order (so in vms too). new_moves, if not NULL, gets for each move of vms
-// whether this call added it (false for one already in ml or earlier in
-// vms). Returns the number of moves added.
+// sorted, each once. An exchange is matched in its tile order, so sort vms
+// first (validated_moves_sort_exchange_tiles). new_moves, if not NULL, gets
+// for each move of vms whether this call added it (false for one already in
+// ml or earlier in vms). Returns the number of moves added.
 int validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
                                             MoveList *ml, bool *new_moves);
 void validated_moves_set_rack_to_played_letters(const ValidatedMoves *vms,

@@ -174,6 +174,19 @@ static void test_table_and_subset(void) {
   // A reset table starts every arm over.
   rvs_reset(table, &table_args);
   assert(rvs_sample(table, 2, 0, NULL) == -1.0);
+
+  // A reset with more arms and other samples takes them.
+  const double wider_samples[10] = {5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
+  const RandomVariablesArgs wider_args = {
+      .type = RANDOM_VARIABLES_TABLE,
+      .num_rvs = 5,
+      .num_samples = 2,
+      .samples = wider_samples,
+  };
+  rvs_reset(table, &wider_args);
+  assert(rvs_sample(table, 4, 0, NULL) == 13.0);
+  assert(rvs_sample(table, 4, 0, NULL) == 14.0);
+  assert(rvs_sample(table, 0, 0, NULL) == 5.0);
   rvs_destroy(table);
 }
 

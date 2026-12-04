@@ -952,13 +952,17 @@ write_analysis_summary(GameHistory *game_history, const LetterDistribution *ld,
   string_grid_destroy(sg);
 }
 
+// An exchange's tiles come in the move generator's order, so that the move is
+// found among the generated ones whatever order the record gives them in.
 Move analyze_get_move_or_pass_if_phony(const ValidatedMoves *vms) {
   if (validated_moves_is_phony(vms, 0)) {
     Move pass_move;
     move_set_as_pass(&pass_move);
     return pass_move;
   }
-  return *validated_moves_get_move(vms, 0);
+  Move move = *validated_moves_get_move(vms, 0);
+  move_sort_exchange_tiles(&move);
+  return move;
 }
 
 // Generates moves for the current game state, then ensures the actual move

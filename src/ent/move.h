@@ -178,6 +178,24 @@ static inline void move_set_tile(Move *move, MachineLetter tile, int index) {
   }
 }
 
+// Puts an exchange's tiles in increasing order, as the move generator lists
+// them, so that an exchange typed in any order compares equal to the
+// generated move. Other moves are left as they are.
+static inline void move_sort_exchange_tiles(Move *move) {
+  if (move->move_type != GAME_EVENT_EXCHANGE) {
+    return;
+  }
+  for (int tile_idx = 1; tile_idx < move->tiles_length; tile_idx++) {
+    const MachineLetter ml = move->tiles[tile_idx];
+    int insert_idx = tile_idx;
+    while (insert_idx > 0 && move->tiles[insert_idx - 1] > ml) {
+      move->tiles[insert_idx] = move->tiles[insert_idx - 1];
+      insert_idx--;
+    }
+    move->tiles[insert_idx] = ml;
+  }
+}
+
 static inline void move_set_equity(Move *move, Equity equity) {
   move->equity = equity;
 }

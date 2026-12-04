@@ -4167,6 +4167,7 @@ char *impl_add_moves(Config *config, ErrorStack *error_stack) {
       config->game, player_on_turn_index, moves, true, true, error_stack);
   char *phonies_str = NULL;
   if (error_stack_is_empty(error_stack)) {
+    validated_moves_sort_exchange_tiles(new_validated_moves);
     const LetterDistribution *ld = game_get_ld(config->game);
     const Board *board = game_get_board(config->game);
     int number_of_new_moves =
@@ -5131,6 +5132,7 @@ void impl_snoprune(Config *config, ErrorStack *error_stack) {
       validated_moves_destroy(unpruned_vms);
       return;
     }
+    validated_moves_sort_exchange_tiles(unpruned_vms);
     num_unpruned_moves = validated_moves_get_number_of_moves(unpruned_vms);
     const int num_moves = move_list_get_count(config->move_list);
     unpruned_move_idxs = malloc_or_die(num_unpruned_moves * sizeof(int));
@@ -5849,6 +5851,7 @@ static ValidatedMoves *config_parse_peg_move_list(const Config *config,
     validated_moves_destroy(vms);
     return NULL;
   }
+  validated_moves_sort_exchange_tiles(vms);
   // Exchange validation (is_exchange_allowed) checks the *raw* bag (>=
   // RACK_SIZE tiles), not the PEG-effective bag_size computed here and in
   // peg_solve: with an unknown opponent rack the raw bag is effective + 7, so
@@ -6294,6 +6297,9 @@ void config_fill_autoplay_args(const Config *config,
   const double utility_spread_scale[2] = {config->p1_utility_spread_scale,
                                           config->p2_utility_spread_scale};
   for (int player_index = 0; player_index < 2; player_index++) {
+    const SimArgs *player_sim_args = player_index == 0
+                                         ? &autoplay_args->p1_sim_args
+                                         : &autoplay_args->p2_sim_args;
     autoplay_args->play_chooser_strategies[player_index] =
         (PlayChooserStrategy){
             .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
@@ -6313,6 +6319,9 @@ void config_fill_autoplay_args(const Config *config,
                 config->players_data, player_index),
             .sim_bag_cycle = player_index == 0 ? config->p1_sim_bag_cycle
                                                : config->p2_sim_bag_cycle,
+            .sim_finish_endgame = player_sim_args->finish_endgame,
+            .sim_lamc_args = player_sim_args->lamc_args,
+            .sim_rlamc_args = player_sim_args->rlamc_args,
         };
   }
 }
@@ -13858,10 +13867,11 @@ static bool contribute_load_candidates(Config *config, const char *rack_str,
                                /*allow_playthrough=*/false, move_errors);
     const bool valid = error_stack_is_empty(move_errors) &&
                        validated_moves_get_number_of_moves(vms) == 1;
-    // The list sorts an exchange's tiles as it adds it, so it alone can tell
-    // an exchange listed again in another tile order.
+    // With its tiles sorted, an exchange listed again in another tile order
+    // is found in the list.
     bool is_new = true;
     if (valid) {
+      validated_moves_sort_exchange_tiles(vms);
       validated_moves_add_to_sorted_move_list(vms, config->move_list, &is_new);
     }
     const bool repeated = valid && !is_new;

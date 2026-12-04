@@ -1379,6 +1379,11 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
           best = play_idx;
         }
       }
+      // No mean above -infinity (a fit predicting only NaN or -infinity):
+      // the rest of the pool comes from the upper bounds below.
+      if (best < 0) {
+        break;
+      }
       worker->picked[best] = true;
       pool[pool_count++] = best;
     }
