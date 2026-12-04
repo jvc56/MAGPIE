@@ -178,6 +178,24 @@ static inline void move_set_tile(Move *move, MachineLetter tile, int index) {
   }
 }
 
+// Puts an exchange's tiles in increasing order, as the move generator lists
+// them, so that an exchange typed in any order compares equal to the
+// generated move. Other moves are left as they are.
+static inline void move_sort_exchange_tiles(Move *move) {
+  if (move->move_type != GAME_EVENT_EXCHANGE) {
+    return;
+  }
+  for (int tile_idx = 1; tile_idx < move->tiles_length; tile_idx++) {
+    const MachineLetter ml = move->tiles[tile_idx];
+    int insert_idx = tile_idx;
+    while (insert_idx > 0 && move->tiles[insert_idx - 1] > ml) {
+      move->tiles[insert_idx] = move->tiles[insert_idx - 1];
+      insert_idx--;
+    }
+    move->tiles[insert_idx] = ml;
+  }
+}
+
 static inline void move_set_equity(Move *move, Equity equity) {
   move->equity = equity;
 }
@@ -743,9 +761,11 @@ static inline void move_list_resize(MoveList *ml, int new_capacity) {
   }
 }
 
+// Whether the list holds the same play as m, whatever either's equity: a play
+// valued another way (by addmoves, say) is still the same play.
 static inline bool move_list_move_exists(const MoveList *ml, const Move *m) {
   for (int i = 0; i < ml->count; i++) {
-    if (compare_moves(ml->moves[i], m, true) == -1) {
+    if (compare_moves_without_equity(ml->moves[i], m, true) == -1) {
       return true;
     }
   }

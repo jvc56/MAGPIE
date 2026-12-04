@@ -1,0 +1,1027 @@
+#include "lamc.h"
+
+#include "../compat/ctime.h"
+#include "../def/bai_defs.h"
+#include "../def/lamc_defs.h"
+#include "../def/play_feature_defs.h"
+#include "../def/thread_control_defs.h"
+#include "../ent/bai_result.h"
+#include "../ent/equity.h"
+#include "../ent/game.h"
+#include "../ent/lamc_args.h"
+#include "../ent/move.h"
+#include "../ent/play_feature.h"
+#include "../ent/player.h"
+#include "../ent/sim_args.h"
+#include "../ent/sim_results.h"
+#include "../ent/thread_control.h"
+#include "../util/fnv.h"
+#include "../util/io_util.h"
+#include "bai.h"
+#include "gp.h"
+#include "lamc_common.h"
+#include "play_feature_registry.h"
+#include "random_variable.h"
+#include <math.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+  // Each fit chooses its length scale among this many multiples of the
+  // configured one, by marginal likelihood.
+  LAMC_NUM_LENGTH_SCALE_MULTIPLES = 4,
+  // A sample limit above this is no limit (the config default is 10^12).
+  LAMC_UNLIMITED_SAMPLES = 1000000000,
+};
+
+static const double
+    lamc_length_scale_multiples[LAMC_NUM_LENGTH_SCALE_MULTIPLES] = {0.5, 1.0,
+                                                                    2.0, 4.0};
+
+static atomic_uint_fast64_t lamc_total_searches;
+static atomic_uint_fast64_t lamc_total_rounds;
+static atomic_uint_fast64_t lamc_total_evaluated;
+static atomic_uint_fast64_t lamc_total_explore_rollouts;
+static atomic_uint_fast64_t lamc_total_explore_microseconds;
+static atomic_uint_fast64_t lamc_total_finalists_outside_static;
+static atomic_uint_fast64_t lamc_total_chosen_outside_static;
+
+struct LamcCtx {
+  int universe_capacity;
+  MoveList *universe;
+  int num_universe;
+  int finalists_capacity;
+  MoveList *finalists;
+  int num_threads;
+  SimResults *explore_results;
+  RandomVariables *explore_rvs;
+  RandomVariables *pool_rvs;
+  BAIResult *bai_result;
+  PlayFeatureCtx feature_ctx;
+  int num_columns;
+  double inverse_length_scales[PLAY_EMBEDDING_MAX_COLUMNS];
+  // num_universe rows of num_columns, standardized.
+  double *embedding;
+  // Per universe play: the next play with the same embedding row, in a ring
+  // through every such play (see lamc_link_twins), for LamcArgs.skip_twins;
+  // and the open-addressed table of twin_table_size slots that finds them.
+  int *twin_next;
+  int *twin_table;
+  int twin_table_size;
+  // Per universe play.
+  bool *is_evaluated;
+  bool *is_proposed;
+  // The distance to the nearest pool play while the first pool is chosen,
+  // then each play's acquisition score while plays are proposed, and during
+  // refinement each play's distance from the cut in standard deviations.
+  double *min_distance;
+  // The plays sampled this round and next, as universe indices.
+  int *pool;
+  int pool_count;
+  int *next_pool;
+  int next_pool_count;
+  // Per universe play: its samples in this search (see RVSubsetStats).
+  atomic_uint_least64_t *sample_counts;
+  atomic_int_least64_t *sample_sums;
+  atomic_int_least64_t *sample_squares;
+  RVSubsetStats subset_stats;
+  // The surrogate's buffers hold evaluated_capacity plays, the most any
+  // search on this context has asked for; the current search evaluates at
+  // most max_evaluated (LamcArgs.max_evaluated) of them, below.
+  int evaluated_capacity;
+  int gp_num_dims;
+  GaussianProcess *gp;
+  // The evaluated plays, as universe indices, in the order they were first
+  // sampled, and the same plays ranked by the surrogate's mean.
+  int *evaluated;
+  int num_evaluated;
+  int max_evaluated;
+  int *ranked;
+  double *posterior_means;
+  double *gp_points;
+  double *gp_values;
+  double *gp_noise;
+  // Per universe play: its static equity, standardized across the universe,
+  // its predicted mean once a search ends, and the candidates by that mean.
+  double *static_equity;
+  double *universe_means;
+  int *candidates;
+  // The prior mean of a play with standardized static equity e is
+  // mean_intercept + mean_slope * e; the process fits what is left.
+  double mean_intercept;
+  double mean_slope;
+  // How many of the candidates hold places reserved whatever their score:
+  // the top plays by static equity.
+  int num_reserved_candidates;
+};
+
+static void lamc_ctx_free_buffers(LamcCtx *ctx) {
+  move_list_destroy(ctx->universe);
+  free(ctx->embedding);
+  free(ctx->twin_next);
+  free(ctx->twin_table);
+  free(ctx->is_evaluated);
+  free(ctx->is_proposed);
+  free(ctx->min_distance);
+  free(ctx->pool);
+  free(ctx->next_pool);
+  free(ctx->sample_counts);
+  free(ctx->sample_sums);
+  free(ctx->sample_squares);
+  free(ctx->static_equity);
+  free(ctx->universe_means);
+  free(ctx->candidates);
+  ctx->static_equity = NULL;
+  ctx->universe_means = NULL;
+  ctx->candidates = NULL;
+  ctx->sample_counts = NULL;
+  ctx->sample_sums = NULL;
+  ctx->sample_squares = NULL;
+  ctx->universe = NULL;
+  ctx->embedding = NULL;
+  ctx->twin_next = NULL;
+  ctx->twin_table = NULL;
+  ctx->is_evaluated = NULL;
+  ctx->is_proposed = NULL;
+  ctx->min_distance = NULL;
+  ctx->pool = NULL;
+  ctx->next_pool = NULL;
+}
+
+static void lamc_ctx_free_surrogate(LamcCtx *ctx) {
+  gp_destroy(ctx->gp);
+  free(ctx->evaluated);
+  free(ctx->ranked);
+  free(ctx->posterior_means);
+  free(ctx->gp_points);
+  free(ctx->gp_values);
+  free(ctx->gp_noise);
+  ctx->gp = NULL;
+  ctx->evaluated = NULL;
+  ctx->ranked = NULL;
+  ctx->posterior_means = NULL;
+  ctx->gp_points = NULL;
+  ctx->gp_values = NULL;
+  ctx->gp_noise = NULL;
+}
+
+void lamc_ctx_destroy(LamcCtx *ctx) {
+  if (!ctx) {
+    return;
+  }
+  lamc_ctx_free_buffers(ctx);
+  lamc_ctx_free_surrogate(ctx);
+  move_list_destroy(ctx->finalists);
+  rvs_destroy(ctx->pool_rvs);
+  rvs_destroy(ctx->explore_rvs);
+  sim_results_destroy(ctx->explore_results);
+  bai_result_destroy(ctx->bai_result);
+  free(ctx);
+}
+
+LamcCtx *lamc_ctx_create(void) {
+  LamcCtx *ctx = calloc_or_die(1, sizeof(LamcCtx));
+  ctx->bai_result = bai_result_create();
+  ctx->explore_results = sim_results_create(0.0);
+  return ctx;
+}
+
+// Sizes the buffers for the args, keeping those already large enough, and
+// sets the search's own limit on the plays it evaluates.
+static void lamc_ctx_ensure_capacity(LamcCtx *ctx, const LamcArgs *args) {
+  ctx->max_evaluated = args->max_evaluated;
+  if (ctx->universe_capacity < args->max_universe) {
+    lamc_ctx_free_buffers(ctx);
+    const int capacity = args->max_universe;
+    ctx->universe_capacity = capacity;
+    ctx->universe = move_list_create(capacity);
+    ctx->embedding = malloc_or_die(sizeof(double) * (size_t)capacity *
+                                   PLAY_EMBEDDING_MAX_COLUMNS);
+    // At most half full, so that a probe ends soon.
+    ctx->twin_table_size = 1;
+    while (ctx->twin_table_size < 2 * capacity) {
+      ctx->twin_table_size *= 2;
+    }
+    ctx->twin_next = malloc_or_die(sizeof(int) * capacity);
+    ctx->twin_table = malloc_or_die(sizeof(int) * ctx->twin_table_size);
+    ctx->is_evaluated = malloc_or_die(sizeof(bool) * capacity);
+    ctx->is_proposed = malloc_or_die(sizeof(bool) * capacity);
+    ctx->min_distance = malloc_or_die(sizeof(double) * capacity);
+    ctx->pool = malloc_or_die(sizeof(int) * capacity);
+    ctx->next_pool = malloc_or_die(sizeof(int) * capacity);
+    ctx->sample_counts =
+        malloc_or_die(sizeof(atomic_uint_least64_t) * capacity);
+    ctx->sample_sums = malloc_or_die(sizeof(atomic_int_least64_t) * capacity);
+    ctx->sample_squares =
+        malloc_or_die(sizeof(atomic_int_least64_t) * capacity);
+    ctx->static_equity = malloc_or_die(sizeof(double) * capacity);
+    ctx->universe_means = malloc_or_die(sizeof(double) * capacity);
+    ctx->candidates = malloc_or_die(sizeof(int) * capacity);
+    ctx->subset_stats.counts = ctx->sample_counts;
+    ctx->subset_stats.sums = ctx->sample_sums;
+    ctx->subset_stats.squares = ctx->sample_squares;
+  }
+  if (ctx->evaluated_capacity < args->max_evaluated) {
+    lamc_ctx_free_surrogate(ctx);
+    const int capacity = args->max_evaluated;
+    ctx->evaluated_capacity = capacity;
+    ctx->gp_num_dims = 0;
+    ctx->evaluated = malloc_or_die(sizeof(int) * capacity);
+    ctx->ranked = malloc_or_die(sizeof(int) * capacity);
+    ctx->posterior_means = malloc_or_die(sizeof(double) * capacity);
+    ctx->gp_points = malloc_or_die(sizeof(double) * (size_t)capacity *
+                                   PLAY_EMBEDDING_MAX_COLUMNS);
+    ctx->gp_values = malloc_or_die(sizeof(double) * capacity);
+    ctx->gp_noise = malloc_or_die(sizeof(double) * capacity);
+  }
+}
+
+// Generates every play into the universe, best by static equity first, and
+// the pass (lamc_keep_pass).
+static void lamc_build_universe(LamcCtx *ctx, const SimArgs *sim_args) {
+  const Game *game = sim_args->game;
+  const int count =
+      lamc_generate_plays(game, ctx->universe,
+                          player_get_move_sort_type(game_get_player(
+                              game, game_get_player_on_turn_index(game))));
+  if (count == 0) {
+    ctx->num_universe = 0;
+    return;
+  }
+  lamc_keep_pass(ctx->universe);
+  ctx->num_universe = count;
+}
+
+static double *lamc_row(const LamcCtx *ctx, const int universe_idx) {
+  return ctx->embedding + (ptrdiff_t)universe_idx * ctx->num_columns;
+}
+
+// Whether universe plays first and second have the same embedding row.
+static bool lamc_same_row(const LamcCtx *ctx, const int first,
+                          const int second) {
+  return memcmp(lamc_row(ctx, first), lamc_row(ctx, second),
+                sizeof(double) * (size_t)ctx->num_columns) == 0;
+}
+
+// The hash of a universe play's embedding row, for lamc_link_twins.
+static uint64_t lamc_row_hash(const LamcCtx *ctx, const int universe_idx) {
+  const double *row = lamc_row(ctx, universe_idx);
+  uint64_t hash = FNV_64_OFFSET_BASIS;
+  for (int column = 0; column < ctx->num_columns; column++) {
+    uint64_t bits;
+    memcpy(&bits, &row[column], sizeof(bits));
+    hash = fnv64a_step(hash, bits ^ (bits >> 32));
+  }
+  // The table indexes by the low bits, which the high bits of the values
+  // have not reached.
+  return hash ^ (hash >> 32);
+}
+
+// Links each universe play into a ring with the plays of the same embedding
+// row (twin_next), so that lamc_drop_twins visits only a play's twins.
+static void lamc_link_twins(LamcCtx *ctx) {
+  const int table_mask = ctx->twin_table_size - 1;
+  for (int slot = 0; slot < ctx->twin_table_size; slot++) {
+    ctx->twin_table[slot] = -1;
+  }
+  for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
+    int slot = (int)(lamc_row_hash(ctx, play_idx) & (uint64_t)table_mask);
+    while (ctx->twin_table[slot] >= 0 &&
+           !lamc_same_row(ctx, ctx->twin_table[slot], play_idx)) {
+      slot = (slot + 1) & table_mask;
+    }
+    const int first = ctx->twin_table[slot];
+    if (first < 0) {
+      ctx->twin_table[slot] = play_idx;
+      ctx->twin_next[play_idx] = play_idx;
+    } else {
+      ctx->twin_next[play_idx] = ctx->twin_next[first];
+      ctx->twin_next[first] = play_idx;
+    }
+  }
+}
+
+// Embeds the universe, each continuous column standardized across it, and
+// each play's static equity, standardized, for the surrogate's prior mean.
+static void lamc_build_embedding(LamcCtx *ctx, const SimArgs *sim_args) {
+  const LamcArgs *args = &sim_args->lamc_args;
+  play_feature_ctx_init(&ctx->feature_ctx, sim_args->game);
+  const int num_columns = lamc_embedding_num_columns(args->features);
+  ctx->num_columns = num_columns;
+  lamc_embed_plays(&ctx->feature_ctx, ctx->universe, args->features,
+                   num_columns, LAMC_STANDARDIZE_TWO_PASS, ctx->embedding);
+  for (int column = 0; column < num_columns; column++) {
+    ctx->inverse_length_scales[column] = 1.0 / args->length_scale;
+  }
+  lamc_static_equity(&ctx->feature_ctx, ctx->universe,
+                     LAMC_STANDARDIZE_TWO_PASS, ctx->static_equity);
+  lamc_link_twins(ctx);
+}
+
+// The first pool: the best plays by static equity, then plays chosen one at a
+// time as far as possible, in length scales, from those already chosen.
+static void lamc_init_pool(LamcCtx *ctx, const LamcArgs *args) {
+  const int num_universe = ctx->num_universe;
+  int pool_size =
+      args->pool_size < num_universe ? args->pool_size : num_universe;
+  if (pool_size > ctx->max_evaluated) {
+    pool_size = ctx->max_evaluated;
+  }
+  ctx->pool_count = lamc_farthest_points(
+      ctx->embedding, num_universe, ctx->num_columns,
+      ctx->inverse_length_scales, pool_size, args->seed_plays,
+      ctx->min_distance, ctx->is_proposed, ctx->pool);
+}
+
+// Samples every play in the pool shallow_samples more times. The search never
+// takes more than its share of the sim's rollouts, so that the sim keeps the
+// rest: a round the share cuts short gives every pool play the same number
+// of samples, as many as fit, or with fewer left than plays, the first plays
+// one sample each.
+static void lamc_run_round(LamcCtx *ctx, const LamcArgs *args,
+                           RandomVariables *base_rvs,
+                           const LamcSearchLimits *limits,
+                           const double time_limit_seconds) {
+  uint64_t samples = (uint64_t)args->shallow_samples;
+  uint64_t num_plays = (uint64_t)ctx->pool_count;
+  if (limits->rollout_budget != UINT64_MAX) {
+    const uint64_t spent = lamc_get_search_rollouts(ctx);
+    const uint64_t left =
+        limits->rollout_budget > spent ? limits->rollout_budget - spent : 0;
+    if (left < samples * num_plays) {
+      samples = left / num_plays;
+      if (samples == 0) {
+        samples = 1;
+        num_plays = left;
+      }
+    }
+  }
+  if (num_plays == 0) {
+    return;
+  }
+  const RandomVariablesArgs pool_args = {
+      .type = RANDOM_VARIABLES_SUBSET,
+      .num_rvs = num_plays,
+      .base_rvs = base_rvs,
+      .arm_indices = ctx->pool,
+      .subset_stats = &ctx->subset_stats,
+  };
+  if (ctx->pool_rvs) {
+    rvs_reset(ctx->pool_rvs, &pool_args);
+  } else {
+    ctx->pool_rvs = rvs_create(&pool_args);
+  }
+  const BAIOptions options = {
+      .sampling_rule = BAI_SAMPLING_RULE_ROUND_ROBIN,
+      .threshold = BAI_THRESHOLD_NONE,
+      .delta = 1.0,
+      .sample_limit = samples * num_plays,
+      .sample_minimum = samples,
+      .time_limit_seconds = time_limit_seconds,
+      .num_threads = limits->num_threads,
+      .parent_worker_thread_index = limits->parent_worker_thread_index,
+      .cutoff = 0.0,
+      .arm_avoid_prune = NULL,
+      .num_arm_avoid_prune = 0,
+      .draws_per_sample = 1,
+  };
+  bai(&options, ctx->pool_rvs, limits->thread_control, NULL, ctx->bai_result);
+}
+
+// Adds the pool's plays that are new to the evaluated plays. A play the
+// round's time limit cut off before its first sample stays unevaluated: it
+// has no value to fit and can be proposed again.
+static void lamc_mark_pool_evaluated(LamcCtx *ctx) {
+  for (int pool_idx = 0; pool_idx < ctx->pool_count; pool_idx++) {
+    const int play_idx = ctx->pool[pool_idx];
+    if (!ctx->is_evaluated[play_idx] &&
+        atomic_load(&ctx->sample_counts[play_idx]) > 0) {
+      ctx->is_evaluated[play_idx] = true;
+      ctx->evaluated[ctx->num_evaluated++] = play_idx;
+    }
+  }
+}
+
+// The surrogate's mean, and optionally its variance, at a universe play.
+// After a fit that failed, the process keeps no points (gp_fit), so this is
+// the prior mean, with the prior's variance.
+static void lamc_predict(LamcCtx *ctx, const int play_idx, double *mean,
+                         double *variance) {
+  double residual = 0.0;
+  gp_predict(ctx->gp, lamc_row(ctx, play_idx), &residual, variance);
+  *mean = ctx->mean_intercept + ctx->mean_slope * ctx->static_equity[play_idx] +
+          residual;
+}
+
+// Fits the surrogate to the evaluated plays' utilities, choosing the
+// length scale and signal variance by marginal likelihood, and ranks them by
+// its mean.
+static void lamc_fit(LamcCtx *ctx) {
+  const int num_evaluated = ctx->num_evaluated;
+  const int num_columns = ctx->num_columns;
+  double pooled_squares = 0.0;
+  double pooled_dof = 0.0;
+  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+    const int play_idx = ctx->evaluated[eval_idx];
+    const double num_samples =
+        (double)atomic_load(&ctx->sample_counts[play_idx]);
+    ctx->gp_values[eval_idx] =
+        lamc_pool_samples(num_samples,
+                          (double)atomic_load(&ctx->sample_sums[play_idx]) /
+                              (double)BAI_FIXED_POINT_SCALE,
+                          (double)atomic_load(&ctx->sample_squares[play_idx]) /
+                              (double)BAI_FIXED_POINT_SCALE,
+                          &pooled_squares, &pooled_dof);
+    ctx->gp_noise[eval_idx] = num_samples;
+    memcpy(ctx->gp_points + (ptrdiff_t)eval_idx * num_columns,
+           lamc_row(ctx, play_idx), sizeof(double) * num_columns);
+  }
+  const double rollout_variance =
+      lamc_pooled_rollout_variance(pooled_squares, pooled_dof);
+  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+    const double num_samples = ctx->gp_noise[eval_idx];
+    ctx->gp_noise[eval_idx] =
+        rollout_variance / (num_samples > 0 ? num_samples : 1.0);
+  }
+  lamc_fit_prior_line(ctx->static_equity, ctx->evaluated, ctx->gp_noise,
+                      num_evaluated, ctx->gp_values, &ctx->mean_intercept,
+                      &ctx->mean_slope);
+
+  if (ctx->gp_num_dims != num_columns) {
+    gp_destroy(ctx->gp);
+    ctx->gp = gp_create(ctx->evaluated_capacity, num_columns);
+    ctx->gp_num_dims = num_columns;
+  }
+  const bool fitted = gp_fit_by_likelihood(
+      ctx->gp, GP_KERNEL_MATERN52, ctx->inverse_length_scales,
+      lamc_length_scale_multiples, LAMC_NUM_LENGTH_SCALE_MULTIPLES,
+      ctx->gp_points, ctx->gp_values, ctx->gp_noise, num_evaluated);
+
+  // Rank by the surrogate's mean; by the raw mean if no fit succeeded. Ties
+  // keep the order of static equity, the universe's order.
+  for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
+    const int play_idx = ctx->evaluated[eval_idx];
+    if (fitted) {
+      lamc_predict(ctx, play_idx, &ctx->posterior_means[eval_idx], NULL);
+    } else {
+      ctx->posterior_means[eval_idx] =
+          ctx->gp_values[eval_idx] + ctx->mean_intercept +
+          ctx->mean_slope * ctx->static_equity[play_idx];
+    }
+    int insert_at = eval_idx;
+    while (insert_at > 0) {
+      const int other = ctx->ranked[insert_at - 1];
+      const double other_mean = ctx->posterior_means[other];
+      const double this_mean = ctx->posterior_means[eval_idx];
+      if (other_mean > this_mean ||
+          (other_mean == this_mean &&
+           ctx->evaluated[other] < ctx->evaluated[eval_idx])) {
+        break;
+      }
+      ctx->ranked[insert_at] = other;
+      insert_at--;
+    }
+    ctx->ranked[insert_at] = eval_idx;
+  }
+}
+
+static void lamc_add_to_next_pool(LamcCtx *ctx, const int play_idx) {
+  ctx->is_proposed[play_idx] = true;
+  ctx->next_pool[ctx->next_pool_count++] = play_idx;
+}
+
+// Takes every unproposed play at play_idx's embedding row out of the
+// acquisition scores in min_distance (LamcArgs.skip_twins).
+static void lamc_drop_twins(LamcCtx *ctx, const int play_idx) {
+  for (int other_idx = ctx->twin_next[play_idx]; other_idx != play_idx;
+       other_idx = ctx->twin_next[other_idx]) {
+    if (!ctx->is_proposed[other_idx]) {
+      ctx->min_distance[other_idx] = -INFINITY;
+    }
+  }
+}
+
+// Adds up to count unevaluated plays with the highest upper confidence bound,
+// each computed once; with skip_twins, at most one a row, and none at the row
+// of an evaluated play.
+static void lamc_propose_by_acquisition(LamcCtx *ctx, const LamcArgs *args,
+                                        int count) {
+  if (count <= 0) {
+    return;
+  }
+  for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
+    if (ctx->is_evaluated[play_idx] || ctx->is_proposed[play_idx]) {
+      ctx->min_distance[play_idx] = -INFINITY;
+      continue;
+    }
+    double mean;
+    double variance;
+    lamc_predict(ctx, play_idx, &mean, &variance);
+    ctx->min_distance[play_idx] = mean + args->ucb_beta * sqrt(variance);
+  }
+  if (args->skip_twins) {
+    for (int eval_idx = 0; eval_idx < ctx->num_evaluated; eval_idx++) {
+      lamc_drop_twins(ctx, ctx->evaluated[eval_idx]);
+    }
+  }
+  while (count > 0) {
+    int best_play = -1;
+    double best_bound = -INFINITY;
+    for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
+      if (!ctx->is_proposed[play_idx] &&
+          ctx->min_distance[play_idx] > best_bound) {
+        best_bound = ctx->min_distance[play_idx];
+        best_play = play_idx;
+      }
+    }
+    if (best_play < 0) {
+      return;
+    }
+    lamc_add_to_next_pool(ctx, best_play);
+    if (args->skip_twins) {
+      lamc_drop_twins(ctx, best_play);
+    }
+    count--;
+  }
+}
+
+// The next pool: the top keep plays by the surrogate's mean, then the
+// unevaluated plays of highest upper confidence bound, up to the pool size and
+// the surrogate's capacity.
+// Returns how many new plays it proposed.
+static int lamc_propose(LamcCtx *ctx, const LamcArgs *args) {
+  for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
+    ctx->is_proposed[play_idx] = false;
+  }
+  ctx->next_pool_count = 0;
+  const int keep =
+      args->keep < ctx->num_evaluated ? args->keep : ctx->num_evaluated;
+  for (int rank = 0; rank < keep; rank++) {
+    lamc_add_to_next_pool(ctx, ctx->evaluated[ctx->ranked[rank]]);
+  }
+  int wanted = args->pool_size - keep;
+  const int room = ctx->max_evaluated - ctx->num_evaluated;
+  if (wanted > room) {
+    wanted = room;
+  }
+  const int first_new = ctx->next_pool_count;
+  lamc_propose_by_acquisition(ctx, args, wanted);
+  return ctx->next_pool_count - first_new;
+}
+
+// The score the candidates are chosen by: the surrogate's mean at the play.
+static double lamc_selection_score(LamcCtx *ctx, const int play_idx) {
+  double mean = 0.0;
+  lamc_predict(ctx, play_idx, &mean, NULL);
+  return mean;
+}
+
+// The next refinement pool (see LamcArgs.refine): the pool_size plays whose
+// surrogate means (the score the candidates are chosen by) are fewest
+// standard deviations from the cut (see lamc_get_refine_cut), leaving out
+// the places reserved whatever their score.
+// A play not yet evaluated takes a place only while the surrogate has room
+// for it. Returns the pool's size.
+static int lamc_propose_refine(LamcCtx *ctx, const LamcArgs *args,
+                               const int count) {
+  const int num_universe = ctx->num_universe;
+  double cut = 0.0;
+  if (!lamc_get_refine_cut(ctx, args, count, &cut)) {
+    return 0;
+  }
+  // Each play's distance from the cut in standard deviations, in
+  // min_distance.
+  for (int play_idx = 0; play_idx < num_universe; play_idx++) {
+    double mean = 0.0;
+    double variance = 0.0;
+    lamc_predict(ctx, play_idx, &mean, &variance);
+    const double stdev = sqrt(variance > 0.0 ? variance : 0.0);
+    ctx->min_distance[play_idx] =
+        fabs(mean - cut) /
+        (stdev > LAMC_MIN_COLUMN_STDEV ? stdev : LAMC_MIN_COLUMN_STDEV);
+    ctx->is_proposed[play_idx] = false;
+  }
+  for (int rank = 0; rank < ctx->num_reserved_candidates; rank++) {
+    ctx->is_proposed[ctx->candidates[rank]] = true;
+  }
+  ctx->next_pool_count = 0;
+  int new_plays = 0;
+  const int room = ctx->max_evaluated - ctx->num_evaluated;
+  while (ctx->next_pool_count < args->pool_size) {
+    int closest = -1;
+    for (int play_idx = 0; play_idx < num_universe; play_idx++) {
+      if (ctx->is_proposed[play_idx] ||
+          (!ctx->is_evaluated[play_idx] && new_plays >= room)) {
+        continue;
+      }
+      if (closest < 0 ||
+          ctx->min_distance[play_idx] < ctx->min_distance[closest]) {
+        closest = play_idx;
+      }
+    }
+    if (closest < 0) {
+      break;
+    }
+    if (!ctx->is_evaluated[closest]) {
+      new_plays++;
+    }
+    lamc_add_to_next_pool(ctx, closest);
+  }
+  return ctx->next_pool_count;
+}
+
+static bool lamc_top_unchanged(const LamcCtx *ctx, const int *previous_top,
+                               const int count) {
+  for (int rank = 0; rank < count; rank++) {
+    bool found = false;
+    for (int other = 0; other < count && !found; other++) {
+      found = previous_top[other] == ctx->evaluated[ctx->ranked[rank]];
+    }
+    if (!found) {
+      return false;
+    }
+  }
+  return true;
+}
+
+int lamc_build(LamcCtx *ctx, const SimArgs *sim_args) {
+  const LamcArgs *args = &sim_args->lamc_args;
+  lamc_ctx_ensure_capacity(ctx, args);
+  lamc_build_universe(ctx, sim_args);
+  if (ctx->num_universe > 0) {
+    lamc_build_embedding(ctx, sim_args);
+  }
+  ctx->num_evaluated = 0;
+  return ctx->num_universe;
+}
+
+const MoveList *lamc_get_universe(const LamcCtx *ctx) { return ctx->universe; }
+
+int lamc_get_num_evaluated(const LamcCtx *ctx) { return ctx->num_evaluated; }
+
+int lamc_get_ranked_play(const LamcCtx *ctx, const int rank) {
+  return ctx->evaluated[ctx->ranked[rank]];
+}
+
+int lamc_select_candidates(LamcCtx *ctx, const LamcArgs *args,
+                           const int count) {
+  // The candidates are first the top plays by static equity, the universe's
+  // first, then the rest by the surrogate's mean among every play.
+  for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
+    ctx->is_proposed[play_idx] = false;
+    ctx->universe_means[play_idx] = lamc_selection_score(ctx, play_idx);
+  }
+  int num_candidates = 0;
+  const int num_static =
+      args->static_finalists < count ? args->static_finalists : count;
+  for (int play_idx = 0; play_idx < num_static && play_idx < ctx->num_universe;
+       play_idx++) {
+    ctx->is_proposed[play_idx] = true;
+    ctx->candidates[num_candidates++] = play_idx;
+  }
+  ctx->num_reserved_candidates = num_candidates;
+  while (num_candidates < count) {
+    int best = -1;
+    for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
+      if (!ctx->is_proposed[play_idx] &&
+          (best < 0 ||
+           ctx->universe_means[play_idx] > ctx->universe_means[best])) {
+        best = play_idx;
+      }
+    }
+    if (best < 0) {
+      break;
+    }
+    ctx->is_proposed[best] = true;
+    ctx->candidates[num_candidates++] = best;
+  }
+  return num_candidates;
+}
+
+bool lamc_get_refine_cut(LamcCtx *ctx, const LamcArgs *args, const int count,
+                         double *cut) {
+  if (count <= 0 || ctx->num_universe <= count) {
+    return false;
+  }
+  const int num_candidates = lamc_select_candidates(ctx, args, count);
+  if (num_candidates <= ctx->num_reserved_candidates) {
+    return false;
+  }
+  *cut = lamc_selection_score(ctx, ctx->candidates[num_candidates - 1]);
+  return true;
+}
+
+double lamc_get_prior_slope(const LamcCtx *ctx) { return ctx->mean_slope; }
+
+double lamc_get_predicted_mean(LamcCtx *ctx, const int play_idx) {
+  double mean;
+  lamc_predict(ctx, play_idx, &mean, NULL);
+  return mean;
+}
+
+double lamc_get_predicted_variance(LamcCtx *ctx, const int play_idx) {
+  double mean;
+  double variance;
+  lamc_predict(ctx, play_idx, &mean, &variance);
+  return variance;
+}
+
+double lamc_get_play_mean(const LamcCtx *ctx, const int play_idx) {
+  const uint64_t count = atomic_load(&ctx->sample_counts[play_idx]);
+  return count > 0 ? (double)atomic_load(&ctx->sample_sums[play_idx]) /
+                         (double)BAI_FIXED_POINT_SCALE / (double)count
+                   : 0.0;
+}
+
+int lamc_get_candidate(const LamcCtx *ctx, const int rank) {
+  return ctx->candidates[rank];
+}
+
+uint64_t lamc_get_play_samples(const LamcCtx *ctx, const int play_idx) {
+  return atomic_load(&ctx->sample_counts[play_idx]);
+}
+
+uint64_t lamc_get_search_rollouts(const LamcCtx *ctx) {
+  uint64_t samples = 0;
+  for (int eval_idx = 0; eval_idx < ctx->num_evaluated; eval_idx++) {
+    samples += atomic_load(&ctx->sample_counts[ctx->evaluated[eval_idx]]);
+  }
+  return samples;
+}
+
+int lamc_get_evaluated_play(const LamcCtx *ctx, const int eval_idx) {
+  return ctx->evaluated[eval_idx];
+}
+
+int lamc_get_num_columns(const LamcCtx *ctx) { return ctx->num_columns; }
+
+const double *lamc_get_embedding_row(const LamcCtx *ctx, const int play_idx) {
+  return lamc_row(ctx, play_idx);
+}
+
+const SimResults *lamc_get_search_results(const LamcCtx *ctx) {
+  return ctx->explore_results;
+}
+
+int lamc_search(LamcCtx *ctx, const LamcArgs *args, RandomVariables *base_rvs,
+                const LamcSearchLimits *limits) {
+  Timer timer;
+  ctimer_start(&timer);
+  for (int play_idx = 0; play_idx < ctx->num_universe; play_idx++) {
+    ctx->is_evaluated[play_idx] = false;
+    atomic_init(&ctx->sample_counts[play_idx], 0);
+    atomic_init(&ctx->sample_sums[play_idx], 0);
+    atomic_init(&ctx->sample_squares[play_idx], 0);
+  }
+  ctx->num_evaluated = 0;
+  lamc_init_pool(ctx, args);
+  int previous_top[LAMC_MAX_KEEP] = {0};
+  const int top_count = args->keep < LAMC_MAX_KEEP ? args->keep : LAMC_MAX_KEEP;
+  int num_top = 0;
+  int stable = 0;
+  int rounds = 0;
+  while (true) {
+    double round_time_limit = 0.0;
+    if (limits->time_budget_seconds > 0) {
+      round_time_limit =
+          limits->time_budget_seconds - ctimer_elapsed_seconds(&timer);
+      if (round_time_limit <= 0) {
+        break;
+      }
+    }
+    const uint64_t spent_before = lamc_get_search_rollouts(ctx);
+    lamc_run_round(ctx, args, base_rvs, limits, round_time_limit);
+    rounds++;
+    lamc_mark_pool_evaluated(ctx);
+    lamc_fit(ctx);
+    if (thread_control_get_status(limits->thread_control) !=
+            THREAD_CONTROL_STATUS_STARTED ||
+        lamc_get_search_rollouts(ctx) == spent_before) {
+      break;
+    }
+    const int compared =
+        top_count < ctx->num_evaluated ? top_count : ctx->num_evaluated;
+    if (num_top == compared &&
+        lamc_top_unchanged(ctx, previous_top, compared)) {
+      stable++;
+    } else {
+      stable = 0;
+    }
+    num_top = compared;
+    for (int rank = 0; rank < compared; rank++) {
+      previous_top[rank] = ctx->evaluated[ctx->ranked[rank]];
+    }
+    const uint64_t spent = lamc_get_search_rollouts(ctx);
+    const uint64_t next_round_cost =
+        (uint64_t)args->pool_size * (uint64_t)args->shallow_samples;
+    if (rounds >= args->max_rounds || stable >= args->stable_rounds ||
+        spent >= limits->rollout_budget ||
+        limits->rollout_budget - spent < next_round_cost / 2) {
+      break;
+    }
+    if (lamc_propose(ctx, args) == 0) {
+      break;
+    }
+    memcpy(ctx->pool, ctx->next_pool, sizeof(int) * ctx->next_pool_count);
+    ctx->pool_count = ctx->next_pool_count;
+  }
+  // Refinement spends what is left of the search's share (see
+  // LamcArgs.refine). Without a rollout or time budget it would never end.
+  // Either loop also ends after a round that takes no samples: once a
+  // movegen budget (-movebudget) is spent, BAI abandons every round before
+  // its first sample, and the rollouts spent would never reach the share.
+  const bool bounded =
+      limits->rollout_budget != UINT64_MAX || limits->time_budget_seconds > 0;
+  while (args->refine && bounded && limits->num_finalists > 0 &&
+         thread_control_get_status(limits->thread_control) ==
+             THREAD_CONTROL_STATUS_STARTED) {
+    const uint64_t spent = lamc_get_search_rollouts(ctx);
+    const uint64_t round_cost =
+        (uint64_t)args->pool_size * (uint64_t)args->shallow_samples;
+    if (limits->rollout_budget != UINT64_MAX &&
+        (spent >= limits->rollout_budget ||
+         limits->rollout_budget - spent < round_cost / 2)) {
+      break;
+    }
+    double round_time_limit = 0.0;
+    if (limits->time_budget_seconds > 0) {
+      round_time_limit =
+          limits->time_budget_seconds - ctimer_elapsed_seconds(&timer);
+      if (round_time_limit <= 0) {
+        break;
+      }
+    }
+    if (lamc_propose_refine(ctx, args, limits->num_finalists) == 0) {
+      break;
+    }
+    memcpy(ctx->pool, ctx->next_pool, sizeof(int) * ctx->next_pool_count);
+    ctx->pool_count = ctx->next_pool_count;
+    lamc_run_round(ctx, args, base_rvs, limits, round_time_limit);
+    rounds++;
+    lamc_mark_pool_evaluated(ctx);
+    lamc_fit(ctx);
+    if (lamc_get_search_rollouts(ctx) == spent) {
+      break;
+    }
+  }
+  return rounds;
+}
+
+// The search's sim args: the sim's, over the universe, with single rollouts
+// for samples (no bag cycling), no display and no census (whose tables would
+// cover every play in the universe).
+static void lamc_fill_explore_args(const LamcCtx *ctx, const SimArgs *sim_args,
+                                   SimArgs *explore_args) {
+  *explore_args = *sim_args;
+  explore_args->move_list = ctx->universe;
+  explore_args->num_plays = ctx->num_universe;
+  explore_args->bag_cycle = false;
+  explore_args->use_census_rollout = false;
+  explore_args->use_heat_map = false;
+  explore_args->print_interval = 0;
+  explore_args->resume_results = false;
+}
+
+const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
+                                       LamcCtx **ctx_ptr,
+                                       const int baseline_plays,
+                                       LamcReport *report) {
+  const LamcArgs *args = &sim_args->lamc_args;
+  memset(report, 0, sizeof(LamcReport));
+  // When the places reserved for the top static plays are every place handed
+  // on, and as many as the sim would simulate, the candidates are the sim's
+  // own plays whatever the search finds: it would only spend rollouts.
+  const int num_handed_on =
+      args->num_finalists > 0 ? args->num_finalists : baseline_plays;
+  if (num_handed_on == baseline_plays &&
+      num_handed_on <= args->static_finalists) {
+    return NULL;
+  }
+  if (*ctx_ptr == NULL) {
+    *ctx_ptr = lamc_ctx_create();
+  }
+  LamcCtx *ctx = *ctx_ptr;
+  Timer timer;
+  ctimer_start(&timer);
+  report->num_universe = lamc_build(ctx, sim_args);
+  if (ctx->num_universe <= baseline_plays) {
+    return NULL;
+  }
+
+  SimArgs explore_args;
+  lamc_fill_explore_args(ctx, sim_args, &explore_args);
+  const RandomVariablesArgs explore_rvs_args = {
+      .type = RANDOM_VARIABLES_SIMMED_PLAYS,
+      .sim_args = &explore_args,
+      .sim_results = ctx->explore_results,
+  };
+  if (ctx->explore_rvs && ctx->num_threads == explore_args.num_threads) {
+    rvs_reset(ctx->explore_rvs, &explore_rvs_args);
+  } else {
+    rvs_destroy(ctx->pool_rvs);
+    ctx->pool_rvs = NULL;
+    rvs_destroy(ctx->explore_rvs);
+    ctx->explore_rvs = rvs_create(&explore_rvs_args);
+    ctx->num_threads = explore_args.num_threads;
+  }
+
+  const uint64_t sample_limit = sim_args->bai_options.sample_limit;
+  const LamcSearchLimits limits = {
+      .rollout_budget =
+          sample_limit > LAMC_UNLIMITED_SAMPLES
+              ? UINT64_MAX
+              : (uint64_t)(args->explore_share * (double)sample_limit),
+      .time_budget_seconds =
+          sim_args->bai_options.time_limit_seconds > 0
+              ? args->explore_share * sim_args->bai_options.time_limit_seconds
+              : 0.0,
+      .num_threads = sim_args->bai_options.num_threads,
+      .parent_worker_thread_index =
+          sim_args->bai_options.parent_worker_thread_index,
+      .thread_control = sim_args->thread_control,
+      .num_finalists =
+          args->num_finalists > 0 ? args->num_finalists : baseline_plays,
+  };
+  const int rounds = lamc_search(ctx, args, ctx->explore_rvs, &limits);
+  // A search that the time limit stopped before its first round has no fit
+  // of its own (on a reused context, the last position's would score this
+  // one's plays): the sim simulates its own plays.
+  if (rounds == 0) {
+    return NULL;
+  }
+
+  // The candidates: the top plays by static equity, then the best by the
+  // surrogate's mean among all plays (lamc_select_candidates).
+  const int num_finalists = limits.num_finalists;
+  if (ctx->finalists_capacity < num_finalists) {
+    move_list_destroy(ctx->finalists);
+    ctx->finalists_capacity = num_finalists;
+    ctx->finalists = move_list_create(num_finalists);
+  }
+  const int count = lamc_select_candidates(ctx, args, num_finalists);
+  // Sorted like any move list, by equity, not in the candidates' rank order.
+  move_list_reset(ctx->finalists);
+  for (int rank = 0; rank < count; rank++) {
+    const int play_idx = lamc_get_candidate(ctx, rank);
+    move_list_add_move_to_sorted_list(
+        ctx->finalists, move_list_get_move(ctx->universe, play_idx));
+    if (play_idx >= baseline_plays) {
+      report->finalists_outside_static++;
+    }
+  }
+  move_list_set_rack(ctx->finalists, move_list_get_rack(sim_args->move_list));
+  report->num_rounds = rounds;
+  report->explore_rollouts = lamc_get_search_rollouts(ctx);
+  report->explore_seconds = ctimer_elapsed_seconds(&timer);
+
+  atomic_fetch_add(&lamc_total_searches, 1);
+  atomic_fetch_add(&lamc_total_rounds, (uint64_t)rounds);
+  atomic_fetch_add(&lamc_total_evaluated, (uint64_t)ctx->num_evaluated);
+  atomic_fetch_add(&lamc_total_explore_rollouts, report->explore_rollouts);
+  atomic_fetch_add(&lamc_total_explore_microseconds,
+                   (uint64_t)(report->explore_seconds * 1e6));
+  atomic_fetch_add(&lamc_total_finalists_outside_static,
+                   (uint64_t)report->finalists_outside_static);
+  return ctx->finalists;
+}
+
+void lamc_note_choice(const LamcCtx *ctx, const Move *chosen,
+                      const int baseline_plays) {
+  if (!ctx || !chosen || baseline_plays <= 0 ||
+      ctx->num_universe <= baseline_plays) {
+    return;
+  }
+  const Equity cutoff =
+      move_get_equity(move_list_get_move(ctx->universe, baseline_plays - 1));
+  if (move_get_equity(chosen) < cutoff) {
+    atomic_fetch_add(&lamc_total_chosen_outside_static, 1);
+  }
+}
+
+void lamc_totals_reset(void) {
+  atomic_store(&lamc_total_searches, 0);
+  atomic_store(&lamc_total_rounds, 0);
+  atomic_store(&lamc_total_evaluated, 0);
+  atomic_store(&lamc_total_explore_rollouts, 0);
+  atomic_store(&lamc_total_explore_microseconds, 0);
+  atomic_store(&lamc_total_finalists_outside_static, 0);
+  atomic_store(&lamc_total_chosen_outside_static, 0);
+}
+
+LamcTotals lamc_get_totals(void) {
+  const LamcTotals totals = {
+      .searches = atomic_load(&lamc_total_searches),
+      .rounds = atomic_load(&lamc_total_rounds),
+      .evaluated = atomic_load(&lamc_total_evaluated),
+      .explore_rollouts = atomic_load(&lamc_total_explore_rollouts),
+      .explore_microseconds = atomic_load(&lamc_total_explore_microseconds),
+      .finalists_outside_static =
+          atomic_load(&lamc_total_finalists_outside_static),
+      .chosen_outside_static = atomic_load(&lamc_total_chosen_outside_static),
+  };
+  return totals;
+}

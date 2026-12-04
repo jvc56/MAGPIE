@@ -776,6 +776,10 @@ static bool run_sim(TuiGameState *state, double budget_sec, Move *out_move) {
   args.use_inference = inference != NULL;
   args.use_precomputed_inference = true;
   args.use_census_rollout = state->sim_census;
+  // The CLI sim's defaults: rollouts whose bag empties play on to the end of
+  // the game (-sfinish), and LAMC and RLAMC, which the zeroed args leave
+  // off, are off.
+  args.finish_endgame = true;
   args.use_heat_map = false;
   args.inference_results = inference;
   args.num_threads = num_threads;
@@ -1723,6 +1727,10 @@ static void analysis_resume_sim(TuiGameState *state, TuiHistoryEntry *entry,
   args.use_inference = use_inference;
   args.use_precomputed_inference = true;
   args.use_census_rollout = state->sim_census;
+  // The CLI sim's defaults: rollouts whose bag empties play on to the end of
+  // the game (-sfinish), and LAMC and RLAMC, which the zeroed args leave
+  // off, are off.
+  args.finish_endgame = true;
   args.use_heat_map = false;
   args.inference_results = use_inference ? entry->inference : NULL;
   args.num_threads = num_threads;
