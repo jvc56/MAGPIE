@@ -22,11 +22,12 @@
 #include "../ent/leave_map.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
+#include "../ent/pat_board_cache.h"
 #include "../ent/pat_eval.h"
+#include "../ent/pool_shift.h"
 #include "../ent/rack.h"
 #include "../ent/rack_info_table.h"
 #include "../ent/static_eval.h"
-#include "../ent/word_info_table.h"
 #include "../util/io_util.h"
 #include "wmp_move_gen.h"
 #include <assert.h>
@@ -141,6 +142,14 @@ typedef struct MoveGen {
   // whole rack.
   Equity best_small_out_bonus;
   int best_small_out_rack_size;
+  // MoveGenArgs.best_small_face_weight for MOVE_RECORD_BEST_SMALL_FACE, and 0
+  // for every other record type.
+  int best_small_face_weight;
+  // The most that a play of each number of tiles adds to its score in its
+  // ranking value: best_small_out_bonus for the whole rack, and with a face
+  // weight, the weight times the face value of that many of the rack's
+  // highest tiles.
+  Equity best_small_bound_bonuses[RACK_SIZE + 1];
   bool kwgs_are_shared;
   bool is_wordsmog;
   Rack player_rack;
@@ -163,16 +172,20 @@ typedef struct MoveGen {
   // locality it bought, so move generation reads the board in place.
   const Square *board_lanes;
   const Square *row_squares;
-  // Parallel WIT block data for the current lane (see Board.wit_block_rows),
-  // set alongside row_squares. NULL when no word info table is loaded.
-  const uint32_t *const *wit_row_lane;
-  const uint8_t *wit_len_lane;
   uint8_t row_number_of_anchors_cache[(BOARD_DIM) * 2];
   Equity opening_move_word_penalties[(BOARD_DIM) * 2];
   Equity opening_move_letter_penalties[(BOARD_DIM) * 2];
   // PAT evaluation state; disabled (weights NULL) unless the player
   // has PAT weights loaded and the record/sort types use static equity.
   PATEvalContext pat_eval_ctx;
+  // The context in use: pat_eval_ctx, or with board-only PAT (see
+  // pat_board_cache.h) the player's cached context for the board.
+  PATEvalContext *pat_ctx;
+  // With board-only PAT, where a move's term depends only on the board and
+  // the move: the cache of exact terms and the board's key in it. NULL when
+  // terms are not cached.
+  PATBoardCacheTerm *pat_terms;
+  uint64_t pat_term_key;
   // pat_eval_lane_penalty_bound for the lane the shadow phase is on, folded
   // into every shadow equity bound recorded from it (zero when disabled).
   Equity pat_lane_penalty_bound;
@@ -190,10 +203,19 @@ typedef struct MoveGen {
 
   // Inference cutoff fields
   Equity target_equity_cutoff;
+  Equity anchor_equity_cutoff;
   bool stop_on_threshold;
   // By lane, the anchor columns whose plays this generation does not search,
   // or NULL (MoveGenArgs.skip_anchor_cols).
   const uint32_t *skip_anchor_cols;
+  // MoveGenArgs.anchor_equity_caps, or NULL.
+  const Equity *anchor_equity_caps;
+  // With caps, a lane whose every unskipped anchor has one is not shadowed
+  // until its bound, the largest cap plus the lane's bound on the PAT term,
+  // is at least every heaped anchor's; a best move above the bound first
+  // leaves it unshadowed.
+  uint64_t deferred_lanes;
+  Equity deferred_lane_bounds[2 * BOARD_DIM];
   bool threshold_exceeded;
 
   MachineLetter strip[(MOVE_MAX_TILES)];
@@ -211,11 +233,6 @@ typedef struct MoveGen {
   // Shadow plays
   int current_left_col;
   int current_right_col;
-  // The initial complete board block is immutable while shadow explores
-  // left starts. Each rightward branch keeps its allowed lengths locally.
-  const uint32_t *shadow_position_row;
-  int shadow_position_col;
-  int shadow_position_length;
 
   // Used to calculate the maximum score for an anchor. We don't know which
   // tiles will go in which unrestricted squares, so effective multipliers are
@@ -276,10 +293,6 @@ typedef struct MoveGen {
   // old table's entries -- unmapped, a crash; still mapped, the wrong
   // lexicon's bingos and leaves.
   uint64_t rit_instance_id_at_load;
-  // Optional precomputed word info table (loaded with -wit). When non-NULL,
-  // wmp_move_gen prunes subracks whose letters cannot appear in any word
-  // containing the playthrough blocks. NULL disables the optimization.
-  const WordInfoTable *word_info_table;
   // RIT entry for the current player_rack, looked up once in
   // gen_look_up_leaves_and_record_exchanges and cached here for the duration
   // of this move generation. NULL if rack_info_table is NULL, the rack isn't
@@ -341,6 +354,33 @@ typedef struct MoveGen {
   // With a lane_shadow_cache: the key of each lane this generation shadowed
   // (see shadow_lanes_small_cached), rows and then columns.
   uint64_t lane_shadow_keys[2 * BOARD_DIM];
+  // The pre-endgame adjustment of a tile placement, by tiles played, set once
+  // per generation from the player's table and the bag (see peg_adjust.h);
+  // all 0 when the player has no table. Last, so that every field above keeps
+  // its offset.
+  Equity peg_adjust_by_tiles_played[RACK_SIZE + 1];
+  // The pool shift table of a generation whose leave values are pool-shifted
+  // (see pool_shift.h), set once per generation; NULL for any other, which
+  // reads none of the pool shift fields below.
+  const PoolShiftTable *pool_shift_table;
+  // The value of the empty leave, set once per generation: its pool shift in
+  // a pool-shifted generation, and 0 in any other.
+  Equity empty_leave_value;
+  // Raised whenever the subrack cache is invalidated: see
+  // pool_shift_subrack_epochs.
+  uint64_t subrack_cache_epoch;
+  // The census supplies the shifts it has just gathered for the same rack
+  // and pool. Other shifted generations prepare their own here.
+  PoolShiftRack own_pool_shift;
+  const PoolShiftRack *rack_shift;
+  // By leave size, the largest shift of the rack's leaves of that size.
+  Equity pool_shift_max_by_leave_size[RACK_SIZE + 1];
+  // A pool-shifted generation stores its subrack cache entry with the entry's
+  // valid flag off, since the leave values in it carry that generation's
+  // shift and no other generation may read them, and writes
+  // subrack_cache_epoch + 1 here. A pool-shifted generation takes such an
+  // entry while the epoch is the same, and recomputes its leave values.
+  uint64_t pool_shift_subrack_epochs[MOVEGEN_SUBRACK_CACHE_SIZE];
 } MoveGen;
 
 // Cache getter functions
@@ -384,15 +424,25 @@ static inline uint64_t gen_cache_get_right_extension_set(const MoveGen *gen,
   return square_get_right_extension_set(&gen->row_squares[col]);
 }
 
+// A move's pre-endgame adjustment. Only tile placements get one: an exchange
+// leaves the bag as it is (see peg_adjust.h).
+static inline Equity gen_get_peg_adjustment(const MoveGen *gen,
+                                            const Move *move) {
+  if (move_get_type(move) != GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    return 0;
+  }
+  return gen->peg_adjust_by_tiles_played[move_get_tiles_played(move)];
+}
+
 static inline Equity gen_get_static_equity(const MoveGen *gen,
                                            const Move *move) {
   return static_eval_get_move_equity_with_leave_value(
       &gen->ld, move, &gen->player_rack, &gen->opponent_rack,
       gen->opening_move_word_penalties, gen->opening_move_letter_penalties,
-      pat_eval_context_get_active_classes(&gen->pat_eval_ctx),
-      &gen->pat_eval_ctx, gen->board_number_of_tiles_played,
-      gen->number_of_tiles_in_bag,
-      leave_map_get_current_value(&gen->leave_map));
+      pat_eval_context_get_active_classes(gen->pat_ctx), gen->pat_ctx,
+      gen->board_number_of_tiles_played, gen->number_of_tiles_in_bag,
+      leave_map_get_current_value(&gen->leave_map),
+      gen_get_peg_adjustment(gen, move));
 }
 
 // Best-move recording computes the PAT term lazily: a candidate whose
@@ -402,7 +452,7 @@ static inline Equity gen_get_static_equity(const MoveGen *gen,
 // (see gen_pat_contender_equity). The stored equity of a skipped candidate
 // is an overestimate used only in a comparison it strictly loses.
 static inline bool gen_pat_is_active(const MoveGen *gen) {
-  return gen->pat_eval_ctx.weights != NULL;
+  return gen->pat_ctx->weights != NULL;
 }
 
 // Static equity without the PAT term. Passes the mover's real active PAT
@@ -412,9 +462,10 @@ static inline Equity gen_get_static_equity_without_pat(const MoveGen *gen,
   return static_eval_get_move_equity_with_leave_value(
       &gen->ld, move, &gen->player_rack, &gen->opponent_rack,
       gen->opening_move_word_penalties, gen->opening_move_letter_penalties,
-      pat_eval_context_get_active_classes(&gen->pat_eval_ctx), NULL,
+      pat_eval_context_get_active_classes(gen->pat_ctx), NULL,
       gen->board_number_of_tiles_played, gen->number_of_tiles_in_bag,
-      leave_map_get_current_value(&gen->leave_map));
+      leave_map_get_current_value(&gen->leave_map),
+      gen_get_peg_adjustment(gen, move));
 }
 
 static inline const Move *gen_get_readonly_best_move(const MoveGen *gen) {
@@ -441,8 +492,39 @@ static inline Equity gen_pat_contender_equity(const MoveGen *gen,
     }
     floor = (Equity)needed;
   }
-  return equity_without_pat +
-         pat_eval_move_penalty_capped(&gen->pat_eval_ctx, move, leave, floor);
+  if (gen->pat_terms == NULL) {
+    return equity_without_pat +
+           pat_eval_move_penalty_capped(gen->pat_ctx, move, leave, floor);
+  }
+  // The move's type is in the key: an exchange is recorded at row 0, column
+  // 0, across (see record_exchange), and a play of the same tiles can start
+  // there.
+  uint64_t key =
+      (gen->pat_term_key ^ ((uint64_t)move_get_row_start(move) |
+                            ((uint64_t)move_get_col_start(move) << 8) |
+                            ((uint64_t)move_get_dir(move) << 16) |
+                            ((uint64_t)move_get_tiles_length(move) << 24) |
+                            ((uint64_t)move_get_type(move) << 32))) *
+      PAT_BOARD_CACHE_KEY_MULTIPLIER;
+  const int tiles_length = move_get_tiles_length(move);
+  for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
+    key = (key ^ move_get_tile(move, tile_idx)) * PAT_BOARD_CACHE_KEY_PRIME;
+    key ^= key >> 31;
+  }
+  key |= 1;
+  PATBoardCacheTerm *entry =
+      &gen->pat_terms[key & (PAT_BOARD_CACHE_NUM_TERMS - 1)];
+  if (entry->key == key) {
+    return equity_without_pat + entry->term;
+  }
+  const Equity term =
+      pat_eval_move_penalty_capped(gen->pat_ctx, move, leave, floor);
+  // A term at or above the floor is exact; one below it is only a bound.
+  if (term >= floor) {
+    entry->key = key;
+    entry->term = term;
+  }
+  return equity_without_pat + term;
 }
 
 // The PAT bound, utility correction included, for a WMP anchor's plays:
@@ -456,9 +538,8 @@ static inline Equity gen_wmp_anchor_pat_bound(const MoveGen *gen, int dir,
   if (!gen_pat_is_active(gen)) {
     return 0;
   }
-  return pat_eval_lane_defense_bound(&gen->pat_eval_ctx, dir, lane) +
-         pat_eval_utility_bound_for_play(&gen->pat_eval_ctx,
-                                         anchor->tiles_to_play,
+  return pat_eval_lane_defense_bound(gen->pat_ctx, dir, lane) +
+         pat_eval_utility_bound_for_play(gen->pat_ctx, anchor->tiles_to_play,
                                          anchor->highest_possible_score);
 }
 
@@ -552,6 +633,7 @@ static inline void gen_update_cutoff_equity_or_score(MoveGen *gen) {
                                       : move_get_score(move);
     break;
   case MOVE_RECORD_BEST_SMALL:
+  case MOVE_RECORD_BEST_SMALL_FACE:
     // No Move object; best_move_equity_or_score is already the best score.
     gen->cutoff_equity_or_score = gen->best_move_equity_or_score;
     break;
@@ -560,6 +642,20 @@ static inline void gen_update_cutoff_equity_or_score(MoveGen *gen) {
   // previous_cutoff is read only by the assert above (compiled out in
   // release).
   (void)previous_cutoff;
+}
+
+// MOVE_RECORD_ALL: inserts the spare move. A full list keeps a play only when
+// compare_moves ranks it above the list's worst (the heap's root), which a
+// play worth less than the worst never is, so from then on the worst's
+// equity is the cutoff; it only rises. A list with room for every play never
+// fills, and keeps no cutoff.
+static inline void gen_insert_spare_move_all(MoveGen *gen,
+                                             Equity move_equity_or_score) {
+  move_list_insert_spare_move(gen->move_list, move_equity_or_score);
+  if (move_list_get_count(gen->move_list) ==
+      move_list_get_capacity(gen->move_list)) {
+    gen->cutoff_equity_or_score = move_list_peek_equity(gen->move_list);
+  }
 }
 
 static inline void
@@ -590,6 +686,48 @@ gen_insert_spare_move_within_x_equity_of_best(MoveGen *gen,
   }
 }
 
+// Records a play for MOVE_RECORD_BEST_SMALL_FACE: as MOVE_RECORD_BEST_SMALL
+// does in update_best_move_or_insert_into_movelist, with the play's ranking
+// value also counting the face value of the tiles it places. Kept out of
+// line so that the other record types' recording is compiled as it is without
+// it. Not inline, which GCC refuses with noinline; unused, since not every file
+// that includes this header records plays.
+static __attribute__((noinline, unused)) void
+record_best_small_face_play(MoveGen *gen, int leftstrip, int rightstrip,
+                            game_event_t move_type, Equity score, int start_row,
+                            int start_col, int tiles_played, int dir,
+                            MachineLetter strip[]) {
+  SmallMove *spare_play = small_move_list_get_spare_move(gen->move_list);
+  set_small_play_for_record(spare_play, move_type, leftstrip, rightstrip, score,
+                            start_row, start_col, tiles_played, dir, strip);
+  Equity placed_face_value = 0;
+  for (int strip_idx = leftstrip; strip_idx <= rightstrip; strip_idx++) {
+    const MachineLetter placed = strip[strip_idx];
+    if (placed != PLAYED_THROUGH_MARKER && !get_is_blanked(placed)) {
+      placed_face_value += ld_get_score(&gen->ld, placed);
+    }
+  }
+  Equity ranking_value =
+      score + gen->best_small_face_weight * placed_face_value;
+  if (tiles_played == gen->best_small_out_rack_size) {
+    ranking_value += gen->best_small_out_bonus;
+  }
+  if (ranking_value > gen->best_move_equity_or_score ||
+      (ranking_value == gen->best_move_equity_or_score &&
+       gen->best_small_canonical_ties &&
+       spare_play->tiny_move > gen->move_list->small_moves[0]->tiny_move)) {
+    gen->best_move_equity_or_score = ranking_value;
+    SmallMove *previous_best = gen->move_list->small_moves[0];
+    gen->move_list->small_moves[0] = gen->move_list->spare_small_move;
+    gen->move_list->spare_small_move = previous_best;
+    gen->move_list->count = 1;
+    gen_update_cutoff_equity_or_score(gen);
+  }
+  if (gen->stop_on_threshold && ranking_value > gen->target_equity_cutoff) {
+    gen->threshold_exceeded = true;
+  }
+}
+
 static inline void update_best_move_or_insert_into_movelist(
     MoveGen *gen, int leftstrip, int rightstrip, game_event_t move_type,
     Equity score, int start_row, int start_col, int tiles_played, int dir,
@@ -608,7 +746,7 @@ static inline void update_best_move_or_insert_into_movelist(
       // afterward.
       gen_insert_spare_move_within_x_equity_of_best(gen, move_equity_or_score);
     } else {
-      move_list_insert_spare_move(gen->move_list, move_equity_or_score);
+      gen_insert_spare_move_all(gen, move_equity_or_score);
     }
     break;
   case MOVE_RECORD_BEST:;
@@ -685,6 +823,10 @@ static inline void update_best_move_or_insert_into_movelist(
       gen->move_list->count = 1;
     }
     break;
+  case MOVE_RECORD_BEST_SMALL_FACE:
+    record_best_small_face_play(gen, leftstrip, rightstrip, move_type, score,
+                                start_row, start_col, tiles_played, dir, strip);
+    return;
   }
 
   if (need_to_update_best_move_equity_or_score) {
@@ -722,10 +864,13 @@ static inline void record_tile_placement_move(MoveGen *gen, int leftstrip,
 static inline bool better_play_has_been_found(const MoveGen *gen,
                                               Equity highest_possible_value) {
   switch (gen->move_record_type) {
-  case MOVE_RECORD_ALL:
   case MOVE_RECORD_ALL_SMALL:
   case MOVE_RECORD_TILES_PLAYED:
     return false;
+    break;
+  case MOVE_RECORD_ALL:
+    // The cutoff stays EQUITY_INITIAL_VALUE until the list is full (see
+    // gen_insert_spare_move_all).
     break;
   case MOVE_RECORD_WITHIN_X_EQUITY_OF_BEST:
     if (gen->best_move_equity_or_score == EQUITY_INITIAL_VALUE) {
@@ -733,6 +878,7 @@ static inline bool better_play_has_been_found(const MoveGen *gen,
     }
     break;
   case MOVE_RECORD_BEST_SMALL:
+  case MOVE_RECORD_BEST_SMALL_FACE:
   case MOVE_RECORD_BEST:
     break;
   }

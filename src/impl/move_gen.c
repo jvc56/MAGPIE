@@ -31,14 +31,16 @@
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/pat.h"
+#include "../ent/pat_board_cache.h"
 #include "../ent/pat_eval.h"
+#include "../ent/peg_adjust.h"
 #include "../ent/player.h"
+#include "../ent/pool_shift.h"
 #include "../ent/rack.h"
 #include "../ent/rack_info_table.h"
 #include "../ent/static_eval.h"
 #include "../ent/thread_control.h"
 #include "../ent/wmp.h"
-#include "../ent/word_info_table.h"
 #include "../util/io_util.h"
 #include "move_gen_base.h"
 #include "movegen_woadwage.h"
@@ -361,15 +363,15 @@ static inline void record_exchange(MoveGen *gen) {
       // known) PAT baseline; the cutoff already includes the best
       // move's defense term, so compare like with like or every exchange
       // within the baseline of the cutoff gets needlessly recorded.
-      const Equity leave_value =
-          leave_map_get_current_value(&gen->leave_map) +
-          pat_eval_non_placement_penalty(&gen->pat_eval_ctx);
+      const Equity leave_value = leave_map_get_current_value(&gen->leave_map) +
+                                 pat_eval_non_placement_penalty(gen->pat_ctx);
       if (better_play_has_been_found(gen, leave_value)) {
         return;
       }
     }
     break;
   case MOVE_RECORD_BEST_SMALL:
+  case MOVE_RECORD_BEST_SMALL_FACE:
     // BEST_SMALL only supports MOVE_SORT_SCORE; no exchange pruning needed.
     break;
   }
@@ -404,8 +406,7 @@ static void record_best_exchange_from_table(MoveGen *gen) {
   const Equity leave_value = gen->best_leaves[leave_size];
   // See record_exchange for why the defense baseline is included.
   if (better_play_has_been_found(
-          gen,
-          leave_value + pat_eval_non_placement_penalty(&gen->pat_eval_ctx))) {
+          gen, leave_value + pat_eval_non_placement_penalty(gen->pat_ctx))) {
     return;
   }
   // Temporarily set leave_map so gen_get_static_equity reads the correct
@@ -543,9 +544,10 @@ static inline Equity get_move_equity_for_sort_type_wmp(MoveGen *gen,
     return static_eval_get_move_equity_with_leave_value(
         &gen->ld, move, &gen->leave, &gen->opponent_rack,
         gen->opening_move_word_penalties, gen->opening_move_letter_penalties,
-        pat_eval_context_get_active_classes(&gen->pat_eval_ctx),
-        &gen->pat_eval_ctx, gen->board_number_of_tiles_played,
-        gen->number_of_tiles_in_bag, leave_value);
+        pat_eval_context_get_active_classes(gen->pat_ctx), gen->pat_ctx,
+        gen->board_number_of_tiles_played, gen->number_of_tiles_in_bag,
+        leave_value,
+        gen->peg_adjust_by_tiles_played[move_get_tiles_played(move)]);
   case MOVE_SORT_SCORE:
     return move_get_score(move);
   default:
@@ -569,8 +571,8 @@ static inline Equity get_move_equity_for_sort_type_wmp(MoveGen *gen,
 // anchor's tiles_to_play: every word for a size-k subrack plays exactly k
 // tiles, so it is what set_play_for_record_wmp writes into the Move. If a WMP
 // anchor ever emitted plays of varying length, the pre-endgame adjustment
-// (bag_plus_rack_size < PEG_ADJUST_VALUES_LENGTH) would be the only place
-// this went wrong, and it would do so silently.
+// (peg_adjust_by_tiles_played) would be the only place this went wrong, and
+// it would do so silently.
 static inline bool get_wmp_equity_without_move(const MoveGen *gen, Equity score,
                                                Equity leave_value,
                                                Equity *equity) {
@@ -583,8 +585,9 @@ static inline bool get_wmp_equity_without_move(const MoveGen *gen, Equity score,
       return false;
     }
     *equity = static_eval_get_nonopening_move_equity(
-        &gen->ld, &gen->leave, &gen->opponent_rack, gen->max_tiles_to_play,
-        gen->number_of_tiles_in_bag, score, leave_value);
+        &gen->ld, &gen->leave, &gen->opponent_rack, gen->number_of_tiles_in_bag,
+        score, leave_value,
+        gen->peg_adjust_by_tiles_played[gen->max_tiles_to_play]);
     return true;
   default:
     log_fatal("unhandled move sort type: %d", gen->move_sort_type);
@@ -611,7 +614,7 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
       // The defense term is <= 0 except for the utility correction, whose
       // largest possible value keeps these upper-bound skips sound.
       const Equity equity_bound =
-          precomputed_equity + pat_eval_utility_bound(&gen->pat_eval_ctx);
+          precomputed_equity + pat_eval_utility_bound(gen->pat_ctx);
       if (gen->move_record_type == MOVE_RECORD_ALL &&
           move_list_get_count(gen->move_list) ==
               move_list_get_capacity(gen->move_list) &&
@@ -635,7 +638,7 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
       move_equity_or_score = precomputed_equity;
       if (gen->move_sort_type == MOVE_SORT_EQUITY && gen_pat_is_active(gen)) {
         move_equity_or_score +=
-            pat_eval_move_penalty(&gen->pat_eval_ctx, move, &gen->leave);
+            pat_eval_move_penalty(gen->pat_ctx, move, &gen->leave);
       }
     } else {
       move_equity_or_score =
@@ -646,7 +649,7 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
       // afterward.
       gen_insert_spare_move_within_x_equity_of_best(gen, move_equity_or_score);
     } else {
-      move_list_insert_spare_move(gen->move_list, move_equity_or_score);
+      gen_insert_spare_move_all(gen, move_equity_or_score);
     }
     break;
   }
@@ -655,7 +658,7 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
     const bool has_precomputed_equity = get_wmp_equity_without_move(
         gen, score, leave_value, &precomputed_equity);
     if (has_precomputed_equity &&
-        precomputed_equity + pat_eval_utility_bound(&gen->pat_eval_ctx) <
+        precomputed_equity + pat_eval_utility_bound(gen->pat_ctx) <
             move_get_equity(gen_get_readonly_best_move(gen))) {
       return;
     }
@@ -677,9 +680,11 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
                     &gen->ld, current_move, &gen->leave, &gen->opponent_rack,
                     gen->opening_move_word_penalties,
                     gen->opening_move_letter_penalties,
-                    pat_eval_context_get_active_classes(&gen->pat_eval_ctx),
-                    NULL, gen->board_number_of_tiles_played,
-                    gen->number_of_tiles_in_bag, leave_value);
+                    pat_eval_context_get_active_classes(gen->pat_ctx), NULL,
+                    gen->board_number_of_tiles_played,
+                    gen->number_of_tiles_in_bag, leave_value,
+                    gen->peg_adjust_by_tiles_played[move_get_tiles_played(
+                        current_move)]);
       move_equity_or_score = gen_pat_contender_equity(
           gen, current_move, &gen->leave, equity_without_pat);
     } else {
@@ -702,6 +707,7 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
   case MOVE_RECORD_ALL_SMALL:
   case MOVE_RECORD_TILES_PLAYED:
   case MOVE_RECORD_BEST_SMALL:
+  case MOVE_RECORD_BEST_SMALL_FACE:
     log_fatal("update_best_move_or_insert_into_movelist_wmp called with "
               "MOVE_RECORD_ALL_SMALL, MOVE_RECORD_TILES_PLAYED, or "
               "MOVE_RECORD_BEST_SMALL");
@@ -935,13 +941,15 @@ static inline void wordmap_gen_mark_word(MoveGen *gen,
 // which the anchor-level check already bounded; adding a leave there would
 // skip subracks that still hold plays above the cutoff. This is an equity
 // upper bound independent of the anchor's highest_possible_score, so any
-// positive equity term added to the real evaluation must be added here too:
-// anchor_pat_bound (see gen_wmp_anchor_pat_bound) folds in the PAT term's
-// contribution, which includes the largest utility correction the anchor's
-// plays can get and so can be positive; the opening placement_adjustment
-// (always <= 0) is soundly
-// omitted; see static_eval_get_shadow_equity. The candidate mask applies the
-// same bound (see wordmap_gen_candidate_subracks).
+// positive equity term added to the real evaluation must be added here too.
+// The score bounds carry two (see wordmap_gen_load_score_bounds, which adds
+// the anchor's term bound to each): the PAT term's contribution (see
+// gen_wmp_anchor_pat_bound), which includes the largest utility correction
+// the anchor's plays can get and so can be positive, and the pre-endgame
+// adjustment, which every play of the anchor shares since they all use
+// anchor->tiles_to_play tiles. The opening placement_adjustment (always <= 0)
+// is soundly omitted; see static_eval_get_shadow_equity. The candidate mask
+// applies the same bound (see wordmap_gen_candidate_subracks).
 static inline __attribute__((always_inline)) bool
 wordmap_gen_leave_prunes_subrack(const MoveGen *gen, int subrack_idx,
                                  const int64_t *score_bounds) {
@@ -958,19 +966,19 @@ wordmap_gen_leave_prunes_subrack(const MoveGen *gen, int subrack_idx,
              gen_get_cutoff_equity_or_score(gen)) == 0;
 }
 
-// The anchor's score bound and score bases, each with the PAT bound added,
-// as the candidate mask and the leave prune take them (see
-// wmp_move_gen_subrack_leave_kept).
+// The anchor's score bound and score bases, each with the anchor's term bound
+// (its PAT bound plus its pre-endgame adjustment) added, as the candidate mask
+// and the leave prune take them (see wmp_move_gen_subrack_leave_kept).
 static inline void wordmap_gen_load_score_bounds(const MoveGen *gen,
                                                  const Anchor *anchor,
-                                                 Equity anchor_pat_bound,
+                                                 Equity anchor_term_bound,
                                                  int64_t *score_bounds) {
   const Equity *heap_score_bases =
       gen->wmp_move_gen.heap_score_bases[anchor->insertion_idx];
-  score_bounds[0] = (int64_t)anchor->highest_possible_score + anchor_pat_bound;
+  score_bounds[0] = (int64_t)anchor->highest_possible_score + anchor_term_bound;
   for (int base_idx = 0; base_idx < WMP_SCORE_BASE_COUNT; base_idx++) {
     score_bounds[base_idx + 1] =
-        (int64_t)heap_score_bases[base_idx] + anchor_pat_bound;
+        (int64_t)heap_score_bases[base_idx] + anchor_term_bound;
   }
 }
 
@@ -991,9 +999,10 @@ static bool wordmap_gen_score_bounds_hold(const MoveGen *gen,
                           BLANK_MACHINE_LETTER) > 0) {
     return true;
   }
-  // Every bound carries the anchor's PAT bound, so the score takes it too.
-  const int64_t pat_bound = score_bounds[0] - anchor->highest_possible_score;
-  const int64_t score = (int64_t)wmp_play_score(gen, start_col) + pat_bound;
+  // Every bound carries the anchor's term bound (its PAT bound plus its
+  // pre-endgame adjustment), so the score takes it too.
+  const int64_t term_bound = score_bounds[0] - anchor->highest_possible_score;
+  const int64_t score = (int64_t)wmp_play_score(gen, start_col) + term_bound;
   const Equity leave_value = wgen->nonplaythrough_leave_values[info_idx];
   return wmp_move_gen_subrack_leave_kept(
              leave_value, wgen->nonplaythrough_tile_score_sums[info_idx],
@@ -1008,8 +1017,8 @@ static bool wordmap_gen_score_bounds_hold(const MoveGen *gen,
 // Its one call site is the subrack walk in wordmap_gen, which inlines into
 // generate_moves. Keep it the only one: a second inlined copy there costs
 // several percent of sim throughput, and with two call sites and no attribute
-// clang keeps it out of line, so the walk makes a call per subrack (about -6%
-// with WIT off).
+// clang keeps it out of line, so the walk makes a call per subrack (about
+// -6%).
 static inline __attribute__((always_inline)) bool
 wordmap_gen_record_subrack(MoveGen *gen, const Anchor *anchor, int subrack_idx,
                            bool lazy, const int64_t *score_bounds,
@@ -1091,29 +1100,12 @@ wordmap_gen_candidate_subracks(const MoveGen *gen, int first_idx, int count,
                                uint64_t *filter_misses) {
   const bool prune_by_leave = gen->wmp_prune_subracks_by_leave &&
                               better_play_has_been_found(gen, EQUITY_MIN_VALUE);
-  // The score bounds carry the PAT bound, exactly as in
-  // wordmap_gen_leave_prunes_subrack; dropping it would be unsound, since
-  // it can be positive.
+  // The score bounds carry the PAT bound and the pre-endgame adjustment,
+  // exactly as in wordmap_gen_leave_prunes_subrack; dropping either would be
+  // unsound, since each can be positive.
   return wmp_move_gen_get_candidate_subracks(
       &gen->wmp_move_gen, first_idx, count, lazy, prune_by_leave, score_bounds,
       gen_get_cutoff_equity_or_score(gen), filter_misses);
-}
-
-// Bit i of the result is set unless subrack first_idx + i holds a WIT
-// forbidden letter. Out of line: with WIT off the forbidden set is always
-// empty and this never runs.
-static __attribute__((noinline)) uint64_t wordmap_gen_allowed_subracks(
-    const WMPMoveGen *wgen, int first_idx, int count,
-    uint64_t forbidden_subrack_low, uint64_t forbidden_subrack_high) {
-  uint64_t allowed = 0;
-  for (int bit_idx = 0; bit_idx < count; bit_idx++) {
-    const BitRack *subrack =
-        wmp_move_gen_get_nonplaythrough_subrack(wgen, first_idx + bit_idx);
-    allowed |= (uint64_t)(!bit_rack_intersects_mask(
-                   subrack, forbidden_subrack_low, forbidden_subrack_high))
-               << bit_idx;
-  }
-  return allowed;
 }
 
 // Resolves the filter misses in `misses`, bits counted from subrack
@@ -1131,13 +1123,6 @@ wordmap_gen_resolve_filter_misses(MoveGen *gen, int first_idx, uint64_t misses,
       wmp_move_gen_resolve_filter_miss(&gen->wmp_move_gen, subrack_idx);
     }
   }
-}
-
-// Clears the lowest set bit, so a loop can visit each set bit in turn:
-// subtracting one flips that bit and everything below it, and the AND keeps
-// only the bits above it.
-static inline uint32_t clear_lowest_set_bit(uint32_t bitset) {
-  return bitset & (bitset - 1U);
 }
 
 static inline __attribute__((always_inline)) void
@@ -1163,8 +1148,8 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
     if (num_bingos > 0) {
       wgen->word_length = RACK_SIZE;
       wgen->tiles_to_play = RACK_SIZE;
-      // Leave value is 0 for bingo (all tiles played), leave is empty.
-      wgen->leave_value = 0;
+      // The leave is empty (all tiles played): 0, or its pool shift.
+      wgen->leave_value = gen->empty_leave_value;
       if (gen->number_of_tiles_in_bag == 0) {
         rack_reset(&gen->leave);
       }
@@ -1193,10 +1178,7 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
     }
   }
 
-  wmp_move_gen_set_playthrough_bit_rack(
-      wgen, anchor, gen->row_squares,
-      gen->word_info_table != NULL ? gen->wit_row_lane : NULL,
-      gen->wit_len_lane, gen->word_info_table);
+  wmp_move_gen_set_playthrough_bit_rack(wgen, anchor, gen->row_squares);
   wmp_move_gen_playthrough_metadata_init(wgen, anchor);
 
   assert(anchor->leftmost_start_col <= anchor->rightmost_start_col);
@@ -1204,46 +1186,6 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
   assert(anchor->rightmost_start_col <= anchor->col);
   const int num_subrack_combinations =
       wmp_move_gen_get_num_subrack_combinations(wgen);
-  uint64_t forbidden_subrack_low = 0;
-  uint64_t forbidden_subrack_high = 0;
-
-  // Word info table prune, lifted entirely out of the loops below. The block
-  // scan in wmp_move_gen_set_playthrough_bit_rack already AND-folded each
-  // playthrough block's letter set at this word length into
-  // wgen->playthrough_addable: every placed tile must be one of those letters.
-  // So the rack must supply tiles_to_play tiles that are each addable (blanks
-  // are wild). Count the rack tiles that are NOT placeable -- present non-blank
-  // letters outside addable, usually just a couple of set bits -- and skip the
-  // whole anchor if too few remain. Otherwise, use the same exact condition to
-  // skip individual canonical subracks before hashing or probing the WMP. The
-  // blocks (hence addable) are the same for every start column.
-  if (gen->word_info_table != NULL && anchor->playthrough_blocks > 0) {
-    const uint32_t letter_universe =
-        (uint32_t)((1U << ld_get_size(&gen->ld)) - 1) & ~1U;
-    const uint32_t addable = wgen->playthrough_addable & letter_universe;
-    if (addable == 0) {
-      return;
-    }
-    const uint32_t rack_present =
-        (uint32_t)gen->rack_cross_set & letter_universe;
-    uint32_t forbidden = rack_present & ~addable;
-    int forbidden_count = 0;
-    while (forbidden != 0) {
-      const MachineLetter forbidden_ml =
-          (MachineLetter)lowest_set_bit_index(forbidden);
-      forbidden_count += rack_get_letter(&gen->player_rack, forbidden_ml);
-      // BitRack stores a four-bit count for each machine letter. Mask the
-      // entire lane so any positive count rejects the subrack.
-      bit_rack_add_letter_to_mask(&forbidden_subrack_low,
-                                  &forbidden_subrack_high, forbidden_ml);
-      forbidden = clear_lowest_set_bit(forbidden);
-    }
-    if (gen->number_of_letters_on_rack - forbidden_count <
-        anchor->tiles_to_play) {
-      return;
-    }
-  }
-
   // Neither whole-anchor rejection above needs combined subracks. Build
   // them sequentially once for the subrack walk below.
   wmp_move_gen_build_playthrough_subracks(wgen);
@@ -1254,18 +1196,14 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
   // candidates below it. So each miss is resolved at that point: just before
   // the next higher candidate is recorded, or after the last one. Misses past
   // a threshold return stay unresolved, as they would have.
-  //
-  // The forbidden set is the same for every subrack, so the walk tests it
-  // once per chunk and pays nothing for it when it is empty, as it always is
-  // with WIT off.
-  const bool has_forbidden =
-      bit_rack_mask_has_letters(forbidden_subrack_low, forbidden_subrack_high);
   // Upper bound on the PAT term of every move from this anchor (zero when
-  // the term is off). See wordmap_gen_leave_prunes_subrack.
-  const Equity anchor_pat_bound =
-      gen_wmp_anchor_pat_bound(gen, anchor->dir, anchor->row, anchor);
+  // the term is off), plus their shared pre-endgame adjustment. See
+  // wordmap_gen_leave_prunes_subrack.
+  const Equity anchor_term_bound =
+      gen_wmp_anchor_pat_bound(gen, anchor->dir, anchor->row, anchor) +
+      gen->peg_adjust_by_tiles_played[anchor->tiles_to_play];
   int64_t score_bounds[WMP_SCORE_BOUND_COUNT];
-  wordmap_gen_load_score_bounds(gen, anchor, anchor_pat_bound, score_bounds);
+  wordmap_gen_load_score_bounds(gen, anchor, anchor_term_bound, score_bounds);
   for (int first_idx = 0; first_idx < num_subrack_combinations;
        first_idx += WMP_MOVE_GEN_SUBRACKS_PER_MASK) {
     const int remaining = num_subrack_combinations - first_idx;
@@ -1275,13 +1213,6 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
     uint64_t filter_misses = 0;
     uint64_t candidates = wordmap_gen_candidate_subracks(
         gen, first_idx, count, lazy, score_bounds, &filter_misses);
-    if (has_forbidden) {
-      const uint64_t allowed = wordmap_gen_allowed_subracks(
-          wgen, first_idx, count, forbidden_subrack_low,
-          forbidden_subrack_high);
-      candidates &= allowed;
-      filter_misses &= allowed;
-    }
     while (candidates != 0) {
       const int bit_idx = wmp_move_gen_get_lowest_set_bit(candidates);
       candidates &= candidates - 1;
@@ -1848,14 +1779,9 @@ void go_on_alpha(MoveGen *gen, int current_col, MachineLetter L, int leftstrip,
 }
 
 static inline __attribute__((always_inline)) void
-shadow_record_impl(MoveGen *gen, bool wmp_active, uint32_t allowed_lengths) {
+shadow_record_impl(MoveGen *gen, bool wmp_active) {
   const Equity *shadow_equities = gen->shadow_equity_by_tiles_played;
   if (wmp_active) {
-    const int final_length =
-        gen->tiles_played + gen->wmp_move_gen.num_tiles_played_through;
-    if ((allowed_lengths & (UINT32_C(1) << final_length)) == 0) {
-      return;
-    }
     if (wmp_move_gen_has_playthrough(&gen->wmp_move_gen)) {
       // RIT fast path for single-playthrough anchors: the RIT's
       // playthrough_union[leave_size] holds a uint32 bitmask of letters L
@@ -2045,18 +1971,17 @@ shadow_record_impl(MoveGen *gen, bool wmp_active, uint32_t allowed_lengths) {
   }
 }
 
-static __attribute__((noinline)) void
-shadow_record_wmp(MoveGen *gen, uint32_t allowed_lengths) {
-  shadow_record_impl(gen, true, allowed_lengths);
+static __attribute__((noinline)) void shadow_record_wmp(MoveGen *gen) {
+  shadow_record_impl(gen, true);
 }
 
 static __attribute__((noinline)) void shadow_record_recursive(MoveGen *gen) {
-  shadow_record_impl(gen, false, UINT32_MAX);
+  shadow_record_impl(gen, false);
 }
 
-static inline void shadow_record(MoveGen *gen, uint32_t allowed_lengths) {
+static inline void shadow_record(MoveGen *gen) {
   if (wmp_move_gen_is_active(&gen->wmp_move_gen)) {
-    shadow_record_wmp(gen, allowed_lengths);
+    shadow_record_wmp(gen);
   } else {
     shadow_record_recursive(gen);
   }
@@ -2081,11 +2006,8 @@ static inline void shadow_record_small(MoveGen *gen) {
       (gen->shadow_mainword_restricted_score * gen->shadow_word_multiplier) +
       gen->shadow_perpendicular_additional_score + bingo_bonus;
   // Bound the ranking value, which includes the out bonus only for plays that
-  // use the whole rack.
-  Equity bound = score;
-  if (gen->tiles_played == gen->best_small_out_rack_size) {
-    bound += gen->best_small_out_bonus;
-  }
+  // use the whole rack (see gen_set_best_small_ranking).
+  const Equity bound = score + gen->best_small_bound_bonuses[gen->tiles_played];
   if (bound > gen->highest_shadow_score) {
     gen->highest_shadow_score = bound;
   }
@@ -2247,90 +2169,7 @@ static inline bool try_restrict_tile_and_accumulate_score(
   return true;
 }
 
-// Sound shadow early-stop using the WordInfoTable. After a rightward shadow
-// step places a tile and walks through a playthrough block beginning at
-// `block_col`, every tile in the main word must be an addable letter of that
-// block for the block's containing word at its *eventual* length. Shadow does
-// not know that length yet, only a minimum (`min_word_length`), so we take the
-// cumulative "length >= min" addable set: the suffix-OR of the block's WIT row
-// from index `min_word_length - block_len`. Lengthening the word only shrinks
-// this set, so if the just-placed tile (achievable letters
-// `possible_letters_here`, including a wild blank when one is playable here)
-// cannot be in it, no rightward continuation forms a word and the caller stops.
-//
-// The blank is treated conservatively: when a blank can be placed at this
-// square (bit 0 of `possible_letters_here`), it is assumed able to realize any
-// addable letter, so we only declare the step dead when no addable letter
-// exists at all. Blank-placeability must be read from `possible_letters_here`
-// rather than the live rack, because a square restricted to a blank has already
-// consumed that blank from the rack by this point. This never prunes a legal
-// play.
-static inline bool wit_shadow_right_block_dead(const MoveGen *gen,
-                                               int block_col,
-                                               uint64_t possible_letters_here,
-                                               int min_word_length) {
-  const uint32_t *block_row = gen->wit_row_lane[block_col];
-  if (block_row == NULL) {
-    return false;
-  }
-  const int block_len = gen->wit_len_lane[block_col];
-  int min_idx = min_word_length - block_len;
-  if (min_idx < 0) {
-    min_idx = 0;
-  }
-  const bool blank_here = (possible_letters_here & 1U) != 0;
-  const uint32_t cand = (uint32_t)possible_letters_here & ~1U;
-  const int stride = BOARD_DIM - block_len + 1;
-  uint32_t geq = 0;
-  for (int idx = min_idx; idx < stride; idx++) {
-    geq |= block_row[idx];
-    if ((cand & geq) != 0 || (blank_here && geq != 0)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-// Only a complete, owned block contained in this shadow span can constrain
-// word positions. Missing, foreign, and partial cached rows remain permissive.
-static inline const uint32_t *shadow_position_row_for_block(const MoveGen *gen,
-                                                            int block_col) {
-  if (!wmp_move_gen_is_active(&gen->wmp_move_gen) || gen->is_wordsmog ||
-      gen->word_info_table == NULL || gen->wit_row_lane == NULL ||
-      gen->wit_len_lane == NULL || block_col < gen->current_left_col ||
-      block_col < 0 || block_col >= BOARD_DIM) {
-    return NULL;
-  }
-  const int block_length = gen->wit_len_lane[block_col];
-  if (block_length < WIT_POSITION_MIN_BASE_LENGTH ||
-      block_length > WIT_POSITION_MAX_BASE_LENGTH ||
-      block_col + block_length - 1 > gen->current_right_col ||
-      (block_col > 0 && gen_cache_get_letter(gen, block_col - 1) !=
-                            ALPHABET_EMPTY_SQUARE_MARKER) ||
-      (block_col + block_length < BOARD_DIM &&
-       gen_cache_get_letter(gen, block_col + block_length) !=
-           ALPHABET_EMPTY_SQUARE_MARKER)) {
-    return NULL;
-  }
-  return word_info_table_get_position_lengths(
-      gen->word_info_table, gen->wit_row_lane[block_col], block_length);
-}
-
-static inline uint32_t shadow_initial_position_lengths(const MoveGen *gen) {
-  if (gen->shadow_position_row == NULL) {
-    return UINT32_MAX;
-  }
-  const int position = gen->shadow_position_col - gen->current_left_col;
-  if (position < 0 || position > BOARD_DIM - gen->shadow_position_length) {
-    return UINT32_MAX;
-  }
-  return gen->shadow_position_row[position];
-}
-
-static inline void shadow_play_right(MoveGen *gen, bool is_unique,
-                                     uint32_t allowed_lengths) {
-  int position_base_length = gen->shadow_position_length;
-
+static inline void shadow_play_right(MoveGen *gen, bool is_unique) {
   // Save the score totals to be reset after shadowing right.
   const Equity orig_main_restricted_score =
       gen->shadow_mainword_restricted_score;
@@ -2366,15 +2205,6 @@ static inline void shadow_play_right(MoveGen *gen, bool is_unique,
 
   while (gen->current_right_col < (BOARD_DIM - 1) &&
          gen->tiles_played < gen->number_of_letters_on_rack) {
-    // The next empty square makes the word at least one letter longer.
-    // Keep this stop local to the rightward branch: extending left changes
-    // the base's position and may revive lengths excluded at this start.
-    const int next_min_length =
-        gen->current_right_col - gen->current_left_col + 2;
-    if (position_base_length != 0 &&
-        (allowed_lengths >> next_min_length) == 0) {
-      break;
-    }
     gen->current_right_col++;
     gen->tiles_played++;
 
@@ -2445,7 +2275,6 @@ static inline void shadow_play_right(MoveGen *gen, bool is_unique,
       is_unique = true;
     }
     bool found_playthrough_tile = false;
-    const int right_block_col = gen->current_right_col + 1;
     while (gen->current_right_col + 1 < BOARD_DIM) {
       const MachineLetter next_letter =
           gen_cache_get_letter(gen, gen->current_right_col + 1);
@@ -2478,34 +2307,12 @@ static inline void shadow_play_right(MoveGen *gen, bool is_unique,
       wmp_move_gen_increment_playthrough_blocks(&gen->wmp_move_gen);
     }
 
-    if (found_playthrough_tile && position_base_length == 0) {
-      const uint32_t *position_row =
-          shadow_position_row_for_block(gen, right_block_col);
-      if (position_row != NULL) {
-        position_base_length = gen->wit_len_lane[right_block_col];
-        allowed_lengths = position_row[right_block_col - gen->current_left_col];
-      }
-    }
-
-    // WordInfoTable shadow early-stop: if the tile just placed can never be an
-    // addable letter of the right playthrough block at any reachable word
-    // length, no rightward continuation forms a word, so stop shadowing right.
-    if (found_playthrough_tile && gen->word_info_table != NULL &&
-        wmp_move_gen_is_active(&gen->wmp_move_gen)) {
-      const int min_word_length =
-          gen->wmp_move_gen.num_tiles_played_through + gen->tiles_played;
-      if (wit_shadow_right_block_dead(gen, right_block_col,
-                                      possible_letters_here, min_word_length)) {
-        break;
-      }
-    }
-
     if (play_is_nonempty_and_nonduplicate(gen->tiles_played, is_unique)) {
       // word_multiplier may have changed while playing through restricted
       // squares, in which case the restricted multiplier squares would
       // be invalidated.
       maybe_recalculate_effective_multipliers(gen);
-      shadow_record(gen, allowed_lengths);
+      shadow_record(gen);
     }
   }
 
@@ -2679,7 +2486,7 @@ static inline void nonplaythrough_shadow_play_left(MoveGen *gen,
     const uint64_t possible_tiles_for_shadow_right =
         gen->anchor_right_extension_set & gen->rack_cross_set;
     if (possible_tiles_for_shadow_right != 0) {
-      shadow_play_right(gen, is_unique, UINT32_MAX);
+      shadow_play_right(gen, is_unique);
     }
     gen->anchor_right_extension_set = TRIVIAL_CROSS_SET;
     if (gen->current_left_col == 0 ||
@@ -2707,7 +2514,7 @@ static inline void nonplaythrough_shadow_play_left(MoveGen *gen,
             this_word_multiplier, gen->current_left_col)) {
       insert_unrestricted_multipliers(gen, gen->current_left_col);
     }
-    shadow_record(gen, UINT32_MAX);
+    shadow_record(gen);
   }
 }
 
@@ -2750,12 +2557,11 @@ static inline void nonplaythrough_shadow_play_left_small(MoveGen *gen,
 }
 
 static inline void playthrough_shadow_play_left(MoveGen *gen, bool is_unique) {
-  uint32_t allowed_lengths = shadow_initial_position_lengths(gen);
   for (;;) {
     const uint64_t possible_tiles_for_shadow_right =
         gen->anchor_right_extension_set & gen->rack_cross_set;
     if (possible_tiles_for_shadow_right != 0) {
-      shadow_play_right(gen, is_unique, allowed_lengths);
+      shadow_play_right(gen, is_unique);
     }
     gen->anchor_right_extension_set = TRIVIAL_CROSS_SET;
 
@@ -2816,9 +2622,8 @@ static inline void playthrough_shadow_play_left(MoveGen *gen, bool is_unique) {
       is_unique = true;
     }
 
-    allowed_lengths = shadow_initial_position_lengths(gen);
     if (play_is_nonempty_and_nonduplicate(gen->tiles_played, is_unique)) {
-      shadow_record(gen, allowed_lengths);
+      shadow_record(gen);
     }
   }
 }
@@ -2925,7 +2730,7 @@ static inline void shadow_start_nonplaythrough(MoveGen *gen) {
   if (!board_is_dir_vertical(gen->dir)) {
     // word_multiplier is always hard-coded as 0 since we are recording a
     // single tile
-    shadow_record(gen, UINT32_MAX);
+    shadow_record(gen);
   }
   gen->shadow_word_multiplier = this_word_multiplier;
   maybe_recalculate_effective_multipliers(gen);
@@ -2999,12 +2804,6 @@ static inline void shadow_start_playthrough(MoveGen *gen,
   }
   if (wmp_move_gen_is_active(&gen->wmp_move_gen)) {
     wmp_move_gen_increment_playthrough_blocks(&gen->wmp_move_gen);
-  }
-  gen->shadow_position_row =
-      shadow_position_row_for_block(gen, gen->current_left_col);
-  if (gen->shadow_position_row != NULL) {
-    gen->shadow_position_col = gen->current_left_col;
-    gen->shadow_position_length = gen->wit_len_lane[gen->current_left_col];
   }
   playthrough_shadow_play_left(gen, !board_is_dir_vertical(gen->dir));
 }
@@ -3085,6 +2884,15 @@ static inline void shadow_start_small(MoveGen *gen) {
 // its equity bound, which shadow_record left without the term.
 static void gen_add_pat_bounds_to_wmp_anchors(MoveGen *gen) {
   WMPMoveGen *wgen = &gen->wmp_move_gen;
+  // The anchor's cap, if it has one, also bounds its equity without the
+  // term (see MoveGenArgs.anchor_equity_caps).
+  const Equity equity_cap =
+      gen->anchor_equity_caps != NULL
+          ? gen->anchor_equity_caps[(BOARD_DIM * gen->dir +
+                                     gen->current_row_index) *
+                                        BOARD_DIM +
+                                    gen->current_anchor_col]
+          : EQUITY_MAX_VALUE;
   for (int word_idx = 0; word_idx < WMP_ANCHOR_MASK_WORDS; word_idx++) {
     uint64_t touched = wgen->touched_anchor_masks[word_idx];
     while (touched != 0) {
@@ -3092,6 +2900,9 @@ static void gen_add_pat_bounds_to_wmp_anchors(MoveGen *gen) {
           word_idx * 64 + wmp_move_gen_get_lowest_set_bit(touched);
       touched &= touched - 1;
       Anchor *anchor = &wgen->anchors[slot_idx];
+      if (equity_cap < anchor->highest_possible_equity) {
+        anchor->highest_possible_equity = equity_cap;
+      }
       anchor->highest_possible_equity += gen_wmp_anchor_pat_bound(
           gen, gen->dir, gen->current_row_index, anchor);
     }
@@ -3114,10 +2925,6 @@ void shadow_play_for_anchor(MoveGen *gen, int col) {
                                     EQUITY_MAX_VALUE, EQUITY_MAX_VALUE);
     return;
   }
-
-  gen->shadow_position_row = NULL;
-  gen->shadow_position_col = 0;
-  gen->shadow_position_length = 0;
 
   // Set cols
   gen->current_left_col = col;
@@ -3166,7 +2973,7 @@ void shadow_play_for_anchor(MoveGen *gen, int col) {
     // empty touched mask is already a no-op.
     wmp_move_gen_add_anchors(&gen->wmp_move_gen, gen->current_row_index, col,
                              gen->last_anchor_col, gen->dir,
-                             gen->target_equity_cutoff, &gen->anchor_heap);
+                             gen->anchor_equity_cutoff, &gen->anchor_heap);
     return;
   }
   if (gen->max_tiles_to_play == 0) {
@@ -3216,48 +3023,98 @@ void shadow_play_for_anchor_small(MoveGen *gen, int col) {
       gen->dir, gen->highest_shadow_score, gen->highest_shadow_score);
 }
 
-void shadow_by_orientation(MoveGen *gen) {
-  for (int row = 0; row < BOARD_DIM; row++) {
-    gen->current_row_index = row;
-    if (gen->row_number_of_anchors_cache[BOARD_DIM * gen->dir + row] == 0) {
-      continue;
-    }
-    gen->last_anchor_col = INITIAL_LAST_ANCHOR_COL;
-    gen->row_squares =
-        board_get_row_cache(gen->board_lanes, gen->current_row_index, gen->dir);
-    gen->wit_row_lane = board_get_wit_row_lane(
-        gen->board, gen->current_row_index, gen->dir, gen->cross_index);
-    gen->wit_len_lane = board_get_wit_len_lane(
-        gen->board, gen->current_row_index, gen->dir, gen->cross_index);
-    gen->pat_lane_penalty_bound = pat_eval_lane_penalty_bound(
-        &gen->pat_eval_ctx, gen->dir, gen->current_row_index);
-    // Gathering the anchors into a mask first replaces a branch per square,
-    // which mispredicted, with one per anchor.
-    uint32_t anchor_cols = 0;
-    for (int col = 0; col < BOARD_DIM; col++) {
-      anchor_cols |= (uint32_t)gen_cache_get_is_anchor(gen, col) << col;
-    }
-    const uint32_t skipped_cols =
-        gen->skip_anchor_cols != NULL
-            ? gen->skip_anchor_cols[BOARD_DIM * gen->dir + row]
-            : 0;
-    while (anchor_cols != 0) {
-      const int col = wmp_move_gen_get_lowest_set_bit(anchor_cols);
-      anchor_cols &= anchor_cols - 1;
-      // A skipped anchor still bounds the next one's plays on the left, so
-      // that exactly its own plays go unsearched.
-      if ((skipped_cols & ((uint32_t)1 << col)) == 0) {
-        shadow_play_for_anchor(gen, col);
-      }
+// Whether this generation uses its anchors' equity caps (see
+// MoveGenArgs.anchor_equity_caps).
+static inline bool gen_uses_anchor_equity_caps(const MoveGen *gen) {
+  return gen->anchor_equity_caps != NULL && gen_pat_is_active(gen) &&
+         wmp_move_gen_is_active(&gen->wmp_move_gen) &&
+         gen->move_record_type == MOVE_RECORD_BEST &&
+         gen->move_sort_type == MOVE_SORT_EQUITY;
+}
 
-      gen->last_anchor_col = col;
-      // The next anchor to search after a playthrough tile should
-      // leave a gap of one square so that it will not search backwards
-      // into the square adjacent to the playthrough tile.
-      if (!gen_cache_is_empty(gen, col)) {
-        gen->last_anchor_col++;
+// Shadows lane row of gen->dir. With may_defer, which needs caps in use, a
+// lane whose every unskipped anchor has a cap is left for later instead (see
+// MoveGen.deferred_lanes).
+static inline void shadow_lane(MoveGen *gen, int row, bool caps_apply,
+                               bool may_defer) {
+  gen->current_row_index = row;
+  if (gen->row_number_of_anchors_cache[BOARD_DIM * gen->dir + row] == 0) {
+    return;
+  }
+  gen->last_anchor_col = INITIAL_LAST_ANCHOR_COL;
+  gen->row_squares =
+      board_get_row_cache(gen->board_lanes, gen->current_row_index, gen->dir);
+  gen->pat_lane_penalty_bound = pat_eval_lane_penalty_bound(
+      gen->pat_ctx, gen->dir, gen->current_row_index);
+  // Gathering the anchors into a mask first replaces a branch per square,
+  // which mispredicted, with one per anchor.
+  uint32_t anchor_cols = 0;
+  for (int col = 0; col < BOARD_DIM; col++) {
+    anchor_cols |= (uint32_t)gen_cache_get_is_anchor(gen, col) << col;
+  }
+  const uint32_t skipped_cols =
+      gen->skip_anchor_cols != NULL
+          ? gen->skip_anchor_cols[BOARD_DIM * gen->dir + row]
+          : 0;
+  const Equity *lane_caps =
+      caps_apply ? gen->anchor_equity_caps +
+                       (ptrdiff_t)(BOARD_DIM * gen->dir + row) * BOARD_DIM
+                 : NULL;
+  if (may_defer) {
+    Equity largest_cap = EQUITY_MIN_VALUE;
+    for (uint32_t remaining = anchor_cols & ~skipped_cols; remaining != 0;
+         remaining &= remaining - 1) {
+      const Equity cap = lane_caps[wmp_move_gen_get_lowest_set_bit(remaining)];
+      if (cap > largest_cap) {
+        largest_cap = cap;
       }
     }
+    if (largest_cap == EQUITY_MIN_VALUE) {
+      // Every anchor is skipped.
+      return;
+    }
+    if (largest_cap != EQUITY_MAX_VALUE) {
+      const int lane = BOARD_DIM * gen->dir + row;
+      gen->deferred_lanes |= (uint64_t)1 << lane;
+      gen->deferred_lane_bounds[lane] =
+          largest_cap + gen->pat_lane_penalty_bound;
+      return;
+    }
+  }
+  while (anchor_cols != 0) {
+    const int col = wmp_move_gen_get_lowest_set_bit(anchor_cols);
+    anchor_cols &= anchor_cols - 1;
+    // A skipped anchor still bounds the next one's plays on the left, so
+    // that exactly its own plays go unsearched.
+    bool skip_anchor = (skipped_cols & ((uint32_t)1 << col)) != 0;
+    if (!skip_anchor && lane_caps != NULL) {
+      // An anchor whose cap plus the lane's bound on the PAT term is below
+      // the best move so far holds nothing better.
+      const Equity cap = lane_caps[col];
+      const Equity best_equity =
+          move_get_equity(gen_get_readonly_best_move(gen));
+      skip_anchor =
+          cap != EQUITY_MAX_VALUE && best_equity != EQUITY_INITIAL_VALUE &&
+          (int64_t)cap + gen->pat_lane_penalty_bound < (int64_t)best_equity;
+    }
+    if (!skip_anchor) {
+      shadow_play_for_anchor(gen, col);
+    }
+
+    gen->last_anchor_col = col;
+    // The next anchor to search after a playthrough tile should
+    // leave a gap of one square so that it will not search backwards
+    // into the square adjacent to the playthrough tile.
+    if (!gen_cache_is_empty(gen, col)) {
+      gen->last_anchor_col++;
+    }
+  }
+}
+
+void shadow_by_orientation(MoveGen *gen) {
+  const bool caps_apply = gen_uses_anchor_equity_caps(gen);
+  for (int row = 0; row < BOARD_DIM; row++) {
+    shadow_lane(gen, row, caps_apply, caps_apply);
   }
 }
 
@@ -3271,10 +3128,6 @@ shadow_lane_small(MoveGen *gen, int row) {
   gen->last_anchor_col = INITIAL_LAST_ANCHOR_COL;
   gen->row_squares =
       board_get_row_cache(gen->board_lanes, gen->current_row_index, gen->dir);
-  gen->wit_row_lane = board_get_wit_row_lane(gen->board, gen->current_row_index,
-                                             gen->dir, gen->cross_index);
-  gen->wit_len_lane = board_get_wit_len_lane(gen->board, gen->current_row_index,
-                                             gen->dir, gen->cross_index);
   for (int col = 0; col < BOARD_DIM; col++) {
     if (gen_cache_get_is_anchor(gen, col)) {
       shadow_play_for_anchor_small(gen, col);
@@ -3308,8 +3161,115 @@ static inline void set_descending_tile_scores(MoveGen *gen) {
          sizeof(gen->descending_tile_scores));
 }
 
+// Sets what a play's ranking value adds to its score for the two best small
+// record types, for a position gen_load_position has loaded: the face weight,
+// and what the small shadow adds to its bound of a play's score by the number
+// of tiles the play places (best_small_bound_bonuses).
+static inline void gen_set_best_small_ranking(MoveGen *gen,
+                                              const MoveGenArgs *args) {
+  const int rack_tiles = gen->best_small_out_rack_size;
+  assert(rack_tiles <= RACK_SIZE);
+  memset(gen->best_small_bound_bonuses, 0,
+         sizeof(gen->best_small_bound_bonuses));
+  gen->best_small_face_weight = 0;
+  if (gen->move_record_type == MOVE_RECORD_BEST_SMALL_FACE) {
+    assert(args->best_small_face_weight >= 0);
+    gen->best_small_face_weight = args->best_small_face_weight;
+    for (int tiles = 1; tiles <= rack_tiles; tiles++) {
+      gen->best_small_bound_bonuses[tiles] =
+          gen->best_small_bound_bonuses[tiles - 1] +
+          gen->best_small_face_weight *
+              gen->full_rack_descending_tile_scores[tiles - 1];
+    }
+  }
+  gen->best_small_bound_bonuses[rack_tiles] += gen->best_small_out_bonus;
+}
+
+// Points gen->pat_ctx at the board's context in board_cache, loading it
+// when the cache does not hold it (see pat_board_cache.h). Board-only PAT
+// gives the load no rack and sets no utility correction, so the context
+// depends on nothing but what its key holds.
+static void gen_load_board_only_pat(MoveGen *gen, PATBoardCache *board_cache,
+                                    const PATWeights *pat,
+                                    uint32_t classes_mask,
+                                    int opponent_rack_size) {
+  uint64_t key = ((uint64_t)(uintptr_t)pat ^ board_cache->salt) *
+                 PAT_BOARD_CACHE_KEY_MULTIPLIER;
+  key ^= pat_get_mutation_counter(pat) + ((uint64_t)classes_mask << 20) +
+         ((uint64_t)opponent_rack_size << 52) +
+         ((uint64_t)gen->player_index << 60);
+  key *= PAT_BOARD_CACHE_KEY_PRIME;
+  for (int row = 0; row < BOARD_DIM; row++) {
+    const Square *lane_squares =
+        board_get_row_cache(gen->board_lanes, row, BOARD_HORIZONTAL_DIRECTION);
+    for (int col = 0; col < BOARD_DIM; col++) {
+      key = (key ^ square_get_letter(&lane_squares[col])) *
+            PAT_BOARD_CACHE_KEY_PRIME;
+      key ^= key >> 29;
+    }
+  }
+  key |= 1;
+  PATBoardCacheContext *entry =
+      &board_cache->contexts[key & (PAT_BOARD_CACHE_NUM_CONTEXTS - 1)];
+  gen->pat_ctx = &entry->ctx;
+  // With an own-asset discount a move's term also depends on its leave.
+  if (pat_get_own_asset_discount(pat) == 0.0) {
+    gen->pat_terms = board_cache->terms;
+    gen->pat_term_key = key;
+  }
+  if (entry->key == key) {
+    // The lanes and the letter distribution are this generation's.
+    entry->ctx.lanes = gen->board_lanes;
+    entry->ctx.ld = &gen->ld;
+    return;
+  }
+  entry->key = key;
+  pat_eval_context_load(&entry->ctx, pat, gen->board_lanes, &gen->ld, NULL,
+                        classes_mask, opponent_rack_size);
+}
+
+// Decides whether this generation is pool-shifted, and if so sets its table
+// and weights. Out of line: only a player with a table gets here.
+static __attribute__((noinline)) void
+gen_load_pool_shift(MoveGen *gen, const Game *game, const Player *player,
+                    const PoolShiftTable *table, int real_bag_size,
+                    const PoolShiftRack *prepared) {
+  if (gen->move_sort_type != MOVE_SORT_EQUITY ||
+      gen->move_record_type == MOVE_RECORD_ALL_SMALL ||
+      gen->move_record_type == MOVE_RECORD_TILES_PLAYED ||
+      move_record_type_is_best_small(gen->move_record_type) ||
+      table->ld_size != ld_get_size(&gen->ld) ||
+      !pool_shift_applies(table, gen->klv, player_get_pool_shift_weight(player),
+                          rack_get_total_letters(&gen->player_rack),
+                          real_bag_size)) {
+    return;
+  }
+  if (prepared == NULL) {
+    pool_shift_fill_rack(table, &gen->ld, game_get_bag(game),
+                         &gen->opponent_rack,
+                         player_get_pool_shift_weight(player),
+                         &gen->player_rack, &gen->own_pool_shift);
+    prepared = &gen->own_pool_shift;
+  }
+  gen->rack_shift = prepared;
+  gen->pool_shift_table = table;
+}
+
+static inline void gen_set_pool_shift(MoveGen *gen, const Game *game,
+                                      const Player *player, int real_bag_size,
+                                      const PoolShiftRack *prepared) {
+  gen->pool_shift_table = NULL;
+  gen->empty_leave_value = 0;
+  const PoolShiftTable *table = player_get_pool_shift_table(player);
+  if (table != NULL) {
+    gen_load_pool_shift(gen, game, player, table, real_bag_size, prepared);
+  }
+}
+
 void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   gen->skip_anchor_cols = args->skip_anchor_cols;
+  gen->anchor_equity_caps = args->anchor_equity_caps;
+  gen->deferred_lanes = 0;
   const Game *game = args->game;
   gen->move_record_type = args->move_record_type;
   gen->move_sort_type = args->move_sort_type;
@@ -3317,6 +3277,9 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   const KWG *override_kwg = args->override_kwg;
   gen->eq_margin_movegen = args->eq_margin_movegen;
   gen->target_equity_cutoff = args->target_equity;
+  gen->anchor_equity_cutoff = args->has_anchor_equity_cutoff
+                                  ? args->anchor_equity_cutoff
+                                  : args->target_equity;
   gen->best_small_out_bonus = args->best_small_out_bonus;
   gen->best_small_canonical_ties = args->best_small_canonical_ties;
 
@@ -3368,6 +3331,7 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
     for (int i = 0; i < MOVEGEN_SUBRACK_CACHE_SIZE; i++) {
       gen->subrack_cache[i].valid = false;
     }
+    gen->subrack_cache_epoch++;
     for (int i = 0; i < MOVEGEN_KLV_LEAVES_CACHE_SIZE; i++) {
       gen->klv_leaves_cache[i].valid = false;
     }
@@ -3389,14 +3353,11 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
     for (int i = 0; i < MOVEGEN_SUBRACK_CACHE_SIZE; i++) {
       gen->subrack_cache[i].valid = false;
     }
+    gen->subrack_cache_epoch++;
   }
   gen->rack_info_table = new_rit;
   gen->rit_instance_id_at_load = new_rit_instance_id;
   gen->is_woadwage = game_get_variant(game) == GAME_VARIANT_WOADWAGE;
-  // The word info table and the WMP know single words, and a woadwage word
-  // may be two.
-  gen->word_info_table =
-      gen->is_woadwage ? NULL : player_get_word_info_table(player);
   gen->board_number_of_tiles_played = board_get_tiles_played(gen->board);
   rack_copy(&gen->opponent_rack, player_get_rack(opponent));
   rack_copy(&gen->player_rack, player_get_rack(player));
@@ -3442,11 +3403,19 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
     for (int i = 0; i < MOVEGEN_SUBRACK_CACHE_SIZE; i++) {
       gen->subrack_cache[i].valid = false;
     }
+    gen->subrack_cache_epoch++;
   }
   gen->wmp_instance_fp_at_load = new_wmp_instance_fp;
 
   gen->bingo_bonus = game_get_bingo_bonus(game);
   gen->number_of_tiles_in_bag = bag_get_letters(game_get_bag(game));
+  // The table and PAT read the real bag: the game's bag also holds the tiles
+  // of a rack that is not known, which are not in the bag the play is made
+  // from.
+  const int real_bag_size = game_get_real_bag_size(game);
+  peg_adjust_fill_by_tiles_played(player_get_peg_adjust(player), real_bag_size,
+                                  gen->peg_adjust_by_tiles_played);
+  gen_set_pool_shift(gen, game, player, real_bag_size, args->rack_shift);
   gen->wmp_prune_subracks_by_leave = (gen->number_of_tiles_in_bag > 0) &&
                                      (gen->move_sort_type == MOVE_SORT_EQUITY);
   gen->kwgs_are_shared = game_get_data_is_shared(game, PLAYERS_DATA_TYPE_KWG);
@@ -3457,8 +3426,8 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   // Reset the move list
   if (gen->move_record_type == MOVE_RECORD_ALL_SMALL ||
       gen->move_record_type == MOVE_RECORD_TILES_PLAYED ||
-      gen->move_record_type == MOVE_RECORD_BEST_SMALL) {
-    if (gen->move_record_type == MOVE_RECORD_BEST_SMALL &&
+      move_record_type_is_best_small(gen->move_record_type)) {
+    if (move_record_type_is_best_small(gen->move_record_type) &&
         gen->move_sort_type != MOVE_SORT_SCORE) {
       log_fatal("MOVE_RECORD_BEST_SMALL only supports MOVE_SORT_SCORE");
     }
@@ -3494,50 +3463,157 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   // opening_move_word/letter_penalties is read only by gen_get_static_equity
   // (the equity-recording paths). The endgame's small-record movegen types
   // never read it, so skip the per-node 240-byte copy for them.
+  gen->pat_ctx = &gen->pat_eval_ctx;
+  gen->pat_terms = NULL;
   if (gen->move_record_type != MOVE_RECORD_ALL_SMALL &&
       gen->move_record_type != MOVE_RECORD_TILES_PLAYED &&
-      gen->move_record_type != MOVE_RECORD_BEST_SMALL) {
+      !move_record_type_is_best_small(gen->move_record_type)) {
     board_copy_opening_penalties(gen->board, gen->opening_move_word_penalties,
                                  gen->opening_move_letter_penalties);
-    // The PAT term is equity-only, bag-gated like the leave value,
+    // The PAT term is equity-only, runs only while the real bag has tiles,
     // and requires valid cross sets (its scans read them). The weights are
     // re-read from the player on every position load, so a training loop
     // that rewrites them between generations needs no extra invalidation,
     // and so are the player's PAT settings (see player_set_pat_usage).
     const PATWeights *pat = player_get_pat(player);
     if (pat && !args->disable_pat && !player_get_pat_disabled(player) &&
-        gen->move_sort_type == MOVE_SORT_EQUITY &&
-        gen->number_of_tiles_in_bag > 0 &&
+        gen->move_sort_type == MOVE_SORT_EQUITY && real_bag_size > 0 &&
         board_get_cross_sets_valid(gen->board)) {
-      pat_eval_context_load(&gen->pat_eval_ctx, pat, gen->board_lanes, &gen->ld,
-                            &gen->player_rack,
-                            PAT_CLASS_MASK_ALL &
-                                ~args->pat_disabled_classes_mask &
-                                ~player_get_pat_disabled_classes_mask(player),
-                            rack_get_total_letters(&gen->opponent_rack));
-      pat_eval_context_set_kwg(&gen->pat_eval_ctx, gen->kwg,
-                               game_get_variant(game));
-      pat_eval_context_set_utility(
-          &gen->pat_eval_ctx,
-          equity_to_int(player_get_score(player) - player_get_score(opponent)),
-          gen->number_of_tiles_in_bag);
+      const uint32_t classes_mask =
+          PAT_CLASS_MASK_ALL & ~args->pat_disabled_classes_mask &
+          ~player_get_pat_disabled_classes_mask(player);
+      // While the real bag has tiles the opponent's rack is full, whether or
+      // not the game knows its tiles.
+      const int opponent_rack_size = RACK_SIZE;
+      PATBoardCache *board_cache = player_get_pat_board_cache(player);
+      if (board_cache == NULL) {
+        pat_eval_context_load(gen->pat_ctx, pat, gen->board_lanes, &gen->ld,
+                              &gen->player_rack, classes_mask,
+                              opponent_rack_size);
+        pat_eval_context_set_kwg(gen->pat_ctx, gen->kwg,
+                                 game_get_variant(game));
+        pat_eval_context_set_utility(gen->pat_ctx,
+                                     equity_to_int(player_get_score(player) -
+                                                   player_get_score(opponent)),
+                                     real_bag_size);
+      } else {
+        gen_load_board_only_pat(gen, board_cache, pat, classes_mask,
+                                opponent_rack_size);
+        pat_eval_context_set_kwg(gen->pat_ctx, gen->kwg,
+                                 game_get_variant(game));
+      }
     } else {
-      pat_eval_context_disable(&gen->pat_eval_ctx);
+      pat_eval_context_disable(gen->pat_ctx);
     }
   } else {
-    pat_eval_context_disable(&gen->pat_eval_ctx);
+    pat_eval_context_disable(gen->pat_ctx);
   }
 
   gen->is_wordsmog = game_get_variant(game) == GAME_VARIANT_WORDSMOG;
   gen->threshold_exceeded = false;
   gen->stop_on_threshold = args->target_equity != EQUITY_MAX_VALUE;
-  // Wordsmog is left out. A word info table is no input of what the cache
-  // holds: only the full shadow and WMP generation read it, and these
-  // generations run the small shadow and the small generator.
+  // Wordsmog is left out.
   gen->lane_shadow_cache =
-      gen->move_record_type == MOVE_RECORD_BEST_SMALL && !gen->is_wordsmog
+      move_record_type_is_best_small(gen->move_record_type) && !gen->is_wordsmog
           ? args->lane_shadow_cache
           : NULL;
+}
+
+// Pool shift (see pool_shift.h). A pool-shifted generation fills the leave
+// map with each subset's leave value plus its shift, both from its rack
+// shift, so that everything downstream reads shifted leave values as it
+// would any others, and only then compares the exchanges. It walks no KLV
+// and reads no leave values from a rack info table: the rack shift has them
+// from the rows its shifts were computed from (see PoolShiftRack).
+
+// Sets every leave's value in the leave map to its value plus its shift, and
+// sets best_leaves and pool_shift_max_by_leave_size from the results.
+// Returns the canonical subset index of an exchange with the greatest leave
+// value.
+//
+// A leave map index has a bit for each tile of the full rack, in ascending
+// order of tile, and while the map is filled a set bit is a tile kept. The
+// subset that keeps k of a tile the rack has several of is at the index with
+// the lowest k of that tile's bits; no subset is at any other index.
+static int gen_apply_pool_shift(MoveGen *gen) {
+  const PoolShiftRack *rack_shift = gen->rack_shift;
+  for (int leave_size = 0; leave_size <= RACK_SIZE; leave_size++) {
+    gen->best_leaves[leave_size] = EQUITY_INITIAL_VALUE;
+    gen->pool_shift_max_by_leave_size[leave_size] = EQUITY_MIN_VALUE;
+  }
+  int best_exchange_idx = 0;
+  Equity best_exchange_value = EQUITY_MIN_VALUE;
+  // The full rack, last, is not a leave. Its place in the map keeps the
+  // value the map was started with, and it has no shift.
+  const int number_of_leaves = rack_shift->count - 1;
+  for (int idx = 0; idx < number_of_leaves; idx++) {
+    const int map_idx = rack_shift->map_indices[idx];
+    const int leave_size = rack_shift->sizes[idx];
+    const Equity shift = rack_shift->shifts[idx];
+    const Equity value = rack_shift->values[idx] + shift;
+    gen->leave_map.leave_values[map_idx] = value;
+    if (leave_size == 0) {
+      gen->empty_leave_value = value;
+    }
+    if (value > gen->best_leaves[leave_size]) {
+      gen->best_leaves[leave_size] = value;
+    }
+    if (shift > gen->pool_shift_max_by_leave_size[leave_size]) {
+      gen->pool_shift_max_by_leave_size[leave_size] = shift;
+    }
+    if (value > best_exchange_value) {
+      best_exchange_value = value;
+      best_exchange_idx = idx;
+    }
+  }
+  gen->pool_shift_max_by_leave_size[RACK_SIZE] = 0;
+  return best_exchange_idx;
+}
+
+// Records the exchange that keeps the subset at map_idx of the leave map,
+// with the rack and the leave map as the walks that record exchanges have
+// them, and puts them back.
+static void gen_record_exchange_at_map_index(MoveGen *gen, int map_idx) {
+  for (int bit_idx = 0; bit_idx < RACK_SIZE; bit_idx++) {
+    if ((map_idx & (1 << bit_idx)) != 0) {
+      rack_take_letter(&gen->player_rack, gen->rack_shift->bit_tiles[bit_idx]);
+      rack_add_letter(&gen->leave, gen->rack_shift->bit_tiles[bit_idx]);
+    }
+  }
+  leave_map_set_current_index(&gen->leave_map, map_idx);
+  record_exchange(gen);
+  leave_map_set_current_index(&gen->leave_map, 0);
+  for (int bit_idx = 0; bit_idx < RACK_SIZE; bit_idx++) {
+    if ((map_idx & (1 << bit_idx)) != 0) {
+      rack_add_letter(&gen->player_rack, gen->rack_shift->bit_tiles[bit_idx]);
+      rack_take_letter(&gen->leave, gen->rack_shift->bit_tiles[bit_idx]);
+    }
+  }
+}
+
+// Fills the leave map of a pool-shifted generation, which has a full rack, a
+// bag with tiles, the leave map at index 0 and gen->leave empty, with its
+// shifted leave values, and then records its exchanges.
+static void gen_shift_leaves_and_record_exchanges(MoveGen *gen,
+                                                  bool add_exchange) {
+  const int best_exchange_idx = gen_apply_pool_shift(gen);
+  if (!add_exchange) {
+    return;
+  }
+  if (gen->move_record_type != MOVE_RECORD_BEST) {
+    generate_exchange_moves_from_table(gen, &gen->leave, 0, true);
+    return;
+  }
+  // Only an exchange with the greatest leave value can be the best move.
+  const PoolShiftRack *rack_shift = gen->rack_shift;
+  const Equity best_exchange_value =
+      gen->leave_map.leave_values[rack_shift->map_indices[best_exchange_idx]];
+  for (int idx = best_exchange_idx; idx < rack_shift->count - 1; idx++) {
+    const int map_idx = rack_shift->map_indices[idx];
+    if (gen->leave_map.leave_values[map_idx] == best_exchange_value) {
+      gen_record_exchange_at_map_index(gen, map_idx);
+    }
+  }
 }
 
 void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
@@ -3598,7 +3674,15 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
   leave_map_set_current_index(&gen->leave_map, 0);
   rack_reset(&gen->leave);
 
-  if (gen->rit_entry != NULL) {
+  // A pool-shifted generation's leave values, with their shifts, come from
+  // its rack shift below, and its exchanges are compared once they are in
+  // the map (the RIT's best exchange was chosen without the shift).
+  const bool pool_shifted = gen->pool_shift_table != NULL;
+  const bool add_exchange_now = add_exchange && !pool_shifted;
+
+  if (pool_shifted) {
+    // Nothing to look up: see gen_shift_leaves_and_record_exchanges.
+  } else if (gen->rit_entry != NULL) {
     // Fast path: unpack the RIT's 24-bit packed leave values to 32-bit
     // in the leave map so play-time leave_map_get_current_value calls
     // and wmp_move_gen's subrack reads return the right value.
@@ -3611,7 +3695,7 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
         rack_info_table_entry_get_best_leaves(gen->rit_entry);
     memcpy(gen->best_leaves, rit_best_leaves,
            RACK_INFO_TABLE_BEST_LEAVES_PER_ENTRY * sizeof(Equity));
-    if (add_exchange) {
+    if (add_exchange_now) {
       if (gen->move_record_type == MOVE_RECORD_BEST) {
         // For MOVE_RECORD_BEST, record the single precomputed best
         // exchange from the RIT — O(1) instead of 2^RACK_SIZE walk.
@@ -3620,7 +3704,7 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
         generate_exchange_moves_from_table(gen, &gen->leave, 0, true);
       }
     }
-  } else if (check_leaves || add_exchange) {
+  } else if (check_leaves || add_exchange_now) {
     // Mini-RIT fast path: when the leave_values and best_leaves for this
     // rack have been computed by a previous KLV walk on this thread,
     // memcpy them in and only walk the KLV tree again when add_exchange
@@ -3645,14 +3729,15 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
       memcpy(gen->leave_map.leave_values, kle->leave_values,
              sizeof(kle->leave_values));
       memcpy(gen->best_leaves, kle->best_leaves, sizeof(kle->best_leaves));
-      if (add_exchange) {
+      if (add_exchange_now) {
         // Leaves are already in the leave map, so the RIT-style variant
         // (no KLV descent) can record exchanges straight from memory.
         generate_exchange_moves_from_table(gen, &gen->leave, 0, true);
       }
     } else {
       const uint32_t node_index = kwg_get_dawg_root_node_index(gen->klv->kwg);
-      generate_exchange_moves(gen, &gen->leave, node_index, 0, 0, add_exchange);
+      generate_exchange_moves(gen, &gen->leave, node_index, 0, 0,
+                              add_exchange_now);
       if (kle_eligible) {
         kle->key = kle_bit_rack;
         memcpy(kle->leave_values, gen->leave_map.leave_values,
@@ -3668,6 +3753,9 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
          leave_size_idx++) {
       gen->best_leaves[leave_size_idx] = 0;
     }
+  }
+  if (pool_shifted) {
+    gen_shift_leaves_and_record_exchanges(gen, add_exchange);
   }
 }
 
@@ -3686,7 +3774,8 @@ static void gen_set_shadow_equities(MoveGen *gen) {
         static_eval_get_shadow_equity(
             &gen->ld, &gen->opponent_rack, gen->best_leaves,
             gen->full_rack_descending_tile_scores, gen->number_of_tiles_in_bag,
-            number_of_letters_on_rack, tiles_played);
+            number_of_letters_on_rack, tiles_played,
+            gen->peg_adjust_by_tiles_played[tiles_played]);
   }
   if (!wmp_move_gen_is_active(&gen->wmp_move_gen) ||
       gen->number_of_tiles_in_bag == 0) {
@@ -3700,7 +3789,8 @@ static void gen_set_shadow_equities(MoveGen *gen) {
         static_eval_get_shadow_equity(
             &gen->ld, &gen->opponent_rack, nonplaythrough_best_leaves,
             gen->full_rack_descending_tile_scores, gen->number_of_tiles_in_bag,
-            number_of_letters_on_rack, tiles_played);
+            number_of_letters_on_rack, tiles_played,
+            gen->peg_adjust_by_tiles_played[tiles_played]);
   }
 }
 
@@ -3770,9 +3860,13 @@ static inline uint64_t lane_shadow_field_mask(void) {
 // lane_shadow_field_mask). The extension sets follow from the letters and the
 // lexicon, which context_key holds. The two words go in separate chains of
 // multiply-adds; each step is a bijection of its chain so far (the multiplier
-// is odd), so lanes that differ in one word always differ in a chain. One
-// finalizer then mixes both chains and context_key into the top bits that
-// index the cache. A key is never 0, which marks no lane.
+// is odd), so lanes that differ in one word always differ in a chain. The
+// cross set chain is mixed before the fields chain joins it: the last square's
+// terms are added unmultiplied, so XORing the raw chains let small changes to
+// both cancel (an empty last square with cross set 3 and the same square
+// holding letter 5 collided about one time in ten). A second finalizer then
+// mixes the result into the top bits that index the cache. A key is never 0,
+// which marks no lane.
 static inline uint64_t lane_shadow_key(const Square *lane_squares,
                                        uint64_t context_key,
                                        uint64_t field_mask) {
@@ -3788,17 +3882,23 @@ static inline uint64_t lane_shadow_key(const Square *lane_squares,
     fields = fields * LANE_HASH_MULTIPLIER + (field_word & field_mask);
   }
   const uint64_t rotated_fields = (fields << 32) | (fields >> 32);
-  return lane_shadow_mix(cross_sets ^ rotated_fields ^ context_key) | 1;
+  return lane_shadow_mix(lane_shadow_mix(cross_sets ^ context_key) ^
+                         rotated_fields) |
+         1;
 }
 
 static_assert(offsetof(Square, cross_score) + sizeof(uint64_t) <=
                   sizeof(Square),
               "lane_shadow_key reads a word from cross_score on");
 
+// The shift of the face weight in the lane shadow context key's last term,
+// above any rack size.
+enum { LANE_KEY_FACE_WEIGHT_SHIFT = 8 };
+
 // The key of what a lane's small shadow reads besides the lane's squares and
 // direction: the solve (by the cache's salt, which also stands for the letter
 // distribution and the bingo bonus), the lexicon and cross set index, the
-// rack, and the out bonus and the rack size it applies to.
+// rack, the out bonus and the rack size it applies to, and the face weight.
 static uint64_t lane_shadow_context_key(const MoveGen *gen) {
   uint64_t key = gen->lane_shadow_cache->salt;
   key = key * LANE_HASH_MULTIPLIER + (uint64_t)(uintptr_t)gen->kwg;
@@ -3809,7 +3909,8 @@ static uint64_t lane_shadow_context_key(const MoveGen *gen) {
   }
   key = key * LANE_HASH_MULTIPLIER +
         (uint64_t)(uint32_t)gen->best_small_out_bonus;
-  key = key * LANE_HASH_MULTIPLIER + (uint64_t)gen->best_small_out_rack_size;
+  key = key * LANE_HASH_MULTIPLIER + (uint64_t)gen->best_small_out_rack_size +
+        ((uint64_t)gen->best_small_face_weight << LANE_KEY_FACE_WEIGHT_SHIFT);
   return lane_shadow_mix(key);
 }
 
@@ -3946,10 +4047,6 @@ static inline __attribute__((always_inline)) void gen_load_lane(MoveGen *gen,
   const int dir = gen->dir;
   gen->current_row_index = row;
   gen->row_squares = board_get_row_cache(gen->board_lanes, row, dir);
-  gen->wit_row_lane =
-      board_get_wit_row_lane(gen->board, row, dir, gen->cross_index);
-  gen->wit_len_lane =
-      board_get_wit_len_lane(gen->board, row, dir, gen->cross_index);
 }
 
 // Every play anchored in lane `row` of the current gen->dir, scanning the
@@ -4020,10 +4117,10 @@ static inline uint64_t gen_anchor_play_key(const MoveGen *gen,
   return lane_shadow_mix(lane_key + place * LANE_HASH_MULTIPLIER) | 1;
 }
 
-// Offers an anchor's best play to the generation's best, as recording the
-// anchor's plays one by one would: see MOVE_RECORD_BEST_SMALL in
+// Offers a cached play to the generation's best, as recording the plays
+// one by one would: see MOVE_RECORD_BEST_SMALL in
 // update_best_move_or_insert_into_movelist.
-static inline void gen_offer_anchor_play(MoveGen *gen,
+static inline void gen_offer_cached_play(MoveGen *gen,
                                          const AnchorPlayEntry *play) {
   if (play->tiny_move == 0) {
     return;
@@ -4046,42 +4143,93 @@ static inline void gen_offer_anchor_play(MoveGen *gen,
   }
 }
 
-// Searches the anchor the generator is set up for, with the generation's
-// best so far set aside, so that what it finds is the anchor's own best play;
-// remembers that in entry under key, and then offers it to the generation's
-// best. With held, the entry already holds the key, and must hold what the
-// search finds.
-static void gen_search_and_remember_anchor_play(MoveGen *gen,
-                                                const Anchor *anchor,
-                                                uint32_t kwg_root_node_index,
-                                                AnchorPlayEntry *entry,
-                                                uint64_t key, bool held) {
-  MoveList *move_list = gen->move_list;
-  const SmallMove best_so_far = *move_list->small_moves[0];
-  const int count_so_far = move_list->count;
-  const Equity value_so_far = gen->best_move_equity_or_score;
-  const Equity cutoff_so_far = gen->cutoff_equity_or_score;
-  move_list->count = 0;
+// Searches one canonical BEST_SMALL lane down to cutoff. Returns an upper
+// bound on the plays still unaccounted for; EQUITY_UNDEFINED_VALUE means
+// that the best play found (including no play) answers for the whole lane.
+static Equity gen_search_lane_above_cutoff(MoveGen *gen, uint32_t root,
+                                           Equity cutoff) {
+  anchor_heap_reset(&gen->anchor_heap);
+  shadow_lane_small(gen, gen->current_row_index);
+  gen->tiles_played = 0;
+  Equity skipped_bound = EQUITY_UNDEFINED_VALUE;
+  for (int anchor_idx = 0; anchor_idx < gen->anchor_heap.count; anchor_idx++) {
+    const Anchor *anchor = &gen->anchor_heap.anchors[anchor_idx];
+    if (anchor->highest_possible_equity < cutoff) {
+      if (anchor->highest_possible_equity > skipped_bound) {
+        skipped_bound = anchor->highest_possible_equity;
+      }
+      continue;
+    }
+    if (anchor->highest_possible_equity < gen->best_move_equity_or_score) {
+      continue;
+    }
+    gen->current_anchor_col = anchor->col;
+    gen->last_anchor_col = anchor->last_anchor_col;
+    gen->anchor_right_extension_set =
+        gen_cache_get_right_extension_set(gen, anchor->col);
+    gen->current_anchor_highest_possible_score = anchor->highest_possible_score;
+    recursive_gen_small(gen, anchor->col, root, anchor->col, anchor->col,
+                        gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1, 0);
+  }
+  // An equal bound could still hold a play with a larger tiny_move.
+  return skipped_bound < gen->best_move_equity_or_score ? EQUITY_UNDEFINED_VALUE
+                                                        : skipped_bound;
+}
+
+// A lane or anchor search needs its own best play while the generation's
+// incumbent is set aside.
+typedef struct BestSmallIncumbent {
+  SmallMove play;
+  int count;
+  Equity value;
+  Equity cutoff;
+} BestSmallIncumbent;
+
+static inline BestSmallIncumbent gen_set_aside_incumbent(MoveGen *gen) {
+  const BestSmallIncumbent incumbent = {.play = *gen->move_list->small_moves[0],
+                                        .count = gen->move_list->count,
+                                        .value = gen->best_move_equity_or_score,
+                                        .cutoff = gen->cutoff_equity_or_score};
+  gen->move_list->count = 0;
   gen->best_move_equity_or_score = EQUITY_INITIAL_VALUE;
   gen->cutoff_equity_or_score = EQUITY_INITIAL_VALUE;
-  recursive_gen_small(gen, anchor->col, kwg_root_node_index, anchor->col,
-                      anchor->col, gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1,
-                      0);
+  return incumbent;
+}
+
+static inline void gen_restore_incumbent(MoveGen *gen,
+                                         const BestSmallIncumbent *incumbent) {
+  // The search may swap the best and spare. Restore to the current best slot.
+  *gen->move_list->small_moves[0] = incumbent->play;
+  gen->move_list->count = incumbent->count;
+  gen->best_move_equity_or_score = incumbent->value;
+  gen->cutoff_equity_or_score = incumbent->cutoff;
+}
+
+static inline AnchorPlayEntry gen_best_small_entry(const MoveGen *gen,
+                                                   uint64_t key) {
   AnchorPlayEntry found = {.key = key};
-  if (move_list->count != 0) {
-    const SmallMove *play = move_list->small_moves[0];
+  if (gen->move_list->count != 0) {
+    const SmallMove *play = gen->move_list->small_moves[0];
     found.tiny_move = play->tiny_move;
     found.value = gen->best_move_equity_or_score;
     found.score = play->metadata.score;
     found.play_length = play->metadata.play_length;
     found.tiles_played = play->metadata.tiles_played;
   }
-  // The search may have swapped the list's best and spare moves; whichever
-  // is the best now takes the best so far back.
-  *move_list->small_moves[0] = best_so_far;
-  move_list->count = count_so_far;
-  gen->best_move_equity_or_score = value_so_far;
-  gen->cutoff_equity_or_score = cutoff_so_far;
+  return found;
+}
+
+static void gen_search_and_remember_anchor_play(MoveGen *gen,
+                                                const Anchor *anchor,
+                                                uint32_t kwg_root_node_index,
+                                                AnchorPlayEntry *entry,
+                                                uint64_t key, bool held) {
+  const BestSmallIncumbent incumbent = gen_set_aside_incumbent(gen);
+  recursive_gen_small(gen, anchor->col, kwg_root_node_index, anchor->col,
+                      anchor->col, gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1,
+                      0);
+  const AnchorPlayEntry found = gen_best_small_entry(gen, key);
+  gen_restore_incumbent(gen, &incumbent);
   assert(!held || (entry->tiny_move == found.tiny_move &&
                    entry->value == found.value && entry->score == found.score &&
                    entry->play_length == found.play_length &&
@@ -4089,7 +4237,43 @@ static void gen_search_and_remember_anchor_play(MoveGen *gen,
   if (!held) {
     *entry = found;
   }
-  gen_offer_anchor_play(gen, &found);
+  gen_offer_cached_play(gen, &found);
+}
+
+// With lanes deferred (see MoveGen.deferred_lanes): when the deferred lane
+// with the largest bound has at least the bound of every heaped anchor, it
+// is shadowed onto the heap, or every deferred lane is dropped when the best
+// move already beats that bound. Returns whether it did either, which leaves
+// the heap to be looked at again; false means the heap's top anchor is next.
+static bool gen_shadow_next_deferred_lane(MoveGen *gen) {
+  int best_lane = -1;
+  Equity best_bound = EQUITY_MIN_VALUE;
+  for (uint64_t remaining = gen->deferred_lanes; remaining != 0;
+       remaining &= remaining - 1) {
+    const int lane = __builtin_ctzll(remaining);
+    if (best_lane < 0 || gen->deferred_lane_bounds[lane] > best_bound) {
+      best_lane = lane;
+      best_bound = gen->deferred_lane_bounds[lane];
+    }
+  }
+  if (gen->anchor_heap.count > 0 &&
+      best_bound < gen->anchor_heap.anchors[0].highest_possible_equity) {
+    return false;
+  }
+  if (better_play_has_been_found(gen, best_bound)) {
+    gen->deferred_lanes = 0;
+    return true;
+  }
+  gen->deferred_lanes &= ~((uint64_t)1 << best_lane);
+  gen->dir = best_lane / BOARD_DIM;
+  shadow_lane(gen, best_lane % BOARD_DIM, true, false);
+  anchor_heapify_all(&gen->anchor_heap);
+  // As the record loop starts: shadowing used these fields, and the row
+  // cache must be loaded for the next anchor.
+  gen->tiles_played = 0;
+  gen->current_row_index = -1;
+  gen->dir = -1;
+  return true;
 }
 
 static inline __attribute__((always_inline)) void
@@ -4099,7 +4283,7 @@ gen_record_scoring_plays_impl(MoveGen *gen, bool lazy) {
   }
   // The anchors' remembered plays answer for the plain small generator only.
   LaneShadowCache *anchor_play_cache =
-      gen->move_record_type == MOVE_RECORD_BEST_SMALL && !gen->is_woadwage
+      move_record_type_is_best_small(gen->move_record_type) && !gen->is_woadwage
           ? gen->lane_shadow_cache
           : NULL;
   // Reset the reused generator fields
@@ -4114,9 +4298,17 @@ gen_record_scoring_plays_impl(MoveGen *gen, bool lazy) {
   if (gen->is_wordsmog) {
     rack_reset(&gen->full_player_rack);
   }
-  while (gen->anchor_heap.count > 0) {
+  // Only a generation with anchor equity caps defers lanes, so that no
+  // other one looks for them in its loop.
+  const bool defers_lanes = gen->deferred_lanes != 0;
+  while (gen->anchor_heap.count > 0 ||
+         (defers_lanes && gen->deferred_lanes != 0)) {
     if (gen->threshold_exceeded) {
       break;
+    }
+    if (defers_lanes && gen->deferred_lanes != 0 &&
+        gen_shadow_next_deferred_lane(gen)) {
+      continue;
     }
     const Anchor anchor = anchor_heap_extract_max(&gen->anchor_heap);
     // The heap is ordered by highest_possible_equity, so one anchor whose
@@ -4137,7 +4329,7 @@ gen_record_scoring_plays_impl(MoveGen *gen, bool lazy) {
       anchor_play_held = anchor_play->key == anchor_play_key;
 #ifdef NDEBUG
       if (anchor_play_held) {
-        gen_offer_anchor_play(gen, anchor_play);
+        gen_offer_cached_play(gen, anchor_play);
         continue;
       }
 #endif
@@ -4152,10 +4344,6 @@ gen_record_scoring_plays_impl(MoveGen *gen, bool lazy) {
       gen->dir = anchor.dir;
       gen->row_squares =
           board_get_row_cache(gen->board_lanes, anchor.row, anchor.dir);
-      gen->wit_row_lane = board_get_wit_row_lane(gen->board, anchor.row,
-                                                 anchor.dir, gen->cross_index);
-      gen->wit_len_lane = board_get_wit_len_lane(gen->board, anchor.row,
-                                                 anchor.dir, gen->cross_index);
     }
     gen->last_anchor_col = anchor.last_anchor_col;
     gen->anchor_right_extension_set =
@@ -4169,7 +4357,7 @@ gen_record_scoring_plays_impl(MoveGen *gen, bool lazy) {
       gen_search_and_remember_anchor_play(gen, &anchor, kwg_root_node_index,
                                           anchor_play, anchor_play_key,
                                           anchor_play_held);
-    } else if (gen->move_record_type == MOVE_RECORD_BEST_SMALL) {
+    } else if (move_record_type_is_best_small(gen->move_record_type)) {
       recursive_gen_small(gen, anchor.col, kwg_root_node_index, anchor.col,
                           anchor.col, gen->dir == BOARD_HORIZONTAL_DIRECTION, 0,
                           1, 0);
@@ -4230,6 +4418,7 @@ void gen_record_pass(MoveGen *gen) {
     // Pass doesn't use any tiles — nothing to record.
     break;
   case MOVE_RECORD_BEST_SMALL:
+  case MOVE_RECORD_BEST_SMALL_FACE:
     if (gen->best_move_equity_or_score < EQUITY_PASS_VALUE) {
       // No scoring play was found; result is a pass.
       small_move_set_as_pass(gen->move_list->small_moves[0]);
@@ -4413,6 +4602,88 @@ void generate_tiles_played_in_lanes(const MoveGenArgs *args, uint64_t lane_mask,
   }
 }
 
+#ifndef NDEBUG
+// Asserts that entry, which answers for lane against the generation's best
+// so far, holds what a search of the whole lane finds, so that a search input
+// the key misses fails the tests: the lane's best play, or, when the entry's
+// search left anchors out, a play that only a play bounded by them outranks.
+static void gen_assert_lane_play(MoveGen *gen, const AnchorPlayEntry *entry,
+                                 int lane, uint32_t root) {
+  const BestSmallIncumbent incumbent = gen_set_aside_incumbent(gen);
+  gen->dir = lane / BOARD_DIM;
+  gen->current_row_index = lane % BOARD_DIM;
+  const Equity skipped_bound =
+      gen_search_lane_above_cutoff(gen, root, EQUITY_INITIAL_VALUE);
+  assert(skipped_bound == EQUITY_UNDEFINED_VALUE);
+  const AnchorPlayEntry lane_best = gen_best_small_entry(gen, entry->key);
+  gen_restore_incumbent(gen, &incumbent);
+  anchor_heap_reset(&gen->anchor_heap);
+  const bool same_play = entry->tiny_move == lane_best.tiny_move &&
+                         entry->value == lane_best.value &&
+                         entry->score == lane_best.score &&
+                         entry->play_length == lane_best.play_length &&
+                         entry->tiles_played == lane_best.tiles_played;
+  if (entry->skipped_bound == EQUITY_UNDEFINED_VALUE) {
+    assert(same_play);
+    return;
+  }
+  assert(same_play ||
+         (lane_best.tiny_move != 0 && lane_best.value <= entry->skipped_bound &&
+          (entry->tiny_move == 0 || entry->value <= lane_best.value)));
+}
+#endif
+
+// A canonical lane result includes its row and direction: a cached move
+// names its board coordinates. Prefetch all the requested lanes' entries
+// before reading them, as for the lane shadows.
+static void gen_record_cached_lane_bests(MoveGen *gen, uint64_t lane_mask) {
+  uint64_t lanes = lane_mask & ((UINT64_C(1) << (2 * BOARD_DIM)) - 1);
+  const uint64_t context_key = lane_shadow_context_key(gen);
+  const uint64_t field_mask = lane_shadow_field_mask();
+  const uint32_t root = kwg_get_root_node_index(gen->kwg);
+  uint64_t *keys = gen->lane_shadow_keys;
+  for (uint64_t remaining = lanes; remaining != 0; remaining &= remaining - 1) {
+    const int lane = lowest_set_bit_index_64(remaining);
+    if (gen->row_number_of_anchors_cache[lane] == 0) {
+      lanes &= ~(UINT64_C(1) << lane);
+      continue;
+    }
+    const int row = lane % BOARD_DIM;
+    const int dir = lane / BOARD_DIM;
+    // Anchor play keys are odd. Shift the lane's odd hash to give lane
+    // plays a disjoint set of nonzero keys in the same table.
+    keys[lane] =
+        lane_shadow_key(board_get_row_cache(gen->board_lanes, row, dir),
+                        context_key + (uint64_t)lane * LANE_HASH_MULTIPLIER,
+                        field_mask)
+        << 1;
+    __builtin_prefetch(
+        lane_shadow_cache_anchor_play(gen->lane_shadow_cache, keys[lane]));
+  }
+  for (; lanes != 0; lanes &= lanes - 1) {
+    const int lane = lowest_set_bit_index_64(lanes);
+    const uint64_t key = keys[lane];
+    AnchorPlayEntry *entry =
+        lane_shadow_cache_anchor_play(gen->lane_shadow_cache, key);
+    if (entry->key != key ||
+        entry->skipped_bound >= gen->best_move_equity_or_score) {
+      gen->dir = lane / BOARD_DIM;
+      gen->current_row_index = lane % BOARD_DIM;
+      const BestSmallIncumbent incumbent = gen_set_aside_incumbent(gen);
+      const Equity skipped_bound =
+          gen_search_lane_above_cutoff(gen, root, incumbent.cutoff);
+      *entry = gen_best_small_entry(gen, key);
+      entry->skipped_bound = skipped_bound;
+      gen_restore_incumbent(gen, &incumbent);
+    } else {
+#ifndef NDEBUG
+      gen_assert_lane_play(gen, entry, lane, root);
+#endif
+    }
+    gen_offer_cached_play(gen, entry);
+  }
+}
+
 bool generate_best_small_move_in_lanes(const MoveGenArgs *args,
                                        uint64_t lane_mask,
                                        const SmallMove *incumbent,
@@ -4420,9 +4691,10 @@ bool generate_best_small_move_in_lanes(const MoveGenArgs *args,
   MoveGen *gen = get_movegen();
   gen_count_movegen(gen);
   gen_load_position(gen, args);
-  assert(gen->move_record_type == MOVE_RECORD_BEST_SMALL);
+  assert(move_record_type_is_best_small(gen->move_record_type));
+  gen_set_best_small_ranking(gen, args);
   if (incumbent != NULL) {
-    // The incumbent is the best so far, so the anchor heap prunes against it
+    // The incumbent is the best so far, so the generator prunes against it
     // from the start and an equal-valued play must beat its tiny_move.
     *gen->move_list->small_moves[0] = *incumbent;
     gen->move_list->count = 1;
@@ -4430,6 +4702,11 @@ bool generate_best_small_move_in_lanes(const MoveGenArgs *args,
     gen->cutoff_equity_or_score = incumbent_value;
   }
   rack_copy(&gen->full_player_rack, &gen->player_rack);
+  if (gen->lane_shadow_cache != NULL && gen->best_small_canonical_ties &&
+      !gen->is_woadwage && !gen->stop_on_threshold) {
+    gen_record_cached_lane_bests(gen, lane_mask);
+    return gen->move_list->count > 0;
+  }
   anchor_heap_reset(&gen->anchor_heap);
   if (gen->lane_shadow_cache != NULL) {
     shadow_lanes_small_cached(gen, lane_mask);
@@ -4536,15 +4813,26 @@ static Equity gen_get_carried_move_equity(const MoveGen *gen, const Move *move,
     rack_take_letter(&leave, get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
   }
   Equity leave_value = 0;
-  if (!rack_is_empty(&leave)) {
+  if (gen->pool_shift_table != NULL) {
+    // The shifted leave map is already complete. Each group keeps its
+    // lowest bits for the copies still on the rack.
+    int map_idx = 0;
+    for (int bit = 0; bit < RACK_SIZE;) {
+      const MachineLetter ml = gen->rack_shift->bit_tiles[bit];
+      map_idx |= ((1 << rack_get_letter(&leave, ml)) - 1) << bit;
+      bit += rack_get_letter(rack, ml);
+    }
+    leave_value = gen->leave_map.leave_values[map_idx];
+  } else if (!rack_is_empty(&leave)) {
     leave_value = klv_get_leave_value(gen->klv, &leave);
   }
   return static_eval_get_move_equity_with_leave_value(
       &gen->ld, move, &leave, &gen->opponent_rack,
       gen->opening_move_word_penalties, gen->opening_move_letter_penalties,
-      pat_eval_context_get_active_classes(&gen->pat_eval_ctx),
-      &gen->pat_eval_ctx, gen->board_number_of_tiles_played,
-      gen->number_of_tiles_in_bag, leave_value);
+      pat_eval_context_get_active_classes(gen->pat_ctx), gen->pat_ctx,
+      gen->board_number_of_tiles_played, gen->number_of_tiles_in_bag,
+      leave_value,
+      gen->peg_adjust_by_tiles_played[move_get_tiles_played(move)]);
 }
 
 // Whether this generation can start from remembered moves and remember its
@@ -4631,16 +4919,16 @@ static uint64_t gen_get_skippable_lanes(const MoveGen *gen,
 // moves are found among the plays the generator would record, at the equity
 // it would record them with, and compare_moves breaks ties, so the
 // generation's best move is unchanged. Given lane_hashes, the lanes' bounds
-// that are moves of their lanes are such moves too, and it also drops the
-// lanes gen_get_skippable_lanes finds, by clearing their anchor counts.
-// Returns those lanes.
+// for bag_class that are moves of their lanes are such moves too, and it also
+// drops the lanes gen_get_skippable_lanes finds, by clearing their anchor
+// counts. Returns those lanes.
 static uint64_t gen_seed_carried_best_move(MoveGen *gen, BestMoveCarry *carry,
                                            const uint64_t *lane_hashes,
-                                           const Rack *rack) {
+                                           int bag_class, const Rack *rack) {
   CarriedRackFind found;
   const bool can_skip_lanes = lane_hashes != NULL;
   if (!best_move_carry_find(carry, rack, gen->player_index, lane_hashes,
-                            gen->number_of_tiles_in_bag, &found)) {
+                            bag_class, &found)) {
     return 0;
   }
   bool seeded = false;
@@ -4675,9 +4963,9 @@ static uint64_t gen_seed_carried_best_move(MoveGen *gen, BestMoveCarry *carry,
   }
   if (seeded) {
     gen_update_cutoff_equity_or_score(gen);
-    // With no target, target_equity_cutoff is read only by
+    // With no target, anchor_equity_cutoff is read only by
     // wmp_move_gen_add_anchors, which drops anchors whose bound is below it.
-    gen->target_equity_cutoff =
+    gen->anchor_equity_cutoff =
         move_get_equity(gen_get_readonly_best_move(gen));
   }
   for (int lane = 0; lane < BEST_MOVE_CARRY_NUM_LANES; lane++) {
@@ -4689,11 +4977,11 @@ static uint64_t gen_seed_carried_best_move(MoveGen *gen, BestMoveCarry *carry,
 }
 
 // Remembers the generation's best move for its rack, and given lane_hashes as
-// the bound of each lane it searched. Plays of one tile are not carried to
-// other boards: the generator records each in only one direction, and which
-// one depends on the board.
+// the bound, for bag_class, of each lane it searched. Plays of one tile are
+// not carried to other boards: the generator records each in only one
+// direction, and which one depends on the board.
 static void gen_remember_best_move(const MoveGen *gen, BestMoveCarry *carry,
-                                   const uint64_t *lane_hashes,
+                                   const uint64_t *lane_hashes, int bag_class,
                                    uint64_t skipped_lanes, const Rack *rack) {
   const Move *best_move = gen_get_readonly_best_move(gen);
   if (move_get_equity(best_move) == EQUITY_INITIAL_VALUE) {
@@ -4732,7 +5020,7 @@ static void gen_remember_best_move(const MoveGen *gen, BestMoveCarry *carry,
   }
   best_move_carry_add(carry, rack, gen->player_index,
                       carry_move ? &carried : NULL, best_move, lane_hashes,
-                      searched_lanes, gen->number_of_tiles_in_bag);
+                      searched_lanes, bag_class);
 }
 
 // Drops the anchors of the lanes in skip_lanes (MoveGenArgs.skip_lanes).
@@ -4762,6 +5050,61 @@ void gen_hash_game_lanes(const Game *game, int player_index,
   }
 }
 
+typedef struct ShiftedSubrackPart {
+  BitRack rack;
+  Equity score;
+} ShiftedSubrackPart;
+
+// The subsets of a short consecutive run of tiles. Two such lookups give a
+// full subrack without recursively enumerating it and its leave again.
+static void gen_shifted_subrack_parts(const MoveGen *gen, int start, int bits,
+                                      ShiftedSubrackPart *parts) {
+  parts[0] = (ShiftedSubrackPart){.rack = bit_rack_create_empty(), .score = 0};
+  for (int bit = 0; bit < bits; bit++) {
+    const MachineLetter ml = gen->rack_shift->bit_tiles[start + bit];
+    BitRack tile = bit_rack_create_empty();
+    bit_rack_add_letter(&tile, ml);
+    const Equity score = ld_get_score(&gen->ld, ml);
+    const int count = 1 << bit;
+    for (int idx = 0; idx < count; idx++) {
+      parts[count + idx] = parts[idx];
+      bit_rack_add_bit_rack(&parts[count + idx].rack, &tile);
+      parts[count + idx].score += score;
+    }
+  }
+}
+
+static void gen_set_shifted_subracks(MoveGen *gen, bool cache_hit) {
+  const PoolShiftRack *rack_shift = gen->rack_shift;
+  WMPMoveGen *wgen = &gen->wmp_move_gen;
+  const int low_bits = RACK_SIZE / 2;
+  const int low_mask = (1 << low_bits) - 1;
+  ShiftedSubrackPart low[1 << (RACK_SIZE / 2)];
+  ShiftedSubrackPart high[1 << (RACK_SIZE - RACK_SIZE / 2)];
+  if (!cache_hit) {
+    gen_shifted_subrack_parts(gen, 0, low_bits, low);
+    gen_shifted_subrack_parts(gen, low_bits, RACK_SIZE - low_bits, high);
+  }
+  memset(wgen->count_by_size, 0, sizeof(wgen->count_by_size));
+  for (int played = 0; played < rack_shift->count; played++) {
+    const int size = rack_shift->sizes[played];
+    const int slot =
+        subracks_get_combination_offset(size) + wgen->count_by_size[size]++;
+    const int kept = rack_shift->map_indices[rack_shift->count - 1 - played];
+    wgen->nonplaythrough_leave_values[slot] = gen->leave_map.leave_values[kept];
+    if (!cache_hit) {
+      const int mask = rack_shift->map_indices[played];
+      const ShiftedSubrackPart *left = &low[mask & low_mask];
+      const ShiftedSubrackPart *right = &high[mask >> low_bits];
+      wgen->nonplaythrough_infos[slot].wmp_entry = WMP_ENTRY_UNRESOLVED;
+      wgen->nonplaythrough_infos[slot].subrack = left->rack;
+      bit_rack_add_bit_rack(&wgen->nonplaythrough_infos[slot].subrack,
+                            &right->rack);
+      wgen->nonplaythrough_tile_score_sums[slot] = left->score + right->score;
+    }
+  }
+}
+
 void generate_moves(const MoveGenArgs *args) {
   MoveGen *gen = get_movegen();
   gen_count_movegen(gen);
@@ -4781,9 +5124,10 @@ void generate_moves(const MoveGenArgs *args) {
       }
       return; // No pass recording needed
     }
-  } else if (gen->move_record_type == MOVE_RECORD_BEST_SMALL) {
+  } else if (move_record_type_is_best_small(gen->move_record_type)) {
     // BEST_SMALL uses small shadow and small recursive_gen paths that skip
     // leave_map, WMP, and wordsmog operations entirely.
+    gen_set_best_small_ranking(gen, args);
     gen_shadow_small(gen);
     gen_record_scoring_plays(gen);
   } else {
@@ -4815,9 +5159,19 @@ void generate_moves(const MoveGenArgs *args) {
       const uint32_t subrack_slot = bit_rack_get_bucket_index(
           &wgen->player_bit_rack, MOVEGEN_SUBRACK_CACHE_SIZE);
       SubrackEnumCacheEntry *subrack_entry = &gen->subrack_cache[subrack_slot];
-      const bool subrack_cache_hit =
+      bool subrack_cache_hit =
           leaves_are_populated && subrack_entry->valid &&
           bit_rack_equals(&subrack_entry->key, &wgen->player_bit_rack);
+      const bool pool_shifted = gen->pool_shift_table != NULL;
+      if (pool_shifted) {
+        // Also the entries pool-shifted generations stored (see
+        // MoveGen.pool_shift_subrack_epochs).
+        subrack_cache_hit =
+            bit_rack_equals(&subrack_entry->key, &wgen->player_bit_rack) &&
+            (subrack_entry->valid ||
+             gen->pool_shift_subrack_epochs[subrack_slot] ==
+                 gen->subrack_cache_epoch + 1);
+      }
       if (subrack_cache_hit) {
         // Restore the enumeration output and whichever per-subrack WMP
         // entries prior occurrences of this rack actually needed.
@@ -4834,6 +5188,9 @@ void generate_moves(const MoveGenArgs *args) {
                subrack_entry->tile_score_sums,
                sizeof(subrack_entry->tile_score_sums));
       }
+      if (pool_shifted) {
+        gen_set_shifted_subracks(gen, subrack_cache_hit);
+      }
       if (leaves_are_populated) {
         wgen->nonplaythrough_wmp_entry_cache = subrack_entry->wmp_entries;
       }
@@ -4843,11 +5200,30 @@ void generate_moves(const MoveGenArgs *args) {
         // bounds and actually needs that subrack's words.
         wmp_move_gen_check_nonplaythrough_existence_with_rit(
             wgen, check_leaves, &gen->leave_map, gen->rit_entry,
-            /*subracks_precomputed=*/subrack_cache_hit);
+            /*subracks_precomputed=*/subrack_cache_hit || pool_shifted);
+        if (pool_shifted) {
+          // The RIT's best leave of each size among the subracks with a word
+          // is without the shift. Bound the shifted best from above: by the
+          // RIT's plus the largest shift of the size, and by the best
+          // shifted leave of the size over every subrack.
+          for (int leave_size = 0; leave_size <= RACK_SIZE; leave_size++) {
+            const Equity rit_best =
+                wgen->nonplaythrough_best_leave_values[leave_size];
+            if (rit_best <= EQUITY_MIN_VALUE) {
+              continue;
+            }
+            Equity bound =
+                rit_best + gen->pool_shift_max_by_leave_size[leave_size];
+            if (gen->best_leaves[leave_size] < bound) {
+              bound = gen->best_leaves[leave_size];
+            }
+            wgen->nonplaythrough_best_leave_values[leave_size] = bound;
+          }
+        }
       } else {
         wmp_move_gen_check_nonplaythrough_existence(
             wgen, check_leaves, &gen->leave_map,
-            /*subracks_precomputed=*/subrack_cache_hit,
+            /*subracks_precomputed=*/subrack_cache_hit || pool_shifted,
             /*wmp_entries_precomputed=*/subrack_cache_hit);
       }
       if (!subrack_cache_hit && leaves_are_populated) {
@@ -4868,6 +5244,12 @@ void generate_moves(const MoveGenArgs *args) {
         memcpy(subrack_entry->tile_score_sums,
                wgen->nonplaythrough_tile_score_sums,
                sizeof(subrack_entry->tile_score_sums));
+        if (pool_shifted) {
+          // The leave values just stored carry this generation's shift.
+          subrack_entry->valid = false;
+          gen->pool_shift_subrack_epochs[subrack_slot] =
+              gen->subrack_cache_epoch + 1;
+        }
       }
     }
 
@@ -4891,19 +5273,29 @@ void generate_moves(const MoveGenArgs *args) {
     const bool carry_best_moves = gen_can_carry_best_moves(gen, args);
     uint64_t lane_hash_storage[2 * BOARD_DIM];
     const uint64_t *lane_hashes = NULL;
+    // The lanes' bounds are kept by the mover's class for the real bag: with
+    // a pre-endgame adjustment a move's equity depends on it.
+    int bag_class = 0;
     uint64_t skipped_lanes = 0;
     if (carry_best_moves) {
       // With PAT a move's equity reads more of the board than its own lane,
       // so no lane is skipped or bounded. Hashed before
       // gen_seed_carried_best_move clears anchor counts, so that skipped
       // lanes keep their hashes.
-      if (!gen_pat_is_active(gen) &&
+      // Nor with the pool shift, where a move's equity depends on the pool,
+      // which a lane's hash does not hold.
+      if (!gen_pat_is_active(gen) && gen->pool_shift_table == NULL &&
           best_move_carry_skips_lanes(args->best_move_carry)) {
         gen_hash_lanes(gen, lane_hash_storage);
         lane_hashes = lane_hash_storage;
+        bag_class =
+            peg_adjust_get_bag_class(player_get_peg_adjust(game_get_player(
+                                         args->game, gen->player_index)),
+                                     game_get_real_bag_size(args->game));
       }
-      skipped_lanes = gen_seed_carried_best_move(
-          gen, args->best_move_carry, lane_hashes, &gen->player_rack);
+      skipped_lanes =
+          gen_seed_carried_best_move(gen, args->best_move_carry, lane_hashes,
+                                     bag_class, &gen->player_rack);
     }
     if (args->skip_lanes != 0) {
       gen_skip_lanes(gen, args->skip_lanes);
@@ -4915,7 +5307,7 @@ void generate_moves(const MoveGenArgs *args) {
     }
     gen_record_scoring_plays(gen);
     if (carry_best_moves) {
-      gen_remember_best_move(gen, args->best_move_carry, lane_hashes,
+      gen_remember_best_move(gen, args->best_move_carry, lane_hashes, bag_class,
                              skipped_lanes, &gen->player_rack);
     }
   }

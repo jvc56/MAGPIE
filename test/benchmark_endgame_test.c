@@ -1096,7 +1096,7 @@ void test_endgame_root_bench(void) {
   const int threads = env_int("MAGPIE_ROOT_THREADS", 1);
   char settings[256];
   (void)snprintf(settings, sizeof(settings),
-                 "set -lex CSW24 -threads %d -wmp true -rit true -wit true "
+                 "set -lex CSW24 -threads %d -wmp true -rit true "
                  "-s1 equity -s2 equity",
                  threads);
   Config *config = config_create_or_die(settings);

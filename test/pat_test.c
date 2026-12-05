@@ -20,6 +20,7 @@
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/pat.h"
+#include "../src/ent/pat_board_cache.h"
 #include "../src/ent/pat_eval.h"
 #include "../src/ent/pat_features.h"
 #include "../src/ent/pat_file.h"
@@ -29,11 +30,13 @@
 #include "../src/ent/players_data.h"
 #include "../src/ent/rack.h"
 #include "../src/ent/static_eval.h"
+#include "../src/ent/validated_move.h"
 #include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/pat_gen.h"
+#include "../src/str/move_string.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "pat_test_util.h"
@@ -1742,6 +1745,447 @@ static void test_pat_path_parity(void) {
   pat_path_parity_run(2000.0);
 }
 
+enum {
+  // test_pat_unknown_racks: its seeded self-play games, the plies from one
+  // position it checks to the next while the bag holds more than a rack, the
+  // moves of a position it enters as text, and the capacity of its move
+  // lists, which hold every move.
+  PAT_UNKNOWN_RACKS_GAMES = 8,
+  PAT_UNKNOWN_RACKS_PLY_STRIDE = 3,
+  PAT_UNKNOWN_RACKS_VALIDATED_MOVES = 10,
+  PAT_UNKNOWN_RACKS_LIST_CAPACITY = 100000,
+};
+
+// The scratch move lists and the counts of test_pat_unknown_racks.
+typedef struct PATUnknownRacksCheck {
+  MoveList *expected_list;
+  MoveList *actual_list;
+  MoveList *best_list;
+  int moves_validated;
+  int moves_from_context;
+} PATUnknownRacksCheck;
+
+// Returns all but the first tiles_kept tiles of a player's rack to the bag,
+// where a game keeps the tiles of a rack that is not known, or known only in
+// part.
+static void keep_rack_tiles(const Game *game, int player_index,
+                            int tiles_kept) {
+  Bag *bag = game_get_bag(game);
+  Rack *rack = player_get_rack(game_get_player(game, player_index));
+  const int player_draw_index = game_get_player_draw_index(game, player_index);
+  const int dist_size = rack_get_dist_size(rack);
+  int tiles_seen = 0;
+  for (int ml = 0; ml < dist_size; ml++) {
+    const int number_of_letter = rack_get_letter(rack, (MachineLetter)ml);
+    for (int letter_idx = 0; letter_idx < number_of_letter; letter_idx++) {
+      if (tiles_seen >= tiles_kept) {
+        rack_take_letter(rack, (MachineLetter)ml);
+        bag_add_letter(bag, (MachineLetter)ml, player_draw_index);
+      }
+      tiles_seen++;
+    }
+  }
+}
+
+// The position of the player on turn with only the first player_tiles_kept
+// tiles of that player's rack and the first opponent_tiles_kept tiles of the
+// opponent's known. The caller destroys it.
+static Game *create_partly_known_position(const Game *game,
+                                          int player_tiles_kept,
+                                          int opponent_tiles_kept) {
+  const int player_index = game_get_player_on_turn_index(game);
+  Game *position = game_duplicate(game);
+  keep_rack_tiles(position, player_index, player_tiles_kept);
+  keep_rack_tiles(position, 1 - player_index, opponent_tiles_kept);
+  return position;
+}
+
+// The same position for players without PAT weights. The caller destroys it.
+static Game *create_position_without_pat(const Game *game) {
+  Game *position = game_duplicate(game);
+  player_set_pat(game_get_player(position, 0), NULL);
+  player_set_pat(game_get_player(position, 1), NULL);
+  return position;
+}
+
+// Every move of the player on turn, best first.
+static void generate_all_moves_sorted(const Game *game, MoveList *move_list) {
+  const MoveGenArgs args = {
+      .game = game,
+      .move_list = move_list,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&args);
+  assert(move_list_get_count(move_list) < PAT_UNKNOWN_RACKS_LIST_CAPACITY);
+  move_list_sort_moves(move_list);
+}
+
+// The equity that validating a move's text for the player on turn gives it.
+static Equity get_validated_equity(const Game *game, const Move *move) {
+  StringBuilder *move_string = string_builder_create();
+  string_builder_add_ucgi_move(move_string, move, game_get_board(game),
+                               game_get_ld(game));
+  ValidatedMoves *validated_moves = validated_moves_create_and_assert_status(
+      game, game_get_player_on_turn_index(game),
+      string_builder_peek(move_string), true, true, ERROR_STATUS_SUCCESS);
+  assert(validated_moves_get_number_of_moves(validated_moves) == 1);
+  const Equity equity =
+      move_get_equity(validated_moves_get_move(validated_moves, 0));
+  validated_moves_destroy(validated_moves);
+  string_builder_destroy(move_string);
+  return equity;
+}
+
+// Two positions of one board give the player on turn the same moves with the
+// same equities: every move, the best move recorded alone, and moves spread
+// over the list entered as text (passes aside: validation gives a pass a
+// fixed value). The lists of check are left holding the positions' moves,
+// best first.
+static void assert_same_moves_and_equities(const Game *expected_game,
+                                           Game *actual_game,
+                                           PATUnknownRacksCheck *check) {
+  generate_all_moves_sorted(expected_game, check->expected_list);
+  generate_all_moves_sorted(actual_game, check->actual_list);
+  const int count = move_list_get_count(check->expected_list);
+  assert(count == move_list_get_count(check->actual_list));
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    const Move *expected_move =
+        move_list_get_move(check->expected_list, move_idx);
+    const Move *actual_move = move_list_get_move(check->actual_list, move_idx);
+    assert(compare_moves_without_equity(expected_move, actual_move, true) ==
+           -1);
+    assert(move_get_equity(expected_move) == move_get_equity(actual_move));
+  }
+
+  const Move *best_move = get_top_equity_move(actual_game, check->best_list);
+  const Move *top_move = move_list_get_move(check->actual_list, 0);
+  assert(move_get_equity(best_move) == move_get_equity(top_move));
+  assert(compare_moves_without_equity(best_move, top_move, true) == -1);
+
+  int step = count / PAT_UNKNOWN_RACKS_VALIDATED_MOVES;
+  if (step < 1) {
+    step = 1;
+  }
+  for (int move_idx = 0; move_idx < count; move_idx += step) {
+    const Move *move = move_list_get_move(check->expected_list, move_idx);
+    if (move_get_type(move) == GAME_EVENT_PASS) {
+      continue;
+    }
+    assert(get_validated_equity(expected_game, move) ==
+           get_validated_equity(actual_game, move));
+    check->moves_validated++;
+  }
+}
+
+// The equities of with_list, every move of a position on a board with tiles,
+// are those of the mover's weights loaded by hand with a full rack for the
+// opponent and real_bag tiles in the bag: each move gets its equity without
+// the weights plus that term. The pass is left out: the generator gives it a
+// fixed equity. without_list is scratch space. Returns the number of moves
+// checked.
+static int assert_equities_of_real_bag(const Game *game, int real_bag,
+                                       const MoveList *with_list,
+                                       MoveList *without_list) {
+  Game *position_without_pat = create_position_without_pat(game);
+  generate_all_moves_sorted(position_without_pat, without_list);
+  game_destroy(position_without_pat);
+
+  const int mover_index = game_get_player_on_turn_index(game);
+  const Player *mover = game_get_player(game, mover_index);
+  const Player *opponent = game_get_player(game, 1 - mover_index);
+  PATEvalContext *pat_eval_ctx = malloc_or_die(sizeof(PATEvalContext));
+  pat_eval_context_load(
+      pat_eval_ctx, player_get_pat(mover),
+      board_get_readonly_lanes(
+          game_get_board(game),
+          board_get_cross_set_index(
+              game_get_data_is_shared(game, PLAYERS_DATA_TYPE_KWG),
+              mover_index)),
+      game_get_ld(game), player_get_rack(mover), PAT_CLASS_MASK_ALL, RACK_SIZE);
+  pat_eval_context_set_kwg(pat_eval_ctx, player_get_kwg(mover),
+                           GAME_VARIANT_CLASSIC);
+  pat_eval_context_set_utility(
+      pat_eval_ctx,
+      equity_to_int(player_get_score(mover) - player_get_score(opponent)),
+      real_bag);
+
+  // The lists hold the same moves, in the orders of their own equities.
+  const int count = move_list_get_count(with_list);
+  assert(count == move_list_get_count(without_list));
+  int moves_checked = 0;
+  for (int with_idx = 0; with_idx < count; with_idx++) {
+    const Move *with_move = move_list_get_move(with_list, with_idx);
+    if (move_get_type(with_move) == GAME_EVENT_PASS) {
+      continue;
+    }
+    int without_idx = 0;
+    while (without_idx < count &&
+           compare_moves_without_equity(
+               with_move, move_list_get_move(without_list, without_idx),
+               true) != -1) {
+      without_idx++;
+    }
+    assert(without_idx < count);
+    Rack leave;
+    get_leave_for_move(with_move, game, &leave);
+    assert(move_get_equity(with_move) ==
+           move_get_equity(move_list_get_move(without_list, without_idx)) +
+               pat_eval_move_penalty(pat_eval_ctx, with_move, &leave));
+    moves_checked++;
+  }
+  free(pat_eval_ctx);
+  return moves_checked;
+}
+
+// The position of game, which knows both racks and counts real_bag tiles in
+// its bag, with only the first player_tiles_kept tiles of the mover's rack
+// and the first opponent_tiles_kept tiles of the opponent's known. While the
+// real bag holds tiles its moves and equities are those of the position with
+// all of the opponent's rack known, and with part of the mover's rack known,
+// where no position knows more, also those of weights loaded by hand. Once
+// the real bag is empty they are those of the same position without PAT.
+static void assert_partly_known_position(const Game *game, int real_bag,
+                                         int player_tiles_kept,
+                                         int opponent_tiles_kept,
+                                         PATUnknownRacksCheck *check) {
+  const int player_index = game_get_player_on_turn_index(game);
+  const int player_tiles = rack_get_total_letters(
+      player_get_rack(game_get_player(game, player_index)));
+  const int opponent_tiles = rack_get_total_letters(
+      player_get_rack(game_get_player(game, 1 - player_index)));
+  Game *position = create_partly_known_position(game, player_tiles_kept,
+                                                opponent_tiles_kept);
+  assert(game_get_real_bag_size(position) == real_bag);
+  Game *expected_position =
+      real_bag > 0 ? create_partly_known_position(game, player_tiles_kept,
+                                                  opponent_tiles)
+                   : create_position_without_pat(position);
+  assert_same_moves_and_equities(expected_position, position, check);
+  if (real_bag > 0 && player_tiles_kept < player_tiles &&
+      board_get_tiles_played(game_get_board(game)) > 0) {
+    check->moves_from_context += assert_equities_of_real_bag(
+        position, real_bag, check->actual_list, check->expected_list);
+  }
+  game_destroy(expected_position);
+  game_destroy(position);
+}
+
+// PAT reads two facts about what the mover cannot see: the size of the
+// opponent's rack, which caps how far a threat reaches, and the tiles in the
+// bag, for its gate and its utility correction. Neither changes with how
+// many of those tiles the game knows: a game keeps the tiles of a rack that
+// is not known, or known only in part, in its bag, as in a position entered
+// with one rack. Positions of games played with both racks known are given
+// again with the opponent's rack not known, with half of it known, and with
+// half of the mover's rack and none of the opponent's known. Each has the
+// moves and equities that assert_partly_known_position names, in the move
+// generator and for moves entered as text; the first position of each game
+// with an empty bag is checked too, however many tiles the game's bag holds
+// by then.
+static void test_pat_unknown_racks(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
+      "-winpct winpct_english -wmp true");
+  // Heavy weights on every channel and a utility correction far stronger
+  // than any file uses, so that a wrong reach or a wrong bag changes
+  // equities.
+  PATWeights *pat = pat_create_zeroed("unknown_racks");
+  for (int feature_index = 0; feature_index < PAT_NUM_FEATURES;
+       feature_index++) {
+    pat_set_weight(pat, feature_index, -40 - 3 * (feature_index % 7));
+  }
+  pat_set_combine_gamma(pat, 0.5);
+  pat_set_lexicon_floaters(pat, true);
+  pat_set_signed_through(pat, true);
+  pat_set_utility_adjust(pat, 2000.0, config_get_win_pcts(config));
+  PlayersData *players_data = config_get_players_data(config);
+  players_data_set_data(players_data, PLAYERS_DATA_TYPE_PAT, 0, pat);
+  players_data_set_data(players_data, PLAYERS_DATA_TYPE_PAT, 1, pat);
+  players_data_set_is_shared(players_data, PLAYERS_DATA_TYPE_PAT, true);
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0");
+  Game *game = config_get_game(config);
+  pat_prepare_hook_flex(pat, player_get_kwg(game_get_player(game, 0)),
+                        game_get_ld(game));
+  for (int player_index = 0; player_index < 2; player_index++) {
+    player_update(players_data, game_get_player(game, player_index));
+  }
+  assert(player_get_pat(game_get_player(game, 0)) == pat);
+
+  PATUnknownRacksCheck check = {
+      .expected_list = move_list_create(PAT_UNKNOWN_RACKS_LIST_CAPACITY),
+      .actual_list = move_list_create(PAT_UNKNOWN_RACKS_LIST_CAPACITY),
+      .best_list = move_list_create(1),
+      .moves_validated = 0,
+      .moves_from_context = 0,
+  };
+  int positions_with_bag = 0;
+  int positions_without_bag = 0;
+  for (int game_idx = 0; game_idx < PAT_UNKNOWN_RACKS_GAMES; game_idx++) {
+    game_reset(game);
+    game_seed(game, 7000000ULL + (uint64_t)game_idx);
+    draw_starting_racks(game);
+    bool empty_bag_checked = false;
+    for (int ply = 0; !game_over(game); ply++) {
+      // Both racks are full while the bag holds tiles, so the game's bag is
+      // the real bag here.
+      const int real_bag = bag_get_letters(game_get_bag(game));
+      assert(game_get_real_bag_size(game) == real_bag);
+      const bool check_position =
+          real_bag > 0 ? (ply % PAT_UNKNOWN_RACKS_PLY_STRIDE == 0 ||
+                          real_bag <= RACK_SIZE)
+                       : !empty_bag_checked;
+      if (check_position) {
+        const int player_index = game_get_player_on_turn_index(game);
+        const int player_tiles = rack_get_total_letters(
+            player_get_rack(game_get_player(game, player_index)));
+        const int opponent_tiles = rack_get_total_letters(
+            player_get_rack(game_get_player(game, 1 - player_index)));
+        assert_partly_known_position(game, real_bag, player_tiles, 0, &check);
+        if (opponent_tiles > 1) {
+          assert_partly_known_position(game, real_bag, player_tiles,
+                                       opponent_tiles / 2, &check);
+        }
+        if (player_tiles > 1) {
+          assert_partly_known_position(game, real_bag, (player_tiles + 1) / 2,
+                                       0, &check);
+        }
+        if (real_bag > 0) {
+          positions_with_bag++;
+        } else {
+          positions_without_bag++;
+          empty_bag_checked = true;
+        }
+      }
+      // The games are played without the heavy weights, under which passing
+      // beats every opening play.
+      player_set_pat(game_get_player(game, 0), NULL);
+      player_set_pat(game_get_player(game, 1), NULL);
+      play_move(get_top_equity_move(game, check.best_list), game, NULL);
+      player_set_pat(game_get_player(game, 0), pat);
+      player_set_pat(game_get_player(game, 1), pat);
+    }
+  }
+  printf("PAT unknown racks: %d positions with tiles in the bag, %d without, "
+         "%d moves entered as text, %d moves against weights loaded by hand\n",
+         positions_with_bag, positions_without_bag, check.moves_validated,
+         check.moves_from_context);
+  assert(positions_with_bag > 0);
+  assert(positions_without_bag > 0);
+  assert(check.moves_validated > 0);
+  assert(check.moves_from_context > 0);
+  move_list_destroy(check.expected_list);
+  move_list_destroy(check.actual_list);
+  move_list_destroy(check.best_list);
+  config_destroy(config);
+}
+
+// A player is on auto until a pat option sets it: it has its lexicon's
+// weights, on the standard board and when the data has them. A player given
+// a name or none keeps it, through a change of lexicon, until auto.
+static void test_pat_default_weights(void) {
+  Config *config = config_create_or_die("set -pat auto -lex CSW21");
+  const PlayersData *players_data = config_get_players_data(config);
+  StringBuilder *settings = string_builder_create();
+  // NOLINTNEXTLINE(misc-redundant-expression)
+  if (BOARD_DIM != DEFAULT_BOARD_DIM) {
+    assert(players_data_get_pat(players_data, 0) == NULL);
+    assert(players_data_get_pat(players_data, 1) == NULL);
+    string_builder_destroy(settings);
+    config_destroy(config);
+    return;
+  }
+  for (int player_index = 0; player_index < 2; player_index++) {
+    assert(players_data_get_pat(players_data, player_index) != NULL);
+    assert_strings_equal(players_data_get_data_name(
+                             players_data, PLAYERS_DATA_TYPE_PAT, player_index),
+                         "CSW21");
+  }
+  // Auto is not saved, so that the weights go on following the lexicon;
+  // the full settings say it.
+  config_add_saved_settings_to_string_builder(config, settings);
+  assert(strstr(string_builder_peek(settings), "-pat1") == NULL);
+  string_builder_clear(settings);
+  config_add_settings_to_string_builder(config, settings);
+  assert(strstr(string_builder_peek(settings), " -pat1 auto") != NULL);
+  assert(strstr(string_builder_peek(settings), " -pat2 auto") != NULL);
+  // The weights follow the lexicon.
+  load_and_exec_config_or_die(config, "set -lex NWL20");
+  assert_strings_equal(
+      players_data_get_data_name(players_data, PLAYERS_DATA_TYPE_PAT, 0),
+      "NWL20");
+  // Weights that cannot be loaded are an error, which leaves both players
+  // as they were: on auto, with weights that follow the lexicon.
+  assert_config_exec_status(config, "set -pat no_such_weights",
+                            ERROR_STATUS_FILEPATH_FILE_NOT_FOUND);
+  load_and_exec_config_or_die(config, "set -lex CSW21");
+  for (int player_index = 0; player_index < 2; player_index++) {
+    assert_strings_equal(players_data_get_data_name(
+                             players_data, PLAYERS_DATA_TYPE_PAT, player_index),
+                         "CSW21");
+  }
+  string_builder_clear(settings);
+  config_add_saved_settings_to_string_builder(config, settings);
+  assert(strstr(string_builder_peek(settings), "-pat1") == NULL);
+  load_and_exec_config_or_die(config, "set -lex NWL20");
+  // One player's weights named, and the other's left to the lexicon.
+  load_and_exec_config_or_die(config, "set -pat1 none");
+  assert(players_data_get_pat(players_data, 0) == NULL);
+  assert(players_data_get_pat(players_data, 1) != NULL);
+  load_and_exec_config_or_die(config, "set -lex CSW21");
+  assert(players_data_get_pat(players_data, 0) == NULL);
+  assert_strings_equal(
+      players_data_get_data_name(players_data, PLAYERS_DATA_TYPE_PAT, 1),
+      "CSW21");
+  // A settings file keeps a named choice, and a config that loads it has
+  // the choice again.
+  string_builder_clear(settings);
+  config_add_saved_settings_to_string_builder(config, settings);
+  assert(strstr(string_builder_peek(settings), "-pat1 none") != NULL);
+  assert(strstr(string_builder_peek(settings), "-pat2") == NULL);
+  Config *reloaded = config_create_or_die("set -pat default");
+  load_and_exec_config_or_die(reloaded, string_builder_peek(settings));
+  assert(players_data_get_pat(config_get_players_data(reloaded), 0) == NULL);
+  assert(players_data_get_pat(config_get_players_data(reloaded), 1) != NULL);
+  config_destroy(reloaded);
+  // Named weights stay through a change of lexicon.
+  load_and_exec_config_or_die(config, "set -pat CSW21 -lex NWL20");
+  for (int player_index = 0; player_index < 2; player_index++) {
+    assert_strings_equal(players_data_get_data_name(
+                             players_data, PLAYERS_DATA_TYPE_PAT, player_index),
+                         "CSW21");
+  }
+  string_builder_clear(settings);
+  config_add_saved_settings_to_string_builder(config, settings);
+  assert(strstr(string_builder_peek(settings), "-pat1 CSW21") != NULL);
+  assert(strstr(string_builder_peek(settings), "-pat2 CSW21") != NULL);
+  // And auto returns them to it, a player at a time; 'default' is accepted
+  // for auto.
+  load_and_exec_config_or_die(config, "set -pat1 AUTO");
+  assert_strings_equal(
+      players_data_get_data_name(players_data, PLAYERS_DATA_TYPE_PAT, 0),
+      "NWL20");
+  assert_strings_equal(
+      players_data_get_data_name(players_data, PLAYERS_DATA_TYPE_PAT, 1),
+      "CSW21");
+  string_builder_clear(settings);
+  config_add_saved_settings_to_string_builder(config, settings);
+  assert(strstr(string_builder_peek(settings), "-pat1") == NULL);
+  assert(strstr(string_builder_peek(settings), "-pat2 CSW21") != NULL);
+  load_and_exec_config_or_die(config, "set -pat2 default");
+  for (int player_index = 0; player_index < 2; player_index++) {
+    assert_strings_equal(players_data_get_data_name(
+                             players_data, PLAYERS_DATA_TYPE_PAT, player_index),
+                         "NWL20");
+  }
+  string_builder_destroy(settings);
+  config_destroy(config);
+}
+
 // The per-player PAT options land in players_data, and the global form sets
 // both players unless a per-player one overrides it.
 static void test_pat_usage_options(void) {
@@ -1751,17 +2195,22 @@ static void test_pat_usage_options(void) {
     assert(players_data_get_pat_rollout_disabled_classes_mask(
                config_get_players_data(default_config), player_index) ==
            (PAT_CLASS_MASK_ALL & ~PAT_CLASS_MASK_ROLLOUT_DEFAULT));
+    // And to board-only PAT.
+    assert(!players_data_get_pat_rollout_exact(
+        config_get_players_data(default_config), player_index));
   }
   config_destroy(default_config);
   Config *config = config_create_or_die(
       "set -lex CSW21 -patcand false -patcand2 true -patrollout1 false "
       "-patclasses dws,tws -patrolloutclasses tws,windows "
-      "-patrolloutclasses2 all");
+      "-patrolloutclasses2 all -patrolloutfast false -patrolloutfast2 true");
   const PlayersData *players_data = config_get_players_data(config);
   assert(players_data_get_pat_candidates_disabled(players_data, 0));
   assert(!players_data_get_pat_candidates_disabled(players_data, 1));
   assert(players_data_get_pat_rollout_disabled(players_data, 0));
   assert(!players_data_get_pat_rollout_disabled(players_data, 1));
+  assert(players_data_get_pat_rollout_exact(players_data, 0));
+  assert(!players_data_get_pat_rollout_exact(players_data, 1));
   for (int player_index = 0; player_index < 2; player_index++) {
     assert(players_data_get_pat_disabled_classes_mask(players_data,
                                                       player_index) ==
@@ -1855,6 +2304,110 @@ static void test_pat_candidates_option(void) {
 // are the unscaled ones; at a late position with late scale 0 they are
 // the no-PAT ones, best move included, which also exercises the scaled
 // pruning bounds.
+enum {
+  PAT_BOARD_CACHE_TEST_MOVES = 20000,
+};
+
+// Board-only PAT keeps each move's term in the player's board cache, under
+// a key made from the move (see gen_pat_contender_equity). An exchange is
+// recorded as a move at row 0, column 0, across, so a play of the same tiles
+// that starts on the board's first square must not find the exchange's term
+// under its key. BILLOWY from that square is the best play here, and
+// exchanging the same seven tiles is the first move a generation values.
+static void test_pat_board_cache_exchange_and_first_square_play(void) {
+  const char *wmp_settings[] = {"true", "false"};
+  const size_t number_of_wmp_settings =
+      sizeof(wmp_settings) / sizeof(wmp_settings[0]);
+  for (size_t wmp_idx = 0; wmp_idx < number_of_wmp_settings; wmp_idx++) {
+    char *settings = get_formatted_string(
+        "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -wmp %s",
+        wmp_settings[wmp_idx]);
+    Config *config = config_create_or_die(settings);
+    free(settings);
+    PATWeights *pat = pat_create_zeroed("board_cache_test");
+    for (int feature_index = 0; feature_index < PAT_NUM_FEATURES;
+         feature_index++) {
+      pat_set_weight(pat, feature_index, -30 - 2 * (feature_index % 5));
+    }
+    // Ownership transfers to players_data.
+    players_data_set_data(config_get_players_data(config),
+                          PLAYERS_DATA_TYPE_PAT, 0, pat);
+    // EAR down from the second square of the first column: BILLOWY across
+    // the first row makes BEAR.
+    load_and_exec_config_or_die(
+        config, "cgp 15/E14/A14/R14/15/15/15/15/15/15/15/15/15/15/15 "
+                "BILLOWY/ 0/0 0");
+    Game *game = config_get_game(config);
+    Player *player = game_get_player(game, 0);
+    assert(game_get_player_on_turn_index(game) == 0);
+    PATBoardCache *board_cache = pat_board_cache_create();
+    player_set_pat_board_cache(player, board_cache);
+
+    MoveList *best_move_list = move_list_create(1);
+    Move best_move;
+    move_copy(&best_move, get_top_equity_move(game, best_move_list));
+
+    // A generation that records every move takes no term from the cache.
+    MoveList *all_moves = move_list_create(PAT_BOARD_CACHE_TEST_MOVES);
+    const MoveGenArgs all_moves_args = {
+        .game = game,
+        .move_list = all_moves,
+        .move_record_type = MOVE_RECORD_ALL,
+        .move_sort_type = MOVE_SORT_EQUITY,
+        .override_kwg = NULL,
+        .eq_margin_movegen = 0,
+        .target_equity = EQUITY_MAX_VALUE,
+    };
+    generate_moves(&all_moves_args);
+    const Move *top_move = NULL;
+    const Move *full_exchange = NULL;
+    const int number_of_moves = move_list_get_count(all_moves);
+    assert(number_of_moves < PAT_BOARD_CACHE_TEST_MOVES);
+    for (int move_idx = 0; move_idx < number_of_moves; move_idx++) {
+      const Move *move = move_list_get_move(all_moves, move_idx);
+      if (top_move == NULL ||
+          move_get_equity(move) > move_get_equity(top_move)) {
+        top_move = move;
+      }
+      if (move_get_type(move) == GAME_EVENT_EXCHANGE &&
+          move_get_tiles_played(move) == RACK_SIZE) {
+        full_exchange = move;
+      }
+    }
+    assert(top_move != NULL);
+    assert(full_exchange != NULL);
+
+    // What the test relies on: the best play and the exchange move the same
+    // tiles in the same order, from the same square in the same direction...
+    assert(move_get_type(top_move) == GAME_EVENT_TILE_PLACEMENT_MOVE);
+    assert(move_get_row_start(top_move) == move_get_row_start(full_exchange));
+    assert(move_get_col_start(top_move) == move_get_col_start(full_exchange));
+    assert(move_get_dir(top_move) == move_get_dir(full_exchange));
+    assert(move_get_tiles_length(top_move) == RACK_SIZE);
+    assert(move_get_tiles_length(full_exchange) == RACK_SIZE);
+    for (int tile_idx = 0; tile_idx < RACK_SIZE; tile_idx++) {
+      assert(move_get_tile(top_move, tile_idx) ==
+             move_get_tile(full_exchange, tile_idx));
+    }
+    // ...and have different terms. Neither keeps a tile, so the exchange's
+    // equity is its term, and the play's is its score plus its term.
+    assert(move_get_equity(top_move) - move_get_score(top_move) !=
+           move_get_equity(full_exchange));
+
+    assert_moves_are_equal(&best_move, top_move);
+    assert(move_get_equity(&best_move) == move_get_equity(top_move));
+
+    // From the cache the first generation left, too.
+    assert_moves_are_equal(get_top_equity_move(game, best_move_list), top_move);
+
+    player_set_pat_board_cache(player, NULL);
+    pat_board_cache_destroy(board_cache);
+    move_list_destroy(all_moves);
+    move_list_destroy(best_move_list);
+    config_destroy(config);
+  }
+}
+
 static void test_pat_stage_scale(const char *data_dir) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
@@ -2314,16 +2867,15 @@ enum {
 // mask, and again when it resolves a lazy filter miss. The PAT bound carries
 // the utility correction's largest value, which is positive, so leaving it
 // out of any of those skips subracks that hold plays above the cutoff. This
-// checks WMP recording with the speed tables in `tables` (RIT: lazily
-// resolved subracks and their filter misses; WIT: the forbidden-subrack mask)
-// against exhaustive recording without WMP, on positions from seeded
-// self-play, with a strong utility correction: the best move, a full
-// PAT_WMP_PARITY_TOP-move list (whose skip reads the utility bound), and the
-// within-margin list, which must hold exactly the exhaustive list's moves
-// within the margin. With defense_weights every channel is weighted too;
-// without them the defense term is zero, so the PAT bound is the utility
-// correction's alone and positive, the case where dropping it from a prune
-// changes the moves found. Returns the positions checked.
+// checks WMP recording with the speed table in `tables` (RIT: lazily
+// resolved subracks and their filter misses) against exhaustive recording
+// without WMP, on positions from seeded self-play, with a strong utility
+// correction: the best move, a full PAT_WMP_PARITY_TOP-move list (whose skip
+// reads the utility bound), and the within-margin list, which must hold exactly
+// the exhaustive list's moves within the margin. With defense_weights every
+// channel is weighted too; without them the defense term is zero, so the PAT
+// bound is the utility correction's alone and positive, the case where dropping
+// it from a prune changes the moves found. Returns the positions checked.
 static int pat_wmp_table_parity_run(const char *lexicon, const char *tables,
                                     bool defense_weights) {
   char *base_cmd = get_formatted_string(
@@ -2464,42 +3016,37 @@ static int pat_wmp_table_parity_run(const char *lexicon, const char *tables,
   return positions_checked;
 }
 
-// pat_wmp_table_parity_run for every combination of the speed tables the
-// lexicon has in the data directory. CI builds a RIT only for TWL98, in the
-// ap_rit shard, which runs this as patwmp.
+// pat_wmp_table_parity_run without a rack info table and, when the lexicon
+// has one in the data directory, with it. CI builds a RIT only for TWL98, in
+// the ap_rit shard, which runs this as patwmp.
 static void pat_wmp_table_parity_lexicon(const char *lexicon) {
   char *wmp_path = get_formatted_string("./data/lexica/%s.wmp", lexicon);
   char *rit_path = get_formatted_string("./data/lexica/%s.rit", lexicon);
-  char *wit_path = get_formatted_string("./data/lexica/%s.wit", lexicon);
   const bool have_wmp = cfile_access(wmp_path, CFILE_ACCESS_READ);
   const bool have_rit = cfile_access(rit_path, CFILE_ACCESS_READ);
-  const bool have_wit = cfile_access(wit_path, CFILE_ACCESS_READ);
   free(wmp_path);
   free(rit_path);
-  free(wit_path);
   if (!have_wmp) {
     printf("PAT WMP parity %s: no WMP, skipped\n", lexicon);
     return;
   }
   for (int uses_rit = 0; uses_rit <= 1; uses_rit++) {
-    for (int uses_wit = 0; uses_wit <= 1; uses_wit++) {
-      if ((uses_rit && !have_rit) || (uses_wit && !have_wit)) {
-        continue;
-      }
-      char *tables = get_formatted_string(
-          "-rit %s %s -wit %s", uses_rit ? "true" : "false",
-          uses_rit ? "-ritmmap true" : "", uses_wit ? "true" : "false");
-      for (int defense_weights = 0; defense_weights <= 1; defense_weights++) {
-        const int positions =
-            pat_wmp_table_parity_run(lexicon, tables, defense_weights);
-        printf("PAT WMP parity %s (RIT %s, WIT %s, %s): %d positions\n",
-               lexicon, uses_rit ? "on" : "off", uses_wit ? "on" : "off",
-               defense_weights ? "every channel weighted" : "utility only",
-               positions);
-        assert(positions >= PAT_WMP_PARITY_MIN_POSITIONS);
-      }
-      free(tables);
+    if (uses_rit && !have_rit) {
+      continue;
     }
+    char *tables =
+        get_formatted_string("-rit %s %s", uses_rit ? "true" : "false",
+                             uses_rit ? "-ritmmap true" : "");
+    for (int defense_weights = 0; defense_weights <= 1; defense_weights++) {
+      const int positions =
+          pat_wmp_table_parity_run(lexicon, tables, defense_weights);
+      printf("PAT WMP parity %s (RIT %s, %s): %d positions\n", lexicon,
+             uses_rit ? "on" : "off",
+             defense_weights ? "every channel weighted" : "utility only",
+             positions);
+      assert(positions >= PAT_WMP_PARITY_MIN_POSITIONS);
+    }
+    free(tables);
   }
 }
 
@@ -2538,8 +3085,11 @@ void test_pat(void) {
   test_pat_opening_and_hook_flex();
   test_pat_movegen_integration();
   test_pat_path_parity();
+  test_pat_unknown_racks();
   test_pat_wmp_parity();
   test_pat_usage_options();
+  test_pat_default_weights();
   test_pat_candidates_option();
+  test_pat_board_cache_exchange_and_first_square_play();
   destroy_temp_pat_data_dir(data_dir);
 }

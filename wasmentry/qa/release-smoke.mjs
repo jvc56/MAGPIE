@@ -77,7 +77,7 @@ try {
     await expect(second.locator("#error")).toBeEmpty();
     if (kind === "game") assert.deepEqual(await second.locator("#history-position option").allTextContents(), positions);
   }
-  assert(!requests.some((request) => /\.(rit|wit|wmp)(?:\?|$)|\/data\/wmp/.test(request)));
+  assert(!requests.some((request) => /\.(rit|wmp)(?:\?|$)|\/data\/wmp/.test(request)));
   assert(!requests.some((request) => request.endsWith("/isolation-worker.js")));
   assert(requests.some((request) => request.endsWith(".kwg")));
   assert.deepEqual(errors, []);

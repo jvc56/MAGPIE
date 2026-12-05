@@ -45,12 +45,14 @@ typedef struct ConfigArgs {
   // The disk tables built on first use may take together before the least
   // recently used are deleted, for a test to reach; 0 is the usual limit.
   int64_t auto_table_cap_bytes;
-  // -wmp, -rit and -wit default to auto: each table is used when this
-  // machine has the disk and memory for it. The magpie executable and the
+  // -wmp and -rit default to auto: each table is used when this machine has
+  // the disk and memory for it. The magpie executable and the
   // library's magpie_create() do; tests, browser games and contribute's task
   // configurations state what they use, with use_wmp for the wordmap. So does
   // -scensus, which steers sims' rollouts when this machine has the memory
-  // and the rollouts pay for the census's build.
+  // and the rollouts pay for the census's build, and so does -pegadjust,
+  // which gives each player its lexicon's own pre-endgame adjustments where
+  // the data has them.
   bool auto_tables;
 } ConfigArgs;
 
@@ -136,16 +138,15 @@ void config_contribute_use_player_settings_for_analysis(Config *config,
                                                         int player_index);
 
 // Loads the variant, board layout, lexicon, letter distribution and leaves a
-// task states, with each player's wordmap, rack info table and word info table
-// use set before the load reads those flags. Exposed so that ordering can be
-// tested: set afterwards, each task's flags applied to the next task.
+// task states, with each player's wordmap and rack info table use set before
+// the load reads those flags. Exposed so that ordering can be tested: set
+// afterwards, each task's flags applied to the next task.
 void config_contribute_load_lexicon_and_variant(
     Config *config, const char *lexicon, const char *variant,
     const char *letter_distribution, const char *board_layout,
     const char *p1_lexicon, const char *p2_lexicon, const char *p1_leaves,
     const char *p2_leaves, bool p1_use_wordmap, bool p2_use_wordmap,
-    const char *p1_rit_name, const char *p2_rit_name, bool p1_use_wit,
-    bool p2_use_wit, ErrorStack *error_stack);
+    const char *p1_rit_name, const char *p2_rit_name, ErrorStack *error_stack);
 
 Config *config_create(const ConfigArgs *args, ErrorStack *error_stack);
 void config_destroy(Config *config);
@@ -235,6 +236,9 @@ const char *config_get_settings_filename(const Config *config);
 const char *config_get_current_exec_name(const Config *config);
 int config_get_num_threads(const Config *config);
 int config_get_print_interval(const Config *config);
+Equity config_get_inference_temperature(const Config *config);
+Equity config_get_p1_inference_temperature(const Config *config);
+Equity config_get_p2_inference_temperature(const Config *config);
 Equity config_get_eq_margin_inference(const Config *config);
 Equity config_get_p1_eq_margin_inference(const Config *config);
 Equity config_get_p2_eq_margin_inference(const Config *config);
@@ -294,13 +298,13 @@ bool config_command_turns_off_save_settings(Config *config, const char *cmd);
 // config_get_save_settings(config) is false.
 void save_config_settings(const Config *config, ErrorStack *error_stack);
 // Loads the contents of a saved settings file. Each setting is loaded on its
-// own, except the letter distribution, lexica and leaves, which are loaded
-// together after a trial in a scratch config, so a value that fails to load
-// loses only itself (or its lexicon group) and leaves the rest applied. A
-// setting the file does not keep, or whose default changed after the file's
-// -fileversion, is dropped. Each unknown setting, line that is not a set
-// command, and setting that failed to load is dropped and described in
-// `warnings`.
+// own, except the letter distribution, lexica, leaves, PAT weights and
+// pre-endgame adjustments, which are loaded together after a trial in a
+// scratch config, so a value that fails to load loses only itself (or its
+// lexicon group) and leaves the rest applied. A setting the file does not
+// keep, or whose default changed after the file's -fileversion, is dropped.
+// Each unknown setting, line that is not a set command, and setting that
+// failed to load is dropped and described in `warnings`.
 void config_load_settings(Config *config, const char *settings_string,
                           StringList *warnings);
 // The Config contribute's tasks run in, sharing the caller's thread control

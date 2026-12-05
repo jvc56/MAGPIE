@@ -15,8 +15,12 @@
 #include "../src/ent/endgame_results.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
+#include "../src/ent/inference_results.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
+#include "../src/ent/pat.h"
+#include "../src/ent/pat_lexicon.h"
+#include "../src/ent/pat_utility.h"
 #include "../src/ent/player.h"
 #include "../src/ent/players_data.h"
 #include "../src/ent/rack.h"
@@ -86,6 +90,37 @@ static bool init_failed(ErrorStack *err, TuiGameState *state) {
   error_stack_destroy(err);
   tui_game_state_destroy(state);
   return false;
+}
+
+// Loads the lexicon's own PAT weights by the command line program's default
+// rule (-pat auto): the weights named after the lexicon, on the standard
+// board only, prepared with the lexicon's tables and, for their utility
+// correction, the letter distribution's win percentage table. Static
+// equities then carry PAT, in the kibitz list, in a sim's candidates and in
+// the computer's static moves; a sim's rollouts get the board-only kind (see
+// sim_args_set_pat_rollout in bot_worker.c). Best-effort like the wordmap: a
+// lexicon without weights, or with weights that cannot be prepared, is
+// played without PAT.
+static void load_lexicon_pat(PlayersData *players_data, const char *data_paths,
+                             const char *lexicon, const LetterDistribution *ld,
+                             ErrorStack *err) {
+  // NOLINTNEXTLINE(misc-redundant-expression)
+  if (BOARD_DIM != DEFAULT_BOARD_DIM) {
+    return;
+  }
+  players_data_set(players_data, PLAYERS_DATA_TYPE_PAT, data_paths, lexicon,
+                   lexicon, false, err);
+  if (!error_stack_is_empty(err)) {
+    error_stack_reset(err);
+    return;
+  }
+  PATWeights *pat = players_data_get_pat(players_data, 0);
+  pat_prepare_hook_flex(pat, players_data_get_kwg(players_data, 0), ld);
+  pat_prepare_utility(pat, data_paths, ld, err);
+  if (!error_stack_is_empty(err)) {
+    error_stack_reset(err);
+    players_data_evict(players_data, PLAYERS_DATA_TYPE_PAT);
+  }
 }
 
 bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
@@ -168,6 +203,21 @@ bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
       error_stack_reset(err);
     }
   }
+  // The lexicon's own pre-endgame adjustments, the table the command line
+  // program plays with by default (-pegadjust auto): static equities late
+  // in a game carry it, in the kibitz list, in a sim's candidates and
+  // rollouts and in the computer's static moves. Best-effort like the
+  // wordmap: a lexicon without a table is played without one.
+  char *peg_adjust_name =
+      get_formatted_string("%s%s", lexicon, LEXICON_PEG_ADJUST_SUFFIX);
+  players_data_set(out_state->players_data, PLAYERS_DATA_TYPE_PEG_ADJUST,
+                   data_paths, peg_adjust_name, peg_adjust_name, false, err);
+  free(peg_adjust_name);
+  if (!error_stack_is_empty(err)) {
+    error_stack_reset(err);
+  }
+  load_lexicon_pat(out_state->players_data, data_paths, lexicon, out_state->ld,
+                   err);
   // Both players: pick the best move by static-eval equity.
   players_data_set_move_sort_type(out_state->players_data, 0, MOVE_SORT_EQUITY);
   players_data_set_move_sort_type(out_state->players_data, 1, MOVE_SORT_EQUITY);
@@ -2020,5 +2070,101 @@ void tui_history_entry_release(TuiHistoryEntry *entry) {
     free(entry->static_moves_saved);
     entry->static_moves_saved = NULL;
     entry->static_moves_saved_count = 0;
+  }
+  if (entry->inference != NULL) {
+    inference_results_destroy(entry->inference);
+    entry->inference = NULL;
+  }
+  entry->inference_summary.valid = false;
+  if (entry->other_analysis_snapshot != NULL) {
+    free(entry->other_analysis_snapshot);
+    entry->other_analysis_snapshot = NULL;
+  }
+  if (entry->other_sim_results_saved != NULL) {
+    sim_results_destroy(entry->other_sim_results_saved);
+    entry->other_sim_results_saved = NULL;
+  }
+  entry->analysis_inferred = false;
+}
+
+bool tui_sim_inference_on(const TuiGameState *state) {
+  return state->infer && state->sim_inference;
+}
+
+// Swaps two snapshots through a small buffer: each is too large to copy
+// through the stack whole.
+static void swap_analysis_snapshots(TuiAnalysisSnapshot *first,
+                                    TuiAnalysisSnapshot *second) {
+  unsigned char buffer[4096];
+  unsigned char *first_bytes = (unsigned char *)first;
+  unsigned char *second_bytes = (unsigned char *)second;
+  size_t offset = 0;
+  while (offset < sizeof(TuiAnalysisSnapshot)) {
+    const size_t remaining = sizeof(TuiAnalysisSnapshot) - offset;
+    const size_t chunk =
+        remaining < sizeof(buffer) ? remaining : sizeof(buffer);
+    memcpy(buffer, first_bytes + offset, chunk);
+    memcpy(first_bytes + offset, second_bytes + offset, chunk);
+    memcpy(second_bytes + offset, buffer, chunk);
+    offset += chunk;
+  }
+}
+
+void tui_history_entry_show_inference_variant(TuiHistoryEntry *entry,
+                                              bool inferred) {
+  if (entry->inference == NULL || entry->analysis_inferred == inferred) {
+    return;
+  }
+  entry->analysis_inferred = inferred;
+  const bool shown_is_sim =
+      entry->analysis_snapshot.valid && entry->analysis_snapshot.is_sim;
+  const bool other_is_sim = entry->other_analysis_snapshot != NULL &&
+                            entry->other_analysis_snapshot->valid &&
+                            entry->other_analysis_snapshot->is_sim;
+  // Only sims come in the two variants; anything else on show (a
+  // kibitz ranking, say) stays put unless a sim of the other variant
+  // is waiting to take its place.
+  if (!shown_is_sim && !other_is_sim) {
+    return;
+  }
+  if (entry->other_analysis_snapshot == NULL) {
+    entry->other_analysis_snapshot =
+        calloc(1, sizeof(*entry->other_analysis_snapshot));
+    if (entry->other_analysis_snapshot == NULL) {
+      return;
+    }
+  }
+  swap_analysis_snapshots(&entry->analysis_snapshot,
+                          entry->other_analysis_snapshot);
+  SimResults *shown_results = entry->sim_results_saved;
+  entry->sim_results_saved = entry->other_sim_results_saved;
+  entry->other_sim_results_saved = shown_results;
+}
+
+void tui_game_state_show_inference_variants(TuiGameState *state, int skip_idx) {
+  const bool inferred = tui_sim_inference_on(state);
+  for (int entry_idx = 0; entry_idx < state->history_count; entry_idx++) {
+    if (entry_idx == skip_idx || state->history[entry_idx].pending) {
+      continue;
+    }
+    tui_history_entry_show_inference_variant(&state->history[entry_idx],
+                                             inferred);
+  }
+}
+
+void tui_history_entry_attach_inference(const TuiGameState *state,
+                                        TuiHistoryEntry *entry,
+                                        InferenceResults *inference,
+                                        const TuiInferenceSummary *summary) {
+  if (entry->inference != NULL) {
+    inference_results_destroy(entry->inference);
+  }
+  entry->inference = inference;
+  entry->inference_summary = *summary;
+  // Whatever the turn already shows was simmed without it.
+  entry->analysis_inferred = false;
+  if (!entry->pending) {
+    tui_history_entry_show_inference_variant(entry,
+                                             tui_sim_inference_on(state));
   }
 }

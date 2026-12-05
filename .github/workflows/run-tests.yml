@@ -190,7 +190,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: windows-data
-          key: windows-data-files-33
+          key: windows-data-files-37
           enableCrossOsArchive: true
           lookup-only: true
 
@@ -202,7 +202,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-33
+          key: downloaded-data-files-37
 
       - name: Download data files and convert lexica
         if: steps.windows-data.outputs.cache-hit != 'true' && steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -219,7 +219,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: windows-data
-          key: windows-data-files-33
+          key: windows-data-files-37
           enableCrossOsArchive: true
 
   # L3: the x64 test binary under Wine, which catches most runtime problems
@@ -243,7 +243,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-33
+          key: downloaded-data-files-37
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -336,7 +336,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: windows-data
-          key: windows-data-files-33
+          key: windows-data-files-37
           enableCrossOsArchive: true
           fail-on-cache-miss: true
 
@@ -481,7 +481,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-33
+          key: downloaded-data-files-37
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -535,7 +535,7 @@ jobs:
           - shard: config
             tests: "config movegen gameplay players string stablesort compat gzipreader datafetch alpha ld l leavemap kwg bag rack bitrack board layout cs move game vm shadow eq eqadj stats infer rv am"
           - shard: rest
-            tests: "endgamepause browsergame embedding fileproxy historyreplay peg_embedding pegpoll wordmapapi hm math bai command cmdapi gcg words wordprune kwgmaker cgp rl ch cv cd wmp wmpmaker wmg winpct zobrist tt load wit witcache witsweep contribute builderhash pat patfile patlexicon patutility patfeatures pateval"
+            tests: "endgamepause browsergame embedding fileproxy historyreplay peg_embedding pegpoll wordmapapi hm math bai command cmdapi gcg words wordprune kwgmaker cgp rl ch cv cd wmp wmpmaker wmg winpct zobrist tt load contribute builderhash pat patfile patlexicon patutility patfeatures pateval"
           - shard: ap_rit
             tests: "ap_rit patwmp"
           - shard: simdet
@@ -556,7 +556,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-33
+          key: downloaded-data-files-37
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -637,7 +637,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-33
+          key: downloaded-data-files-37
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -670,7 +670,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-33
+          key: downloaded-data-files-37
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'

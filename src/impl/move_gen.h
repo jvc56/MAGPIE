@@ -8,6 +8,7 @@
 #include "../ent/kwg.h"
 #include "../ent/lane_shadow_cache.h"
 #include "../ent/move.h"
+#include "../ent/pool_shift.h"
 #include "../ent/thread_control.h"
 #include "move_gen_base.h"
 #include <stdbool.h>
@@ -29,6 +30,13 @@ typedef struct MoveGenArgs {
   // is above it exactly when the best move is. EQUITY_MAX_VALUE, for every
   // other caller, turns this off.
   Equity target_equity;
+  // Optional lower bound for WMP anchor pruning when distinct from
+  // target_equity (e.g., softmax inference sets target_equity to the tail
+  // cutoff E_obs + M_tail for early exit and anchor_equity_cutoff to E_obs so
+  // anchors in [E_obs, E_obs + M_tail] are not skipped). Ignored unless
+  // has_anchor_equity_cutoff is true.
+  Equity anchor_equity_cutoff;
+  bool has_anchor_equity_cutoff;
 
   MoveList *move_list;
   // Output: bitvector of machine letters that appear in any valid move.
@@ -42,6 +50,13 @@ typedef struct MoveGenArgs {
   // score plus this bonus, e.g. twice the opponent's rack for going out in an
   // endgame. The recorded play keeps its real score. Default 0.
   Equity best_small_out_bonus;
+  // MOVE_RECORD_BEST_SMALL_FACE only (the other fields for
+  // MOVE_RECORD_BEST_SMALL apply to it too): a play's ranking value also
+  // counts this many times the face value of the tiles it places, a blank
+  // counting nothing. With 2, plays rank by score less twice the face value
+  // of the tiles left on the rack, as static equity ranks them once the bag is
+  // empty. At least 0.
+  int best_small_face_weight;
   // MOVE_RECORD_BEST_SMALL only: if true, a play that ties the best value
   // replaces it when its tiny_move is larger, so the play returned does not
   // depend on the order in which anchors are searched (the endgame's
@@ -68,9 +83,7 @@ typedef struct MoveGenArgs {
   // MOVE_RECORD_BEST_SMALL only: lane shadows that earlier generations
   // recorded (see lane_shadow_cache.h). A lane the cache holds adds the
   // anchors recorded for it instead of being shadowed, and every other lane
-  // is recorded. Not used in wordsmog. A word info table does not matter:
-  // only the full shadow and WMP generation read it, not the small shadow and
-  // generator these generations run. NULL (the default) shadows every lane.
+  // is recorded. Not used in wordsmog. NULL (the default) shadows every lane.
   LaneShadowCache *lane_shadow_cache;
   // For the census rollout (census_rollout.h), MOVE_RECORD_BEST by equity
   // only: the lanes (bit dir * BOARD_DIM + row_or_col) whose anchors are not
@@ -80,6 +93,15 @@ typedef struct MoveGenArgs {
   // equity. 0 and NULL change nothing.
   uint64_t skip_lanes;
   const uint32_t *skip_anchor_cols;
+  // By lane and anchor column (2 * BOARD_DIM by BOARD_DIM), a bound on the
+  // equity without the PAT term of each anchor's plays, or EQUITY_MAX_VALUE
+  // for an anchor without one; NULL for none. A best-equity generation with
+  // PAT and a word map searches an anchor only while its cap plus the
+  // lane's bound on the term can beat the best move. The best move is the
+  // same.
+  const Equity *anchor_equity_caps;
+  // Optional shifts already computed by the census for this exact position.
+  const PoolShiftRack *rack_shift;
 } MoveGenArgs;
 
 // The hash of each lane of the game's board as the best-move carry computes

@@ -3,21 +3,26 @@
 #include "../src/compat/cpthread.h"
 #include "../src/compat/cpthread_defs.h"
 #include "../src/compat/ctime.h"
+#include "../src/def/bai_defs.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
+#include "../src/ent/alias_method.h"
 #include "../src/ent/autoplay_results.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/bai_result.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
+#include "../src/ent/inference_results.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
+#include "../src/ent/player.h"
 #include "../src/ent/rack.h"
 #include "../src/ent/sim_args.h"
 #include "../src/ent/sim_results.h"
 #include "../src/ent/stats.h"
 #include "../src/ent/thread_control.h"
+#include "../src/ent/validated_move.h"
 #include "../src/ent/win_pct.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
@@ -35,6 +40,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <inttypes.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -909,6 +915,64 @@ void test_sim_perf(const char *sim_perf_iters) {
   config_destroy(config);
 }
 
+// A rollout values the tiles each player's last play keeps as move generation
+// values a leave: with the pool shift where the player has one (see
+// pool_shift.h). With one ply and the opponent's rack known, every rollout of
+// a play is the play and then the opponent's best reply, so the play's mean
+// equity is its own static equity less the reply's, and both include the
+// shift of the leave they keep.
+void test_sim_leftover_has_pool_shift(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 5 -plies 1 -threads 1 -iter 20 -minp 4 -scond none "
+      "-pat none -sinfer false -poolshift 1.2");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/8FOO4/7GAUNTER1/2MEDALeD6/3HOMIE7/4L10/4I10/"
+              "4A10/15/15/15/15 CEIOQVZ/AEINRST 150/65 0");
+  load_and_exec_config_or_die(config, "gen");
+  const LetterDistribution *ld = config_get_ld(config);
+  Rack known_opp_rack;
+  rack_set_dist_size_and_reset(&known_opp_rack, ld_get_size(ld));
+  rack_set_to_string(ld, &known_opp_rack, "AEINRST");
+  SimResults *sim_results = config_get_sim_results(config);
+  const error_code_t status = config_simulate_and_return_status(
+      config, NULL, &known_opp_rack, sim_results);
+  assert(status == ERROR_STATUS_SUCCESS);
+
+  MoveList *reply_list = move_list_create(1);
+  bool any_play_is_shifted = false;
+  const int number_of_plays = sim_results_get_number_of_plays(sim_results);
+  assert(number_of_plays > 1);
+  for (int play_idx = 0; play_idx < number_of_plays; play_idx++) {
+    const SimmedPlay *simmed_play =
+        sim_results_get_simmed_play(sim_results, play_idx);
+    const Move *move = simmed_play_get_move(simmed_play);
+    Game *game = game_duplicate(config_get_game(config));
+    const Player *mover =
+        game_get_player(game, game_get_player_on_turn_index(game));
+    Rack leave;
+    rack_copy(&leave, player_get_rack(mover));
+    const Equity unshifted_equity =
+        move_get_score(move) +
+        get_leave_value_for_move(player_get_klv(mover), move, &leave);
+    if (move_get_equity(move) != unshifted_equity) {
+      any_play_is_shifted = true;
+    }
+    play_move(move, game, NULL);
+    const Move *reply = get_top_equity_move(game, reply_list);
+    const double expected_equity =
+        equity_to_double(move_get_equity(move) - move_get_equity(reply));
+    const Stat *equity_stat = simmed_play_get_equity_stat(simmed_play);
+    assert(stat_get_num_samples(equity_stat) > 0);
+    assert(within_epsilon(stat_get_mean(equity_stat), expected_equity));
+    game_destroy(game);
+  }
+  // The pool is far from a full bag's, so the shift is not 0 throughout.
+  assert(any_play_is_shifted);
+  move_list_destroy(reply_list);
+  config_destroy(config);
+}
+
 void test_sim_one_ply(void) {
   Config *config = config_create_or_die(
       "set -lex NWL20 -wmp true -s1 score -s2 score -r1 all -r2 all "
@@ -1535,6 +1599,231 @@ void test_sim_with_inference_cutoff(void) {
   config_destroy(config);
 }
 
+// Sims the position after an exchange of 6 as simulate_after_exchange does,
+// but with inference args that can't be inferred from (an exchange that
+// scored), so the sim succeeds only by taking the inference the config's
+// inference results already hold. Returns the sim's error status.
+static error_code_t simulate_after_exchange_with_bad_inference_args(
+    Config *config, bool use_precomputed_inference, SimResults *sim_results) {
+  load_and_exec_config_or_die(config, "set -seed 10");
+  const int ld_size = ld_get_size(config_get_ld(config));
+  Rack target_played_tiles;
+  rack_set_dist_size_and_reset(&target_played_tiles, ld_size);
+  Rack nontarget_known_tiles;
+  rack_set_dist_size_and_reset(&nontarget_known_tiles, ld_size);
+  Rack target_known_inference_tiles;
+  rack_set_dist_size_and_reset(&target_known_inference_tiles, ld_size);
+  SimArgs sim_args;
+  config_fill_sim_args(config, NULL, &target_played_tiles,
+                       &nontarget_known_tiles, &target_known_inference_tiles,
+                       &sim_args);
+  assert(sim_args.use_inference);
+  assert(!sim_args.use_precomputed_inference);
+  sim_args.use_precomputed_inference = use_precomputed_inference;
+  sim_args.inference_args.use_game_history = false;
+  sim_args.inference_args.target_num_exch = 6;
+  sim_args.inference_args.target_score = int_to_equity(10);
+  ErrorStack *error_stack = error_stack_create();
+  thread_control_set_status(config_get_thread_control(config),
+                            THREAD_CONTROL_STATUS_STARTED);
+  simulate_without_ctx(&sim_args, sim_results, error_stack);
+  const error_code_t status = error_stack_top(error_stack);
+  error_stack_destroy(error_stack);
+  return status;
+}
+
+// A sim told its inference is precomputed samples from the inference results
+// as given, without inferring again, and comes out as the sim that inferred
+// them did.
+void test_sim_with_precomputed_inference(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 4 -plies 2 -threads 1 -iter 200 -scond none -sinfer true "
+      "-ima 5");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
+  assert(test_parse_gcg("exchange_with_seven_in_bag", config,
+                        config_get_game_history(config)) ==
+         ERROR_STATUS_SUCCESS);
+  game_play_to_end_or_die(config_get_game_history(config),
+                          config_get_game(config));
+  load_and_exec_config_or_die(config, "gen");
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+
+  SimResults *inferred =
+      sim_results_create(convert_user_cutoff_to_cutoff(0.005));
+  SimResults *precomputed =
+      sim_results_create(convert_user_cutoff_to_cutoff(0.005));
+  // The first sim infers, leaving its inference in the config's results.
+  simulate_after_exchange(config, true, inferred);
+  assert(sim_results_get_num_infer_leaves(inferred) > 0);
+  // Inferring from the bad args fails, so the next sim can't be inferring.
+  const error_code_t inferring_status =
+      simulate_after_exchange_with_bad_inference_args(config, false,
+                                                      precomputed);
+  assert(inferring_status != ERROR_STATUS_SUCCESS);
+  // That failure came at the args check, before the inference results were
+  // reset, so they still hold the first sim's inference.
+  const error_code_t precomputed_status =
+      simulate_after_exchange_with_bad_inference_args(config, true,
+                                                      precomputed);
+  assert(precomputed_status == ERROR_STATUS_SUCCESS);
+  assert(sim_results_get_num_infer_leaves(precomputed) ==
+         sim_results_get_num_infer_leaves(inferred));
+  assert(sim_results_get_iteration_count(precomputed) ==
+         sim_results_get_iteration_count(inferred));
+  assert_simmed_plays_identical(inferred, precomputed);
+  sim_results_destroy(inferred);
+  sim_results_destroy(precomputed);
+  config_destroy(config);
+}
+
+// Sims one play against an inference of two equally likely leaves and
+// checks the play's win rate against the exact mixture over the opponent's
+// full racks. The unseen pool is EGILNRSY, so the leave EGLNRS draws its
+// seventh tile from I and Y, and GLNRSY draws it from E and I: the full rack
+// is GILNRSY with probability 1/4, EGLNRSY with 1/2 and EGILNRS with 1/4.
+// The rollouts reach the end of the game, so each full rack gives a fixed
+// result, and the sampled sim must land on their weighted mean. A draw that
+// depends on which leave was sampled moves the win rate well outside the
+// tolerance. With mirrored, the seats are swapped, so the opponent draws
+// from the other end of the bag. With after_exchange, the leaves are what an
+// exchange kept: EGLNRS threw back the I and GLNRSY the E, tiles the
+// opponent cannot have drawn again, which leaves each one seventh tile, so
+// that the full rack is GILNRSY or EGLNRSY with probability 1/2 each.
+static void assert_inferred_leave_draws_uniformly(const bool mirrored,
+                                                  const bool after_exchange) {
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1 -plies 4 -numplays 100");
+  load_and_exec_config_or_die(
+      config,
+      mirrored
+          ? "cgp 7W6W/7U5LI/7D4KIF/MAISTERS4ONE/3HUE6BO1/1PrEPLAN1VOG1C1/"
+            "6HEJAB2U1/3LOUIE1GAROTE/2QI10R/3pARROTY4I/2FAX2T6N/"
+            "5ANTECEDE1I/7A6T/7V6E/7A6S DDIMNOO/EILRSYZ 417/375 0 -lex CSW24;"
+          : "cgp 7W6W/7U5LI/7D4KIF/MAISTERS4ONE/3HUE6BO1/1PrEPLAN1VOG1C1/"
+            "6HEJAB2U1/3LOUIE1GAROTE/2QI10R/3pARROTY4I/2FAX2T6N/"
+            "5ANTECEDE1I/7A6T/7V6E/7A6S EILRSYZ/DDIMNOO 375/417 0 -lex CSW24;");
+  Game *game = config_get_game(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  if (mirrored) {
+    ValidatedMoves *pass =
+        validated_moves_create(game, 0, "pass", false, true, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    play_move(validated_moves_get_move(pass, 0), game, NULL);
+    validated_moves_destroy(pass);
+  }
+  const int opp_index = mirrored ? 1 : 0;
+  ValidatedMoves *previous = validated_moves_create(game, opp_index, "14N Z.",
+                                                    false, true, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  play_move(validated_moves_get_move(previous, 0), game, NULL);
+  validated_moves_destroy(previous);
+  assert(game_get_player_on_turn_index(game) == 1 - opp_index);
+  load_and_exec_config_or_die(config, "gen");
+  MoveList *only_play = move_list_create(1);
+  move_list_add_move(only_play,
+                     move_list_get_move(config_get_move_list(config), 0));
+
+  InferenceResults *inference_results = inference_results_create(NULL);
+  AliasMethod *alias_method =
+      inference_results_get_alias_method(inference_results);
+  const char *leaves[] = {"EGLNRS", "GLNRSY"};
+  const char *exchanged_tiles[] = {"I", "E"};
+  Rack rack;
+  rack_set_dist_size_and_reset(&rack, ld_get_size(ld));
+  Rack exchanged;
+  rack_set_dist_size_and_reset(&exchanged, ld_get_size(ld));
+  for (int leave_idx = 0; leave_idx < 2; leave_idx++) {
+    rack_set_to_string(ld, &rack, leaves[leave_idx]);
+    if (after_exchange) {
+      rack_set_to_string(ld, &exchanged, exchanged_tiles[leave_idx]);
+      alias_method_add_exchange(alias_method, &rack, &exchanged, 1);
+    } else {
+      alias_method_add_rack(alias_method, &rack, 1);
+    }
+  }
+  const bool tables_generated = alias_method_generate_tables(alias_method);
+  assert(tables_generated);
+
+  enum { NUM_FULL_RACKS = 3, NUM_SAMPLED_ROLLOUTS = 8192 };
+  const char *full_racks[NUM_FULL_RACKS] = {"GILNRSY", "EGLNRSY", "EGILNRS"};
+  const double full_rack_probs_after_play[NUM_FULL_RACKS] = {0.25, 0.5, 0.25};
+  const double full_rack_probs_after_exchange[NUM_FULL_RACKS] = {0.5, 0.5, 0.0};
+  const double *full_rack_probs = after_exchange
+                                      ? full_rack_probs_after_exchange
+                                      : full_rack_probs_after_play;
+  SimCtx *sim_ctx = NULL;
+  SimResults *sim_results = sim_results_create(0);
+  double expected_win = 0.0;
+  double expected_win_after_play = 0.0;
+  double min_win = 1.0;
+  double max_win = 0.0;
+  for (int sim_idx = 0; sim_idx <= NUM_FULL_RACKS; sim_idx++) {
+    const bool sample_leave = sim_idx == NUM_FULL_RACKS;
+    rack_reset(&rack);
+    if (!sample_leave) {
+      rack_set_to_string(ld, &rack, full_racks[sim_idx]);
+    }
+    SimArgs sim_args;
+    config_fill_sim_args(config, &rack, NULL, NULL, NULL, &sim_args);
+    sim_args.use_inference = sample_leave;
+    sim_args.use_precomputed_inference = sample_leave;
+    sim_args.inference_results = inference_results;
+    sim_args.move_list = only_play;
+    sim_args.num_plays = 1;
+    sim_args.seed = 2120000002;
+    // One rollout per sample, so that every draw is its own shuffle.
+    sim_args.bag_cycle = false;
+    sim_args.bai_options.threshold = BAI_THRESHOLD_NONE;
+    sim_args.bai_options.sampling_rule = BAI_SAMPLING_RULE_ROUND_ROBIN;
+    sim_args.bai_options.sample_minimum = 1;
+    sim_args.bai_options.sample_limit = sample_leave ? NUM_SAMPLED_ROLLOUTS : 1;
+    sim_args.bai_options.time_limit_seconds = 0;
+    thread_control_set_status(sim_args.thread_control,
+                              THREAD_CONTROL_STATUS_STARTED);
+    simulate(&sim_args, &sim_ctx, sim_results, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    const SimmedPlay *simmed_play = sim_results_get_simmed_play(sim_results, 0);
+    assert(simmed_play_get_num_rollouts(simmed_play) ==
+           sim_args.bai_options.sample_limit);
+    const double win = stat_get_mean(simmed_play_get_win_pct_stat(simmed_play));
+    if (sample_leave) {
+      // The full racks must disagree, or any draw would pass.
+      assert(max_win - min_win > 0.5);
+      // The tiles thrown back must matter, or drawing them again would pass.
+      assert(!after_exchange ||
+             fabs(expected_win - expected_win_after_play) > 0.1);
+      // Five standard errors of the sampled mean at this many rollouts.
+      assert(fabs(win - expected_win) < 0.025);
+    } else {
+      expected_win += full_rack_probs[sim_idx] * win;
+      expected_win_after_play += full_rack_probs_after_play[sim_idx] * win;
+      min_win = win < min_win ? win : min_win;
+      max_win = win > max_win ? win : max_win;
+    }
+  }
+  sim_ctx_destroy(sim_ctx);
+  sim_results_destroy(sim_results);
+  inference_results_destroy(inference_results);
+  move_list_destroy(only_play);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+void test_sim_inferred_leave_draws_uniformly(void) {
+  assert_inferred_leave_draws_uniformly(false, false);
+  assert_inferred_leave_draws_uniformly(true, false);
+  assert_inferred_leave_draws_uniformly(false, true);
+  assert_inferred_leave_draws_uniformly(true, true);
+}
+
 // A resumed sim continues accumulating onto the existing samples, and a
 // duplicated SimResults resumes exactly as the original would: the duplicate
 // copies each play's PRNG state rather than reseeding it.
@@ -1594,9 +1883,12 @@ void test_sim(void) {
     perf_test_multithread_sim();
     test_sim_with_inference();
     test_sim_with_inference_cutoff();
+    test_sim_with_precomputed_inference();
+    test_sim_inferred_leave_draws_uniformly();
     test_sim_round_robin_consistency();
     test_sim_top_two_consistency();
     test_sim_one_ply();
+    test_sim_leftover_has_pool_shift();
     test_sim_ctx();
     test_sim_endgame();
     test_sim_best_move_equity_tiebreak();

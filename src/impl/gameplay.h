@@ -23,6 +23,12 @@ void play_move_no_cross_set_update(const Move *move, Game *game, Rack *leave);
 void play_move_without_drawing_tiles(const Move *move, Game *game);
 void set_random_rack(const Game *game, int player_index,
                      const Rack *known_rack);
+// As set_random_rack for a player who has just exchanged. known_rack is the
+// tiles the player kept. The rest of the rack is drawn from the bag without
+// exchanged, the tiles the player threw back, which stay in the bag.
+void set_random_rack_after_exchange(const Game *game, int player_index,
+                                    const Rack *known_rack,
+                                    const Rack *exchanged);
 const Move *get_top_equity_move(Game *game, MoveList *move_list);
 // get_top_equity_move, starting from and adding to the best moves remembered
 // in best_move_carry (see best_move_carry.h). The move is the same.
@@ -31,7 +37,8 @@ const Move *get_top_equity_move_with_carry(Game *game, MoveList *move_list,
 const Move *get_top_move_for_player_on_turn(Game *game, MoveList *move_list,
                                             bool record_all);
 Move *get_top_equity_move_for_inferences(Game *game, MoveList *move_list,
-                                         Equity target_equity);
+                                         Equity target_equity,
+                                         Equity anchor_equity_cutoff);
 void generate_moves_for_game_override_record_type(
     const MoveGenArgs *args, move_record_t move_record_type);
 void generate_moves_for_game(const MoveGenArgs *args);
@@ -61,8 +68,7 @@ void update_cross_sets_after_unplay(const Move *move, const Game *game);
 // MoveUndo-based cross-set update for the move region (forward, lazy).
 // Saves the previous contents of every square it modifies into the same
 // undo, so unplay_move_incremental's square restore reverts the cross-set
-// updates exactly — no recompute is needed after unplay. This excludes the
-// parallel WIT block caches; unplay invalidates those derived entries.
+// updates exactly — no recompute is needed after unplay.
 void update_cross_set_for_move_from_undo(MoveUndo *undo, const Game *game);
 
 // Updates the anchors and cross-sets around the move recorded in move_undo,

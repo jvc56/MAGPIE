@@ -78,7 +78,6 @@ void pat_opening_sim_run(const char *lexicon, const char *pat_name,
   // move choice); asking for a missing one is an error, so check first.
   char *wmp_path = get_formatted_string("./data/lexica/%s.wmp", lexicon);
   char *rit_path = get_formatted_string("./data/lexica/%s.rit", lexicon);
-  char *wit_path = get_formatted_string("./data/lexica/%s.wit", lexicon);
   // The tables in the data directory are the standard board's; another
   // board dimension plays without them.
 #if BOARD_DIM == DEFAULT_BOARD_DIM
@@ -88,26 +87,23 @@ void pat_opening_sim_run(const char *lexicon, const char *pat_name,
 #endif
   const bool have_wmp = tables_ok && cfile_access(wmp_path, CFILE_ACCESS_READ);
   const bool have_rit = tables_ok && cfile_access(rit_path, CFILE_ACCESS_READ);
-  const bool have_wit = tables_ok && cfile_access(wit_path, CFILE_ACCESS_READ);
   free(wmp_path);
   free(rit_path);
-  free(wit_path);
   char *leaves_arg = leaves ? get_formatted_string("-leaves %s", leaves)
                             : string_duplicate("");
   // A distribution other than the lexicon's default (e.g. english_super on
   // the 21x21 board) comes before the leaves it goes with.
   char *ld_arg = ld ? get_formatted_string("-ld %s", ld) : string_duplicate("");
   char *set_cmd = get_formatted_string(
-      "set -lex %s %s %s -wmp %s %s %s -s1 equity -s2 equity -r1 all -r2 all "
+      "set -lex %s %s %s -wmp %s %s -s1 equity -s2 equity -r1 all -r2 all "
       "-numplays %d -plies %d -threads %d -iter %d -sr rr -scond none "
       "-threshold none -pat %s",
       lexicon, ld_arg, leaves_arg, have_wmp ? "true" : "false",
-      have_rit ? "-rit true -ritmmap true" : "", have_wit ? "-wit true" : "",
-      PAT_OPENING_SIM_NUM_PLAYS, PAT_OPENING_SIM_PLIES, PAT_OPENING_SIM_THREADS,
+      have_rit ? "-rit true -ritmmap true" : "", PAT_OPENING_SIM_NUM_PLAYS,
+      PAT_OPENING_SIM_PLIES, PAT_OPENING_SIM_THREADS,
       PAT_OPENING_SIM_NUM_PLAYS * PAT_OPENING_SIM_ITERATIONS_PER_PLAY,
       pat_name);
-  printf("rack info table %s, word info table %s\n", have_rit ? "on" : "absent",
-         have_wit ? "on" : "absent");
+  printf("rack info table %s\n", have_rit ? "on" : "absent");
   Config *config = config_create_or_die(set_cmd);
   free(set_cmd);
   free(leaves_arg);

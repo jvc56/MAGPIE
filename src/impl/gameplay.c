@@ -240,7 +240,7 @@ void update_cross_sets_after_unplay(const Move *move, const Game *game) {
 // squares in the through direction (the word edges adjacent to this square).
 // With these saves, unplay_move_incremental's square restore reverts the
 // Square-backed lazy cross-set updates exactly and no recompute is needed after
-// unplay. Board's parallel WIT block caches are invalidated on unplay.
+// unplay.
 static void game_gen_cross_set_tracked(const Game *game, int row, int col,
                                        int csd, int cross_set_index,
                                        MoveUndo *undo) {
@@ -476,6 +476,39 @@ void set_random_rack(const Game *game, const int player_index,
     }
   }
   draw_to_full_rack(game, player_index);
+}
+
+void set_random_rack_after_exchange(const Game *game, const int player_index,
+                                    const Rack *known_rack,
+                                    const Rack *exchanged) {
+  return_rack_to_bag(game, player_index);
+  Bag *bag = game_get_bag(game);
+  const int player_draw_index = game_get_player_draw_index(game, player_index);
+  const uint16_t dist_size = rack_get_dist_size(exchanged);
+  for (int ml = 0; ml < dist_size; ml++) {
+    const uint16_t number_of_letter = rack_get_letter(exchanged, ml);
+    for (uint16_t tile_idx = 0; tile_idx < number_of_letter; tile_idx++) {
+      if (!bag_draw_letter(bag, ml, player_draw_index)) {
+        const LetterDistribution *ld = game_get_ld(game);
+        StringBuilder *sb = string_builder_create();
+        string_builder_add_string(
+            sb, "unexpectedly failed to draw exchanged tiles '");
+        string_builder_add_rack(sb, exchanged, ld, false);
+        string_builder_add_string(sb, "' from the bag");
+        char *err_msg = string_builder_dump_and_destroy(sb, NULL);
+        log_fatal("%s", err_msg);
+        // Unreachable, but will silence static analyzer warnings
+        free(err_msg);
+      }
+    }
+  }
+  set_random_rack(game, player_index, known_rack);
+  for (int ml = 0; ml < dist_size; ml++) {
+    const uint16_t number_of_letter = rack_get_letter(exchanged, ml);
+    for (uint16_t tile_idx = 0; tile_idx < number_of_letter; tile_idx++) {
+      bag_add_letter(bag, ml, player_draw_index);
+    }
+  }
 }
 
 void execute_exchange_move(const Move *move, const Game *game, Rack *leave) {
@@ -828,7 +861,6 @@ void unplay_move_incremental(Game *game, const MoveUndo *undo) {
   // Restore board
   Board *board = game_get_board(game);
   move_undo_restore_squares(undo, board);
-  board_clear_wit_cache(board);
   board_set_tiles_played(board, undo->old_tiles_played);
   board_set_cross_sets_valid(board, undo->old_cross_sets_valid);
   memcpy(board->number_of_row_anchors, undo->old_number_of_row_anchors,
@@ -959,7 +991,8 @@ const Move *get_top_move_for_player_on_turn(Game *game, MoveList *move_list,
 }
 
 Move *get_top_equity_move_for_inferences(Game *game, MoveList *move_list,
-                                         Equity target_equity) {
+                                         Equity target_equity,
+                                         Equity anchor_equity_cutoff) {
   const MoveGenArgs args = {.game = game,
                             .move_list = move_list,
                             .move_record_type = MOVE_RECORD_BEST,
@@ -967,6 +1000,8 @@ Move *get_top_equity_move_for_inferences(Game *game, MoveList *move_list,
                             .override_kwg = NULL,
                             .eq_margin_movegen = 0,
                             .target_equity = target_equity,
+                            .anchor_equity_cutoff = anchor_equity_cutoff,
+                            .has_anchor_equity_cutoff = true,
                             // Inference thresholds are built from score plus
                             // leave; the PAT term would misalign
                             // recorded equities with them.

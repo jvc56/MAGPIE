@@ -10,7 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// What each of the three derived tables a birdtest player may use is worth
+// What each of the derived tables a birdtest player may use is worth
 // to the games a contributor plays, so that a contributor short of disk
 // space keeps the ones that matter most (contribute_choose_tables). Plays the
 // same CSW24 games under each set of tables -- the moves, and so the move
@@ -26,12 +26,9 @@ typedef struct TableBenchSet {
 } TableBenchSet;
 
 static const TableBenchSet table_bench_sets[] = {
-    {"none", "-wmp false -rit false -wit false"},
-    {"WIT", "-wmp false -rit false -wit true"},
-    {"WMP", "-wmp true -rit false -wit false"},
-    {"WMP+WIT", "-wmp true -rit false -wit true"},
-    {"WMP+RIT", "-wmp true -rit true -wit false"},
-    {"WMP+WIT+RIT", "-wmp true -rit true -wit true"},
+    {"none", "-wmp false -rit false"},
+    {"WMP", "-wmp true -rit false"},
+    {"WMP+RIT", "-wmp true -rit true"},
 };
 
 static int table_bench_env_int(const char *name, int fallback) {

@@ -375,7 +375,7 @@ static void test_peg_status_ranking(const Game *game, const Move *move) {
 static void test_status_through_restarted_solves(void) {
   Magpie *mp = magpie_create(DEFAULT_TEST_DATA_PATH);
   assert(!magpie_has_error(mp));
-  assert(magpie_run_sync(mp, "set -lex CSW24 -threads 2 -rit false -wit false "
+  assert(magpie_run_sync(mp, "set -lex CSW24 -threads 2 -rit false "
                              "-pegtlim 0.05 -pegjson true") == MAGPIE_SUCCESS);
   // A small table for ThreadSanitizer's sake, which a bounded build refuses.
   // cppcheck-suppress knownConditionTrueFalse

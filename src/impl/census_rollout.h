@@ -2,6 +2,7 @@
 #define CENSUS_ROLLOUT_H
 
 #include "../def/board_defs.h"
+#include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/move.h"
 #include "../ent/rack.h"
@@ -21,9 +22,15 @@
 // cover or border with the rack's tiles) misses every changed square on both
 // boards. Every steered generation finds the move a plain one finds.
 //
-// The census leaves out PAT's term, so the two do not mix: a sim refuses the
-// census while its rollouts use PAT (see the patrollout option), and the
-// census steers no generation of a player whose PAT is on.
+// The census leaves out PAT's term. With board-only PAT (see
+// pat_board_cache.h) the term has no positive part, so a known anchor's best
+// equity caps its plays' equity without the term, and the generation adds
+// the lane's bound on the term (see MoveGenArgs.anchor_equity_caps): it
+// skips only the anchors without a play, and searches the others only while
+// their caps can still beat the best move. With the term static evaluation
+// uses the two do not mix: a sim refuses the census while its rollouts use
+// that PAT (see the patrollout and patrolloutfast options), and the census
+// steers no generation of a player whose PAT is on without a board cache.
 
 enum {
   CENSUS_ROLLOUT_NUM_LANES = 2 * BOARD_DIM,
@@ -48,7 +55,7 @@ enum {
 };
 
 // The memory -scensus auto leaves to the system and other programs, as the
-// tables -wmp, -wit and -rit auto choose do.
+// tables -wmp and -rit auto choose do.
 #define CENSUS_ROLLOUT_MEMORY_RESERVE_BYTES 1000000000ULL
 
 // Whether the census can steer the game's rollouts: a classic game whose
@@ -116,8 +123,10 @@ void census_rollout_prepare(CensusRollout *census, const Game *game,
 // For -scensus auto: census_rollout_prepare when the build pays for itself.
 // For a sim of at least rollouts rollouts of plies plies, it builds the
 // position's table if census_rollout_build_may_pay holds, then the
-// candidates' if census_rollout_build_pays holds. Returns whether it built
-// them; if not, the census steers none of the sim's rollouts.
+// candidates' if census_rollout_build_pays holds. The position's table is
+// built only as far as it takes to know that it does not hold. Returns
+// whether it built them; if not, the census steers none of the sim's
+// rollouts.
 bool census_rollout_prepare_if_it_pays(CensusRollout *census, const Game *game,
                                        const MoveList *candidates,
                                        uint64_t rollouts, int plies);
@@ -156,9 +165,12 @@ bool census_rollout_worker_last_served(const CensusRolloutWorker *worker);
 bool census_rollout_worker_last_steered(const CensusRolloutWorker *worker);
 
 // The two words a worker remembers a rack's bests in the position's anchors
-// by, for a bag class: 0 for the bags that give no play a pre-endgame
-// adjustment, else the bag. Exposed for its test.
-void census_rollout_root_cache_key(int bag_class, const Rack *rack,
-                                   uint64_t *key, uint64_t *check);
+// by, given peg_by_tiles_played, the mover's pre-endgame adjustments from the
+// bag as peg_adjust_fill_by_tiles_played sets them (entries 1 to RACK_SIZE
+// are read): the bests are the same wherever the rack and they are. Exposed
+// for its test.
+void census_rollout_root_cache_key(const Equity *peg_by_tiles_played,
+                                   const Rack *rack, uint64_t *key,
+                                   uint64_t *check);
 
 #endif

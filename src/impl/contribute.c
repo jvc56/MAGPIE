@@ -378,6 +378,11 @@ static bool role_to_filepath_type(const char *role, data_filepath_t *out) {
   return true;
 }
 
+// The word info table was retired, and older servers still pin it: ignored.
+static bool role_is_retired(const char *role) {
+  return strings_equal(role, "wit");
+}
+
 // The path is part of the key: the cache holds digests for many files.
 char *contribute_digest_cache_key(const char *path) {
   char *identity = get_file_identity(path);
@@ -451,7 +456,8 @@ static bool already_logged(ContributeState *state, const char *key) {
 //
 // So is an entry of its `files` this build cannot check: one without a role,
 // name or digest, or with a role this build does not know. Skipped, it named
-// a file the task then loaded unchecked.
+// a file the task then loaded unchecked. An entry with a retired role names a
+// file no task loads, and is passed over.
 void contribute_check_expected_data(const JsonValue *assignment,
                                     ErrorStack *error_stack) {
   const JsonValue *expected = json_object_get(assignment, "expected_data");
@@ -476,6 +482,9 @@ void contribute_check_expected_data(const JsonValue *assignment,
   for (int i = 0; i < json_array_length(files); i++) {
     const JsonValue *file = json_array_get(files, i);
     const char *role = json_get_string_or_null(file, "role");
+    if (role && role_is_retired(role)) {
+      continue;
+    }
     data_filepath_t type;
     if (!role || !json_get_string_or_null(file, "name") ||
         !json_get_string_or_null(file, "sha256") ||
@@ -726,8 +735,8 @@ typedef struct ExpectedFileCheck {
 // The check runs before the task starts: hashing is milliseconds, and a
 // decline should not look like a worker that started and died. The claim has
 // already checked that `expected_data` is there, names sha256, and lists only
-// files with a role, name and digest, each role one this build knows
-// (contribute_check_expected_data).
+// files with a role, name and digest, each role one this build knows or a
+// retired one, which is not checked (contribute_check_expected_data).
 bool contribute_verify_expected_data(ContributeState *state,
                                      const char *data_paths,
                                      ThreadControl *thread_control,
@@ -751,8 +760,13 @@ bool contribute_verify_expected_data(ContributeState *state,
     const char *role = json_get_string_or_null(file, "role");
     const char *name = json_get_string_or_null(file, "name");
     const char *expected_digest = json_get_string_or_null(file, "sha256");
-    // Every entry has its three fields and a known role: the claim refused
-    // the assignment otherwise.
+    if (role && role_is_retired(role)) {
+      // Nothing to have or fetch: the task never reads it.
+      checks[i].matched = true;
+      continue;
+    }
+    // Every other entry has its three fields and a known role: the claim
+    // refused the assignment otherwise.
     data_filepath_t type = DATA_FILEPATH_TYPE_KWG;
     (void)role_to_filepath_type(role, &type);
 
@@ -1824,8 +1838,8 @@ char *contribute_result_body(const char *claim_token, const char *result_json,
   // which the task ran without -- slower, with the same moves. Sorted, so
   // the same skips always read the same.
   json_write_array_start(sb, "derived_skipped", &first);
-  static const contribute_table_role_t sorted_roles[] = {
-      CONTRIBUTE_TABLE_RIT, CONTRIBUTE_TABLE_WIT, CONTRIBUTE_TABLE_WMP};
+  static const contribute_table_role_t sorted_roles[] = {CONTRIBUTE_TABLE_RIT,
+                                                         CONTRIBUTE_TABLE_WMP};
   bool first_role = true;
   for (size_t role_idx = 0;
        role_idx < sizeof(sorted_roles) / sizeof(sorted_roles[0]); role_idx++) {

@@ -46,8 +46,11 @@
 #include "gzip_reader_test.h"
 #include "heat_map_test.h"
 #include "history_replay_test.h"
+#include "infer_bench_test.h"
 #include "infer_cmp_test.h"
+#include "infer_match_test.h"
 #include "infer_test.h"
+#include "inference_temperatures_test.h"
 #include "klv_test.h"
 #include "kwg_alpha_test.h"
 #include "kwg_maker_test.h"
@@ -59,6 +62,7 @@
 #include "move_gen_test.h"
 #include "move_test.h"
 #include "movegen_budget_test.h"
+#include "pass_inference_test.h"
 #include "pat_eval_test.h"
 #include "pat_features_test.h"
 #include "pat_file_test.h"
@@ -67,8 +71,10 @@
 #include "pat_test.h"
 #include "pat_utility_test.h"
 #include "path_move_lists_test.h"
+#include "peg_adjust_test.h"
 #include "peg_cascade_bench_test.h"
 #include "peg_embedding_test.h"
+#include "peg_fit_test.h"
 #include "peg_oracle_test.h"
 #include "peg_pess_test.h"
 #include "peg_poll_test.h"
@@ -78,10 +84,13 @@
 #include "peg_validate_test.h"
 #include "play_chooser_test.h"
 #include "players_data_test.h"
-#include "position_lengths_test.h"
+#include "pool_leaves_bench_test.h"
+#include "pool_leaves_equivalence_test.h"
+#include "pool_shift_test.h"
 #include "rack_info_table_test.h"
 #include "rack_list_test.h"
 #include "rack_test.h"
+#include "rack_value_table_test.h"
 #include "random_variable_test.h"
 #include "shadow_test.h"
 #include "sim_benchmark_test.h"
@@ -97,15 +106,11 @@
 #include "transposition_table_test.h"
 #include "validated_move_test.h"
 #include "win_pct_test.h"
-#include "wit_cache_test.h"
-#include "wit_upgrade_test.h"
 #include "wmp_maker_test.h"
 #include "wmp_move_gen_test.h"
 #include "wmp_test.h"
 #include "woadwage_test.h"
-#include "word_info_table_test.h"
 #include "word_map_embedding_test.h"
-#include "word_plus_floater_maker_test.h"
 #include "word_prune_test.h"
 #include "word_test.h"
 #include "xs_test.h"
@@ -133,11 +138,8 @@ static TestEntry test_table[] = {
     {"l", test_leaves},
     {"leavemap", test_leave_map},
     {"rit", test_rack_info_table},
-    {"wit", test_word_info_table},
-    {"wpfmaker", test_word_plus_floater_maker},
-    {"positionlengths", test_position_lengths},
-    {"witcache", test_wit_cache},
-    {"witsweep", test_wit_equivalence_sweep},
+    {"rvt", test_rack_value_table},
+    {"passinfer", test_pass_inference},
     {"kwg", test_kwg_alpha},
     {"bag", test_bag},
     {"rack", test_rack},
@@ -154,9 +156,13 @@ static TestEntry test_table[] = {
     {"bestsmall", test_best_small},
     {"eq", test_equity},
     {"eqadj", test_equity_adjustments},
+    {"pegadjust", test_peg_adjust},
+    {"poolshift", test_pool_shift},
+    {"poolleavesequiv", test_pool_leaves_equivalence},
     {"gameplay", test_gameplay},
     {"stats", test_stats},
     {"infer", test_infer},
+    {"infbenchmetrics", test_infer_bench_metrics},
     {"rv", test_random_variable},
     {"am", test_alias_method},
     {"hm", test_heat_map},
@@ -221,6 +227,8 @@ static TestEntry test_table[] = {
     {"peg", test_peg},
     {"pegpessdraw", test_peg_pessfull_draw_regression},
     {"pegtopkall", test_peg_pegtopk_all},
+    {"pegfit", test_peg_fit},
+    {"inftemps", test_inference_temperatures},
     {"playchooser", test_play_chooser},
     {NULL, NULL} // Sentinel value to mark end of array
 };
@@ -235,11 +243,6 @@ static TestEntry on_demand_test_table[] = {
     {"egdepth", test_endgame_depth_bench},
     {"pegspeedbench1", test_peg_speed_bench_1},
     {"pegspeedbench2", test_peg_speed_bench_2},
-    {"positionloaded", test_position_lengths_loaded},
-    {"witdiff", test_wit_cache_differential},
-    {"witcopy", test_wit_cache_copy},
-    {"witundo", test_wit_cache_undo},
-    {"witconfig", test_wit_cache_config},
     {"peginterrupt", test_peg_interrupted_candidate_outcomes},
     {"pegstatus", test_peg_status_output},
     {"playchooserfixed", test_play_chooser_fixed_short_budget},
@@ -258,6 +261,7 @@ static TestEntry on_demand_test_table[] = {
     {"viaopp", test_via_opp_must_block_every_depth},
     {"viastress", test_via_interrupted_reasonable_under_time_pressure},
     {"infercmp", test_infer_cmp},
+    {"infbench", test_infer_bench},
     {"censusrolloutbench", test_census_rollout_bench},
     {"genstuck", test_generate_stuck_cgps},
     {"gennonstuck", test_generate_nonstuck_cgps},
@@ -320,6 +324,14 @@ void run_all(void) {
 }
 
 void run_test(const char *subtest) {
+  if (has_prefix("infmatch:", subtest)) {
+    infer_match_run_spec(subtest + strlen("infmatch:"));
+    return;
+  }
+  if (has_prefix("infbench:", subtest)) {
+    infer_bench_run_spec(subtest + strlen("infbench:"));
+    return;
+  }
   if (has_prefix("xsdata:", subtest)) {
     test_xs_data_paths(subtest + strlen("xsdata:"));
     return;
@@ -345,6 +357,14 @@ void run_test(const char *subtest) {
     pat_opening_sim_run_spec(subtest + strlen("patopeningsim:"));
     return;
   }
+  if (has_prefix("poolleavesbench:", subtest)) {
+    pool_leaves_bench_run_spec(subtest + strlen("poolleavesbench:"));
+    return;
+  }
+  if (has_prefix("poolleavesequiv:", subtest)) {
+    pool_leaves_equivalence_run_spec(subtest + strlen("poolleavesequiv:"));
+    return;
+  }
   if (has_prefix("egspeedbench:", subtest)) {
     endgame_speed_bench_run_spec(subtest + strlen("egspeedbench:"));
     return;
@@ -353,8 +373,6 @@ void run_test(const char *subtest) {
 }
 
 void run_all_super(void) {
-  test_wit_upgrade();
-  test_position_lengths();
   test_bit_rack();
   test_board_layout_super();
   test_pat_rollout_default_classes();
