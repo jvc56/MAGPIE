@@ -3050,12 +3050,14 @@ static void test_a_pinned_file_the_contributor_lacks_is_fetched(void) {
   const char *source = "/api/worker/input?sha256=abc123";
   char *sources = get_formatted_string("[\"%s\"]", source);
   char *missing = NULL;
+  bool verified = false;
 
   // Their own copy is the pinned one: nothing is fetched, and the task runs
   // on their data paths.
   contribute_state_set_assignment(state,
                                   assignment_pinning_english(own, sources, ""));
-  assert(verify_and_take_missing(state, data_dir, thread_control, &missing));
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(verified);
   assert_strings_equal(missing, "");
   free(missing);
   assert(server.requests == 0);
@@ -3066,7 +3068,8 @@ static void test_a_pinned_file_the_contributor_lacks_is_fetched(void) {
   server.body = "not what anybody pinned\n";
   contribute_state_set_assignment(
       state, assignment_pinning_english(pinned, sources, ""));
-  assert(!verify_and_take_missing(state, data_dir, thread_control, &missing));
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(!verified);
   assert(strstr(missing, "\"role\":\"letterdist\""));
   assert(strstr(missing, "\"actual\""));
   free(missing);
@@ -3084,7 +3087,8 @@ static void test_a_pinned_file_the_contributor_lacks_is_fetched(void) {
   // The right size and the wrong bytes is no better.
   server.body = "the distribution the job pinz\n";
   assert(strlen(server.body) == strlen(pinned));
-  assert(!verify_and_take_missing(state, data_dir, thread_control, &missing));
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(!verified);
   free(missing);
   assert(!cfile_access(fetched_path, CFILE_ACCESS_EXISTS));
 
@@ -3093,7 +3097,8 @@ static void test_a_pinned_file_the_contributor_lacks_is_fetched(void) {
   // own file is as it was.
   server.body = pinned;
   server.requests = 0;
-  assert(verify_and_take_missing(state, data_dir, thread_control, &missing));
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(verified);
   assert_strings_equal(missing, "");
   free(missing);
   assert(server.requests == 1);
@@ -3128,7 +3133,8 @@ static void test_a_pinned_file_the_contributor_lacks_is_fetched(void) {
       state, assignment_pinning_english(pinned, sources, ""));
   server.body = NULL;
   server.requests = 0;
-  assert(verify_and_take_missing(state, data_dir, thread_control, &missing));
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(verified);
   free(missing);
   assert(server.requests == 0);
   assert(contribute_get_task_data_paths(state));
@@ -3144,7 +3150,9 @@ static void test_a_pinned_file_the_contributor_lacks_is_fetched(void) {
   for (size_t i = 0; i < sizeof(unusable) / sizeof(unusable[0]); i++) {
     contribute_state_set_assignment(
         state, assignment_pinning_english(other, unusable[i], ""));
-    assert(!verify_and_take_missing(state, data_dir, thread_control, &missing));
+    verified =
+        verify_and_take_missing(state, data_dir, thread_control, &missing);
+    assert(!verified);
     assert(strstr(missing, "\"name\":\"english\""));
     free(missing);
     assert(server.requests == 0);
@@ -3161,7 +3169,8 @@ static void test_a_pinned_file_the_contributor_lacks_is_fetched(void) {
           pinned, sources,
           ",{\"role\":\"layout\",\"name\":\"nowhere15\",\"path\":\"layouts/"
           "nowhere15.txt\",\"sha256\":\"00\",\"tarball_date\":\"20260925\"}"));
-  assert(!verify_and_take_missing(state, data_dir, thread_control, &missing));
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(!verified);
   assert(strstr(missing, "\"name\":\"nowhere15\""));
   assert(!strstr(missing, "\"name\":\"english\""));
   free(missing);
