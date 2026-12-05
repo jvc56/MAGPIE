@@ -15,6 +15,7 @@
     "bingo_bonus": 50,
     "sim_cutoff": 0.005,
     "threading_mode": "igp",
+    "autoplay_static_bag": 0,
     "player1": {
       "name": "e2e-wordmap-equity",
       "recorder_type": "best",
@@ -51,7 +52,10 @@
       "peg_nested": null,
       "peg_nested_cand_caps": null,
       "peg_nested_max_depth": null,
-      "peg_nested_strides": null
+      "peg_nested_strides": null,
+      "sim_finish": null,
+      "lamc": null,
+      "rlamc": null
     },
     "player2": {
       "name": "e2e-wordmap-score",
@@ -89,7 +93,10 @@
       "peg_nested": null,
       "peg_nested_cand_caps": null,
       "peg_nested_max_depth": null,
-      "peg_nested_strides": null
+      "peg_nested_strides": null,
+      "sim_finish": null,
+      "lamc": null,
+      "rlamc": null
     }
   },
   "min_magpie_version": "0.1.3",

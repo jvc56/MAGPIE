@@ -123,7 +123,14 @@
       "peg_nested": null,
       "peg_nested_cand_caps": null,
       "peg_nested_max_depth": null,
-      "peg_nested_strides": null
+      "peg_nested_strides": null,
+      "sim_finish": false,
+      "lamc": {
+        "enabled": false
+      },
+      "rlamc": {
+        "enabled": false
+      }
     }
   }
 }

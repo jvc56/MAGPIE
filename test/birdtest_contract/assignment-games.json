@@ -3,7 +3,7 @@
   "job_id": "1d4a7f60-3c1e-4a55-9f2e-2f0f5d9e6a31",
   "job_name": "NWL23 4-ply simmer vs static",
   "max_task_seconds": 3600,
-  "min_magpie_version": "0.1.2",
+  "min_magpie_version": "0.1.6",
   "expected_data": {
     "algorithm": "sha256",
     "files": [
@@ -102,6 +102,7 @@
     "bingo_bonus": 50,
     "sim_cutoff": 0.005,
     "threading_mode": "igp",
+    "autoplay_static_bag": 10,
     "player1": {
       "name": "simmer-NWL23-4ply@20260925",
       "recorder_type": "best",
@@ -138,7 +139,70 @@
       "peg_nested": null,
       "peg_nested_cand_caps": null,
       "peg_nested_max_depth": null,
-      "peg_nested_strides": null
+      "peg_nested_strides": null,
+      "sim_finish": true,
+      "lamc": {
+        "enabled": true,
+        "pool_size": 16,
+        "keep": 4,
+        "seed_plays": 12,
+        "shallow_samples": 4,
+        "max_rounds": 24,
+        "stable_rounds": 3,
+        "explore_share": 0.3,
+        "max_universe": 100000,
+        "max_evaluated": 256,
+        "max_bag": 1000,
+        "num_finalists": 0,
+        "static_finalists": 10,
+        "refine": true,
+        "skip_twins": true,
+        "length_scale": 1.5,
+        "ucb_beta": 1.0,
+        "features": [
+          "score",
+          "leave",
+          "tiles",
+          "type",
+          "bagafter",
+          "leaveshape",
+          "location",
+          "direction",
+          "premium",
+          "perimeter"
+        ]
+      },
+      "rlamc": {
+        "enabled": true,
+        "depth": 2,
+        "pre_endgame": true,
+        "levels": [
+          {
+            "last_ply": 1,
+            "num_candidates": 6,
+            "num_samples": 4,
+            "horizon_plies": 5,
+            "margin": 30,
+            "decision_cache": true,
+            "search": "lamc",
+            "pool_size": 8,
+            "rounds": 3,
+            "finish": true
+          },
+          {
+            "last_ply": 0,
+            "num_candidates": 4,
+            "num_samples": 4,
+            "horizon_plies": 2,
+            "margin": 30,
+            "decision_cache": false,
+            "search": "topk",
+            "pool_size": 8,
+            "rounds": 3,
+            "finish": false
+          }
+        ]
+      }
     },
     "player2": {
       "name": "static-NWL23@20260925",
@@ -191,7 +255,10 @@
         1,
         5,
         7
-      ]
+      ],
+      "sim_finish": null,
+      "lamc": null,
+      "rlamc": null
     }
   }
 }
