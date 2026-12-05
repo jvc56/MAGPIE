@@ -1908,8 +1908,90 @@ static void test_softmax_weights(void) {
   config_destroy(config);
 }
 
+// The divergence from the draw prior as the leave list gives it. The list
+// holds every rack the inference admitted when it has room for them all, each
+// with its draws and its weight.
+static double get_divergence_from_leave_list(const InferenceResults *results,
+                                             double total_draws) {
+  const LeaveRackList *leaves = inference_results_get_leave_rack_list(results);
+  const int number_of_leaves = leave_rack_list_get_count(leaves);
+  assert((uint32_t)number_of_leaves ==
+         inference_results_get_alias_method(results)->num_items);
+  double total_weight = 0.0;
+  for (int leave_idx = 0; leave_idx < number_of_leaves; leave_idx++) {
+    total_weight +=
+        leave_rack_get_weight(leave_rack_list_get_rack(leaves, leave_idx));
+  }
+  double divergence = 0.0;
+  for (int leave_idx = 0; leave_idx < number_of_leaves; leave_idx++) {
+    const LeaveRack *entry = leave_rack_list_get_rack(leaves, leave_idx);
+    const double probability = leave_rack_get_weight(entry) / total_weight;
+    if (probability > 0.0) {
+      divergence += probability * log(probability * total_draws /
+                                      (double)leave_rack_get_draws(entry));
+    }
+  }
+  return divergence;
+}
+
+// The divergence of an inference from the draw prior, for a placement and for
+// an exchange by a rack with known tiles: none when every rack is admitted,
+// the log of the share of draws admitted under a hard margin, and what the
+// racks' own weights give under softmax.
+static void test_infer_divergence_from_draws(void) {
+  for (int exchange = 0; exchange < 2; exchange++) {
+    Config *config = create_config_for_threads_test(1);
+    InferenceResults *results = inference_results_create(NULL);
+    assert(inference_results_get_divergence_from_draws(results) < 0.0);
+
+    load_and_exec_config_or_die(config,
+                                "set -inftemp 0 -ima 10000 -numplays 10000");
+    infer_for_threads_test(NULL, config, exchange == 1, results);
+    // Every rack was admitted, so these are the draws of every rack.
+    const uint64_t total_draws =
+        inference_results_get_alias_method(results)->total_item_count;
+    if (exchange == 0) {
+      // The three tiles kept, from the 96 unseen once HUJA is played.
+      assert(total_draws == choose(96, 3));
+    }
+    assert(within_epsilon(inference_results_get_divergence_from_draws(results),
+                          0.0));
+
+    load_and_exec_config_or_die(config, "set -ima 10");
+    infer_for_threads_test(NULL, config, exchange == 1, results);
+    const uint64_t admitted_draws = stat_get_num_samples(
+        inference_results_get_equity_values(results, INFERENCE_TYPE_LEAVE));
+    assert(admitted_draws > 0);
+    assert(admitted_draws < total_draws);
+    const double admitted_share_divergence =
+        log((double)total_draws / (double)admitted_draws);
+    const double hard_margin_divergence =
+        inference_results_get_divergence_from_draws(results);
+    assert(within_epsilon(hard_margin_divergence, admitted_share_divergence));
+    assert(within_epsilon(
+        hard_margin_divergence,
+        get_divergence_from_leave_list(results, (double)total_draws)));
+
+    load_and_exec_config_or_die(config, "set -inftemp 2");
+    infer_for_threads_test(NULL, config, exchange == 1, results);
+    const double softmax_divergence =
+        inference_results_get_divergence_from_draws(results);
+    assert(softmax_divergence > hard_margin_divergence);
+    assert(within_epsilon(
+        softmax_divergence,
+        get_divergence_from_leave_list(results, (double)total_draws)));
+
+    InferenceResults *duplicate = inference_results_duplicate(results);
+    assert(inference_results_get_divergence_from_draws(duplicate) < 0.0);
+    inference_results_destroy(duplicate);
+    inference_results_destroy(results);
+    config_destroy(config);
+  }
+}
+
 void test_infer(void) {
   test_softmax_weights();
+  test_infer_divergence_from_draws();
   test_infer_movegen_accounting();
   test_leave_rack_reset();
   test_trivial_random_probability();
