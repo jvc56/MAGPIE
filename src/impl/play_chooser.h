@@ -3,7 +3,9 @@
 
 #include "../ent/game.h"
 #include "../ent/game_timer.h"
+#include "../ent/lamc_args.h"
 #include "../ent/move.h"
+#include "../ent/rlamc_args.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
 #include <stdbool.h>
@@ -120,6 +122,12 @@ typedef struct PlayChooserStrategy {
   bool pat_rollout_exact;
   // SimArgs.bag_cycle for the chooser's sims.
   bool sim_bag_cycle;
+  // SimArgs.finish_endgame, lamc_args and rlamc_args for the chooser's sims.
+  // Zero/unset: no finish, LAMC and RLAMC off. With RLAMC on, the chooser's
+  // sims still keep its time budget and minimum iterations.
+  bool sim_finish_endgame;
+  LamcArgs sim_lamc_args;
+  RlamcArgs sim_rlamc_args;
   uint64_t seed;
 } PlayChooserStrategy;
 

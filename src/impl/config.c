@@ -18,10 +18,12 @@
 #include "../def/exec_defs.h"
 #include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
+#include "../def/lamc_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
 #include "../def/pat_defs.h"
 #include "../def/peg_defs.h"
+#include "../def/play_feature_defs.h"
 #include "../def/players_data_defs.h"
 #include "../def/rack_defs.h"
 #include "../def/sim_defs.h"
@@ -46,6 +48,7 @@
 #include "../ent/klv.h"
 #include "../ent/klv_csv.h"
 #include "../ent/kwg.h"
+#include "../ent/lamc_args.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/pat.h"
@@ -56,6 +59,7 @@
 #include "../ent/pool_shift.h"
 #include "../ent/rack.h"
 #include "../ent/rack_value_table.h"
+#include "../ent/rlamc_args.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
@@ -96,6 +100,7 @@
 #include "peg.h"
 #include "peg_fit.h"
 #include "play_chooser.h"
+#include "play_feature_registry.h"
 #include "rack_draw.h"
 #include "rack_info_table_maker.h"
 #include "simmer.h"
@@ -216,6 +221,19 @@ struct Config {
   uint64_t p2_min_play_iterations;
   double p1_time_limit_seconds;
   double p2_time_limit_seconds;
+  // Whether the user has set the sim's per-play minimum and time limit (for
+  // every sim, and each player's in autoplay): a sim with RLAMC on takes
+  // RLAMC's own defaults for the ones not set (config_set_sim_args_rlamc).
+  bool min_play_iterations_set;
+  bool time_limit_set;
+  bool p1_min_play_iterations_set;
+  bool p2_min_play_iterations_set;
+  bool p1_time_limit_set;
+  bool p2_time_limit_set;
+  // Whether the user has set -lamcevaluated and -lamcrounds: a sim with
+  // RLAMC on takes RLAMC's own depth 0 defaults for the ones not set.
+  bool lamc_max_evaluated_set;
+  bool lamc_max_rounds_set;
   // Each player's movegen budget for one move (-movebudget, -mb1, -mb2), and
   // the one a single player's analysis uses; 0 is none.
   uint64_t movegen_budget;
@@ -247,6 +265,14 @@ struct Config {
   GameHistory *game_history;
   GameHistory *game_history_backup;
   MoveList *move_list;
+  // The plays addmoves added to move_list since it was last reset, each
+  // once, which a sim with LAMC simulates whatever the search picks (SimArgs.
+  // added_play_indices); and for each, whether addmoves put it in the list,
+  // which held it already otherwise.
+  Move *added_moves;
+  bool *added_moves_new;
+  int num_added_moves;
+  int added_moves_capacity;
   EndgameCtx *endgame_ctx;
   // The bingo bonus the entries in endgame_ctx's TT were found under.
   int endgame_tt_bingo_bonus;
@@ -370,6 +396,24 @@ struct Config {
   // when it fits in this machine's memory and the sim's rollouts pay for its
   // build (census_rollout_auto_fits, census_rollout_prepare_if_it_pays).
   bool sim_census_rollout;
+  // Who searches with LAMC (see lamc_args).
+  bool sim_lamc;
+  bool p1_sim_lamc;
+  bool p2_sim_lamc;
+  // The LAMC settings both players share; lamc_args.enabled is unused, the
+  // three flags above say who searches.
+  LamcArgs lamc_args;
+  // -rlamc, and the per-player -rlamc1 and -rlamc2, which default to it.
+  RlamcArgs sim_rlamc;
+  RlamcArgs p1_sim_rlamc;
+  RlamcArgs p2_sim_rlamc;
+  // -apstaticbag (see AutoplayArgs.static_until_bag).
+  int autoplay_static_bag;
+  // -sfinish (see SimArgs.finish_endgame), and the per-player -sfinish1 and
+  // -sfinish2 for autoplay, which default to it.
+  bool sim_finish;
+  bool p1_sim_finish;
+  bool p2_sim_finish;
   bool sim_census_rollout_auto;
   bool use_heat_map;
   bool print_boards;
@@ -783,6 +827,7 @@ void config_init_game(Config *config) {
 }
 
 void config_reset_move_list_and_invalidate_sim_results(Config *config) {
+  config->num_added_moves = 0;
   if (config->move_list) {
     move_list_reset(config->move_list);
     Rack new_move_list_rack;
@@ -859,6 +904,7 @@ void config_recreate_move_list(Config *config, int capacity,
     } else {
       move_list_destroy(config->move_list);
       config->move_list = move_list_create(capacity);
+      config->num_added_moves = 0;
     }
   } else if (list_type == MOVE_LIST_TYPE_SMALL) {
     if (!config->move_list) {
@@ -1091,6 +1137,35 @@ bool config_get_sim_bag_cycle(const Config *config) {
   return config->sim_bag_cycle;
 }
 
+bool config_get_player_sim_finish(const Config *config, int player_index) {
+  return player_index == 0 ? config->p1_sim_finish : config->p2_sim_finish;
+}
+
+bool config_get_sim_finish(const Config *config) { return config->sim_finish; }
+
+bool config_get_player_sim_lamc(const Config *config, int player_index) {
+  return player_index == 0 ? config->p1_sim_lamc : config->p2_sim_lamc;
+}
+
+bool config_get_sim_lamc(const Config *config) { return config->sim_lamc; }
+
+bool config_get_player_sim_rlamc(const Config *config, int player_index) {
+  return player_index == 0 ? config->p1_sim_rlamc.enabled
+                           : config->p2_sim_rlamc.enabled;
+}
+
+const RlamcArgs *config_get_rlamc_args(const Config *config) {
+  return &config->sim_rlamc;
+}
+
+bool config_get_sim_rlamc(const Config *config) {
+  return config->sim_rlamc.enabled;
+}
+
+int config_get_autoplay_static_bag(const Config *config) {
+  return config->autoplay_static_bag;
+}
+
 int config_get_player_num_plays(const Config *config, int player_index) {
   return player_index == 0 ? config->p1_num_plays : config->p2_num_plays;
 }
@@ -1201,10 +1276,15 @@ char *status_generic(Config *config) {
   return status_str;
 }
 
-// Returns NUMBER_OF_ARG_TOKENS if there was an error or no token was found
+// Returns NUMBER_OF_ARG_TOKENS if there was an error or no token was found.
+// A name typed as a command (prefer_command, with no dash) resolves to a
+// command over an option, and one typed with an option's dash to an option
+// over a command, should the two ever share an exact name.
 arg_token_t get_token_from_string(Config *config, const char *arg_name,
+                                  const bool prefer_command,
                                   ErrorStack *error_stack) {
   arg_token_t current_arg_token = NUMBER_OF_ARG_TOKENS;
+  arg_token_t other_kind_exact_token = NUMBER_OF_ARG_TOKENS;
   bool parg_has_prefix[NUMBER_OF_ARG_TOKENS] = {false};
   bool is_ambiguous = false;
   for (int k = 0; k < NUMBER_OF_ARG_TOKENS; k++) {
@@ -1216,7 +1296,12 @@ arg_token_t get_token_from_string(Config *config, const char *arg_name,
     // (e.g. "rit" is a prefix of "rit1"/"rit2", but typing "rit" should
     // resolve to the rit token itself).
     if (strings_equal(arg_name, config->pargs[k]->name)) {
-      return k;
+      if (config->pargs[k]->is_command == prefer_command) {
+        return k;
+      }
+      if (other_kind_exact_token == NUMBER_OF_ARG_TOKENS) {
+        other_kind_exact_token = k;
+      }
     }
     if (has_prefix(arg_name, config->pargs[k]->name)) {
       parg_has_prefix[k] = true;
@@ -1226,6 +1311,10 @@ arg_token_t get_token_from_string(Config *config, const char *arg_name,
         current_arg_token = k;
       }
     }
+  }
+
+  if (other_kind_exact_token != NUMBER_OF_ARG_TOKENS) {
+    return other_kind_exact_token;
   }
 
   if (current_arg_token == NUMBER_OF_ARG_TOKENS) {
@@ -1243,8 +1332,11 @@ arg_token_t get_token_from_string(Config *config, const char *arg_name,
   string_builder_add_formatted_string(
       sb, "ambiguous command '%s' could be:", arg_name);
   for (int k = 0; k < NUMBER_OF_ARG_TOKENS; k++) {
+    // The dash tells apart a command and an option of one name.
     if (parg_has_prefix[k]) {
-      string_builder_add_formatted_string(sb, " %s,", config->pargs[k]->name);
+      string_builder_add_formatted_string(
+          sb, " %s%s,", config->pargs[k]->is_command ? "" : "-",
+          config->pargs[k]->name);
     }
   }
   // Remove the trailing comma
@@ -1459,6 +1551,286 @@ static void add_pat_help_arg(arg_token_t arg_token, const char **usages,
             "spans. 1 is the opponent's reply score alone, and higher "
             "values subtract what the observing player scores back and add "
             "what the opponent scores after that.";
+    break;
+  default:
+    break;
+  }
+}
+
+// The help for the LAMC, recursive search, rollout finish and autoplay static
+// bag options (see help_entry_fill, which is at the function size limit).
+static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
+                                    const char **examples, const char **text) {
+  switch (arg_token) {
+  case ARG_TOKEN_LAMC:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    examples[1] = "false";
+    *text = "Specifies whether Locally Adaptive Monte Carlo (LAMC) picks "
+            "the plays a simulation simulates. It embeds every play, up to "
+            "lamcuniverse of them, and the pass, in a space of "
+            "features, samples a pool of the best plays by static equity "
+            "and plays spread over that space with a few rollouts each, "
+            "and fits a Gaussian process from features to utility (win% "
+            "blended with spread). "
+            "Each round keeps the best plays by its prediction and replaces "
+            "the others with plays it favors; with lamcrefine, the search "
+            "then spends the rest of its share on the plays nearest the "
+            "cut. The top lamcfinalstatic plays by static equity and the "
+            "plays it predicts best are then simulated as usual with the "
+            "rest of the iterations and time. Off by default.";
+    break;
+  case ARG_TOKEN_LAMC_POOL:
+    usages[0] = "<number_of_plays>";
+    examples[0] = "16";
+    *text = "Specifies how many plays LAMC samples in each round.";
+    break;
+  case ARG_TOKEN_LAMC_KEEP:
+    usages[0] = "<number_of_plays>";
+    examples[0] = "4";
+    *text = "Specifies how many plays LAMC keeps from one round to the "
+            "next. They are the best by its prediction.";
+    break;
+  case ARG_TOKEN_LAMC_SEED_PLAYS:
+    usages[0] = "<number_of_plays>";
+    examples[0] = "4";
+    *text = "Specifies how many of LAMC's first pool are the best plays by "
+            "static equity. The rest are spread over the feature space. 12 "
+            "by default.";
+    break;
+  case ARG_TOKEN_LAMC_SHALLOW:
+    usages[0] = "<number_of_samples>";
+    examples[0] = "4";
+    *text = "Specifies how many samples LAMC gives each play in the pool in "
+            "each round.";
+    break;
+  case ARG_TOKEN_LAMC_ROUNDS:
+    usages[0] = "<number_of_rounds>";
+    examples[0] = "12";
+    *text = "Specifies the most rounds LAMC runs before it refines. With "
+            "lamcrefine, the search then refines until its lamcexplore "
+            "share is spent. 12 by default, 24 with rlamc on.";
+    break;
+  case ARG_TOKEN_LAMC_STABLE:
+    usages[0] = "<number_of_rounds>";
+    examples[0] = "3";
+    *text = "Specifies after how many rounds with the same kept plays LAMC "
+            "stops its rounds. With lamcrefine, the search then refines "
+            "until its lamcexplore share is spent.";
+    break;
+  case ARG_TOKEN_LAMC_EXPLORE:
+    usages[0] = "<share>";
+    examples[0] = "0.3";
+    *text = "Specifies the share of a simulation's iterations and time LAMC "
+            "may search with.";
+    break;
+  case ARG_TOKEN_LAMC_UNIVERSE:
+    usages[0] = "<number_of_plays>";
+    examples[0] = "400";
+    *text = "Specifies the most plays LAMC considers, best by static "
+            "equity. 100000 (every play) by default.";
+    break;
+  case ARG_TOKEN_LAMC_EVALUATED:
+    usages[0] = "<number_of_plays>";
+    examples[0] = "128";
+    *text = "Specifies the most plays LAMC samples in one search. 128 by "
+            "default, 256 with rlamc on.";
+    break;
+  case ARG_TOKEN_LAMC_FINALISTS:
+    usages[0] = "<number_of_plays>";
+    examples[0] = "15";
+    *text = "Specifies how many plays LAMC hands to the simulation. 0, the "
+            "default, hands it as many as numplays.";
+    break;
+  case ARG_TOKEN_LAMC_FEATURES:
+    usages[0] = "<feature_list>";
+    examples[0] = "score,leave,tiles";
+    *text = "Specifies the comma-separated features of the space LAMC "
+            "searches. The features are score, leave, equity, tiles, type, "
+            "bagafter, leaveshape, leavedups, location, direction, premium "
+            "and perimeter.";
+    break;
+  case ARG_TOKEN_LAMC_LENGTH:
+    usages[0] = "<length>";
+    examples[0] = "1.5";
+    *text = "Specifies the length scale of LAMC's Gaussian process. It is "
+            "in standard deviations of each feature, and each fit chooses "
+            "among multiples of it.";
+    break;
+  case ARG_TOKEN_LAMC_BETA:
+    usages[0] = "<weight>";
+    examples[0] = "1";
+    *text = "Specifies the weight of the standard deviation in LAMC's upper "
+            "confidence bound for new plays.";
+    break;
+  case ARG_TOKEN_LAMC_MAX_BAG:
+    usages[0] = "<number_of_tiles>";
+    examples[0] = "20";
+    *text = "Specifies the most tiles in the bag at which LAMC searches. "
+            "With more, the simulation takes the top plays by static equity "
+            "as usual. 1000 (always search) by default.";
+    break;
+  case ARG_TOKEN_LAMC_STATIC_FINALISTS:
+    usages[0] = "<number_of_plays>";
+    examples[0] = "8";
+    *text = "Specifies how many top plays by static equity LAMC always "
+            "hands the simulation. The rest of its plays are its best "
+            "predicted. 10 by default.";
+    break;
+  case ARG_TOKEN_LAMC_REFINE:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    *text = "Specifies whether LAMC spends the rest of its share of the "
+            "iterations. Once its rounds end, it samples the plays nearest "
+            "the cut for the plays it hands the simulation. On by default.";
+    break;
+  case ARG_TOKEN_LAMC_TWINS:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    *text = "Specifies whether LAMC rounds skip twins, plays at the same "
+            "point of the feature space. A round then adds at most one play "
+            "per point, the best by static equity, and none at the point of "
+            "a play it sampled. On by default.";
+    break;
+  case ARG_TOKEN_P1_LAMC:
+  case ARG_TOKEN_P2_LAMC:
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether LAMC (see lamc) picks player 1 or 2's plays "
+            "to simulate in autoplay.";
+    break;
+  case ARG_TOKEN_RLAMC:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    examples[1] = "false";
+    *text =
+        "Specifies whether RLAMC (recursive LAMC) picks plays in a "
+        "simulation's rollouts. Without it every rollout play is the top play "
+        "by static equity. With it, the plays of rollout plies 0 to "
+        "rlamcplies (0 is the reply to the candidate) are chosen by a small "
+        "LAMC search of their own, in which the other player's rack is drawn "
+        "again from the tiles the player on turn cannot see; once the bag "
+        "holds 1 tile or none, every play and the finish are chosen that way "
+        "(except a reply rlamcpeg chooses); rlamcdepth sets deeper levels. "
+        "With RLAMC on, a simulation whose "
+        "minplayiterations and tlim are not set takes 50 and 180, and one "
+        "whose lamcevaluated and lamcrounds are not set takes 256 and 24. "
+        "Off by default.";
+    break;
+  case ARG_TOKEN_P1_RLAMC:
+  case ARG_TOKEN_P2_RLAMC:
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether RLAMC (see rlamc) picks plays in player 1 or "
+            "2's simulation rollouts in autoplay.";
+    break;
+  case ARG_TOKEN_RLAMC_DEPTH:
+    usages[0] = "<levels>";
+    examples[0] = "2";
+    *text = "Specifies RLAMC's levels of recursive search, 1 (the default) to "
+            "4. A level's recursive rollouts choose plays by a search of the "
+            "next level, at the plies the next level's rlamcplies gives. Each "
+            "rlamc setting but rlamcpeg, which "
+            "acts at the first level only, takes a value per level, "
+            "comma-separated; a level without one takes the level before "
+            "it's. For example, -rlamcdepth 2 "
+            "-rlamcsearch lamc,topk -rlamcplies 1,0 -rlamck 6,2 searches "
+            "plies 0 and 1 of the sim's rollouts, and in each search's "
+            "rollouts the reply by the top 2 plays by static equity.";
+    break;
+  case ARG_TOKEN_RLAMC_PLIES:
+    usages[0] = "<ply>";
+    examples[0] = "1";
+    *text = "Specifies the last rollout ply RLAMC searches. Ply 0 is the "
+            "reply to the candidate: 0 searches the reply alone, 1 (the "
+            "default) the reply and the next play.";
+    break;
+  case ARG_TOKEN_RLAMC_PEG:
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether RLAMC picks the reply to the candidate by a "
+            "pre-endgame rule. With 1 or 2 tiles in the bag, the reply is the "
+            "play with the best mean win% over every way the unseen tiles "
+            "could lie, each played out to the end; with 2, only the best 48 "
+            "plays on a sample of those ways are valued over all of them. "
+            "It acts only in "
+            "simulations that start with 7 or more tiles in the bag. On by "
+            "default.";
+    break;
+  case ARG_TOKEN_RLAMC_CACHE:
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether RLAMC caches its decisions. A decision met "
+            "again in another rollout is then the same and free. On by "
+            "default.";
+    break;
+  case ARG_TOKEN_RLAMC_SAMPLES:
+    usages[0] = "<rollouts>";
+    *text = "Specifies RLAMC's recursive rollouts per play a round (4 by "
+            "default; for development). With the bag empty the LAMC search "
+            "takes 1.";
+    break;
+  case ARG_TOKEN_RLAMC_HORIZON:
+    usages[0] = "<plies>";
+    *text = "Specifies the static plies an RLAMC recursive rollout plays "
+            "after its play. 5 by default; for development.";
+    break;
+  case ARG_TOKEN_RLAMC_FINISH:
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether RLAMC's recursive rollouts play out the game "
+            "from an empty bag. With sfinish; on by default; for "
+            "development.";
+    break;
+  case ARG_TOKEN_RLAMC_POOL:
+    usages[0] = "<number_of_plays>";
+    *text = "Specifies the plays in each round of RLAMC's LAMC search (8 by "
+            "default; for development). With the bag empty it takes 16.";
+    break;
+  case ARG_TOKEN_RLAMC_ROUNDS:
+    usages[0] = "<rounds>";
+    *text = "Specifies the rounds of RLAMC's LAMC search (3 by default; for "
+            "development).";
+    break;
+  case ARG_TOKEN_RLAMC_SEARCH:
+    usages[0] = "<lamc_or_topk>";
+    examples[0] = "lamc";
+    examples[1] = "topk";
+    *text = "Specifies RLAMC's search, lamc (the default) or topk. lamc is a "
+            "LAMC search over every play; topk the top rlamck plays by static "
+            "equity within rlamcmargin points of the best. For development.";
+    break;
+  case ARG_TOKEN_RLAMC_K:
+    usages[0] = "<number_of_plays>";
+    *text = "Specifies the most plays RLAMC's top-k search considers (6 by "
+            "default; for development).";
+    break;
+  case ARG_TOKEN_RLAMC_MARGIN:
+    usages[0] = "<points>";
+    *text = "Specifies how far below the best by static equity RLAMC's top-k "
+            "plays may be. 30 by default; for development.";
+    break;
+  case ARG_TOKEN_P1_SIM_FINISH:
+  case ARG_TOKEN_P2_SIM_FINISH:
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether player 1 or 2's simulations finish their "
+            "rollouts in autoplay (see sfinish).";
+    break;
+  case ARG_TOKEN_SIM_FINISH:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    examples[1] = "false";
+    *text = "Specifies whether simulation rollouts play out the game from an "
+            "empty bag. A rollout whose bag is empty at its last ply then "
+            "plays on to the end of the game by static equity (with RLAMC "
+            "on, by its search), and counts "
+            "the game's result instead of the win percentage table's "
+            "estimate; a rollout whose game has ended is scored without "
+            "leftover leaves. On by default.";
+    break;
+  case ARG_TOKEN_AUTOPLAY_STATIC_BAG:
+    usages[0] = "<tiles>";
+    examples[0] = "20";
+    *text = "Specifies the bag size above which autoplay plays only static "
+            "equity. While the bag holds more than this many tiles, both "
+            "players play their top static equity play, so that each game "
+            "of a pair reaches the same late position before the players' "
+            "own choices begin. 0 (the default) for never.";
     break;
   default:
     break;
@@ -1701,6 +2073,9 @@ static void add_player_solver_help_arg(arg_token_t arg_token,
             "weights, or a weight with none. See 'poolshift'.";
     break;
   default:
+    // The LAMC, recursive search, rollout finish and autoplay static bag
+    // options.
+    add_lamc_rlamc_help_arg(arg_token, usages, examples, text);
     break;
   }
 }
@@ -2041,6 +2416,15 @@ static void help_entry_fill(const Config *config, int token,
              "known rack from the game history is used. If the game history "
              "has a known rack for the opponent, you can use '-' to force the "
              "sim to use a completely random rack.";
+      break;
+    case ARG_TOKEN_RLAMC_SIM:
+      usages[0] = "[<opponent_known_rack>]";
+      examples[0] = "";
+      examples[1] = "ABCD";
+      examples[2] = "-";
+      text = "Runs simulate with RLAMC (see -rlamc) on for this simulation "
+             "only, with the -rlamc* settings. A later simulate runs as -rlamc "
+             "says.";
       break;
     case ARG_TOKEN_SNOPRUNE:
       usages[0] = "[[<opponent_known_rack>], <move1>[,<move2>,...]]";
@@ -2764,8 +3148,8 @@ static void help_entry_fill(const Config *config, int token,
       usages[0] = "<number_of_plays>";
       examples[0] = "150";
       examples[1] = "300";
-      text = "Specifies the number of plays generated by the move generation "
-             "command.";
+      text = "Specifies the number of plays generated, and so the plays a "
+             "simulation considers. 300 by default.";
       break;
     case ARG_TOKEN_MAX_NUMBER_OF_DISPLAY_PLAYS:
       usages[0] = "<max_number_of_display_plays>";
@@ -2832,7 +3216,8 @@ static void help_entry_fill(const Config *config, int token,
       examples[0] = "100";
       examples[1] = "500";
       text = "Specifies the minimum number of iterations a candidate move must "
-             "receive when running simulations.";
+             "receive when running simulations. 500 by default, or 50 with "
+             "rlamc on.";
       break;
     case ARG_TOKEN_USE_GAME_PAIRS:
       usages[0] = "<true_or_false>";
@@ -2988,8 +3373,9 @@ static void help_entry_fill(const Config *config, int token,
       usages[0] = "<time_limit>";
       examples[0] = "10";
       examples[1] = "0.05";
-      text = "Specifies the time limit in seconds for simulations, 60 by "
-             "default; 0 is unlimited. It bounds only simulations: the endgame "
+      text = "Specifies the time limit in seconds for simulations. 60 by "
+             "default, or 180 with rlamc on; 0 is unlimited. It bounds only "
+             "simulations: the endgame "
              "and pre-endgame solvers have their own limits (-etlim, "
              "-pegtlim), and inference has none. Fractional values (e.g. 0.05 "
              "for 50 ms) are supported.";
@@ -3313,6 +3699,45 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_POOL_SHIFT:
     case ARG_TOKEN_P1_POOL_SHIFT:
     case ARG_TOKEN_P2_POOL_SHIFT:
+    case ARG_TOKEN_LAMC:
+    case ARG_TOKEN_LAMC_POOL:
+    case ARG_TOKEN_LAMC_KEEP:
+    case ARG_TOKEN_LAMC_SEED_PLAYS:
+    case ARG_TOKEN_LAMC_SHALLOW:
+    case ARG_TOKEN_LAMC_ROUNDS:
+    case ARG_TOKEN_LAMC_STABLE:
+    case ARG_TOKEN_LAMC_EXPLORE:
+    case ARG_TOKEN_LAMC_UNIVERSE:
+    case ARG_TOKEN_LAMC_EVALUATED:
+    case ARG_TOKEN_LAMC_FINALISTS:
+    case ARG_TOKEN_LAMC_FEATURES:
+    case ARG_TOKEN_LAMC_LENGTH:
+    case ARG_TOKEN_LAMC_BETA:
+    case ARG_TOKEN_LAMC_MAX_BAG:
+    case ARG_TOKEN_LAMC_STATIC_FINALISTS:
+    case ARG_TOKEN_LAMC_REFINE:
+    case ARG_TOKEN_LAMC_TWINS:
+    case ARG_TOKEN_P1_LAMC:
+    case ARG_TOKEN_P2_LAMC:
+    case ARG_TOKEN_RLAMC:
+    case ARG_TOKEN_P1_RLAMC:
+    case ARG_TOKEN_P2_RLAMC:
+    case ARG_TOKEN_RLAMC_DEPTH:
+    case ARG_TOKEN_RLAMC_PLIES:
+    case ARG_TOKEN_RLAMC_PEG:
+    case ARG_TOKEN_RLAMC_CACHE:
+    case ARG_TOKEN_RLAMC_SAMPLES:
+    case ARG_TOKEN_RLAMC_HORIZON:
+    case ARG_TOKEN_RLAMC_FINISH:
+    case ARG_TOKEN_RLAMC_POOL:
+    case ARG_TOKEN_RLAMC_ROUNDS:
+    case ARG_TOKEN_RLAMC_SEARCH:
+    case ARG_TOKEN_RLAMC_K:
+    case ARG_TOKEN_RLAMC_MARGIN:
+    case ARG_TOKEN_P1_SIM_FINISH:
+    case ARG_TOKEN_P2_SIM_FINISH:
+    case ARG_TOKEN_SIM_FINISH:
+    case ARG_TOKEN_AUTOPLAY_STATIC_BAG:
       add_player_solver_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_MULTI_THREADING_MODE:
@@ -3576,8 +4001,11 @@ static bool add_help_topic(const Config *config, const char *help_arg,
 }
 
 // Adds the help for what the help command was given.
+// help_prefers_command is false for a subject typed with an option's dash,
+// which asks about an option rather than a command.
 static void add_help_subject(Config *config, const char *help_arg,
-                             StringBuilder *sb, ErrorStack *error_stack) {
+                             const bool help_prefers_command, StringBuilder *sb,
+                             ErrorStack *error_stack) {
   const async_token_t async_token = get_help_async_token(help_arg);
   if (async_token != NUMBER_OF_ASYNC_COMMAND_TOKENS) {
     add_help_arg_to_string_builder(config, async_token, sb, true);
@@ -3586,8 +4014,8 @@ static void add_help_subject(Config *config, const char *help_arg,
   if (add_help_topic(config, help_arg, sb)) {
     return;
   }
-  const arg_token_t arg_token =
-      get_token_from_string(config, help_arg, error_stack);
+  const arg_token_t arg_token = get_token_from_string(
+      config, help_arg, help_prefers_command, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -3645,12 +4073,14 @@ static void add_help_index(const Config *config, StringBuilder *sb) {
 
 char *impl_help(Config *config, ErrorStack *error_stack) {
   const char *help_arg = config_get_parg_value(config, ARG_TOKEN_HELP, 0);
+  bool help_prefers_command = true;
   if (help_arg && help_arg[0] == '-' && help_arg[1] != '\0') {
     help_arg++;
+    help_prefers_command = false;
   }
   StringBuilder *sb = string_builder_create();
   if (help_arg) {
-    add_help_subject(config, help_arg, sb, error_stack);
+    add_help_subject(config, help_arg, help_prefers_command, sb, error_stack);
   } else {
     add_help_index(config, sb);
   }
@@ -3743,6 +4173,7 @@ char *impl_add_moves(Config *config, ErrorStack *error_stack) {
       config->game, player_on_turn_index, moves, true, true, error_stack);
   char *phonies_str = NULL;
   if (error_stack_is_empty(error_stack)) {
+    validated_moves_sort_exchange_tiles(new_validated_moves);
     const LetterDistribution *ld = game_get_ld(config->game);
     const Board *board = game_get_board(config->game);
     int number_of_new_moves =
@@ -3752,8 +4183,37 @@ char *impl_add_moves(Config *config, ErrorStack *error_stack) {
                                                ld, board);
     phonies_str = string_builder_dump_and_destroy(phonies_sb, NULL);
     config_init_move_list(config, number_of_new_moves);
+    bool *listed_now =
+        malloc_or_die(sizeof(bool) * (size_t)number_of_new_moves);
     validated_moves_add_to_sorted_move_list(new_validated_moves,
-                                            config->move_list);
+                                            config->move_list, listed_now);
+    if (config->num_added_moves + number_of_new_moves >
+        config->added_moves_capacity) {
+      config->added_moves_capacity =
+          config->num_added_moves + number_of_new_moves;
+      config->added_moves =
+          realloc_or_die(config->added_moves,
+                         sizeof(Move) * (size_t)config->added_moves_capacity);
+      config->added_moves_new =
+          realloc_or_die(config->added_moves_new,
+                         sizeof(bool) * (size_t)config->added_moves_capacity);
+    }
+    for (int move_idx = 0; move_idx < number_of_new_moves; move_idx++) {
+      const Move *move =
+          validated_moves_get_move(new_validated_moves, move_idx);
+      bool recorded = false;
+      for (int added_idx = 0; !recorded && added_idx < config->num_added_moves;
+           added_idx++) {
+        recorded = compare_moves_without_equity(&config->added_moves[added_idx],
+                                                move, true) == -1;
+      }
+      if (!recorded) {
+        move_copy(&config->added_moves[config->num_added_moves], move);
+        config->added_moves_new[config->num_added_moves++] =
+            listed_now[move_idx];
+      }
+    }
+    free(listed_now);
   } else {
     phonies_str = empty_string();
   }
@@ -4206,6 +4666,13 @@ static void config_load_player_pat_usage(Config *config, int player_index,
   }
 }
 
+// The LAMC settings for a player's sim: the shared ones, on or off for them.
+static void config_set_sim_args_lamc(const Config *config, const bool enabled,
+                                     SimArgs *sim_args) {
+  sim_args->lamc_args = config->lamc_args;
+  sim_args->lamc_args.enabled = enabled;
+}
+
 // Copies the rollout PAT settings of the simming player (player_index) into
 // sim_args (see SimArgs.pat_rollout_disabled).
 static void config_set_sim_args_pat_rollout(const Config *config,
@@ -4218,6 +4685,38 @@ static void config_set_sim_args_pat_rollout(const Config *config,
                                                          player_index);
   sim_args->pat_rollout_exact =
       players_data_get_pat_rollout_exact(config->players_data, player_index);
+}
+
+// Sets the sim's recursive search args, and with RLAMC on, RLAMC's own
+// defaults for the per-play minimum and the time limit where the user has
+// set neither (RLAMC_DEFAULT_SIM_*): the standard sim's defaults suit its
+// fast rollouts, and with RLAMC's slow ones its 500-rollout minimum would
+// keep BAI in round robin for the whole time limit. Likewise for the depth 0
+// search's surrogate capacity and rounds (RLAMC_DEFAULT_LAMC_*), measured
+// only with RLAMC's rollouts. Call after config_set_sim_args_lamc.
+static void config_set_sim_args_rlamc(const Config *config,
+                                      const RlamcArgs *rlamc_args,
+                                      const bool min_play_iterations_set,
+                                      const bool time_limit_set,
+                                      SimArgs *sim_args) {
+  sim_args->rlamc_args = *rlamc_args;
+  if (!rlamc_args->enabled) {
+    return;
+  }
+  if (!config->lamc_max_evaluated_set) {
+    sim_args->lamc_args.max_evaluated = RLAMC_DEFAULT_LAMC_MAX_EVALUATED;
+  }
+  if (!config->lamc_max_rounds_set) {
+    sim_args->lamc_args.max_rounds = RLAMC_DEFAULT_LAMC_MAX_ROUNDS;
+  }
+  if (!min_play_iterations_set) {
+    sim_args->bai_options.sample_minimum =
+        RLAMC_DEFAULT_SIM_MIN_PLAY_ITERATIONS;
+  }
+  if (!time_limit_set) {
+    sim_args->bai_options.time_limit_seconds =
+        RLAMC_DEFAULT_SIM_TIME_LIMIT_SECONDS;
+  }
 }
 
 void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
@@ -4245,6 +4744,11 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
       config->sim_margin_forecast, &inference_args, sim_args);
   sim_args->bag_cycle = config->sim_bag_cycle;
   sim_args->use_census_rollout = config->sim_census_rollout;
+  config_set_sim_args_lamc(config, config->sim_lamc, sim_args);
+  config_set_sim_args_rlamc(config, &config->sim_rlamc,
+                            config->min_play_iterations_set,
+                            config->time_limit_set, sim_args);
+  sim_args->finish_endgame = config->sim_finish;
   sim_args->census_rollout_auto = config->sim_census_rollout_auto;
   if (config->game) {
     config_set_sim_args_pat_rollout(
@@ -4378,6 +4882,30 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
                        &args);
   args.bai_options.arm_avoid_prune = arm_avoid_prune;
   args.bai_options.num_arm_avoid_prune = num_arm_avoid_prune;
+  // The added plays still in the move list, by their index there, and how
+  // many of them addmoves put in the list.
+  int *added_play_indices = NULL;
+  int num_added_plays = 0;
+  int num_new_added_plays = 0;
+  if (config->num_added_moves > 0 && config->move_list != NULL) {
+    added_play_indices =
+        malloc_or_die(sizeof(int) * (size_t)config->num_added_moves);
+    const int num_moves = move_list_get_count(config->move_list);
+    for (int added_idx = 0; added_idx < config->num_added_moves; added_idx++) {
+      for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+        if (compare_moves_without_equity(
+                &config->added_moves[added_idx],
+                move_list_get_move(config->move_list, move_idx), true) == -1) {
+          added_play_indices[num_added_plays++] = move_idx;
+          num_new_added_plays += config->added_moves_new[added_idx] ? 1 : 0;
+          break;
+        }
+      }
+    }
+  }
+  args.added_play_indices = added_play_indices;
+  args.num_added_plays = num_added_plays;
+  args.num_new_added_plays = num_new_added_plays;
   if (game_history_get_most_recent_move_event_index(config->game_history) < 0) {
     args.use_inference = false;
   }
@@ -4386,6 +4914,7 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
   } else {
     simulate_without_ctx(&args, sim_results, error_stack);
   }
+  free(added_play_indices);
 }
 
 static void impl_sim_searching(Config *config,
@@ -4609,6 +5138,7 @@ void impl_snoprune(Config *config, ErrorStack *error_stack) {
       validated_moves_destroy(unpruned_vms);
       return;
     }
+    validated_moves_sort_exchange_tiles(unpruned_vms);
     num_unpruned_moves = validated_moves_get_number_of_moves(unpruned_vms);
     const int num_moves = move_list_get_count(config->move_list);
     unpruned_move_idxs = malloc_or_die(num_unpruned_moves * sizeof(int));
@@ -5327,6 +5857,7 @@ static ValidatedMoves *config_parse_peg_move_list(const Config *config,
     validated_moves_destroy(vms);
     return NULL;
   }
+  validated_moves_sort_exchange_tiles(vms);
   // Exchange validation (is_exchange_allowed) checks the *raw* bag (>=
   // RACK_SIZE tiles), not the PEG-effective bag_size computed here and in
   // peg_solve: with an unknown opponent rack the raw bag is effective + 7, so
@@ -5659,6 +6190,7 @@ void config_fill_autoplay_args(const Config *config,
   autoplay_args->solver_settings[1] = config->solver_settings[1];
   autoplay_args->movegen_budget[0] = config->p1_movegen_budget;
   autoplay_args->movegen_budget[1] = config->p2_movegen_budget;
+  autoplay_args->static_until_bag = config->autoplay_static_bag;
   autoplay_args->total_num_threads = config->num_threads;
   autoplay_args->solver_tt_fraction_of_mem = config->tt_fraction_of_mem;
 
@@ -5731,6 +6263,12 @@ void config_fill_autoplay_args(const Config *config,
       config->p1_utility_spread_scale, config->p1_sim_margin_forecast,
       &p1_inference_args, &autoplay_args->p1_sim_args);
   autoplay_args->p1_sim_args.bag_cycle = config->p1_sim_bag_cycle;
+  config_set_sim_args_lamc(config, config->p1_sim_lamc,
+                           &autoplay_args->p1_sim_args);
+  config_set_sim_args_rlamc(
+      config, &config->p1_sim_rlamc, config->p1_min_play_iterations_set,
+      config->p1_time_limit_set, &autoplay_args->p1_sim_args);
+  autoplay_args->p1_sim_args.finish_endgame = config->p1_sim_finish;
 
   sim_args_fill(
       config->p2_sim_plies, /*move_list=*/NULL, config->p2_num_plays,
@@ -5746,6 +6284,12 @@ void config_fill_autoplay_args(const Config *config,
       config->p2_utility_spread_scale, config->p2_sim_margin_forecast,
       &p2_inference_args, &autoplay_args->p2_sim_args);
   autoplay_args->p2_sim_args.bag_cycle = config->p2_sim_bag_cycle;
+  config_set_sim_args_lamc(config, config->p2_sim_lamc,
+                           &autoplay_args->p2_sim_args);
+  config_set_sim_args_rlamc(
+      config, &config->p2_sim_rlamc, config->p2_min_play_iterations_set,
+      config->p2_time_limit_set, &autoplay_args->p2_sim_args);
+  autoplay_args->p2_sim_args.finish_endgame = config->p2_sim_finish;
 
   config_set_sim_args_pat_rollout(config, 0, &autoplay_args->p1_sim_args);
   config_set_sim_args_pat_rollout(config, 1, &autoplay_args->p2_sim_args);
@@ -5759,6 +6303,9 @@ void config_fill_autoplay_args(const Config *config,
   const double utility_spread_scale[2] = {config->p1_utility_spread_scale,
                                           config->p2_utility_spread_scale};
   for (int player_index = 0; player_index < 2; player_index++) {
+    const SimArgs *player_sim_args = player_index == 0
+                                         ? &autoplay_args->p1_sim_args
+                                         : &autoplay_args->p2_sim_args;
     autoplay_args->play_chooser_strategies[player_index] =
         (PlayChooserStrategy){
             .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
@@ -5778,6 +6325,9 @@ void config_fill_autoplay_args(const Config *config,
                 config->players_data, player_index),
             .sim_bag_cycle = player_index == 0 ? config->p1_sim_bag_cycle
                                                : config->p2_sim_bag_cycle,
+            .sim_finish_endgame = player_sim_args->finish_endgame,
+            .sim_lamc_args = player_sim_args->lamc_args,
+            .sim_rlamc_args = player_sim_args->rlamc_args,
         };
   }
 }
@@ -10867,7 +11417,7 @@ void config_load_parsed_args(Config *config,
       }
 
       arg_token_t current_arg_token =
-          get_token_from_string(config, arg_name, error_stack);
+          get_token_from_string(config, arg_name, is_cmd, error_stack);
 
       if (!error_stack_is_empty(error_stack)) {
         return;
@@ -11004,7 +11554,7 @@ void string_builder_add_move_record_type(StringBuilder *sb,
 // the values a fresh Config starts with; one copy is what keeps the two from
 // drifting apart.
 enum {
-  CONFIG_DEFAULT_NUM_PLAYS = 100,
+  CONFIG_DEFAULT_NUM_PLAYS = 300,
   CONFIG_DEFAULT_SHPLIES = 2,
   CONFIG_DEFAULT_MIN_PLAY_ITERATIONS = 500,
   CONFIG_DEFAULT_STOP_COND_PCT = 99,
@@ -12366,6 +12916,13 @@ static void config_contribute_reset_player_settings(Config *config,
   // (-sbc1/-sbc2), and it changes how a simulation samples, so a
   // contributor's -sbagcycle false must not govern how this player plays.
   *(p1 ? &config->p1_sim_bag_cycle : &config->p2_sim_bag_cycle) = true;
+  // LAMC, RLAMC and the rollout finish off, as on main's workers: birdtest
+  // has no field for them, and each changes what a simming player plays, so
+  // neither this build's -sfinish default nor a contributor's -lamc or
+  // -rlamc may govern it.
+  *(p1 ? &config->p1_sim_finish : &config->p2_sim_finish) = false;
+  *(p1 ? &config->p1_sim_lamc : &config->p2_sim_lamc) = false;
+  rlamc_args_set_defaults(p1 ? &config->p1_sim_rlamc : &config->p2_sim_rlamc);
   // Solving off: a request turns it on per player, and a contributor's
   // -eplies1 must not.
   autoplay_solver_settings_set_defaults(&config->solver_settings[p1 ? 0 : 1]);
@@ -12914,6 +13471,12 @@ void config_contribute_reset_shared_settings(Config *config) {
   config->sim_bag_cycle = true;
   config->sim_census_rollout = false;
   config->sim_census_rollout_auto = false;
+  // Off for the reason config_contribute_reset_player_settings gives, as is
+  // autoplay's static opening, which no request states either.
+  config->sim_finish = false;
+  config->sim_lamc = false;
+  rlamc_args_set_defaults(&config->sim_rlamc);
+  config->autoplay_static_bag = 0;
 }
 
 // Applies the run-wide settings a task request states, on top of
@@ -13310,12 +13873,14 @@ static bool contribute_load_candidates(Config *config, const char *rack_str,
                                /*allow_playthrough=*/false, move_errors);
     const bool valid = error_stack_is_empty(move_errors) &&
                        validated_moves_get_number_of_moves(vms) == 1;
-    const bool repeated =
-        valid && move_list_move_exists(config->move_list,
-                                       validated_moves_get_move(vms, 0));
-    if (valid && !repeated) {
-      validated_moves_add_to_sorted_move_list(vms, config->move_list);
+    // With its tiles sorted, an exchange listed again in another tile order
+    // is found in the list.
+    bool is_new = true;
+    if (valid) {
+      validated_moves_sort_exchange_tiles(vms);
+      validated_moves_add_to_sorted_move_list(vms, config->move_list, &is_new);
     }
+    const bool repeated = valid && !is_new;
     validated_moves_destroy(vms);
     error_stack_destroy(move_errors);
     free(parsable);
@@ -14353,6 +14918,376 @@ exec_mode_t get_exec_mode_type_from_name(const char *exec_mode_str) {
   return exec_mode;
 }
 
+// LAMC off and rollout finishes on for both players, with LAMC's other
+// settings at their defaults.
+static void config_set_lamc_defaults(Config *config) {
+  lamc_args_set_defaults(&config->lamc_args);
+  ErrorStack *error_stack = error_stack_create();
+  play_feature_parse_set(PLAY_FEATURE_DEFAULT_SET, config->lamc_args.features,
+                         error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    log_fatal("the default play feature set does not parse");
+  }
+  error_stack_destroy(error_stack);
+  config->sim_lamc = false;
+  config->p1_sim_lamc = false;
+  config->p2_sim_lamc = false;
+  rlamc_args_set_defaults(&config->sim_rlamc);
+  rlamc_args_set_defaults(&config->p1_sim_rlamc);
+  rlamc_args_set_defaults(&config->p2_sim_rlamc);
+  config->autoplay_static_bag = 0;
+  config->sim_finish = true;
+  config->p1_sim_finish = true;
+  config->p2_sim_finish = true;
+}
+
+// How an RLAMC option's values read (config_load_rlamc_option).
+typedef enum {
+  RLAMC_VALUE_INT,
+  RLAMC_VALUE_BOOL,
+  RLAMC_VALUE_SEARCH,
+} rlamc_value_t;
+
+// Sets the setting arg_token names in settings to value (a bool as 0 or 1,
+// -rlamcsearch as 1 for lamc and 0 for topk).
+static void rlamc_settings_set_value(RlamcSettings *settings,
+                                     const arg_token_t arg_token,
+                                     const int value) {
+  if (arg_token == ARG_TOKEN_RLAMC_PLIES) {
+    settings->last_ply = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_PEG) {
+    settings->pre_endgame = value != 0;
+  } else if (arg_token == ARG_TOKEN_RLAMC_CACHE) {
+    settings->decision_cache = value != 0;
+  } else if (arg_token == ARG_TOKEN_RLAMC_SAMPLES) {
+    settings->num_samples = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_HORIZON) {
+    settings->horizon_plies = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_FINISH) {
+    settings->skip_finish = value == 0;
+  } else if (arg_token == ARG_TOKEN_RLAMC_POOL) {
+    settings->pool_size = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_ROUNDS) {
+    settings->rounds = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_SEARCH) {
+    settings->lamc_search = value != 0;
+  } else if (arg_token == ARG_TOKEN_RLAMC_K) {
+    settings->num_candidates = value;
+  } else {
+    settings->margin = value;
+  }
+}
+
+// Reads one value of an RLAMC option into *value (a bool as 0 or 1,
+// -rlamcsearch as 1 for lamc and 0 for topk), or pushes why it cannot.
+static void rlamc_read_value(const Config *config, const arg_token_t arg_token,
+                             const rlamc_value_t kind, const int min,
+                             const int max, const char *item, int *value,
+                             ErrorStack *error_stack) {
+  const char *name = config_get_parg_name(config, arg_token);
+  if (kind == RLAMC_VALUE_BOOL) {
+    if (item[0] != '\0' && has_iprefix(item, "true")) {
+      *value = 1;
+    } else if (item[0] != '\0' && has_iprefix(item, "false")) {
+      *value = 0;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+          get_formatted_string("%s takes true or false, not '%s'", name, item));
+    }
+    return;
+  }
+  if (kind == RLAMC_VALUE_SEARCH) {
+    if (strings_iequal(item, "lamc")) {
+      *value = 1;
+    } else if (strings_iequal(item, "topk")) {
+      *value = 0;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+          get_formatted_string("%s takes lamc or topk, not '%s'", name, item));
+    }
+    return;
+  }
+  ErrorStack *item_errors = error_stack_create();
+  const int parsed = item[0] == '\0' ? 0 : string_to_int(item, item_errors);
+  const bool ok = item[0] != '\0' && error_stack_is_empty(item_errors) &&
+                  parsed >= min && parsed <= max;
+  error_stack_destroy(item_errors);
+  if (!ok) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+        get_formatted_string("%s takes an integer from %d to %d, not '%s'",
+                             name, min, max, item));
+    return;
+  }
+  *value = parsed;
+}
+
+// Loads an RLAMC setting into rlamc_args, if the command gives it: one value
+// per level of search, comma-separated, for at most max_count levels. A level
+// without a value of its own takes the level before it's, so a single value
+// sets every level.
+static void config_load_rlamc_option(const Config *config,
+                                     RlamcArgs *rlamc_args,
+                                     const arg_token_t arg_token,
+                                     const rlamc_value_t kind, const int min,
+                                     const int max, const int max_count,
+                                     ErrorStack *error_stack) {
+  const char *text = config_get_parg_value(config, arg_token, 0);
+  if (text == NULL) {
+    return;
+  }
+  StringSplitter *split = split_string(text, ',', false);
+  const int count = string_splitter_get_number_of_items(split);
+  int values[RLAMC_MAX_DEPTH] = {0};
+  bool has_empty_value = count < 1;
+  for (int item_idx = 0; item_idx < count; item_idx++) {
+    if (string_splitter_get_item(split, item_idx)[0] == '\0') {
+      has_empty_value = true;
+    }
+  }
+  if (has_empty_value) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+        get_formatted_string("%s is missing a value in '%s'",
+                             config_get_parg_name(config, arg_token), text));
+  } else if (count > max_count) {
+    if (arg_token == ARG_TOKEN_RLAMC_PEG) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+          get_formatted_string("%s acts at the first level of search "
+                               "only, so it takes one value, not %s",
+                               config_get_parg_name(config, arg_token), text));
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_RLAMC_BAD_OPTION,
+          get_formatted_string(
+              "%s takes at most one value per level of search, and "
+              "-rlamcdepth is %d, so %d values (%s) are too many",
+              config_get_parg_name(config, arg_token), max_count, count, text));
+    }
+  }
+  for (int level_idx = 0;
+       error_stack_is_empty(error_stack) && level_idx < count; level_idx++) {
+    rlamc_read_value(config, arg_token, kind, min, max,
+                     string_splitter_get_item(split, level_idx),
+                     &values[level_idx], error_stack);
+  }
+  string_splitter_destroy(split);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  for (int level_idx = 0; level_idx < RLAMC_MAX_DEPTH; level_idx++) {
+    rlamc_settings_set_value(&rlamc_args->levels[level_idx], arg_token,
+                             values[level_idx < count ? level_idx : count - 1]);
+  }
+}
+
+// Loads -rlamc, -rlamcdepth and the settings of each level, which the players
+// share, and the per-player -rlamc1 and -rlamc2, which default to -rlamc. A
+// command with any value refused changes none of them.
+static void config_load_rlamc(Config *config, ErrorStack *error_stack) {
+  RlamcArgs rlamc_args = config->sim_rlamc;
+  config_load_bool(config, ARG_TOKEN_RLAMC, &rlamc_args.enabled, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_int(config, ARG_TOKEN_RLAMC_DEPTH, 1, RLAMC_MAX_DEPTH,
+                  &rlamc_args.depth, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  const int depth = rlamc_args.depth;
+  const struct {
+    arg_token_t arg_token;
+    rlamc_value_t kind;
+    int min;
+    int max;
+    int max_count;
+  } options[] = {
+      {ARG_TOKEN_RLAMC_PLIES, RLAMC_VALUE_INT, 0, RLAMC_MAX_PLY_INDEX, depth},
+      {ARG_TOKEN_RLAMC_PEG, RLAMC_VALUE_BOOL, 0, 1, 1},
+      {ARG_TOKEN_RLAMC_CACHE, RLAMC_VALUE_BOOL, 0, 1, depth},
+      {ARG_TOKEN_RLAMC_SAMPLES, RLAMC_VALUE_INT, 1, RLAMC_MAX_SAMPLES, depth},
+      {ARG_TOKEN_RLAMC_HORIZON, RLAMC_VALUE_INT, 0, RLAMC_MAX_PLIES, depth},
+      {ARG_TOKEN_RLAMC_FINISH, RLAMC_VALUE_BOOL, 0, 1, depth},
+      {ARG_TOKEN_RLAMC_POOL, RLAMC_VALUE_INT, 2, RLAMC_MAX_POOL_SIZE, depth},
+      {ARG_TOKEN_RLAMC_ROUNDS, RLAMC_VALUE_INT, 1, RLAMC_MAX_ROUNDS, depth},
+      {ARG_TOKEN_RLAMC_SEARCH, RLAMC_VALUE_SEARCH, 0, 1, depth},
+      {ARG_TOKEN_RLAMC_K, RLAMC_VALUE_INT, 1, RLAMC_MAX_CANDIDATES, depth},
+      {ARG_TOKEN_RLAMC_MARGIN, RLAMC_VALUE_INT, 0, RLAMC_MAX_MARGIN, depth},
+  };
+  for (size_t option_idx = 0; error_stack_is_empty(error_stack) &&
+                              option_idx < sizeof(options) / sizeof(options[0]);
+       option_idx++) {
+    config_load_rlamc_option(config, &rlamc_args, options[option_idx].arg_token,
+                             options[option_idx].kind, options[option_idx].min,
+                             options[option_idx].max,
+                             options[option_idx].max_count, error_stack);
+  }
+  bool p1_enabled = config->p1_sim_rlamc.enabled;
+  bool p2_enabled = config->p2_sim_rlamc.enabled;
+  if (config_get_parg_value(config, ARG_TOKEN_RLAMC, 0) != NULL) {
+    p1_enabled = rlamc_args.enabled;
+    p2_enabled = rlamc_args.enabled;
+  }
+  config_load_bool(config, ARG_TOKEN_P1_RLAMC, &p1_enabled, error_stack);
+  config_load_bool(config, ARG_TOKEN_P2_RLAMC, &p2_enabled, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config->sim_rlamc = rlamc_args;
+  config->p1_sim_rlamc = rlamc_args;
+  config->p2_sim_rlamc = rlamc_args;
+  config->p1_sim_rlamc.enabled = p1_enabled;
+  config->p2_sim_rlamc.enabled = p2_enabled;
+}
+
+// Loads -lamc, the per-player -lamc1 and -lamc2, which default to it, and the
+// LAMC settings the players share.
+static void config_load_lamc(Config *config, ErrorStack *error_stack) {
+  // Loaded into copies and kept only once every value loads, stopping at
+  // the first refused value so that the options after it are not reported
+  // as malformed. A command that a later option refuses is undone by
+  // config_load_command (ConfigRolloutState).
+  bool sim_lamc = config->sim_lamc;
+  bool p1_sim_lamc = config->p1_sim_lamc;
+  bool p2_sim_lamc = config->p2_sim_lamc;
+  config_load_bool(config, ARG_TOKEN_LAMC, &sim_lamc, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_LAMC, 0) != NULL) {
+    p1_sim_lamc = sim_lamc;
+    p2_sim_lamc = sim_lamc;
+  }
+  config_load_bool(config, ARG_TOKEN_P1_LAMC, &p1_sim_lamc, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_bool(config, ARG_TOKEN_P2_LAMC, &p2_sim_lamc, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  LamcArgs args = config->lamc_args;
+  const struct {
+    arg_token_t arg_token;
+    int min;
+    int max;
+    int *value;
+  } int_options[] = {
+      {ARG_TOKEN_LAMC_POOL, 2, LAMC_MAX_POOL_SIZE, &args.pool_size},
+      {ARG_TOKEN_LAMC_KEEP, 1, LAMC_MAX_KEEP, &args.keep},
+      {ARG_TOKEN_LAMC_SEED_PLAYS, 1, LAMC_MAX_POOL_SIZE, &args.seed_plays},
+      {ARG_TOKEN_LAMC_SHALLOW, 1, LAMC_MAX_SHALLOW_SAMPLES,
+       &args.shallow_samples},
+      {ARG_TOKEN_LAMC_ROUNDS, 1, LAMC_MAX_ROUNDS, &args.max_rounds},
+      {ARG_TOKEN_LAMC_STABLE, 1, LAMC_MAX_ROUNDS, &args.stable_rounds},
+      {ARG_TOKEN_LAMC_UNIVERSE, 2, LAMC_MAX_UNIVERSE, &args.max_universe},
+      {ARG_TOKEN_LAMC_EVALUATED, 2, LAMC_MAX_EVALUATED, &args.max_evaluated},
+      {ARG_TOKEN_LAMC_FINALISTS, 0, LAMC_MAX_POOL_SIZE, &args.num_finalists},
+      {ARG_TOKEN_LAMC_MAX_BAG, 0, LAMC_MAX_BAG, &args.max_bag},
+      {ARG_TOKEN_LAMC_STATIC_FINALISTS, 0, LAMC_MAX_POOL_SIZE,
+       &args.static_finalists},
+  };
+  for (size_t option_idx = 0;
+       option_idx < sizeof(int_options) / sizeof(int_options[0]);
+       option_idx++) {
+    config_load_int(config, int_options[option_idx].arg_token,
+                    int_options[option_idx].min, int_options[option_idx].max,
+                    int_options[option_idx].value, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+  }
+  const struct {
+    arg_token_t arg_token;
+    double min;
+    double max;
+    double *value;
+  } double_options[] = {
+      {ARG_TOKEN_LAMC_EXPLORE, 0.01, 0.95, &args.explore_share},
+      {ARG_TOKEN_LAMC_LENGTH, 0.01, 100.0, &args.length_scale},
+      {ARG_TOKEN_LAMC_BETA, 0.0, 100.0, &args.ucb_beta},
+  };
+  for (size_t option_idx = 0;
+       option_idx < sizeof(double_options) / sizeof(double_options[0]);
+       option_idx++) {
+    config_load_double(config, double_options[option_idx].arg_token,
+                       double_options[option_idx].min,
+                       double_options[option_idx].max,
+                       double_options[option_idx].value, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+  }
+  config_load_bool(config, ARG_TOKEN_LAMC_REFINE, &args.refine, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_bool(config, ARG_TOKEN_LAMC_TWINS, &args.skip_twins, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  const char *features =
+      config_get_parg_value(config, ARG_TOKEN_LAMC_FEATURES, 0);
+  if (features) {
+    bool active[NUMBER_OF_PLAY_FEATURES];
+    play_feature_parse_set(features, active, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+    memcpy(args.features, active, sizeof(active));
+  }
+  config->sim_lamc = sim_lamc;
+  config->p1_sim_lamc = p1_sim_lamc;
+  config->p2_sim_lamc = p2_sim_lamc;
+  config->lamc_args = args;
+  // A value the user gives is theirs: RLAMC's own defaults no longer apply.
+  if (config_get_parg_value(config, ARG_TOKEN_LAMC_ROUNDS, 0) != NULL) {
+    config->lamc_max_rounds_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_LAMC_EVALUATED, 0) != NULL) {
+    config->lamc_max_evaluated_set = true;
+  }
+}
+
+// Loads the LAMC, recursive search, rollout finish and autoplay static bag
+// options (see config_load_data, which is at the function size limit).
+static void config_load_rollout_search(Config *config,
+                                       ErrorStack *error_stack) {
+  config_load_lamc(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_rlamc(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_int(config, ARG_TOKEN_AUTOPLAY_STATIC_BAG, 0, 1000,
+                  &config->autoplay_static_bag, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_bool(config, ARG_TOKEN_SIM_FINISH, &config->sim_finish,
+                   error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_SIM_FINISH, 0) != NULL) {
+    config->p1_sim_finish = config->sim_finish;
+    config->p2_sim_finish = config->sim_finish;
+  }
+  config_load_bool(config, ARG_TOKEN_P1_SIM_FINISH, &config->p1_sim_finish,
+                   error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_bool(config, ARG_TOKEN_P2_SIM_FINISH, &config->p2_sim_finish,
+                   error_stack);
+}
+
 // Assumes all args are parsed and correctly set in pargs.
 // Loads -sbagcycle and the per-player -sbc1 and -sbc2, which default to it.
 static void config_load_sim_bag_cycle(Config *config, ErrorStack *error_stack) {
@@ -14372,6 +15307,153 @@ static void config_load_sim_bag_cycle(Config *config, ErrorStack *error_stack) {
   }
   config_load_bool(config, ARG_TOKEN_P2_SIM_BAG_CYCLE,
                    &config->p2_sim_bag_cycle, error_stack);
+}
+
+// Loads the board display options: color, tile glyphs, border, column
+// labels and the on-turn marker, color and score style.
+static void config_load_board_display(Config *config, ErrorStack *error_stack) {
+  // Board color
+
+  const char *board_color_str =
+      config_get_parg_value(config, ARG_TOKEN_BOARD_COLOR, 0);
+  if (board_color_str) {
+    if (has_iprefix(board_color_str, GAME_STRING_BOARD_COLOR_NONE_STRING)) {
+      config->game_string_options->board_color = GAME_STRING_BOARD_COLOR_NONE;
+    } else if (has_iprefix(board_color_str,
+                           GAME_STRING_BOARD_COLOR_ANSI_STRING)) {
+      config->game_string_options->board_color = GAME_STRING_BOARD_COLOR_ANSI;
+    } else if (has_iprefix(board_color_str,
+                           GAME_STRING_BOARD_COLOR_XTERM_256_STRING)) {
+      config->game_string_options->board_color =
+          GAME_STRING_BOARD_COLOR_XTERM_256;
+    } else if (has_iprefix(board_color_str,
+                           GAME_STRING_BOARD_COLOR_TRUECOLOR_STRING)) {
+      config->game_string_options->board_color =
+          GAME_STRING_BOARD_COLOR_TRUECOLOR;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_COLOR,
+          get_formatted_string("invalid board color: %s", board_color_str));
+      return;
+    }
+  }
+
+  // Board tile glyphs
+
+  const char *board_tiles_str =
+      config_get_parg_value(config, ARG_TOKEN_BOARD_TILE_GLYPHS, 0);
+  if (board_tiles_str) {
+    if (strings_iequal(board_tiles_str, "primary")) {
+      config->game_string_options->board_tile_glyphs =
+          GAME_STRING_BOARD_TILE_GLYPHS_PRIMARY;
+    } else if (strings_iequal(board_tiles_str, "alt")) {
+      config->game_string_options->board_tile_glyphs =
+          GAME_STRING_BOARD_TILE_GLYPHS_ALT;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_TILES,
+          get_formatted_string("invalid board tiles: %s", board_tiles_str));
+      return;
+    }
+  }
+
+  // Board border
+
+  const char *board_border_str =
+      config_get_parg_value(config, ARG_TOKEN_BOARD_BORDER, 0);
+  if (board_border_str) {
+    if (strings_iequal(board_border_str, "ascii")) {
+      config->game_string_options->board_border =
+          GAME_STRING_BOARD_BORDER_ASCII;
+    } else if (strings_iequal(board_border_str, "box")) {
+      config->game_string_options->board_border =
+          GAME_STRING_BOARD_BORDER_BOX_DRAWING;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_BORDER,
+          get_formatted_string("invalid board border: %s", board_border_str));
+      return;
+    }
+  }
+
+  // Board column labels
+
+  const char *board_columns_str =
+      config_get_parg_value(config, ARG_TOKEN_BOARD_COLUMN_LABEL, 0);
+  if (board_columns_str) {
+    if (strings_iequal(board_columns_str, "ascii")) {
+      config->game_string_options->board_column_label =
+          GAME_STRING_BOARD_COLUMN_LABEL_ASCII;
+    } else if (strings_iequal(board_columns_str, "fullwidth")) {
+      config->game_string_options->board_column_label =
+          GAME_STRING_BOARD_COLUMN_LABEL_FULLWIDTH;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_COLUMNS,
+          get_formatted_string("invalid board columns: %s", board_columns_str));
+      return;
+    }
+  }
+
+  // On-turn marker
+
+  const char *on_turn_marker_str =
+      config_get_parg_value(config, ARG_TOKEN_ON_TURN_MARKER, 0);
+  if (on_turn_marker_str) {
+    if (strings_iequal(on_turn_marker_str, "ascii")) {
+      config->game_string_options->on_turn_marker =
+          GAME_STRING_ON_TURN_MARKER_ASCII;
+    } else if (strings_iequal(on_turn_marker_str, "arrowhead")) {
+      config->game_string_options->on_turn_marker =
+          GAME_STRING_ON_TURN_MARKER_ARROWHEAD;
+    } else {
+      error_stack_push(error_stack,
+                       ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_MARKER,
+                       get_formatted_string("invalid on-turn marker: %s",
+                                            on_turn_marker_str));
+      return;
+    }
+  }
+
+  // On-turn color
+
+  const char *on_turn_color_str =
+      config_get_parg_value(config, ARG_TOKEN_ON_TURN_COLOR, 0);
+  if (on_turn_color_str) {
+    if (strings_iequal(on_turn_color_str, "none")) {
+      config->game_string_options->on_turn_color =
+          GAME_STRING_ON_TURN_COLOR_NONE;
+    } else if (strings_iequal(on_turn_color_str, "green")) {
+      config->game_string_options->on_turn_color =
+          GAME_STRING_ON_TURN_COLOR_ANSI_GREEN;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_COLOR,
+          get_formatted_string("invalid on-turn color: %s", on_turn_color_str));
+      return;
+    }
+  }
+
+  // On-turn score style
+
+  const char *on_turn_score_str =
+      config_get_parg_value(config, ARG_TOKEN_ON_TURN_SCORE_STYLE, 0);
+  if (on_turn_score_str) {
+    if (strings_iequal(on_turn_score_str, "normal")) {
+      config->game_string_options->on_turn_score_style =
+          GAME_STRING_ON_TURN_SCORE_NORMAL;
+    } else if (strings_iequal(on_turn_score_str, "bold")) {
+      config->game_string_options->on_turn_score_style =
+          GAME_STRING_ON_TURN_SCORE_BOLD;
+    } else {
+      error_stack_push(
+          error_stack,
+          ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_SCORE_STYLE,
+          get_formatted_string("invalid on-turn score style: %s",
+                               on_turn_score_str));
+      return;
+    }
+  }
 }
 
 void config_load_data(Config *config, ErrorStack *error_stack) {
@@ -14554,6 +15636,9 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
+  if (config_get_parg_value(config, ARG_TOKEN_MIN_PLAY_ITERATIONS, 0) != NULL) {
+    config->min_play_iterations_set = true;
+  }
 
   config_load_int(config, ARG_TOKEN_NUMBER_OF_THREADS, 1, MAX_THREADS,
                   &config->num_threads, error_stack);
@@ -14571,6 +15656,9 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
                      &config->time_limit_seconds, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_TIME_LIMIT, 0) != NULL) {
+    config->time_limit_set = true;
   }
 
   // Double values
@@ -14753,147 +15841,9 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
-  // Board color
-
-  const char *board_color_str =
-      config_get_parg_value(config, ARG_TOKEN_BOARD_COLOR, 0);
-  if (board_color_str) {
-    if (has_iprefix(board_color_str, GAME_STRING_BOARD_COLOR_NONE_STRING)) {
-      config->game_string_options->board_color = GAME_STRING_BOARD_COLOR_NONE;
-    } else if (has_iprefix(board_color_str,
-                           GAME_STRING_BOARD_COLOR_ANSI_STRING)) {
-      config->game_string_options->board_color = GAME_STRING_BOARD_COLOR_ANSI;
-    } else if (has_iprefix(board_color_str,
-                           GAME_STRING_BOARD_COLOR_XTERM_256_STRING)) {
-      config->game_string_options->board_color =
-          GAME_STRING_BOARD_COLOR_XTERM_256;
-    } else if (has_iprefix(board_color_str,
-                           GAME_STRING_BOARD_COLOR_TRUECOLOR_STRING)) {
-      config->game_string_options->board_color =
-          GAME_STRING_BOARD_COLOR_TRUECOLOR;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_COLOR,
-          get_formatted_string("invalid board color: %s", board_color_str));
-      return;
-    }
-  }
-
-  // Board tile glyphs
-
-  const char *board_tiles_str =
-      config_get_parg_value(config, ARG_TOKEN_BOARD_TILE_GLYPHS, 0);
-  if (board_tiles_str) {
-    if (strings_iequal(board_tiles_str, "primary")) {
-      config->game_string_options->board_tile_glyphs =
-          GAME_STRING_BOARD_TILE_GLYPHS_PRIMARY;
-    } else if (strings_iequal(board_tiles_str, "alt")) {
-      config->game_string_options->board_tile_glyphs =
-          GAME_STRING_BOARD_TILE_GLYPHS_ALT;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_TILES,
-          get_formatted_string("invalid board tiles: %s", board_tiles_str));
-      return;
-    }
-  }
-
-  // Board border
-
-  const char *board_border_str =
-      config_get_parg_value(config, ARG_TOKEN_BOARD_BORDER, 0);
-  if (board_border_str) {
-    if (strings_iequal(board_border_str, "ascii")) {
-      config->game_string_options->board_border =
-          GAME_STRING_BOARD_BORDER_ASCII;
-    } else if (strings_iequal(board_border_str, "box")) {
-      config->game_string_options->board_border =
-          GAME_STRING_BOARD_BORDER_BOX_DRAWING;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_BORDER,
-          get_formatted_string("invalid board border: %s", board_border_str));
-      return;
-    }
-  }
-
-  // Board column labels
-
-  const char *board_columns_str =
-      config_get_parg_value(config, ARG_TOKEN_BOARD_COLUMN_LABEL, 0);
-  if (board_columns_str) {
-    if (strings_iequal(board_columns_str, "ascii")) {
-      config->game_string_options->board_column_label =
-          GAME_STRING_BOARD_COLUMN_LABEL_ASCII;
-    } else if (strings_iequal(board_columns_str, "fullwidth")) {
-      config->game_string_options->board_column_label =
-          GAME_STRING_BOARD_COLUMN_LABEL_FULLWIDTH;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_BOARD_COLUMNS,
-          get_formatted_string("invalid board columns: %s", board_columns_str));
-      return;
-    }
-  }
-
-  // On-turn marker
-
-  const char *on_turn_marker_str =
-      config_get_parg_value(config, ARG_TOKEN_ON_TURN_MARKER, 0);
-  if (on_turn_marker_str) {
-    if (strings_iequal(on_turn_marker_str, "ascii")) {
-      config->game_string_options->on_turn_marker =
-          GAME_STRING_ON_TURN_MARKER_ASCII;
-    } else if (strings_iequal(on_turn_marker_str, "arrowhead")) {
-      config->game_string_options->on_turn_marker =
-          GAME_STRING_ON_TURN_MARKER_ARROWHEAD;
-    } else {
-      error_stack_push(error_stack,
-                       ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_MARKER,
-                       get_formatted_string("invalid on-turn marker: %s",
-                                            on_turn_marker_str));
-      return;
-    }
-  }
-
-  // On-turn color
-
-  const char *on_turn_color_str =
-      config_get_parg_value(config, ARG_TOKEN_ON_TURN_COLOR, 0);
-  if (on_turn_color_str) {
-    if (strings_iequal(on_turn_color_str, "none")) {
-      config->game_string_options->on_turn_color =
-          GAME_STRING_ON_TURN_COLOR_NONE;
-    } else if (strings_iequal(on_turn_color_str, "green")) {
-      config->game_string_options->on_turn_color =
-          GAME_STRING_ON_TURN_COLOR_ANSI_GREEN;
-    } else {
-      error_stack_push(
-          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_COLOR,
-          get_formatted_string("invalid on-turn color: %s", on_turn_color_str));
-      return;
-    }
-  }
-
-  // On-turn score style
-
-  const char *on_turn_score_str =
-      config_get_parg_value(config, ARG_TOKEN_ON_TURN_SCORE_STYLE, 0);
-  if (on_turn_score_str) {
-    if (strings_iequal(on_turn_score_str, "normal")) {
-      config->game_string_options->on_turn_score_style =
-          GAME_STRING_ON_TURN_SCORE_NORMAL;
-    } else if (strings_iequal(on_turn_score_str, "bold")) {
-      config->game_string_options->on_turn_score_style =
-          GAME_STRING_ON_TURN_SCORE_BOLD;
-    } else {
-      error_stack_push(
-          error_stack,
-          ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ON_TURN_SCORE_STYLE,
-          get_formatted_string("invalid on-turn score style: %s",
-                               on_turn_score_str));
-      return;
-    }
+  config_load_board_display(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
   }
 
   // Pretty mode - sets multiple board options at once
@@ -15063,16 +16013,32 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   if (config_get_parg_value(config, ARG_TOKEN_MIN_PLAY_ITERATIONS, 0) != NULL) {
     config->p1_min_play_iterations = config->min_play_iterations;
     config->p2_min_play_iterations = config->min_play_iterations;
+    config->p1_min_play_iterations_set = true;
+    config->p2_min_play_iterations_set = true;
   }
+  // Kept only once both load: a refused per-player value sets neither
+  // player's own value (a shared value given before it is already set).
+  uint64_t p1_min_play_iterations = config->p1_min_play_iterations;
+  uint64_t p2_min_play_iterations = config->p2_min_play_iterations;
   config_load_uint64(config, ARG_TOKEN_P1_MIN_PLAY_ITERATIONS, 1,
-                     &config->p1_min_play_iterations, error_stack);
+                     &p1_min_play_iterations, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
   config_load_uint64(config, ARG_TOKEN_P2_MIN_PLAY_ITERATIONS, 1,
-                     &config->p2_min_play_iterations, error_stack);
+                     &p2_min_play_iterations, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
+  }
+  config->p1_min_play_iterations = p1_min_play_iterations;
+  config->p2_min_play_iterations = p2_min_play_iterations;
+  if (config_get_parg_value(config, ARG_TOKEN_P1_MIN_PLAY_ITERATIONS, 0) !=
+      NULL) {
+    config->p1_min_play_iterations_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_P2_MIN_PLAY_ITERATIONS, 0) !=
+      NULL) {
+    config->p2_min_play_iterations_set = true;
   }
 
   if (config_get_parg_value(config, ARG_TOKEN_SIM_WITH_INFERENCE, 0) != NULL) {
@@ -15115,6 +16081,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  config_load_rollout_search(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   config_load_table_setting(config, ARG_TOKEN_SIM_CENSUS_ROLLOUT,
                             &config->sim_census_rollout,
                             &config->sim_census_rollout_auto, error_stack);
@@ -15125,16 +16096,30 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   if (config_get_parg_value(config, ARG_TOKEN_TIME_LIMIT, 0) != NULL) {
     config->p1_time_limit_seconds = config->time_limit_seconds;
     config->p2_time_limit_seconds = config->time_limit_seconds;
+    config->p1_time_limit_set = true;
+    config->p2_time_limit_set = true;
   }
+  // Kept only once both load: a refused per-player value sets neither
+  // player's own value (a shared value given before it is already set).
+  double p1_time_limit_seconds = config->p1_time_limit_seconds;
+  double p2_time_limit_seconds = config->p2_time_limit_seconds;
   config_load_double(config, ARG_TOKEN_P1_TIME_LIMIT, 0, 1e9,
-                     &config->p1_time_limit_seconds, error_stack);
+                     &p1_time_limit_seconds, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
   config_load_double(config, ARG_TOKEN_P2_TIME_LIMIT, 0, 1e9,
-                     &config->p2_time_limit_seconds, error_stack);
+                     &p2_time_limit_seconds, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
+  }
+  config->p1_time_limit_seconds = p1_time_limit_seconds;
+  config->p2_time_limit_seconds = p2_time_limit_seconds;
+  if (config_get_parg_value(config, ARG_TOKEN_P1_TIME_LIMIT, 0) != NULL) {
+    config->p1_time_limit_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_P2_TIME_LIMIT, 0) != NULL) {
+    config->p2_time_limit_set = true;
   }
 
   config_load_movegen_budgets(config, error_stack);
@@ -15578,6 +16563,97 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   }
 }
 
+// The settings that decide how a sim's rollouts search (-lamc*, -rlamc*,
+// -sfinish, -apstaticbag) and which of RLAMC's own defaults apply (the sim's
+// per-play minimum and time limit, shared and per player, and whether the user
+// set them). A command that any option refuses restores them, so none of them
+// changes, whichever of the command's options it was that was refused.
+typedef struct ConfigRolloutState {
+  bool sim_lamc;
+  bool p1_sim_lamc;
+  bool p2_sim_lamc;
+  LamcArgs lamc_args;
+  bool lamc_max_evaluated_set;
+  bool lamc_max_rounds_set;
+  RlamcArgs sim_rlamc;
+  RlamcArgs p1_sim_rlamc;
+  RlamcArgs p2_sim_rlamc;
+  bool sim_finish;
+  bool p1_sim_finish;
+  bool p2_sim_finish;
+  int autoplay_static_bag;
+  uint64_t min_play_iterations;
+  uint64_t p1_min_play_iterations;
+  uint64_t p2_min_play_iterations;
+  double time_limit_seconds;
+  double p1_time_limit_seconds;
+  double p2_time_limit_seconds;
+  bool min_play_iterations_set;
+  bool p1_min_play_iterations_set;
+  bool p2_min_play_iterations_set;
+  bool time_limit_set;
+  bool p1_time_limit_set;
+  bool p2_time_limit_set;
+} ConfigRolloutState;
+
+static void config_rollout_state_save(const Config *config,
+                                      ConfigRolloutState *state) {
+  state->sim_lamc = config->sim_lamc;
+  state->p1_sim_lamc = config->p1_sim_lamc;
+  state->p2_sim_lamc = config->p2_sim_lamc;
+  state->lamc_args = config->lamc_args;
+  state->lamc_max_evaluated_set = config->lamc_max_evaluated_set;
+  state->lamc_max_rounds_set = config->lamc_max_rounds_set;
+  state->sim_rlamc = config->sim_rlamc;
+  state->p1_sim_rlamc = config->p1_sim_rlamc;
+  state->p2_sim_rlamc = config->p2_sim_rlamc;
+  state->sim_finish = config->sim_finish;
+  state->p1_sim_finish = config->p1_sim_finish;
+  state->p2_sim_finish = config->p2_sim_finish;
+  state->autoplay_static_bag = config->autoplay_static_bag;
+  state->min_play_iterations = config->min_play_iterations;
+  state->p1_min_play_iterations = config->p1_min_play_iterations;
+  state->p2_min_play_iterations = config->p2_min_play_iterations;
+  state->time_limit_seconds = config->time_limit_seconds;
+  state->p1_time_limit_seconds = config->p1_time_limit_seconds;
+  state->p2_time_limit_seconds = config->p2_time_limit_seconds;
+  state->min_play_iterations_set = config->min_play_iterations_set;
+  state->p1_min_play_iterations_set = config->p1_min_play_iterations_set;
+  state->p2_min_play_iterations_set = config->p2_min_play_iterations_set;
+  state->time_limit_set = config->time_limit_set;
+  state->p1_time_limit_set = config->p1_time_limit_set;
+  state->p2_time_limit_set = config->p2_time_limit_set;
+}
+
+static void config_rollout_state_restore(Config *config,
+                                         const ConfigRolloutState *state) {
+  config->sim_lamc = state->sim_lamc;
+  config->p1_sim_lamc = state->p1_sim_lamc;
+  config->p2_sim_lamc = state->p2_sim_lamc;
+  config->lamc_args = state->lamc_args;
+  config->lamc_max_evaluated_set = state->lamc_max_evaluated_set;
+  config->lamc_max_rounds_set = state->lamc_max_rounds_set;
+  config->sim_rlamc = state->sim_rlamc;
+  config->p1_sim_rlamc = state->p1_sim_rlamc;
+  config->p2_sim_rlamc = state->p2_sim_rlamc;
+  config->sim_finish = state->sim_finish;
+  config->p1_sim_finish = state->p1_sim_finish;
+  config->p2_sim_finish = state->p2_sim_finish;
+  config->autoplay_static_bag = state->autoplay_static_bag;
+  config->min_play_iterations = state->min_play_iterations;
+  config->p1_min_play_iterations = state->p1_min_play_iterations;
+  config->p2_min_play_iterations = state->p2_min_play_iterations;
+  config->time_limit_seconds = state->time_limit_seconds;
+  config->p1_time_limit_seconds = state->p1_time_limit_seconds;
+  config->p2_time_limit_seconds = state->p2_time_limit_seconds;
+  config->min_play_iterations_set = state->min_play_iterations_set;
+  config->p1_min_play_iterations_set = state->p1_min_play_iterations_set;
+  config->p2_min_play_iterations_set = state->p2_min_play_iterations_set;
+  config->time_limit_set = state->time_limit_set;
+  config->p1_time_limit_set = state->p1_time_limit_set;
+  config->p2_time_limit_set = state->p2_time_limit_set;
+}
+
 // Parses the arguments given by the cmd string and updates the state of
 // the config data values, but does not execute the command.
 void config_load_command(Config *config, const char *cmd,
@@ -15596,7 +16672,12 @@ void config_load_command(Config *config, const char *cmd,
   config_load_parsed_args(config, cmd_split_string, cmd, error_stack);
 
   if (error_stack_is_empty(error_stack)) {
+    ConfigRolloutState saved;
+    config_rollout_state_save(config, &saved);
     config_load_data(config, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      config_rollout_state_restore(config, &saved);
+    }
   }
 
   string_splitter_destroy(cmd_split_string);
@@ -15728,6 +16809,32 @@ void execute_sim(Config *config, ErrorStack *error_stack) {
 
 char *str_api_sim(Config *config, ErrorStack *error_stack) {
   impl_sim(config, ARG_TOKEN_SIM, 0, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return empty_string();
+  }
+  return impl_show_moves_or_sim_results(config, error_stack);
+}
+
+// Simulates as the sim command does with RLAMC on for this simulation only,
+// with the -rlamc* settings; -rlamc is then restored, so that a later sim
+// runs as before.
+static void impl_rlamc_sim(Config *config, ErrorStack *error_stack) {
+  const bool was_enabled = config->sim_rlamc.enabled;
+  config->sim_rlamc.enabled = true;
+  impl_sim(config, ARG_TOKEN_RLAMC_SIM, 0, error_stack);
+  config->sim_rlamc.enabled = was_enabled;
+}
+
+void execute_rlamc_sim(Config *config, ErrorStack *error_stack) {
+  impl_rlamc_sim(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  execute_show_moves_or_sim_results(config, error_stack);
+}
+
+char *str_api_rlamc_sim(Config *config, ErrorStack *error_stack) {
+  impl_rlamc_sim(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return empty_string();
   }
@@ -16929,6 +18036,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_RANDOM_RACK, "rrack", 0, 0, set_random_rack, generic, true);
   cmd(ARG_TOKEN_GEN, "generate", 0, 0, move_gen, generic, true);
   cmd(ARG_TOKEN_SIM, "simulate", 0, 1, sim, sim, false);
+  cmd(ARG_TOKEN_RLAMC_SIM, "rsimulate", 0, 1, rlamc_sim, sim, false);
   cmd(ARG_TOKEN_SNOPRUNE, "snoprune", 0, 1, snoprune, snoprune, false);
   cmd(ARG_TOKEN_GEN_AND_SIM, "gsimulate", 0, 1, gen_and_sim, gen_and_sim,
       false);
@@ -17043,6 +18151,24 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_SIM_MARGIN_FORECAST, "smargin", 1, 1);
   arg(ARG_TOKEN_SIM_BAG_CYCLE, "sbagcycle", 1, 1);
   arg(ARG_TOKEN_SIM_CENSUS_ROLLOUT, "scensus", 1, 1);
+  arg(ARG_TOKEN_LAMC, "lamc", 1, 1);
+  arg(ARG_TOKEN_LAMC_POOL, "lamcpool", 1, 1);
+  arg(ARG_TOKEN_LAMC_KEEP, "lamckeep", 1, 1);
+  arg(ARG_TOKEN_LAMC_SEED_PLAYS, "lamcseed", 1, 1);
+  arg(ARG_TOKEN_LAMC_SHALLOW, "lamcshallow", 1, 1);
+  arg(ARG_TOKEN_LAMC_ROUNDS, "lamcrounds", 1, 1);
+  arg(ARG_TOKEN_LAMC_STABLE, "lamcstable", 1, 1);
+  arg(ARG_TOKEN_LAMC_EXPLORE, "lamcexplore", 1, 1);
+  arg(ARG_TOKEN_LAMC_UNIVERSE, "lamcuniverse", 1, 1);
+  arg(ARG_TOKEN_LAMC_EVALUATED, "lamcevaluated", 1, 1);
+  arg(ARG_TOKEN_LAMC_FINALISTS, "lamcfinal", 1, 1);
+  arg(ARG_TOKEN_LAMC_FEATURES, "lamcfeatures", 1, 1);
+  arg(ARG_TOKEN_LAMC_LENGTH, "lamclength", 1, 1);
+  arg(ARG_TOKEN_LAMC_BETA, "lamcbeta", 1, 1);
+  arg(ARG_TOKEN_LAMC_MAX_BAG, "lamcmaxbag", 1, 1);
+  arg(ARG_TOKEN_LAMC_STATIC_FINALISTS, "lamcfinalstatic", 1, 1);
+  arg(ARG_TOKEN_LAMC_REFINE, "lamcrefine", 1, 1);
+  arg(ARG_TOKEN_LAMC_TWINS, "lamctwins", 1, 1);
   arg(ARG_TOKEN_USE_HEAT_MAP, "useheatmap", 1, 1);
   arg(ARG_TOKEN_HUMAN_READABLE, "hr", 1, 1);
   arg(ARG_TOKEN_SHOW_MISTAKES, "mistakes", 1, 1);
@@ -17084,6 +18210,27 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_P2_SIM_MARGIN_FORECAST, "sm2", 1, 1);
   arg(ARG_TOKEN_P1_SIM_BAG_CYCLE, "sbc1", 1, 1);
   arg(ARG_TOKEN_P2_SIM_BAG_CYCLE, "sbc2", 1, 1);
+  arg(ARG_TOKEN_P1_LAMC, "lamc1", 1, 1);
+  arg(ARG_TOKEN_P2_LAMC, "lamc2", 1, 1);
+  arg(ARG_TOKEN_RLAMC, "rlamc", 1, 1);
+  arg(ARG_TOKEN_P1_RLAMC, "rlamc1", 1, 1);
+  arg(ARG_TOKEN_P2_RLAMC, "rlamc2", 1, 1);
+  arg(ARG_TOKEN_RLAMC_DEPTH, "rlamcdepth", 1, 1);
+  arg(ARG_TOKEN_RLAMC_PLIES, "rlamcplies", 1, 1);
+  arg(ARG_TOKEN_RLAMC_PEG, "rlamcpeg", 1, 1);
+  arg(ARG_TOKEN_RLAMC_CACHE, "rlamccache", 1, 1);
+  arg(ARG_TOKEN_RLAMC_SAMPLES, "rlamcsamples", 1, 1);
+  arg(ARG_TOKEN_RLAMC_HORIZON, "rlamchorizon", 1, 1);
+  arg(ARG_TOKEN_RLAMC_FINISH, "rlamcfinish", 1, 1);
+  arg(ARG_TOKEN_RLAMC_POOL, "rlamcpool", 1, 1);
+  arg(ARG_TOKEN_RLAMC_ROUNDS, "rlamcrounds", 1, 1);
+  arg(ARG_TOKEN_RLAMC_SEARCH, "rlamcsearch", 1, 1);
+  arg(ARG_TOKEN_RLAMC_K, "rlamck", 1, 1);
+  arg(ARG_TOKEN_RLAMC_MARGIN, "rlamcmargin", 1, 1);
+  arg(ARG_TOKEN_AUTOPLAY_STATIC_BAG, "apstaticbag", 1, 1);
+  arg(ARG_TOKEN_SIM_FINISH, "sfinish", 1, 1);
+  arg(ARG_TOKEN_P1_SIM_FINISH, "sfinish1", 1, 1);
+  arg(ARG_TOKEN_P2_SIM_FINISH, "sfinish2", 1, 1);
   arg(ARG_TOKEN_P1_TIME_LIMIT, "tl1", 1, 1);
   arg(ARG_TOKEN_P2_TIME_LIMIT, "tl2", 1, 1);
   arg(ARG_TOKEN_MOVE_BUDGET, "movebudget", 1, 1);
@@ -17214,6 +18361,14 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->utility_w_spread = CONFIG_DEFAULT_UTILITY_W_SPREAD;
   config->utility_spread_scale = CONFIG_DEFAULT_UTILITY_SPREAD_SCALE;
   config->time_limit_seconds = CONFIG_DEFAULT_TIME_LIMIT_SECONDS;
+  config->min_play_iterations_set = false;
+  config->time_limit_set = false;
+  config->p1_min_play_iterations_set = false;
+  config->p2_min_play_iterations_set = false;
+  config->p1_time_limit_set = false;
+  config->p2_time_limit_set = false;
+  config->lamc_max_evaluated_set = false;
+  config->lamc_max_rounds_set = false;
   config->endgame_time_limit_seconds = 0;
   config->peg_time_limit_seconds = 0;
   config->num_threads = get_num_cores();
@@ -17254,6 +18409,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->p2_sim_margin_forecast = config->sim_margin_forecast;
   config->p1_sim_bag_cycle = config->sim_bag_cycle;
   config->p2_sim_bag_cycle = config->sim_bag_cycle;
+  config_set_lamc_defaults(config);
   config->p1_time_limit_seconds = config->time_limit_seconds;
   config->p2_time_limit_seconds = config->time_limit_seconds;
   config->p1_play_chooser_time_ms = -1.0;
@@ -17323,6 +18479,10 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->game = NULL;
   config->game_backup = NULL;
   config->move_list = NULL;
+  config->added_moves = NULL;
+  config->added_moves_new = NULL;
+  config->num_added_moves = 0;
+  config->added_moves_capacity = 0;
   config->game_history = game_history_create();
   config->game_history_backup = NULL;
   config->endgame_ctx = NULL;
@@ -17362,6 +18522,8 @@ void config_destroy(Config *config) {
   game_history_destroy(config->game_history_backup);
   endgame_ctx_destroy(config->endgame_ctx);
   move_list_destroy(config->move_list);
+  free(config->added_moves);
+  free(config->added_moves_new);
   sim_results_destroy(config->sim_results);
   inference_results_destroy(config->inference_results);
   endgame_results_destroy(config->endgame_results);
@@ -17584,6 +18746,46 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
       continue;
     }
     switch (arg_token) {
+    // LAMC is experimental: its settings are not saved.
+    case ARG_TOKEN_LAMC:
+    case ARG_TOKEN_LAMC_POOL:
+    case ARG_TOKEN_LAMC_KEEP:
+    case ARG_TOKEN_LAMC_SEED_PLAYS:
+    case ARG_TOKEN_LAMC_SHALLOW:
+    case ARG_TOKEN_LAMC_ROUNDS:
+    case ARG_TOKEN_LAMC_STABLE:
+    case ARG_TOKEN_LAMC_EXPLORE:
+    case ARG_TOKEN_LAMC_UNIVERSE:
+    case ARG_TOKEN_LAMC_EVALUATED:
+    case ARG_TOKEN_LAMC_FINALISTS:
+    case ARG_TOKEN_LAMC_FEATURES:
+    case ARG_TOKEN_LAMC_LENGTH:
+    case ARG_TOKEN_LAMC_BETA:
+    case ARG_TOKEN_LAMC_MAX_BAG:
+    case ARG_TOKEN_LAMC_STATIC_FINALISTS:
+    case ARG_TOKEN_LAMC_REFINE:
+    case ARG_TOKEN_LAMC_TWINS:
+    case ARG_TOKEN_P1_LAMC:
+    case ARG_TOKEN_P2_LAMC:
+    case ARG_TOKEN_RLAMC:
+    case ARG_TOKEN_P1_RLAMC:
+    case ARG_TOKEN_P2_RLAMC:
+    case ARG_TOKEN_RLAMC_DEPTH:
+    case ARG_TOKEN_RLAMC_PLIES:
+    case ARG_TOKEN_RLAMC_PEG:
+    case ARG_TOKEN_RLAMC_CACHE:
+    case ARG_TOKEN_RLAMC_SAMPLES:
+    case ARG_TOKEN_RLAMC_HORIZON:
+    case ARG_TOKEN_RLAMC_FINISH:
+    case ARG_TOKEN_RLAMC_POOL:
+    case ARG_TOKEN_RLAMC_ROUNDS:
+    case ARG_TOKEN_RLAMC_SEARCH:
+    case ARG_TOKEN_RLAMC_K:
+    case ARG_TOKEN_RLAMC_MARGIN:
+    case ARG_TOKEN_AUTOPLAY_STATIC_BAG:
+    case ARG_TOKEN_SIM_FINISH:
+    case ARG_TOKEN_P1_SIM_FINISH:
+    case ARG_TOKEN_P2_SIM_FINISH:
     case ARG_TOKEN_HELP:
     case ARG_TOKEN_VERSION:
     case ARG_TOKEN_BUILDERS:
@@ -17595,6 +18797,7 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_RANDOM_RACK:
     case ARG_TOKEN_GEN:
     case ARG_TOKEN_SIM:
+    case ARG_TOKEN_RLAMC_SIM:
     case ARG_TOKEN_SNOPRUNE:
     case ARG_TOKEN_GEN_AND_SIM:
     case ARG_TOKEN_RACK_AND_GEN:
@@ -18613,8 +19816,9 @@ static void config_settings_line_split(Config *config, const char *line,
     return;
   }
   ErrorStack *command_error_stack = error_stack_create();
-  const arg_token_t command_token = get_token_from_string(
-      config, string_splitter_get_item(items, 0), command_error_stack);
+  const arg_token_t command_token =
+      get_token_from_string(config, string_splitter_get_item(items, 0),
+                            /*prefer_command=*/true, command_error_stack);
   error_stack_destroy(command_error_stack);
   if (command_token != ARG_TOKEN_SET) {
     char *warning = get_formatted_string(

@@ -7,7 +7,9 @@
 #include "../ent/game_history.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_results.h"
+#include "../ent/lamc_args.h"
 #include "../ent/rack.h"
+#include "../ent/rlamc_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
 #include <math.h>
@@ -83,12 +85,34 @@ typedef struct SimArgs {
   // (see census_rollout.h): the same moves, found faster. sim_args_fill
   // clears it.
   bool use_census_rollout;
+  // Whether and how Locally Adaptive Monte Carlo chooses the plays the sim
+  // simulates (see lamc.h). sim_args_fill turns it off; callers set it after.
+  LamcArgs lamc_args;
+  // Whether and how the rollouts choose some plies' plays by recursive search
+  // (see rlamc.h). sim_args_fill turns it off; callers set it after.
+  RlamcArgs rlamc_args;
+  // Whether a rollout whose bag is empty at its horizon plays on to the end
+  // of the game by static equity, and is scored by the result instead of the
+  // win percentage table. With it, any rollout whose game has ended, in the
+  // finish or within its plies, is scored without leftover leaves.
+  // sim_args_fill clears it.
+  bool finish_endgame;
   // Whether use_census_rollout is auto (-scensus auto): simulate sets it for
   // each sim, to whether the census supports the game and fits in this
   // machine's memory while rollout PAT is off (census_rollout_auto_fits), and
   // the census then steers the sim only if its fewest rollouts pay for the
   // build (census_rollout_prepare_if_it_pays). sim_args_fill clears it.
   bool census_rollout_auto;
+  // Indices into move_list of the plays the user added to it (addmoves).
+  // After a LAMC search they are simulated with its candidates and never
+  // pruned, as bai_options.arm_avoid_prune's plays are; without one they are
+  // plays like any other. sim_args_fill clears them.
+  const int *added_play_indices;
+  int num_added_plays;
+  // How many of those addmoves put in move_list, which did not hold them:
+  // the sim would simulate the rest of the list without them, so a LAMC
+  // search hands on that many plays. sim_args_fill clears it.
+  int num_new_added_plays;
 } SimArgs;
 
 // Unlike endgame_args_fill and peg_args_fill, this does NOT take a parameter
@@ -157,7 +181,13 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->use_margin_forecast = use_margin_forecast;
   sim_args->bag_cycle = false;
   sim_args->use_census_rollout = false;
+  lamc_args_set_defaults(&sim_args->lamc_args);
+  rlamc_args_set_defaults(&sim_args->rlamc_args);
+  sim_args->finish_endgame = false;
   sim_args->census_rollout_auto = false;
+  sim_args->added_play_indices = NULL;
+  sim_args->num_added_plays = 0;
+  sim_args->num_new_added_plays = 0;
   // Start fresh, not resuming a prior SimResults. Only the TUI's analysis-
   // resume path sets this true; every other caller fills SimArgs through
   // here, so leaving it uninitialized let stack garbage spuriously trigger
