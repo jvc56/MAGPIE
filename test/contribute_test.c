@@ -3084,7 +3084,9 @@ static void test_a_pinned_file_the_contributor_lacks_is_fetched(void) {
       get_formatted_string("%s/letterdistributions/english.csv", fetched_dir);
   assert(!cfile_access(fetched_path, CFILE_ACCESS_EXISTS));
 
-  // The right size and the wrong bytes is no better.
+  // The right size and the wrong bytes is no better. (The fake fetch reads
+  // server.body through the context pointer, which cppcheck does not follow.)
+  // cppcheck-suppress redundantAssignment
   server.body = "the distribution the job pinz\n";
   assert(strlen(server.body) == strlen(pinned));
   verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
@@ -3131,6 +3133,7 @@ static void test_a_pinned_file_the_contributor_lacks_is_fetched(void) {
   // The next task of the job finds it there, and asks the server for nothing.
   contribute_state_set_assignment(
       state, assignment_pinning_english(pinned, sources, ""));
+  // cppcheck-suppress redundantAssignment
   server.body = NULL;
   server.requests = 0;
   verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
