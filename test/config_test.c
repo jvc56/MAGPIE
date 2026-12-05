@@ -979,6 +979,24 @@ void test_config_wmp(void) {
   error_stack_destroy(error_stack);
 }
 
+// No two commands or options share a name, so that each name, with its dash
+// or without, is typed for one of them.
+static void test_config_names_unique(void) {
+  Config *config = config_create_default_test();
+  for (int token_idx = 0; token_idx < NUMBER_OF_ARG_TOKENS; token_idx++) {
+    for (int other_idx = token_idx + 1; other_idx < NUMBER_OF_ARG_TOKENS;
+         other_idx++) {
+      if (strings_equal(config_get_parg_name(config, token_idx),
+                        config_get_parg_name(config, other_idx))) {
+        printf("tokens %d and %d share the name %s\n", token_idx, other_idx,
+               config_get_parg_name(config, token_idx));
+        assert(false);
+      }
+    }
+  }
+  config_destroy(config);
+}
+
 void test_trie(void) {
   // The Trie struct is used to find the shortest unambiguous strings for each
   // command
@@ -4211,6 +4229,7 @@ void test_config(void) {
   test_game_display();
   test_narrow_glyphs();
   test_trie();
+  test_config_names_unique();
   test_config_help();
   test_config_anno();
   test_config_anno_challenge();

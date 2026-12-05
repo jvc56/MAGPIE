@@ -82,6 +82,11 @@ void test_move_compare(void) {
 
   assert(move_list_move_exists(ml, m));
 
+  // The same play valued another way is still in the list.
+  move_set_equity(m, equity + 1000);
+  assert(move_list_move_exists(ml, m));
+  move_set_equity(m, equity);
+
   move_set_score(m, score + 1);
   assert(!move_list_move_exists(ml, m));
 
@@ -114,10 +119,6 @@ void test_move_compare(void) {
   assert(!move_list_move_exists(ml, m));
 
   move_set_type(m, GAME_EVENT_TILE_PLACEMENT_MOVE);
-  move_set_equity(m, equity + 1);
-  assert(!move_list_move_exists(ml, m));
-
-  move_set_equity(m, equity);
   move_set_tile(m, 2, 5);
   assert(!move_list_move_exists(ml, m));
 

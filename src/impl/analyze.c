@@ -952,13 +952,17 @@ write_analysis_summary(GameHistory *game_history, const LetterDistribution *ld,
   string_grid_destroy(sg);
 }
 
+// An exchange's tiles come in the move generator's order, so that the move is
+// found among the generated ones whatever order the record gives them in.
 Move analyze_get_move_or_pass_if_phony(const ValidatedMoves *vms) {
   if (validated_moves_is_phony(vms, 0)) {
     Move pass_move;
     move_set_as_pass(&pass_move);
     return pass_move;
   }
-  return *validated_moves_get_move(vms, 0);
+  Move move = *validated_moves_get_move(vms, 0);
+  move_sort_exchange_tiles(&move);
+  return move;
 }
 
 // Generates moves for the current game state, then ensures the actual move
@@ -1124,7 +1128,6 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
     }
   }
 
-  const int num_moves = move_list_get_count(ctx->move_list);
   const int player_on_turn_index = game_get_player_on_turn_index(ctx->game);
   Rack *known_opp_rack =
       player_get_rack(game_get_player(ctx->game, 1 - player_on_turn_index));
@@ -1215,8 +1218,13 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   assert(best_sp != NULL);
   const SimmedPlay *actual_sp = NULL;
 
+  // The sim can hold more plays than the move list: with -lamc, the plays
+  // the search hands on, and the actual play after them when the search left
+  // it out.
+  const int num_simmed_plays =
+      sim_results_get_number_of_plays(ctx->sim_results);
   int actual_display_idx = -1;
-  for (int sp_idx = 0; sp_idx < num_moves; sp_idx++) {
+  for (int sp_idx = 0; sp_idx < num_simmed_plays; sp_idx++) {
     const SimmedPlay *sp =
         sim_results_get_display_simmed_play(ctx->sim_results, sp_idx);
     const Move *sp_move = simmed_play_get_move(sp);

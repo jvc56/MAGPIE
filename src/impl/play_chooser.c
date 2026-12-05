@@ -508,6 +508,13 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
       strategy->pat_rollout_disabled_classes_mask;
   sim_args.pat_rollout_exact = strategy->pat_rollout_exact;
   sim_args.bag_cycle = strategy->sim_bag_cycle;
+  sim_args.finish_endgame = strategy->sim_finish_endgame;
+  if (strategy->sim_lamc_args.enabled) {
+    sim_args.lamc_args = strategy->sim_lamc_args;
+  }
+  if (strategy->sim_rlamc_args.enabled) {
+    sim_args.rlamc_args = strategy->sim_rlamc_args;
+  }
 
   // The persistent SimCtx recycles the simmer's allocations across calls
   // (samples themselves are reset per simulation by the engine).
