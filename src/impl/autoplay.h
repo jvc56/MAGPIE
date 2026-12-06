@@ -102,6 +102,9 @@ typedef struct AutoplayArgs {
   AutoplaySolverSettings solver_settings[2];
   // Each player's movegen budget for one move (-mb1, -mb2); 0 is none.
   uint64_t movegen_budget[2];
+  // Whether each player plays its rack info table's best opening play on
+  // turn 0 (-book1, -book2; see rit_openings.h).
+  bool use_book[2];
   // While the bag holds more than this many tiles, both players play their
   // top static equity play instead of their own choice, so that a game pair
   // reaches the same late position before its players' choices differ. 0

@@ -36,6 +36,7 @@
 #include "../ent/player.h"
 #include "../ent/players_data.h"
 #include "../ent/rack.h"
+#include "../ent/rack_info_table.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
 #include "../ent/transposition_table.h"
@@ -53,6 +54,7 @@
 #include "pat_gen.h"
 #include "play_chooser.h"
 #include "rack_list.h"
+#include "rit_openings.h"
 #include "simmer.h"
 #include <inttypes.h>
 #include <math.h>
@@ -561,6 +563,9 @@ typedef struct AutoplayWorker {
   // forced pass) runs none, and sim_results still holds the last simulation
   // this worker ran -- another turn's, or another game's.
   bool turn_was_simmed;
+  // Whether the player on turn played the book this turn (-book1, -book2),
+  // which is no analysis: the positions recorder skips the turn.
+  bool turn_was_book;
   // Whether the positions recorder is active for this run. A static player
   // otherwise only ever ranks the one move it plays; this asks it to keep the
   // whole ranked list instead, the same way a simming player already does.
@@ -635,6 +640,7 @@ AutoplayWorker *autoplay_worker_create(const AutoplayArgs *args,
   autoplay_worker->solver_ctx = NULL;
   autoplay_worker->turn_was_solved = false;
   autoplay_worker->turn_was_simmed = false;
+  autoplay_worker->turn_was_book = false;
 
   const bool any_player_sims =
       ap_args->p1_sim_args.num_plies > 0 || ap_args->p2_sim_args.num_plies > 0;
@@ -860,6 +866,11 @@ typedef struct GameRunner {
   // and its static equity in points.
   int opening_tiles;
   double opening_equity;
+  // The rack info table each player plays the book from on turn 0, or NULL
+  // for a player without the book; autoplay checked that its openings were
+  // made for this game. The book play, once chosen, is held in book_move.
+  const RackInfoTable *book_rits[2];
+  Move book_move;
 } GameRunner;
 
 static void game_runner_destroy_play_choosers(GameRunner *game_runner) {
@@ -885,6 +896,13 @@ GameRunner *game_runner_create(AutoplayWorker *autoplay_worker) {
       0; // Will be set in game_runner_start if using pairs
   game_runner->play_choosers[0] = NULL;
   game_runner->play_choosers[1] = NULL;
+  for (int player_index = 0; player_index < 2; player_index++) {
+    game_runner->book_rits[player_index] =
+        args->use_book[player_index]
+            ? player_get_rack_info_table(
+                  game_get_player(game_runner->game, player_index))
+            : NULL;
+  }
   game_timer_reset(&game_runner->game_timer, 0.0);
   game_runner->timing = (AutoplayGameTiming){0};
   return game_runner;
@@ -1076,8 +1094,19 @@ static const Move *game_runner_choose_best_move(AutoplayWorker *autoplay_worker,
                                                 GameRunner *game_runner) {
   autoplay_worker->turn_was_solved = false;
   autoplay_worker->turn_was_simmed = false;
+  autoplay_worker->turn_was_book = false;
   const int player_on_turn_index =
       game_get_player_on_turn_index(game_runner->game);
+  // The book's play for the opening rack, which the simulations it comes from
+  // measured only on the first turn of a game.
+  if (game_runner->turn_number == 0 &&
+      game_runner->book_rits[player_on_turn_index] != NULL &&
+      rit_openings_get_move(game_runner->book_rits[player_on_turn_index],
+                            game_runner->game, player_on_turn_index,
+                            &game_runner->book_move)) {
+    autoplay_worker->turn_was_book = true;
+    return &game_runner->book_move;
+  }
   // The player's own static play, as with no sim: by its sort type, and
   // recording every play when positions are captured.
   if (autoplay_worker->args.static_until_bag > 0 &&
@@ -1310,8 +1339,10 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
       // played; game_runner->previous_move is stale/uninitialized before that.
       game_runner->turn_number > 0 ? &game_runner->previous_move : NULL,
       &rare_rack_or_move_leave,
-      autoplay_worker
-          ->move_lists[game_get_player_on_turn_index(game_runner->game)],
+      autoplay_worker->turn_was_book
+          ? NULL
+          : autoplay_worker
+                ->move_lists[game_get_player_on_turn_index(game_runner->game)],
       simmed_this_turn ? autoplay_worker->sim_results : NULL,
       inferred_this_turn ? autoplay_worker->inference_results : NULL,
       autoplay_worker->turn_was_solved
@@ -1739,6 +1770,61 @@ void valid_autoplay_results_options(const AutoplayResults *autoplay_results,
   }
 }
 
+// A player with the book (-book1, -book2) needs a rack info table whose
+// openings were made for this game. Checked once here: the check hashes the
+// lexicon's word graph and the board.
+static void autoplay_check_books(const AutoplayArgs *args,
+                                 ErrorStack *error_stack) {
+  if (!args->use_book[0] && !args->use_book[1]) {
+    return;
+  }
+  if (args->type != AUTOPLAY_TYPE_DEFAULT) {
+    error_stack_push(error_stack, ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS,
+                     string_duplicate("the book (-book) plays only in autoplay "
+                                      "games, not in leave or PAT generation"));
+    return;
+  }
+  Game *game = game_create(args->game_args);
+  for (int player_index = 0; player_index < 2; player_index++) {
+    if (!args->use_book[player_index]) {
+      continue;
+    }
+    const RackInfoTable *rit =
+        player_get_rack_info_table(game_get_player(game, player_index));
+    if (rit == NULL) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS,
+          get_formatted_string("player %d plays the book (-book%d), which a "
+                               "rack info table holds, but has none (-rit)",
+                               player_index + 1, player_index + 1));
+      break;
+    }
+    if (!rack_info_table_has_openings(rit)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS,
+          get_formatted_string(
+              "player %d plays the book (-book%d), but the rack info table "
+              "%s has no opening plays; 'convert openings2rit %s' attaches "
+              "books/<lexicon>.openings.tsv's",
+              player_index + 1, player_index + 1, rack_info_table_get_name(rit),
+              rack_info_table_get_name(rit)));
+      break;
+    }
+    if (!rit_openings_match_game(rit, game, player_index)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS,
+          get_formatted_string(
+              "player %d plays the book (-book%d), but the opening plays of "
+              "the rack info table %s (%s) were made for another lexicon, "
+              "board, bingo bonus or variant",
+              player_index + 1, player_index + 1, rack_info_table_get_name(rit),
+              rack_info_table_get_openings_info(rit)->label));
+      break;
+    }
+  }
+  game_destroy(game);
+}
+
 int autoplay_solver_num_threads(int total_num_threads,
                                 int num_concurrent_games) {
   if (num_concurrent_games < 1) {
@@ -1751,6 +1837,10 @@ int autoplay_solver_num_threads(int total_num_threads,
 void autoplay(const AutoplayArgs *args, AutoplayResults *autoplay_results,
               ErrorStack *error_stack) {
   valid_autoplay_results_options(autoplay_results, args, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  autoplay_check_books(args, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
