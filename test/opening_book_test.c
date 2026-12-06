@@ -670,6 +670,111 @@ static void test_rgs_shows_the_book(const OpeningsDir *openings_dir,
   config_destroy(config);
 }
 
+// The move of each printed turn `turn`, in the order played: with
+// -printboards, a turn is "=== Game G, Turn T ===", the board, and the move
+// on its last line. Returns how many there were, at most `capacity`.
+static int printed_moves_of_turn(const char *output, int turn, char **moves,
+                                 int capacity) {
+  char *suffix = get_formatted_string(", Turn %d ===", turn);
+  StringSplitter *lines = split_string_by_newline(output, true);
+  const int num_lines = string_splitter_get_number_of_items(lines);
+  int num_moves = 0;
+  bool in_turn = false;
+  const char *last_line = NULL;
+  for (int line_idx = 0; line_idx <= num_lines; line_idx++) {
+    const char *line =
+        line_idx < num_lines ? string_splitter_get_item(lines, line_idx) : NULL;
+    const bool header = line == NULL || has_prefix("=== Game ", line);
+    if (header && in_turn && last_line != NULL) {
+      assert(num_moves < capacity);
+      moves[num_moves++] = string_duplicate(last_line);
+    }
+    if (header) {
+      in_turn = line != NULL && strstr(line, suffix) != NULL;
+      last_line = NULL;
+    } else if (line[0] != '\0' && !has_prefix("loaded config", line) &&
+               !has_prefix("seed:", line)) {
+      last_line = line;
+    }
+  }
+  string_splitter_destroy(lines);
+  free(suffix);
+  return num_moves;
+}
+
+// A pooled file in which every rack's only play is a pass.
+static char *pooled_passes(void) {
+  char *layout = board_layout_get_default_name();
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_formatted_string(sb, POOLED_HEADER_FORMAT "\n", layout,
+                                      RACK_SIZE, OPENING_FIXTURE_RACKS);
+  free(layout);
+  for (int rack_idx = 0; rack_idx < OPENING_FIXTURE_RACKS; rack_idx++) {
+    string_builder_add_formatted_string(
+        sb,
+        "{\"rack\":\"%s\",\"sims\":2,\"top_votes\":2,\"runner_up_votes\":0,"
+        "\"no_consensus\":false,\"vote_top\":\"pass\",\"ranked\":1,"
+        "\"moves\":[{\"move\":\"pass\",\"score\":0,\"equity\":-1000.000,"
+        "\"iterations\":1000,\"win_pct\":50.0,\"utility\":0.5,\"votes\":2,"
+        "\"plies\":[[20.0,5.0],[30.0,10.0]]}]}\n",
+        opening_fixture_racks[rack_idx]);
+  }
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
+enum { BOOK_GAMES = 6 };
+
+// Autoplay plays the book on a game's first turn only: with a book of
+// passes, every game's first move is a pass, and the second player, on the
+// still empty board, plays its own move.
+static void test_autoplay_plays_the_book(const OpeningsDir *openings_dir) {
+  ErrorStack *error_stack = error_stack_create();
+  char *contents = pooled_passes();
+  build_book(openings_dir, contents, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  free(contents);
+  error_stack_destroy(error_stack);
+
+  const char *settings = "-obook CSW21_ab -s1 equity -s2 equity -r1 all "
+                         "-r2 all -numplays 1 -threads 1 -gp false "
+                         "-printboards true";
+  for (int with_book = 0; with_book <= 1; with_book++) {
+    char *extra = get_formatted_string("%s -book %s", settings,
+                                       with_book ? "true" : "false");
+    Config *config = opening_fixture_config_create(openings_dir, extra);
+    free(extra);
+    char *command =
+        get_formatted_string("autoplay games %d -seed 11", BOOK_GAMES);
+    char *output = opening_fixture_exec(config, command);
+    free(command);
+    char *first_moves[BOOK_GAMES];
+    char *second_moves[BOOK_GAMES];
+    assert(printed_moves_of_turn(output, 1, first_moves, BOOK_GAMES) ==
+           BOOK_GAMES);
+    assert(printed_moves_of_turn(output, 2, second_moves, BOOK_GAMES) ==
+           BOOK_GAMES);
+    for (int game_idx = 0; game_idx < BOOK_GAMES; game_idx++) {
+      assert(strings_equal(first_moves[game_idx], "pass") == (with_book == 1));
+      assert(!strings_equal(second_moves[game_idx], "pass"));
+      free(first_moves[game_idx]);
+      free(second_moves[game_idx]);
+    }
+    free(output);
+    config_destroy(config);
+  }
+
+  // No book loaded, or a book made for another bingo bonus, is refused.
+  const char *refusals[] = {"-book1 true",
+                            "-obook CSW21_ab -bb 40 -book2 true"};
+  for (size_t refusal_idx = 0; refusal_idx < 2; refusal_idx++) {
+    Config *config =
+        opening_fixture_config_create(openings_dir, refusals[refusal_idx]);
+    assert_config_exec_status(config, "autoplay games 1 -threads 1",
+                              ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS);
+    config_destroy(config);
+  }
+}
+
 void test_opening_book(void) {
   test_ranker();
   OpeningsDir openings_dir;
@@ -682,6 +787,7 @@ void test_opening_book(void) {
   test_match_game(&openings_dir, game);
   test_convert(&openings_dir, game);
   test_rgs_shows_the_book(&openings_dir, game);
+  test_autoplay_plays_the_book(&openings_dir);
   game_destroy(game);
   config_destroy(config);
   openings_dir_destroy(&openings_dir);

@@ -242,6 +242,11 @@ struct Config {
   uint64_t movegen_budget;
   uint64_t p1_movegen_budget;
   uint64_t p2_movegen_budget;
+  // Whether each player plays the opening book's best play on turn 0
+  // (-book, -book1, -book2), from the book -obook loaded.
+  bool use_book;
+  bool p1_use_book;
+  bool p2_use_book;
   // The opening book -obook loaded, or NULL. A sim of the game's first move
   // shows its record instead of simulating.
   OpeningBook *opening_book;
@@ -1924,11 +1929,24 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
   }
 }
 
-// The help of the opening book option -obook (see help_entry_fill, which is at
-// the function size limit).
+// The help of the opening book options: autoplay's -book, and -obook (see
+// help_entry_fill, which is at the function size limit).
 static void add_book_help_arg(arg_token_t arg_token, const char **usages,
                               const char **examples, const char **text) {
   switch (arg_token) {
+  case ARG_TOKEN_BOOK:
+  case ARG_TOKEN_P1_BOOK:
+  case ARG_TOKEN_P2_BOOK:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    examples[1] = "false";
+    *text = "Specifies whether autoplay opens with the opening book's best "
+            "play. It is for both players (book), or one (book1 or book2), "
+            "and replaces generating or simulating on a game's first turn. "
+            "The book is the one -obook loads; autoplay refuses to start "
+            "without one, or with one made for another lexicon, board, bingo "
+            "bonus or variant. Off by default.";
+    break;
   case ARG_TOKEN_OPENING_BOOK:
     usages[0] = "<book_or_false>";
     examples[0] = "CSW24";
@@ -3672,6 +3690,9 @@ static void help_entry_fill(const Config *config, int token,
              "exactly on several threads, and a move may run a little past "
              "it. 0, the default, is no budget.";
       break;
+    case ARG_TOKEN_BOOK:
+    case ARG_TOKEN_P1_BOOK:
+    case ARG_TOKEN_P2_BOOK:
     case ARG_TOKEN_OPENING_BOOK:
       add_book_help_arg(arg_token, usages, examples, &text);
       break;
@@ -5664,6 +5685,26 @@ static void config_load_movegen_budgets(Config *config,
                      &config->p2_movegen_budget, error_stack);
 }
 
+// Whether the players play the book on turn 0: -book sets both, and -book1
+// and -book2 then set one.
+static void config_load_books(Config *config, ErrorStack *error_stack) {
+  config_load_bool(config, ARG_TOKEN_BOOK, &config->use_book, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_BOOK, 0) != NULL) {
+    config->p1_use_book = config->use_book;
+    config->p2_use_book = config->use_book;
+  }
+  config_load_bool(config, ARG_TOKEN_P1_BOOK, &config->p1_use_book,
+                   error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_bool(config, ARG_TOKEN_P2_BOOK, &config->p2_use_book,
+                   error_stack);
+}
+
 static void config_unload_opening_book(Config *config) {
   opening_book_destroy(config->opening_book);
   config->opening_book = NULL;
@@ -6349,6 +6390,9 @@ void config_fill_autoplay_args(const Config *config,
   autoplay_args->solver_settings[1] = config->solver_settings[1];
   autoplay_args->movegen_budget[0] = config->p1_movegen_budget;
   autoplay_args->movegen_budget[1] = config->p2_movegen_budget;
+  autoplay_args->use_book[0] = config->p1_use_book;
+  autoplay_args->use_book[1] = config->p2_use_book;
+  autoplay_args->opening_book = config->opening_book;
   autoplay_args->static_until_bag = config->autoplay_static_bag;
   autoplay_args->total_num_threads = config->num_threads;
   autoplay_args->solver_tt_fraction_of_mem = config->tt_fraction_of_mem;
@@ -13071,6 +13115,7 @@ static void config_contribute_reset_player_settings(Config *config,
   *(p1 ? &config->p1_time_limit_seconds : &config->p2_time_limit_seconds) =
       CONFIG_DEFAULT_TIME_LIMIT_SECONDS;
   *(p1 ? &config->p1_movegen_budget : &config->p2_movegen_budget) = 0;
+  *(p1 ? &config->p1_use_book : &config->p2_use_book) = false;
   // Not a player's setting, but a loaded opening book would answer an
   // opening-rack task's sims instead of simulating them.
   config_unload_opening_book(config);
@@ -16291,6 +16336,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  config_load_books(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   config_load_opening_book(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
@@ -18406,6 +18456,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_MOVE_BUDGET, "movebudget", 1, 1);
   arg(ARG_TOKEN_P1_MOVE_BUDGET, "mb1", 1, 1);
   arg(ARG_TOKEN_P2_MOVE_BUDGET, "mb2", 1, 1);
+  arg(ARG_TOKEN_BOOK, "book", 1, 1);
+  arg(ARG_TOKEN_P1_BOOK, "book1", 1, 1);
+  arg(ARG_TOKEN_P2_BOOK, "book2", 1, 1);
   arg(ARG_TOKEN_OPENING_BOOK, "obook", 1, 1);
   arg(ARG_TOKEN_P1_PLAY_CHOOSER_TIME, "pc1", 1, 1);
   arg(ARG_TOKEN_P2_PLAY_CHOOSER_TIME, "pc2", 1, 1);
@@ -18527,6 +18580,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->movegen_budget = 0;
   config->p1_movegen_budget = 0;
   config->p2_movegen_budget = 0;
+  config->use_book = false;
+  config->p1_use_book = false;
+  config->p2_use_book = false;
   config->stop_cond_pct = CONFIG_DEFAULT_STOP_COND_PCT;
   config->cutoff = convert_user_cutoff_to_cutoff(CONFIG_DEFAULT_USER_CUTOFF);
   config->utility_w_winpct = CONFIG_DEFAULT_UTILITY_W_WINPCT;
@@ -19658,6 +19714,18 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_P2_MOVE_BUDGET:
       config_add_uint64_setting_to_string_builder(config, sb, arg_token,
                                                   config->p2_movegen_budget);
+      break;
+    case ARG_TOKEN_BOOK:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->use_book);
+      break;
+    case ARG_TOKEN_P1_BOOK:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->p1_use_book);
+      break;
+    case ARG_TOKEN_P2_BOOK:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->p2_use_book);
       break;
     case ARG_TOKEN_OPENING_BOOK:
       config_add_string_setting_to_string_builder(
