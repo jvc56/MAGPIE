@@ -247,8 +247,8 @@ struct Config {
   bool use_book;
   bool p1_use_book;
   bool p2_use_book;
-  // The opening book -obook loaded, or NULL. A sim of a full rack on an
-  // empty board shows its record instead of simulating.
+  // The opening book -obook loaded, or NULL. A sim of the game's first move
+  // shows its record instead of simulating.
   OpeningBook *opening_book;
   // The record shown for the current position and moves, or NULL; anything
   // that resets the moves clears it.
@@ -1939,10 +1939,13 @@ static void add_book_help_arg(arg_token_t arg_token, const char **usages,
     examples[1] = "false";
     *text = "Loads the opening book <data path>/books/<book>.obk, or unloads "
             "it with false. With a book loaded, sim, gsimulate and "
-            "rgsimulate show the book's sim results for a full rack on an "
-            "empty board instead of simulating, when the book was made for "
-            "the game's lexicon, letter distribution, board, bingo bonus "
-            "and variant and no opponent rack is known. The book's plays "
+            "rgsimulate show the book's sim results for the game's first move "
+            "instead of simulating, when the rack is full, no opponent rack "
+            "is known and the book was made for the game's lexicon, letter "
+            "distribution, board, bingo bonus and variant. After a pass, an "
+            "exchange or a withdrawn phony they simulate, since what they "
+            "imply about the opponent's rack changes the unseen tiles. The "
+            "book's plays "
             "become the move list, in its order, for commit and the rest. "
             "The book comes from birdtest's simulations of every full rack "
             "(convert pooled2book). Not loaded by default.";
@@ -2290,8 +2293,8 @@ static const char *convert_help(const char **usages, const char **examples) {
          "file exists, and openings2rit attaches them to an existing table, "
          "taking the openings file's name in place of the letter distribution "
          "(by default the table's lexicon). pooled2book builds the opening "
-         "book books/<name>.obk, which shows sim results for full racks on "
-         "an empty board, from books/<name>.pooled.jsonl. rackequity2klv "
+         "book books/<name>.obk, which shows sim results for the game's first "
+         "move, from books/<name>.pooled.jsonl. rackequity2klv "
          "reads lexica/<name>.csv, one 'rack,count,equity_sum' row per full "
          "rack, and writes the KLV those results imply; every full rack the "
          "distribution draws must appear exactly once. winpct takes a "
@@ -4997,18 +5000,30 @@ static bool config_move_tiles_are_on_rack(const Move *move, const Rack *rack) {
   return true;
 }
 
+// Whether the player on turn makes the game's first move: nothing is on the
+// board, no turn has been scoreless (a pass, an exchange or a withdrawn phony
+// leaves the board empty but counts as one) and neither player has scored.
+// Only then are the unseen tiles as random as in the sims the book pooled:
+// after an opening exchange, say, inference about the opponent's rack changes
+// them.
+static bool config_game_is_at_first_move(const Game *game) {
+  return board_get_tiles_played(game_get_board(game)) == 0 &&
+         game_get_consecutive_scoreless_turns(game) == 0 &&
+         player_get_score(game_get_player(game, 0)) == 0 &&
+         player_get_score(game_get_player(game, 1)) == 0;
+}
+
 // Loads the opening book's plays for the rack on turn into the move list, in
 // the book's order with its static equities, and returns true, when a book
-// is loaded and applies: a full rack on an empty board, no known opponent
-// rack, and a book made for this game. Returns false, changing nothing,
-// otherwise; the caller then simulates.
+// is loaded and applies: the game's first move, a full rack, no known
+// opponent rack, and a book made for this game. Returns false, changing
+// nothing, otherwise; the caller then simulates.
 static bool config_load_opening_book_moves(Config *config,
                                            const Rack *known_opp_rack) {
   const OpeningBook *book = config->opening_book;
   const Game *game = config->game;
   if (book == NULL || config_get_use_small_plays(config) ||
-      !rack_is_empty(known_opp_rack) ||
-      board_get_tiles_played(game_get_board(game)) != 0) {
+      !rack_is_empty(known_opp_rack) || !config_game_is_at_first_move(game)) {
     return false;
   }
   const int player_index = game_get_player_on_turn_index(game);

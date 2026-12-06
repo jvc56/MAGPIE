@@ -458,12 +458,15 @@ simulation.
 An opening book answers the first move without simulating. It holds
 [birdtest](https://github.com/jvc56/birdtest)'s simulations of every full rack
 on the empty board, several per rack, pooled. With one loaded, `sim`, `gs` and
-`rgs` of a full rack on an empty board show the book's results at once: its top
-ten plays by blended utility, with their win%, static equity, iterations, votes
-and the first two plies' scores and bingo rates. The plays become the move list,
-so `commit 1` plays the best. The book applies only when it was made for the
-game's lexicon, letter distribution, board, bingo bonus and variant and no
-opponent rack is known; otherwise MAGPIE simulates as usual. The books are a
+`rgs` of the game's first move show the book's results at once: its top ten
+plays by blended utility, with their win%, static equity, iterations, votes and
+the first two plies' scores and bingo rates. The plays become the move list, so
+`commit 1` plays the best. The book applies only to the first move, with a full
+rack, no known opponent rack, and a book made for the game's lexicon, letter
+distribution, board, bingo bonus and variant; otherwise MAGPIE simulates as
+usual. After an opening pass, exchange or withdrawn phony the board is still
+empty, but the book's sims no longer describe the position: what the turn
+implies about the opponent's rack changes the unseen tiles. The books are a
 separate download, for their size (1.3 GB for CSW24): `./download_data.sh
 --book` puts them in `data/books`.
 

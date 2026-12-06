@@ -682,6 +682,20 @@ static void test_rgs_shows_the_book(const OpeningsDir *openings_dir,
          (int)strlen(opening_fixture_words[3]));
   assert(!shows_book(config, "rgs AAAABBB"));
 
+  // Only the game's first move: after an opening pass or exchange the board
+  // is still empty, but the second player's move is simulated, even with no
+  // opponent rack known ("-").
+  load_and_exec_config_or_die(config, "newgame");
+  assert(shows_book(config, "rgs AAAABBB"));
+  load_and_exec_config_or_die(config, "commit pass");
+  assert(board_get_tiles_played(game_get_board(config_get_game(config))) == 0);
+  assert(!shows_book(config, "rgs AAAABBB -"));
+  load_and_exec_config_or_die(config, "newgame");
+  assert(shows_book(config, "rgs AAAABBB"));
+  load_and_exec_config_or_die(config, "commit ex AB");
+  assert(board_get_tiles_played(game_get_board(config_get_game(config))) == 0);
+  assert(!shows_book(config, "rgs AAAABBB -"));
+
   // A book made for another bingo bonus is not used.
   load_and_exec_config_or_die(config, "set -bb 40");
   load_and_exec_config_or_die(config, "newgame");
