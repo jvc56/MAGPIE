@@ -6,6 +6,7 @@ Crossword game engine in C (C99 with some C11). Move generation, Monte Carlo sim
 
 ```bash
 ./download_data.sh             # downloads data/ and testdata/ from MAGPIE-DATA repo
+./download_data.sh --book      # opening books (data/books/*.obk, 1.3 GB for CSW24), from MAGPIE-DATA releases
 ./convert_lexica.sh            # converts .kwg → .txt → .wmp (builds MAGPIE first)
 ```
 
