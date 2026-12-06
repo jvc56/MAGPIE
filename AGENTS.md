@@ -11,6 +11,14 @@ Crossword game engine in C (C99 with some C11). Move generation, Monte Carlo sim
 
 `data/` and `testdata/` are gitignored. Missing file errors = run these scripts.
 
+**Taking a MAGPIE-DATA rebuild.** MAGPIE-DATA rebuilds `data-<DATA_VERSION>.tgz`
+in place, and MAGPIE downloads it from a pinned MAGPIE-DATA commit. To move to
+a rebuild, set `DATA_FETCH_COMMIT` (`src/impl/data_fetch.h`) and `DATA_COMMIT`
+(`download_data.sh`) to that commit, re-pin the chunk sizes and SHA-256s in
+`src/impl/data_fetch.c`, and bump the CI data cache keys
+(`downloaded-data-files-N`, `windows-data-files-N`,
+`downloaded-data-files-wasm-N`).
+
 ## Build
 
 ```bash
