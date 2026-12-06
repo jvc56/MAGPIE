@@ -68,4 +68,7 @@ RackInfoTable *opening_fixture_make_table(const OpeningsDir *openings_dir,
 
 void opening_fixture_draw_rack(const Game *game, const char *rack_string);
 
+// Runs `command`, returning what it printed. The caller frees.
+char *opening_fixture_exec(Config *config, const char *command);
+
 #endif

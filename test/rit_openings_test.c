@@ -466,24 +466,6 @@ static void test_convert(const OpeningsDir *openings_dir, const Game *game) {
   conversion_results_destroy(results);
 }
 
-// Runs `command`, returning what it printed. The caller frees.
-static char *exec_capturing_output(Config *config, const char *command) {
-  FILE *captured = tmpfile();
-  assert(captured != NULL);
-  io_set_stream_out(captured);
-  load_and_exec_config_or_die(config, command);
-  io_reset_stream_out();
-  const bool rewound = fseek(captured, 0, SEEK_SET) == 0;
-  assert(rewound);
-  ErrorStack *error_stack = error_stack_create();
-  // Reads the stream and closes it.
-  char *output =
-      get_string_from_file_handle(captured, "(captured)", error_stack);
-  assert(error_stack_is_empty(error_stack));
-  error_stack_destroy(error_stack);
-  return output;
-}
-
 // The move of each printed turn `turn`, in the order played: with
 // -printboards, a turn is "=== Game G, Turn T ===", the board, and the move
 // on its last line. Returns how many there were, at most `capacity`.
@@ -561,7 +543,7 @@ static void test_autoplay_plays_the_book(const OpeningsDir *openings_dir) {
     free(extra);
     char *command =
         get_formatted_string("autoplay games %d -seed 11", BOOK_GAMES);
-    char *output = exec_capturing_output(config, command);
+    char *output = opening_fixture_exec(config, command);
     free(command);
     char *first_moves[BOOK_GAMES];
     char *second_moves[BOOK_GAMES];

@@ -51,6 +51,8 @@
 #include "../ent/lamc_args.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
+#include "../ent/opening_book.h"
+#include "../ent/opening_move.h"
 #include "../ent/pat.h"
 #include "../ent/pat_lexicon.h"
 #include "../ent/pat_utility.h"
@@ -70,6 +72,7 @@
 #include "../str/game_string.h"
 #include "../str/inference_string.h"
 #include "../str/move_string.h"
+#include "../str/opening_book_string.h"
 #include "../str/peg_string.h"
 #include "../str/rack_string.h"
 #include "../str/sim_string.h"
@@ -244,6 +247,12 @@ struct Config {
   bool use_book;
   bool p1_use_book;
   bool p2_use_book;
+  // The opening book -obook loaded, or NULL. A sim of the game's first move
+  // shows its record instead of simulating.
+  OpeningBook *opening_book;
+  // The record shown for the current position and moves, or NULL; anything
+  // that resets the moves clears it.
+  const OpeningBookRecord *opening_book_record;
   // Milliseconds per game. Negative disables PlayChooser; zero enables it
   // without a clock.
   double p1_play_chooser_time_ms;
@@ -846,6 +855,7 @@ void config_reset_move_list_and_invalidate_sim_results(Config *config) {
   }
   sim_results_set_valid_for_current_game_state(config->sim_results, false);
   config->sim_used_valid_inference = false;
+  config->opening_book_record = NULL;
 }
 
 // Forgets the last PEG solve. Its ranking, live poll and outcomes snapshot
@@ -1903,6 +1913,48 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
 // The help for the players' autoplay endgame and pre-endgame options, and for
 // the pre-endgame adjustments (see help_entry_fill, which is at the function
 // size limit).
+// The help of the opening book options: autoplay's -book, and -obook.
+static void add_book_help_arg(arg_token_t arg_token, const char **usages,
+                              const char **examples, const char **text) {
+  switch (arg_token) {
+  case ARG_TOKEN_BOOK:
+  case ARG_TOKEN_P1_BOOK:
+  case ARG_TOKEN_P2_BOOK:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    examples[1] = "false";
+    *text = "Specifies whether autoplay opens with the rack info table's "
+            "best opening play. It is for both players (book), or one (book1 "
+            "or book2), and replaces generating or simulating on a game's "
+            "first turn. The plays come from birdtest's "
+            "simulations of every full rack on the empty board, and are "
+            "attached to a table by 'convert klvwmp2rit' or 'convert "
+            "openings2rit' from books/<lexicon>.openings.tsv. A table "
+            "without them, or with plays for another lexicon, board, bingo "
+            "bonus or variant, is refused. Off by default.";
+    break;
+  case ARG_TOKEN_OPENING_BOOK:
+    usages[0] = "<book_or_false>";
+    examples[0] = "CSW24";
+    examples[1] = "false";
+    *text = "Loads the opening book <data path>/books/<book>.obk, or unloads "
+            "it with false. With a book loaded, sim, gsimulate and "
+            "rgsimulate show the book's sim results for the game's first move "
+            "instead of simulating, when the rack is full, no opponent rack "
+            "is known and the book was made for the game's lexicon, letter "
+            "distribution, board, bingo bonus and variant. After a pass, an "
+            "exchange or a withdrawn phony they simulate, since what they "
+            "imply about the opponent's rack changes the unseen tiles. The "
+            "book's plays "
+            "become the move list, in its order, for commit and the rest. "
+            "The book comes from birdtest's simulations of every full rack "
+            "(convert pooled2book). Not loaded by default.";
+    break;
+  default:
+    break;
+  }
+}
+
 static void add_player_solver_help_arg(arg_token_t arg_token,
                                        const char **usages,
                                        const char **examples,
@@ -2241,8 +2293,8 @@ static const char *convert_help(const char **usages, const char **examples) {
          "file exists, and openings2rit attaches them to an existing table, "
          "taking the openings file's name in place of the letter distribution "
          "(by default the table's lexicon). pooled2book builds the opening "
-         "book books/<name>.obk, which shows sim results for full racks on "
-         "an empty board, from books/<name>.pooled.jsonl. rackequity2klv "
+         "book books/<name>.obk, which shows sim results for the game's first "
+         "move, from books/<name>.pooled.jsonl. rackequity2klv "
          "reads lexica/<name>.csv, one 'rack,count,equity_sum' row per full "
          "rack, and writes the KLV those results imply; every full rack the "
          "distribution draws must appear exactly once. winpct takes a "
@@ -3627,18 +3679,8 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_BOOK:
     case ARG_TOKEN_P1_BOOK:
     case ARG_TOKEN_P2_BOOK:
-      usages[0] = "<true_or_false>";
-      examples[0] = "true";
-      examples[1] = "false";
-      text = "Specifies whether autoplay opens with the rack info table's "
-             "best opening play. It is for both players (book), or one (book1 "
-             "or book2), and replaces generating or simulating on a game's "
-             "first turn. The plays come from birdtest's "
-             "simulations of every full rack on the empty board, and are "
-             "attached to a table by 'convert klvwmp2rit' or 'convert "
-             "openings2rit' from books/<lexicon>.openings.tsv. A table "
-             "without them, or with plays for another lexicon, board, bingo "
-             "bonus or variant, is refused. Off by default.";
+    case ARG_TOKEN_OPENING_BOOK:
+      add_book_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_P1_SIM_BAG_CYCLE:
     case ARG_TOKEN_P2_SIM_BAG_CYCLE:
@@ -4367,6 +4409,7 @@ void impl_move_gen_override_record_type(Config *config,
   move_list_sort_moves(config->move_list);
   sim_results_set_valid_for_current_game_state(config->sim_results, false);
   config->sim_used_valid_inference = false;
+  config->opening_book_record = NULL;
 }
 
 void impl_move_gen(Config *config, ErrorStack *error_stack) {
@@ -4939,6 +4982,87 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
   free(added_play_indices);
 }
 
+// Whether every tile `move` places or exchanges is on `rack`, as only a
+// corrupt book could fail to make it.
+static bool config_move_tiles_are_on_rack(const Move *move, const Rack *rack) {
+  Rack remaining;
+  rack_copy(&remaining, rack);
+  for (int tile_idx = 0; tile_idx < move_get_tiles_played(move); tile_idx++) {
+    const MachineLetter ml = move_get_tile(move, tile_idx);
+    const MachineLetter rack_ml =
+        get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml;
+    if (rack_ml >= rack_get_dist_size(&remaining) ||
+        rack_get_letter(&remaining, rack_ml) == 0) {
+      return false;
+    }
+    rack_take_letter(&remaining, rack_ml);
+  }
+  return true;
+}
+
+// Whether the player on turn makes the game's first move: nothing is on the
+// board, no turn has been scoreless (a pass, an exchange or a withdrawn phony
+// leaves the board empty but counts as one) and neither player has scored.
+// Only then are the unseen tiles as random as in the sims the book pooled:
+// after an opening exchange, say, inference about the opponent's rack changes
+// them.
+static bool config_game_is_at_first_move(const Game *game) {
+  return board_get_tiles_played(game_get_board(game)) == 0 &&
+         game_get_consecutive_scoreless_turns(game) == 0 &&
+         player_get_score(game_get_player(game, 0)) == 0 &&
+         player_get_score(game_get_player(game, 1)) == 0;
+}
+
+// Loads the opening book's plays for the rack on turn into the move list, in
+// the book's order with its static equities, and returns true, when a book
+// is loaded and applies: the game's first move, a full rack, no known
+// opponent rack, and a book made for this game. Returns false, changing
+// nothing, otherwise; the caller then simulates.
+static bool config_load_opening_book_moves(Config *config,
+                                           const Rack *known_opp_rack) {
+  const OpeningBook *book = config->opening_book;
+  const Game *game = config->game;
+  if (book == NULL || config_get_use_small_plays(config) ||
+      !rack_is_empty(known_opp_rack) || !config_game_is_at_first_move(game)) {
+    return false;
+  }
+  const int player_index = game_get_player_on_turn_index(game);
+  const Rack *rack = player_get_rack(game_get_player(game, player_index));
+  if (rack_get_total_letters(rack) != RACK_SIZE ||
+      !opening_book_matches_game(book, game, player_index)) {
+    return false;
+  }
+  const OpeningBookRecord *record =
+      opening_book_lookup(book, game_get_ld(game), rack);
+  if (record == NULL) {
+    return false;
+  }
+  const int num_moves = opening_book_record_get_num_moves(record);
+  Move moves[OPENING_BOOK_MOVES_PER_RACK];
+  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+    const OpeningBookMove *book_move =
+        opening_book_record_get_move(record, move_idx);
+    Move *move = &moves[move_idx];
+    if (!opening_move_decode(opening_book_move_get_opening(book_move), move) ||
+        !config_move_tiles_are_on_rack(move, rack)) {
+      return false;
+    }
+    if (move_get_type(move) != GAME_EVENT_PASS) {
+      move_set_equity(move, opening_book_move_get_equity(book_move));
+    }
+  }
+  const int num_plays = config_get_num_plays(config);
+  config_recreate_move_list(config,
+                            num_plays > num_moves ? num_plays : num_moves,
+                            MOVE_LIST_TYPE_DEFAULT);
+  config_reset_move_list_and_invalidate_sim_results(config);
+  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+    move_list_append_move(config->move_list, &moves[move_idx]);
+  }
+  config->opening_book_record = record;
+  return true;
+}
+
 static void impl_sim_searching(Config *config,
                                const arg_token_t known_opp_rack_arg_token,
                                const int known_opp_rack_str_index,
@@ -4978,6 +5102,10 @@ static void impl_sim_searching(Config *config,
         &known_opp_rack,
         player_get_rack(game_get_player(
             config->game, 1 - game_get_player_on_turn_index(config->game))));
+  }
+
+  if (config_load_opening_book_moves(config, &known_opp_rack)) {
+    return;
   }
 
   // Save inference validity: sim may run inference internally but should not
@@ -5576,6 +5704,36 @@ static void config_load_books(Config *config, ErrorStack *error_stack) {
   }
   config_load_bool(config, ARG_TOKEN_P2_BOOK, &config->p2_use_book,
                    error_stack);
+}
+
+static void config_unload_opening_book(Config *config) {
+  opening_book_destroy(config->opening_book);
+  config->opening_book = NULL;
+  config->opening_book_record = NULL;
+}
+
+// Loads the opening book -obook names, or unloads it for false. A book that
+// fails to load leaves the one loaded before.
+static void config_load_opening_book(Config *config, ErrorStack *error_stack) {
+  const char *name = config_get_parg_value(config, ARG_TOKEN_OPENING_BOOK, 0);
+  if (name == NULL) {
+    return;
+  }
+  if (strings_equal(name, "false")) {
+    config_unload_opening_book(config);
+    return;
+  }
+  if (config->opening_book != NULL &&
+      strings_equal(opening_book_get_name(config->opening_book), name)) {
+    return;
+  }
+  OpeningBook *book =
+      opening_book_create(config->data_paths, name, error_stack);
+  if (book == NULL) {
+    return;
+  }
+  config_unload_opening_book(config);
+  config->opening_book = book;
 }
 
 // The autoplay endgame and pre-endgame options: per player, plus the nested
@@ -7143,6 +7301,25 @@ static char *config_get_board_beside_moves(const Config *config) {
   return board_string;
 }
 
+// The opening book's record that the last sim showed (see
+// config_load_opening_book_moves), as the sim's results would be shown.
+static char *config_opening_book_record_string(const Config *config,
+                                               ErrorStack *error_stack) {
+  MoveDisplayArgs display_args;
+  config_load_move_display_args(config, ARG_TOKEN_SHOW_MOVES, &display_args,
+                                error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return empty_string();
+  }
+  char *board_string = config_get_board_beside_moves(config);
+  char *result = opening_book_record_get_string(
+      config->game, config->opening_book, config->opening_book_record,
+      config->move_list, display_args.max_num_display_plays, config->shplies,
+      !config->human_readable, config->show_bu, board_string);
+  free(board_string);
+  return result;
+}
+
 char *impl_show_moves_or_sim_results(const Config *config,
                                      ErrorStack *error_stack) {
   if (!config_has_game_data(config)) {
@@ -7154,6 +7331,10 @@ char *impl_show_moves_or_sim_results(const Config *config,
     error_stack_push(error_stack, ERROR_STATUS_NO_MOVES_TO_SHOW,
                      string_duplicate("no moves to show"));
     return empty_string();
+  }
+
+  if (config->opening_book_record != NULL) {
+    return config_opening_book_record_string(config, error_stack);
   }
 
   MoveList *display_move_list = NULL;
@@ -12935,6 +13116,9 @@ static void config_contribute_reset_player_settings(Config *config,
       CONFIG_DEFAULT_TIME_LIMIT_SECONDS;
   *(p1 ? &config->p1_movegen_budget : &config->p2_movegen_budget) = 0;
   *(p1 ? &config->p1_use_book : &config->p2_use_book) = false;
+  // Not a player's setting, but a loaded opening book would answer an
+  // opening-rack task's sims instead of simulating them.
+  config_unload_opening_book(config);
   *(p1 ? &config->p1_min_play_iterations : &config->p2_min_play_iterations) =
       CONFIG_DEFAULT_MIN_PLAY_ITERATIONS;
   *(p1 ? &config->p1_threshold : &config->p2_threshold) = BAI_THRESHOLD_GK16;
@@ -16151,6 +16335,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  config_load_opening_book(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   config_load_double(config, ARG_TOKEN_P1_PLAY_CHOOSER_TIME, -1, 1e12,
                      &config->p1_play_chooser_time_ms, error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -18263,6 +18452,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_BOOK, "book", 1, 1);
   arg(ARG_TOKEN_P1_BOOK, "book1", 1, 1);
   arg(ARG_TOKEN_P2_BOOK, "book2", 1, 1);
+  arg(ARG_TOKEN_OPENING_BOOK, "obook", 1, 1);
   arg(ARG_TOKEN_P1_PLAY_CHOOSER_TIME, "pc1", 1, 1);
   arg(ARG_TOKEN_P2_PLAY_CHOOSER_TIME, "pc2", 1, 1);
   arg(ARG_TOKEN_OVERTIME_PENALTY_POINTS, "otpenalty", 1, 1);
@@ -18541,6 +18731,7 @@ void config_destroy(Config *config) {
   }
   win_pct_destroy(config->win_pcts);
   free(config->win_pct_explicit_name);
+  opening_book_destroy(config->opening_book);
   board_layout_destroy(config->board_layout);
   ld_destroy(config->ld);
   config_destroy_exact_leave_values(config);
@@ -19521,6 +19712,13 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_P2_BOOK:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->p2_use_book);
+      break;
+    case ARG_TOKEN_OPENING_BOOK:
+      config_add_string_setting_to_string_builder(
+          config, sb, arg_token,
+          config->opening_book != NULL
+              ? opening_book_get_name(config->opening_book)
+              : "false");
       break;
     case ARG_TOKEN_P1_PLAY_CHOOSER_TIME:
       config_add_double_setting_to_string_builder(

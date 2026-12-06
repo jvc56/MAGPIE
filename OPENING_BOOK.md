@@ -7,8 +7,8 @@ simulations. The book is delivered two ways:
    appended to the rack info table (RIT). Autoplay plays it on turn 0 without
    generating or simulating, and nothing else is stored.
 2. **Full opening book.** A separate file holds the pooled sim results of
-   every rack. With it, `rgs` (and `sim` and `gs`) on an empty board shows
-   those results at once, laid out like a live sim's table.
+   every rack. With it, `rgs` (and `sim` and `gs`) on the game's first move
+   shows those results at once, laid out like a live sim's table.
 
 Both come from one pooling step, so they always agree on the best play.
 
@@ -45,6 +45,10 @@ Results:
   (not `compare_moves`), which Python can apply.
 - **Passes** are plays: eight CSW24 racks' pooled best is a pass, and every
   format holds one.
+- **`rgs` uses the book only on the game's first move**: the board is empty,
+  no turn has been scoreless (a pass, an exchange or a withdrawn phony counts)
+  and neither player has scored. After an opening exchange the board is still
+  empty, but the book's sims no longer describe the position.
 - **Autoplay** (step 5): with `-book false`, results match `main` exactly and
   the time is the same (15.57 s against 15.59 s). With the book, the static
   player won 50.6% of 93,958 divergent games (+1.15 points a game).
@@ -293,9 +297,12 @@ fields keep more precision than the displays print (two decimals). Storing
 `float`s instead would take about 1.56 GB. The compressed size is measured
 in step 3.
 
-**Display.** When the board is empty, the rack is full, and a matching book
-is loaded, `sim`, `gs` and `rgs` (everything that ends in `impl_sim`) do the
-following instead of simulating:
+**Display.** On the game's first move, when the rack is full, no opponent
+rack is known and a matching book is loaded, `sim`, `gs` and `rgs`
+(everything that ends in `impl_sim`) do the following instead of simulating.
+An empty board is not enough: after an opening pass, exchange or withdrawn
+phony, what that turn implies about the opponent's rack changes the unseen
+tiles, so the second player's move is simulated.
 
 - Load the book's plays as the move list, in book order, so `commit 1`,
   `show` and the rest refer to them as after a sim.
@@ -473,8 +480,9 @@ This is not optional, because the rule decides about 11,000 racks' plays.
 2. In `impl_sim`, take the book path of section 4 when it applies. The table
    comes from a new `src/str/opening_book_string.c` that reuses
    `sim_string.c`'s grid code, with UCGI output too.
-3. Tests: `rgs` on an empty board with the fixture prints the book table and
-   loads the move list; a non-full rack, a non-empty board or a mismatched
+3. Tests: `rgs` of the first move with the fixture prints the book table and
+   loads the move list; a non-full rack, a non-empty board, a move after an
+   opening pass or exchange, or a mismatched
    book simulates as before.
 4. Document `-book*` and `-obook` in the help text and README.
 

@@ -208,3 +208,20 @@ void opening_fixture_draw_rack(const Game *game, const char *rack_string) {
   const int drawn = draw_rack_string_from_bag(game, 0, rack_string);
   assert(drawn == (int)strlen(rack_string));
 }
+
+char *opening_fixture_exec(Config *config, const char *command) {
+  FILE *captured = tmpfile();
+  assert(captured != NULL);
+  io_set_stream_out(captured);
+  load_and_exec_config_or_die(config, command);
+  io_reset_stream_out();
+  const bool rewound = fseek(captured, 0, SEEK_SET) == 0;
+  assert(rewound);
+  ErrorStack *error_stack = error_stack_create();
+  // Reads the stream and closes it.
+  char *output =
+      get_string_from_file_handle(captured, "(captured)", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  return output;
+}
