@@ -12,6 +12,68 @@ simulations. The book is delivered two ways:
 
 Both come from one pooling step, so they always agree on the best play.
 
+## Status (2026-12-06)
+
+Implemented for CSW24 as stacked PRs. The plan below is kept as written;
+this section records where the result differs from it.
+
+| PR | Repository, branch | Contents |
+|---|---|---|
+| A | MAGPIE-DATA `opening-book-tools` | `data/opening_book.py` (pool, validate), its tests, a CI workflow |
+| B | MAGPIE-DATA `opening-book-csw24` | `data/books/CSW24.openings.tsv`; data-20260925 rebuilt in place |
+| 0 | MAGPIE `opening-book` | this plan |
+| 1 | MAGPIE `opening-book-rit` | the RIT openings section, `convert openings2rit` |
+| 2 | MAGPIE `opening-book-autoplay` | autoplay's `-book`, `-book1`, `-book2` |
+| 3 | MAGPIE `opening-book-file` | the `.obk` file, `convert pooled2book` |
+| 4 | MAGPIE `opening-book-rgs` | `-obook`; `rgs`, `sim` and `gs` show the book |
+| 5 | MAGPIE `opening-book-data` | data fetch re-pinned, CI cache keys, `download_data.sh --book` |
+
+Results:
+
+- **Job settings** (step 0) come from birdtest's job config, which the pooled
+  file's header line and the book's settings keep: CSW24 leaves, 5 plies, 100
+  plays, 500 to 1,000,000 iterations a play, stopping at 99% (gk16), top-two
+  sampling, utility 1.0 x win% + 0.5 x spread / 100, `winpct_english`,
+  inference on, bingo bonus 50, `standard15`, classic. The export's sha256 is
+  `261461ab...bd49877`.
+- **The rule check** (step 2) adopted pooling. Of 246 racks where pooling and
+  the vote disagree (every rack with a pooled gap of at least 0.2, then random
+  ones), a 400,000-iteration sim of the two plays with the job's settings
+  ranked the pooled pick first on 176, the vote's on 67, and 3 were the same
+  play. The mean is +0.118 points for pooling (t = 9.9).
+- **Ties** go to pooled win%, then static equity, then the move's notation
+  (not `compare_moves`), which Python can apply.
+- **Passes** are plays: eight CSW24 racks' pooled best is a pass, and every
+  format holds one.
+- **Autoplay** (step 5): with `-book false`, results match `main` exactly and
+  the time is the same (15.57 s against 15.59 s). With the book, the static
+  player won 50.6% of 93,958 divergent games (+1.15 points a game).
+- **Names and formats** (exact layouts in `docs/data-formats.md`):
+  - The tools are one script, MAGPIE-DATA's `data/opening_book.py`
+    (`pool`, `validate`), with `data/test_opening_book.py`.
+  - `<LEX>.openings.tsv` (55 MB, `# key value` header lines, then
+    `rack<TAB>move`) and `<LEX>.pooled.jsonl` (7.2 GB, a header line with the
+    job's config, then a line per rack).
+  - The RIT record is 16 bytes, not 12: it also keeps the score. The section
+    header is 15 uint32s and a 64-byte label.
+  - The `.obk` header is the magic, 20 uint32s and the job's settings JSON. A
+    play is 40 bytes and a rack's record 408, so CSW24's book is 1.3 GB (663 MB
+    gzipped). The only flag is `NO_CONSENSUS`. `StEq` is the static equity,
+    which the book has; the UCGI columns it lacks print `-`.
+  - `convert pooled2book <lexicon>` takes names, not paths, and has no
+    `-partial`. The tests build their own small fixtures, so testdata is
+    unchanged. The on-demand test `bookrit` checked that all 3,199,724 CSW24
+    best book plays equal the RIT's.
+- **Publishing** (steps 3 and 8): the openings file joins data-20260925,
+  rebuilt in place. `DATA_VERSION` stays as it is: MAGPIE re-pins the chunk
+  sha256 table in `src/impl/data_fetch.c` and bumps the CI data cache keys, as
+  for every in-place rebuild. The book is the `CSW24.obk.gz` asset of the
+  MAGPIE-DATA release `book-CSW24-20261206`, and `download_data.sh` pins its
+  sha256, with no `manifest.json`.
+- **Still to do:** archive the raw export (3 GB, `~/opening_book_work/raw`)
+  before the signed URL expires on 2026-12-10. It is too big for one release
+  asset (2 GB), so split it.
+
 ## 1. The data
 
 The source is the birdtest export of job
@@ -300,9 +362,9 @@ This is not optional, because the rule decides about 11,000 racks' plays.
 
 ### Step 3: Publish the data (MAGPIE-DATA)
 
-1. Add the best-plays file to the regular data tarball as
-   `data/versioned/<YYYYMMDD>/books/CSW24.opening_best.tsv`. Run
-   `update_versioned_data.sh`.
+1. Add the best-plays file to the regular data tarball, rebuilding the
+   current version in place: `data/books/CSW24.openings.tsv`, with a
+   `data/versioned/<version>/books` symlink. Run `update_versioned_data.sh`.
 2. The full book (step 6 writes it) is too big for the git tarballs, about
    1.2 GB uncompressed. Publish it as a MAGPIE-DATA GitHub release asset
    (`book-<YYYYMMDD>`, CSW24), with its sha256 in
@@ -418,10 +480,11 @@ This is not optional, because the rule decides about 11,000 racks' plays.
 
 ### Step 8: Download and docs (MAGPIE)
 
-1. Bump `DATA_VERSION` in `download_data.sh` for the best-plays file. Add
-   `./download_data.sh --book` to fetch and verify (sha256) the release
-   asset into `data/books/`. A plain run still skips it, so CI and default
-   installs stay small.
+1. Re-pin the data-<version> chunk sha256 table in `src/impl/data_fetch.c`
+   for the rebuilt tarball, and bump the CI data cache keys. `DATA_VERSION`
+   does not change. Add `./download_data.sh --book` to fetch and verify
+   (sha256) the release asset into `data/books/`. A plain run still skips it,
+   so CI and default installs stay small.
 2. Add the book to AGENTS.md's setup notes.
 
 ### Later
@@ -437,14 +500,10 @@ This is not optional, because the rule decides about 11,000 racks' plays.
 - **Book on by default** in autoplay once step 5's game pairs show it is
   at least as strong.
 
-## 6. Decisions needed
+## 6. Decisions
 
-1. **Pooled blended utility as the rule** (section 2), pending step 2's
+1. **Pooled blended utility as the rule** (section 2): adopted after step 2's
    check.
-2. **Hosting the 1.2 GB full book:** a GitHub release asset (recommended)
-   or chunked tarballs in the repo, which `download_data.sh` caps at 26 ×
-   40 MB.
-3. **16-bit fixed-point stats (1.18 GB) or floats (1.56 GB)** in the full
-   book. Fixed-point is recommended.
-4. **Turn 0 only** for autoplay's book (recommended for now), or also an
-   empty board after an opening exchange.
+2. **Hosting the full book:** a GitHub release asset, gzipped.
+3. **16-bit fixed-point stats**, not floats.
+4. **Turn 0 only** for autoplay's book, for now.
