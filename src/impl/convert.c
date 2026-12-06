@@ -23,6 +23,7 @@
 #include "kwg_maker.h"
 #include "rack_info_table_maker.h"
 #include "rack_list.h"
+#include "rit_openings.h"
 #include "win_pct_smoother.h"
 #include "wmp_maker.h"
 #include "xs_convert.h"
@@ -372,11 +373,27 @@ static uint64_t convert_lexicon_kwg_hash(const char *data_paths,
   return hash;
 }
 
+// Attaches data/books/<lexicon>.openings.tsv to `rit` when that file exists.
+static void convert_attach_openings_if_present(RackInfoTable *rit,
+                                               const char *data_paths,
+                                               const char *lexicon,
+                                               ErrorStack *error_stack) {
+  ErrorStack *missing = error_stack_create();
+  char *openings_filename = data_filepaths_get_readable_filename(
+      data_paths, lexicon, DATA_FILEPATH_TYPE_OPENINGS, missing);
+  const bool present = error_stack_is_empty(missing);
+  error_stack_destroy(missing);
+  if (present) {
+    rit_openings_attach(rit, data_paths, openings_filename, error_stack);
+  }
+  free(openings_filename);
+}
+
 void convert_with_names(const LetterDistribution *ld,
                         conversion_type_t conversion_type,
                         const char *data_paths, const char *input_name,
                         const char *output_name, const char *klv_name,
-                        const char *wmp_name,
+                        const char *wmp_name, bool attach_openings,
                         ConversionResults *conversion_results, int num_threads,
                         ErrorStack *error_stack) {
   if ((conversion_type == CONVERT_TEXT2DAWG) ||
@@ -464,13 +481,19 @@ void convert_with_names(const LetterDistribution *ld,
       rit->klv_hash = klv_get_hash(klv);
       rit->kwg_hash = convert_lexicon_kwg_hash(
           data_paths, wmp_name ? wmp_name : input_name);
-      rack_info_table_write_to_file(rit, rit_output_filename, error_stack);
-      if (!error_stack_is_empty(error_stack)) {
-        error_stack_push(
-            error_stack, ERROR_STATUS_CONVERT_OUTPUT_FILE_NOT_WRITABLE,
-            get_formatted_string(
-                "could not write rack info table to output file: %s",
-                rit_output_filename));
+      if (attach_openings) {
+        convert_attach_openings_if_present(
+            rit, data_paths, wmp_name ? wmp_name : input_name, error_stack);
+      }
+      if (error_stack_is_empty(error_stack)) {
+        rack_info_table_write_to_file(rit, rit_output_filename, error_stack);
+        if (!error_stack_is_empty(error_stack)) {
+          error_stack_push(
+              error_stack, ERROR_STATUS_CONVERT_OUTPUT_FILE_NOT_WRITABLE,
+              get_formatted_string(
+                  "could not write rack info table to output file: %s",
+                  rit_output_filename));
+        }
       }
       rack_info_table_destroy(rit);
     }
@@ -536,6 +559,79 @@ static void convert_win_pct(const char *data_paths, const char *input_name,
   string_builder_destroy(report);
 }
 
+// Whether the table `rit_name` already holds the plays of the openings file
+// `openings_filename`. Maps the table, which is quick, rather than reading it.
+static bool convert_rit_holds_openings(const char *data_paths,
+                                       const char *rit_name,
+                                       const char *openings_filename,
+                                       ErrorStack *error_stack) {
+  const uint64_t source_hash =
+      rit_openings_file_source_hash(openings_filename, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return false;
+  }
+  RackInfoTable *mapped =
+      rack_info_table_create(data_paths, rit_name, true, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return false;
+  }
+  const bool holds =
+      rack_info_table_has_openings(mapped) &&
+      rack_info_table_get_openings_info(mapped)->source_hash == source_hash;
+  rack_info_table_destroy(mapped);
+  return holds;
+}
+
+// Attaches the openings file `openings_name` to the rack info table
+// `rit_name` and writes the table back in place. A table that already has
+// that file's plays is left alone.
+static void convert_openings_to_rit(const char *data_paths,
+                                    const char *rit_name,
+                                    const char *openings_name,
+                                    ConversionResults *conversion_results,
+                                    ErrorStack *error_stack) {
+  char *openings_filename = data_filepaths_get_readable_filename(
+      data_paths, openings_name, DATA_FILEPATH_TYPE_OPENINGS, error_stack);
+  char *rit_filename = NULL;
+  if (error_stack_is_empty(error_stack)) {
+    rit_filename = data_filepaths_get_readable_filename(
+        data_paths, rit_name, DATA_FILEPATH_TYPE_RACK_INFO_TABLE, error_stack);
+  }
+  bool holds = false;
+  if (error_stack_is_empty(error_stack)) {
+    holds = convert_rit_holds_openings(data_paths, rit_name, openings_filename,
+                                       error_stack);
+  }
+  char *report = NULL;
+  if (error_stack_is_empty(error_stack) && holds) {
+    report = get_formatted_string("%s already holds the openings of %s\n",
+                                  rit_filename, openings_filename);
+  } else if (error_stack_is_empty(error_stack)) {
+    RackInfoTable *rit =
+        rack_info_table_create(data_paths, rit_name, false, error_stack);
+    int num_plays = 0;
+    if (error_stack_is_empty(error_stack)) {
+      num_plays =
+          rit_openings_attach(rit, data_paths, openings_filename, error_stack);
+    }
+    if (error_stack_is_empty(error_stack)) {
+      rack_info_table_write_to_file(rit, rit_filename, error_stack);
+    }
+    if (error_stack_is_empty(error_stack)) {
+      report = get_formatted_string(
+          "attached %d openings (%s) from %s to %s\n", num_plays,
+          rack_info_table_get_openings_info(rit)->label, openings_filename,
+          rit_filename);
+    }
+    rack_info_table_destroy(rit);
+  }
+  if (report != NULL) {
+    conversion_results_set_report(conversion_results, report);
+  }
+  free(rit_filename);
+  free(openings_filename);
+}
+
 conversion_type_t
 get_conversion_type_from_string(const char *conversion_type_string) {
   conversion_type_t conversion_type = CONVERT_UNKNOWN;
@@ -569,6 +665,8 @@ get_conversion_type_from_string(const char *conversion_type_string) {
     conversion_type = CONVERT_RACKEQUITY2KLV;
   } else if (strings_equal(conversion_type_string, "winpct")) {
     conversion_type = CONVERT_WINPCT;
+  } else if (strings_equal(conversion_type_string, "openings2rit")) {
+    conversion_type = CONVERT_OPENINGS2RIT;
   }
   if (strings_equal(conversion_type_string, "counts2xsw")) {
     conversion_type = CONVERT_COUNTS2XSW;
@@ -619,6 +717,26 @@ void convert(const ConversionArgs *args, ConversionResults *conversion_results,
     return;
   }
 
+  if (conversion_type == CONVERT_OPENINGS2RIT) {
+    // The third argument names the openings file. It defaults to the table's
+    // lexicon, the part of its name before any '.' ("CSW24.CSW21" is CSW24's
+    // words with CSW21's leaves).
+    char *openings_name = NULL;
+    if (args->ld_name != NULL) {
+      openings_name = string_duplicate(args->ld_name);
+    } else {
+      openings_name = string_duplicate(args->input_and_output_name);
+      char *dot = strchr(openings_name, '.');
+      if (dot != NULL) {
+        *dot = '\0';
+      }
+    }
+    convert_openings_to_rit(args->data_paths, args->input_and_output_name,
+                            openings_name, conversion_results, error_stack);
+    free(openings_name);
+    return;
+  }
+
   char *ld_name = NULL;
   if (args->ld_name != NULL) {
     ld_name = string_duplicate(args->ld_name);
@@ -638,7 +756,7 @@ void convert(const ConversionArgs *args, ConversionResults *conversion_results,
 
   convert_with_names(ld, conversion_type, args->data_paths,
                      args->input_and_output_name, args->input_and_output_name,
-                     args->klv_name, args->wmp_name, conversion_results,
-                     args->num_threads, error_stack);
+                     args->klv_name, args->wmp_name, !args->skip_openings,
+                     conversion_results, args->num_threads, error_stack);
   ld_destroy(ld);
 }

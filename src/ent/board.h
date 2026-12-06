@@ -728,6 +728,11 @@ board_are_bonus_squares_symmetric_by_transposition(const Board *board) {
   return true;
 }
 
+// The start square's row (index 0) or column (index 1).
+static inline int board_get_start_coord(const Board *board, int index) {
+  return board->start_coords[index];
+}
+
 static inline bool board_is_vertical_opening_transposable(const Board *board) {
   return board->start_coords[0] == board->start_coords[1] &&
          board_are_bonus_squares_symmetric_by_transposition(board);

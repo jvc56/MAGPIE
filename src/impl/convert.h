@@ -5,6 +5,7 @@
 #include "../ent/conversion_results.h"
 #include "../ent/letter_distribution.h"
 #include "../util/io_util.h"
+#include <stdbool.h>
 
 typedef struct ConversionArgs {
   const char *conversion_type_string;
@@ -25,6 +26,11 @@ typedef struct ConversionArgs {
   const char *klv_name;
   const char *wmp_name;
   int num_threads;
+  // klvwmp2rit only. A table is built with the best opening plays of
+  // data/books/<lexicon>.openings.tsv attached when that file exists
+  // (rit_openings.h), unless this is set: contribute builds its tables to
+  // match birdtest's, which carry none.
+  bool skip_openings;
 } ConversionArgs;
 
 void convert(const ConversionArgs *args, ConversionResults *conversion_results,

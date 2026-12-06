@@ -2227,10 +2227,14 @@ static const char *convert_help(const char **usages, const char **examples) {
          "different file extensions. The letter "
          "distribution defaults to the lexicon's distribution. Types include "
          "text2kwg, text2wordmap, dawg2wordmap, dawg2text, csv2klv, klv2csv, "
-         "klvwmp2rit, rackequity2klv and winpct. klvwmp2rit optionally "
-         "takes the KLV's and the wordmap's names separately, since a rack "
-         "info table stores precomputed leave values and so belongs to a "
-         "(lexicon, leaves) pair rather than to either input. rackequity2klv "
+         "klvwmp2rit, openings2rit, rackequity2klv and winpct. klvwmp2rit "
+         "optionally takes the KLV's and the wordmap's names separately, since "
+         "a rack info table stores precomputed leave values and so belongs to "
+         "a (lexicon, leaves) pair rather than to either input. It attaches "
+         "the best opening plays of books/<lexicon>.openings.tsv when that "
+         "file exists, and openings2rit attaches them to an existing table, "
+         "taking the openings file's name in place of the letter distribution "
+         "(by default the table's lexicon). rackequity2klv "
          "reads lexica/<name>.csv, one 'rack,count,equity_sum' row per full "
          "rack, and writes the KLV those results imply; every full rack the "
          "distribution draws must appear exactly once. winpct takes a "
@@ -11741,6 +11745,7 @@ static void contribute_convert(Config *config, const char *conversion_type,
       .klv_name = klv_name,
       .wmp_name = wmp_name,
       .num_threads = config_get_num_threads(config),
+      .skip_openings = true,
   };
   convert(&args, config->conversion_results, error_stack);
 }
