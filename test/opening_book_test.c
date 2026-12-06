@@ -572,6 +572,104 @@ static void test_convert(const OpeningsDir *openings_dir, const Game *game) {
   error_stack_destroy(error_stack);
 }
 
+// The config's move list is rack `rack_idx`'s record: its plays in its
+// order, with its static equities.
+static void assert_move_list_is_record(const Config *config, const Game *game,
+                                       int rack_idx) {
+  const MoveList *move_list = config_get_move_list(config);
+  assert(move_list_get_count(move_list) == FIXTURE_MOVES);
+  for (int move_idx = 0; move_idx < FIXTURE_MOVES; move_idx++) {
+    Move expected;
+    fixture_book_move(game, rack_idx, move_idx, &expected);
+    const Move *move = move_list_get_move(move_list, move_idx);
+    assert(compare_moves_without_equity(move, &expected, true) == -1);
+    if (move_get_type(&expected) != GAME_EVENT_PASS) {
+      const FixtureStats stats = fixture_stats(rack_idx, move_idx, false);
+      assert(move_get_equity(move) == double_to_equity(stats.equity));
+    }
+  }
+}
+
+static bool shows_book(Config *config, const char *command) {
+  char *output = opening_fixture_exec(config, command);
+  const bool shown = strstr(output, "Opening book CSW21_ab") != NULL;
+  free(output);
+  return shown;
+}
+
+static void test_rgs_shows_the_book(const OpeningsDir *openings_dir,
+                                    const Game *game) {
+  ErrorStack *error_stack = error_stack_create();
+  char *contents = pooled_fixture(game, OPENING_FIXTURE_RACKS,
+                                  OPENING_FIXTURE_NO_OVERRIDE, NULL);
+  build_book(openings_dir, contents, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  free(contents);
+  error_stack_destroy(error_stack);
+  // A short sim, for the positions the book does not cover.
+  Config *config = opening_fixture_config_create(
+      openings_dir, "-obook CSW21_ab -hr true -plies 1 -iterations 40 "
+                    "-winpct winpct_english "
+                    "-minplayiterations 10 -threads 1");
+  for (int rack_idx = 0; rack_idx < OPENING_FIXTURE_RACKS; rack_idx++) {
+    char *command =
+        get_formatted_string("rgs %s", opening_fixture_racks[rack_idx]);
+    assert(shows_book(config, command));
+    assert_move_list_is_record(config, game, rack_idx);
+    free(command);
+  }
+
+  // UCGI rows have the sim table's columns, with a dash for what the book
+  // lacks.
+  load_and_exec_config_or_die(config, "set -hr false");
+  char *output = opening_fixture_exec(config, "rgs AAAABBB");
+  assert(strstr(output, "Opening book") == NULL);
+  assert(strstr(output, "1:") != NULL);
+  assert(strstr(output, " - ") != NULL);
+  free(output);
+  assert_move_list_is_record(config, game, 3);
+  load_and_exec_config_or_die(config, "set -hr true");
+
+  // A known opponent rack, a rack that is not full, and a board with tiles
+  // on it are simulated.
+  assert(!shows_book(config, "rgs AAAABBB AB"));
+  assert(!shows_book(config, "rgs AAB"));
+  load_and_exec_config_or_die(config, "rgs AAAABBB");
+  load_and_exec_config_or_die(config, "commit 1");
+  assert(board_get_tiles_played(game_get_board(config_get_game(config))) ==
+         (int)strlen(opening_fixture_words[3]));
+  assert(!shows_book(config, "rgs AAAABBB"));
+
+  // Only the game's first move: after an opening pass or exchange the board
+  // is still empty, but the second player's move is simulated, even with no
+  // opponent rack known ("-").
+  load_and_exec_config_or_die(config, "newgame");
+  assert(shows_book(config, "rgs AAAABBB"));
+  load_and_exec_config_or_die(config, "commit pass");
+  assert(board_get_tiles_played(game_get_board(config_get_game(config))) == 0);
+  assert(!shows_book(config, "rgs AAAABBB -"));
+  load_and_exec_config_or_die(config, "newgame");
+  assert(shows_book(config, "rgs AAAABBB"));
+  load_and_exec_config_or_die(config, "commit ex AB");
+  assert(board_get_tiles_played(game_get_board(config_get_game(config))) == 0);
+  assert(!shows_book(config, "rgs AAAABBB -"));
+
+  // A book made for another bingo bonus is not used.
+  load_and_exec_config_or_die(config, "set -bb 40");
+  load_and_exec_config_or_die(config, "newgame");
+  assert(!shows_book(config, "rgs AAAABBB"));
+  load_and_exec_config_or_die(config, "set -bb 50");
+  load_and_exec_config_or_die(config, "newgame");
+  assert(shows_book(config, "rgs AAAABBB"));
+
+  // Unloaded, and a book that is not there.
+  load_and_exec_config_or_die(config, "set -obook false");
+  assert(!shows_book(config, "rgs AAAABBB"));
+  assert_config_exec_status(config, "set -obook CSW21_none",
+                            ERROR_STATUS_FILEPATH_FILE_NOT_FOUND);
+  config_destroy(config);
+}
+
 void test_opening_book(void) {
   test_ranker();
   OpeningsDir openings_dir;
@@ -583,6 +681,7 @@ void test_opening_book(void) {
   test_load_refuses_bad_books(&openings_dir, game);
   test_match_game(&openings_dir, game);
   test_convert(&openings_dir, game);
+  test_rgs_shows_the_book(&openings_dir, game);
   game_destroy(game);
   config_destroy(config);
   openings_dir_destroy(&openings_dir);

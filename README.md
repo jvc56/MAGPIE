@@ -455,6 +455,25 @@ draws their racks from that.
 In asynchronous mode, `status` and `stop` check on and end a running
 simulation.
 
+An opening book answers the first move without simulating. It holds
+[birdtest](https://github.com/jvc56/birdtest)'s simulations of every full rack
+on the empty board, several per rack, pooled. With one loaded, `sim`, `gs` and
+`rgs` of the game's first move show the book's results at once: its top ten
+plays by blended utility, with their win%, static equity, iterations, votes and
+the first two plies' scores and bingo rates. The plays become the move list, so
+`commit 1` plays the best. The book applies only to the first move, with a full
+rack, no known opponent rack, and a book made for the game's lexicon, letter
+distribution, board, bingo bonus and variant; otherwise MAGPIE simulates as
+usual. After an opening pass, exchange or withdrawn phony the board is still
+empty, but the book's sims no longer describe the position: what the turn
+implies about the opponent's rack changes the unseen tiles.
+
+```
+magpie> set -lex CSW24 -obook CSW24
+magpie> rgs AEINRST
+magpie> set -obook false
+```
+
 To record heat maps, set `-useheatmap true` before simulating. `heatmap` then
 takes the play's rank in the sim results, optionally which rollout ply to show
 (1 by default), and optionally the type: `all` (the default) counts every tile
@@ -880,6 +899,14 @@ magpie> convert winpct CSW24_winpct_record winpct_english
 The recorder splits games into two independent samples, and `convert winpct`
 chooses how much to smooth by predicting each sample from the other; it prints
 that comparison.
+
+### books
+
+This directory holds the opening books, from birdtest's simulations of every
+full rack on the empty board: `<lexicon>.obk`, the opening book that `-obook`
+loads, with each rack's top plays and their pooled statistics.
+`convert pooled2book <lexicon>` builds it from `<lexicon>.pooled.jsonl`, the
+pooled simulation results.
 
 ### pegcharts
 
