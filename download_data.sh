@@ -9,13 +9,18 @@ set -e
 DATA_VERSION="20260925"
 TESTDATA_VERSION="20260101"
 
+# The MAGPIE-DATA commit to download from: data fetch's DATA_FETCH_COMMIT, in
+# src/impl/data_fetch.h, which CI checks it matches. MAGPIE-DATA rebuilds a
+# data version in place, so a commit, unlike its main branch, always gives the
+# data this MAGPIE was pinned to.
+DATA_COMMIT="3b1623500183f37d7b2374a8532ea3c93ae915cf"
+
 # GitHub repository details
 REPO_OWNER="jvc56"
 REPO_NAME="MAGPIE-DATA"
-BRANCH="main"
 
 # Base URL for raw files
-BASE_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}/raw/${BRANCH}/versioned-tarballs"
+BASE_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}/raw/${DATA_COMMIT}/versioned-tarballs"
 
 # Base URL for release assets, such as the opening books
 RELEASE_BASE_URL="${MAGPIE_RELEASE_BASE_URL:-https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download}"
