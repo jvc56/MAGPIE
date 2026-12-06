@@ -677,6 +677,15 @@ pairs (`-gp true`), each pair of games uses identical tile draws with the
 players alternating who goes first, which greatly reduces statistical noise;
 `games 1000` then plays 2000 games. See `help gp`.
 
+`-book true` (or `-book1`, `-book2` for one player) makes a player open each
+game with the opening book's best play for its rack, instead of generating or
+simulating. The book is the one `-obook` loads (see [books](#books)):
+
+```
+magpie> set -lex CSW24 -obook CSW24 -book1 true -s1 equity -s2 equity -r1 all -r2 all -numplays 1
+magpie> autoplay games 1000 -gp true -threads 8 -seed 42
+```
+
 #### Timed play with PlayChooser
 
 Autoplay can use `PlayChooser` for either or both players. `-pc1` and `-pc2`
@@ -904,7 +913,8 @@ that comparison.
 
 This directory holds the opening books, from birdtest's simulations of every
 full rack on the empty board: `<lexicon>.obk`, the opening book that `-obook`
-loads, with each rack's top plays and their pooled statistics.
+loads for `rgs` and autoplay's `-book`, with each rack's top plays and their
+pooled statistics.
 `convert pooled2book <lexicon>` builds it from `<lexicon>.pooled.jsonl`, the
 pooled simulation results.
 
