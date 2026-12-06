@@ -13,7 +13,7 @@ TESTDATA_VERSION="20260101"
 # src/impl/data_fetch.h, which CI checks it matches. MAGPIE-DATA rebuilds a
 # data version in place, so a commit, unlike its main branch, always gives the
 # data this MAGPIE was pinned to.
-DATA_COMMIT="3b1623500183f37d7b2374a8532ea3c93ae915cf"
+DATA_COMMIT="21d6a2bb9adf3ead54a1516095b5da5450429b4f"
 
 # The opening books, each a gzipped .obk attached to a MAGPIE-DATA release:
 # lexicon, release tag, sha256 of the .obk.gz, sha256 of the .obk.

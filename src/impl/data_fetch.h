@@ -24,7 +24,7 @@
 // DATA_COMMIT, which CI checks it matches. MAGPIE-DATA rebuilds a data
 // version in place, so its main branch moves under a released MAGPIE and
 // fails the pinned checksums; a commit does not move.
-#define DATA_FETCH_COMMIT "3b1623500183f37d7b2374a8532ea3c93ae915cf"
+#define DATA_FETCH_COMMIT "21d6a2bb9adf3ead54a1516095b5da5450429b4f"
 
 // Where the chunks are published, each at <base url>/data-<version>.tgz.<aa..>.
 #define DATA_FETCH_DEFAULT_BASE_URL                                            \
