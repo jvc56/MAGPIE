@@ -103,6 +103,9 @@ typedef enum {
   // once.
   ERROR_STATUS_CONVERT_MALFORMED_RACK_EQUITY_ROW,
   ERROR_STATUS_CONVERT_INCOMPLETE_RACK_EQUITY_CSV,
+  // A pooled openings file (opening_book_builder.h) that is malformed, holds a
+  // play that is not legal for its rack, or was made for another game.
+  ERROR_STATUS_CONVERT_MALFORMED_OPENINGS,
   // Create data errors
   ERROR_STATUS_CREATE_DATA_MISSING_LETTER_DISTRIBUTION,
   // GCG Parse errors
