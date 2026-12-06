@@ -51,6 +51,10 @@ jobs:
           downloaded=$(sed -n 's/^DATA_VERSION="\(.*\)"/\1/p' download_data.sh)
           echo "data fetch: $fetched, download_data.sh: $downloaded"
           test -n "$fetched" && test "$fetched" = "$downloaded"
+          fetched_commit=$(sed -n 's/^#define DATA_FETCH_COMMIT "\(.*\)"/\1/p' src/impl/data_fetch.h)
+          downloaded_commit=$(sed -n 's/^DATA_COMMIT="\(.*\)"/\1/p' download_data.sh)
+          echo "data fetch commit: $fetched_commit, download_data.sh commit: $downloaded_commit"
+          test -n "$fetched_commit" && test "$fetched_commit" = "$downloaded_commit"
 
       - name: Check formatting
         run: python3 ./format.py
@@ -190,7 +194,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: windows-data
-          key: windows-data-files-37
+          key: windows-data-files-38
           enableCrossOsArchive: true
           lookup-only: true
 
@@ -202,7 +206,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-37
+          key: downloaded-data-files-38
 
       - name: Download data files and convert lexica
         if: steps.windows-data.outputs.cache-hit != 'true' && steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -219,7 +223,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: windows-data
-          key: windows-data-files-37
+          key: windows-data-files-38
           enableCrossOsArchive: true
 
   # L3: the x64 test binary under Wine, which catches most runtime problems
@@ -243,7 +247,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-37
+          key: downloaded-data-files-38
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -336,7 +340,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: windows-data
-          key: windows-data-files-37
+          key: windows-data-files-38
           enableCrossOsArchive: true
           fail-on-cache-miss: true
 
@@ -481,7 +485,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-37
+          key: downloaded-data-files-38
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -556,7 +560,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-37
+          key: downloaded-data-files-38
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -580,10 +584,11 @@ jobs:
           # but the version marker. diff follows GNU tar's symlinks, which
           # data fetch writes as copies of their targets.
           version=$(sed -n 's/^#define DATA_FETCH_VERSION "\(.*\)"/\1/p' ../src/impl/data_fetch.h)
+          commit=$(sed -n 's/^#define DATA_FETCH_COMMIT "\(.*\)"/\1/p' ../src/impl/data_fetch.h)
           suffixes=$(sed -n 's/^ *{"\([a-z][a-z]\)",.*/\1/p' ../src/impl/data_fetch.c)
           mkdir -p reference
           for suffix in $suffixes; do
-            curl -fsSL "https://raw.githubusercontent.com/jvc56/MAGPIE-DATA/main/versioned-tarballs/data-$version.tgz.$suffix"
+            curl -fsSL "https://raw.githubusercontent.com/jvc56/MAGPIE-DATA/$commit/versioned-tarballs/data-$version.tgz.$suffix"
           done | tar -xzf - -C reference
           diff -r -x .data-version reference/data data
           rm -rf reference
@@ -637,7 +642,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-37
+          key: downloaded-data-files-38
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -670,7 +675,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-37
+          key: downloaded-data-files-38
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'

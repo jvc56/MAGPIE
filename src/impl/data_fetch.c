@@ -38,8 +38,8 @@ enum {
   // The most a pax header may hold; MAGPIE-DATA's hold a time or a comment.
   TAR_PAX_MAX_BYTES = 65536,
   // Room on disk a fetch asks for: the compressed tarball while it unpacks
-  // (195 MB) and its contents (270 MB), and some to spare.
-  DATA_FETCH_MIN_FREE_BYTES = 600 * 1048576,
+  // (338 MB) and its contents (489 MB), and some to spare.
+  DATA_FETCH_MIN_FREE_BYTES = 1000 * 1048576,
   DATA_FETCH_COPY_BUFFER_BYTES = 65536,
   DATA_FETCH_MB = 1024 * 1024,
 };
@@ -54,27 +54,28 @@ typedef struct DataFetchChunk {
   const char *sha256;
 } DataFetchChunk;
 
-// The chunks of data-DATA_FETCH_VERSION.tgz, in order. Update with
-// DATA_FETCH_VERSION (sha256sum data-<version>.tgz.*).
+// The chunks of data-DATA_FETCH_VERSION.tgz at MAGPIE-DATA commit
+// DATA_FETCH_COMMIT, in order. Update with either (sha256sum
+// data-<version>.tgz.* at that commit).
 static const DataFetchChunk data_fetch_chunks[] = {
     {"aa", 41943040,
-     "2e38a2e8ca09d2a49738bbcc85f6a274d5b2dd5f540421a37f4fd40ef6fab7c1"},
+     "e5259fcc1e748dd38e120adf48cb07fca57597d8c19377df70b6e8407ae95acc"},
     {"ab", 41943040,
-     "9c88e6e6c0618fa0f1cc4e9f3bd7fdcda14acd6593778f972f780effda127588"},
+     "e6dc420ab1f46d001dcf7380eb3a88106b39f1267b06a261012567a263f075c0"},
     {"ac", 41943040,
-     "44367939360d7430e0befb05a45b73b5eade2e97451dd17cf266f47713bdf016"},
+     "81ba17c3d50380e43d563e5a091d5baca4a6a7fabb56216ced07cab956b99abc"},
     {"ad", 41943040,
-     "9fd7672122256b128b5cb5a2a5d443b76f39fa7482b13072384c39b9dba9257d"},
+     "8449a502dabfd77327eb9fe147bc597a9a588cb105ba3d1c0244c57404e09738"},
     {"ae", 41943040,
-     "8a03196980dad88f2ba8de086ef32c62bb70b8c2d3df60a7e277bafae25fd599"},
+     "2ac24faf93bb572deadc9c2c2a4a6bf7ab5f9be27c1f9ef359fceaf89ba41873"},
     {"af", 41943040,
-     "7634a588bf1f878274a32405fa00dfdc0146782f5d4f22fc940dab14d9d9a86b"},
+     "727555b3828c8eab5ed6d88c2132da0cec2f7009a0c2024fd514972e04bef8c8"},
     {"ag", 41943040,
-     "38e4ddaebad2a881a1835d8501cdbd6daaa55adccd5c0b783199cc83f87a4061"},
+     "c9f884ef4509e200d29580bca1d3d1006845cfc99d0dfb2dcd6c0c2c12279c3f"},
     {"ah", 41943040,
-     "20dd7187d6ae706e124c6e13b5383466eb35f7979823345c41096fa27fabcb7b"},
-    {"ai", 5876111,
-     "6d080e2bf1d3114d00c0beebf36786c621ee26eca5e2097116c650076dab8efc"},
+     "be3eae03c4dd4cf1c5103b6908de66eb40fae10ea6a3880438ded88ba1b3411b"},
+    {"ai", 18507523,
+     "66a9d7fe48cb82d0bf0ffb3657083a36596f8834f9dff70f3e1681dbef023275"},
 };
 
 static void data_fetch_report(data_fetch_report_t report, void *context,

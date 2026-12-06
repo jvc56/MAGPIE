@@ -466,7 +466,9 @@ rack, no known opponent rack, and a book made for the game's lexicon, letter
 distribution, board, bingo bonus and variant; otherwise MAGPIE simulates as
 usual. After an opening pass, exchange or withdrawn phony the board is still
 empty, but the book's sims no longer describe the position: what the turn
-implies about the opponent's rack changes the unseen tiles.
+implies about the opponent's rack changes the unseen tiles. The books are a
+separate download, for their size (1.3 GB for CSW24): `./download_data.sh
+--book` puts them in `data/books`.
 
 ```
 magpie> set -lex CSW24 -obook CSW24
@@ -814,8 +816,8 @@ results until the server has no more work. Learn more at https://birdtest.org.
 
 MAGPIE gets its data from the
 [MAGPIE-DATA](https://github.com/jvc56/MAGPIE-DATA) repository. It lives in a
-`data` directory, whose four subdirectories `data fetch` and
-`download_data.sh` fill from MAGPIE-DATA; `peg` adds a fifth, `pegcharts`. All lexical, board layout, and
+`data` directory, whose five subdirectories `data fetch` and
+`download_data.sh` fill from MAGPIE-DATA; `peg` adds a sixth, `pegcharts`. All lexical, board layout, and
 strategy data must be saved in their respective directories for MAGPIE to find
 them. When specifying input data in MAGPIE, always use the basename without
 the file extension. `-path` sets the data directories, in order of precedence.
@@ -916,8 +918,10 @@ simulations of every full rack on the empty board:
   when the file is there, and `convert openings2rit <table>` attaches them to an
   existing table. Autoplay's `-book` plays them.
 - `<lexicon>.obk`, the opening book that `-obook` loads: each rack's top plays
-  and their pooled statistics. `convert pooled2book <lexicon>` builds it from
-  `<lexicon>.pooled.jsonl`, the pooled simulation results.
+  and their pooled statistics. `data fetch` and `download_data.sh` leave the
+  books out for their size; `./download_data.sh --book` downloads them from
+  MAGPIE-DATA's releases and checks them. `convert pooled2book <lexicon>`
+  builds a book from `<lexicon>.pooled.jsonl`, the pooled simulation results.
 
 ### pegcharts
 
