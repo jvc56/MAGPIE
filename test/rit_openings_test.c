@@ -649,6 +649,134 @@ static void test_convert(const OpeningsDir *openings_dir, const Game *game) {
   conversion_results_destroy(results);
 }
 
+// Runs `command`, returning what it printed. The caller frees.
+static char *exec_capturing_output(Config *config, const char *command) {
+  FILE *captured = tmpfile();
+  assert(captured != NULL);
+  io_set_stream_out(captured);
+  load_and_exec_config_or_die(config, command);
+  io_reset_stream_out();
+  const bool rewound = fseek(captured, 0, SEEK_SET) == 0;
+  assert(rewound);
+  ErrorStack *error_stack = error_stack_create();
+  // Reads the stream and closes it.
+  char *output =
+      get_string_from_file_handle(captured, "(captured)", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  return output;
+}
+
+// The move of each printed turn `turn`, in the order played: with
+// -printboards, a turn is "=== Game G, Turn T ===", the board, and the move
+// on its last line. Returns how many there were, at most `capacity`.
+static int printed_moves_of_turn(const char *output, int turn, char **moves,
+                                 int capacity) {
+  char *suffix = get_formatted_string(", Turn %d ===", turn);
+  StringSplitter *lines = split_string_by_newline(output, true);
+  const int num_lines = string_splitter_get_number_of_items(lines);
+  int num_moves = 0;
+  bool in_turn = false;
+  const char *last_line = NULL;
+  for (int line_idx = 0; line_idx <= num_lines; line_idx++) {
+    const char *line =
+        line_idx < num_lines ? string_splitter_get_item(lines, line_idx) : NULL;
+    const bool header = line == NULL || has_prefix("=== Game ", line);
+    if (header && in_turn && last_line != NULL) {
+      assert(num_moves < capacity);
+      moves[num_moves++] = string_duplicate(last_line);
+    }
+    if (header) {
+      in_turn = line != NULL && strstr(line, suffix) != NULL;
+      last_line = NULL;
+    } else if (line[0] != '\0' && !has_prefix("loaded config", line) &&
+               !has_prefix("seed:", line)) {
+      last_line = line;
+    }
+  }
+  string_splitter_destroy(lines);
+  free(suffix);
+  return num_moves;
+}
+
+enum { BOOK_GAMES = 6 };
+
+// Autoplay plays the book on a game's first turn only: with a book of
+// passes, every game's first move is a pass, and the second player, on the
+// still empty board, plays its own move.
+static void test_autoplay_plays_the_book(const OpeningsDir *openings_dir) {
+  char *layout = board_layout_get_default_name();
+  StringBuilder *book = string_builder_create();
+  string_builder_add_formatted_string(
+      book,
+      "# format magpie-openings\n# version 1\n# lexicon CSW21_ab\n"
+      "# letter_distribution english_ab\n# layout %s\n# bingo_bonus 50\n"
+      "# variant classic\n# rack_size %d\n# racks %d\n"
+      "# rule pooled-blended-utility\n# source_job passes\n",
+      layout, RACK_SIZE, FIXTURE_RACKS);
+  for (int rack_idx = 0; rack_idx < FIXTURE_RACKS; rack_idx++) {
+    string_builder_add_formatted_string(book, "%s\tpass\n",
+                                        fixture_racks[rack_idx]);
+  }
+  free(layout);
+  char *contents = string_builder_dump_and_destroy(book, NULL);
+  write_or_die(openings_dir->openings_filename, contents);
+  free(contents);
+  // The table config loads for CSW21_ab and its leaves, with the passes.
+  ConversionResults *results = conversion_results_create();
+  ConversionArgs args = {.conversion_type_string = "klvwmp2rit",
+                         .data_paths = openings_dir->data_paths,
+                         .input_and_output_name = "CSW21_ab.CSW21_ab",
+                         .ld_name = "english_ab",
+                         .klv_name = "CSW21_ab",
+                         .wmp_name = "CSW21_ab",
+                         .num_threads = 1};
+  convert_or_die(&args, results);
+  assert(table_has_openings(openings_dir, "CSW21_ab.CSW21_ab"));
+
+  const char *settings = "-wmp true -rit true -s1 equity -s2 equity -r1 all "
+                         "-r2 all -numplays 1 -threads 1 -gp false "
+                         "-printboards true";
+  for (int with_book = 0; with_book <= 1; with_book++) {
+    char *extra = get_formatted_string("%s -book %s", settings,
+                                       with_book ? "true" : "false");
+    Config *config = ab_config_create(openings_dir, extra);
+    free(extra);
+    char *command =
+        get_formatted_string("autoplay games %d -seed 11", BOOK_GAMES);
+    char *output = exec_capturing_output(config, command);
+    free(command);
+    char *first_moves[BOOK_GAMES];
+    char *second_moves[BOOK_GAMES];
+    assert(printed_moves_of_turn(output, 1, first_moves, BOOK_GAMES) ==
+           BOOK_GAMES);
+    const int num_second =
+        printed_moves_of_turn(output, 2, second_moves, BOOK_GAMES);
+    assert(num_second == BOOK_GAMES);
+    for (int game_idx = 0; game_idx < BOOK_GAMES; game_idx++) {
+      assert(strings_equal(first_moves[game_idx], "pass") == (with_book == 1));
+      assert(!strings_equal(second_moves[game_idx], "pass"));
+      free(first_moves[game_idx]);
+      free(second_moves[game_idx]);
+    }
+    free(output);
+    config_destroy(config);
+  }
+
+  // A table without openings, or none at all, is refused.
+  args.skip_openings = true;
+  convert_or_die(&args, results);
+  const char *refusals[] = {"-wmp true -rit true -book1 true",
+                            "-wmp true -rit false -book2 true"};
+  for (size_t refusal_idx = 0; refusal_idx < 2; refusal_idx++) {
+    Config *config = ab_config_create(openings_dir, refusals[refusal_idx]);
+    assert_config_exec_status(config, "autoplay games 1 -threads 1",
+                              ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS);
+    config_destroy(config);
+  }
+  conversion_results_destroy(results);
+}
+
 void test_rit_openings(void) {
   OpeningsDir openings_dir;
   openings_dir_create(&openings_dir);
@@ -660,6 +788,7 @@ void test_rit_openings(void) {
   test_attach_refuses_bad_files(&openings_dir, game, rit);
   test_match_game(&openings_dir, game, rit);
   test_convert(&openings_dir, game);
+  test_autoplay_plays_the_book(&openings_dir);
   rack_info_table_destroy(rit);
   game_destroy(game);
   config_destroy(config);

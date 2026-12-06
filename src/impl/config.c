@@ -239,6 +239,11 @@ struct Config {
   uint64_t movegen_budget;
   uint64_t p1_movegen_budget;
   uint64_t p2_movegen_budget;
+  // Whether each player plays its rack info table's best opening play on
+  // turn 0 (-book, -book1, -book2; see rit_openings.h).
+  bool use_book;
+  bool p1_use_book;
+  bool p2_use_book;
   // Milliseconds per game. Negative disables PlayChooser; zero enables it
   // without a clock.
   double p1_play_chooser_time_ms;
@@ -3616,6 +3621,22 @@ static void help_entry_fill(const Config *config, int token,
              "exactly on several threads, and a move may run a little past "
              "it. 0, the default, is no budget.";
       break;
+    case ARG_TOKEN_BOOK:
+    case ARG_TOKEN_P1_BOOK:
+    case ARG_TOKEN_P2_BOOK:
+      usages[0] = "<true_or_false>";
+      examples[0] = "true";
+      examples[1] = "false";
+      text = "Specifies whether autoplay opens with the rack info table's "
+             "best opening play. It is for both players (book), or one (book1 "
+             "or book2), and replaces generating or simulating on a game's "
+             "first turn. The plays come from birdtest's "
+             "simulations of every full rack on the empty board, and are "
+             "attached to a table by 'convert klvwmp2rit' or 'convert "
+             "openings2rit' from books/<lexicon>.openings.tsv. A table "
+             "without them, or with plays for another lexicon, board, bingo "
+             "bonus or variant, is refused. Off by default.";
+      break;
     case ARG_TOKEN_P1_SIM_BAG_CYCLE:
     case ARG_TOKEN_P2_SIM_BAG_CYCLE:
       usages[0] = "<true_or_false>";
@@ -5534,6 +5555,26 @@ static void config_load_movegen_budgets(Config *config,
                      &config->p2_movegen_budget, error_stack);
 }
 
+// Whether the players play the book on turn 0: -book sets both, and -book1
+// and -book2 then set one.
+static void config_load_books(Config *config, ErrorStack *error_stack) {
+  config_load_bool(config, ARG_TOKEN_BOOK, &config->use_book, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_BOOK, 0) != NULL) {
+    config->p1_use_book = config->use_book;
+    config->p2_use_book = config->use_book;
+  }
+  config_load_bool(config, ARG_TOKEN_P1_BOOK, &config->p1_use_book,
+                   error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_bool(config, ARG_TOKEN_P2_BOOK, &config->p2_use_book,
+                   error_stack);
+}
+
 // The autoplay endgame and pre-endgame options: per player, plus the nested
 // lookahead knobs and -ebestreply, which set both players. See
 // AutoplaySolverSettings.
@@ -6188,6 +6229,8 @@ void config_fill_autoplay_args(const Config *config,
   autoplay_args->solver_settings[1] = config->solver_settings[1];
   autoplay_args->movegen_budget[0] = config->p1_movegen_budget;
   autoplay_args->movegen_budget[1] = config->p2_movegen_budget;
+  autoplay_args->use_book[0] = config->p1_use_book;
+  autoplay_args->use_book[1] = config->p2_use_book;
   autoplay_args->static_until_bag = config->autoplay_static_bag;
   autoplay_args->total_num_threads = config->num_threads;
   autoplay_args->solver_tt_fraction_of_mem = config->tt_fraction_of_mem;
@@ -12888,6 +12931,7 @@ static void config_contribute_reset_player_settings(Config *config,
   *(p1 ? &config->p1_time_limit_seconds : &config->p2_time_limit_seconds) =
       CONFIG_DEFAULT_TIME_LIMIT_SECONDS;
   *(p1 ? &config->p1_movegen_budget : &config->p2_movegen_budget) = 0;
+  *(p1 ? &config->p1_use_book : &config->p2_use_book) = false;
   *(p1 ? &config->p1_min_play_iterations : &config->p2_min_play_iterations) =
       CONFIG_DEFAULT_MIN_PLAY_ITERATIONS;
   *(p1 ? &config->p1_threshold : &config->p2_threshold) = BAI_THRESHOLD_GK16;
@@ -16099,6 +16143,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  config_load_books(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   config_load_double(config, ARG_TOKEN_P1_PLAY_CHOOSER_TIME, -1, 1e12,
                      &config->p1_play_chooser_time_ms, error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -18208,6 +18257,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_MOVE_BUDGET, "movebudget", 1, 1);
   arg(ARG_TOKEN_P1_MOVE_BUDGET, "mb1", 1, 1);
   arg(ARG_TOKEN_P2_MOVE_BUDGET, "mb2", 1, 1);
+  arg(ARG_TOKEN_BOOK, "book", 1, 1);
+  arg(ARG_TOKEN_P1_BOOK, "book1", 1, 1);
+  arg(ARG_TOKEN_P2_BOOK, "book2", 1, 1);
   arg(ARG_TOKEN_P1_PLAY_CHOOSER_TIME, "pc1", 1, 1);
   arg(ARG_TOKEN_P2_PLAY_CHOOSER_TIME, "pc2", 1, 1);
   arg(ARG_TOKEN_OVERTIME_PENALTY_POINTS, "otpenalty", 1, 1);
@@ -18327,6 +18379,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->movegen_budget = 0;
   config->p1_movegen_budget = 0;
   config->p2_movegen_budget = 0;
+  config->use_book = false;
+  config->p1_use_book = false;
+  config->p2_use_book = false;
   config->stop_cond_pct = CONFIG_DEFAULT_STOP_COND_PCT;
   config->cutoff = convert_user_cutoff_to_cutoff(CONFIG_DEFAULT_USER_CUTOFF);
   config->utility_w_winpct = CONFIG_DEFAULT_UTILITY_W_WINPCT;
@@ -19451,6 +19506,18 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_P2_MOVE_BUDGET:
       config_add_uint64_setting_to_string_builder(config, sb, arg_token,
                                                   config->p2_movegen_budget);
+      break;
+    case ARG_TOKEN_BOOK:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->use_book);
+      break;
+    case ARG_TOKEN_P1_BOOK:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->p1_use_book);
+      break;
+    case ARG_TOKEN_P2_BOOK:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->p2_use_book);
       break;
     case ARG_TOKEN_P1_PLAY_CHOOSER_TIME:
       config_add_double_setting_to_string_builder(
