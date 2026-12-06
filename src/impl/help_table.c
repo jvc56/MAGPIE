@@ -39,6 +39,7 @@ static const HelpOptionRow tables_rows[] = {
     HELP_PLAYER_ROW(USE_WMP, USE_WMP),
     HELP_PLAYER_ROW(USE_RIT, USE_RIT),
     HELP_ROW(USE_MMAP_FOR_RIT),
+    HELP_ROW(OPENING_BOOK),
 };
 
 static const HelpOptionRow movegen_rows[] = {

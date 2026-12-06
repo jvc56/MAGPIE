@@ -455,6 +455,22 @@ draws their racks from that.
 In asynchronous mode, `status` and `stop` check on and end a running
 simulation.
 
+An opening book answers the first move without simulating. It holds
+[birdtest](https://github.com/jvc56/birdtest)'s simulations of every full rack
+on the empty board, several per rack, pooled. With one loaded, `sim`, `gs` and
+`rgs` of a full rack on an empty board show the book's results at once: its top
+ten plays by blended utility, with their win%, static equity, iterations, votes
+and the first two plies' scores and bingo rates. The plays become the move list,
+so `commit 1` plays the best. The book applies only when it was made for the
+game's lexicon, letter distribution, board, bingo bonus and variant and no
+opponent rack is known; otherwise MAGPIE simulates as usual.
+
+```
+magpie> set -lex CSW24 -obook CSW24
+magpie> rgs AEINRST
+magpie> set -obook false
+```
+
 To record heat maps, set `-useheatmap true` before simulating. `heatmap` then
 takes the play's rank in the sim results, optionally which rollout ply to show
 (1 by default), and optionally the type: `all` (the default) counts every tile
@@ -657,6 +673,12 @@ Settings ending in `1` and `2` configure each player separately. With game
 pairs (`-gp true`), each pair of games uses identical tile draws with the
 players alternating who goes first, which greatly reduces statistical noise;
 `games 1000` then plays 2000 games. See `help gp`.
+
+`-book true` (or `-book1`, `-book2` for one player) makes a player open each
+game with the best play its rack info table's openings section holds for its
+rack, from the same simulations as the opening book, instead of generating or
+simulating. The table must have been built with the openings attached (see
+[books](#books)).
 
 #### Timed play with PlayChooser
 
@@ -880,6 +902,19 @@ magpie> convert winpct CSW24_winpct_record winpct_english
 The recorder splits games into two independent samples, and `convert winpct`
 chooses how much to smooth by predicting each sample from the other; it prints
 that comparison.
+
+### books
+
+This directory holds the opening data for a lexicon, from birdtest's
+simulations of every full rack on the empty board:
+
+- `<lexicon>.openings.tsv`, the best opening play of every full rack.
+  `convert klvwmp2rit` attaches these plays to the rack info tables it builds
+  when the file is there, and `convert openings2rit <table>` attaches them to an
+  existing table. Autoplay's `-book` plays them.
+- `<lexicon>.obk`, the opening book that `-obook` loads: each rack's top plays
+  and their pooled statistics. `convert pooled2book <lexicon>` builds it from
+  `<lexicon>.pooled.jsonl`, the pooled simulation results.
 
 ### pegcharts
 
