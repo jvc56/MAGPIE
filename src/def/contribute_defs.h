@@ -145,6 +145,62 @@ enum { CONTRIBUTE_MAX_THREADS = (MAX_THREADS - 1) / 2 };
 #define CONTRIBUTE_PEG_OPP_MODEL_RATIONAL "rational"
 #define CONTRIBUTE_PEG_OPP_MODEL_PESSIMISTIC "pessimistic"
 
+// How a simulating player's rollouts play, per player: the rollout finish
+// (-sfinish1/-sfinish2, a bool), the LAMC search (-lamc1/-lamc2 and the
+// -lamc* settings) and recursive rollouts (-rlamc1/-rlamc2 and the -rlamc*
+// settings). Required of a simulating player, null for a static one. lamc and
+// rlamc are objects: {"enabled": false} when off, and when on every one of
+// their settings besides, in the CLI's ranges (see
+// config_contribute_apply_rollout_search).
+#define CONTRIBUTE_KEY_SIM_FINISH "sim_finish"
+#define CONTRIBUTE_KEY_LAMC "lamc"
+#define CONTRIBUTE_KEY_RLAMC "rlamc"
+#define CONTRIBUTE_KEY_ENABLED "enabled"
+// The lamc object's settings: -lamcpool, -lamckeep, -lamcseed, -lamcshallow,
+// -lamcrounds, -lamcstable, -lamcexplore, -lamcuniverse, -lamcevaluated,
+// -lamcmaxbag, -lamcfinal, -lamcfinalstatic, -lamcrefine, -lamctwins,
+// -lamclength, -lamcbeta and -lamcfeatures (an array of feature names).
+#define CONTRIBUTE_KEY_LAMC_POOL_SIZE "pool_size"
+#define CONTRIBUTE_KEY_LAMC_KEEP "keep"
+#define CONTRIBUTE_KEY_LAMC_SEED_PLAYS "seed_plays"
+#define CONTRIBUTE_KEY_LAMC_SHALLOW_SAMPLES "shallow_samples"
+#define CONTRIBUTE_KEY_LAMC_MAX_ROUNDS "max_rounds"
+#define CONTRIBUTE_KEY_LAMC_STABLE_ROUNDS "stable_rounds"
+#define CONTRIBUTE_KEY_LAMC_EXPLORE_SHARE "explore_share"
+#define CONTRIBUTE_KEY_LAMC_MAX_UNIVERSE "max_universe"
+#define CONTRIBUTE_KEY_LAMC_MAX_EVALUATED "max_evaluated"
+#define CONTRIBUTE_KEY_LAMC_MAX_BAG "max_bag"
+#define CONTRIBUTE_KEY_LAMC_NUM_FINALISTS "num_finalists"
+#define CONTRIBUTE_KEY_LAMC_STATIC_FINALISTS "static_finalists"
+#define CONTRIBUTE_KEY_LAMC_REFINE "refine"
+#define CONTRIBUTE_KEY_LAMC_SKIP_TWINS "skip_twins"
+#define CONTRIBUTE_KEY_LAMC_LENGTH_SCALE "length_scale"
+#define CONTRIBUTE_KEY_LAMC_UCB_BETA "ucb_beta"
+#define CONTRIBUTE_KEY_LAMC_FEATURES "features"
+// The rlamc object's settings: -rlamcdepth, -rlamcpeg (first level only, so
+// stated once) and one object per level, in levels, with -rlamcplies,
+// -rlamck, -rlamcsamples, -rlamchorizon, -rlamcmargin, -rlamccache,
+// -rlamcsearch ("lamc" or "topk"), -rlamcpool, -rlamcrounds and -rlamcfinish.
+#define CONTRIBUTE_KEY_RLAMC_DEPTH "depth"
+#define CONTRIBUTE_KEY_RLAMC_PRE_ENDGAME "pre_endgame"
+#define CONTRIBUTE_KEY_RLAMC_LEVELS "levels"
+#define CONTRIBUTE_KEY_RLAMC_LAST_PLY "last_ply"
+#define CONTRIBUTE_KEY_RLAMC_NUM_CANDIDATES "num_candidates"
+#define CONTRIBUTE_KEY_RLAMC_NUM_SAMPLES "num_samples"
+#define CONTRIBUTE_KEY_RLAMC_HORIZON_PLIES "horizon_plies"
+#define CONTRIBUTE_KEY_RLAMC_MARGIN "margin"
+#define CONTRIBUTE_KEY_RLAMC_DECISION_CACHE "decision_cache"
+#define CONTRIBUTE_KEY_RLAMC_SEARCH "search"
+#define CONTRIBUTE_KEY_RLAMC_POOL_SIZE "pool_size"
+#define CONTRIBUTE_KEY_RLAMC_ROUNDS "rounds"
+#define CONTRIBUTE_KEY_RLAMC_FINISH "finish"
+#define CONTRIBUTE_RLAMC_SEARCH_LAMC "lamc"
+#define CONTRIBUTE_RLAMC_SEARCH_TOPK "topk"
+// A games or game_pairs task's -apstaticbag (AutoplayArgs.static_until_bag):
+// until the bag holds this many tiles or fewer, both players play the top
+// static-equity play. 0 is never. Required of those two job types.
+#define CONTRIBUTE_KEY_AUTOPLAY_STATIC_BAG "autoplay_static_bag"
+
 // Game recorder ("games" job type): written once per GameData set
 // (all_games, and divergent_games for a paired run).
 #define CONTRIBUTE_KEY_ALL_GAMES "all_games"

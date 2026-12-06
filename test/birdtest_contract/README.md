@@ -14,8 +14,9 @@ other then fails a test rather than a contributor's run.
 | File | Direction | What it pins |
 |---|---|---|
 | `claim-request.json` | client → server | The required claim body: version, the build's board dimension and rack size, and unsupported set |
-| `assignment-games.json` | server → client | A games assignment with `expected_data`, two lexicons, a player 1 with a rack info table and a word info table (all three derived files pinned), and a player 2 that solves its endgame and a nested pre-endgame (every solver key stated) |
+| `assignment-games.json` | server → client | A games assignment with `expected_data`, two lexicons, a player 1 with a rack info table and a word info table (all three derived files pinned) and the rollout finish, LAMC and a two-level RLAMC on (every key stated), a player 2 that solves its endgame and a nested pre-endgame (every solver key stated), and a static opening (`autoplay_static_bag` 10), at a floor of 0.1.6 |
 | `assignment-opening-rack.json` | server → client | A rack batch for a simming player: the one job type whose request carries `racks` and a single `player` |
+| `assignment-opening-rack-candidates.json` | server → client | A reissue of two racks for a simming player, with `candidates`: one list of moves per rack, in the form a ranked play reports its `move`, which MAGPIE 0.1.5 and later rank in place of every play |
 | `assignment-leave-generation.json` | server → client | Generation 1, reading the server-built zeroed KLV, and the static `player` the bot plays both seats as |
 | `decline-missing-data.json` | client → server | A decline naming a missing file and a mismatched one |
 | `decline-time-limit.json` | client → server | A task stopped at the assignment's `max_task_seconds`: the token and `"reason": "time_limit"`, no `missing` |
@@ -63,15 +64,55 @@ reproducible, and `"pgp"` plays the batch's games in parallel. It is the job's
 setting, and matters only when a player simulates. Opening-rack and leave
 requests state none.
 
+A `games` or `game_pairs` request states `autoplay_static_bag` too, after
+`threading_mode`: until the bag holds that many tiles or fewer, both players
+play the top static-equity play (`-apstaticbag`). 0, never, unless the job
+was created with another, at most 100. Opening-rack and leave requests state
+none.
+
+Every player states `sim_finish`, `lamc` and `rlamc`, after
+`peg_nested_strides` (MAGPIE 0.1.6's `-sfinish`, `-lamc*` and `-rlamc*`). A
+static player's are null, as its other simulation settings are. A simmer's
+`sim_finish` is a boolean, and each search an object: `{"enabled": false}`,
+or `"enabled": true` beside every setting it reads --
+
+- `lamc`: `pool_size`, `keep`, `seed_plays`, `shallow_samples`, `max_rounds`,
+  `stable_rounds`, `explore_share`, `max_universe`, `max_evaluated`,
+  `max_bag`, `num_finalists`, `static_finalists`, `refine`, `skip_twins`,
+  `length_scale`, `ucb_beta` and `features`, a list of lower-case play
+  feature names;
+- `rlamc`: `depth` (1 to 4), `pre_endgame`, and `levels`, exactly `depth`
+  objects, each `last_ply`, `num_candidates`, `num_samples`, `horizon_plies`,
+  `margin`, `decision_cache`, `search` (`"lamc"` or `"topk"`), `pool_size`,
+  `rounds` and `finish`.
+
+Nothing a search reads is left to the build's defaults. A job that turns any
+of these on, or has a static bag above 0, has a `min_magpie_version` of at
+least 0.1.6: an older MAGPIE ignores the keys and would play something else.
+`assignment-games.json` is that job; every other assignment has all of them
+off.
+
 A decline's `reason` is one of `missing_data`, `magpie_version`,
 `unknown_job_type`, `derived_mismatch`, `task_failed` and `time_limit`;
 anything else is a `400` listing them.
+
+## Input files: their sizes, and where to fetch them
+
+Each entry of `expected_data.files` states, beside its role, name, path,
+digest and the tarball it was first imported from, `bytes` -- the file's size
+-- and `sources`: where a worker whose own copy is missing or is other bytes
+can fetch it, best first. A source that starts with `/` is a path on the
+birdtest server (`/api/worker/input?sha256=<digest>`); the list is empty for a
+file the server holds no copy of. MAGPIE 0.1.6 fetches from the first source
+it can use, keeps the file only if it is `bytes` long and hashes to `sha256`,
+and declines `missing_data` as before when no source works. An older MAGPIE
+reads neither key.
 
 ## Derived files: their sizes, and what a worker skipped
 
 Each entry of `expected_data.derived` states, beside its role, name, hash,
 builder and build target, `bytes`: the size of the server's reference build.
-The wordmap, word info table and rack info table are a best attempt (MAGPIE
+The wordmap and rack info table are a best attempt (MAGPIE
 0.1.3): a worker short of disk or memory runs a task without the ones that do
 not fit, which is slower (a static player plays the same moves; a simming
 one's games are equally valid but need not be the same, since the wordmap's
@@ -80,6 +121,23 @@ what fits before it builds anything. A result states what it ran without, beside
 `movegens`: `"derived_skipped"`, a sorted list of `"wmp"`, `"wit"` and
 `"rit"`, `[]` for none. The server accepts the key missing (a build before
 0.1.3) and refuses anything but those three roles.
+
+**The word info table is retired.** MAGPIE measured no speedup from it and is
+dropping it. The server pins no `wit` entry in `expected_data.derived`, and
+every player in a request states `"use_wit": false` -- the key is kept because
+older clients read it; a newer MAGPIE accepts and ignores both the key and a
+`wit` entry, so it reads these fixtures in the old shape and the new. `"wit"`
+is still accepted in a result's `derived_skipped`, which older workers send.
+
+`assignment-games.json` is **still in the old shape** -- a `wit` entry pinned
+and `"use_wit": true` for player 1 -- which this server no longer emits. It
+stays so while `docker/Dockerfile` pins a MAGPIE whose `contribute` test reads
+that entry out of this file (`test_a_derived_files_size_is_read_from_the_claim`
+finds `wit` `NWL23` and its `bytes`): CI runs that test against these files.
+When the pin moves to a MAGPIE without the table, drop the `wit` entry from
+`expected_data.derived` and set player 1's `use_wit` to `false`, which is what
+the server sends now. The other assignments already state `use_wit: false`
+and pin no `wit` file.
 
 ## Capturing
 
