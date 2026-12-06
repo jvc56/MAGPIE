@@ -12,6 +12,7 @@
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include "data_filepaths.h"
+#include "opening_move.h"
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -124,7 +125,34 @@ enum {
   // loader that predates the trailer reads the table and ignores it.
   RIT_FIRST_VERSION_WITH_INPUTS = 13,
   RIT_MAX_INLINE_BINGO_WORDS = 1,
+  // The optional openings section after the inputs trailer (see "Openings
+  // section" below): "ROPN" as little-endian bytes, its own version, and the
+  // fixed size of its label.
+  RIT_OPENINGS_MAGIC = 0x4E504F52,
+  RIT_OPENINGS_VERSION = 1,
+  RIT_OPENINGS_LABEL_BYTES = 64,
+  // magic, version, num_entries, record_bytes, kwg_hash (2), layout_hash (2),
+  // source_hash (2), bingo_bonus, game_variant, rack_size, label_bytes.
+  RIT_OPENINGS_HEADER_UINT32S = 15,
+  RIT_OPENINGS_HEADER_BYTES =
+      RIT_OPENINGS_HEADER_UINT32S * 4 + RIT_OPENINGS_LABEL_BYTES,
 };
+
+// What an openings section was built for and from. The plays are words of
+// the lexicon whose word graph hashes to kwg_hash, simmed on a board whose
+// layout hashes to layout_hash (opening_move_board_layout_hash) with this
+// bingo bonus and game variant: a game that differs in any of them must not
+// use them. source_hash identifies the openings file they came from, so
+// attaching the same file again changes nothing.
+typedef struct RitOpeningsInfo {
+  uint64_t kwg_hash;
+  uint64_t layout_hash;
+  uint64_t source_hash;
+  Equity bingo_bonus;
+  uint32_t game_variant;
+  // NUL-terminated, for display ("CSW24 pooled-blended-utility <job>").
+  char label[RIT_OPENINGS_LABEL_BYTES];
+} RitOpeningsInfo;
 
 typedef struct RackInfoTableEntry {
   // Leave values packed as 24-bit signed little-endian integers.
@@ -180,6 +208,12 @@ typedef struct RackInfoTable {
   // values, and is not loaded for these (players_data_rit_matches_inputs).
   uint64_t kwg_hash;
   uint64_t klv_hash;
+  // The best opening play of each entry's rack, parallel to entries, or NULL
+  // when the table has no openings section. It points into the mapped file,
+  // or at owned_openings, which the table frees.
+  const OpeningMove *openings;
+  OpeningMove *owned_openings;
+  RitOpeningsInfo openings_info;
 } RackInfoTable;
 
 // A number no other table this process creates or loads will have, never 0.
@@ -292,6 +326,43 @@ rack_info_table_lookup(const RackInfoTable *rit, const BitRack *bit_rack) {
   return NULL;
 }
 
+static inline bool rack_info_table_has_openings(const RackInfoTable *rit) {
+  return rit->openings != NULL;
+}
+
+static inline const RitOpeningsInfo *
+rack_info_table_get_openings_info(const RackInfoTable *rit) {
+  return &rit->openings_info;
+}
+
+// The best opening play of the rack `entry` (an entry of this table) holds,
+// or NULL when the table has no openings or none for this rack.
+static inline const OpeningMove *
+rack_info_table_get_opening(const RackInfoTable *rit,
+                            const RackInfoTableEntry *entry) {
+  if (rit->openings == NULL) {
+    return NULL;
+  }
+  const OpeningMove *opening = &rit->openings[entry - rit->entries];
+  return opening_move_get_kind(opening) == OPENING_MOVE_KIND_NONE ? NULL
+                                                                  : opening;
+}
+
+// Replaces the table's openings with `openings` (num_entries records, which
+// the table takes ownership of), or removes them when it is NULL.
+static inline void rack_info_table_set_openings(RackInfoTable *rit,
+                                                OpeningMove *openings,
+                                                const RitOpeningsInfo *info) {
+  free(rit->owned_openings);
+  rit->owned_openings = openings;
+  rit->openings = openings;
+  if (info != NULL) {
+    rit->openings_info = *info;
+  } else {
+    memset(&rit->openings_info, 0, sizeof(rit->openings_info));
+  }
+}
+
 // Bitmask of machine letters L such that, for at least one canonical
 // (RACK_SIZE - leave_size)-tile subrack S of the full rack represented by
 // `entry`, S + {L} anagrams to a valid word of length
@@ -395,6 +466,7 @@ static inline void rack_info_table_destroy(RackInfoTable *rit) {
     return;
   }
   free(rit->name);
+  free(rit->owned_openings);
   if (rit->is_mmapped) {
     cmap_close(&rit->map);
   } else {
@@ -477,6 +549,126 @@ static inline void rit_set_inputs_from_halves(RackInfoTable *rit,
   rit->klv_hash = (uint64_t)halves[2] | ((uint64_t)halves[3] << 32);
 }
 
+// The openings section (optional). It follows the inputs trailer, so only a
+// table of version RIT_FIRST_VERSION_WITH_INPUTS or later has one, and it
+// needs no version of its own: a loader that predates it reads up to the
+// trailer and ignores what follows.
+//   RIT_OPENINGS_HEADER_UINT32S little-endian uint32s: RIT_OPENINGS_MAGIC,
+//     RIT_OPENINGS_VERSION, num_entries (the table's), record_bytes
+//     (OPENING_MOVE_BYTES), kwg_hash low/high, layout_hash low/high,
+//     source_hash low/high, bingo_bonus (Equity), game_variant, rack_size,
+//     label_bytes (RIT_OPENINGS_LABEL_BYTES)
+//   RIT_OPENINGS_LABEL_BYTES bytes: the label, NUL padded
+//   num_entries OpeningMove records, in entry order
+static inline void rit_openings_header_fill(const RackInfoTable *rit,
+                                            uint32_t *header) {
+  const RitOpeningsInfo *info = &rit->openings_info;
+  const uint32_t values[RIT_OPENINGS_HEADER_UINT32S] = {
+      RIT_OPENINGS_MAGIC,
+      RIT_OPENINGS_VERSION,
+      rit->num_entries,
+      OPENING_MOVE_BYTES,
+      (uint32_t)info->kwg_hash,
+      (uint32_t)(info->kwg_hash >> 32),
+      (uint32_t)info->layout_hash,
+      (uint32_t)(info->layout_hash >> 32),
+      (uint32_t)info->source_hash,
+      (uint32_t)(info->source_hash >> 32),
+      (uint32_t)info->bingo_bonus,
+      info->game_variant,
+      RACK_SIZE,
+      RIT_OPENINGS_LABEL_BYTES};
+  memcpy(header, values, sizeof(values));
+}
+
+static inline bool rit_write_openings(const RackInfoTable *rit, FILE *stream) {
+  uint32_t header[RIT_OPENINGS_HEADER_UINT32S];
+  rit_openings_header_fill(rit, header);
+  char label[RIT_OPENINGS_LABEL_BYTES];
+  memset(label, 0, sizeof(label));
+  memcpy(label, rit->openings_info.label, sizeof(label) - 1);
+  return rit_write_uint32s(header, RIT_OPENINGS_HEADER_UINT32S, stream) &&
+         rit_fwrite(label, sizeof(char), sizeof(label), stream) &&
+         rit_fwrite(rit->openings, OPENING_MOVE_BYTES, rit->num_entries,
+                    stream);
+}
+
+// Checks a section header (host-endian values) and label against the table,
+// filling openings_info. Returns false, with an error pushed, for a section
+// this build cannot use.
+static inline bool rit_parse_openings_header(RackInfoTable *rit,
+                                             const uint32_t *header,
+                                             const char *label,
+                                             const char *filename,
+                                             ErrorStack *error_stack) {
+  if (header[0] != RIT_OPENINGS_MAGIC || header[1] != RIT_OPENINGS_VERSION ||
+      header[2] != rit->num_entries || header[3] != OPENING_MOVE_BYTES ||
+      header[12] != RACK_SIZE || header[13] != RIT_OPENINGS_LABEL_BYTES) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_RW_READ_ERROR,
+        get_formatted_string("rit file has an unreadable openings section: %s",
+                             filename));
+    return false;
+  }
+  RitOpeningsInfo *info = &rit->openings_info;
+  info->kwg_hash = (uint64_t)header[4] | ((uint64_t)header[5] << 32);
+  info->layout_hash = (uint64_t)header[6] | ((uint64_t)header[7] << 32);
+  info->source_hash = (uint64_t)header[8] | ((uint64_t)header[9] << 32);
+  info->bingo_bonus = (Equity)header[10];
+  info->game_variant = header[11];
+  memcpy(info->label, label, RIT_OPENINGS_LABEL_BYTES);
+  info->label[RIT_OPENINGS_LABEL_BYTES - 1] = '\0';
+  return true;
+}
+
+// Reads the openings section that takes up the stream's last
+// `trailing_bytes` bytes, if any. A table with trailing bytes that are not a
+// whole section is refused.
+static inline void rit_read_openings_from_stream(RackInfoTable *rit,
+                                                 FILE *stream,
+                                                 uint64_t trailing_bytes,
+                                                 const char *filename,
+                                                 ErrorStack *error_stack) {
+  if (trailing_bytes == 0) {
+    return;
+  }
+  const uint64_t section_bytes =
+      RIT_OPENINGS_HEADER_BYTES +
+      (uint64_t)rit->num_entries * (uint64_t)OPENING_MOVE_BYTES;
+  uint32_t header[RIT_OPENINGS_HEADER_UINT32S];
+  char label[RIT_OPENINGS_LABEL_BYTES];
+  if (trailing_bytes != section_bytes ||
+      fread(header, sizeof(uint32_t), RIT_OPENINGS_HEADER_UINT32S, stream) !=
+          RIT_OPENINGS_HEADER_UINT32S ||
+      fread(label, sizeof(char), sizeof(label), stream) != sizeof(label)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_RW_READ_ERROR,
+        get_formatted_string("rit file has a truncated openings section: %s",
+                             filename));
+    return;
+  }
+  for (int header_idx = 0; header_idx < RIT_OPENINGS_HEADER_UINT32S;
+       header_idx++) {
+    header[header_idx] = le32toh(header[header_idx]);
+  }
+  if (!rit_parse_openings_header(rit, header, label, filename, error_stack)) {
+    return;
+  }
+  OpeningMove *openings = (OpeningMove *)malloc_or_die(
+      (size_t)rit->num_entries * sizeof(OpeningMove));
+  if (fread(openings, sizeof(OpeningMove), rit->num_entries, stream) !=
+      rit->num_entries) {
+    free(openings);
+    error_stack_push(
+        error_stack, ERROR_STATUS_RW_READ_ERROR,
+        get_formatted_string("rit file has a truncated openings section: %s",
+                             filename));
+    return;
+  }
+  rit->owned_openings = openings;
+  rit->openings = openings;
+}
+
 static inline bool rit_write_entries(const RackInfoTableEntry *entries,
                                      uint32_t n, FILE *stream) {
 #if IS_LITTLE_ENDIAN
@@ -550,7 +742,10 @@ static inline void rack_info_table_write_to_file(const RackInfoTable *rit,
                                    (size_t)rit->num_buckets + 1, stream) &&
                  rit_write_entries(rit->entries, rit->num_entries, stream) &&
                  (rit->version < RIT_FIRST_VERSION_WITH_INPUTS ||
-                  rit_write_inputs(rit, stream));
+                  rit_write_inputs(rit, stream)) &&
+                 (rit->openings == NULL ||
+                  (rit->version >= RIT_FIRST_VERSION_WITH_INPUTS &&
+                   rit_write_openings(rit, stream)));
   int error_number = written ? 0 : errno;
   // A full disk often shows only here, when the buffered tail is flushed.
   if (fclose(stream) != 0) {
@@ -673,6 +868,8 @@ static inline void rack_info_table_load_from_stream(RackInfoTable *rit,
   uint8_t padding = 0;
   uint32_t counts[2] = {0, 0};
   CFileIdentity identity;
+  // What follows the inputs trailer: an openings section, or nothing.
+  uint64_t trailing_bytes = 0;
   bool complete = fread(&min_played, sizeof(min_played), 1, stream) == 1 &&
                   fread(&padding, sizeof(padding), 1, stream) == 1 &&
                   fread(counts, sizeof(uint32_t), 2, stream) == 2;
@@ -685,6 +882,9 @@ static inline void rack_info_table_load_from_stream(RackInfoTable *rit,
         header_bytes + ((uint64_t)le32toh(counts[0]) + 1) * sizeof(uint32_t) +
         (uint64_t)le32toh(counts[1]) * sizeof(RackInfoTableEntry) + input_bytes;
     complete = needed <= (uint64_t)identity.size;
+    if (complete) {
+      trailing_bytes = (uint64_t)identity.size - needed;
+    }
   }
   if (!complete) {
     error_stack_push(
@@ -709,6 +909,8 @@ static inline void rack_info_table_load_from_stream(RackInfoTable *rit,
     uint32_t halves[RIT_INPUTS_UINT32S];
     rit_read_uint32s_or_die(halves, RIT_INPUTS_UINT32S, stream);
     rit_set_inputs_from_halves(rit, halves);
+    rit_read_openings_from_stream(rit, stream, trailing_bytes, filename,
+                                  error_stack);
   }
 }
 
@@ -818,9 +1020,6 @@ static inline void rack_info_table_load_mmap(RackInfoTable *rit,
     return;
   }
 
-  rit->bucket_starts = (uint32_t *)(data + bucket_starts_offset);
-  rit->entries = (RackInfoTableEntry *)(data + entries_offset);
-
   if (version >= RIT_FIRST_VERSION_WITH_INPUTS) {
     const size_t inputs_offset =
         entries_offset + (size_t)rit->num_entries * sizeof(RackInfoTableEntry);
@@ -836,8 +1035,39 @@ static inline void rack_info_table_load_mmap(RackInfoTable *rit,
     uint32_t halves[RIT_INPUTS_UINT32S];
     memcpy(halves, data + inputs_offset, inputs_size);
     rit_set_inputs_from_halves(rit, halves);
+    const size_t openings_offset = inputs_offset + inputs_size;
+    const size_t trailing_bytes = file_size - openings_offset;
+    if (trailing_bytes > 0) {
+      const size_t section_bytes =
+          RIT_OPENINGS_HEADER_BYTES +
+          (size_t)rit->num_entries * (size_t)OPENING_MOVE_BYTES;
+      uint32_t header[RIT_OPENINGS_HEADER_UINT32S];
+      if (trailing_bytes != section_bytes) {
+        cmap_close(&map);
+        error_stack_push(
+            error_stack, ERROR_STATUS_RW_READ_ERROR,
+            get_formatted_string(
+                "rit file has a truncated openings section: %s", filename));
+        return;
+      }
+      memcpy(header, data + openings_offset, sizeof(header));
+      if (!rit_parse_openings_header(
+              rit, header,
+              (const char *)(data + openings_offset + sizeof(header)), filename,
+              error_stack)) {
+        cmap_close(&map);
+        return;
+      }
+      // OpeningMove is all bytes, so the records are used where they lie.
+      rit->openings = (const OpeningMove *)(data + openings_offset +
+                                            RIT_OPENINGS_HEADER_BYTES);
+    }
   }
 
+  // Set only now: a table refused above is destroyed as one that is not
+  // mapped, which frees these pointers.
+  rit->bucket_starts = (uint32_t *)(data + bucket_starts_offset);
+  rit->entries = (RackInfoTableEntry *)(data + entries_offset);
   rit->is_mmapped = true;
   rit->map = map;
   rit->name = string_duplicate(name);

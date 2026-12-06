@@ -754,10 +754,16 @@ pgo_toolchain_check:
 # Create the production RIT when it is missing, with the native C converter.
 # This separate uninstrumented executable does not go through engine
 # configuration, and a conversion error exits nonzero before training begins.
+# A new RIT gets data/books/CSW24.openings.tsv's best opening plays when that
+# file exists; an existing one gets them attached, which does nothing when it
+# already has them.
 prepare_data:
 	$(MAKE) magpie_convert BUILD=no_pgo_release
 	@if test -f data/lexica/CSW24.rit; then \
 		echo 'Using existing data/lexica/CSW24.rit'; \
+		if test -f data/books/CSW24.openings.tsv; then \
+			./$(BIN_DIR)/magpie_convert openings2rit CSW24 ./data; \
+		fi; \
 	else \
 		./$(BIN_DIR)/magpie_convert klvwmp2rit CSW24 ./data; \
 	fi

@@ -15,6 +15,7 @@
 #define CSV_EXTENSION ".csv"
 #define GCG_EXTENSION ".gcg"
 #define LEXICON_EXTENSION ".txt"
+#define OPENINGS_EXTENSION ".openings.tsv"
 
 typedef enum {
   DATA_FILEPATH_TYPE_KWG,
@@ -32,6 +33,8 @@ typedef enum {
   DATA_FILEPATH_TYPE_PEG_ADJUST,
   DATA_FILEPATH_TYPE_INFERENCE_TEMPERATURES,
   DATA_FILEPATH_TYPE_RACK_VALUE_TABLE,
+  // The best opening play of each full rack, in books/ (rit_openings.h).
+  DATA_FILEPATH_TYPE_OPENINGS,
 } data_filepath_t;
 
 char *get_filepath(const char *data_path, const char *data_name,

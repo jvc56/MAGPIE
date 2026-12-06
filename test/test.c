@@ -93,6 +93,7 @@
 #include "rack_test.h"
 #include "rack_value_table_test.h"
 #include "random_variable_test.h"
+#include "rit_openings_test.h"
 #include "rlamc_test.h"
 #include "shadow_test.h"
 #include "sim_benchmark_test.h"
@@ -140,6 +141,7 @@ static TestEntry test_table[] = {
     {"l", test_leaves},
     {"leavemap", test_leave_map},
     {"rit", test_rack_info_table},
+    {"ritopenings", test_rit_openings},
     {"rvt", test_rack_value_table},
     {"passinfer", test_pass_inference},
     {"kwg", test_kwg_alpha},
