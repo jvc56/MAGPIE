@@ -63,6 +63,7 @@
 #include "move_gen_test.h"
 #include "move_test.h"
 #include "movegen_budget_test.h"
+#include "opening_book_test.h"
 #include "pass_inference_test.h"
 #include "pat_eval_test.h"
 #include "pat_features_test.h"
@@ -142,6 +143,7 @@ static TestEntry test_table[] = {
     {"leavemap", test_leave_map},
     {"rit", test_rack_info_table},
     {"ritopenings", test_rit_openings},
+    {"openingbook", test_opening_book},
     {"rvt", test_rack_value_table},
     {"passinfer", test_pass_inference},
     {"kwg", test_kwg_alpha},
@@ -241,6 +243,7 @@ static TestEntry test_table[] = {
 
 // Tests that only run when explicitly requested (not included in run_all)
 static TestEntry on_demand_test_table[] = {
+    {"bookrit", test_opening_book_matches_rit},
     {"xsdata", test_xs_data},
     {"pathmovelists", test_path_move_lists},
     {"egincremental", test_incremental_movegen_identical},

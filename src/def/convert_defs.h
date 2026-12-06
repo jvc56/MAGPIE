@@ -32,6 +32,8 @@ typedef enum {
   // Attaches an openings file's best opening plays to a rack info table
   // (rit_openings.h).
   CONVERT_OPENINGS2RIT,
+  // Builds the opening book from a pooled file (opening_book_builder.h).
+  CONVERT_POOLED2BOOK,
   CONVERT_COUNTS2XSW,
   CONVERT_CGP2XSP,
   CONVERT_XSP2CGP,
