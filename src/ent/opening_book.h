@@ -8,6 +8,7 @@
 #include "equity.h"
 #include "game.h"
 #include "letter_distribution.h"
+#include "move.h"
 #include "opening_move.h"
 #include "rack.h"
 #include <assert.h>
@@ -208,6 +209,12 @@ opening_book_record_get_move(const OpeningBookRecord *record, int move_index);
 
 const OpeningMove *
 opening_book_move_get_opening(const OpeningBookMove *book_move);
+
+// Decodes `book_move`'s play into `move`, leaving its equity to the caller,
+// and returns true when the tiles it places or exchanges are on `rack`; only
+// a corrupt book makes it return false.
+bool opening_book_move_decode(const OpeningBookMove *book_move,
+                              const Rack *rack, Move *move);
 uint32_t opening_book_move_get_iterations(const OpeningBookMove *book_move);
 double opening_book_move_get_win_pct(const OpeningBookMove *book_move);
 double opening_book_move_get_utility(const OpeningBookMove *book_move);
