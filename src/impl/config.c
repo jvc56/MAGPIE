@@ -1107,15 +1107,15 @@ char *str_api_fatal(Config *config,
 // claim's derived files carry their sizes (`bytes`). 0.1.5: an opening-rack
 // request may state each rack's `candidates`, the moves a later pass ranks in
 // place of every play -- birdtest's reanalysis of a rack's first-pass
-// leaders, which only a build that reads them can run. 0.1.6: a file a job
-// pins that this contributor does not have is fetched from the server (the
-// claim's expected files carry `bytes` and `sources`) rather than declined
-// -- so a job whose pinned files no tarball carries any more can be run; and
-// a simulating player states its rollout finish, LAMC and RLAMC settings
-// (`sim_finish`, `lamc`, `rlamc`), and a games or game_pairs request its
-// static opening (`autoplay_static_bag`), each of which an earlier build
-// forced off -- so a job that turns any of them on needs this build.
-#define MAGPIE_VERSION "0.1.6"
+// leaders, which only a build that reads them can run. Next version (not yet
+// numbered): a file a job pins that this contributor does not have is fetched
+// from the server (the claim's expected files carry `bytes` and `sources`)
+// rather than declined -- so a job whose pinned files no tarball carries any
+// more can be run; and a simulating player states its rollout finish, LAMC and
+// RLAMC settings (`sim_finish`, `lamc`, `rlamc`), and a games or game_pairs
+// request its static opening (`autoplay_static_bag`), each of which an earlier
+// build forced off -- so a job that turns any of them on needs this build.
+#define MAGPIE_VERSION "0.1.5"
 
 const char *config_get_magpie_version(void) { return MAGPIE_VERSION; }
 
