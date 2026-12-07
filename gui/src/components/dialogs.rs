@@ -23,6 +23,7 @@ pub fn Dialogs() -> Element {
                     Dialog::OpenGcg => rsx! { OpenGcgDialog {} },
                     Dialog::ExportGcg => rsx! { ExportGcgDialog {} },
                     Dialog::About => rsx! { AboutDialog {} },
+                    Dialog::BlankPicker => rsx! { BlankPickerDialog {} },
                 }
             }
         }
@@ -150,6 +151,45 @@ fn AboutDialog() -> Element {
         }
         div { class: "actions",
             button { class: "primary", onclick: move |_| dialog.set(None), "Close" }
+        }
+    }
+}
+
+/// The tile picker (D48): the letter a blank stands for, from the
+/// distribution's letters, multi-character ones included.
+#[component]
+fn BlankPickerDialog() -> Element {
+    let state = use_context::<AppState>();
+    let mut dialog = state.dialog;
+    let mut pending = state.blank_pending;
+    let letters = state.blank_choices();
+    rsx! {
+        h2 { "Blank" }
+        p { class: "muted small", "Choose the letter it stands for." }
+        div { class: "tile-picker",
+            for letter in letters {
+                {
+                    let chosen = letter.clone();
+                    rsx! {
+                        button {
+                            key: "{letter}",
+                            class: "rack-tile blank",
+                            "aria-label": "{letter}",
+                            onclick: move |_| state.choose_blank(&chosen),
+                            span { class: "letter", "{letter}" }
+                        }
+                    }
+                }
+            }
+        }
+        div { class: "actions",
+            button {
+                onclick: move |_| {
+                    pending.set(None);
+                    dialog.set(None);
+                },
+                "Cancel"
+            }
         }
     }
 }

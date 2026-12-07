@@ -6,6 +6,7 @@ use magpie_client::types::{
     join_letters, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
     LexiconInfo, Move, Position, SimParams,
 };
+use crate::entry::{DraftTile, PendingBlank, TypingCursor};
 use magpie_client::{AnalysisHandle, Engine};
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
@@ -23,6 +24,8 @@ pub enum Dialog {
     OpenGcg,
     ExportGcg,
     About,
+    /// The letter for a blank being put down.
+    BlankPicker,
 }
 
 /// A ranked candidate: static, or with its sim statistics.
@@ -115,6 +118,12 @@ pub struct AppState {
     pub dialog: Signal<Option<Dialog>>,
     pub shuffle_seed: Signal<u64>,
     pub sim_seed: Signal<u64>,
+    /// The move being entered on the board (entry.rs).
+    pub draft: Signal<Vec<DraftTile>>,
+    /// The rack tile picked up, to go where a square is tapped.
+    pub held: Signal<Option<String>>,
+    pub typing: Signal<Option<TypingCursor>>,
+    pub blank_pending: Signal<Option<PendingBlank>>,
 }
 
 impl AppState {
@@ -140,6 +149,10 @@ impl AppState {
             dialog: Signal::new(None),
             shuffle_seed: Signal::new(0),
             sim_seed: Signal::new(0),
+            draft: Signal::new(Vec::new()),
+            held: Signal::new(None),
+            typing: Signal::new(None),
+            blank_pending: Signal::new(None),
         }
     }
 
@@ -176,6 +189,7 @@ impl AppState {
         self.choices.set(Vec::new());
         self.selected.set(None);
         self.move_text.set(String::new());
+        self.clear_draft();
         self.sim.set(SimStatus::default());
     }
 

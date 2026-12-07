@@ -7,7 +7,8 @@ pub fn RackBar() -> Element {
     let mut editing = use_signal(|| false);
     let mut draft = use_signal(String::new);
     let mut rack = state.rack;
-    let letters = state.rack_letters();
+    let letters = state.remaining_rack();
+    let held = state.held.read().clone();
     let distribution = state.distribution.read().clone();
     let on_turn_name = {
         let record = state.record.read();
@@ -49,7 +50,7 @@ pub fn RackBar() -> Element {
                 }
             } else {
                 div { class: "rack", "aria-label": "Rack",
-                    if letters.is_empty() {
+                    if rack.read().is_empty() {
                         span { class: "muted small", "Unknown — set it to analyse" }
                     }
                     for (index, letter) in letters.iter().enumerate() {
@@ -60,8 +61,26 @@ pub fn RackBar() -> Element {
                                 .filter(|_| !blank)
                                 .map(|distribution| distribution.tile_score(letter, false).to_string())
                                 .unwrap_or_default();
+                            // One held tile of its letter is marked, the first.
+                            let is_held = held.as_ref() == Some(letter)
+                                && letters.iter().position(|other| other == letter) == Some(index);
+                            let mut class = String::from("rack-tile");
+                            if blank {
+                                class.push_str(" blank");
+                            }
+                            if is_held {
+                                class.push_str(" held");
+                            }
+                            let tapped = letter.clone();
                             rsx! {
-                                span { key: "{index}", class: if blank { "rack-tile blank" } else { "rack-tile" },
+                                button {
+                                    key: "{index}",
+                                    r#type: "button",
+                                    class: "{class}",
+                                    "aria-pressed": is_held,
+                                    "aria-label": if blank { "Blank".to_string() } else { format!("{letter}, {value} points") },
+                                    "data-rack-index": "{index}",
+                                    onclick: move |_| state.tap_rack_tile(tapped.clone()),
                                     span { class: "letter", "{letter}" }
                                     span { class: "value", "{value}" }
                                 }

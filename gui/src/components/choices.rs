@@ -67,11 +67,13 @@ pub fn ChoicesPanel() -> Element {
                                             if *selected.read() == Some(index) {
                                                 selected.set(None);
                                             } else {
+                                                state.clear_draft();
                                                 selected.set(Some(index));
                                                 move_text.set(String::new());
                                             }
                                         },
                                         ondoubleclick: move |_| {
+                                            state.clear_draft();
                                             move_text.set(ucgi.clone());
                                         },
                                         td { class: "mono", "{choice.mv.text}" }

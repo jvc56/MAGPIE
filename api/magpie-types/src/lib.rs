@@ -23,7 +23,7 @@ pub use game::{
 };
 pub use letters::{display_letter, join_letters, split_letters};
 pub use lexicon::{Distribution, DistributionLetter, LexiconInfo};
-pub use moves::{typed_placement_tiles, Direction, GenOpts, Move, MoveKind};
+pub use moves::{placement_text, typed_placement_tiles, Direction, GenOpts, Move, MoveKind};
 pub use position::{BoardLayout, Bonus, Position, PositionError, Tile};
 
 /// The protocol version this crate speaks. The engine reports its own at the

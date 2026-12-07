@@ -669,3 +669,102 @@ tbody tr.selected {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Move entry on the board (D5, D48). */
+.board-frame:focus {
+  outline: none;
+}
+
+.board-frame:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.square {
+  cursor: pointer;
+}
+
+.square.tile.draft {
+  background: var(--tile-preview);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.square.typing {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.square .arrow {
+  color: var(--accent);
+  font-size: 1.2em;
+  font-weight: 700;
+}
+
+button.rack-tile {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--tile-text);
+  background: var(--tile);
+  cursor: pointer;
+}
+
+.rack-tile.held {
+  transform: translateY(-6px);
+  box-shadow: 0 0 0 3px var(--accent);
+}
+
+.tile-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.tile-picker .rack-tile {
+  width: 44px;
+  height: 44px;
+}
+
+/* The drag module's own elements (assets/tile-drag.js). */
+.drag-tile {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  font-weight: 700;
+  pointer-events: none;
+  opacity: 0.9;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.drag-tile .value {
+  display: none;
+}
+
+.drag-tile.invalid-drop {
+  opacity: 0.5;
+}
+
+.drag-highlight {
+  position: fixed;
+  z-index: 999;
+  pointer-events: none;
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+}
+
+body.tile-dragging,
+body.tile-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.rack-tile,
+.square.draft {
+  touch-action: none;
+}

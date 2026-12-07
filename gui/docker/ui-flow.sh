@@ -5,6 +5,9 @@ set -u
 out=/src/gui/target-docker/ui
 mkdir -p "$out"
 export DISPLAY=:99
+# A fresh settings and autosave folder each run.
+XDG_DATA_HOME=$(mktemp -d)
+export XDG_DATA_HOME
 Xvfb :99 -screen 0 1440x960x24 >/dev/null 2>&1 &
 sleep 1
 ./target-docker/dx/magpie-dioxus/debug/linux/app/magpie-dioxus >"$out/app.log" 2>&1 &
@@ -25,4 +28,19 @@ click 328 66 5           # Simulate
 shot 3-simulated
 click 1055 150 3         # Commit the selected choice
 shot 4-committed
+click 971 811            # Set rack
+click 775 811
+xdotool type --delay 50 EIOU
+xdotool key Return
+sleep 2
+# Drag the first rack tile to 9H, under the A of the word just played.
+xdotool mousemove 522 817 mousedown 1
+sleep 0.2
+xdotool mousemove 540 790
+sleep 0.2
+xdotool mousemove 819 539
+sleep 0.2
+xdotool mouseup 1
+sleep 1
+shot 5-dragged
 kill "$app" 2>/dev/null || true

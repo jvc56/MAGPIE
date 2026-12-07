@@ -1,14 +1,16 @@
 use crate::state::AppState;
 use dioxus::prelude::*;
-use magpie_client::types::{BoardLayout, Bonus, Position};
+use magpie_client::types::{BoardLayout, Bonus, Direction, Position};
 
 const COLUMNS: &str = "ABCDEFGHIJKLMNOPQRSTU";
 
 struct Square {
     letter: String,
     value: String,
-    class: &'static str,
+    class: String,
     label: String,
+    /// The typing cursor's arrow, on its square.
+    arrow: Option<&'static str>,
 }
 
 /// The squares the move to `position` covered (newly filled).
@@ -43,6 +45,8 @@ pub fn Board() -> Element {
         None
     };
     let distribution = state.distribution.read().clone();
+    let draft = state.draft.read().clone();
+    let typing = *state.typing.read();
     let preview = state.selected_choice();
     let preview_tiles: Vec<(usize, usize, String)> = preview
         .as_ref()
@@ -79,21 +83,45 @@ pub fn Board() -> Element {
             let previewed = preview_tiles
                 .iter()
                 .find(|(preview_row, preview_col, _)| *preview_row == row && *preview_col == col);
+            let drafted = draft.iter().find(|tile| tile.row == row && tile.col == col);
+            let arrow = typing
+                .filter(|cursor| cursor.row == row && cursor.col == col)
+                .map(|cursor| match cursor.direction {
+                    Direction::Horizontal => "→",
+                    Direction::Vertical => "↓",
+                });
             let square = if let Some(tile) = placed {
+                let mut class = String::from("square tile");
+                if tile.blank {
+                    class.push_str(" blank");
+                }
+                if last.contains(&(row, col)) {
+                    class.push_str(" last");
+                }
                 Square {
                     letter: tile.letter.clone(),
                     value: score_of(&tile.letter, tile.blank),
-                    class: match (tile.blank, last.contains(&(row, col))) {
-                        (true, true) => "square tile blank last",
-                        (true, false) => "square tile blank",
-                        (false, true) => "square tile last",
-                        (false, false) => "square tile",
-                    },
+                    class,
                     label: format!(
                         "{name}: {}{}",
                         tile.letter,
                         if tile.blank { " (blank)" } else { "" }
                     ),
+                    arrow: None,
+                }
+            } else if let Some(tile) = drafted {
+                let blank = tile.is_blank();
+                let upper = tile.letter.to_uppercase();
+                Square {
+                    value: score_of(&upper, blank),
+                    label: format!("{name}: {upper}, being placed; tap to take back"),
+                    letter: upper,
+                    class: if blank {
+                        "square tile draft blank".into()
+                    } else {
+                        "square tile draft".into()
+                    },
+                    arrow: None,
                 }
             } else if let Some((_, _, letter)) = previewed {
                 let blank = letter.chars().any(char::is_lowercase);
@@ -103,10 +131,11 @@ pub fn Board() -> Element {
                     label: format!("{name}: {upper}, proposed"),
                     letter: upper,
                     class: if blank {
-                        "square tile preview blank"
+                        "square tile preview blank".into()
                     } else {
-                        "square tile preview"
+                        "square tile preview".into()
                     },
+                    arrow: None,
                 }
             } else {
                 let (text, class) = if dim == layout.dim() {
@@ -124,8 +153,17 @@ pub fn Board() -> Element {
                 Square {
                     letter: text.to_string(),
                     value: String::new(),
-                    class,
-                    label: name,
+                    class: if arrow.is_some() {
+                        format!("{class} typing")
+                    } else {
+                        class.to_string()
+                    },
+                    label: match arrow {
+                        Some("↓") => format!("{name}, typing down"),
+                        Some(_) => format!("{name}, typing across"),
+                        None => name,
+                    },
+                    arrow,
                 }
             };
             squares.push(square);
@@ -134,7 +172,25 @@ pub fn Board() -> Element {
 
     let style = format!("--dim: {dim};");
     rsx! {
-        div { class: "board-frame",
+        div {
+            class: "board-frame",
+            // Typed letters go to the typing square (D48).
+            tabindex: "0",
+            onkeydown: move |event| {
+                if event.modifiers().ctrl() || event.modifiers().meta() || event.modifiers().alt() {
+                    return;
+                }
+                let key = match event.key() {
+                    Key::Character(text) => text,
+                    Key::Escape => "Escape".into(),
+                    Key::Backspace => "Backspace".into(),
+                    Key::Enter => "Enter".into(),
+                    _ => return,
+                };
+                if state.type_key(&key) {
+                    event.prevent_default();
+                }
+            },
             div { class: "board", style: "{style}", role: "grid", "aria-label": "Board",
                 div { class: "coord corner" }
                 for col in 0..dim {
@@ -151,7 +207,14 @@ pub fn Board() -> Element {
                                     class: "{square.class}",
                                     role: "gridcell",
                                     "aria-label": "{square.label}",
-                                    span { class: "letter", "{square.letter}" }
+                                    "data-row": "{row}",
+                                    "data-col": "{col}",
+                                    onclick: move |_| state.tap_square(row, col),
+                                    if let Some(arrow) = square.arrow {
+                                        span { class: "arrow", "aria-hidden": "true", "{arrow}" }
+                                    } else {
+                                        span { class: "letter", "{square.letter}" }
+                                    }
                                     if !square.value.is_empty() {
                                         span { class: "value", "{square.value}" }
                                     }

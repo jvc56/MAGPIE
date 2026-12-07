@@ -21,6 +21,7 @@ const MAIN_CSS: Asset = asset!("/assets/main.css");
 pub fn App() -> Element {
     let state = use_context_provider(AppState::new);
     use_hook(move || state.connect());
+    use_hook(move || crate::entry::run_tile_drag(state));
     // Settings and the game on screen are saved whenever they change (D45),
     // so a closed window or a discarded tab loses nothing (D28).
     use_effect(move || crate::persist::save_settings(&state.settings.read()));
@@ -148,7 +149,11 @@ fn MoveBox() -> Element {
                     placeholder: "{placeholder}",
                     value: "{move_text}",
                     disabled: ended,
-                    oninput: move |event| move_text.set(event.value()),
+                    oninput: move |event| {
+                        // Typing the move replaces one put on the board.
+                        state.clear_draft();
+                        move_text.set(event.value());
+                    },
                 }
                 button {
                     class: "primary",
