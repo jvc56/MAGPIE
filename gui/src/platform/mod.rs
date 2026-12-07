@@ -7,9 +7,35 @@ mod desktop;
 mod web;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use desktop::{engine_config, launch, load_text, save_text};
+pub use desktop::{engine_config, launch, load_text, save_text, save_text_file};
 #[cfg(target_arch = "wasm32")]
-pub use web::{engine_config, launch, load_text, save_text};
+pub use web::{engine_config, launch, load_text, save_text, save_text_file};
+
+/// Copies text to the clipboard through the page, on every platform: the
+/// Clipboard API where the page may use it, else a selected text area.
+pub async fn copy_text(text: String) -> bool {
+    let mut eval = dioxus::prelude::document::eval(
+        r#"
+        const text = await dioxus.recv();
+        let copied = false;
+        try { await navigator.clipboard.writeText(text); copied = true; } catch (error) {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            document.body.append(area);
+            area.select();
+            try { copied = document.execCommand("copy"); } catch (ignored) {}
+            area.remove();
+        }
+        dioxus.send(copied);
+        "#,
+    );
+    if eval.send(text).is_err() {
+        return false;
+    }
+    eval.recv::<bool>().await.unwrap_or(false)
+}
 
 /// Whether this build talks to the canned mock engine.
 pub const MOCK_ENGINE: bool = cfg!(feature = "mock");

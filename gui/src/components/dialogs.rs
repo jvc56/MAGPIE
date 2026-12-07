@@ -119,11 +119,49 @@ fn ExportGcgDialog() -> Element {
         .as_ref()
         .map(|record| record.gcg.clone())
         .unwrap_or_default();
+    let players = state
+        .record
+        .read()
+        .as_ref()
+        .map(|record| record.players.clone())
+        .unwrap_or_default();
+    let name = gcg_file_name(&players);
+    let mut status = use_signal(String::new);
+    let save_text = gcg.clone();
+    let copy_text = gcg.clone();
     rsx! {
         h2 { "Export the game" }
-        p { class: "muted small", "The game as GCG text, to copy into a file." }
+        p { class: "muted small", "The game as GCG text." }
         textarea { class: "mono", rows: "14", readonly: true, value: "{gcg}" }
+        p { class: "muted small", role: "status", "{status}" }
         div { class: "actions",
+            button {
+                onclick: move |_| {
+                    let text = copy_text.clone();
+                    async move {
+                        status.set(if crate::platform::copy_text(text).await {
+                            "Copied.".into()
+                        } else {
+                            "Couldn't copy: select the text and copy it.".into()
+                        });
+                    }
+                },
+                "Copy"
+            }
+            button {
+                onclick: move |_| {
+                    let text = save_text.clone();
+                    let name = name.clone();
+                    async move {
+                        match crate::platform::save_text_file(&name, "gcg", text).await {
+                            Ok(true) => dialog.set(None),
+                            Ok(false) => {}
+                            Err(error) => status.set(error),
+                        }
+                    }
+                },
+                "Save file…"
+            }
             button { class: "primary", onclick: move |_| dialog.set(None), "Done" }
         }
     }
@@ -147,11 +185,41 @@ fn AboutDialog() -> Element {
             details {
                 summary { "Engine diagnostics" }
                 textarea { class: "mono", rows: "8", readonly: true, value: "{diagnostics}" }
+                button {
+                    onclick: move |_| {
+                        let text = diagnostics.clone();
+                        async move {
+                            crate::platform::copy_text(text).await;
+                        }
+                    },
+                    "Copy diagnostics"
+                }
             }
         }
         div { class: "actions",
             button { class: "primary", onclick: move |_| dialog.set(None), "Close" }
         }
+    }
+}
+
+/// A file name for a game: its players, as letters, digits and dashes.
+fn gcg_file_name(players: &[String]) -> String {
+    let names: Vec<String> = players
+        .iter()
+        .map(|player| {
+            player
+                .chars()
+                .map(|c| if c.is_alphanumeric() { c } else { '-' })
+                .collect::<String>()
+                .trim_matches('-')
+                .to_string()
+        })
+        .filter(|name| !name.is_empty())
+        .collect();
+    if names.is_empty() {
+        "game.gcg".into()
+    } else {
+        format!("{}.gcg", names.join("-vs-"))
     }
 }
 

@@ -3035,6 +3035,7 @@ dependencies = [
  "dioxus",
  "futures",
  "magpie-client",
+ "rfd",
  "serde",
  "serde_json",
  "web-sys",

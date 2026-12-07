@@ -48,3 +48,30 @@ pub fn save_text(name: &str, text: &str) {
         }
     }
 }
+
+/// Saves a text file: the share sheet on a phone that can share files,
+/// otherwise a download named `name`. Always `Ok(true)`: the browser
+/// doesn't say whether the user went through with it.
+pub async fn save_text_file(name: &str, _extension: &str, contents: String) -> Result<bool, String> {
+    let eval = document::eval(
+        r#"
+        const [name, text] = await dioxus.recv();
+        const file = new File([text], name, {type: "text/plain"});
+        const touch = matchMedia("(pointer: coarse)").matches;
+        if (touch && navigator.canShare?.({files: [file]})) {
+            try { await navigator.share({files: [file]}); return; } catch (error) {
+                if (error.name === "AbortError") return;
+            }
+        }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(file);
+        link.download = name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+        "#,
+    );
+    eval.send((name, contents)).map_err(|error| error.to_string())?;
+    Ok(true)
+}

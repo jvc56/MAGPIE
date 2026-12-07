@@ -124,3 +124,19 @@ pub fn engine_config() -> EngineConfig {
     }
     magpie_client::desktop_config(paths)
 }
+
+/// Asks where to save a text file, with `name` suggested, and saves it
+/// there. `Ok(false)` when the user cancels.
+pub async fn save_text_file(name: &str, extension: &str, contents: String) -> Result<bool, String> {
+    let Some(handle) = rfd::AsyncFileDialog::new()
+        .set_file_name(name)
+        .add_filter(extension.to_uppercase(), &[extension])
+        .save_file()
+        .await
+    else {
+        return Ok(false);
+    };
+    std::fs::write(handle.path(), contents)
+        .map(|()| true)
+        .map_err(|error| format!("Couldn't save {}: {error}", handle.path().display()))
+}
