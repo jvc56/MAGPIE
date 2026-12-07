@@ -42,6 +42,27 @@ impl GameRecord {
         gcg
     }
 
+    /// A game that starts from a position (a CGP: board, racks, scores,
+    /// zero-score turns, and any options, which are dropped).
+    pub fn gcg_from_position(cgp: &str, lexicon: &str, players: [&str; 2]) -> String {
+        let fields: Vec<&str> = cgp.split_whitespace().take(4).collect();
+        let mut gcg = GameRecord::new_gcg(lexicon, players);
+        gcg.push_str(&format!("#cgp {} lex {lexicon};\n", fields.join(" ")));
+        gcg
+    }
+
+    /// The lexicon a CGP names (`lex NAME;` or `-lex NAME`), if any.
+    pub fn cgp_lexicon(cgp: &str) -> Option<String> {
+        let words: Vec<&str> = cgp.split(|c: char| c.is_whitespace() || c == ';').collect();
+        let at = words
+            .iter()
+            .position(|word| *word == "lex" || *word == "-lex")?;
+        words
+            .get(at + 1)
+            .filter(|name| !name.is_empty())
+            .map(|name| name.to_string())
+    }
+
     /// The number of events.
     pub fn event_count(&self) -> usize {
         self.positions.len().saturating_sub(1)

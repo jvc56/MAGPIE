@@ -156,6 +156,7 @@ impl MockTransport {
             "hello" => json!({"protocol": magpie_types::PROTOCOL_VERSION, "version": "mock"}),
             "configure" | "pause" => json!({}),
             "pegOutcomes" => json!({"outcomes": null}),
+            "xs" => json!({"error": "The mock engine makes no share links."}),
             "lexica" => json!({"lexica": [
                 {"name": "CSW24", "distribution": "english", "hasWordmap": true, "wordmapSupported": true},
                 {"name": "NWL23", "distribution": "english", "hasWordmap": false, "wordmapSupported": true},

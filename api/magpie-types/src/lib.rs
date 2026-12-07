@@ -10,6 +10,7 @@ mod letters;
 mod lexicon;
 mod moves;
 mod position;
+mod share;
 pub mod wire;
 
 pub use analysis::{
@@ -30,6 +31,10 @@ pub use moves::{
     MoveKey, MoveKind,
 };
 pub use position::{BoardLayout, Bonus, Position, PositionError, Tile};
+pub use share::{
+    read_shared_link, share_profile, shareable_distribution, valid_share_token, ShareKind,
+    SharedLink, MAX_SHARE_TOKEN, SHARE_SITE,
+};
 
 /// The protocol version this crate speaks. The engine reports its own at the
 /// handshake, and a mismatch is a hard error.

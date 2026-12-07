@@ -10,6 +10,7 @@ mod persist;
 mod platform;
 mod play;
 mod review;
+mod share;
 mod state;
 
 fn main() {

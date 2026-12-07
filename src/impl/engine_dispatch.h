@@ -47,6 +47,12 @@
 //   pegOutcomes move (as a play's "move" field) -> outcomes: that move's
 //              draw outcomes in the last pre-endgame solve, {depth, rows:
 //              [drawn, remaining, weight, margin, pv]}, or null
+//   xs         operation (encodePosition, decodePosition, encodeGame or
+//              decodeGame), text (a CGP, GCG or link token), profile (1 ranks
+//              by CSW24, 2 by NWL23, 0 needs no files but makes longer
+//              links; encoding only) -> value: the token, CGP or
+//              GCG. Share links need data/xs/english-v1, and no analysis
+//              running.
 //   pause      paused -> paused (false when nothing runs). A sim or endgame
 //              pauses in place: its workers stop at their next checkpoint and
 //              keep their results; a stop or a new analyze still ends it.

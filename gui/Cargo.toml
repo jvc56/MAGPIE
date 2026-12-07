@@ -19,7 +19,7 @@ rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["Navigator", "Storage", "StorageManager", "Window"] }
+web-sys = { version = "0.3", features = ["History", "Location", "Navigator", "Storage", "StorageManager", "Window"] }
 
 [features]
 default = ["desktop"]

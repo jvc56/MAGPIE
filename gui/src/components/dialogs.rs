@@ -1,7 +1,7 @@
 use crate::play::Seat;
 use crate::state::{AppState, Dialog};
 use dioxus::prelude::*;
-use magpie_client::types::ChallengeRule;
+use magpie_client::types::{ChallengeRule, ShareKind};
 
 /// The challenge rules, as the New game dialog offers them.
 const CHALLENGE_RULES: [(ChallengeRule, &str, &str); 7] = [
@@ -68,6 +68,7 @@ pub fn Dialogs() -> Element {
                     Dialog::OpenGcg => rsx! { OpenGcgDialog {} },
                     Dialog::ExportGcg => rsx! { ExportGcgDialog {} },
                     Dialog::About => rsx! { AboutDialog {} },
+                    Dialog::Share => rsx! { ShareDialog {} },
                     Dialog::BlankPicker => rsx! { BlankPickerDialog {} },
                 }
             }
@@ -265,6 +266,90 @@ fn ExportGcgDialog() -> Element {
                 },
                 "Save file…"
             }
+            button { class: "primary", onclick: move |_| dialog.set(None), "Done" }
+        }
+    }
+}
+
+/// Copies a link to the position shown or the game, or opens a pasted one.
+#[component]
+fn ShareDialog() -> Element {
+    let state = use_context::<AppState>();
+    let mut dialog = state.dialog;
+    let mut link = use_signal(String::new);
+    let mut status = use_signal(String::new);
+    let mut pasted = use_signal(String::new);
+    let mut making = use_signal(|| false);
+    let can_share = state.can_share();
+    let busy = *state.busy.read() || *making.read();
+    let make = move |kind: ShareKind| {
+        spawn(async move {
+            making.set(true);
+            status.set("Making the link…".into());
+            match state.make_share_link(kind).await {
+                Ok(url) => {
+                    link.set(url.clone());
+                    status.set(if crate::platform::copy_text(url).await {
+                        "Link copied.".into()
+                    } else {
+                        "Couldn't copy: select the link and copy it.".into()
+                    });
+                }
+                Err(error) => {
+                    link.set(String::new());
+                    status.set(error);
+                }
+            }
+            making.set(false);
+        });
+    };
+    rsx! {
+        h2 { "Share" }
+        if can_share {
+            p { class: "muted small",
+                "A link holds the whole position or game, so it opens anywhere without an account."
+            }
+            div { class: "actions start",
+                button { disabled: busy, onclick: move |_| make(ShareKind::Position), "Copy position link" }
+                button { disabled: busy, onclick: move |_| make(ShareKind::Game), "Copy game link" }
+            }
+        } else {
+            p { class: "muted small", "Share links work for English lexica only." }
+        }
+        if !link.read().is_empty() {
+            input {
+                class: "mono",
+                readonly: true,
+                "aria-label": "Share link",
+                value: "{link}",
+                onfocus: move |_| {
+                    document::eval("document.activeElement?.select?.()");
+                },
+            }
+        }
+        p { class: "muted small", role: "status", "{status}" }
+        h3 { "Open a link" }
+        form {
+            class: "inline",
+            onsubmit: move |event| {
+                event.prevent_default();
+                let text = pasted.read().clone();
+                match state.open_link_text(&text) {
+                    // Opening goes on behind; its outcome shows in the banner.
+                    Ok(()) => dialog.set(None),
+                    Err(error) => status.set(error),
+                }
+            },
+            input {
+                class: "mono grow",
+                "aria-label": "Link to open",
+                placeholder: "https://…?xsp=… or ?xsg=…",
+                value: "{pasted}",
+                oninput: move |event| pasted.set(event.value()),
+            }
+            button { r#type: "submit", disabled: busy || pasted.read().trim().is_empty(), "Open" }
+        }
+        div { class: "actions",
             button { class: "primary", onclick: move |_| dialog.set(None), "Done" }
         }
     }

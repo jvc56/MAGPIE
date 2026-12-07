@@ -480,6 +480,75 @@ static void test_engine_played(MagpieEngine *engine) {
   free(finished);
 }
 
+// The token in a share link reply: {"id":N,"value":"<token>"}.
+static char *xs_reply_value(const char *reply) {
+  const char *start = strstr(reply, "\"value\":\"");
+  if (!start) {
+    log_fatal("share link reply has no value: %s", reply);
+  }
+  start += strlen("\"value\":\"");
+  const char *end = strchr(start, '"');
+  assert(end);
+  StringBuilder *value = string_builder_create();
+  string_builder_add_bytes(value, start, (size_t)(end - start));
+  return string_builder_dump_and_destroy(value, NULL);
+}
+
+// Share links round trip. Profile 0 needs none of the xs/english-v1 files.
+static void test_engine_xs(MagpieEngine *engine) {
+  const char *cgp = "15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 "
+                    "AEIOU?Z/DGLM 66/0 0 -lex CSW21";
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(sb, "{\"id\":80,\"type\":\"xs\",\"operation\":"
+                                "\"encodePosition\",\"profile\":0,\"text\":");
+  string_builder_add_json_string(sb, cgp);
+  string_builder_add_char(sb, '}');
+  char *request = string_builder_dump_and_destroy(sb, NULL);
+  char *reply = engine_request(engine, request);
+  free(request);
+  char *token = xs_reply_value(reply);
+  free(reply);
+  sb = string_builder_create();
+  string_builder_add_formatted_string(
+      sb,
+      "{\"id\":81,\"type\":\"xs\",\"operation\":\"decodePosition\","
+      "\"text\":\"%s\"}",
+      token);
+  request = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, request, "3RETAINS5");
+  assert_reply_has(engine, request, "AEIOU?Z/");
+  free(request);
+  free(token);
+
+  sb = string_builder_create();
+  string_builder_add_string(sb, "{\"id\":82,\"type\":\"xs\",\"operation\":"
+                                "\"encodeGame\",\"profile\":0,\"text\":");
+  string_builder_add_json_string(sb, ENGINE_TEST_GAME);
+  string_builder_add_char(sb, '}');
+  request = string_builder_dump_and_destroy(sb, NULL);
+  reply = engine_request(engine, request);
+  free(request);
+  token = xs_reply_value(reply);
+  free(reply);
+  sb = string_builder_create();
+  string_builder_add_formatted_string(
+      sb,
+      "{\"id\":83,\"type\":\"xs\",\"operation\":\"decodeGame\","
+      "\"text\":\"%s\"}",
+      token);
+  request = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, request, "8D RETAINS +66 66");
+  free(request);
+  free(token);
+
+  assert_reply_has(engine,
+                   "{\"id\":84,\"type\":\"xs\",\"operation\":"
+                   "\"decodeGame\",\"text\":\"not-a-token\"}",
+                   "\"error\":");
+  assert_reply_has(engine, "{\"id\":85,\"type\":\"xs\",\"operation\":\"zip\"}",
+                   "Unknown share link operation.");
+}
+
 void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
@@ -489,6 +558,7 @@ void test_engine_dispatch(void) {
     test_engine_peg(engine);
     test_engine_infer(engine);
     test_engine_played(engine);
+    test_engine_xs(engine);
   } else {
     assert_reply_has(engine, "{\"id\":1,\"type\":\"hello\"}", "\"protocol\":1");
   }

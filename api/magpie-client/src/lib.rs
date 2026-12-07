@@ -24,10 +24,11 @@ pub use native::run_engine_if_requested;
 
 use connection::{Connection, Transport};
 use magpie_types::wire::{game_update, reply_field, Request};
+use magpie_types::{share_profile, valid_share_token};
 use magpie_types::{
     AnalysisEvent, AnalysisRequest, ChallengeRule, Distribution, EngineConfig, EngineError,
     GameAction, GameRecord, GameUpdate, GcgHeader, GenOpts, LexiconInfo, Move, PegOutcomes,
-    PROTOCOL_VERSION,
+    ShareKind, SharedLink, PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -445,6 +446,56 @@ impl Engine {
             })
             .await?;
         reply_field(&reply, "outcomes")
+    }
+
+    /// The share link to a position (its CGP) or a game (its GCG) in an
+    /// English lexicon. A game that starts from a position can't be shared
+    /// as a game: its link would lose the start.
+    pub async fn share_link(
+        &self,
+        kind: ShareKind,
+        text: &str,
+        lexicon: &str,
+    ) -> Result<SharedLink, EngineError> {
+        if kind == ShareKind::Game && text.lines().any(|line| line.starts_with("#cgp ")) {
+            return Err(EngineError::Engine(
+                "A game that starts from a position can't be shared as a game link. Share the position instead.".into(),
+            ));
+        }
+        let operation = match kind {
+            ShareKind::Position => "encodePosition",
+            ShareKind::Game => "encodeGame",
+        };
+        let reply = self
+            .call(Request::Xs {
+                operation: operation.into(),
+                text: text.into(),
+                profile: share_profile(lexicon),
+            })
+            .await?;
+        let token: String = reply_field(&reply, "value")?;
+        if !valid_share_token(&token) {
+            return Err(EngineError::Engine(
+                "This position or game is too large for a link.".into(),
+            ));
+        }
+        Ok(SharedLink { kind, token })
+    }
+
+    /// What a share link holds: a position's CGP, or a game's GCG.
+    pub async fn open_shared_link(&self, link: &SharedLink) -> Result<String, EngineError> {
+        let operation = match link.kind {
+            ShareKind::Position => "decodePosition",
+            ShareKind::Game => "decodeGame",
+        };
+        let reply = self
+            .call(Request::Xs {
+                operation: operation.into(),
+                text: link.token.clone(),
+                profile: 0,
+            })
+            .await?;
+        reply_field(&reply, "value")
     }
 
     /// Starts an analysis of the game at event `at`. A running analysis is

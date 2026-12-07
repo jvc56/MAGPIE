@@ -17,6 +17,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LEXICA = ["CSW24", "NWL23", "FRA20"]
 COMMON = ["layouts/standard15.txt"]
+# Share links' frozen files, fetched when a link is made or opened. They are
+# real copies (MAGPIE-DATA links them to its lexica, which may move on).
+SHARE_LINK_FILES = [
+    f"xs/english-v1/{lexicon}.{extension}"
+    for lexicon in ["CSW24", "NWL23"]
+    for extension in ["kwg", "klv2", "xsw.json.gz"]
+]
 
 # The engine's lexicon-name prefixes and their letter distributions
 # (ld_get_default_name_from_lexicon_name in src/ent/letter_distribution.h).
@@ -80,6 +87,12 @@ def main():
             "files": lexicon_paths,
             "bytes": sum((source / path).stat().st_size for path in lexicon_paths),
         })
+    share_missing = [path for path in SHARE_LINK_FILES if not (source / path).is_file()]
+    if share_missing:
+        print(f"Share links won't work: missing {', '.join(share_missing)} under {source} "
+              "(copy MAGPIE-DATA's data/xs, resolving its links)")
+    else:
+        files.update(SHARE_LINK_FILES)
     for path in sorted(files):
         target = destination / path
         target.parent.mkdir(parents=True, exist_ok=True)

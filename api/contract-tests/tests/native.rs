@@ -3,8 +3,9 @@
 
 use futures::executor::block_on;
 use magpie_client::types::{
-    move_key, AnalysisEvent, AnalysisRequest, ChallengeRule, EndgameParams, EngineError,
-    GameAction, GenOpts, InferParams, MoveKind, PegParams, SimParams,
+    move_key, read_shared_link, AnalysisEvent, AnalysisRequest, ChallengeRule, EndgameParams,
+    EngineError, GameAction, GameRecord, GenOpts, InferParams, MoveKind, PegParams, ShareKind,
+    SharedLink, SimParams,
 };
 use magpie_client::{desktop_config, Engine};
 use std::time::{Duration, Instant};
@@ -450,4 +451,48 @@ fn live_game_plays_turns() {
     .unwrap()
     .record;
     assert!(challenged.event_count() >= 2);
+}
+
+#[test]
+fn share_links_round_trip() {
+    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    if !std::path::Path::new(&format!("{repo}/data/xs/english-v1/CSW24.kwg")).is_file() {
+        eprintln!("skipped: data/xs/english-v1 is missing");
+        return;
+    }
+    let engine = engine();
+    let gcg = std::fs::read_to_string(format!("{repo}/testdata/gcgs/success.gcg")).unwrap();
+    let record = block_on(engine.import_gcg(&gcg, "CSW24", Some("CSW24"))).unwrap();
+    // A game: the same events come back.
+    let link = block_on(engine.share_link(ShareKind::Game, &record.gcg, "CSW24")).unwrap();
+    assert_eq!(read_shared_link(&link.url()), Ok(Some(link.clone())));
+    let shared = block_on(engine.open_shared_link(&link)).unwrap();
+    let reopened = block_on(engine.import_gcg(&shared, "CSW24", None)).unwrap();
+    assert_eq!(reopened.positions.len(), record.positions.len());
+    assert_eq!(
+        reopened.positions.last().unwrap().cgp,
+        record.positions.last().unwrap().cgp
+    );
+    // A position, with one rack unknown: the board, racks and scores.
+    let cgp = &record.positions[10].cgp;
+    let link = block_on(engine.share_link(ShareKind::Position, cgp, "CSW24")).unwrap();
+    let shared = block_on(engine.open_shared_link(&link)).unwrap();
+    let fields = |text: &str| {
+        text.split_whitespace()
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(fields(&shared), fields(cgp), "{cgp} came back as {shared}");
+    // It opens as a game that starts there.
+    let start = GameRecord::gcg_from_position(&shared, "CSW24", ["Ann", "Bob"]);
+    let opened = block_on(engine.import_gcg(&start, "CSW24", None))
+        .unwrap_or_else(|error| panic!("{start}: {error}"));
+    assert_eq!(opened.event_count(), 0);
+    assert_eq!(fields(&opened.positions[0].cgp), fields(cgp), "{start}");
+    assert!(block_on(engine.open_shared_link(&SharedLink {
+        kind: ShareKind::Game,
+        token: "AAAAAAAAAAAAAAAA".into(),
+    }))
+    .is_err());
 }

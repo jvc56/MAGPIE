@@ -1008,3 +1008,19 @@ body.tile-dragging * {
 .choices td.num {
   white-space: nowrap;
 }
+
+/* The Share dialog's buttons, and the pasted link beside its Open. */
+.actions.start {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+form.inline {
+  display: flex;
+  gap: 8px;
+}
+
+form.inline .grow {
+  flex: 1;
+  min-width: 0;
+}

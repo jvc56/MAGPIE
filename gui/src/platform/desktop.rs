@@ -210,3 +210,14 @@ mod tests {
         }
     }
 }
+
+/// A share link the app was started with (`magpie-dioxus <link>`), as an
+/// operating system passes a link it opens with the app.
+pub fn startup_link() -> Option<String> {
+    std::env::args()
+        .skip(1)
+        .find(|argument| argument.contains("xsp=") || argument.contains("xsg="))
+}
+
+/// Nothing to forget: the arguments stay, but only startup reads them.
+pub fn forget_startup_link() {}

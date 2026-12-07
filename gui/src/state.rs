@@ -30,6 +30,7 @@ pub enum Dialog {
     OpenGcg,
     ExportGcg,
     About,
+    Share,
     /// The letter for a blank being put down.
     BlankPicker,
 }
@@ -399,7 +400,9 @@ impl AppState {
                                 }
                             }
                             self.lexica.set(lexica);
-                            self.restore_or_new_game();
+                            if !self.open_startup_link() {
+                                self.restore_or_new_game();
+                            }
                         }
                         Err(error) => self.report(error),
                     }
@@ -430,7 +433,7 @@ impl AppState {
 
     /// Reopens the autosaved game at the turn it showed, or starts a new
     /// game when there is none or it no longer opens.
-    fn restore_or_new_game(mut self) {
+    pub(crate) fn restore_or_new_game(mut self) {
         let Some(saved) = crate::persist::load_autosave() else {
             self.new_game();
             return;

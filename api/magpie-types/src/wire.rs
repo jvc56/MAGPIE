@@ -107,6 +107,13 @@ pub enum Request {
         #[serde(rename = "move")]
         mv: String,
     },
+    /// A share link's token from a CGP or GCG (`encodePosition`,
+    /// `encodeGame`), or back (`decodePosition`, `decodeGame`).
+    Xs {
+        operation: String,
+        text: String,
+        profile: u32,
+    },
     Stop,
     Pause {
         paused: bool,

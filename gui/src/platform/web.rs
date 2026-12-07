@@ -141,3 +141,24 @@ pub fn save_record(store: &str, key: &str, text: &str) {
 pub fn random_seed() -> u32 {
     (js_sys::Math::random() * f64::from(u32::MAX)) as u32
 }
+
+/// The page's address, when it carries a share link (`xsp` or `xsg`).
+pub fn startup_link() -> Option<String> {
+    let href = web_sys::window()?.location().href().ok()?;
+    (href.contains("xsp=") || href.contains("xsg=")).then_some(href)
+}
+
+/// Takes the share link off the page's address once it is open, so that a
+/// reload restores the game as it is then.
+pub fn forget_startup_link() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Ok(path) = window.location().pathname() else {
+        return;
+    };
+    if let Ok(history) = window.history() {
+        let _ =
+            history.replace_state_with_url(&web_sys::wasm_bindgen::JsValue::NULL, "", Some(&path));
+    }
+}

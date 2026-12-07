@@ -129,6 +129,23 @@ function ensureLexicon(name) {
   return lexiconLoads.get(name);
 }
 
+// The frozen files a share-link request reads (src/impl/xs_*.c): a position
+// link's word codebook, or a game link's ranking lexicon. Decoding doesn't
+// know the link's profile in advance, so it fetches both.
+function shareLinkFiles(request) {
+  const decoding = String(request.operation).startsWith("decode");
+  if (!decoding && request.profile === 0) {
+    return [];
+  }
+  const lexica = decoding ? ["CSW24", "NWL23"]
+                          : [request.profile === 2 ? "NWL23" : "CSW24"];
+  const extensions = String(request.operation).endsWith("Position")
+                         ? ["xsw.json.gz"]
+                         : ["kwg", "klv2"];
+  return lexica.flatMap((lexicon) => extensions.map(
+                            (extension) => `xs/english-v1/${lexicon}.${extension}`));
+}
+
 function lexicaReply(id) {
   return JSON.stringify({
     id,
@@ -162,6 +179,12 @@ async function handle(line) {
     }
     if (typeof request.lexicon === "string" && request.lexicon) {
       await ensureLexicon(request.lexicon);
+    }
+    if (request.type === "xs") {
+      await loadFiles(shareLinkFiles(request));
+      // The ranker names its lexicon as lexica/../xs/english-v1/<name>, so
+      // the lexica folder must exist even before any lexicon is fetched.
+      Module.FS_mkdirTree(`${DATA_ROOT}/lexica`);
     }
     if (request.type === "configure" && Number.isInteger(request.threads)) {
       threads = Math.max(1, Math.min(MAX_THREADS, request.threads));

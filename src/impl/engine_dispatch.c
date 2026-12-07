@@ -35,6 +35,8 @@
 #include "exec.h"
 #include "gameplay.h"
 #include "peg.h"
+#include "xs_game.h"
+#include "xs_position.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -57,6 +59,9 @@ enum {
   MAGPIE_ENGINE_MAX_PEG_ROWS = 30,
   // An inference lists no more leaves than this.
   MAGPIE_ENGINE_MAX_INFERRED_LEAVES = 50,
+  // How long a position link's encoder searches for its shortest form, as
+  // wasmentry's does.
+  XS_POSITION_SEARCH_MS = 20,
 };
 
 // A sim with no iteration limit runs until stopped or out of time; the engine
@@ -1389,6 +1394,55 @@ static void request_peg_outcomes(MagpieEngine *engine, const JsonValue *request,
   free(outcomes);
 }
 
+// Share links (XS): a position's CGP or a game's GCG to a link token, and
+// back. The codecs read only their frozen files under xs/english-v1, so they
+// don't touch either context; they do generate moves, so they wait for an
+// analysis to end.
+static void request_xs(const MagpieEngine *engine, const JsonValue *request,
+                       StringBuilder *reply, int64_t id) {
+  if (analysis_is_running(engine)) {
+    write_error_reply(reply, id, "Stop the analysis before sharing a link.");
+    return;
+  }
+  const char *operation = string_or_empty(request, "operation");
+  const char *text = string_or_empty(request, "text");
+  const int profile = json_get_int_or(request, "profile", 1);
+  if (profile < 0 || profile > 2) {
+    write_error_reply(reply, id, "Unknown share link profile.");
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  char *value = NULL;
+  if (strings_equal(operation, "encodePosition")) {
+    value = xs_position_encode(text, engine->data_paths, (unsigned)profile,
+                               XS_POSITION_SEARCH_MS, errors);
+  } else if (strings_equal(operation, "decodePosition")) {
+    value = xs_position_decode(text, engine->data_paths, errors);
+  } else if (strings_equal(operation, "encodeGame")) {
+    value = xs_game_encode(text, engine->data_paths, (unsigned)profile, NULL,
+                           errors);
+  } else if (strings_equal(operation, "decodeGame")) {
+    value = xs_game_decode(text, engine->data_paths, errors);
+  } else {
+    write_error_reply(reply, id, "Unknown share link operation.");
+    error_stack_destroy(errors);
+    return;
+  }
+  if (value && error_stack_is_empty(errors)) {
+    bool first = true;
+    json_write_object_start(reply);
+    json_write_int_field(reply, "id", id, &first);
+    json_write_string_field(reply, "value", value, &first);
+    json_write_object_end(reply);
+  } else {
+    char *message = error_stack_get_string_and_reset(errors);
+    write_error_reply(reply, id, message);
+    free(message);
+  }
+  free(value);
+  error_stack_destroy(errors);
+}
+
 static void request_pause(MagpieEngine *engine, const JsonValue *request,
                           StringBuilder *reply, int64_t id) {
   const bool paused =
@@ -1437,6 +1491,8 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_pause(engine, request, reply, id);
     } else if (strings_equal(type, "pegOutcomes")) {
       request_peg_outcomes(engine, request, reply, id);
+    } else if (strings_equal(type, "xs")) {
+      request_xs(engine, request, reply, id);
     } else {
       write_error_reply(reply, id, "Unknown request type.");
     }

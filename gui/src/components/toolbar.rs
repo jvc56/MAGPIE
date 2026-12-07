@@ -10,6 +10,7 @@ pub fn MenuBar() -> Element {
             button { onclick: move |_| dialog.set(Some(Dialog::NewGame)), "New game…" }
             button { onclick: move |_| dialog.set(Some(Dialog::OpenGcg)), "Open GCG…" }
             button { onclick: move |_| dialog.set(Some(Dialog::ExportGcg)), "Export GCG…" }
+            button { onclick: move |_| dialog.set(Some(Dialog::Share)), "Share…" }
             button { onclick: move |_| state.challenge(), "Challenge last move" }
             span { class: "spacer" }
             button { onclick: move |_| dialog.set(Some(Dialog::About)), "About" }
