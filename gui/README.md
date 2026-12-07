@@ -65,3 +65,27 @@ MAGPIE_GUI_BROWSERS=chromium npx playwright test   # one browser
 
 `MAGPIE_GUI_CHROMIUM` runs a Chromium already installed instead of
 Playwright's own. `.github/workflows/test-gui.yml` runs all of it in CI.
+
+## Packages
+
+`.github/workflows/release-gui.yml` builds them on the command line's
+release tags, and `.github/workflows/deploy-web.yml` deploys the site by
+hand. Locally:
+
+```bash
+# The data every package ships: CSW24, NWL23 and the share links' files
+python3 gui/scripts/package_desktop.py stage-data /tmp/stage
+# Linux: a .deb from a release build, in the toolchain image (Ubuntu 22.04)
+./gui/docker/run.sh sh -c 'cd gui && dx build --platform linux --release'
+./gui/docker/run.sh python3 gui/scripts/package_desktop.py deb --version 0.1.5 \
+  --arch x86_64 --binary gui/target-docker/dx/magpie-dioxus/release/linux/app/magpie-dioxus \
+  --data /tmp/stage --out gui/target-docker/packages
+# Windows: cross-built with llvm-mingw's bin/ on PATH; prints the app folder
+# (exe, assets, WebView2Loader.dll) that windows/magpie-dioxus.iss packages
+gui/scripts/build_windows.sh x86_64
+```
+
+On macOS, `package_desktop.py macos` joins an arm64 and an x86_64 build into
+a universal, ad-hoc signed `MAGPIE.app` in a `.dmg`, as the workflow does.
+Run in the toolchain image, `/tmp/stage` is the container's, so stage the
+data there in the same command, or under the repository.

@@ -21,6 +21,12 @@ so that it can be left alone afterwards:
  7. Check that every file arrived, then publish the draft as the latest
     release. Until then nothing is public, so one platform failing leaves
     nothing half released.
+ 8. Report on release-gui.yml, the desktop app's packages, which the tag also
+    started. It uploads them itself once the release is published, and is
+    not waited for: the app failing never holds up the command line (D31).
+
+Only the workflows named below count, in every wait and check: the GUI's own
+(test-gui.yml, release-gui.yml) neither block nor fail a release.
 
 A failed workflow pauses to offer rerunning its failed jobs. To resume after
 any stop, including Ctrl-C, run this again: it works out what is left from the
@@ -71,6 +77,7 @@ COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
 
 CI_WORKFLOWS = ("ci", "Test WASM Build", "Test XS codecs")
 RELEASE_WORKFLOWS = ("Release Windows", "Release macOS", "Release Linux")
+GUI_RELEASE_WORKFLOW = "Release GUI"
 PASSED_CONCLUSIONS = ("success", "skipped", "neutral")
 
 POLL_SECONDS = 60
@@ -414,11 +421,13 @@ def create_draft(tag: str, notes: str, commit: Optional[str]) -> None:
         os.unlink(notes_file.name)
 
 
-def list_runs(branch: str, commit: str) -> List[dict]:
-    return gh_json(
+def list_runs(branch: str, commit: str, names: Sequence[str]) -> List[dict]:
+    """The runs of the named workflows for a commit on a branch or tag."""
+    runs = gh_json(
         "run", "list", "--branch", branch, "--commit", commit, "--limit", "50",
         "--json", "databaseId,workflowName,status,conclusion,url",
     )
+    return [workflow_run for workflow_run in runs if workflow_run["workflowName"] in names]
 
 
 def failed_runs(runs: Iterable[dict]) -> List[dict]:
@@ -455,14 +464,15 @@ def offer_rerun(failures: Sequence[dict]) -> None:
 
 
 def wait_for_workflows(branch: str, commit: str, required: Sequence[str]) -> None:
-    """Waits for every workflow run of a commit on a branch or tag to pass."""
+    """Waits for the required workflows' runs of a commit on a branch or tag
+    to pass."""
     start = time.monotonic()
     last_heartbeat = start
     reported: Dict[int, str] = {}
     poll_failures = 0
     while True:
         try:
-            runs = list_runs(branch, commit)
+            runs = list_runs(branch, commit, required)
         except ReleaseError as error:
             poll_failures += 1
             if poll_failures >= MAX_POLL_FAILURES:
@@ -610,6 +620,26 @@ def publish(version: str) -> str:
     return gh_json("release", "view", tag, "--json", "url")["url"]
 
 
+def report_gui_release(tag: str, commit: str) -> None:
+    """Says where the desktop app's release workflow is, without waiting."""
+    try:
+        runs = list_runs(tag, commit, (GUI_RELEASE_WORKFLOW,))
+    except ReleaseError as error:
+        print(f"Could not check {GUI_RELEASE_WORKFLOW}: {error}")
+        return
+    if not runs:
+        print(f"{GUI_RELEASE_WORKFLOW} has no run for {tag}.")
+        return
+    for workflow_run in runs:
+        state = workflow_run["conclusion"] or workflow_run["status"]
+        print(f"{GUI_RELEASE_WORKFLOW}: {state}, {workflow_run['url']}")
+    if any(workflow_run["status"] != "completed" for workflow_run in runs):
+        print("It adds the desktop app's packages to the release when it finishes.")
+    elif failed_runs(runs):
+        print("The release has no desktop app packages. Rerun its failed jobs "
+              "to add them: the command line's release is unaffected.")
+
+
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -668,7 +698,7 @@ def release(arguments: argparse.Namespace) -> None:
             print("Dry run: stopping here.")
             return
     else:
-        failures = failed_runs(list_runs(MAIN, main_commit))
+        failures = failed_runs(list_runs(MAIN, main_commit, CI_WORKFLOWS))
         for failure in failures:
             print(f"{failure['workflowName']} failed on {MAIN}: {failure['url']}")
         if failures and ask("Release anyway? [y/N]").lower() not in ("y", "yes"):
@@ -698,6 +728,7 @@ def release(arguments: argparse.Namespace) -> None:
     step(f"Publishing {tag}")
     url = publish(version)
     print(f"\nReleased {tag}: {url}")
+    report_gui_release(tag, commit)
     print(
         "If it changes what a birdtest task computes, also raise birdtest's "
         f"MIN_MAGPIE_VERSION and note why above MAGPIE_VERSION in {VERSION_FILE}."

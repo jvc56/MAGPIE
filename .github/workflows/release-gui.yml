@@ -1,0 +1,524 @@
+name: Release GUI
+
+# The desktop app's packages (MAGPIE_GUI_PLAN.md Phase 5, D31, D56), named as
+# the app's update check looks for them (AppPlatform::asset_name in
+# api/magpie-types/src/release.rs), each with a .sha256:
+#
+#   magpie-dioxus-{version}-linux-x86_64.deb    ubuntu-22.04, glibc 2.35
+#   magpie-dioxus-{version}-linux-aarch64.deb   ubuntu-22.04-arm
+#   magpie-dioxus-{version}-macos-universal.dmg MAGPIE.app, ad-hoc signed
+#   magpie-dioxus-{version}-windows-x86_64-setup.exe
+#   magpie-dioxus-{version}-windows-aarch64-setup.exe
+#
+# Every package carries the same data (gui/scripts/package_desktop.py
+# stage-data), and each is installed and started on its own platform before
+# anything is published. Windows is cross-built on Linux with the pinned
+# llvm-mingw (D9, gui/scripts/build_windows.sh), and its installers are
+# windows/magpie-dioxus.iss, built with Inno Setup.
+#
+# Triggers, as in release-windows.yml:
+# - a pushed vX.Y.Z tag runs every job, publish included. The tag must match
+#   MAGPIE_VERSION in src/impl/config.c, or the version job fails first.
+#   Publish waits for the release to be published (scripts/release.py does
+#   that once the command line's files are all there) and then adds these to
+#   it. release.py reports on this workflow but never waits for it, so the
+#   app failing never holds up the command line (D31).
+# - a push to any branch that changes this file or the packaging runs every
+#   job but publish.
+# - workflow_dispatch runs every job but publish, on any ref.
+# Only publish can write to the repository.
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+    # Applies to branch pushes only: GitHub does not evaluate path filters
+    # for tag pushes, so every tag push runs.
+    paths:
+      - .github/workflows/release-gui.yml
+      - gui/scripts/package_desktop.py
+      - gui/scripts/build_windows.sh
+      - gui/.cargo/config.toml
+      - windows/magpie-dioxus.*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.98.0"
+  DX_VERSION: "0.7.10"
+  CARGO_TERM_COLOR: always
+  # The oldest macOS the app runs on, as the command line's.
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+  # As release-windows.yml pins them: keep in step.
+  LLVM_MINGW_VERSION: "20261006"
+  LLVM_MINGW: llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64
+  LLVM_MINGW_SHA256: 5f9c6ed95b2d4bdb2869a488c5fd5857fbdabcf288a0aa3eb1da43f6a08d8ab4
+  INNO_SETUP_TAG: is-7_1_0
+  INNO_SETUP: innosetup-7.1.0-x64
+  INNO_SETUP_SHA256: 0362a383ed217d4c4239b5933866dd96d3eb2102737da92f80f6057a4b40df2f
+
+jobs:
+  # The version, checked against the tag, and the data every package ships.
+  data:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read MAGPIE_VERSION and check it against the tag
+        id: version
+        run: |
+          version="$(sed -n 's/^#define MAGPIE_VERSION "\(.*\)"/\1/p' src/impl/config.c)"
+          if [ -z "$version" ]; then
+            echo "::error::no MAGPIE_VERSION in src/impl/config.c"
+            exit 1
+          fi
+          echo "MAGPIE_VERSION: $version"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+            if [ "${tag#v}" != "$version" ]; then
+              echo "::error::tag $tag does not match MAGPIE_VERSION $version in src/impl/config.c"
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The share links' frozen files are only in the data tarball; the rest
+      # is checked against gui/data-manifest.json's SHA-256s as it is staged.
+      - name: Get datafile cache
+        id: cache-datafiles
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-37
+
+      - name: Download data files
+        if: steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh
+
+      - name: Stage the data
+        run: python3 gui/scripts/package_desktop.py stage-data staged-data
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-data
+          path: staged-data/
+
+  linux:
+    needs: data
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install WebKitGTK and the packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libclang-dev \
+            dpkg-dev xvfb
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      # dx from source: the prebuilt one needs glibc 2.39, and 22.04 has 2.35.
+      - name: Get dx cache
+        id: cache-dx
+        uses: actions/cache@v4
+        with:
+          path: ~/dx-bin
+          key: dx-${{ env.DX_VERSION }}-${{ matrix.runner }}-rust-${{ env.RUST_VERSION }}
+
+      - name: Build dx
+        if: steps.cache-dx.outputs.cache-hit != 'true'
+        run: cargo install dioxus-cli --version "$DX_VERSION" --locked --root ~/dx-bin
+
+      - name: Build the app
+        run: |
+          export PATH="$HOME/dx-bin/bin:$PATH"
+          cd gui && dx build --platform linux --release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-data
+          path: staged-data
+
+      - name: Build the package
+        env:
+          version: ${{ needs.data.outputs.version }}
+        run: |
+          python3 gui/scripts/package_desktop.py deb --version "$version" --arch ${{ matrix.arch }} \
+            --binary gui/target/dx/magpie-dioxus/release/linux/app/magpie-dioxus \
+            --data staged-data --out packages
+
+      # As someone would: install it with its dependencies, start it, and
+      # see it write its settings and autosave under its own folder (D45).
+      - name: Install and start the package
+        env:
+          version: ${{ needs.data.outputs.version }}
+        run: |
+          sudo apt-get install -y "./packages/magpie-dioxus-$version-linux-${{ matrix.arch }}.deb"
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          xvfb-run -a magpie-dioxus > "$RUNNER_TEMP/app.log" 2>&1 &
+          sleep 30
+          cat "$RUNNER_TEMP/app.log"
+          if ! pgrep -x magpie-dioxus >/dev/null; then
+            echo "::error::the app exited"
+            exit 1
+          fi
+          root="$HOME/.local/share/magpie-dioxus"
+          ls -R "$root" | head -40
+          test -f "$root/settings.json"
+          test -f "$root/autosave/current.json"
+          pkill -x magpie-dioxus || true
+          sudo apt-get remove -y magpie-dioxus
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-linux-${{ matrix.arch }}
+          path: packages/
+
+  macos:
+    needs: data
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - name: Install dx
+        run: |
+          curl -L --proto '=https' --tlsv1.2 -sSf \
+            https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+          cargo binstall -y --force dioxus-cli@${{ env.DX_VERSION }}
+
+      # One half per architecture, the engine built by Xcode's clang for
+      # each, as release-macos.yml builds the command line's. dx writes both
+      # to the same .app, so each half is copied out with its assets.
+      - name: Build both architectures
+        env:
+          CC_aarch64_apple_darwin: xcrun clang -arch arm64
+          CC_x86_64_apple_darwin: xcrun clang -arch x86_64
+        run: |
+          for arch in aarch64 x86_64; do
+            (cd gui && dx build --platform macos --release --target "$arch-apple-darwin")
+            app=$(find gui/target/dx/magpie-dioxus/release/macos -maxdepth 1 -name '*.app' | head -n 1)
+            mkdir -p "slices/$arch"
+            cp "$app/Contents/MacOS/magpie-dioxus" "slices/$arch/"
+            cp -R "$app/Contents/Resources/assets" "slices/$arch/"
+            lipo -info "slices/$arch/magpie-dioxus"
+          done
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-data
+          path: staged-data
+
+      - name: Build the package
+        env:
+          version: ${{ needs.data.outputs.version }}
+        run: |
+          python3 gui/scripts/package_desktop.py macos --version "$version" \
+            --x86_64 slices/x86_64/magpie-dioxus --aarch64 slices/aarch64/magpie-dioxus \
+            --data staged-data --out packages
+
+      # Opened as a download would be: mounted, started from the .app, and
+      # checked for its settings and autosave (D45).
+      - name: Open and start the app
+        env:
+          version: ${{ needs.data.outputs.version }}
+        run: |
+          mount=$(hdiutil attach -nobrowse -readonly "packages/magpie-dioxus-$version-macos-universal.dmg" | awk -F'\t' '/\/Volumes\// {print $NF}')
+          codesign --verify --deep --strict "$mount/MAGPIE.app"
+          "$mount/MAGPIE.app/Contents/MacOS/magpie-dioxus" > "$RUNNER_TEMP/app.log" 2>&1 &
+          sleep 30
+          cat "$RUNNER_TEMP/app.log"
+          if ! pgrep -x magpie-dioxus >/dev/null; then
+            echo "::error::the app exited"
+            exit 1
+          fi
+          root="$HOME/Library/Application Support/MAGPIE"
+          ls -R "$root" | head -40
+          test -f "$root/settings.json"
+          test -f "$root/autosave/current.json"
+          pkill -x magpie-dioxus || true
+          sleep 2
+          hdiutil detach "$mount"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-macos
+          path: packages/
+
+  # Both architectures, cross-built on Linux (D9). ubuntu-24.04 for the
+  # prebuilt dx; the llvm-mingw build is for 22.04 and runs on it.
+  windows-build:
+    needs: data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install libclang for the bindings
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-gnullvm, aarch64-pc-windows-gnullvm
+
+      - name: Install dx
+        run: |
+          curl -L --proto '=https' --tlsv1.2 -sSf \
+            https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+          cargo binstall -y --force dioxus-cli@${{ env.DX_VERSION }}
+
+      # As release-windows.yml: the tarball cached by its checksum, and
+      # verified before every unpack.
+      - name: Get llvm-mingw cache
+        id: cache-llvm-mingw
+        uses: actions/cache@v4
+        with:
+          path: ~/llvm-mingw-download
+          key: ${{ env.LLVM_MINGW }}-sha256-${{ env.LLVM_MINGW_SHA256 }}
+
+      - name: Download llvm-mingw
+        if: steps.cache-llvm-mingw.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/llvm-mingw-download
+          curl -fsSL -o ~/llvm-mingw-download/$LLVM_MINGW.tar.xz \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/$LLVM_MINGW.tar.xz"
+
+      - name: Verify and unpack llvm-mingw
+        run: |
+          echo "$LLVM_MINGW_SHA256  $HOME/llvm-mingw-download/$LLVM_MINGW.tar.xz" | sha256sum -c --strict -
+          mkdir -p ~/llvm-mingw
+          tar xJf ~/llvm-mingw-download/$LLVM_MINGW.tar.xz -C ~/llvm-mingw
+
+      - name: Build both architectures
+        run: |
+          export PATH="$HOME/llvm-mingw/$LLVM_MINGW/bin:$PATH"
+          for arch in x86_64 aarch64; do
+            app=$(gui/scripts/build_windows.sh "$arch")
+            mkdir -p "windows-app/$arch"
+            cp -R "$app"/. "windows-app/$arch/"
+            ls -la "windows-app/$arch"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-windows-app
+          path: windows-app/
+
+  windows-installer:
+    needs: [data, windows-build]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-windows-app
+          path: windows-app
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-data
+          path: staged-data
+
+      - name: Get Inno Setup cache
+        id: cache-inno-setup
+        uses: actions/cache@v4
+        with:
+          path: inno-setup-download
+          key: ${{ env.INNO_SETUP }}-sha256-${{ env.INNO_SETUP_SHA256 }}
+
+      - name: Download Inno Setup
+        if: steps.cache-inno-setup.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p inno-setup-download
+          curl -fsSL -o "inno-setup-download/$INNO_SETUP.exe" \
+            "https://github.com/jrsoftware/issrc/releases/download/$INNO_SETUP_TAG/$INNO_SETUP.exe"
+
+      - name: Verify and install Inno Setup
+        shell: pwsh
+        run: |
+          $setup = "inno-setup-download\$env:INNO_SETUP.exe"
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+          if ($hash -ne $env:INNO_SETUP_SHA256) { throw "$setup has SHA-256 $hash, not $env:INNO_SETUP_SHA256" }
+          $process = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$env:RUNNER_TEMP\inno-setup" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "the Inno Setup setup exited with $($process.ExitCode)" }
+
+      # Microsoft's evergreen bootstrapper, which changes under the same link,
+      # so it is checked by its signature rather than a pinned hash.
+      - name: Download the WebView2 bootstrapper
+        shell: pwsh
+        run: |
+          $bootstrapper = "$env:RUNNER_TEMP\MicrosoftEdgeWebview2Setup.exe"
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrapper
+          $signature = Get-AuthenticodeSignature $bootstrapper
+          if ($signature.Status -ne 'Valid') { throw "the bootstrapper's signature is $($signature.Status)" }
+          if ($signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "the bootstrapper is signed by $($signature.SignerCertificate.Subject)" }
+
+      - name: Build the installers
+        shell: pwsh
+        env:
+          version: ${{ needs.data.outputs.version }}
+        run: |
+          foreach ($arch in 'x86_64', 'aarch64') {
+            & "$env:RUNNER_TEMP\inno-setup\ISCC.exe" -qp "-DMagpieVersion=$env:version" "-DArch=$arch" `
+              "-DAppDir=$env:GITHUB_WORKSPACE\windows-app\$arch" "-DDataDir=$env:GITHUB_WORKSPACE\staged-data" `
+              "-DWebView2Setup=$env:RUNNER_TEMP\MicrosoftEdgeWebview2Setup.exe" `
+              "-O$env:GITHUB_WORKSPACE\installer" windows\magpie-dioxus.iss
+            if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE for $arch" }
+          }
+
+      - name: Checksum the installers
+        shell: bash
+        env:
+          version: ${{ needs.data.outputs.version }}
+        run: |
+          cd installer
+          for arch in x86_64 aarch64; do
+            setup="magpie-dioxus-$version-windows-$arch-setup.exe"
+            printf '%s  %s\n' "$(sha256sum < "$setup" | cut -d' ' -f1)" "$setup" > "$setup.sha256"
+            cat "$setup.sha256"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-windows
+          path: installer/
+
+  # Each installer on its architecture, as someone would use it: a silent
+  # install (with the WebView2 runtime if the runner lacks it), the app
+  # started from where the shortcut points, and a silent uninstall, which
+  # keeps the app's folder (D45).
+  windows-smoke:
+    needs: [data, windows-installer]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-latest
+          - arch: aarch64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-windows
+          path: installer
+      - name: Install, start, uninstall
+        shell: pwsh
+        env:
+          version: ${{ needs.data.outputs.version }}
+        run: |
+          $setup = (Resolve-Path "installer\magpie-dioxus-$env:version-windows-${{ matrix.arch }}-setup.exe").Path
+          $log = "$env:RUNNER_TEMP\setup.log"
+          $process = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { Get-Content $log; throw "setup exited with $($process.ExitCode)" }
+
+          $app = "$env:LOCALAPPDATA\Programs\MAGPIE Dioxus"
+          $exe = "$app\magpie-dioxus.exe"
+          $root = "$env:LOCALAPPDATA\MAGPIE Dioxus"
+          foreach ($file in $exe, "$app\WebView2Loader.dll", "$app\data\lexica\CSW24.kwg", "$app\data\xs\english-v1\CSW24.kwg") {
+            if (-not (Test-Path $file)) { throw "setup put nothing at $file" }
+          }
+          if (-not (Get-ChildItem "$app\assets\*.css")) { throw "setup installed no assets" }
+          $shortcut_path = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\MAGPIE Dioxus.lnk"
+          $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut_path)
+          if ($shortcut.TargetPath -ne $exe) { throw "the shortcut runs $($shortcut.TargetPath)" }
+
+          $running = Start-Process $exe -PassThru
+          Start-Sleep -Seconds 40
+          if ($running.HasExited) { throw "the app exited with $($running.ExitCode)" }
+          Get-ChildItem -Recurse $root -Depth 1 | Select-Object -First 40 | ForEach-Object { $_.FullName }
+          foreach ($file in "$root\settings.json", "$root\autosave\current.json", "$root\webview") {
+            if (-not (Test-Path $file)) { throw "the app wrote nothing at $file" }
+          }
+          if (Test-Path "$env:LOCALAPPDATA\magpie-dioxus") { throw "WebView2 kept its data outside $root" }
+          Get-Process magpie-dioxus -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+
+          $process = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "the uninstaller exited with $($process.ExitCode)" }
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+          if (Test-Path $exe) { throw "the uninstaller left $exe" }
+          if (Test-Path $shortcut_path) { throw "the uninstaller left the shortcut" }
+          if (-not (Test-Path "$root\settings.json")) { throw "a silent uninstall deleted $root" }
+
+  # Only a pushed vX.Y.Z tag publishes, into the release once it is out of
+  # draft: release.py publishes it when the command line's files are there,
+  # and a tag pushed by hand gets one from the command line's workflows.
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, macos, windows-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gui-*
+          path: release
+          merge-multiple: true
+      - name: Wait for the release to be published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          for minute in $(seq 1 340); do
+            draft=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null || echo missing)
+            if [ "$draft" = false ]; then
+              exit 0
+            fi
+            if [ $((minute % 30)) = 1 ]; then
+              echo "$tag: ${draft/true/a draft}; waiting"
+            fi
+            sleep 60
+          done
+          echo "::error::$tag was not published in time; rerun this job once it is"
+          exit 1
+      - name: Attach the packages to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          version="${tag#v}"
+          assets=()
+          for name in linux-x86_64.deb linux-aarch64.deb macos-universal.dmg \
+                      windows-x86_64-setup.exe windows-aarch64-setup.exe; do
+            package="release/magpie-dioxus-$version-$name"
+            assets+=("$package" "$package.sha256")
+          done
+          # No --clobber, as in release-windows.yml: a rerun cannot silently
+          # replace a published file.
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" "${assets[@]}"
