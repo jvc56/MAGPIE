@@ -31,8 +31,9 @@ pub fn App() -> Element {
     use_effect(move || {
         let cursor = *state.cursor.read();
         let play = *state.play.read();
+        let start_owners = state.start_owners.read().clone();
         if let Some(record) = state.record.read().as_ref() {
-            crate::persist::save_autosave(record, cursor, play);
+            crate::persist::save_autosave(record, cursor, play, start_owners);
         }
     });
     use_effect(move || {
@@ -52,9 +53,14 @@ pub fn App() -> Element {
             div { class: "workspace",
                 LeftPanel {}
                 section { class: "center",
-                    MoveBox {}
-                    Board {}
-                    RackBar {}
+                    if state.editing.read().is_some() {
+                        Board {}
+                        crate::components::edit_panel::EditPanel {}
+                    } else {
+                        MoveBox {}
+                        Board {}
+                        RackBar {}
+                    }
                 }
                 SidePanel {}
             }

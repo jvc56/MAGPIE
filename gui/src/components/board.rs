@@ -43,9 +43,18 @@ fn last_move_squares(before: Option<&Position>, after: &Position) -> Vec<(usize,
 pub fn Board() -> Element {
     let state = use_context::<AppState>();
     let layout = BoardLayout::standard();
-    let position = state.position();
+    // Editing shows the position being edited, with its cursor, and
+    // nothing of the game's.
+    let editing = state.editing.read().clone();
+    let position = match &editing {
+        Some(edit) => Some(edit.position.clone()),
+        None => state.position(),
+    };
+    let edit_cursor = editing.as_ref().and_then(|edit| edit.cursor);
     let cursor = *state.cursor.read();
-    let previous = if cursor > 0 {
+    let previous = if editing.is_some() {
+        None
+    } else if cursor > 0 {
         state
             .record
             .read()
@@ -58,22 +67,41 @@ pub fn Board() -> Element {
     let premium_labels = state.settings.read().premium_labels;
     // Who played each tile: 0, 1, or -1 when unknown (a game that starts
     // from a position).
-    let owners = state
-        .record
-        .read()
-        .as_ref()
-        .and_then(|record| record.positions.get(cursor))
-        .map(|snapshot| snapshot.owners.clone())
-        .unwrap_or_default();
+    let owners = match &editing {
+        Some(edit) => edit.position.owners(),
+        None => state
+            .record
+            .read()
+            .as_ref()
+            .and_then(|record| record.positions.get(cursor))
+            .map(|snapshot| snapshot.owners.clone())
+            .unwrap_or_default(),
+    };
     let players = state
         .record
         .read()
         .as_ref()
         .map(|record| record.players.clone())
         .unwrap_or_default();
-    let draft = state.draft.read().clone();
-    let typing = *state.typing.read();
-    let preview = state.selected_choice();
+    let draft = if editing.is_some() {
+        Vec::new()
+    } else {
+        state.draft.read().clone()
+    };
+    let typing = match edit_cursor {
+        Some((row, col, direction)) => Some(crate::entry::TypingCursor {
+            row,
+            col,
+            direction,
+        }),
+        None if editing.is_some() => None,
+        None => *state.typing.read(),
+    };
+    let preview = if editing.is_some() {
+        None
+    } else {
+        state.selected_choice()
+    };
     // The selected play, or an endgame line through the moves chosen:
     // each tile with who plays it and at which move of the line.
     let line_preview = state.line_preview.read().clone();
@@ -165,6 +193,9 @@ pub fn Board() -> Element {
                     .filter(|owner| *owner < 2);
                 if let Some(owner) = owner {
                     class.push_str(&format!(" owner-{owner}"));
+                }
+                if edit_cursor.is_some_and(|(at_row, at_col, _)| (at_row, at_col) == (row, col)) {
+                    class.push_str(" edit-cursor");
                 }
                 let played_by = owner
                     .and_then(|owner| players.get(owner))
@@ -268,6 +299,22 @@ pub fn Board() -> Element {
                 if event.modifiers().ctrl() || event.modifiers().meta() || event.modifiers().alt() {
                     return;
                 }
+                if state.editing.read().is_some() {
+                    let key = match event.key() {
+                        Key::Character(text) => text,
+                        Key::Backspace => "Backspace".into(),
+                        Key::Delete => "Delete".into(),
+                        Key::ArrowLeft => "ArrowLeft".into(),
+                        Key::ArrowRight => "ArrowRight".into(),
+                        Key::ArrowUp => "ArrowUp".into(),
+                        Key::ArrowDown => "ArrowDown".into(),
+                        _ => return,
+                    };
+                    if state.edit_key(&key) {
+                        event.prevent_default();
+                    }
+                    return;
+                }
                 let key = match event.key() {
                     Key::Character(text) => text,
                     Key::Escape => "Escape".into(),
@@ -297,7 +344,13 @@ pub fn Board() -> Element {
                                     "aria-label": "{square.label}",
                                     "data-row": "{row}",
                                     "data-col": "{col}",
-                                    onclick: move |_| state.tap_square(row, col),
+                                    onclick: move |_| {
+                                        if state.editing.read().is_some() {
+                                            state.edit_tap(row, col);
+                                        } else {
+                                            state.tap_square(row, col);
+                                        }
+                                    },
                                     if let Some(arrow) = square.arrow {
                                         span { class: "arrow", "aria-hidden": "true", "{arrow}" }
                                     } else {

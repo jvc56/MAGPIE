@@ -197,7 +197,7 @@ fn OpenGcgDialog() -> Element {
     let recent = state.recent.read().clone();
     rsx! {
         h2 { "Open a game" }
-        p { class: "muted small", "Choose a GCG file, or paste its text." }
+        p { class: "muted small", "Choose a GCG file, or paste a GCG or a CGP position." }
         input {
             r#type: "file",
             accept: ".gcg,text/plain",
@@ -423,11 +423,38 @@ fn ShareDialog() -> Element {
         } else {
             p { class: "muted small", "Share links work for English lexica only." }
         }
+        div { class: "actions start",
+            button {
+                title: "The position as CGP text; who played each tile isn't part of it",
+                onclick: move |_| async move {
+                    let Some(position) = state.position() else { return };
+                    let lexicon = state
+                        .record
+                        .read()
+                        .as_ref()
+                        .map(|record| record.lexicon.clone())
+                        .unwrap_or_default();
+                    let mut position = position;
+                    let rack = magpie_client::types::split_letters(&state.rack.read());
+                    if !rack.is_empty() {
+                        position.racks[position.on_turn] = rack;
+                    }
+                    let cgp = format!("{} lex {lexicon};", position.to_cgp());
+                    link.set(cgp.clone());
+                    status.set(if crate::platform::copy_text(cgp).await {
+                        "CGP copied.".into()
+                    } else {
+                        "Couldn't copy: select the text and copy it.".into()
+                    });
+                },
+                "Copy CGP"
+            }
+        }
         if !link.read().is_empty() {
             input {
                 class: "mono",
                 readonly: true,
-                "aria-label": "Share link",
+                "aria-label": "Share link or CGP",
                 value: "{link}",
                 onfocus: move |_| {
                     document::eval("document.activeElement?.select?.()");

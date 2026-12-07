@@ -292,6 +292,11 @@ pub struct AppState {
     /// An endgame line shown on the board through some of its moves: the
     /// line's first move (`ucgi`) and how many moves.
     pub line_preview: Signal<Option<(String, usize)>>,
+    /// The position being edited, if any (editor.rs).
+    pub editing: Signal<Option<crate::editor::PositionEdit>>,
+    /// Who played the tiles of an edited position's start, which its CGP
+    /// can't say.
+    pub start_owners: Signal<Option<Vec<Vec<i8>>>>,
 }
 
 /// A game as it was before a change, and the turn shown.
@@ -333,6 +338,8 @@ impl AppState {
             game_undo: Signal::new(Vec::new()),
             recent: Signal::new(crate::library::load_recent()),
             line_preview: Signal::new(None),
+            editing: Signal::new(None),
+            start_owners: Signal::new(None),
             peg_resumable: Signal::new(None),
             saved: Signal::new(std::collections::HashMap::new()),
             review: Signal::new(None),
@@ -408,12 +415,22 @@ impl AppState {
     pub(crate) fn show_new_record(mut self, record: GameRecord, cursor: usize) {
         self.remember_recent();
         self.game_undo.set(Vec::new());
+        self.start_owners.set(None);
+        self.editing.set(None);
         self.set_record(record, cursor);
     }
 
     /// Shows `record` at `cursor`; a change to the game shown keeps what it
     /// replaced first (`remember_game`).
     pub(crate) fn set_record(mut self, record: GameRecord, cursor: usize) {
+        // An edited start's owners, which every update from the engine
+        // forgets.
+        let record = match self.start_owners.read().as_ref() {
+            Some(owners) if record.gcg.contains("#cgp ") => {
+                crate::editor::with_start_owners(record, owners)
+            }
+            _ => record,
+        };
         let lexicon = record.lexicon.clone();
         let lexicon_changed = *self.distribution_lexicon.read() != lexicon;
         self.record.set(Some(record));
@@ -493,6 +510,7 @@ impl AppState {
             match engine.import_gcg(&saved.gcg, &saved.lexicon, None).await {
                 Ok(mut record) => {
                     self.busy.set(false);
+                    self.start_owners.set(saved.start_owners);
                     // A game against MAGPIE goes on from both racks.
                     if let (Some(session), Some(cgp)) = (saved.play, saved.last_cgp) {
                         if let Some(last) = record.positions.last_mut() {
@@ -516,6 +534,19 @@ impl AppState {
     /// Opens a game from its GCG text, from `source` (a file's name, or
     /// pasted), logging each step (diagnostics.rs).
     pub fn open_gcg(mut self, text: String, source: String) {
+        // A pasted CGP opens as a game that starts there.
+        let text = if crate::editor::looks_like_cgp(&text) {
+            let lexicon = GameRecord::cgp_lexicon(&text)
+                .unwrap_or_else(|| self.settings.read().lexicon.clone());
+            let players = self.settings.read().players.clone();
+            GameRecord::gcg_from_position(
+                &text,
+                &lexicon,
+                [players[0].as_str(), players[1].as_str()],
+            )
+        } else {
+            text
+        };
         let Some(engine) = self.engine() else {
             self.log_gcg("load.no-engine", serde_json::Value::Null);
             self.gcg_error.set(Some(
@@ -1137,7 +1168,7 @@ impl AppState {
     }
 
     /// Keeps the game as it was before a change, for Undo game change.
-    fn remember_game(mut self, before: GameUndo) {
+    pub(crate) fn remember_game(mut self, before: GameUndo) {
         let mut undo = self.game_undo.write();
         undo.push(before);
         let excess = undo.len().saturating_sub(GAME_UNDO_LIMIT);

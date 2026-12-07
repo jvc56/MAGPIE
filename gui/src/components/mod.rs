@@ -1,6 +1,7 @@
 pub mod board;
 pub mod choices;
 pub mod dialogs;
+pub mod edit_panel;
 pub mod history;
 pub mod peg_outcomes;
 pub mod rack;

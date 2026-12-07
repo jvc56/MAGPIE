@@ -1136,3 +1136,41 @@ pre.log {
 .square.tile.preview.line.owner-1 {
   box-shadow: inset 0 0 0 2px var(--owner-1);
 }
+
+/* Editing a position: its controls under the board, and the square typed
+   letters go to. */
+.edit-panel {
+  padding: 10px 0;
+}
+
+.edit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.edit-grid fieldset {
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 0;
+}
+
+.edit-grid label {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.edit-grid label.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.square.edit-cursor {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

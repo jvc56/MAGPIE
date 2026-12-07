@@ -1,4 +1,4 @@
-use crate::letters::split_letters;
+use crate::letters::{join_letters, split_letters};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -96,6 +96,80 @@ impl Position {
 
     pub fn is_empty(&self) -> bool {
         self.board.iter().flatten().all(Option::is_none)
+    }
+
+    /// An empty board of `dim` squares a side, player 0 on turn.
+    pub fn empty(dim: usize) -> Position {
+        Position {
+            board: vec![vec![None; dim]; dim],
+            racks: [Vec::new(), Vec::new()],
+            scores: [0, 0],
+            on_turn: 0,
+            zero_turns: 0,
+        }
+    }
+
+    /// The position as a CGP, the player on turn's rack and score first
+    /// (`from_cgp`'s inverse; who played each tile isn't part of it).
+    pub fn to_cgp(&self) -> String {
+        let rows: Vec<String> = self
+            .board
+            .iter()
+            .map(|row| {
+                let mut text = String::new();
+                let mut empty = 0;
+                for square in row {
+                    match square {
+                        None => empty += 1,
+                        Some(tile) => {
+                            if empty > 0 {
+                                text.push_str(&empty.to_string());
+                                empty = 0;
+                            }
+                            let letter = if tile.blank {
+                                tile.letter.to_lowercase()
+                            } else {
+                                tile.letter.clone()
+                            };
+                            text.push_str(&join_letters(&[letter]));
+                        }
+                    }
+                }
+                if empty > 0 {
+                    text.push_str(&empty.to_string());
+                }
+                text
+            })
+            .collect();
+        let on_turn = self.on_turn.min(1);
+        let other = 1 - on_turn;
+        format!(
+            "{} {}/{} {}/{} {}",
+            rows.join("/"),
+            join_letters(&self.racks[on_turn]),
+            join_letters(&self.racks[other]),
+            self.scores[on_turn],
+            self.scores[other],
+            self.zero_turns
+        )
+    }
+
+    /// Who played each square, as the engine writes it (-1 for nobody or
+    /// unknown).
+    pub fn owners(&self) -> Vec<Vec<i8>> {
+        self.board
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|square| {
+                        square
+                            .as_ref()
+                            .and_then(|tile| tile.owner)
+                            .map_or(-1, |owner| owner as i8)
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
     /// The letters on the board, blanks as `?`, for counting unseen tiles.
@@ -276,6 +350,24 @@ mod tests {
         assert!(position.tile(0, 2).unwrap().blank);
         assert_eq!(position.racks[0], vec!["QU", "A", "?"]);
         assert_eq!(position.scores, [1, 2]);
+    }
+
+    #[test]
+    fn writes_the_cgp_it_reads() {
+        for cgp in [
+            "15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15 AB?/CD 66/12 1",
+            "15/15/15/15/15/15/15/3[CH]A[ll]E8/15/15/15/15/15/15/15 [LL]X/ 0/0 0",
+            "15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0",
+        ] {
+            for on_turn in 0..2 {
+                let position = Position::from_cgp(cgp, on_turn, None).unwrap();
+                assert_eq!(position.to_cgp(), cgp);
+            }
+        }
+        let mut empty = Position::empty(15);
+        empty.on_turn = 1;
+        empty.scores = [10, 20];
+        assert!(empty.to_cgp().ends_with(" / 20/10 0"));
     }
 
     #[test]

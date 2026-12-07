@@ -11,6 +11,12 @@ pub fn MenuBar() -> Element {
             button { onclick: move |_| dialog.set(Some(Dialog::OpenGcg)), "Open GCG…" }
             button { onclick: move |_| dialog.set(Some(Dialog::ExportGcg)), "Export GCG…" }
             button { onclick: move |_| dialog.set(Some(Dialog::Share)), "Share…" }
+            button {
+                disabled: state.editing.read().is_some() || state.play.read().is_some(),
+                title: "Edit the board, racks and scores, and start from there",
+                onclick: move |_| state.start_edit(),
+                "Edit position"
+            }
             button { onclick: move |_| state.challenge(), "Challenge last move" }
             span { class: "spacer" }
             button { onclick: move |_| dialog.set(Some(Dialog::About)), "About" }

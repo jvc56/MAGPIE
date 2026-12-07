@@ -40,6 +40,9 @@ pub struct Autosave {
     pub play: Option<PlaySession>,
     #[serde(default)]
     pub last_cgp: Option<String>,
+    /// Who played an edited start's tiles (editor.rs).
+    #[serde(default)]
+    pub start_owners: Option<Vec<Vec<i8>>>,
 }
 
 /// The saved settings; the defaults when there are none or they can't be
@@ -60,13 +63,19 @@ pub fn load_autosave() -> Option<Autosave> {
     serde_json::from_str(&platform::load_text(AUTOSAVE)?).ok()
 }
 
-pub fn save_autosave(record: &GameRecord, cursor: usize, play: Option<PlaySession>) {
+pub fn save_autosave(
+    record: &GameRecord,
+    cursor: usize,
+    play: Option<PlaySession>,
+    start_owners: Option<Vec<Vec<i8>>>,
+) {
     let autosave = Autosave {
         lexicon: record.lexicon.clone(),
         gcg: record.gcg.clone(),
         cursor,
         play,
         last_cgp: play.and_then(|_| Some(record.positions.last()?.cgp.clone())),
+        start_owners,
     };
     if let Ok(text) = serde_json::to_string(&autosave) {
         platform::save_text(AUTOSAVE, &text);
