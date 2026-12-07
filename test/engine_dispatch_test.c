@@ -185,6 +185,33 @@ static void test_engine_sim(MagpieEngine *engine) {
   assert(strings_equal(events, "[]"));
   free(events);
 
+  // A time limit that counts the inference: the sim reports how long the
+  // inference took, and the two together keep to about the limit.
+  char *timed = request_with_game(
+      "{\"id\":24,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":100000000,\"seconds\":1,\"seed\":3,\"inference\":true,"
+      "\"timeLimitIncludesInference\":true",
+      "}");
+  assert_reply_has(engine, timed, "\"started\":true");
+  free(timed);
+  saw_snapshot = false;
+  finished = poll_until_finished(engine, &saw_snapshot);
+  const char *inference_field = strstr(finished, "\"inferenceSeconds\":");
+  const char *seconds_field = strstr(finished, "\"seconds\":");
+  if (!inference_field || !seconds_field) {
+    log_fatal("a timed sim lacks its times: %s", finished);
+  }
+  const double inference_seconds =
+      strtod(inference_field + strlen("\"inferenceSeconds\":"), NULL);
+  const double sim_seconds =
+      strtod(seconds_field + strlen("\"seconds\":"), NULL);
+  if (inference_seconds + sim_seconds > 1.5) {
+    log_fatal("inference %.2f s and sim %.2f s overran a 1 s limit: %s",
+              inference_seconds, sim_seconds, finished);
+  }
+  free(finished);
+
   // A long sim, stopped.
   char *long_sim = request_with_game(
       "{\"id\":22,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","

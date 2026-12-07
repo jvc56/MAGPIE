@@ -250,6 +250,14 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
       sb, "seconds",
       bai_result_get_elapsed_seconds(sim_results_get_bai_result(sim_results)),
       first);
+  // How long the inference before the sim took, which a time limit that
+  // counts it (-tliminfer) spends first.
+  const InferenceResults *inference = config_get_inference_results(config);
+  if (sim_results_get_num_infer_leaves(sim_results) > 0) {
+    json_write_double_field(sb, "inferenceSeconds",
+                            inference_results_get_elapsed_seconds(inference),
+                            first);
+  }
   json_write_array_start(sb, "plays", first);
   if (sim_results_lock_and_sort_display_simmed_plays(sim_results)) {
     const Board *board = game_get_board(config_get_game(config));
@@ -1258,11 +1266,13 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   free(magpie_get_and_clear_error(engine->analysis));
   char *settings = get_formatted_string(
       "set -lex %s -wmp %s -rit %s -pegadjust auto -inftemps auto -threads %d "
-      "-sinfer %s -scensus %s",
+      "-sinfer %s -scensus %s -tliminfer %s",
       lexicon, engine->wmp, engine->rit, engine->threads,
       json_get_bool_or(request, "inference", engine->inference) ? "true"
                                                                 : "false",
-      engine->census ? "true" : "false");
+      engine->census ? "true" : "false",
+      json_get_bool_or(request, "timeLimitIncludesInference", false) ? "true"
+                                                                     : "false");
   if (peg) {
     // Outcomes kept (the default) give each move's draw outcomes and the
     // checkpoint a resumed solve carries on from.

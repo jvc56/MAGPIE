@@ -81,6 +81,9 @@ typedef struct SimArgs {
   // (see sim_args_set_bag_cycle_bai_options). sim_args_fill clears it; the
   // config turns it on by default.
   bool bag_cycle;
+  // Whether the time limit counts the inference before the sim, which then
+  // gets what is left of it, and at least a moment. sim_args_fill clears it.
+  bool time_limit_includes_inference;
   // Whether a census of the position steers the rollouts' move generation
   // (see census_rollout.h): the same moves, found faster. sim_args_fill
   // clears it.
@@ -180,6 +183,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->utility_spread_scale = utility_spread_scale;
   sim_args->use_margin_forecast = use_margin_forecast;
   sim_args->bag_cycle = false;
+  sim_args->time_limit_includes_inference = false;
   sim_args->use_census_rollout = false;
   lamc_args_set_defaults(&sim_args->lamc_args);
   rlamc_args_set_defaults(&sim_args->rlamc_args);

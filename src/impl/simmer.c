@@ -282,6 +282,10 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     (*sim_ctx)->protected_capacity = 0;
   }
 
+  // With -tliminfer, the inference spends the time limit first; the sim
+  // gets what is left, and at least a moment (D47).
+  const double limit_before_inference =
+      sim_args->bai_options.time_limit_seconds;
   uint64_t num_infer_leaves = 0;
   if (sim_args->use_inference) {
     if (!sim_args->use_precomputed_inference) {
@@ -307,6 +311,15 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     num_infer_leaves =
         stat_get_num_unique_samples(inference_results_get_equity_values(
             sim_args->inference_results, INFERENCE_TYPE_LEAVE));
+    if (sim_args->time_limit_includes_inference && limit_before_inference > 0 &&
+        !sim_args->use_precomputed_inference) {
+      const double time_left =
+          limit_before_inference -
+          inference_results_get_elapsed_seconds(sim_args->inference_results);
+      sim_args->bai_options.time_limit_seconds =
+          time_left > SIM_LAMC_MIN_TIME_LEFT ? time_left
+                                             : SIM_LAMC_MIN_TIME_LEFT;
+    }
   }
 
   // The LAMC gate counts the real bag: the bag object also holds the
@@ -413,8 +426,8 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     sim_args->bai_options.num_arm_avoid_prune = original_num_arm_avoid_prune;
     sim_args->seed = original_seed;
     sim_args->bai_options.sample_limit = original_lamc_sample_limit;
-    sim_args->bai_options.time_limit_seconds = original_time_limit;
   }
+  sim_args->bai_options.time_limit_seconds = limit_before_inference;
 }
 
 void simulate_without_ctx(SimArgs *sim_args, SimResults *sim_results,

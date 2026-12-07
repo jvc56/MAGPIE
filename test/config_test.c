@@ -98,6 +98,9 @@ void test_config_load_error_cases(void) {
   test_config_load_error(config, "set -hr off",
                          ERROR_STATUS_CONFIG_LOAD_MALFORMED_BOOL_ARG,
                          error_stack);
+  test_config_load_error(config, "set -tliminfer on",
+                         ERROR_STATUS_CONFIG_LOAD_MALFORMED_BOOL_ARG,
+                         error_stack);
   test_config_load_error(config, "set -seed -2",
                          ERROR_STATUS_CONFIG_LOAD_MALFORMED_INT_ARG,
                          error_stack);

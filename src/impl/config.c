@@ -404,6 +404,9 @@ struct Config {
   bool sim_with_inference;
   bool sim_margin_forecast;
   bool sim_bag_cycle;
+  // -tliminfer: whether a sim's time limit (-tlim) counts the inference
+  // before it. Off, as the limit has always meant only the sim.
+  bool sim_time_limit_includes_inference;
   // -scensus: true or false, or auto (sim_census_rollout_auto, with
   // sim_census_rollout set), which steers a sim's rollouts with the census
   // when it fits in this machine's memory and the sim's rollouts pay for its
@@ -3325,6 +3328,15 @@ static void help_entry_fill(const Config *config, int token,
              "The projection feeds the equity and the spread term "
              "of the utility blend.";
       break;
+    case ARG_TOKEN_SIM_TIME_LIMIT_INCLUDES_INFERENCE:
+      usages[0] = "<true_or_false>";
+      examples[0] = "true";
+      examples[1] = "false";
+      text = "Specifies whether a simulation's time limit counts the "
+             "inference before it. When inference uses up the limit, the "
+             "simulation still gets a moment, as after a LAMC search. Off by "
+             "default: the time limit counts only the simulation.";
+      break;
     case ARG_TOKEN_SIM_BAG_CYCLE:
       usages[0] = "<true_or_false>";
       examples[0] = "true";
@@ -4815,6 +4827,8 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
       config->utility_w_spread, config->utility_spread_scale,
       config->sim_margin_forecast, &inference_args, sim_args);
   sim_args->bag_cycle = config->sim_bag_cycle;
+  sim_args->time_limit_includes_inference =
+      config->sim_time_limit_includes_inference;
   sim_args->use_census_rollout = config->sim_census_rollout;
   config_set_sim_args_lamc(config, config->sim_lamc, sim_args);
   config_set_sim_args_rlamc(config, &config->sim_rlamc,
@@ -16276,6 +16290,12 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  config_load_bool(config, ARG_TOKEN_SIM_TIME_LIMIT_INCLUDES_INFERENCE,
+                   &config->sim_time_limit_includes_inference, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   config_load_rollout_search(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
@@ -18355,6 +18375,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_SIM_WITH_INFERENCE, "sinfer", 1, 1);
   arg(ARG_TOKEN_SIM_MARGIN_FORECAST, "smargin", 1, 1);
   arg(ARG_TOKEN_SIM_BAG_CYCLE, "sbagcycle", 1, 1);
+  arg(ARG_TOKEN_SIM_TIME_LIMIT_INCLUDES_INFERENCE, "tliminfer", 1, 1);
   arg(ARG_TOKEN_SIM_CENSUS_ROLLOUT, "scensus", 1, 1);
   arg(ARG_TOKEN_LAMC, "lamc", 1, 1);
   arg(ARG_TOKEN_LAMC_POOL, "lamcpool", 1, 1);
@@ -18605,6 +18626,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->pat_label_plies = 1;
   config->sim_margin_forecast = false;
   config->sim_bag_cycle = true;
+  config->sim_time_limit_includes_inference = false;
   config->p1_sim_plies = 0;
   config->p2_sim_plies = 0;
   config->p1_num_plays = config->num_plays;
@@ -19601,6 +19623,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_SIM_BAG_CYCLE:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->sim_bag_cycle);
+      break;
+    case ARG_TOKEN_SIM_TIME_LIMIT_INCLUDES_INFERENCE:
+      config_add_bool_setting_to_string_builder(
+          config, sb, arg_token, config->sim_time_limit_includes_inference);
       break;
     case ARG_TOKEN_SIM_CENSUS_ROLLOUT:
       // Auto as auto, as the table options are saved: what it decides

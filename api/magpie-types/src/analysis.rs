@@ -29,6 +29,10 @@ pub struct SimParams {
     /// Moves added to the candidates and never pruned.
     #[serde(default)]
     pub keep: Vec<String>,
+    /// Whether `seconds` counts the inference before the sim, which then
+    /// gets what is left, and at least a moment (D42, D47).
+    #[serde(default)]
+    pub time_limit_includes_inference: bool,
 }
 
 impl Default for SimParams {
@@ -44,6 +48,7 @@ impl Default for SimParams {
             played: None,
             moves: Vec::new(),
             keep: Vec::new(),
+            time_limit_includes_inference: false,
         }
     }
 }
@@ -291,6 +296,10 @@ pub struct AnalysisSnapshot {
     pub peg: Option<PegStatus>,
     /// An inference's result, once it has finished.
     pub inference: Option<Inference>,
+    /// How long a sim's inference took, which a time limit that counts it
+    /// spends first.
+    #[serde(default)]
+    pub inference_seconds: Option<f64>,
 }
 
 impl AnalysisSnapshot {

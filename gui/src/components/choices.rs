@@ -75,6 +75,15 @@ pub fn ChoicesPanel() -> Element {
                             "{settings.plies} plies · {sim.iterations} iterations · {sim.seconds:.1} s"
                         }
                     }
+                    // Inference spends a sim's time limit first (D47).
+                    if let Some(inferred) = sim
+                        .inference_seconds
+                        .filter(|inferred| sim.limit_seconds > 0 && *inferred >= sim.limit_seconds as f64)
+                    {
+                        div { class: "muted small", role: "status",
+                            "Inference took {inferred:.1} s, past the {sim.limit_seconds} s limit, so the sim had only a moment."
+                        }
+                    }
                 }
                 if can_continue {
                     div { class: "continue",

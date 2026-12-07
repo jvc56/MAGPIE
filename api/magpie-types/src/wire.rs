@@ -88,6 +88,9 @@ pub enum Request {
         /// A sim's: whether to infer first; the engine's setting when absent.
         #[serde(skip_serializing_if = "Option::is_none")]
         inference: Option<bool>,
+        /// A sim's: whether `seconds` counts the inference before it.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        time_limit_includes_inference: bool,
         /// The move played here, in review.
         #[serde(skip_serializing_if = "Option::is_none")]
         played: Option<String>,
@@ -199,6 +202,8 @@ pub struct WireEvent {
     #[serde(default)]
     pub inference: Option<Inference>,
     #[serde(default)]
+    pub inference_seconds: Option<f64>,
+    #[serde(default)]
     pub status: String,
     #[serde(default)]
     pub lines: Vec<EndgameLine>,
@@ -255,6 +260,7 @@ impl WireEvent {
             endgame,
             peg,
             inference: self.inference,
+            inference_seconds: self.inference_seconds,
         };
         match self.event.as_str() {
             "snapshot" => AnalysisEvent::Snapshot(snapshot),

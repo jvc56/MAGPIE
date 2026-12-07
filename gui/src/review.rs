@@ -288,6 +288,7 @@ impl AppState {
                 seed: crate::state::next_seed(self.sim_seed),
                 rack,
                 played,
+                time_limit_includes_inference: true,
                 ..SimParams::default()
             }),
         };

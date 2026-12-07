@@ -40,6 +40,9 @@
 //              a sim, endgame or peg also takes played ("8D RETAINS", "ex
 //              ABC" or "pass", played-through tiles written as letters): the
 //              move played there, kept a candidate to the end
+//              A sim's "timeLimitIncludesInference": true makes "seconds"
+//              count the inference before it (-tliminfer); its snapshots
+//              give "inferenceSeconds".
 //              -> started, or queued when an
 //              analysis is running: that one is stopped, and this one starts
 //              once it finishes (replacing any request already queued)

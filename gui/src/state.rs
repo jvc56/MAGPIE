@@ -149,6 +149,10 @@ pub struct SimStatus {
     pub paused: bool,
     /// How the last sim ended, when it has.
     pub ended: Option<String>,
+    /// A sim's time limit, which counts its inference, and how long the
+    /// inference took (D47).
+    pub limit_seconds: u64,
+    pub inference_seconds: Option<f64>,
 }
 
 /// The colour theme (D39).
@@ -685,6 +689,7 @@ impl AppState {
             seed: next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
             played: self.played().map(|played| played.text),
+            time_limit_includes_inference: true,
             ..SimParams::default()
         };
         self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));
@@ -811,9 +816,14 @@ impl AppState {
             None => {}
         }
         self.analysis_key.set(key);
+        let limit_seconds = match &request {
+            AnalysisRequest::Sim(params) if params.time_limit_includes_inference => params.seconds,
+            _ => 0,
+        };
         self.sim.set(SimStatus {
             kind,
             running: true,
+            limit_seconds,
             ..SimStatus::default()
         });
         self.tab.set(Tab::Choices);
@@ -970,6 +980,9 @@ impl AppState {
             let mut sim = self.sim.write();
             sim.iterations = iterations;
             sim.seconds = seconds;
+            if snapshot.inference_seconds.is_some() {
+                sim.inference_seconds = snapshot.inference_seconds;
+            }
         }
         let name = self.sim.read().kind.name();
         let ended = match event {
