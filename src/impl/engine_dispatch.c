@@ -12,6 +12,8 @@
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/inference_results.h"
+#include "../ent/leave_rack.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/player.h"
@@ -53,6 +55,8 @@ enum {
   MAGPIE_ENGINE_DEFAULT_ENDGAME_LINES = 5,
   // A pre-endgame ranking lists no more plays than this.
   MAGPIE_ENGINE_MAX_PEG_ROWS = 30,
+  // An inference lists no more leaves than this.
+  MAGPIE_ENGINE_MAX_INFERRED_LEAVES = 50,
 };
 
 // A sim with no iteration limit runs until stopped or out of time; the engine
@@ -64,6 +68,7 @@ typedef enum {
   ANALYSIS_KIND_SIM,
   ANALYSIS_KIND_ENDGAME,
   ANALYSIS_KIND_PEG,
+  ANALYSIS_KIND_INFER,
 } analysis_kind_t;
 
 static const char *analysis_kind_name(analysis_kind_t kind) {
@@ -72,6 +77,8 @@ static const char *analysis_kind_name(analysis_kind_t kind) {
     return "endgame";
   case ANALYSIS_KIND_PEG:
     return "peg";
+  case ANALYSIS_KIND_INFER:
+    return "infer";
   default:
     return "sim";
   }
@@ -86,6 +93,9 @@ static analysis_kind_t analysis_kind_from_name(const char *name) {
   }
   if (strings_equal(name, "peg")) {
     return ANALYSIS_KIND_PEG;
+  }
+  if (strings_equal(name, "infer")) {
+    return ANALYSIS_KIND_INFER;
   }
   return ANALYSIS_KIND_NONE;
 }
@@ -470,6 +480,118 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
   }
   json_write_array_end(sb);
   free(snapshot);
+}
+
+// Writes "seconds" and, once the inference has finished, "inference": what
+// the opponent played (their tiles and score, or how many they exchanged),
+// the leaves they most likely kept, best first (with what they exchanged, for
+// an exchange), and each letter's chance to be among them against its chance
+// in a random draw.
+static void write_inference(StringBuilder *sb, const Config *config,
+                            double seconds, bool done, bool *first) {
+  json_write_double_field(sb, "seconds", seconds, first);
+  InferenceResults *results = config_get_inference_results(config);
+  if (!done || !inference_results_get_valid_for_current_game_state(results)) {
+    return;
+  }
+  const LetterDistribution *ld = config_get_ld(config);
+  const int ld_size = ld_get_size(ld);
+  const int exchanged =
+      inference_results_get_target_number_of_tiles_exchanged(results);
+  const Rack *played = inference_results_get_target_played_tiles(results);
+  const Rack *known =
+      inference_results_get_target_known_unplayed_tiles(results);
+  const Rack *bag = inference_results_get_bag_as_rack(results);
+  const inference_stat_t type =
+      exchanged > 0 ? INFERENCE_TYPE_RACK : INFERENCE_TYPE_LEAVE;
+  const Stat *equity_values =
+      inference_results_get_equity_values(results, type);
+  const double total_weight = stat_get_total_weight(equity_values);
+  StringBuilder *text = string_builder_create();
+  json_write_raw_key(sb, "inference", first);
+  bool inner = true;
+  json_write_object_start(sb);
+  string_builder_add_rack(text, played, ld, false);
+  json_write_string_field(sb, "played", string_builder_peek(text), &inner);
+  string_builder_clear(text);
+  json_write_int_field(sb, "exchanged", exchanged, &inner);
+  json_write_int_field(
+      sb, "score", equity_to_int(inference_results_get_target_score(results)),
+      &inner);
+  json_write_int_field(sb, "racks",
+                       (int64_t)stat_get_num_samples(equity_values), &inner);
+  json_write_array_start(sb, "leaves", &inner);
+  const LeaveRackList *leaves = inference_results_get_leave_rack_list(results);
+  const int leave_count = leaves ? leave_rack_list_get_count(leaves) : 0;
+  Rack rack;
+  rack_set_dist_size(&rack, ld_size);
+  for (int leave_idx = 0;
+       leave_idx < leave_count && leave_idx < MAGPIE_ENGINE_MAX_INFERRED_LEAVES;
+       leave_idx++) {
+    const LeaveRack *leave = leave_rack_list_get_rack(leaves, leave_idx);
+    if (leave_idx > 0) {
+      string_builder_add_char(sb, ',');
+    }
+    bool leave_first = true;
+    json_write_object_start(sb);
+    leave_rack_get_leave(leave, &rack);
+    string_builder_add_rack(text, &rack, ld, false);
+    json_write_string_field(sb, "leave", string_builder_peek(text),
+                            &leave_first);
+    string_builder_clear(text);
+    if (exchanged > 0) {
+      leave_rack_get_exchanged(leave, &rack);
+      string_builder_add_rack(text, &rack, ld, false);
+      json_write_string_field(sb, "exchanged", string_builder_peek(text),
+                              &leave_first);
+      string_builder_clear(text);
+    }
+    json_write_double_field(
+        sb, "pct",
+        total_weight > 0 ? 100.0 * leave_rack_get_weight(leave) / total_weight
+                         : 0.0,
+        &leave_first);
+    json_write_int_field(sb, "draws", leave_rack_get_draws(leave),
+                         &leave_first);
+    json_write_double_field(sb, "equity",
+                            equity_to_double(leave_rack_get_equity(leave)),
+                            &leave_first);
+    json_write_object_end(sb);
+  }
+  json_write_array_end(sb);
+  json_write_array_start(sb, "letters", &inner);
+  const int tiles_played =
+      exchanged > 0 ? exchanged : rack_get_total_letters(played);
+  bool letter_written = false;
+  for (MachineLetter ml = 0; ml < ld_size; ml++) {
+    if (rack_get_letter(bag, ml) + rack_get_letter(known, ml) == 0) {
+      continue;
+    }
+    if (letter_written) {
+      string_builder_add_char(sb, ',');
+    }
+    letter_written = true;
+    bool letter_first = true;
+    json_write_object_start(sb);
+    string_builder_add_user_visible_letter(text, ld, ml);
+    json_write_string_field(sb, "letter", string_builder_peek(text),
+                            &letter_first);
+    string_builder_clear(text);
+    const double weight =
+        inference_results_get_weight_subtotal_sum_with_minimum(results, type,
+                                                               ml, 1);
+    json_write_double_field(
+        sb, "pct", total_weight > 0 ? 100.0 * weight / total_weight : 0.0,
+        &letter_first);
+    json_write_double_field(sb, "randomPct",
+                            100.0 * get_probability_for_random_minimum_draw(
+                                        bag, known, ml, 1, tiles_played),
+                            &letter_first);
+    json_write_object_end(sb);
+  }
+  json_write_array_end(sb);
+  json_write_object_end(sb);
+  string_builder_destroy(text);
 }
 
 // --- Validation ------------------------------------------------------------
@@ -983,6 +1105,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
       analysis_kind_from_name(string_or_empty(request, "kind"));
   const bool endgame = kind == ANALYSIS_KIND_ENDGAME;
   const bool peg = kind == ANALYSIS_KIND_PEG;
+  const bool infer = kind == ANALYSIS_KIND_INFER;
   const char *lexicon = string_or_empty(request, "lexicon");
   const char *rack = string_or_empty(request, "rack");
   const int max_plies = endgame ? MAX_VARIANT_LENGTH : MAGPIE_ENGINE_MAX_PLIES;
@@ -1036,7 +1159,9 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     position_at_event(config, json_get_int_or(request, "eventIndex", 0), rack,
                       errors);
   }
-  if (error_stack_is_empty(errors) && rack_is_empty(rack_on_turn(config))) {
+  // Inference reads the opponent's last play, not the rack on turn.
+  if (!infer && error_stack_is_empty(errors) &&
+      rack_is_empty(rack_on_turn(config))) {
     error_stack_push(errors, ERROR_STATUS_CONFIG_LOAD_MALFORMED_RACK_ARG,
                      string_duplicate("Enter a rack to analyze."));
   }
@@ -1048,17 +1173,22 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     return;
   }
   error_stack_destroy(errors);
-  char *command =
-      endgame ? string_duplicate("endgame")
-      : peg
-          ? string_duplicate("peg")
-          : get_formatted_string(
-                "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld "
-                "-seed %lld",
-                plies, num_plays,
-                (long long)(iterations > 0 ? iterations
-                                           : unlimited_sim_iterations),
-                (long long)seconds, (long long)seed);
+  char *command = NULL;
+  switch (kind) {
+  case ANALYSIS_KIND_ENDGAME:
+  case ANALYSIS_KIND_PEG:
+  case ANALYSIS_KIND_INFER:
+    command = string_duplicate(analysis_kind_name(kind));
+    break;
+  default:
+    command = get_formatted_string(
+        "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld "
+        "-seed %lld",
+        plies, num_plays,
+        (long long)(iterations > 0 ? iterations : unlimited_sim_iterations),
+        (long long)seconds, (long long)seed);
+    break;
+  }
   const cmd_exit_code started = magpie_run_async(engine->analysis, command);
   free(command);
   if (started != MAGPIE_SUCCESS) {
@@ -1168,6 +1298,11 @@ static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
   case ANALYSIS_KIND_ENDGAME:
     write_endgame_lines(sb, config, &first);
     break;
+  case ANALYSIS_KIND_INFER:
+    write_inference(sb, config,
+                    (double)(ctimer_monotonic_ns() - engine->started_ns) / 1e9,
+                    strings_equal(event, "finished"), &first);
+    break;
   case ANALYSIS_KIND_PEG:
     write_peg_plays(sb, config,
                     (double)(ctimer_monotonic_ns() - engine->started_ns) / 1e9,
@@ -1186,6 +1321,11 @@ static bool analysis_results_are_valid(const MagpieEngine *engine,
   if (engine->analysis_kind == ANALYSIS_KIND_ENDGAME) {
     return endgame_results_get_valid_for_current_game_state(
         config_get_endgame_results(config));
+  }
+  if (engine->analysis_kind == ANALYSIS_KIND_INFER) {
+    const InferenceResults *results = config_get_inference_results(config);
+    return inference_results_get_valid_for_current_game_state(results) &&
+           !inference_results_get_interrupted(results);
   }
   if (engine->analysis_kind == ANALYSIS_KIND_PEG) {
     // The solve reads the position it was given and nothing changes it.

@@ -49,6 +49,12 @@ pub fn Toolbar() -> Element {
                     }
                 } else {
                     button { class: "primary", disabled: !ready || busy, onclick: move |_| state.simulate(), "Simulate" }
+                    button {
+                        disabled: !ready || busy || cursor == 0,
+                        title: "Infer what the player who just moved kept, from their play",
+                        onclick: move |_| state.infer(),
+                        "Infer"
+                    }
                     if pre_endgame {
                         button {
                             disabled: !ready || busy,

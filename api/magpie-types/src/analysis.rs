@@ -67,11 +67,61 @@ pub struct PegParams {
     pub rack: Option<String>,
 }
 
+/// Inference settings: what the player who just moved most likely kept,
+/// from the play they made.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InferParams {}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AnalysisRequest {
     Sim(SimParams),
     Endgame(EndgameParams),
     Peg(PegParams),
+    Infer(InferParams),
+}
+
+/// A leave the inferred player may have kept.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InferredLeave {
+    pub leave: String,
+    /// For an exchange: the tiles thrown back.
+    #[serde(default)]
+    pub exchanged: Option<String>,
+    /// How likely, in percent.
+    pub pct: f64,
+    /// How many draws give it.
+    pub draws: u64,
+    /// Its leave value, in points.
+    pub equity: f64,
+}
+
+/// How likely a letter is among the inferred player's tiles.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LetterOdds {
+    pub letter: String,
+    /// The chance they kept at least one, in percent, given their play.
+    pub pct: f64,
+    /// The same chance for a random draw.
+    pub random_pct: f64,
+}
+
+/// What an inference found.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Inference {
+    /// The tiles they played, or empty for an exchange.
+    pub played: String,
+    /// How many they exchanged; 0 for a play.
+    pub exchanged: u32,
+    pub score: i32,
+    /// How many racks fit the play; 0 when none does (their play was far
+    /// from their best with every rack).
+    pub racks: u64,
+    pub leaves: Vec<InferredLeave>,
+    pub letters: Vec<LetterOdds>,
 }
 
 /// A move ranked by the pre-endgame solve.
@@ -181,12 +231,15 @@ pub struct AnalysisSnapshot {
     pub plays: Vec<SimPlay>,
     pub endgame: Option<EndgameStatus>,
     pub peg: Option<PegStatus>,
+    /// An inference's result, once it has finished.
+    pub inference: Option<Inference>,
 }
 
 impl AnalysisSnapshot {
     /// Whether it ranks anything yet.
     pub fn is_empty(&self) -> bool {
         self.plays.is_empty()
+            && self.inference.is_none()
             && self.peg.as_ref().is_none_or(|peg| peg.plays.is_empty())
             && self
                 .endgame

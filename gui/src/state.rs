@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 use magpie_client::types::{
-    join_letters, split_letters, typed_placement_tiles, EndgameLine, EndgameParams, PegParams, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
+    join_letters, split_letters, typed_placement_tiles, EndgameLine, EndgameParams, Inference, InferParams, PegParams, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
     EngineError, LexiconInfo, Move, Position, SimParams,
 };
 use crate::entry::{DraftTile, PendingBlank, TypingCursor};
@@ -98,6 +98,8 @@ pub enum AnalysisKind {
     Endgame,
     /// The pre-endgame solver, with 1 to 4 tiles in the bag.
     Peg,
+    /// What the player who just moved most likely kept.
+    Infer,
 }
 
 impl AnalysisKind {
@@ -106,6 +108,7 @@ impl AnalysisKind {
             AnalysisKind::Sim => "Simulation",
             AnalysisKind::Endgame => "Endgame",
             AnalysisKind::Peg => "Pre-endgame",
+            AnalysisKind::Infer => "Inference",
         }
     }
 }
@@ -197,6 +200,8 @@ pub struct AppState {
     pub rack: Signal<String>,
     pub move_text: Signal<String>,
     pub choices: Signal<Vec<Choice>>,
+    /// The last inference at this turn.
+    pub inference: Signal<Option<Inference>>,
     pub selected: Signal<Option<usize>>,
     pub analysis: Signal<Option<Rc<AnalysisHandle>>>,
     pub sim: Signal<SimStatus>,
@@ -228,6 +233,7 @@ impl AppState {
             rack: Signal::new(String::new()),
             move_text: Signal::new(String::new()),
             choices: Signal::new(Vec::new()),
+            inference: Signal::new(None),
             selected: Signal::new(None),
             analysis: Signal::new(None),
             sim: Signal::new(SimStatus::default()),
@@ -274,6 +280,7 @@ impl AppState {
             .unwrap_or_default();
         self.rack.set(rack);
         self.choices.set(Vec::new());
+        self.inference.set(None);
         self.selected.set(None);
         self.move_text.set(String::new());
         self.clear_draft();
@@ -462,6 +469,12 @@ impl AppState {
         Some(unseen.saturating_sub(7))
     }
 
+    /// Infers what the player who made the last play kept.
+    pub fn infer(mut self) {
+        self.inference.set(None);
+        self.run_analysis(AnalysisKind::Infer, AnalysisRequest::Infer(InferParams {}));
+    }
+
     /// Solves the pre-endgame at the cursor, within the time limit setting.
     pub fn solve_pre_endgame(self) {
         let rack = self.rack.read().clone();
@@ -525,7 +538,15 @@ impl AppState {
             AnalysisEvent::Stopped(Some(result)) => Some(result.snapshot.clone()),
             _ => None,
         };
-        if let Some(snapshot) = snapshot {
+        let inferring = self.sim.read().kind == AnalysisKind::Infer;
+        if let (true, Some(snapshot)) = (inferring, &snapshot) {
+            // An inference leaves the choices as they are.
+            if let Some(inference) = &snapshot.inference {
+                self.inference.set(Some(inference.clone()));
+            }
+            self.sim.write().seconds = snapshot.seconds;
+        }
+        if let (false, Some(snapshot)) = (inferring, snapshot) {
             let selected_move = self.selected.read().and_then(|index| {
                 self.choices
                     .read()

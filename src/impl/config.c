@@ -742,6 +742,10 @@ SimResults *config_get_sim_results(const Config *config) {
   return config->sim_results;
 }
 
+InferenceResults *config_get_inference_results(const Config *config) {
+  return config->inference_results;
+}
+
 EndgameResults *config_get_endgame_results(const Config *config) {
   return config->endgame_results;
 }

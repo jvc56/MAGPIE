@@ -6,8 +6,8 @@
 //! Over a pipe (the desktop engine process), each message is one line.
 
 use crate::analysis::{
-    AnalysisEvent, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameStatus, PegPlay,
-    PegStatus, SimPlay,
+    AnalysisEvent, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameStatus, Inference,
+    PegPlay, PegStatus, SimPlay,
 };
 use crate::error::EngineError;
 use crate::game::{GameRecord, GameUpdate, PositionSnapshot};
@@ -169,6 +169,8 @@ pub struct WireEvent {
     #[serde(default)]
     pub done: bool,
     #[serde(default)]
+    pub inference: Option<Inference>,
+    #[serde(default)]
     pub status: String,
     #[serde(default)]
     pub lines: Vec<EndgameLine>,
@@ -221,6 +223,7 @@ impl WireEvent {
             plays,
             endgame,
             peg,
+            inference: self.inference,
         };
         match self.event.as_str() {
             "snapshot" => AnalysisEvent::Snapshot(snapshot),

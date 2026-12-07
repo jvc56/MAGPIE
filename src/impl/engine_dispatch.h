@@ -29,7 +29,9 @@
 //              kind "endgame": gcg, lexicon, eventIndex, rack, plies (search
 //              depth, at most 25), lines (how many best lines), seconds;
 //              kind "peg" (1 to 4 tiles in the bag): gcg, lexicon,
-//              eventIndex, rack, seconds (0: a complete solve)
+//              eventIndex, rack, seconds (0: a complete solve);
+//              kind "infer": gcg, lexicon, eventIndex (infers the play
+//              before it; needs no rack)
 //              -> started, or queued when an
 //              analysis is running: that one is stopped, and this one starts
 //              once it finishes (replacing any request already queued)
@@ -48,6 +50,9 @@
 //   solve's: seconds, stage, depth, completed, total, done, plays: [move
 //   fields, winPct, spread (null when unknown), wins, ties, losses (wins null
 //   when cut short), depth, cut], the current stage's then the last stage's.
+//   An inference's: seconds and, once finished, inference: {played,
+//   exchanged, score, racks, leaves: [leave, exchanged (for an exchange),
+//   pct, draws, equity], letters: [letter, pct, randomPct]}.
 //   A queued analyze that never started finishes with no plays: stopped when
 //   replaced or cancelled, or with an error when it could not start.
 

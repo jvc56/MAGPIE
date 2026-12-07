@@ -1,4 +1,5 @@
 use crate::state::{AnalysisKind, AppState};
+use magpie_client::types::Inference;
 use dioxus::prelude::*;
 
 #[component]
@@ -24,6 +25,7 @@ pub fn ChoicesPanel() -> Element {
                             match sim.kind {
                                 AnalysisKind::Endgame => "Solving the endgame…",
                                 AnalysisKind::Peg => "Solving the pre-endgame…",
+                                AnalysisKind::Infer => "Inferring…",
                                 AnalysisKind::Sim => "Simulating…",
                             }
                         } else {
@@ -31,7 +33,9 @@ pub fn ChoicesPanel() -> Element {
                         }
                     }
                     div { class: "muted small",
-                        if sim.kind == AnalysisKind::Peg {
+                        if sim.kind == AnalysisKind::Infer {
+                            "{sim.seconds:.1} s"
+                        } else if sim.kind == AnalysisKind::Peg {
                             if sim.searched_out {
                                 "Solved · {sim.seconds:.1} s"
                             } else if sim.stage <= 0 {
@@ -61,6 +65,9 @@ pub fn ChoicesPanel() -> Element {
                     button { onclick: move |_| state.stop_analysis(), "Stop" }
                 }
             }
+        }
+        if let Some(inference) = state.inference.read().clone() {
+            InferenceView { inference }
         }
         if choices.is_empty() {
             div { class: "empty",
@@ -147,6 +154,70 @@ pub fn ChoicesPanel() -> Element {
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What the player who just moved most likely kept: their likeliest leaves,
+/// and each letter's chance against a random draw's.
+#[component]
+fn InferenceView(inference: Inference) -> Element {
+    let what = if inference.exchanged > 0 {
+        format!("Exchanged {}", inference.exchanged)
+    } else {
+        format!("Played {} for {}", inference.played, inference.score)
+    };
+    let exchange = inference.exchanged > 0;
+    let mut letters = inference.letters.clone();
+    // The letters the play says most about first.
+    letters.sort_by(|a, b| {
+        (b.pct - b.random_pct)
+            .abs()
+            .total_cmp(&(a.pct - a.random_pct).abs())
+    });
+    rsx! {
+        section { class: "inference", "aria-label": "Inference",
+            div { class: "strong", "{what}" }
+            if inference.racks == 0 {
+                p { class: "muted small",
+                    "No rack fits: the play was far from the best with every rack it could have come from."
+                }
+            } else {
+                div { class: "muted small", "{inference.racks} racks fit the play" }
+                div { class: "letter-odds",
+                    for odds in letters.iter().take(12) {
+                        span {
+                            key: "{odds.letter}",
+                            class: if odds.pct > odds.random_pct + 5.0 { "odds up" } else if odds.pct + 5.0 < odds.random_pct { "odds down" } else { "odds" },
+                            title: "{odds.pct:.0}% given the play; {odds.random_pct:.0}% at random",
+                            b { "{odds.letter}" }
+                            " {odds.pct:.0}%"
+                        }
+                    }
+                }
+                table { class: "choices",
+                    thead {
+                        tr {
+                            th { "Kept" }
+                            if exchange { th { "Threw" } }
+                            th { class: "num", "Chance" }
+                            th { class: "num", "Leave value" }
+                        }
+                    }
+                    tbody {
+                        for (index, leave) in inference.leaves.iter().take(10).enumerate() {
+                            tr { key: "{index}",
+                                td { class: "mono", "{leave.leave}" }
+                                if exchange {
+                                    td { class: "mono", "{leave.exchanged.clone().unwrap_or_default()}" }
+                                }
+                                td { class: "num", "{leave.pct:.1}%" }
+                                td { class: "num", "{leave.equity:+.1}" }
                             }
                         }
                     }

@@ -774,3 +774,28 @@ body.tile-dragging * {
   white-space: normal;
   color: var(--muted);
 }
+
+/* Inference: the likeliest leaves, and letters against a random draw. */
+.inference {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  gap: 6px;
+}
+.letter-odds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.odds {
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
+.odds.up {
+  border-color: var(--accent);
+}
+.odds.down {
+  opacity: 0.6;
+}

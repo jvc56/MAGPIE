@@ -315,6 +315,35 @@ static void test_engine_peg(MagpieEngine *engine) {
   free(finished);
 }
 
+static void test_engine_infer(MagpieEngine *engine) {
+  ErrorStack *errors = error_stack_create();
+  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
+  assert(error_stack_is_empty(errors));
+  error_stack_destroy(errors);
+  // The first event is Tim's 8D WAITE for 24: infer what he kept.
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":60,\"type\":\"analyze\",\"kind\":\"infer\","
+          "\"lexicon\":\"CSW21\",\"eventIndex\":1,\"gcg\":");
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  free(gcg);
+  char *analyze = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, analyze, "{\"id\":60,\"started\":true}");
+  free(analyze);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"kind\":\"infer\",") ||
+      !has_substring(finished, "\"inference\":{\"played\":\"AEITW\","
+                               "\"exchanged\":0,\"score\":24,") ||
+      !has_substring(finished, "\"leaves\":[{\"leave\":\"") ||
+      !has_substring(finished, "\"letters\":[{\"letter\":\"") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("unexpected inference: %s", finished);
+  }
+  free(finished);
+}
+
 void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
@@ -322,6 +351,7 @@ void test_engine_dispatch(void) {
     test_engine_sim(engine);
     test_engine_endgame(engine);
     test_engine_peg(engine);
+    test_engine_infer(engine);
   } else {
     assert_reply_has(engine, "{\"id\":1,\"type\":\"hello\"}", "\"protocol\":1");
   }

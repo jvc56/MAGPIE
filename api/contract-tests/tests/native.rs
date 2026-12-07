@@ -4,7 +4,7 @@
 use futures::executor::block_on;
 use magpie_client::types::{
     AnalysisEvent, AnalysisRequest, EndgameParams, EngineError, GameAction, GenOpts, MoveKind,
-    PegParams, SimParams,
+    InferParams, PegParams, SimParams,
 };
 use magpie_client::{desktop_config, Engine};
 use std::time::{Duration, Instant};
@@ -264,4 +264,29 @@ fn pre_endgame_solves() {
     assert!(!peg.plays.is_empty());
     let best = &peg.plays[0];
     assert!(best.win_pct.is_some_and(|win| (0.0..=100.0).contains(&win)));
+}
+
+#[test]
+fn inference_reads_the_last_play() {
+    let engine = engine();
+    let gcg = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testdata/gcgs/success.gcg"
+    ))
+    .unwrap();
+    let record = block_on(engine.import_gcg(&gcg, "CSW21", None)).unwrap();
+    // The first event is Tim's 8D WAITE for 24.
+    let handle = engine.analyze(&record, 1, &AnalysisRequest::Infer(InferParams {}));
+    let events = collect_until_final(handle.events(), Duration::from_secs(60));
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("{events:?}");
+    };
+    let inference = result.snapshot.inference.as_ref().expect("an inference");
+    assert_eq!(inference.played, "AEITW");
+    assert_eq!(inference.score, 24);
+    assert!(inference.racks > 0);
+    assert!(!inference.leaves.is_empty());
+    let total: f64 = inference.leaves.iter().map(|leave| leave.pct).sum();
+    assert!(total <= 100.0 + 1e-6, "{total}");
+    assert!(inference.letters.iter().all(|odds| (0.0..=100.0).contains(&odds.pct)));
 }
