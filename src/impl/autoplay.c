@@ -1223,8 +1223,13 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
     // Set the rack to the rare leave
     rack_copy(player_rack, &rare_rack_or_move_leave);
 
+    // The forced rack's move is not the one played, so an inference made
+    // for it must leave the carry-over to the inference for the real rack.
+    InferenceCarry *inference_carry = game_runner->inference_carry;
+    game_runner->inference_carry = NULL;
     const Move *forced_move =
         game_runner_get_best_move(autoplay_worker, game_runner);
+    game_runner->inference_carry = inference_carry;
     // A forced rack is under no obligation to have a legal play, and a
     // pass's equity is a sentinel value that can't be recorded, so passes
     // are skipped entirely here. This is more likely than usual when

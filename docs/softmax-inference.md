@@ -116,16 +116,20 @@ by the mean of that table over the ways to choose which of the rack's tiles
 were the ones kept, plus a floor of 0.001 of the table's largest entry, so
 that the earlier play alone rules no rack out. That inference writes the
 table for the play after, so a table reflects every play since the player
-last played a whole rack. A pass leaves it as it is. A play of the whole
-rack, tiles taken back after a challenge, an inference with a hard margin and
-an empty bag each end it.
+last played a whole rack. A pass leaves it as it is. A play or an exchange of
+the whole rack, tiles taken back after a challenge, an inference with a hard
+margin and a play from an empty bag each end it.
 
 `-icarry true` (the default) turns it on, and `-icarry false` off, for both
 players. An inference from a game history (`infer` with no arguments, and a
 simulation with `-sinfer true`) gives the same result however the position
 was reached: if the table is not already up to the player's last play, the
 plays it lacks are inferred first, oldest first. Stepping through a game
-turn by turn infers each play once. An inference given the play directly
+turn by turn infers each play once. A table is used again only when the
+history up to its play, the racks its inference took as known, the lexica,
+the leaves, the temperatures and the rules are all the same; otherwise the
+play is inferred again. An earlier play that cannot be inferred from the
+history is skipped. An inference given the play directly
 (`infer <player> <tiles> ...`) carries nothing over. Autoplay keeps a table
 for each game, and drops a player's when one of their plays goes by without
 an inference, which happens on a turn that was not simulated.
@@ -136,7 +140,10 @@ simulation told the opponent's kept tiles), the table with carry-over against
 the table alone was +0.006 ±0.006 win percentage points per decision with 8
 or more tiles in the bag (618 games, 10,705 decisions on three machines, 95%
 interval clustered by game). That test ran the research implementation
-(`research/inference-partial-m5`), which weighs racks the same way.
+(`research/inference-partial-m5`), which weighs racks the same way except
+after an exchange that kept one copy of a letter and threw another back: it
+counted the ways to draw the kept tiles without the tiles thrown back, which
+this one counts.
 
 Carry-over costs inference time, not simulation time. On one thread of an M5
 Max, the 84 inferences of three passes through a 28-play game took 2.87

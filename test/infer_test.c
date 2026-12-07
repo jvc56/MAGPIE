@@ -1914,6 +1914,7 @@ static void test_softmax_weights(void) {
 enum {
   NUMBER_OF_CARRY_TEST_VARIANTS = 4,
   NUMBER_OF_CARRY_TEST_LEAVES = 10,
+  NUMBER_OF_CARRY_VALIDITY_VARIANTS = 3,
 };
 
 // The leaves an inference lists, with their weights, as a string.
@@ -2040,6 +2041,120 @@ static void test_infer_carry(void) {
   }
 }
 
+// The number of events up to and including the first event of the given type
+// at or after first_event_index by the player at player_index (any player if
+// negative), or -1.
+static int get_carry_test_event(const GameHistory *game_history,
+                                int first_event_index, game_event_t event_type,
+                                int player_index) {
+  const int number_of_events = game_history_get_num_events(game_history);
+  for (int event_idx = first_event_index; event_idx < number_of_events;
+       event_idx++) {
+    const GameEvent *event = game_history_get_event(game_history, event_idx);
+    if (game_event_get_type(event) == event_type &&
+        (player_index < 0 ||
+         game_event_get_player_index(event) == player_index)) {
+      return event_idx + 1;
+    }
+  }
+  return -1;
+}
+
+// A table is used again only by an inference it is right for, and a game
+// history that cannot be inferred from is not fatal.
+static void test_infer_carry_validity(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  const int no_events[] = {-1};
+
+  // An exchange carries over like any other play, and the play after it is
+  // inferred the same whether or not the exchange was inferred first.
+  Config *config = create_carry_test_config(true);
+  const GameHistory *game_history = config_get_game_history(config);
+  const int exchange_events =
+      get_carry_test_event(game_history, 0, GAME_EVENT_EXCHANGE, -1);
+  assert(exchange_events > 0);
+  const int exchanging_player_index = game_event_get_player_index(
+      game_history_get_event(game_history, exchange_events - 1));
+  const int next_play_events = get_carry_test_event(
+      game_history, exchange_events, GAME_EVENT_TILE_PLACEMENT_MOVE,
+      exchanging_player_index);
+  assert(next_play_events > 0);
+  config_destroy(config);
+  const int exchange_first[] = {exchange_events, -1};
+  char *without_carry =
+      get_carry_test_leaves(false, no_events, next_play_events);
+  char *with_carry = get_carry_test_leaves(true, no_events, next_play_events);
+  char *with_carry_stepped =
+      get_carry_test_leaves(true, exchange_first, next_play_events);
+  assert(!strings_equal(without_carry, with_carry));
+  assert_strings_equal(with_carry, with_carry_stepped);
+  free(without_carry);
+  free(with_carry_stepped);
+  free(with_carry);
+
+  // A table written by an inference that was told the other player's rack,
+  // or made with other leaves or another lexicon, is not the table of the
+  // play, so the play is inferred again.
+  for (int variant_idx = 0; variant_idx < NUMBER_OF_CARRY_VALIDITY_VARIANTS;
+       variant_idx++) {
+    config = create_carry_test_config(true);
+    InferenceResults *inference_results = inference_results_create(NULL);
+    error_code_t status = infer_for_test_with_history(
+        config, inference_results, 10, variant_idx == 0 ? "QXZJKWV" : NULL);
+    assert(status == ERROR_STATUS_SUCCESS);
+    if (variant_idx == 1) {
+      load_and_exec_config_or_die(config, "set -lex CSW21 -leaves NWL20");
+    } else if (variant_idx == 2) {
+      load_and_exec_config_or_die(config, "set -lex NWL20 -leaves CSW21");
+    }
+    status = infer_for_test_with_history(config, inference_results, 12, NULL);
+    assert(status == ERROR_STATUS_SUCCESS);
+    char *leaves_after_other =
+        get_inferred_leaves_string(config, inference_results);
+    // The same settings, with nothing inferred before.
+    Config *fresh_config = create_carry_test_config(true);
+    if (variant_idx == 1) {
+      load_and_exec_config_or_die(fresh_config, "set -lex CSW21 -leaves NWL20");
+    } else if (variant_idx == 2) {
+      load_and_exec_config_or_die(fresh_config, "set -lex NWL20 -leaves CSW21");
+    }
+    status =
+        infer_for_test_with_history(fresh_config, inference_results, 12, NULL);
+    assert(status == ERROR_STATUS_SUCCESS);
+    char *fresh_leaves =
+        get_inferred_leaves_string(fresh_config, inference_results);
+    assert_strings_equal(fresh_leaves, leaves_after_other);
+    free(fresh_leaves);
+    free(leaves_after_other);
+    inference_results_destroy(inference_results);
+    config_destroy(fresh_config);
+    config_destroy(config);
+  }
+
+  // This game passes the history's checks, but gives Josh the Q while Ather
+  // still holds it, so Ather's exchange cannot be inferred. Inferring Ather's
+  // next play skips it instead of failing.
+  config = create_carry_test_config(true);
+  load_game_history_with_gcg_string(
+      config,
+      "#character-encoding UTF-8\n#player1 Ather Ather\n"
+      "#player2 Josh Josh\n",
+      ">Ather: QAEIRTZ 8G QATZ +44 44\n"
+      ">Ather: QAEIRTZ -- -44 0\n"
+      ">Josh: EEEIIOO 8G OI +4 4\n"
+      ">Ather: QAEIRTZ -Q +0 0\n"
+      ">Josh: QEEEIIO I7 QI +24 28\n"
+      ">Ather: AEIRTZN H7 A. +13 13\n");
+  InferenceResults *inference_results = inference_results_create(NULL);
+  const error_code_t status =
+      infer_for_test_with_history(config, inference_results, 6, NULL);
+  assert(status == ERROR_STATUS_SUCCESS);
+  inference_results_destroy(inference_results);
+  config_destroy(config);
+}
+
 // The tables of a carry-over: a target has a table once one is finished for
 // a play that kept some tiles, and loses it when it is broken.
 static void test_inference_carry_tables(void) {
@@ -2106,6 +2221,7 @@ static void test_inference_carry_tables(void) {
 void test_infer(void) {
   test_inference_carry_tables();
   test_infer_carry();
+  test_infer_carry_validity();
   test_softmax_weights();
   test_infer_movegen_accounting();
   test_leave_rack_reset();
