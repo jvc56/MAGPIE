@@ -1844,7 +1844,9 @@ static inline void bai_worker_round_loop(BAIWorkerArgs *bai_worker_args,
       // Nothing worth speculating on either. Sleep until a fold (or an
       // abandoning worker) signals, rather than spinning on the mutex.
       bai_sched_idle_begin(worker_stats);
+      thread_control_park(thread_control);
       cpthread_cond_wait(&sync_data->work_available, &sync_data->mutex);
+      thread_control_unpark(thread_control);
       abandoned =
           bai_should_abandon_rounds(sync_data->bai_result, thread_control);
       continue;
@@ -1952,7 +1954,9 @@ static inline void *bai_worker(void *args) {
 #ifdef BAI_SCHED_STATS
     const int64_t avoid_prune_barrier_start_ns = bai_sched_now();
 #endif
-    checkpoint_wait(bai_worker_args->avoid_prune_checkpoint, bai_worker_args);
+    checkpoint_wait_parked(bai_worker_args->avoid_prune_checkpoint,
+                           bai_worker_args,
+                           bai_worker_args->sync_data->thread_control);
 #ifdef BAI_SCHED_STATS
     worker_stats.avoid_prune_barrier_ns +=
         bai_sched_now() - avoid_prune_barrier_start_ns;
@@ -1963,6 +1967,7 @@ static inline void *bai_worker(void *args) {
   bai_sched_worker_merge(bai_worker_args->sync_data, &worker_stats, exit_ns);
 #endif
   (void)gen_set_movegen_budget(NULL);
+  thread_control_worker_leave(bai_worker_args->sync_data->thread_control);
   return NULL;
 }
 
@@ -2022,12 +2027,16 @@ static inline void bai(const BAIOptions *bai_options, RandomVariables *rvs,
        thread_index++) {
     bai_worker_args_array[thread_index] = bai_worker_args;
     bai_worker_args_array[thread_index].thread_index = thread_index;
+    // Counted before it starts, so a pause never sees it missing.
+    thread_control_worker_enter(thread_control);
     cpthread_create(&worker_ids[thread_index], bai_worker,
                     &bai_worker_args_array[thread_index]);
   }
   for (int thread_index = 0; thread_index < bai_options->num_threads;
        thread_index++) {
+    thread_control_park(thread_control);
     cpthread_join(worker_ids[thread_index]);
+    thread_control_unpark(thread_control);
   }
   bai_result_set_best_arm(bai_result, sync_data->astar_index);
   bai_result_set_num_samples(bai_result,

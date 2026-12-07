@@ -144,6 +144,8 @@ static void *async_command_worker(void *arg) {
   Magpie *mp = arg;
   const bool command_ran =
       config_run_str_api_command(mp->config, mp->error, &mp->output);
+  // Counted as it was created (see run_async_with_output_format).
+  thread_control_worker_leave(config_get_thread_control(mp->config));
   if (!mp->output) {
     mp->output = empty_string();
   }
@@ -177,6 +179,8 @@ static cmd_exit_code run_async_with_output_format(Magpie *mp,
     mp->last_exit_code = MAGPIE_DID_NOT_RUN;
     return mp->last_exit_code;
   }
+  // The command's thread is one of the threads a pause waits for.
+  thread_control_worker_enter(config_get_thread_control(mp->config));
   if (CMD_API_ASYNC_STACK_BYTES > 0) {
     cpthread_create_with_stack(&mp->async_thread, async_command_worker, mp,
                                CMD_API_ASYNC_STACK_BYTES);
@@ -274,6 +278,14 @@ bool magpie_set_search_paused(Magpie *mp, bool paused) {
   }
   return thread_control_set_paused(config_get_thread_control(mp->config),
                                    paused);
+}
+
+bool magpie_search_pause_is_complete(const Magpie *mp) {
+  if (!mp || !mp->config) {
+    return false;
+  }
+  return thread_control_pause_is_complete(
+      config_get_thread_control(mp->config));
 }
 
 magpie_thread_status magpie_get_thread_status(const Magpie *mp) {

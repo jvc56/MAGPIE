@@ -39,6 +39,18 @@ bool thread_control_set_paused(ThreadControl *thread_control, bool paused);
 // Never call while holding a lock another search worker or status reader needs.
 thread_control_status_t
 thread_control_search_checkpoint(ThreadControl *thread_control);
+// The threads that work on a command report themselves, so a pause can tell
+// when all of them have stopped: each enters as it starts and leaves as it
+// ends (the command's own thread included), and parks for the span of any
+// wait that blocks it: a pause, a join, a queue or barrier wait. A NULL
+// thread control counts nothing. Threads a command only waits for (a table
+// build's helpers) need not report.
+void thread_control_worker_enter(ThreadControl *thread_control);
+void thread_control_worker_leave(ThreadControl *thread_control);
+void thread_control_park(ThreadControl *thread_control);
+void thread_control_unpark(ThreadControl *thread_control);
+// Whether a pause is in place and every reporting thread is parked.
+bool thread_control_pause_is_complete(ThreadControl *thread_control);
 bool thread_control_set_status(ThreadControl *thread_control,
                                thread_control_status_t exit_status);
 void thread_control_wait_for_status_change(ThreadControl *thread_control);

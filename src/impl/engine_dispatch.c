@@ -122,6 +122,12 @@ struct MagpieEngine {
   analysis_kind_t analysis_kind;
   int64_t analysis_id;
   bool stop_requested;
+  // A pause that was accepted, whether poll has reported it (once every
+  // worker stopped), and a resume of a reported pause that poll has yet to
+  // report.
+  bool pause_requested;
+  bool pause_reported;
+  bool resume_unreported;
   int64_t last_snapshot_ns;
   int64_t started_ns;
   // An analyze request that came while an analysis ran: the running one is
@@ -152,6 +158,9 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->analysis_kind = ANALYSIS_KIND_NONE;
   engine->analysis_id = 0;
   engine->stop_requested = false;
+  engine->pause_requested = false;
+  engine->pause_reported = false;
+  engine->resume_unreported = false;
   engine->last_snapshot_ns = 0;
   engine->pending_analyze = NULL;
   engine->pending_id = 0;
@@ -1362,6 +1371,9 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   engine->analysis_kind = kind;
   engine->analysis_id = id;
   engine->stop_requested = false;
+  engine->pause_requested = false;
+  engine->pause_reported = false;
+  engine->resume_unreported = false;
   engine->last_snapshot_ns = ctimer_monotonic_ns();
   engine->started_ns = engine->last_snapshot_ns;
   bool first = true;
@@ -1455,10 +1467,19 @@ static void request_xs(const MagpieEngine *engine, const JsonValue *request,
 
 static void request_pause(MagpieEngine *engine, const JsonValue *request,
                           StringBuilder *reply, int64_t id) {
-  const bool paused =
-      analysis_is_running(engine) &&
-      magpie_set_search_paused(engine->analysis,
-                               json_get_bool_or(request, "paused", true));
+  const bool pause = json_get_bool_or(request, "paused", true);
+  const bool paused = analysis_is_running(engine) &&
+                      magpie_set_search_paused(engine->analysis, pause);
+  if (paused) {
+    if (pause) {
+      engine->pause_requested = true;
+    } else {
+      // A resume before the pause was reported cancels it unseen.
+      engine->resume_unreported = engine->pause_reported;
+      engine->pause_requested = false;
+      engine->pause_reported = false;
+    }
+  }
   bool first = true;
   json_write_object_start(reply);
   json_write_int_field(reply, "id", id, &first);
@@ -1631,6 +1652,15 @@ char *magpie_engine_poll(MagpieEngine *engine) {
       engine->analysis_kind = ANALYSIS_KIND_NONE;
       engine->analysis_id = 0;
       start_pending_analyze(engine);
+    } else if (engine->resume_unreported) {
+      engine->resume_unreported = false;
+      write_snapshot_event(engine, events, "resumed", &first_event);
+      json_write_object_end(events);
+    } else if (engine->pause_requested && !engine->pause_reported &&
+               magpie_search_pause_is_complete(engine->analysis)) {
+      engine->pause_reported = true;
+      write_snapshot_event(engine, events, "paused", &first_event);
+      json_write_object_end(events);
     } else {
       const int64_t now = ctimer_monotonic_ns();
       if (now - engine->last_snapshot_ns >=

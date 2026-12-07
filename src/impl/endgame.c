@@ -5361,14 +5361,18 @@ static void root_greedy_sweep(EndgameCtxWorker *worker, uint64_t root_key,
   }
   // Other workers generate their own roots concurrently; wait for thread 0's
   // order, which is only a root generation away.
+  // A pause can hold thread 0 before it publishes, so this wait parks.
   int count;
+  thread_control_park(solver->thread_control);
   while ((count = atomic_load_explicit(&solver->root_sweep_count,
                                        memory_order_acquire)) < 0) {
     if (iterative_deepening_should_stop(solver)) {
+      thread_control_unpark(solver->thread_control);
       return;
     }
     compat_sched_yield();
   }
+  thread_control_unpark(solver->thread_control);
 
   const int undo_index = solver->requested_plies - 1;
   int32_t best_root_value = -LARGE_VALUE;
@@ -5938,6 +5942,7 @@ void *solver_worker_start(void *uncasted_solver_worker) {
   (void)gen_set_movegen_budget(solver->movegen_budget);
   iterative_deepening(solver_worker, solver->requested_plies);
   (void)gen_set_movegen_budget(NULL);
+  thread_control_worker_leave(solver->thread_control);
   return NULL;
 }
 
@@ -6434,7 +6439,9 @@ void endgame_solve_inline(EndgameCtx **ctx, const EndgameArgs *endgame_args,
   const int total_workers = atomic_load(&solver->live_workers);
   cpthread_mutex_unlock(&solver->add_mutex);
   for (int idx = solver->threads; idx < total_workers; idx++) {
+    thread_control_park(solver->thread_control);
     cpthread_join(solver->worker_ids[idx]);
+    thread_control_unpark(solver->thread_control);
   }
   endgame_ctx_release_lent_workers(solver);
 
@@ -6483,6 +6490,8 @@ void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
   endgame_ctx_prepare_workers(solver, endgame_args->seed);
 
   for (int thread_index = 0; thread_index < solver->threads; thread_index++) {
+    // Counted before it starts, so a pause never sees it missing.
+    thread_control_worker_enter(solver->thread_control);
     cpthread_create(&solver->worker_ids[thread_index], solver_worker_start,
                     solver->workers[thread_index]);
   }
@@ -6500,7 +6509,9 @@ void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
   // completion, so once these exit the search has finished (or
   // interrupted/timed out).
   for (int thread_index = 0; thread_index < solver->threads; thread_index++) {
+    thread_control_park(solver->thread_control);
     cpthread_join(solver->worker_ids[thread_index]);
+    thread_control_unpark(solver->thread_control);
   }
 
   // Shut the injection window and join any workers added mid-search. Under the
@@ -6512,7 +6523,9 @@ void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
   cpthread_mutex_unlock(&solver->add_mutex);
   for (int thread_index = solver->threads; thread_index < total_workers;
        thread_index++) {
+    thread_control_park(solver->thread_control);
     cpthread_join(solver->worker_ids[thread_index]);
+    thread_control_unpark(solver->thread_control);
   }
 
   endgame_results_stop_ctimer(results);
@@ -6655,6 +6668,7 @@ bool endgame_add_worker(EndgameCtx *solver) {
   // pruned KWGs + fresh cross-sets) — NOT from worker 0, whose game_copy is
   // mid-traversal. Seeds the worker PRNG by its ordinal.
   endgame_ctx_reset_worker_and_game(solver, solver->worker_base_seed, ordinal);
+  thread_control_worker_enter(solver->thread_control);
   cpthread_create(&solver->worker_ids[ordinal], solver_worker_start,
                   solver->workers[ordinal]);
   atomic_store(&solver->live_workers, ordinal + 1);

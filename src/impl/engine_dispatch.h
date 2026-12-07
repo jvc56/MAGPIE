@@ -56,11 +56,15 @@
 //              links; encoding only) -> value: the token, CGP or
 //              GCG. Share links need data/xs/english-v1, and no analysis
 //              running.
-//   pause      paused -> paused (false when nothing runs). A sim or endgame
-//              pauses in place: its workers stop at their next checkpoint and
-//              keep their results; a stop or a new analyze still ends it.
+//   pause      paused -> paused (false when nothing runs). A sim, endgame,
+//              pre-endgame solve or inference pauses in place: its workers
+//              stop at their next checkpoint and keep their results; a stop or
+//              a new analyze still ends it.
 // Events:
 //   {event: "snapshot", id, kind, ...results}
+//   {event: "paused", id, kind, ...results}: once every worker of a paused
+//   analysis has stopped (a sim's LAMC search or table build first ends)
+//   {event: "resumed", id, kind, ...results}: after a reported pause ends
 //   {event: "finished", id, kind, stopped, valid, error?, ...results}
 //   A sim's results: iterations, seconds, plays: [move fields, winPct,
 //   winPctError, simEquity, simEquityError, rollouts]. An endgame's: depth,

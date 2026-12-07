@@ -83,6 +83,7 @@ struct PegPool {
   // No-progress watchdog budget (seconds); 0 disables. Seeded from
   // PEG_POOL_STUCK_TIMEOUT_S at create; override via the setter.
   int stuck_timeout_s;
+  ThreadControl *thread_control;
 };
 
 static void pp_batch_init(PegPoolBatch *batch, int n) {
@@ -175,9 +176,11 @@ static bool pp_pop_or_shutdown(PegPool *pool, PegPoolItem *out) {
   if (!pp_any_queued_locked(pool) && !pool->shutdown) {
     // Count this worker as idle for exactly the span it blocks on the queue.
     atomic_fetch_add(&pool->idle_workers, 1);
+    thread_control_park(pool->thread_control);
     while (!pp_any_queued_locked(pool) && !pool->shutdown) {
       cpthread_cond_wait(&pool->q_cv_nonempty, &pool->q_mutex);
     }
+    thread_control_unpark(pool->thread_control);
     atomic_fetch_sub(&pool->idle_workers, 1);
   }
   const bool popped = pp_any_queued_locked(pool);
@@ -227,6 +230,7 @@ static void *pp_worker_main(void *arg) {
     }
     pp_run_item(&item, ctx->worker_idx);
   }
+  thread_control_worker_leave(ctx->pool->thread_control);
   return NULL;
 }
 
@@ -308,7 +312,9 @@ static void pp_wait_batch(PegPool *pool, PegPoolBatch *batch,
     // diagnostic watchdog below. Any other failure ends the process rather
     // than spinning here forever with no diagnostic.
     atomic_fetch_add(&pool->blocked_waiters, 1);
+    thread_control_park(pool->thread_control);
     const bool woken = cpthread_cond_timedwait(&batch->cv, &batch->mutex, &ts);
+    thread_control_unpark(pool->thread_control);
     atomic_fetch_sub(&pool->blocked_waiters, 1);
     if (!woken) {
       const int p_after = atomic_load(&batch->pending);
@@ -340,7 +346,8 @@ static void pp_wait_batch(PegPool *pool, PegPoolBatch *batch,
   }
 }
 
-PegPool *peg_pool_create(int num_workers, int thread_index_offset) {
+PegPool *peg_pool_create(int num_workers, int thread_index_offset,
+                         ThreadControl *thread_control) {
   if (num_workers < 1) {
     num_workers = 1;
   }
@@ -350,6 +357,7 @@ PegPool *peg_pool_create(int num_workers, int thread_index_offset) {
   pp_queue_init(&pool->outer);
   pp_queue_init(&pool->reentrant);
   pool->shutdown = false;
+  pool->thread_control = thread_control;
   atomic_init(&pool->idle_workers, 0);
   atomic_init(&pool->blocked_waiters, 0);
   const char *to_env = getenv("PEG_POOL_STUCK_TIMEOUT_S");
@@ -367,6 +375,8 @@ PegPool *peg_pool_create(int num_workers, int thread_index_offset) {
   for (int worker_idx = 0; worker_idx < num_workers; worker_idx++) {
     pool->worker_ctxs[worker_idx].pool = pool;
     pool->worker_ctxs[worker_idx].worker_idx = thread_index_offset + worker_idx;
+    // Counted before it starts, so a pause never sees it missing.
+    thread_control_worker_enter(thread_control);
     cpthread_create_with_stack(&pool->threads[worker_idx], pp_worker_main,
                                &pool->worker_ctxs[worker_idx],
                                PEG_POOL_WORKER_STACK_BYTES);
@@ -383,7 +393,9 @@ void peg_pool_destroy(PegPool *pool) {
   cpthread_cond_broadcast(&pool->q_cv_nonempty);
   cpthread_mutex_unlock(&pool->q_mutex);
   for (int worker_idx = 0; worker_idx < pool->num_workers; worker_idx++) {
+    thread_control_park(pool->thread_control);
     cpthread_join(pool->threads[worker_idx]);
+    thread_control_unpark(pool->thread_control);
   }
   free(pool->threads);
   free(pool->worker_ctxs);

@@ -2792,7 +2792,9 @@ static double peg_hoisted_reply(PegWorker *worker, PegChoiceCache *cache,
   bool owner = false;
   if (entry != NULL) {
     while (entry->state == PEG_CHOICE_COMPUTING) {
+      thread_control_park(worker->thread_control);
       cpthread_cond_wait(&cache->cond, &cache->mutex);
+      thread_control_unpark(worker->thread_control);
     }
     if (entry->state == PEG_CHOICE_READY) {
       choice = entry->move;
@@ -5077,7 +5079,9 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
 
   // Per-worker scratch. One extra slot for the main thread when it helps the
   // pool drain the queue (helper index == num_workers).
-  PegPool *pool = n_threads > 1 ? peg_pool_create(n_threads, 0) : NULL;
+  PegPool *pool = n_threads > 1
+                      ? peg_pool_create(n_threads, 0, args->thread_control)
+                      : NULL;
   if (pool) {
     // Leaf endgames at the deep stages legitimately run for minutes; the
     // no-progress watchdog would false-positive on them (work proceeds, but a
@@ -5748,7 +5752,9 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   // Stop the injection monitor before tearing down the workers it observes.
   if (injector_running) {
     atomic_store(&injector.stop, 1);
+    thread_control_park(args->thread_control);
     cpthread_join(injector_thread);
+    thread_control_unpark(args->thread_control);
   }
 
   free(cand_moves);

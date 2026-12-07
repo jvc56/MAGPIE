@@ -140,6 +140,10 @@ void magpie_stop_current_command(Magpie *mp);
 // wall clock deadlines and are not extended by a pause.
 bool magpie_set_search_paused(Magpie *mp, bool paused);
 
+// Whether a pause is in place and every thread of the running async command
+// has stopped: the moment to report it paused. Nonblocking.
+bool magpie_search_pause_is_complete(const Magpie *mp);
+
 magpie_thread_status magpie_get_thread_status(const Magpie *mp);
 
 // Frees a string returned by any magpie_* function. Equivalent to free();

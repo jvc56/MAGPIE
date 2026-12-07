@@ -39,8 +39,10 @@ pub fn ChoicesPanel() -> Element {
             div { class: "sim-status",
                 div { class: "grow",
                     div { class: "strong",
-                        if sim.running && sim.paused {
+                        if sim.running && sim.paused && sim.pause_settled {
                             "Paused"
+                        } else if sim.running && sim.paused {
+                            "Pausing…"
                         } else if sim.running {
                             match sim.kind {
                                 AnalysisKind::Endgame => "Solving the endgame…",

@@ -940,6 +940,7 @@ void *infer_worker(void *uncasted_inference) {
       (RACK_SIZE)-rack_get_total_letters(inference->current_target_rack),
       BLANK_MACHINE_LETTER);
   (void)gen_set_movegen_budget(NULL);
+  thread_control_worker_leave(inference->thread_control);
   return NULL;
 }
 
@@ -952,6 +953,9 @@ void infer_manager(InferenceCtx *ctx, InferenceResults *results) {
   for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
     ctx->worker_inferences[thread_index]->movegen_budget =
         gen_get_movegen_budget();
+    // Counted before it starts, so a pause never sees it missing.
+    thread_control_worker_enter(
+        ctx->worker_inferences[thread_index]->thread_control);
     cpthread_create(&ctx->worker_inferences[thread_index]->cpthread_id,
                     infer_worker, ctx->worker_inferences[thread_index]);
   }
@@ -959,8 +963,11 @@ void infer_manager(InferenceCtx *ctx, InferenceResults *results) {
   const bool tiles_were_exchanged =
       ctx->worker_inferences[0]->target_number_of_tiles_exchanged > 0;
 
+  ThreadControl *thread_control = ctx->worker_inferences[0]->thread_control;
   for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
+    thread_control_park(thread_control);
     cpthread_join(ctx->worker_inferences[thread_index]->cpthread_id);
+    thread_control_unpark(thread_control);
     InferenceResults *worker_results =
         ctx->worker_inferences[thread_index]->results;
     add_inference_results(worker_results, results);

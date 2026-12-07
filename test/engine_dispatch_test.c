@@ -576,6 +576,108 @@ static void test_engine_xs(MagpieEngine *engine) {
                    "Unknown share link operation.");
 }
 
+// Polls until an event of `kind` arrives, failing if the analysis finishes
+// first.
+static void poll_until_event(MagpieEngine *engine, const char *kind) {
+  StringBuilder *wanted = string_builder_create();
+  string_builder_add_formatted_string(wanted, "\"event\":\"%s\"", kind);
+  for (int poll_idx = 0; poll_idx < ENGINE_TEST_POLL_LIMIT; poll_idx++) {
+    char *events = magpie_engine_poll(engine);
+    const bool found = has_substring(events, string_builder_peek(wanted));
+    if (!found && has_substring(events, "\"event\":\"finished\"")) {
+      log_fatal("the analysis finished before %s: %s", kind, events);
+    }
+    free(events);
+    if (found) {
+      string_builder_destroy(wanted);
+      return;
+    }
+    ctime_nap(0.05);
+  }
+  log_fatal("no %s event", kind);
+}
+
+// Starts a long analysis, pauses it until every worker has stopped, resumes
+// it, and stops it.
+static void pause_resume_and_stop(MagpieEngine *engine, const char *analyze) {
+  assert_reply_has(engine, analyze, "\"started\":true");
+  // Soon after it starts, before even a short solve could end.
+  ctime_nap(0.05);
+  char *reply =
+      engine_request(engine, "{\"id\":90,\"type\":\"pause\",\"paused\":true}");
+  if (!has_substring(reply, "\"paused\":true")) {
+    bool saw_snapshot = false;
+    char *finished = poll_until_finished(engine, &saw_snapshot);
+    log_fatal("%s finished before it could pause: %s", analyze, finished);
+  }
+  free(reply);
+  poll_until_event(engine, "paused");
+  // Paused, it stays unfinished.
+  ctime_nap(0.3);
+  char *events = magpie_engine_poll(engine);
+  assert(!has_substring(events, "\"event\":\"finished\""));
+  free(events);
+  assert_reply_has(engine, "{\"id\":91,\"type\":\"pause\",\"paused\":false}",
+                   "\"paused\":true");
+  poll_until_event(engine, "resumed");
+  ctime_nap(0.2);
+  assert_reply_has(engine, "{\"id\":92,\"type\":\"stop\"}",
+                   "\"stopping\":true");
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"stopped\":true")) {
+    log_fatal("a resumed analysis did not stop: %s", finished);
+  }
+  free(finished);
+}
+
+// Every kind of analysis reports a pause once all its threads have stopped.
+static void test_engine_pause(MagpieEngine *engine) {
+  assert_reply_has(engine, "{\"id\":89,\"type\":\"configure\",\"threads\":4}",
+                   "\"id\":89");
+  // A sim, its inference first.
+  char *sim = request_with_game(
+      "{\"id\":93,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":100000000,\"seed\":3,\"inference\":true",
+      "}");
+  pause_resume_and_stop(engine, sim);
+  free(sim);
+
+  // A pre-endgame solve with three tiles in the bag, and a deep endgame.
+  const char *const analyses[] = {
+      "{\"id\":95,\"type\":\"analyze\",\"kind\":\"peg\","
+      "\"lexicon\":\"CSW21\",\"eventIndex\":0,\"seconds\":600,\"gcg\":",
+      "{\"id\":94,\"type\":\"analyze\",\"kind\":\"endgame\","
+      "\"lexicon\":\"CSW21\",\"eventIndex\":0,\"plies\":25,\"gcg\":",
+  };
+  const char *const positions[] = {
+      "BEDEL10/R1R9U2/O1IT1Q5OM2/W1BIDI4YUM2/N2XI5AT3/E3G4T1R3/S1VOILE2OKA3/"
+      "T3T1DISPACED1/9AWE1O1/9Z1s1FA/14R/13GO/13AH/3JUVIE4UTA/INRO3FLENCHES "
+      "?ANNOPY/AEGILNS 344/368 0",
+      "5LEX1AFFORD/3SNOWIER1Y3/2V8T3/1DO6J1T3/1AG6OKE3/1U7YE3N/1B8T3E/"
+      "ERICA2GARTH2V/1I2MIAOW1L3U/PE6AZIONES/OS8n4/L6DINGBATS/I14/COULEE9/"
+      "E3HARN7 ADEIIU?/MNPQRT 369/399 0",
+  };
+  for (size_t analysis_idx = 0;
+       analysis_idx < sizeof(analyses) / sizeof(analyses[0]); analysis_idx++) {
+    StringBuilder *position = string_builder_create();
+    string_builder_add_formatted_string(
+        position,
+        "#character-encoding UTF-8\n#lexicon CSW21\n#player1 one One\n"
+        "#player2 two Two\n#cgp %s lex CSW21;\n",
+        positions[analysis_idx]);
+    StringBuilder *sb = string_builder_create();
+    string_builder_add_string(sb, analyses[analysis_idx]);
+    string_builder_add_json_string(sb, string_builder_peek(position));
+    string_builder_add_char(sb, '}');
+    string_builder_destroy(position);
+    char *analyze = string_builder_dump_and_destroy(sb, NULL);
+    pause_resume_and_stop(engine, analyze);
+    free(analyze);
+  }
+}
+
 void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
@@ -586,6 +688,7 @@ void test_engine_dispatch(void) {
     test_engine_infer(engine);
     test_engine_played(engine);
     test_engine_xs(engine);
+    test_engine_pause(engine);
   } else {
     assert_reply_has(engine, "{\"id\":1,\"type\":\"hello\"}", "\"protocol\":1");
   }

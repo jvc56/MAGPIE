@@ -147,6 +147,9 @@ pub struct SimStatus {
     pub total: u32,
     /// Paused in place; the engine keeps its results.
     pub paused: bool,
+    /// Whether the engine has said every worker stopped: until then a pause
+    /// shows as pausing (a sim's LAMC search or table build runs to its end).
+    pub pause_settled: bool,
     /// How the last sim ended, when it has.
     pub ended: Option<String>,
     /// A sim's time limit, which counts its inference, and how long the
@@ -868,6 +871,9 @@ impl AppState {
             AnalysisEvent::Stopped(Some(result)) => Some(result.snapshot.clone()),
             _ => None,
         };
+        if matches!(event, AnalysisEvent::Paused) && self.sim.read().paused {
+            self.sim.write().pause_settled = true;
+        }
         let inferring = self.sim.read().kind == AnalysisKind::Infer;
         if let (true, Some(snapshot)) = (inferring, &snapshot) {
             // An inference leaves the choices as they are.
@@ -1045,7 +1051,9 @@ impl AppState {
         } else {
             return;
         }
-        self.sim.write().paused = paused;
+        let mut sim = self.sim.write();
+        sim.paused = paused;
+        sim.pause_settled = false;
     }
 
     pub fn stop_analysis(mut self) {
