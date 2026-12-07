@@ -4,6 +4,7 @@
 //! stdout, one JSON message per line.
 
 mod engine_process;
+mod power;
 
 pub use engine_process::run_engine_if_requested;
 

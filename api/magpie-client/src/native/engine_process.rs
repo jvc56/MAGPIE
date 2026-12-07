@@ -43,6 +43,7 @@ pub fn run_engine_if_requested() {
         );
         std::process::exit(2);
     }
+    super::power::opt_out_of_background_throttling();
     let engine_thread = std::thread::Builder::new()
         .name("magpie-engine".into())
         .stack_size(ENGINE_STACK_BYTES)
