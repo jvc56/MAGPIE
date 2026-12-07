@@ -255,8 +255,8 @@ static bool lexicon_name_is_safe(const char *lexicon) {
 }
 
 static bool table_setting_is_valid(const char *setting) {
-  return strings_equal(setting, "auto") || strings_equal(setting, "none") ||
-         strings_equal(setting, "true") || strings_equal(setting, "false");
+  return strings_equal(setting, "auto") || strings_equal(setting, "true") ||
+         strings_equal(setting, "false");
 }
 
 // --- Requests --------------------------------------------------------------

@@ -1,0 +1,83 @@
+//! Builds the engine with the Makefile's portable, non-LTO `gui_core` flavor
+//! (§7.1, D23) and generates bindings to its public headers.
+
+use std::env;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn make(repo: &Path, target: &str, extra: &[String]) -> Command {
+    let mut command = Command::new(env::var("MAKE").unwrap_or_else(|_| "make".into()));
+    command
+        .current_dir(repo)
+        .arg(target)
+        .arg("BUILD=gui_core")
+        .args(extra);
+    command
+}
+
+fn main() {
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let repo = manifest.join("../..").canonicalize().unwrap();
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    // The released command line's instruction-set level.
+    let march = env::var("MAGPIE_PORTABLE_MARCH").unwrap_or_else(|_| {
+        match arch.as_str() {
+            "aarch64" => "armv8-a",
+            _ => "nehalem",
+        }
+        .into()
+    });
+    let mut extra = vec![format!("PORTABLE_MARCH={march}")];
+    // A cross build names its C compiler and archiver (llvm-mingw for
+    // Windows), as cc-rs does.
+    let target = env::var("TARGET").unwrap();
+    let target_underscored = target.replace('-', "_");
+    for (variable, make_variable) in [("CC", "CC"), ("AR", "AR")] {
+        if let Ok(value) = env::var(format!("{variable}_{target_underscored}"))
+            .or_else(|_| env::var(format!("{variable}_{target}")))
+        {
+            extra.push(format!("{make_variable}={value}"));
+        }
+    }
+    let status = make(&repo, "core_lib", &extra).status().expect("make runs");
+    assert!(status.success(), "make core_lib BUILD=gui_core failed");
+    let output = make(&repo, "core_lib_path", &extra)
+        .arg("-s")
+        .output()
+        .expect("make runs");
+    let library = repo.join(String::from_utf8(output.stdout).unwrap().trim());
+    println!(
+        "cargo:rustc-link-search=native={}",
+        library.parent().unwrap().display()
+    );
+    println!("cargo:rustc-link-lib=static=magpie_core");
+    println!("cargo:rustc-link-lib=m");
+    match os.as_str() {
+        "windows" => println!("cargo:rustc-link-lib=winhttp"),
+        "linux" => {
+            println!("cargo:rustc-link-lib=dl");
+            println!("cargo:rustc-link-lib=pthread");
+        }
+        _ => {}
+    }
+    for watched in ["src", "Makefile"] {
+        println!("cargo:rerun-if-changed={}", repo.join(watched).display());
+    }
+    println!("cargo:rerun-if-changed=wrapper.h");
+    println!("cargo:rerun-if-env-changed=MAGPIE_PORTABLE_MARCH");
+
+    let bindings = bindgen::Builder::default()
+        .header(manifest.join("wrapper.h").to_string_lossy())
+        .allowlist_function("magpie_.*")
+        .allowlist_type("cmd_exit_code|magpie_thread_status")
+        .default_enum_style(bindgen::EnumVariation::Rust {
+            non_exhaustive: false,
+        })
+        .generate()
+        .expect("bindgen generates the bindings");
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    bindings
+        .write_to_file(out.join("bindings.rs"))
+        .expect("the bindings are written");
+}

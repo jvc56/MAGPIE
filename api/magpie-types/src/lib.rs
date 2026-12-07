@@ -1,0 +1,30 @@
+//! Data types shared by MAGPIE's GUI and engine: games, positions, moves,
+//! analysis, lexica, and the JSON protocol the engine speaks
+//! (MAGPIE_GUI_PLAN.md §5). Pure data, with no I/O.
+
+mod analysis;
+mod config;
+mod error;
+mod game;
+mod letters;
+mod lexicon;
+mod moves;
+mod position;
+pub mod wire;
+
+pub use analysis::{
+    AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, SimParams, SimPlay,
+};
+pub use config::{EngineBudget, EngineConfig, TablePolicy};
+pub use error::EngineError;
+pub use game::{
+    ChallengeRule, GameAction, GameRecord, GameUpdate, GcgHeader, HeaderPlayer, PositionSnapshot,
+};
+pub use letters::{display_letter, split_letters};
+pub use lexicon::{Distribution, DistributionLetter, LexiconInfo};
+pub use moves::{Direction, GenOpts, Move, MoveKind};
+pub use position::{BoardLayout, Bonus, Position, PositionError, Tile};
+
+/// The protocol version this crate speaks. The engine reports its own at the
+/// handshake, and a mismatch is a hard error.
+pub const PROTOCOL_VERSION: u32 = 1;

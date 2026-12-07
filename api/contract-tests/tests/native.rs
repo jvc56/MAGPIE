@@ -1,0 +1,164 @@
+//! The contract suite against the native backend: the C engine in a child
+//! process.
+
+use futures::executor::block_on;
+use magpie_client::types::{
+    AnalysisEvent, AnalysisRequest, EngineError, GameAction, GenOpts, MoveKind, SimParams,
+};
+use magpie_client::{desktop_config, Engine};
+use std::time::{Duration, Instant};
+
+const GAME: &str = "#character-encoding UTF-8\n#lexicon CSW21\n#player1 alice Alice\n#player2 bob Bob\n>alice: AEINRST 8D RETAINS +66 66\n";
+
+fn engine() -> Engine {
+    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let mut config = desktop_config(vec![format!("{repo}/data")]);
+    config.engine_executable = Some(env!("CARGO_BIN_EXE_contract-engine").into());
+    config.budget.threads = 2;
+    block_on(Engine::connect(config)).expect("the engine starts")
+}
+
+fn collect_until_final(
+    events: async_channel::Receiver<AnalysisEvent>,
+    limit: Duration,
+) -> Vec<AnalysisEvent> {
+    let deadline = Instant::now() + limit;
+    let mut seen = Vec::new();
+    while Instant::now() < deadline {
+        match events.try_recv() {
+            Ok(event) => {
+                let last = event.is_final();
+                seen.push(event);
+                if last {
+                    return seen;
+                }
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+    panic!("no final event in {limit:?}: {seen:?}");
+}
+
+#[test]
+fn lexica_and_distribution() {
+    let engine = engine();
+    let lexica = block_on(engine.lexica()).unwrap();
+    assert!(lexica.iter().any(|lexicon| lexicon.name == "CSW21"));
+    let distribution = block_on(engine.distribution("CSW21")).unwrap();
+    assert_eq!(distribution.total_tiles(), 100);
+    assert_eq!(distribution.tile_score("Q", false), 10);
+    assert_eq!(distribution.tile_score("q", true), 0);
+}
+
+#[test]
+fn import_commit_and_generate() {
+    let engine = engine();
+    let record = block_on(engine.import_gcg(GAME, "NWL23", None)).unwrap();
+    assert_eq!(record.event_count(), 1);
+    assert_eq!(record.players, ["Alice".to_string(), "Bob".to_string()]);
+    let after = record.position(1).unwrap();
+    assert_eq!(after.scores, [66, 0]);
+    assert_eq!(after.on_turn, 1);
+    assert_eq!(after.tile(7, 3).unwrap().letter, "R");
+
+    let moves = block_on(engine.generate(
+        &record,
+        1,
+        &GenOpts {
+            rack: Some("DEIOSTU".into()),
+            count: 10,
+        },
+    ))
+    .unwrap();
+    assert_eq!(moves.len(), 10);
+    assert_eq!(moves[0].kind, MoveKind::Place);
+    assert!(moves
+        .windows(2)
+        .all(|pair| pair[0].equity >= pair[1].equity));
+
+    let update = block_on(engine.apply(
+        &record,
+        &GameAction::Commit {
+            at: 1,
+            rack: "DEIOSTU".into(),
+            mv: moves[0].ucgi.clone(),
+            note: "best".into(),
+        },
+    ))
+    .unwrap();
+    assert_eq!(update.record.event_count(), 2);
+    assert_eq!(update.score, moves[0].score);
+    assert_eq!(update.record.note(1), "best");
+
+    let bad = block_on(engine.apply(
+        &record,
+        &GameAction::Commit {
+            at: 1,
+            rack: "DEIOSTU".into(),
+            mv: "8A ZZZ".into(),
+            note: String::new(),
+        },
+    ));
+    assert!(matches!(bad, Err(EngineError::Engine(_))), "{bad:?}");
+}
+
+#[test]
+fn unknown_lexicon_is_typed() {
+    let engine = engine();
+    let gcg = GAME.replace("CSW21", "FRA99");
+    match block_on(engine.import_gcg(&gcg, "CSW21", None)) {
+        Err(EngineError::UnsupportedLexicon { name, .. }) => assert_eq!(name, "FRA99"),
+        other => panic!("{other:?}"),
+    }
+    let record = block_on(engine.import_gcg(&gcg, "CSW21", Some("CSW21"))).unwrap();
+    assert_eq!(record.lexicon, "CSW21");
+}
+
+#[test]
+fn sim_finishes_and_stops() {
+    let engine = engine();
+    let record = block_on(engine.import_gcg(GAME, "CSW21", None)).unwrap();
+    let request = |iterations, seed| {
+        AnalysisRequest::Sim(SimParams {
+            plies: 2,
+            iterations,
+            num_plays: 5,
+            seed,
+            rack: Some("DEIOSTU".into()),
+            ..SimParams::default()
+        })
+    };
+    let handle = engine.analyze(&record, 1, &request(300, 1));
+    let events = collect_until_final(handle.events(), Duration::from_secs(120));
+    match events.last().unwrap() {
+        AnalysisEvent::Finished(result) => {
+            assert_eq!(result.snapshot.plays.len(), 5);
+            assert!(result.snapshot.iterations >= 300);
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // A second analysis replaces a running one, which ends as stopped.
+    let long = engine.analyze(&record, 1, &request(100_000_000, 2));
+    std::thread::sleep(Duration::from_millis(300));
+    let short = engine.analyze(&record, 1, &request(100, 3));
+    let long_events = collect_until_final(long.events(), Duration::from_secs(60));
+    assert!(
+        matches!(long_events.last(), Some(AnalysisEvent::Stopped(_))),
+        "{long_events:?}"
+    );
+    let short_events = collect_until_final(short.events(), Duration::from_secs(120));
+    assert!(
+        matches!(short_events.last(), Some(AnalysisEvent::Finished(_))),
+        "{short_events:?}"
+    );
+
+    let stopped = engine.analyze(&record, 1, &request(100_000_000, 4));
+    std::thread::sleep(Duration::from_millis(300));
+    stopped.stop();
+    let stopped_events = collect_until_final(stopped.events(), Duration::from_secs(60));
+    assert!(
+        matches!(stopped_events.last(), Some(AnalysisEvent::Stopped(_))),
+        "{stopped_events:?}"
+    );
+}

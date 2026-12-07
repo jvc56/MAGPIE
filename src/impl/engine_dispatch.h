@@ -14,7 +14,7 @@
 //
 // Requests:
 //   hello      -> protocol, version
-//   configure  wmp, rit ("auto" or "none"), threads, inference, census
+//   configure  wmp, rit ("auto", "true" or "false"), threads, inference, census
 //   lexica     -> lexica: [{name, distribution, hasWordmap, wordmapSupported}]
 //   distribution lexicon -> name, letters: [{letter, blank, count, score,
 //              vowel}], the blank first

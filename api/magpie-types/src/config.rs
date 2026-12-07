@@ -1,0 +1,45 @@
+use serde::{Deserialize, Serialize};
+
+/// Whether a table loads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TablePolicy {
+    /// When it's on disk and memory allows.
+    Auto,
+    Off,
+}
+
+impl TablePolicy {
+    pub fn wire_value(self) -> &'static str {
+        match self {
+            TablePolicy::Auto => "auto",
+            TablePolicy::Off => "false",
+        }
+    }
+}
+
+/// How much of the machine the engine uses (§5.1: budgets are engine
+/// config). `magpie-client` picks the defaults for its target.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EngineBudget {
+    pub threads: u32,
+    pub wordmap: TablePolicy,
+    pub rack_info_table: TablePolicy,
+    /// Census rollouts (D41).
+    pub census: bool,
+    /// Sims at a game turn infer the opponent's leave (D34).
+    pub inference: bool,
+}
+
+/// How to start an engine.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EngineConfig {
+    pub budget: EngineBudget,
+    /// The engine's data folders, searched in order; the first is written
+    /// to. Desktop only.
+    pub data_paths: Vec<String>,
+    /// The executable to start as the engine process, instead of the app's
+    /// own (for tests). Desktop only.
+    #[serde(default)]
+    pub engine_executable: Option<String>,
+}

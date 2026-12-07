@@ -1,0 +1,285 @@
+//! The engine protocol's messages, as JSON (the C dispatcher,
+//! `src/impl/engine_dispatch.h`). A request carries an `id` and a `type`; its
+//! reply carries the same id, and its fields or an `error`. Analyses report
+//! through events with the id of the request that started them.
+//!
+//! Over a pipe (the desktop engine process), each message is one line.
+
+use crate::analysis::{AnalysisEvent, AnalysisResult, AnalysisSnapshot, SimPlay};
+use crate::error::EngineError;
+use crate::game::{GameRecord, GameUpdate, PositionSnapshot};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// The engine-mode argument the desktop app starts its engine process with
+/// (D24). A first line on stdin, [`EngineHandshake`], must follow.
+pub const ENGINE_PROCESS_ARGUMENT: &str = "--magpie-engine-process";
+
+/// The first line the app writes to its engine process.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineHandshake {
+    pub magpie_engine: u32,
+    /// The engine's data paths, joined as the engine reads them.
+    pub data_paths: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Request {
+    Hello,
+    #[serde(rename_all = "camelCase")]
+    Configure {
+        wmp: String,
+        rit: String,
+        threads: u32,
+        inference: bool,
+        census: bool,
+    },
+    Lexica,
+    Distribution {
+        lexicon: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Game {
+        action: String,
+        gcg: String,
+        lexicon: String,
+        event_index: usize,
+        rack: String,
+        #[serde(rename = "move")]
+        mv: String,
+        note: String,
+        cgp: String,
+        seed: u32,
+        player: u32,
+        challenge_rule: i32,
+    },
+    #[serde(rename_all = "camelCase")]
+    GcgHeader {
+        gcg: String,
+        fallback_lexicon: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Generate {
+        gcg: String,
+        lexicon: String,
+        event_index: usize,
+        rack: String,
+        count: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    Analyze {
+        kind: String,
+        gcg: String,
+        lexicon: String,
+        event_index: usize,
+        rack: String,
+        plies: u32,
+        num_plays: u32,
+        iterations: u64,
+        seconds: u64,
+        seed: u64,
+    },
+    Stop,
+    Pause {
+        paused: bool,
+    },
+}
+
+impl Request {
+    /// The request as one line of JSON with its id.
+    pub fn to_line(&self, id: u64) -> String {
+        let mut value = serde_json::to_value(self).expect("requests serialize");
+        if let Value::Object(fields) = &mut value {
+            fields.insert("id".into(), Value::from(id));
+        }
+        value.to_string()
+    }
+}
+
+/// A message from the engine: a reply to request `id`, or an event.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Incoming {
+    Reply { id: u64, body: Value },
+    Event { id: u64, event: WireEvent },
+}
+
+impl Incoming {
+    pub fn parse(line: &str) -> Result<Incoming, EngineError> {
+        let body: Value =
+            serde_json::from_str(line).map_err(|error| EngineError::Protocol(error.to_string()))?;
+        let id = body.get("id").and_then(Value::as_u64).unwrap_or(0);
+        if body.get("event").is_some() {
+            let event: WireEvent = serde_json::from_value(body)
+                .map_err(|error| EngineError::Protocol(error.to_string()))?;
+            return Ok(Incoming::Event { id, event });
+        }
+        Ok(Incoming::Reply { id, body })
+    }
+}
+
+/// The body of a reply, or its error.
+pub fn reply_result(body: Value) -> Result<Value, EngineError> {
+    match body.get("error") {
+        Some(error) => Err(EngineError::Engine(
+            error.as_str().unwrap_or("The engine failed.").to_string(),
+        )),
+        None => Ok(body),
+    }
+}
+
+/// A typed field of a reply.
+pub fn reply_field<T: for<'de> Deserialize<'de>>(
+    body: &Value,
+    field: &str,
+) -> Result<T, EngineError> {
+    let value = body
+        .get(field)
+        .ok_or_else(|| EngineError::Protocol(format!("the reply has no {field}")))?;
+    serde_json::from_value(value.clone()).map_err(|error| EngineError::Protocol(error.to_string()))
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireEvent {
+    pub event: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub iterations: u64,
+    #[serde(default)]
+    pub seconds: f64,
+    #[serde(default)]
+    pub plays: Vec<SimPlay>,
+    #[serde(default)]
+    pub stopped: bool,
+    #[serde(default)]
+    pub valid: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+impl WireEvent {
+    pub fn into_analysis_event(self) -> AnalysisEvent {
+        let snapshot = AnalysisSnapshot {
+            iterations: self.iterations,
+            seconds: self.seconds,
+            plays: self.plays,
+        };
+        match self.event.as_str() {
+            "snapshot" => AnalysisEvent::Snapshot(snapshot),
+            "paused" => AnalysisEvent::Paused,
+            "resumed" => AnalysisEvent::Resumed,
+            "finished" => {
+                if let Some(error) = self.error {
+                    return AnalysisEvent::Failed(error);
+                }
+                // Results the engine marks invalid (a stop during inference)
+                // are never shown as sim results (§5.3).
+                let result = (self.valid && !snapshot.plays.is_empty())
+                    .then_some(AnalysisResult { snapshot });
+                if self.stopped {
+                    AnalysisEvent::Stopped(result)
+                } else {
+                    match result {
+                        Some(result) => AnalysisEvent::Finished(result),
+                        None => AnalysisEvent::Failed("The analysis found no moves.".into()),
+                    }
+                }
+            }
+            other => AnalysisEvent::Failed(format!("unknown event {other}")),
+        }
+    }
+}
+
+/// The game context's answer to a game action, which carries its own error.
+#[derive(Clone, Debug, Deserialize)]
+struct WireGameResult {
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(default)]
+    warning: String,
+    #[serde(default)]
+    score: i32,
+    #[serde(default)]
+    gcg: String,
+    #[serde(default)]
+    players: Vec<String>,
+    #[serde(default)]
+    ended: bool,
+    #[serde(default)]
+    positions: Vec<PositionSnapshot>,
+}
+
+/// Reads a game reply's `result` into the updated record.
+pub fn game_update(body: &Value, lexicon: &str) -> Result<GameUpdate, EngineError> {
+    let result: WireGameResult = reply_field(body, "result")?;
+    if let Some(error) = result.error {
+        return Err(EngineError::Engine(error));
+    }
+    let mut players = result.players.into_iter();
+    let record = GameRecord {
+        lexicon: lexicon.to_string(),
+        gcg: result.gcg,
+        players: [
+            players.next().unwrap_or_default(),
+            players.next().unwrap_or_default(),
+        ],
+        ended: result.ended,
+        positions: result.positions,
+    };
+    Ok(GameUpdate {
+        record,
+        warning: result.warning,
+        score: result.score,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests_carry_type_and_id() {
+        let line = Request::Distribution {
+            lexicon: "CSW24".into(),
+        }
+        .to_line(7);
+        let value: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value["type"], "distribution");
+        assert_eq!(value["id"], 7);
+        assert_eq!(value["lexicon"], "CSW24");
+        let line = Request::GcgHeader {
+            gcg: String::new(),
+            fallback_lexicon: "NWL23".into(),
+        }
+        .to_line(1);
+        assert!(line.contains("\"type\":\"gcgHeader\""));
+        assert!(line.contains("\"fallbackLexicon\":\"NWL23\""));
+    }
+
+    #[test]
+    fn parses_events() {
+        let line = r#"{"event":"finished","id":3,"kind":"sim","iterations":10,"seconds":0.5,"plays":[{"move":"8D QI","ucgi":"8d QI","type":"place","score":22,"equity":30.5,"leave":"E","row":7,"col":3,"dir":"h","tiles":["Q","I"],"winPct":51.0,"winPctError":1.0,"simEquity":20.0,"simEquityError":2.0,"rollouts":10}],"stopped":true,"valid":true}"#;
+        let Incoming::Event { id, event } = Incoming::parse(line).unwrap() else {
+            panic!("not an event");
+        };
+        assert_eq!(id, 3);
+        match event.into_analysis_event() {
+            AnalysisEvent::Stopped(Some(result)) => {
+                assert_eq!(
+                    result.snapshot.plays[0].mv.placed_tiles(),
+                    vec![(7, 3, "Q"), (7, 4, "I")]
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        let invalid =
+            r#"{"event":"finished","id":3,"kind":"sim","plays":[],"stopped":true,"valid":false}"#;
+        let Incoming::Event { event, .. } = Incoming::parse(invalid).unwrap() else {
+            panic!("not an event");
+        };
+        assert_eq!(event.into_analysis_event(), AnalysisEvent::Stopped(None));
+    }
+}

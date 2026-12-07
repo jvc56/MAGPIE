@@ -1,0 +1,502 @@
+//! The typed, async engine API MAGPIE's GUI uses: the contract between the
+//! GUI and the engine (MAGPIE_GUI_PLAN.md §5). The GUI never sees engine
+//! commands or output; the engine's backends (a child process on desktop, a
+//! Web Worker on the web, a canned mock) are hidden behind [`Engine`].
+//!
+//! Futures here are plain `Future`s, with no runtime of their own, and
+//! aren't `Send` on the web.
+
+mod budget;
+mod connection;
+#[cfg(feature = "mock")]
+mod mock;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+mod native;
+
+pub use budget::{desktop_budget, desktop_config};
+pub use magpie_types as types;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+pub use native::run_engine_if_requested;
+
+use connection::{Connection, Transport};
+use magpie_types::wire::{game_update, reply_field, Request};
+use magpie_types::{
+    AnalysisEvent, AnalysisRequest, Distribution, EngineConfig, EngineError, GameAction,
+    GameRecord, GameUpdate, GcgHeader, GenOpts, LexiconInfo, Move, PROTOCOL_VERSION,
+};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+/// Without the native backend there is no engine process to start.
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+pub fn run_engine_if_requested() {}
+
+struct Inner {
+    connection: Connection,
+    transport: Box<dyn Transport>,
+    distributions: Mutex<HashMap<String, Distribution>>,
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    native: Option<Arc<native::NativeTransport>>,
+}
+
+/// A handle to an engine. Cheap to clone; the engine stops when the last
+/// clone is dropped.
+#[derive(Clone)]
+pub struct Engine {
+    inner: Arc<Inner>,
+}
+
+/// Forwards to a shared native transport, so the engine can also reach it
+/// for diagnostics.
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+struct SharedTransport(Arc<native::NativeTransport>);
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+impl Transport for SharedTransport {
+    fn send_line(&self, line: String) -> bool {
+        self.0.send_line(line)
+    }
+}
+
+fn configure_request(config: &EngineConfig) -> Request {
+    Request::Configure {
+        wmp: config.budget.wordmap.wire_value().into(),
+        rit: config.budget.rack_info_table.wire_value().into(),
+        threads: config.budget.threads.max(1),
+        inference: config.budget.inference,
+        census: config.budget.census,
+    }
+}
+
+impl Engine {
+    /// Starts the engine for this target and checks it speaks this protocol.
+    pub async fn connect(config: EngineConfig) -> Result<Engine, EngineError> {
+        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        {
+            let connection = Connection::default();
+            let transport = Arc::new(native::NativeTransport::new(&config, connection.clone()));
+            // Every (re)started engine process gets the settings first.
+            transport.set_startup_lines(vec![configure_request(&config).to_line(0)]);
+            let engine = Engine {
+                inner: Arc::new(Inner {
+                    connection,
+                    transport: Box::new(SharedTransport(Arc::clone(&transport))),
+                    distributions: Mutex::new(HashMap::new()),
+                    native: Some(transport),
+                }),
+            };
+            engine.hello().await?;
+            Ok(engine)
+        }
+        #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+        {
+            #[cfg(feature = "mock")]
+            {
+                let _ = config;
+                Ok(Engine::mock())
+            }
+            #[cfg(not(feature = "mock"))]
+            {
+                let _ = config;
+                Err(EngineError::Engine(
+                    "This build has no engine backend.".into(),
+                ))
+            }
+        }
+    }
+
+    /// A canned engine for UI work (§7.3).
+    #[cfg(feature = "mock")]
+    pub fn mock() -> Engine {
+        let connection = Connection::default();
+        let transport = mock::MockTransport::new(connection.clone());
+        Engine {
+            inner: Arc::new(Inner {
+                connection,
+                transport: Box::new(transport),
+                distributions: Mutex::new(HashMap::new()),
+                #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+                native: None,
+            }),
+        }
+    }
+
+    async fn call(&self, request: Request) -> Result<Value, EngineError> {
+        let receiver = self
+            .inner
+            .connection
+            .request(self.inner.transport.as_ref(), &request);
+        receiver.await.unwrap_or(Err(EngineError::Disconnected))
+    }
+
+    async fn hello(&self) -> Result<(), EngineError> {
+        let reply = self.call(Request::Hello).await?;
+        let protocol: u32 = reply_field(&reply, "protocol")?;
+        if protocol != PROTOCOL_VERSION {
+            return Err(EngineError::VersionMismatch {
+                engine: protocol,
+                client: PROTOCOL_VERSION,
+            });
+        }
+        Ok(())
+    }
+
+    /// The engine process's recent diagnostics (D50), for "Copy
+    /// diagnostics".
+    pub fn diagnostics(&self) -> Vec<String> {
+        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        if let Some(native) = &self.inner.native {
+            return native.diagnostics();
+        }
+        Vec::new()
+    }
+
+    /// The lexica the engine has data for, in the order D53 gives.
+    pub async fn lexica(&self) -> Result<Vec<LexiconInfo>, EngineError> {
+        let reply = self.call(Request::Lexica).await?;
+        let mut lexica: Vec<LexiconInfo> = reply_field(&reply, "lexica")?;
+        lexica.sort_by_key(|lexicon| (lexicon_rank(&lexicon.name), lexicon.name.clone()));
+        Ok(lexica)
+    }
+
+    /// A lexicon's letters, counts and scores.
+    pub async fn distribution(&self, lexicon: &str) -> Result<Distribution, EngineError> {
+        if let Some(cached) = self.inner.distributions.lock().unwrap().get(lexicon) {
+            return Ok(cached.clone());
+        }
+        let reply = self
+            .call(Request::Distribution {
+                lexicon: lexicon.into(),
+            })
+            .await?;
+        let distribution = Distribution {
+            name: reply_field(&reply, "name")?,
+            letters: reply_field(&reply, "letters")?,
+        };
+        self.inner
+            .distributions
+            .lock()
+            .unwrap()
+            .insert(lexicon.into(), distribution.clone());
+        Ok(distribution)
+    }
+
+    /// What a GCG's header says; `fallback_lexicon` when it names none.
+    pub async fn gcg_header(
+        &self,
+        gcg: &str,
+        fallback_lexicon: &str,
+    ) -> Result<GcgHeader, EngineError> {
+        let reply = self
+            .call(Request::GcgHeader {
+                gcg: gcg.into(),
+                fallback_lexicon: fallback_lexicon.into(),
+            })
+            .await?;
+        serde_json::from_value(reply).map_err(|error| EngineError::Protocol(error.to_string()))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn game(
+        &self,
+        action: &str,
+        gcg: &str,
+        lexicon: &str,
+        event_index: usize,
+        rack: &str,
+        mv: &str,
+        note: &str,
+    ) -> Result<GameUpdate, EngineError> {
+        let reply = self
+            .call(Request::Game {
+                action: action.into(),
+                gcg: gcg.into(),
+                lexicon: lexicon.into(),
+                event_index,
+                rack: rack.into(),
+                mv: mv.into(),
+                note: note.into(),
+                cgp: String::new(),
+                seed: 0,
+                player: 0,
+                challenge_rule: 0,
+            })
+            .await?;
+        game_update(&reply, lexicon)
+    }
+
+    /// Reads a GCG. Its `#lexicon` line decides the lexicon, or
+    /// `fallback_lexicon` when it has none; `lexicon_override` replaces both
+    /// ("open it as FRA20", D52). A lexicon this engine has no data for is
+    /// [`EngineError::UnsupportedLexicon`].
+    pub async fn import_gcg(
+        &self,
+        gcg: &str,
+        fallback_lexicon: &str,
+        lexicon_override: Option<&str>,
+    ) -> Result<GameRecord, EngineError> {
+        let header = self.gcg_header(gcg, fallback_lexicon).await?;
+        let lexicon = lexicon_override.unwrap_or(&header.lexicon).to_string();
+        let lexica = self.lexica().await?;
+        if !lexica.iter().any(|known| known.name == lexicon) {
+            let suggestion = suggest_lexicon(&lexicon, &lexica);
+            return Err(EngineError::UnsupportedLexicon {
+                name: lexicon,
+                suggestion,
+            });
+        }
+        let text = if lexicon_override.is_some() {
+            replace_lexicon_line(gcg, &lexicon)
+        } else {
+            gcg.to_string()
+        };
+        Ok(self
+            .game("import", &text, &lexicon, 0, "", "", "")
+            .await?
+            .record)
+    }
+
+    /// A new, empty game.
+    pub async fn new_game(
+        &self,
+        lexicon: &str,
+        players: [&str; 2],
+    ) -> Result<GameRecord, EngineError> {
+        let gcg = GameRecord::new_gcg(lexicon, players);
+        Ok(self
+            .game("import", &gcg, lexicon, 0, "", "", "")
+            .await?
+            .record)
+    }
+
+    /// Applies a change to a game.
+    pub async fn apply(
+        &self,
+        game: &GameRecord,
+        action: &GameAction,
+    ) -> Result<GameUpdate, EngineError> {
+        match action {
+            GameAction::Commit { at, rack, mv, note } => {
+                self.game("commit", &game.gcg, &game.lexicon, *at, rack, mv, note)
+                    .await
+            }
+            GameAction::Note { at, note } => {
+                self.game("note", &game.gcg, &game.lexicon, *at, "", "", note)
+                    .await
+            }
+            GameAction::Challenge { at } => {
+                self.game("challenge", &game.gcg, &game.lexicon, *at, "", "", "")
+                    .await
+            }
+        }
+    }
+
+    /// Ranks the moves at event `at` by static equity (D35).
+    pub async fn generate(
+        &self,
+        game: &GameRecord,
+        at: usize,
+        opts: &GenOpts,
+    ) -> Result<Vec<Move>, EngineError> {
+        let reply = self
+            .call(Request::Generate {
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: at,
+                rack: opts.rack.clone().unwrap_or_default(),
+                count: opts.count,
+            })
+            .await?;
+        reply_field(&reply, "moves")
+    }
+
+    /// Starts an analysis of the game at event `at`. A running analysis is
+    /// stopped first.
+    pub fn analyze(
+        &self,
+        game: &GameRecord,
+        at: usize,
+        request: &AnalysisRequest,
+    ) -> AnalysisHandle {
+        let AnalysisRequest::Sim(params) = request;
+        let wire = Request::Analyze {
+            kind: "sim".into(),
+            gcg: game.gcg.clone(),
+            lexicon: game.lexicon.clone(),
+            event_index: at,
+            rack: params.rack.clone().unwrap_or_default(),
+            plies: params.plies,
+            num_plays: params.num_plays,
+            iterations: params.iterations,
+            seconds: params.seconds,
+            seed: params.seed,
+        };
+        let (id, events) = self
+            .inner
+            .connection
+            .analyze(self.inner.transport.as_ref(), &wire);
+        AnalysisHandle {
+            engine: self.clone(),
+            id,
+            events,
+        }
+    }
+}
+
+/// A running analysis.
+pub struct AnalysisHandle {
+    engine: Engine,
+    id: u64,
+    events: async_channel::Receiver<AnalysisEvent>,
+}
+
+impl AnalysisHandle {
+    /// Its events, ending with `Finished`, `Stopped`, or `Failed`.
+    pub fn events(&self) -> async_channel::Receiver<AnalysisEvent> {
+        self.events.clone()
+    }
+
+    /// Stops it; `Stopped` follows. Does nothing once another analysis has
+    /// replaced it.
+    pub fn stop(&self) {
+        let inner = &self.engine.inner;
+        if inner.connection.is_current_analysis(self.id) {
+            // The reply carries nothing the caller needs.
+            drop(
+                inner
+                    .connection
+                    .request(inner.transport.as_ref(), &Request::Stop),
+            );
+        }
+    }
+
+    /// Pauses or resumes it; `Paused` or `Resumed` follow when the engine
+    /// can.
+    pub fn set_paused(&self, paused: bool) {
+        let inner = &self.engine.inner;
+        if inner.connection.is_current_analysis(self.id) {
+            drop(
+                inner
+                    .connection
+                    .request(inner.transport.as_ref(), &Request::Pause { paused }),
+            );
+        }
+    }
+}
+
+/// D53: the most played lexica first, then the rest by name.
+fn lexicon_rank(name: &str) -> usize {
+    const FIRST: [&str; 4] = ["CSW24", "NWL23", "CSW21", "NWL20"];
+    FIRST
+        .iter()
+        .position(|first| *first == name)
+        .unwrap_or(FIRST.len())
+}
+
+/// A lexicon to offer instead of one the engine lacks (D52): FRA20 for
+/// another French lexicon.
+fn suggest_lexicon(name: &str, lexica: &[LexiconInfo]) -> Option<String> {
+    let prefix: String = name
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect();
+    if prefix.is_empty() {
+        return None;
+    }
+    lexica
+        .iter()
+        .filter(|known| known.name.starts_with(&prefix))
+        .map(|known| known.name.clone())
+        .max()
+}
+
+fn replace_lexicon_line(gcg: &str, lexicon: &str) -> String {
+    let mut replaced = false;
+    let mut lines: Vec<String> = gcg
+        .lines()
+        .map(|line| {
+            if line.starts_with("#lexicon") && !replaced {
+                replaced = true;
+                format!("#lexicon {lexicon}")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+    if !replaced {
+        let position = lines
+            .iter()
+            .position(|line| line.starts_with('>'))
+            .unwrap_or(lines.len());
+        lines.insert(position, format!("#lexicon {lexicon}"));
+    }
+    lines.join("\n") + "\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggests_another_lexicon_of_the_language() {
+        let lexica = vec![LexiconInfo {
+            name: "FRA20".into(),
+            distribution: "french".into(),
+            has_wordmap: false,
+            wordmap_supported: true,
+        }];
+        assert_eq!(suggest_lexicon("FRA24", &lexica).as_deref(), Some("FRA20"));
+        assert_eq!(suggest_lexicon("NWL23", &lexica), None);
+    }
+
+    #[test]
+    fn replaces_the_lexicon_line() {
+        assert_eq!(
+            replace_lexicon_line("#lexicon FRA24\n>a: X 8H X +1 1\n", "FRA20"),
+            "#lexicon FRA20\n>a: X 8H X +1 1\n"
+        );
+        assert_eq!(
+            replace_lexicon_line("#player1 a A\n>a: X 8H X +1 1", "FRA20"),
+            "#player1 a A\n#lexicon FRA20\n>a: X 8H X +1 1\n"
+        );
+    }
+}
+
+#[cfg(all(test, feature = "mock"))]
+mod mock_tests {
+    use super::*;
+    use futures::executor::block_on;
+    use magpie_types::SimParams;
+
+    #[test]
+    fn the_mock_answers() {
+        let engine = Engine::mock();
+        let record = block_on(engine.import_gcg("", "CSW24", None)).unwrap();
+        assert_eq!(record.event_count(), 2);
+        assert_eq!(
+            block_on(engine.generate(&record, 2, &GenOpts::default()))
+                .unwrap()
+                .len(),
+            4
+        );
+        let handle = engine.analyze(
+            &record,
+            2,
+            &AnalysisRequest::Sim(SimParams {
+                iterations: 200,
+                ..SimParams::default()
+            }),
+        );
+        let events = handle.events();
+        let mut last = None;
+        while let Ok(event) = block_on(events.recv()) {
+            let done = event.is_final();
+            last = Some(event);
+            if done {
+                break;
+            }
+        }
+        assert!(matches!(last, Some(AnalysisEvent::Finished(_))), "{last:?}");
+    }
+}

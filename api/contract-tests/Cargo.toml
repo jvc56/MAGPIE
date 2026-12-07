@@ -1,0 +1,19 @@
+[package]
+name = "contract-tests"
+description = "The typed-API suite every engine backend must pass (MAGPIE_GUI_PLAN.md §8)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "contract-engine"
+path = "src/contract_engine.rs"
+
+[dependencies]
+magpie-client = { path = "../magpie-client" }
+
+[dev-dependencies]
+futures.workspace = true
+async-channel.workspace = true

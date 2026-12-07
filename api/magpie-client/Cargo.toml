@@ -1,0 +1,24 @@
+[package]
+name = "magpie-client"
+description = "The typed, async engine API MAGPIE's GUI uses (the contract, MAGPIE_GUI_PLAN.md §5)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["native"]
+# The desktop backend: the C engine in a child process of the app (D24).
+native = ["dep:magpie-sys"]
+# A canned engine for UI work: no C build, no engine process. Build with
+# default-features = false to leave the C engine out entirely.
+mock = []
+
+[dependencies]
+magpie-types = { path = "../magpie-types" }
+serde_json.workspace = true
+futures.workspace = true
+async-channel.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+magpie-sys = { path = "../magpie-sys", optional = true }
