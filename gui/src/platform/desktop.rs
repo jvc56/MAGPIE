@@ -11,6 +11,13 @@ const DARK_BACKGROUND: (u8, u8, u8, u8) = (0x14, 0x16, 0x1b, 0xff);
 const LIGHT_BACKGROUND: (u8, u8, u8, u8) = (0xf4, 0xf5, 0xf7, 0xff);
 
 pub fn launch(app: fn() -> Element) {
+    // WebKitGTK's DMA-BUF renderer leaves the window blank on NVIDIA under
+    // X11 (Dioxus turns it off only on Wayland). Set before any thread
+    // starts; a value the user set is kept.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
     // The saved theme, read before the window exists. Following the system
     // leaves the window's theme unset, with the dark default behind it.
     let (theme, background) = match crate::persist::load_settings().theme {
@@ -162,6 +169,8 @@ fn installed_data_dir() -> Option<PathBuf> {
         folder.join("data"),
         folder.join("../Resources/data"),
         folder.join("../share/magpie-dioxus/data"),
+        // The .deb's /usr/lib/magpie-dioxus/magpie-dioxus.
+        folder.join("../../share/magpie-dioxus/data"),
     ]
     .into_iter()
     .find(|path| path.is_dir())
