@@ -140,3 +140,13 @@ pub async fn save_text_file(name: &str, extension: &str, contents: String) -> Re
         .map(|()| true)
         .map_err(|error| format!("Couldn't save {}: {error}", handle.path().display()))
 }
+
+/// A random value, for deals and sims (the OS seeds the hasher).
+pub fn random_seed() -> u32 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        hasher.write_u128(now.as_nanos());
+    }
+    hasher.finish() as u32
+}

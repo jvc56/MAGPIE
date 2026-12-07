@@ -1,9 +1,14 @@
 //! App state (§6.2): signals the components read, and the actions that
 //! change them through the engine.
+//!
+//! Actions spawn their tasks on the root scope (`spawn_forever`): one
+//! started from a dialog would otherwise be cancelled when the dialog
+//! closes.
 
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    join_letters, split_letters, typed_placement_tiles, EndgameLine, EndgameParams, Inference, InferParams, PegParams, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
+    join_letters, split_letters, typed_placement_tiles, ChallengeRule, EndgameLine, EndgameParams, Inference, InferParams, PegParams, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
     EngineError, LexiconInfo, Move, Position, SimParams,
 };
 use crate::entry::{DraftTile, PendingBlank, TypingCursor};
@@ -166,6 +171,13 @@ pub struct Settings {
     /// Whether to pause analysis while the tab is hidden (web, D28); unset
     /// follows the device: on for phones, off for desktop browsers.
     pub pause_when_hidden: Option<bool>,
+    /// New games: whether against MAGPIE, who moves first, and the
+    /// challenge rule.
+    pub against_magpie: bool,
+    pub seat: crate::play::Seat,
+    pub challenge_rule: ChallengeRule,
+    /// MAGPIE's time per move, in seconds; its sims stop at 10 (D16).
+    pub computer_seconds: u64,
     /// The pre-endgame solver's time limit; 0 solves completely, which can
     /// take many minutes with more than one tile in the bag.
     pub peg_seconds: u64,
@@ -182,6 +194,10 @@ impl Default for Settings {
             sim_seconds: 0,
             peg_seconds: 60,
             pause_when_hidden: None,
+            against_magpie: false,
+            seat: crate::play::Seat::First,
+            challenge_rule: ChallengeRule::Single,
+            computer_seconds: 10,
             players: ["Player 1".into(), "Player 2".into()],
         }
     }
@@ -204,6 +220,10 @@ pub struct AppState {
     pub rack: Signal<String>,
     pub move_text: Signal<String>,
     pub choices: Signal<Vec<Choice>>,
+    /// The game against MAGPIE, if one is on, and whether MAGPIE is
+    /// choosing its move.
+    pub play: Signal<Option<crate::play::PlaySession>>,
+    pub thinking: Signal<bool>,
     /// Whether this looks like a phone (the page says, D28).
     pub phone: Signal<bool>,
     /// Whether the running analysis was paused because the tab was hidden.
@@ -241,6 +261,8 @@ impl AppState {
             rack: Signal::new(String::new()),
             move_text: Signal::new(String::new()),
             choices: Signal::new(Vec::new()),
+            play: Signal::new(None),
+            thinking: Signal::new(false),
             phone: Signal::new(false),
             paused_for_hidden: Signal::new(false),
             inference: Signal::new(None),
@@ -265,16 +287,17 @@ impl AppState {
         record.as_ref()?.position(*self.cursor.read()).ok()
     }
 
-    fn engine(&self) -> Option<Engine> {
+    pub(crate) fn engine(&self) -> Option<Engine> {
         self.engine.read().clone()
     }
 
-    fn report(mut self, error: impl ToString) {
+    pub(crate) fn report(mut self, error: impl ToString) {
         self.message.set(Some(error.to_string()));
     }
 
     /// Shows the record at `cursor`, with the rack it records for the
-    /// player on turn, and clears the choices.
+    /// player on turn (in a game against MAGPIE, always the human's), and
+    /// clears the choices.
     pub fn go_to(mut self, cursor: usize) {
         self.stop_analysis();
         let count = self
@@ -284,9 +307,10 @@ impl AppState {
             .map_or(0, GameRecord::event_count);
         let cursor = cursor.min(count);
         self.cursor.set(cursor);
+        let seat = self.play.read().as_ref().map(|session| session.human);
         let rack = self
             .position()
-            .map(|position| position.racks[position.on_turn].concat())
+            .map(|position| position.racks[seat.unwrap_or(position.on_turn)].concat())
             .unwrap_or_default();
         self.rack.set(rack);
         self.choices.set(Vec::new());
@@ -297,7 +321,7 @@ impl AppState {
         self.sim.set(SimStatus::default());
     }
 
-    fn set_record(mut self, record: GameRecord, cursor: usize) {
+    pub(crate) fn set_record(mut self, record: GameRecord, cursor: usize) {
         let lexicon = record.lexicon.clone();
         let lexicon_changed = *self.distribution_lexicon.read() != lexicon;
         self.record.set(Some(record));
@@ -311,7 +335,7 @@ impl AppState {
 
     fn load_distribution(mut self, lexicon: String) {
         let Some(engine) = self.engine() else { return };
-        spawn(async move {
+        spawn_forever(async move {
             match engine.distribution(&lexicon).await {
                 Ok(distribution) => self.distribution.set(Some(distribution)),
                 Err(error) => self.report(error),
@@ -320,7 +344,7 @@ impl AppState {
     }
 
     pub fn connect(mut self) {
-        spawn(async move {
+        spawn_forever(async move {
             match Engine::connect(crate::platform::engine_config()).await {
                 Ok(engine) => {
                     self.engine.set(Some(engine.clone()));
@@ -346,8 +370,13 @@ impl AppState {
     pub fn new_game(mut self) {
         let Some(engine) = self.engine() else { return };
         let settings = self.settings.read().clone();
+        if settings.against_magpie {
+            self.start_play();
+            return;
+        }
+        self.play.set(None);
         self.busy.set(true);
-        spawn(async move {
+        spawn_forever(async move {
             let players = [settings.players[0].as_str(), settings.players[1].as_str()];
             match engine.new_game(&settings.lexicon, players).await {
                 Ok(record) => self.set_record(record, 0),
@@ -366,10 +395,20 @@ impl AppState {
         };
         let Some(engine) = self.engine() else { return };
         self.busy.set(true);
-        spawn(async move {
+        spawn_forever(async move {
             match engine.import_gcg(&saved.gcg, &saved.lexicon, None).await {
-                Ok(record) => {
+                Ok(mut record) => {
                     self.busy.set(false);
+                    // A game against MAGPIE goes on from both racks.
+                    if let (Some(session), Some(cgp)) = (saved.play, saved.last_cgp) {
+                        if let Some(last) = record.positions.last_mut() {
+                            last.cgp = cgp;
+                        }
+                        self.play.set(Some(session));
+                        self.set_record(record, saved.cursor);
+                        self.after_live_turn();
+                        return;
+                    }
                     self.set_record(record, saved.cursor);
                 }
                 Err(_) => {
@@ -384,9 +423,10 @@ impl AppState {
         let Some(engine) = self.engine() else { return };
         let fallback = self.settings.read().lexicon.clone();
         self.busy.set(true);
-        spawn(async move {
+        spawn_forever(async move {
             match engine.import_gcg(&text, &fallback, None).await {
                 Ok(record) => {
+                    self.play.set(None);
                     let end = record.event_count();
                     self.set_record(record, end);
                     self.dialog.set(None);
@@ -407,7 +447,7 @@ impl AppState {
         let rack = self.rack.read().clone();
         let count = self.settings.read().num_plays.max(15);
         self.busy.set(true);
-        spawn(async move {
+        spawn_forever(async move {
             let opts = GenOpts {
                 rack: (!rack.is_empty()).then_some(rack),
                 count,
@@ -446,6 +486,7 @@ impl AppState {
             num_plays: settings.num_plays,
             seed: next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
+            inference: None,
         };
         self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));
     }
@@ -520,7 +561,7 @@ impl AppState {
             ..SimStatus::default()
         });
         self.tab.set(Tab::Choices);
-        spawn(async move {
+        spawn_forever(async move {
             while let Ok(event) = events.recv().await {
                 // A newer analysis owns the panel now.
                 let current = self
@@ -716,8 +757,12 @@ impl AppState {
                 }
             }
         } else {
-            typed
+            normalize_typed_move(&typed)
         };
+        if self.play.read().is_some() {
+            self.play_human_move(mv);
+            return;
+        }
         self.stop_analysis();
         let at = *self.cursor.read();
         let mut rack = self.rack.read().clone();
@@ -732,7 +777,7 @@ impl AppState {
             }
         }
         self.busy.set(true);
-        spawn(async move {
+        spawn_forever(async move {
             let action = GameAction::Commit {
                 at,
                 rack,
@@ -754,12 +799,16 @@ impl AppState {
     }
 
     pub fn challenge(self) {
+        if self.play.read().is_some() {
+            self.challenge_live();
+            return;
+        }
         let Some(engine) = self.engine() else { return };
         let Some(record) = self.record.read().clone() else {
             return;
         };
         let at = *self.cursor.read();
-        spawn(async move {
+        spawn_forever(async move {
             match engine.apply(&record, &GameAction::Challenge { at }).await {
                 Ok(update) => {
                     let end = update.record.event_count();
@@ -781,7 +830,7 @@ impl AppState {
             self.report("Select an event before adding a note.");
             return;
         }
-        spawn(async move {
+        spawn_forever(async move {
             match engine.apply(&record, &GameAction::Note { at, note }).await {
                 Ok(update) => {
                     // Keep the same position in view.
@@ -811,6 +860,20 @@ impl AppState {
             }
         }
         letters
+    }
+}
+
+/// A typed move as the engine reads it: "exch ABC" or "exchange ABC" is
+/// "ex ABC".
+pub fn normalize_typed_move(typed: &str) -> String {
+    let mut words = typed.split_whitespace();
+    match (words.next(), words.next(), words.next()) {
+        (Some(first), Some(tiles), None)
+            if ["ex", "exch", "exchange"].contains(&first.to_lowercase().as_str()) =>
+        {
+            format!("ex {tiles}")
+        }
+        _ => typed.to_string(),
     }
 }
 

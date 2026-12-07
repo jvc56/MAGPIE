@@ -15,6 +15,10 @@ pub struct SimParams {
     pub seed: u64,
     /// The rack to simulate for; `None` uses the record's.
     pub rack: Option<String>,
+    /// Whether to infer the opponent's leave first; `None` uses the
+    /// engine's setting. The computer's moves don't infer (D47).
+    #[serde(default)]
+    pub inference: Option<bool>,
 }
 
 impl Default for SimParams {
@@ -26,6 +30,7 @@ impl Default for SimParams {
             num_plays: 15,
             seed: 0,
             rack: None,
+            inference: None,
         }
     }
 }

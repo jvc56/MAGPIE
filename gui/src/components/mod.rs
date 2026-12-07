@@ -30,6 +30,11 @@ pub fn StatusBar() -> Element {
     } else if state.engine.read().is_none() && state.engine_error.read().is_none() {
         parts.push("Starting the engine…".into());
     }
+    if *state.thinking.read() {
+        parts.push("MAGPIE is thinking…".into());
+    } else if state.human_to_move() {
+        parts.push("Your move".into());
+    }
     if sim.running {
         parts.push(format!(
             "Simulating {} plays · {} iterations",

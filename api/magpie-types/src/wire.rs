@@ -85,6 +85,9 @@ pub enum Request {
         iterations: u64,
         seconds: u64,
         seed: u64,
+        /// A sim's: whether to infer first; the engine's setting when absent.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        inference: Option<bool>,
     },
     Stop,
     Pause {

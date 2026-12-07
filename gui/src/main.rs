@@ -6,6 +6,7 @@ mod components;
 mod entry;
 mod lifecycle;
 mod persist;
+mod play;
 mod platform;
 mod state;
 

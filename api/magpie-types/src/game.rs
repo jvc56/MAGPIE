@@ -57,6 +57,28 @@ impl GameRecord {
         Position::from_cgp(&snapshot.cgp, snapshot.on_turn, Some(&snapshot.owners))
     }
 
+    /// The game as it physically stands, for a live action: the last
+    /// position's CGP with its racks and scores in player order, as the
+    /// engine loads a live position (a snapshot's CGP lists the player on
+    /// turn first).
+    pub fn live_cgp(&self) -> String {
+        let Some(snapshot) = self.positions.last() else {
+            return String::new();
+        };
+        if snapshot.on_turn == 0 {
+            return snapshot.cgp.clone();
+        }
+        let mut fields: Vec<String> = snapshot.cgp.split(' ').map(str::to_string).collect();
+        for index in [1, 2] {
+            if let Some(field) = fields.get_mut(index) {
+                if let Some((first, second)) = field.split_once('/') {
+                    *field = format!("{second}/{first}");
+                }
+            }
+        }
+        fields.join(" ")
+    }
+
     /// The note on event `index` (counted from 0), if any.
     pub fn note(&self, index: usize) -> &str {
         index
@@ -67,16 +89,39 @@ impl GameRecord {
 
     /// The events, for the history: who moved, the rack, the move as
     /// recorded, its score and the running total.
+    ///
+    /// Each event names its player by nickname: a phony taken off or a
+    /// challenge bonus belongs to the player who made the play, not the one
+    /// on turn.
     pub fn events(&self) -> Vec<EventSummary> {
+        let nicknames: Vec<(usize, &str)> = self
+            .gcg
+            .lines()
+            .filter_map(|line| {
+                let mut words = line.split_whitespace();
+                let player = match words.next()? {
+                    "#player1" => 0,
+                    "#player2" => 1,
+                    _ => return None,
+                };
+                Some((player, words.next()?))
+            })
+            .collect();
         self.gcg
             .lines()
             .filter(|line| line.starts_with('>'))
             .enumerate()
             .map(|(index, line)| {
-                let player = self
-                    .positions
-                    .get(index)
-                    .map_or(0, |snapshot| snapshot.on_turn.min(1));
+                let nickname = line[1..].split(':').next().unwrap_or("");
+                let player = nicknames
+                    .iter()
+                    .find(|(_, name)| *name == nickname)
+                    .map(|(player, _)| *player)
+                    .unwrap_or_else(|| {
+                        self.positions
+                            .get(index)
+                            .map_or(0, |snapshot| snapshot.on_turn.min(1))
+                    });
                 EventSummary::from_gcg_line(line, player)
             })
             .collect()
@@ -172,6 +217,22 @@ pub enum GameAction {
     Note { at: usize, note: String },
     /// Challenges the last move.
     Challenge { at: usize },
+    /// Starts a live game (D16): deals both racks from a shuffled bag, with
+    /// `first` to move. The record then holds the on-turn player's rack in
+    /// its GCG and both racks only in its last position.
+    Deal { first: usize, seed: u32 },
+    /// Plays `mv` (UCGI, as `Move::ucgi`) for `player` in a live game,
+    /// drawing from the bag. Under any rule but `Void` a phony is played
+    /// and then taken off by challenge; under `Void` it is refused.
+    LiveMove {
+        player: usize,
+        #[serde(rename = "move")]
+        mv: String,
+        rule: ChallengeRule,
+        seed: u32,
+    },
+    /// `player` challenges the other player's last play in a live game.
+    LiveChallenge { player: usize, rule: ChallengeRule },
 }
 
 /// The result of a game action: the new record, any warning, and the score
@@ -218,5 +279,28 @@ mod tests {
         assert_eq!(exchange.description, "-ABC");
         let phony = EventSummary::from_gcg_line(">bob: ABCDEFG -- -12 8", 1);
         assert_eq!((phony.description.as_str(), phony.score), ("--", -12));
+    }
+
+    #[test]
+    fn events_belong_to_the_named_player() {
+        let snapshot = |on_turn| PositionSnapshot {
+            cgp: String::new(),
+            on_turn,
+            owners: Vec::new(),
+            note: String::new(),
+        };
+        let gcg = GameRecord::new_gcg("CSW24", ["Alice", "MAGPIE"])
+            + ">Alice: AADMNST 8D TSNMD +18 18\n"
+            + ">Alice: AADMNST -- -18 0\n"
+            + ">MAGPIE: DFGLNOP 8D PLONGD +26 26\n";
+        let record = GameRecord {
+            lexicon: "CSW24".into(),
+            gcg,
+            players: ["Alice".into(), "MAGPIE".into()],
+            ended: false,
+            positions: vec![snapshot(0), snapshot(1), snapshot(1), snapshot(0)],
+        };
+        let players: Vec<usize> = record.events().iter().map(|event| event.player).collect();
+        assert_eq!(players, [0, 0, 1]);
     }
 }

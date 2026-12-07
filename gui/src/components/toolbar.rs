@@ -21,7 +21,8 @@ pub fn MenuBar() -> Element {
 pub fn Toolbar() -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
-    let busy = *state.busy.read();
+    // While MAGPIE thinks, its search has the engine (D16).
+    let busy = *state.busy.read() || *state.thinking.read();
     let ready = state.record.read().is_some();
     let running = state.sim.read().running;
     let endgame = state.bag_is_empty();

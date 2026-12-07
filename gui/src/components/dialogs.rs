@@ -1,5 +1,26 @@
+use crate::play::Seat;
 use crate::state::{AppState, Dialog};
 use dioxus::prelude::*;
+use magpie_client::types::ChallengeRule;
+
+/// The challenge rules, as the New game dialog offers them.
+const CHALLENGE_RULES: [(ChallengeRule, &str, &str); 7] = [
+    (ChallengeRule::Single, "single", "Single: a phony comes off; a valid play stands"),
+    (ChallengeRule::Double, "double", "Double: the loser of a challenge loses a turn"),
+    (ChallengeRule::Void, "void", "Void: phonies can't be played"),
+    (ChallengeRule::FivePerPlay, "five-per-play", "5 points per play challenged off"),
+    (ChallengeRule::TenPerPlay, "ten-per-play", "10 points per play challenged off"),
+    (ChallengeRule::FivePerWord, "five-per-word", "5 points per word, a valid play"),
+    (ChallengeRule::TenPerWord, "ten-per-word", "10 points per word, a valid play"),
+];
+
+fn seat_value(seat: Seat) -> &'static str {
+    match seat {
+        Seat::First => "first",
+        Seat::Second => "second",
+        Seat::Random => "random",
+    }
+}
 
 #[component]
 pub fn Dialogs() -> Element {
@@ -56,12 +77,70 @@ fn NewGameDialog() -> Element {
                 }
             }
             label {
-                "First player"
-                input { value: "{current.players[0]}", oninput: move |event| settings.write().players[0] = event.value() }
+                "Opponent"
+                select {
+                    onchange: move |event| settings.write().against_magpie = event.value() == "magpie",
+                    option { value: "player", selected: !current.against_magpie, "Another player (record and analyze)" }
+                    option { value: "magpie", selected: current.against_magpie, "MAGPIE" }
+                }
             }
-            label {
-                "Second player"
-                input { value: "{current.players[1]}", oninput: move |event| settings.write().players[1] = event.value() }
+            if current.against_magpie {
+                label {
+                    "Your name"
+                    input { value: "{current.players[0]}", oninput: move |event| settings.write().players[0] = event.value() }
+                }
+                label {
+                    "You move"
+                    select {
+                        onchange: move |event| {
+                            settings.write().seat = match event.value().as_str() {
+                                "second" => Seat::Second,
+                                "random" => Seat::Random,
+                                _ => Seat::First,
+                            };
+                        },
+                        for (seat, text) in [(Seat::First, "First"), (Seat::Second, "Second"), (Seat::Random, "At random")] {
+                            option { value: seat_value(seat), selected: seat == current.seat, "{text}" }
+                        }
+                    }
+                }
+                label {
+                    "Challenge rule"
+                    select {
+                        onchange: move |event| {
+                            if let Some((rule, _, _)) = CHALLENGE_RULES.iter().find(|(_, value, _)| *value == event.value()) {
+                                settings.write().challenge_rule = *rule;
+                            }
+                        },
+                        for (rule, value, text) in CHALLENGE_RULES {
+                            option { value: value, selected: rule == current.challenge_rule, "{text}" }
+                        }
+                    }
+                }
+                label {
+                    "MAGPIE's seconds per move"
+                    input {
+                        r#type: "number",
+                        min: "1",
+                        max: "600",
+                        value: "{current.computer_seconds}",
+                        oninput: move |event| {
+                            if let Ok(seconds) = event.value().parse::<u64>() {
+                                settings.write().computer_seconds = seconds.clamp(1, 600);
+                            }
+                        },
+                    }
+                }
+                p { class: "muted small", "MAGPIE sims for at most 10 seconds, and uses the whole budget for the pre-endgame and endgame." }
+            } else {
+                label {
+                    "First player"
+                    input { value: "{current.players[0]}", oninput: move |event| settings.write().players[0] = event.value() }
+                }
+                label {
+                    "Second player"
+                    input { value: "{current.players[1]}", oninput: move |event| settings.write().players[1] = event.value() }
+                }
             }
             div { class: "actions",
                 button { r#type: "button", onclick: move |_| dialog.set(None), "Cancel" }

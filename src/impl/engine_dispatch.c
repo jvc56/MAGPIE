@@ -1130,7 +1130,9 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
       "set -lex %s -wmp %s -rit %s -pegadjust auto -inftemps auto -threads %d "
       "-sinfer %s -scensus %s",
       lexicon, engine->wmp, engine->rit, engine->threads,
-      engine->inference ? "true" : "false", engine->census ? "true" : "false");
+      json_get_bool_or(request, "inference", engine->inference) ? "true"
+                                                                : "false",
+      engine->census ? "true" : "false");
   if (peg) {
     // Outcomes off: no per-scenario charts, and no checkpoint to resume.
     char *with_peg = get_formatted_string(

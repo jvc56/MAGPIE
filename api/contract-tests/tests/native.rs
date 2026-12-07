@@ -3,7 +3,7 @@
 
 use futures::executor::block_on;
 use magpie_client::types::{
-    AnalysisEvent, AnalysisRequest, EndgameParams, EngineError, GameAction, GenOpts, MoveKind,
+    AnalysisEvent, AnalysisRequest, ChallengeRule, EndgameParams, EngineError, GameAction, GenOpts, MoveKind,
     InferParams, PegParams, SimParams,
 };
 use magpie_client::{desktop_config, Engine};
@@ -289,4 +289,79 @@ fn inference_reads_the_last_play() {
     let total: f64 = inference.leaves.iter().map(|leave| leave.pct).sum();
     assert!(total <= 100.0 + 1e-6, "{total}");
     assert!(inference.letters.iter().all(|odds| (0.0..=100.0).contains(&odds.pct)));
+}
+
+/// Untimed play against the engine (D16): a deal, a human move, and the
+/// computer's reply chosen by a sim without inference, all live.
+#[test]
+fn live_game_plays_turns() {
+    let engine = engine();
+    let record = block_on(engine.new_game("CSW21", ["Me", "MAGPIE"])).unwrap();
+    let dealt = block_on(engine.apply(&record, &GameAction::Deal { first: 0, seed: 7 }))
+        .unwrap()
+        .record;
+    let start = dealt.position(dealt.event_count()).unwrap();
+    assert_eq!(start.racks[0].len(), 7);
+    assert_eq!(start.racks[1].len(), 7, "the last position holds both racks");
+    // The GCG names only the rack of the player on turn.
+    assert!(dealt.gcg.contains("#rack1 "));
+    assert!(!dealt.gcg.contains("#rack2 "));
+    let exchange = format!("ex {}", start.racks[0][..2].concat());
+    let after_human = block_on(engine.apply(
+        &dealt,
+        &GameAction::LiveMove {
+            player: 0,
+            mv: exchange,
+            rule: ChallengeRule::Single,
+            seed: 8,
+        },
+    ))
+    .unwrap()
+    .record;
+    assert_eq!(after_human.event_count(), 1);
+    let turn = after_human.position(1).unwrap();
+    assert_eq!(turn.on_turn, 1);
+    assert!(after_human.gcg.contains("#rack2 "));
+    // The computer's move: a short sim, no inference, then played live.
+    let handle = engine.analyze(
+        &after_human,
+        1,
+        &AnalysisRequest::Sim(SimParams {
+            plies: 2,
+            iterations: 200,
+            num_plays: 5,
+            seed: 3,
+            inference: Some(false),
+            ..SimParams::default()
+        }),
+    );
+    let events = collect_until_final(handle.events(), Duration::from_secs(60));
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("{events:?}");
+    };
+    let best = result.snapshot.plays[0].mv.ucgi.clone();
+    let after_computer = block_on(engine.apply(
+        &after_human,
+        &GameAction::LiveMove {
+            player: 1,
+            mv: best,
+            rule: ChallengeRule::Single,
+            seed: 9,
+        },
+    ))
+    .unwrap()
+    .record;
+    assert_eq!(after_computer.event_count(), 2);
+    assert_eq!(after_computer.position(2).unwrap().on_turn, 0);
+    // A challenge of a valid play: the computer's move stands.
+    let challenged = block_on(engine.apply(
+        &after_computer,
+        &GameAction::LiveChallenge {
+            player: 0,
+            rule: ChallengeRule::Single,
+        },
+    ))
+    .unwrap()
+    .record;
+    assert!(challenged.event_count() >= 2);
 }

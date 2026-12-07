@@ -25,7 +25,9 @@
 //   gcgHeader  gcg, fallbackLexicon -> lexicon, lexiconFromHeader, players
 //   generate   gcg, lexicon, eventIndex, rack, count -> moves, rack
 //   analyze    kind "sim": gcg, lexicon, eventIndex, rack, plies, iterations,
-//              numPlays, seconds, seed (0 iterations or seconds: no limit);
+//              numPlays, seconds, seed (0 iterations or seconds: no limit),
+//              inference (whether to infer first; configure's setting when
+//              absent);
 //              kind "endgame": gcg, lexicon, eventIndex, rack, plies (search
 //              depth, at most 25), lines (how many best lines), seconds;
 //              kind "peg" (1 to 4 tiles in the bag): gcg, lexicon,

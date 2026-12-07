@@ -29,8 +29,9 @@ pub fn App() -> Element {
     use_effect(move || crate::persist::save_settings(&state.settings.read()));
     use_effect(move || {
         let cursor = *state.cursor.read();
+        let play = *state.play.read();
         if let Some(record) = state.record.read().as_ref() {
-            crate::persist::save_autosave(record, cursor);
+            crate::persist::save_autosave(record, cursor, play);
         }
     });
     use_effect(move || {
@@ -160,7 +161,7 @@ fn MoveBox() -> Element {
                 button {
                     class: "primary",
                     r#type: "submit",
-                    disabled: ended || *state.busy.read(),
+                    disabled: ended || *state.busy.read() || *state.thinking.read(),
                     title: if at_end { "Record this move" } else { "Record this move here, replacing the later moves" },
                     "{label}"
                 }

@@ -75,3 +75,8 @@ pub async fn save_text_file(name: &str, _extension: &str, contents: String) -> R
     eval.send((name, contents)).map_err(|error| error.to_string())?;
     Ok(true)
 }
+
+/// A random value, for deals and sims.
+pub fn random_seed() -> u32 {
+    (js_sys::Math::random() * f64::from(u32::MAX)) as u32
+}

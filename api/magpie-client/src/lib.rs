@@ -25,7 +25,7 @@ pub use native::run_engine_if_requested;
 use connection::{Connection, Transport};
 use magpie_types::wire::{game_update, reply_field, Request};
 use magpie_types::{
-    AnalysisEvent, AnalysisRequest, Distribution, EngineConfig, EngineError, GameAction,
+    AnalysisEvent, AnalysisRequest, ChallengeRule, Distribution, EngineConfig, EngineError, GameAction,
     GameRecord, GameUpdate, GcgHeader, GenOpts, LexiconInfo, Move, PROTOCOL_VERSION,
 };
 use serde_json::Value;
@@ -357,7 +357,57 @@ impl Engine {
                 self.game("challenge", &game.gcg, &game.lexicon, *at, "", "", "")
                     .await
             }
+            GameAction::Deal { first, seed } => {
+                self.live("deal", game, "", *first, *seed, ChallengeRule::Void, false)
+                    .await
+            }
+            GameAction::LiveMove {
+                player,
+                mv,
+                rule,
+                seed,
+            } => self.live("liveMove", game, mv, *player, *seed, *rule, true).await,
+            GameAction::LiveChallenge { player, rule } => {
+                self.live("liveChallenge", game, "", *player, 0, *rule, true)
+                    .await
+            }
         }
+    }
+
+    /// A live-game action (D16): the game as it stands, with the physical
+    /// position (both racks) its last snapshot holds.
+    #[allow(clippy::too_many_arguments)]
+    async fn live(
+        &self,
+        action: &str,
+        game: &GameRecord,
+        mv: &str,
+        player: usize,
+        seed: u32,
+        rule: ChallengeRule,
+        with_position: bool,
+    ) -> Result<GameUpdate, EngineError> {
+        let cgp = if with_position {
+            game.live_cgp()
+        } else {
+            String::new()
+        };
+        let reply = self
+            .call(Request::Game {
+                action: action.into(),
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: game.event_count(),
+                rack: String::new(),
+                mv: mv.into(),
+                note: String::new(),
+                cgp,
+                seed,
+                player: player as u32,
+                challenge_rule: rule.wire_value(),
+            })
+            .await?;
+        game_update(&reply, &game.lexicon)
     }
 
     /// Ranks the moves at event `at` by static equity (D35).
@@ -400,6 +450,7 @@ impl Engine {
                 iterations: params.iterations,
                 seconds: params.seconds,
                 seed: params.seed,
+                inference: params.inference,
             },
             AnalysisRequest::Endgame(params) => Request::Analyze {
                 kind: "endgame".into(),
@@ -413,6 +464,7 @@ impl Engine {
                 iterations: 0,
                 seconds: params.seconds,
                 seed: 0,
+                inference: None,
             },
             AnalysisRequest::Infer(_) => Request::Analyze {
                 kind: "infer".into(),
@@ -426,6 +478,7 @@ impl Engine {
                 iterations: 0,
                 seconds: 0,
                 seed: 0,
+                inference: None,
             },
             AnalysisRequest::Peg(params) => Request::Analyze {
                 kind: "peg".into(),
@@ -439,6 +492,7 @@ impl Engine {
                 iterations: 0,
                 seconds: params.seconds,
                 seed: 0,
+                inference: None,
             },
         };
         let (id, events) = self
