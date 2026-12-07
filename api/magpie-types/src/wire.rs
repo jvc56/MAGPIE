@@ -110,6 +110,14 @@ pub enum Request {
         #[serde(rename = "move")]
         mv: String,
     },
+    /// Downloads data files into the engine's first data folder.
+    #[serde(rename_all = "camelCase")]
+    Download {
+        base_url: String,
+        files: Vec<crate::DataFile>,
+    },
+    DownloadStatus,
+    CancelDownload,
     /// A share link's token from a CGP or GCG (`encodePosition`,
     /// `encodeGame`), or back (`decodePosition`, `decodeGame`).
     Xs {

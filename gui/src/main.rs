@@ -7,6 +7,7 @@ mod continuation;
 mod diagnostics;
 mod editor;
 mod entry;
+mod lexicons;
 mod library;
 mod lifecycle;
 mod persist;

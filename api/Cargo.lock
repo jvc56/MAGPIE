@@ -95,6 +95,7 @@ dependencies = [
  "async-channel",
  "futures",
  "magpie-client",
+ "serde_json",
 ]
 
 [[package]]

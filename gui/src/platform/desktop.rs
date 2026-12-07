@@ -62,6 +62,45 @@ fn user_data_dir() -> Option<PathBuf> {
     Some(root_dir()?.join("data"))
 }
 
+/// The bytes of everything downloaded or built into the user data folder.
+pub fn downloaded_data_bytes() -> u64 {
+    fn folder_bytes(folder: &Path) -> u64 {
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return 0;
+        };
+        entries
+            .filter_map(Result::ok)
+            .map(|entry| match entry.file_type() {
+                Ok(kind) if kind.is_dir() => folder_bytes(&entry.path()),
+                Ok(_) => entry.metadata().map_or(0, |metadata| metadata.len()),
+                Err(_) => 0,
+            })
+            .sum()
+    }
+    user_data_dir().map_or(0, |folder| folder_bytes(&folder))
+}
+
+/// Empties the user data folder: downloaded lexica and built tables (D45).
+/// The data that ships with the app stays.
+pub fn remove_downloaded_data() -> Result<(), String> {
+    let Some(folder) = user_data_dir() else {
+        return Ok(());
+    };
+    let Ok(entries) = std::fs::read_dir(&folder) else {
+        return Ok(());
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        let removed = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        removed.map_err(|error| format!("Couldn't remove {}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
 /// A file under the root folder, by its relative path.
 pub fn load_text(name: &str) -> Option<String> {
     std::fs::read_to_string(root_dir()?.join(name)).ok()

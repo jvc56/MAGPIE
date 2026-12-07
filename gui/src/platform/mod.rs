@@ -8,14 +8,24 @@ mod web;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::{
-    engine_config, forget_startup_link, launch, load_records, load_text, now_ms, random_seed,
-    save_record, save_text, save_text_file, startup_link,
+    downloaded_data_bytes, engine_config, forget_startup_link, launch, load_records, load_text,
+    now_ms, random_seed, remove_downloaded_data, save_record, save_text, save_text_file,
+    startup_link,
 };
 #[cfg(target_arch = "wasm32")]
 pub use web::{
-    engine_config, forget_startup_link, launch, load_records, load_text, now_ms, random_seed,
-    save_record, save_text, save_text_file, startup_link,
+    downloaded_data_bytes, engine_config, forget_startup_link, launch, load_records, load_text,
+    now_ms, random_seed, remove_downloaded_data, save_record, save_text, save_text_file,
+    startup_link,
 };
+
+/// Waits `ms` milliseconds, through the page's timer on every platform.
+pub async fn sleep_ms(ms: u64) {
+    let mut eval = dioxus::prelude::document::eval(&format!(
+        "await new Promise((resolve) => setTimeout(resolve, {ms})); dioxus.send(true);"
+    ));
+    let _ = eval.recv::<bool>().await;
+}
 
 /// Copies text to the clipboard through the page, on every platform: the
 /// Clipboard API where the page may use it, else a selected text area.

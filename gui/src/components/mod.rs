@@ -3,6 +3,7 @@ pub mod choices;
 pub mod dialogs;
 pub mod edit_panel;
 pub mod history;
+pub mod lexicons;
 pub mod peg_outcomes;
 pub mod rack;
 pub mod settings;

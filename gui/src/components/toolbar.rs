@@ -18,6 +18,7 @@ pub fn MenuBar() -> Element {
                 "Edit position"
             }
             button { onclick: move |_| state.challenge(), "Challenge last move" }
+            button { onclick: move |_| dialog.set(Some(Dialog::Lexicons)), "Lexicons…" }
             span { class: "spacer" }
             button { onclick: move |_| dialog.set(Some(Dialog::About)), "About" }
         }

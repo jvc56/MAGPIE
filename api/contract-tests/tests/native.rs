@@ -496,3 +496,49 @@ fn share_links_round_trip() {
     }))
     .is_err());
 }
+
+/// Downloads a lexicon's files from the pinned MAGPIE-DATA commit into an
+/// empty data folder, and plays from them. Needs the network, so it runs
+/// only when asked: `cargo test -p contract-tests -- --ignored downloads`.
+#[test]
+#[ignore]
+fn downloads_a_lexicon() {
+    let manifest: magpie_client::types::DataManifest =
+        serde_json::from_str(include_str!("../../../gui/data-manifest.json")).unwrap();
+    let folder = std::env::temp_dir().join(format!("magpie-download-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut config = desktop_config(vec![folder.to_string_lossy().into_owned()]);
+    config.engine_executable = Some(env!("CARGO_BIN_EXE_contract-engine").into());
+    let engine = block_on(Engine::connect(config)).expect("the engine starts");
+    assert!(block_on(engine.lexica()).unwrap().is_empty());
+    block_on(engine.download(&manifest.base_url, manifest.files_for("OSW1"))).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(300);
+    let status = loop {
+        let status = block_on(engine.download_status()).unwrap().unwrap();
+        if status.finished || Instant::now() > deadline {
+            break status;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert_eq!(status.download_error, None, "{status:?}");
+    assert_eq!(status.files_done, status.files);
+    let lexica = block_on(engine.lexica()).unwrap();
+    assert!(
+        lexica.iter().any(|lexicon| lexicon.name == "OSW1"),
+        "{lexica:?}"
+    );
+    let record = block_on(engine.import_gcg(GAME, "OSW1", Some("OSW1"))).unwrap();
+    let moves = block_on(engine.generate(
+        &record,
+        1,
+        &GenOpts {
+            rack: Some("AEEGLNR".into()),
+            count: 3,
+        },
+    ))
+    .unwrap();
+    assert!(!moves.is_empty());
+    // Again: every file is there, so nothing is fetched.
+    block_on(engine.download(&manifest.base_url, manifest.files_for("OSW1"))).unwrap();
+    let _ = std::fs::remove_dir_all(&folder);
+}

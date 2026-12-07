@@ -56,6 +56,14 @@
 //              links; encoding only) -> value: the token, CGP or
 //              GCG. Share links need data/xs/english-v1, and no analysis
 //              running.
+//   download   baseUrl, files: [{path, source, sha256, bytes}] -> started:
+//              downloads each file from baseUrl/source into path under the
+//              first data path, checked against its SHA-256, on its own
+//              thread; a file already there with that SHA-256 is kept. One at
+//              a time.
+//   downloadStatus -> filesDone, files, bytesDone, bytes, finished,
+//              downloadError? (nothing when there has been no download)
+//   cancelDownload -> {}: the download stops before its next file
 //   pause      paused -> paused (false when nothing runs). A sim, endgame,
 //              pre-endgame solve or inference pauses in place: its workers
 //              stop at their next checkpoint and keep their results; a stop or

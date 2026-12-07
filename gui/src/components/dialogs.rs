@@ -70,6 +70,7 @@ pub fn Dialogs() -> Element {
                     Dialog::About => rsx! { AboutDialog {} },
                     Dialog::Share => rsx! { ShareDialog {} },
                     Dialog::BlankPicker => rsx! { BlankPickerDialog {} },
+                    Dialog::Lexicons => rsx! { super::lexicons::LexiconsDialog {} },
                 }
             }
         }

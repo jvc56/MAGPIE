@@ -33,6 +33,8 @@ pub enum Dialog {
     Share,
     /// The letter for a blank being put down.
     BlankPicker,
+    /// The lexica, their downloads and disk use (D45, D53).
+    Lexicons,
 }
 
 /// A ranked candidate: static, with its sim statistics, or the first move
@@ -243,6 +245,8 @@ pub struct AppState {
     pub message: Signal<Option<String>>,
     pub busy: Signal<bool>,
     pub lexica: Signal<Vec<LexiconInfo>>,
+    /// The lexicon download running, if any (desktop).
+    pub download: Signal<Option<crate::lexicons::Download>>,
     pub distribution: Signal<Option<Distribution>>,
     /// The lexicon `distribution` belongs to.
     pub distribution_lexicon: Signal<String>,
@@ -324,6 +328,7 @@ impl AppState {
             message: Signal::new(None),
             busy: Signal::new(false),
             lexica: Signal::new(Vec::new()),
+            download: Signal::new(None),
             distribution: Signal::new(None),
             distribution_lexicon: Signal::new(String::new()),
             record: Signal::new(None),
@@ -472,8 +477,11 @@ impl AppState {
                                     self.settings.write().lexicon = first.name.clone();
                                 }
                             }
+                            let none = lexica.is_empty();
                             self.lexica.set(lexica);
-                            if !self.open_startup_link() {
+                            if none {
+                                self.offer_first_lexicon();
+                            } else if !self.open_startup_link() {
                                 self.restore_or_new_game();
                             }
                         }

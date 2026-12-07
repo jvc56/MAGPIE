@@ -551,7 +551,7 @@ static bool get_missing_data(const char *data_path, data_fetch_state_t state,
     write_to_stream_err("Run 'magpie data fetch' to download them.\n");
     return false;
   }
-  write_to_stream_out("Download them now (about 195 MB)? [Y/n] ");
+  write_to_stream_out("Download them now (about 341 MB)? [Y/n] ");
   char *answer = read_line_from_stream_in();
   if (answer) {
     trim_whitespace(answer);

@@ -1,0 +1,797 @@
+{
+ "version": 1,
+ "commit": "3b1623500183f37d7b2374a8532ea3c93ae915cf",
+ "baseUrl": "https://raw.githubusercontent.com/jvc56/MAGPIE-DATA/3b1623500183f37d7b2374a8532ea3c93ae915cf/data",
+ "common": [
+  {
+   "path": "layouts/standard15.txt",
+   "source": "layouts/standard15.txt",
+   "sha256": "c1a81c35a7730f64abcca23c8c56cc872e892a68f95289a4189b373c8cc5a01f",
+   "bytes": 244
+  }
+ ],
+ "distributions": {
+  "english": [
+   {
+    "path": "letterdistributions/english.csv",
+    "source": "letterdistributions/english.csv",
+    "sha256": "84d4b2c43d6df78679cde8ac1186cdce59c47668eed1630f15e660df70caefb7",
+    "bytes": 273
+   },
+   {
+    "path": "strategy/winpct_english.csv",
+    "source": "strategy/winpct_english.csv",
+    "sha256": "34c072d285e64973cfa0bd044f4d70f128677578c30993a35d85a5c607bc0417",
+    "bytes": 397459
+   }
+  ],
+  "catalan": [
+   {
+    "path": "letterdistributions/catalan.csv",
+    "source": "letterdistributions/catalan.csv",
+    "sha256": "a74d16b30655964cf4eff687b869e53a22019cbb456dba26f3a9a10d5ce99e79",
+    "bytes": 287
+   },
+   {
+    "path": "strategy/winpct_catalan.csv",
+    "source": "strategy/winpct_catalan.csv",
+    "sha256": "d6fc23a93c31c15ce95e71aeebff195c6e6882a0c97ed3dcd23514a05373cdae",
+    "bytes": 512586
+   }
+  ],
+  "dutch": [
+   {
+    "path": "letterdistributions/dutch.csv",
+    "source": "letterdistributions/dutch.csv",
+    "sha256": "485f349db430e3dced95624f57634dd0a216d3cbbc4cd62ab1f12ba7e4d9479d",
+    "bytes": 272
+   },
+   {
+    "path": "strategy/winpct_dutch.csv",
+    "source": "strategy/winpct_dutch.csv",
+    "sha256": "f396e6f285454915092ab2b76598ddbc018cb80ff6cb158b6c131024f4181db0",
+    "bytes": 415422
+   }
+  ],
+  "french": [
+   {
+    "path": "letterdistributions/french.csv",
+    "source": "letterdistributions/french.csv",
+    "sha256": "942125667c06d0317e28d129de5de5071676f5e9be32edd4715f069cdf717f1d",
+    "bytes": 275
+   },
+   {
+    "path": "strategy/winpct_french.csv",
+    "source": "strategy/winpct_french.csv",
+    "sha256": "c85c30792413aa48851c5f92fb4c8bbda61aa1f3a6cf6be01da772bdcd211b7c",
+    "bytes": 396507
+   }
+  ],
+  "polish": [
+   {
+    "path": "letterdistributions/polish.csv",
+    "source": "letterdistributions/polish.csv",
+    "sha256": "155c22c93fb32715b931c1f38ff38effcf2766dfb88f58586ad14ec5cedfb762",
+    "bytes": 347
+   },
+   {
+    "path": "strategy/winpct_polish.csv",
+    "source": "strategy/winpct_polish.csv",
+    "sha256": "bd0dd1dc4f6a2a2cad1d940b8e1cf886908030670d5546ac3a868e46385cc3ef",
+    "bytes": 371857
+   }
+  ],
+  "german": [
+   {
+    "path": "letterdistributions/german.csv",
+    "source": "letterdistributions/german.csv",
+    "sha256": "a54129833ddb875d49dffc142f890b0e4aea28752eeb0b6e76ea6552be6a4695",
+    "bytes": 308
+   },
+   {
+    "path": "strategy/winpct_german.csv",
+    "source": "strategy/winpct_german.csv",
+    "sha256": "24068845b831bd5a11b10c1ac32e4d6644bfca1a82b067a8f02cdfb22a428376",
+    "bytes": 508054
+   }
+  ]
+ },
+ "lexica": [
+  {
+   "name": "CSW07",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/CSW07.kwg",
+     "source": "lexica/CSW07.kwg",
+     "sha256": "eb1a6a1895fb425e7da66c65f3c98265574fe071709a1314c16a44a2b55ab9f9",
+     "bytes": 4813452
+    },
+    {
+     "path": "lexica/CSW07.klv2",
+     "source": "lexica/CSW07.klv2",
+     "sha256": "7e57440298b3d931d83f4161a72438c14484a172d472791862f0164c888adda1",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/CSW07.pat",
+     "source": "strategy/CSW07.pat",
+     "sha256": "a7370d5fdfdef7e74e5f695eed94c9e179c5818a8382a0524fc6106b1695069e",
+     "bytes": 3555
+    },
+    {
+     "path": "strategy/CSW07_inftemp.csv",
+     "source": "strategy/CSW07_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/CSW07_pegadjust.csv",
+     "source": "strategy/CSW07_pegadjust.csv",
+     "sha256": "9b3e3c15dbcbb6aeca443c21e321685cd9a7f34f19dafcd334d9f6a33833fa11",
+     "bytes": 291
+    }
+   ]
+  },
+  {
+   "name": "CSW12",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/CSW12.kwg",
+     "source": "lexica/CSW12.kwg",
+     "sha256": "6e70b6e019f097ecf85fa5022a952efddde8f06d6fe4917ab23ba8e93ae6a886",
+     "bytes": 4842684
+    },
+    {
+     "path": "lexica/CSW12.klv2",
+     "source": "lexica/CSW12.klv2",
+     "sha256": "bbce969b517b4a2051f0a174338a926dfe8ee1c769789601a7f9e23889831dbc",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/CSW12.pat",
+     "source": "strategy/CSW12.pat",
+     "sha256": "32eba2d7c86943a66348199faa407ad5c8c6ad4636de0301e1bc5e958c1b1c7d",
+     "bytes": 3558
+    },
+    {
+     "path": "strategy/CSW12_inftemp.csv",
+     "source": "strategy/CSW12_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/CSW12_pegadjust.csv",
+     "source": "strategy/CSW12_pegadjust.csv",
+     "sha256": "19e29ea7681e3d475290cc69896ebf7ade4e1a14f3363892e753e359a6e5c9a5",
+     "bytes": 293
+    }
+   ]
+  },
+  {
+   "name": "CSW15",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/CSW15.kwg",
+     "source": "lexica/CSW15.kwg",
+     "sha256": "4c7ccc5cc6897b37eef611b04a5abdb4b13439a767f10dfbcefd08348af86f21",
+     "bytes": 4924072
+    },
+    {
+     "path": "lexica/CSW15.klv2",
+     "source": "lexica/CSW15.klv2",
+     "sha256": "7edcd7385c2437cfbcb900c5e6189449ae3b5da689dc38ff25a914cc1ea49817",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/CSW15.pat",
+     "source": "strategy/CSW15.pat",
+     "sha256": "5e58a53d380189b8e30c3e5fe75be170397bcffa040837f3d7f04ad149388ffc",
+     "bytes": 3552
+    },
+    {
+     "path": "strategy/CSW15_inftemp.csv",
+     "source": "strategy/CSW15_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/CSW15_pegadjust.csv",
+     "source": "strategy/CSW15_pegadjust.csv",
+     "sha256": "edd4bf4263f68dbbb1fae41861bc25f431c77a9a2756ea0e6de88105d2481257",
+     "bytes": 292
+    }
+   ]
+  },
+  {
+   "name": "CSW21",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/CSW21.kwg",
+     "source": "lexica/CSW21.kwg",
+     "sha256": "3def63951c55eef62e7d480b3f0222b2fc4cad3fe5f82b961d51aae5ed74cc9f",
+     "bytes": 4801028
+    },
+    {
+     "path": "lexica/CSW21.klv2",
+     "source": "lexica/CSW21.klv2",
+     "sha256": "99905ee871be868b6c6ac09943de2439de9e1c6c01af2c1b612abaf0af000d66",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/CSW21.pat",
+     "source": "strategy/CSW21.pat",
+     "sha256": "d5a88b8a03f18d11e2a8d1097dcd91c11a4ef9594038e62baf641091133943eb",
+     "bytes": 3469
+    },
+    {
+     "path": "strategy/CSW21_inftemp.csv",
+     "source": "strategy/CSW21_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/CSW21_pegadjust.csv",
+     "source": "strategy/CSW21_pegadjust.csv",
+     "sha256": "2c892a058d907e96a75b614e9c031be80eab8b33ff8c3af288c7b7459aeefd95",
+     "bytes": 292
+    }
+   ]
+  },
+  {
+   "name": "CSW24",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/CSW24.kwg",
+     "source": "lexica/CSW24.kwg",
+     "sha256": "62ca7a84f07429a9976f77a4f74b94911aca5d49cce050dce72dd0e032c0566f",
+     "bytes": 5970396
+    },
+    {
+     "path": "lexica/CSW24.klv2",
+     "source": "lexica/CSW24.klv2",
+     "sha256": "1937df3fd5dc1882e6c283bdc0c8870ecf25b38645cb214fd4802d302ad34dea",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/CSW24.pat",
+     "source": "strategy/CSW24.pat",
+     "sha256": "222d37ae5057fa0a091992c1a0a1a9f46d2086a5d772369cc316529ed6630e03",
+     "bytes": 2870
+    },
+    {
+     "path": "strategy/CSW24_inftemp.csv",
+     "source": "strategy/CSW24_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/CSW24_pegadjust.csv",
+     "source": "strategy/CSW24_pegadjust.csv",
+     "sha256": "114f1f0a5978a9afcc4db64ced77ebdb99c88082f3e77b9069f747f1fd7b2c30",
+     "bytes": 292
+    }
+   ]
+  },
+  {
+   "name": "DISC2",
+   "distribution": "catalan",
+   "files": [
+    {
+     "path": "lexica/DISC2.kwg",
+     "source": "lexica/DISC2.kwg",
+     "sha256": "82a7ea85bf7452c0b6c927f91e1ebe4a50da7ea05aae20e6a36b876643392d33",
+     "bytes": 3288904
+    },
+    {
+     "path": "lexica/DISC2.klv2",
+     "source": "lexica/DISC2.klv2",
+     "sha256": "4960a7e5708c3c2ad478f42a5f87b76d8c006bcdb68546a44342689004ea88fd",
+     "bytes": 3186876
+    },
+    {
+     "path": "strategy/DISC2.pat",
+     "source": "strategy/DISC2.pat",
+     "sha256": "bbc2f64192f2427337c36c91b8a391d05ecce7f303f71383077f14a444c78756",
+     "bytes": 3554
+    },
+    {
+     "path": "strategy/DISC2_pegadjust.csv",
+     "source": "strategy/DISC2_pegadjust.csv",
+     "sha256": "dd62c6346719d2166d4d549eba21c53411bb2942f00c9ab77c51b1f217a878d8",
+     "bytes": 297
+    }
+   ]
+  },
+  {
+   "name": "DSW25",
+   "distribution": "dutch",
+   "files": [
+    {
+     "path": "lexica/DSW25.kwg",
+     "source": "lexica/DSW25.kwg",
+     "sha256": "4ebe9a3433359f187820139cd8a1de662f18cf82d8e30232364949975529f00d",
+     "bytes": 14560780
+    },
+    {
+     "path": "lexica/DSW25.klv2",
+     "source": "lexica/DSW25.klv2",
+     "sha256": "fe5a2bde5e9a7149d70987d85fc80f7be90d9cc5f44bcc0dc3165bb8cb5de1a4",
+     "bytes": 3900492
+    },
+    {
+     "path": "strategy/DSW25.pat",
+     "source": "strategy/DSW25.pat",
+     "sha256": "f2675ae4ba83536fcb04f58a5ab9c8450fbe647aed3d65f3537ea5430105a3e5",
+     "bytes": 3552
+    },
+    {
+     "path": "strategy/DSW25_pegadjust.csv",
+     "source": "strategy/DSW25_pegadjust.csv",
+     "sha256": "aa1c952e780c23e69144afaeae8ddef0f9add1027a2cabd2672958bd7438c1d0",
+     "bytes": 294
+    }
+   ]
+  },
+  {
+   "name": "FRA20",
+   "distribution": "french",
+   "files": [
+    {
+     "path": "lexica/FRA20.kwg",
+     "source": "lexica/FRA20.kwg",
+     "sha256": "ad42efaf6cf42efbea7817938a7bd653cf5c8314fbf067e155f4e6e931f33f65",
+     "bytes": 3811648
+    },
+    {
+     "path": "lexica/FRA20.klv2",
+     "source": "lexica/FRA20.klv2",
+     "sha256": "70e9c90df7aae1e61f61ac104fd6f622ddfe570abf7ae647cdbdd07b3f22020f",
+     "bytes": 3464896
+    },
+    {
+     "path": "strategy/FRA20.pat",
+     "source": "strategy/FRA20.pat",
+     "sha256": "491a5a63fd22827b2c0fcceacaa02a429c63318b513b47c40078f0a1ec0f4b89",
+     "bytes": 3543
+    },
+    {
+     "path": "strategy/FRA20_inftemp.csv",
+     "source": "strategy/FRA20_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/FRA20_pegadjust.csv",
+     "source": "strategy/FRA20_pegadjust.csv",
+     "sha256": "d0e1d917308defa511042e350a635300e062c3396ace8f464e5aee9fd10e9a2d",
+     "bytes": 292
+    }
+   ]
+  },
+  {
+   "name": "NWL20",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/NWL20.kwg",
+     "source": "lexica/NWL20.kwg",
+     "sha256": "960624c8499db88406426786e5b63e02ef3f431a6581a33de5eadc90b7ebaf36",
+     "bytes": 4621700
+    },
+    {
+     "path": "lexica/NWL20.klv2",
+     "source": "lexica/NWL20.klv2",
+     "sha256": "8a3e5c41c008b7bb470875343fb4e6fdf5c3a2714b5232c93321ddafd1a1970d",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/NWL20.pat",
+     "source": "strategy/NWL20.pat",
+     "sha256": "da909266f24338cffc7ff69059b752d7859df71f12650010c79df7695895d015",
+     "bytes": 3556
+    },
+    {
+     "path": "strategy/NWL20_inftemp.csv",
+     "source": "strategy/NWL20_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/NWL20_pegadjust.csv",
+     "source": "strategy/NWL20_pegadjust.csv",
+     "sha256": "b0b77bb5a36527adcafbf3193b0ca92889e66ad642a3f6cd432ad1062de6aac9",
+     "bytes": 291
+    }
+   ]
+  },
+  {
+   "name": "NWL23",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/NWL23.kwg",
+     "source": "lexica/NWL23.kwg",
+     "sha256": "3e74af981fdd974e107283f686da0fe4b7ec84ad0d825d444330c338c33b91ba",
+     "bytes": 4719596
+    },
+    {
+     "path": "lexica/NWL23.klv2",
+     "source": "lexica/NWL23.klv2",
+     "sha256": "8ff8db0d2eacf3482041e6dd51957bdc0ccc777184f91ea29d868c253c45fa03",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/NWL23.pat",
+     "source": "strategy/NWL23.pat",
+     "sha256": "d5e29503741b19441ec0cbbd87a6093da665d983b674132a801d92185555d14e",
+     "bytes": 3557
+    },
+    {
+     "path": "strategy/NWL23_inftemp.csv",
+     "source": "strategy/NWL23_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/NWL23_pegadjust.csv",
+     "source": "strategy/NWL23_pegadjust.csv",
+     "sha256": "d44b2dc5a035c81d809534dde9860556e76931a3f034d7b91700480699057cdc",
+     "bytes": 292
+    }
+   ]
+  },
+  {
+   "name": "OSPS49",
+   "distribution": "polish",
+   "files": [
+    {
+     "path": "lexica/OSPS49.kwg",
+     "source": "lexica/OSPS49.kwg",
+     "sha256": "145b4dc60181810266da6d45ffe399b7ee2a4f406f9cbb239a4c3c008f5ac7b7",
+     "bytes": 15308704
+    },
+    {
+     "path": "lexica/OSPS49.klv2",
+     "source": "lexica/OSPS49.klv2",
+     "sha256": "bc2876d32b028efd9b109baab46e5ebfd8a08040451a5a4b9297ba0fed2ec230",
+     "bytes": 10563500
+    },
+    {
+     "path": "strategy/OSPS49.pat",
+     "source": "strategy/OSPS49.pat",
+     "sha256": "e4da6e69e4af20f01bcff4ba5bfab6e669402852b7b7e1ff3eb6cb58f535c8e3",
+     "bytes": 3562
+    },
+    {
+     "path": "strategy/OSPS49_pegadjust.csv",
+     "source": "strategy/OSPS49_pegadjust.csv",
+     "sha256": "70a830bc07663a0818e0591e93393c1e569b83b2eca6fcb8896c858bb970bff2",
+     "bytes": 293
+    }
+   ]
+  },
+  {
+   "name": "OSW1",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/OSW1.kwg",
+     "source": "lexica/OSW1.kwg",
+     "sha256": "7c5bc7a749f0882628c91e9d7462e55e68365d13f8b30f07093b285b19cb9a97",
+     "bytes": 1882944
+    },
+    {
+     "path": "lexica/OSW1.klv2",
+     "source": "lexica/OSW1.klv2",
+     "sha256": "34cbe2bf7613d9e11561dcc9610103f417857783e5908cb4c54a245fbde44f51",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/OSW1.pat",
+     "source": "strategy/OSW1.pat",
+     "sha256": "af6c7f2fbbd2355a55bf17fedc24a8e9fde0319fa1b1977276c78472b4f2d98a",
+     "bytes": 3564
+    },
+    {
+     "path": "strategy/OSW1_inftemp.csv",
+     "source": "strategy/OSW1_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/OSW1_pegadjust.csv",
+     "source": "strategy/OSW1_pegadjust.csv",
+     "sha256": "cfc8a3600a107e7d70ca61965edf06dc7f4c4dfb11e69897a13e2a92b348f0ed",
+     "bytes": 291
+    }
+   ]
+  },
+  {
+   "name": "OSW2",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/OSW2.kwg",
+     "source": "lexica/OSW2.kwg",
+     "sha256": "6edd46823863c4e351ce9ebb94ceec1ccd5f9f131cd2b387f79755a0e0a59f7a",
+     "bytes": 1889484
+    },
+    {
+     "path": "lexica/OSW2.klv2",
+     "source": "lexica/OSW2.klv2",
+     "sha256": "f21b2445dec13a947f2068921dd15e673161fc45f15878cb06d64f8f0ed3939a",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/OSW2.pat",
+     "source": "strategy/OSW2.pat",
+     "sha256": "080df7601db7cdb019fa5e185cbc84a3720618b892af543aa3d469de0783bc19",
+     "bytes": 3562
+    },
+    {
+     "path": "strategy/OSW2_inftemp.csv",
+     "source": "strategy/OSW2_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/OSW2_pegadjust.csv",
+     "source": "strategy/OSW2_pegadjust.csv",
+     "sha256": "aaa7510cab3c85dacde053c9c978595495fec743582511b76aeb3da4760695f5",
+     "bytes": 291
+    }
+   ]
+  },
+  {
+   "name": "OSW3",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/OSW3.kwg",
+     "source": "lexica/OSW3.kwg",
+     "sha256": "ea10aa46edcf7ed130ce96d75ff7deb2ee27861163316ae17fba8990ce483d74",
+     "bytes": 1992828
+    },
+    {
+     "path": "lexica/OSW3.klv2",
+     "source": "lexica/OSW3.klv2",
+     "sha256": "4539cd822311aedf0ef1e774c8ddf947d61a548c6f5a33c4863581b9640e52c3",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/OSW3.pat",
+     "source": "strategy/OSW3.pat",
+     "sha256": "276818901b31268684b3122500220c245f81fdd1e164ff0e5b20afe1454b1ed3",
+     "bytes": 3568
+    },
+    {
+     "path": "strategy/OSW3_inftemp.csv",
+     "source": "strategy/OSW3_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/OSW3_pegadjust.csv",
+     "source": "strategy/OSW3_pegadjust.csv",
+     "sha256": "fc2c3978aee2698c3c15cc95c8b5a1e20d1d44cfebc8eacda9e0e2d429644850",
+     "bytes": 291
+    }
+   ]
+  },
+  {
+   "name": "OSW4",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/OSW4.kwg",
+     "source": "lexica/OSW4.kwg",
+     "sha256": "5186dafa06ac57c95dff348076812fe5daafc729d8513574f5b9dd42b3219f08",
+     "bytes": 2005780
+    },
+    {
+     "path": "lexica/OSW4.klv2",
+     "source": "lexica/OSW4.klv2",
+     "sha256": "f2866a1075dadd3802c7d1bbe65666119154cf84f575b6b2c994d7bde748ff2f",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/OSW4.pat",
+     "source": "strategy/OSW4.pat",
+     "sha256": "9324f1cf0a61ee3e9a9e81ea90d07f58a4c7688da081fc5867395a9fd6e57fd6",
+     "bytes": 3563
+    },
+    {
+     "path": "strategy/OSW4_inftemp.csv",
+     "source": "strategy/OSW4_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/OSW4_pegadjust.csv",
+     "source": "strategy/OSW4_pegadjust.csv",
+     "sha256": "aeed01a6db8ab724e01efc8b81f6bd4ebc2aebc6af1a206e7f4f21704e0028fa",
+     "bytes": 291
+    }
+   ]
+  },
+  {
+   "name": "OSWI",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/OSWI.kwg",
+     "source": "lexica/OSWI.kwg",
+     "sha256": "391954ec08dcfc7831aa75af2664195eab92d9f30e138748346d18dd9d6f5560",
+     "bytes": 4488112
+    },
+    {
+     "path": "lexica/OSWI.klv2",
+     "source": "lexica/OSWI.klv2",
+     "sha256": "a8abc055ceae34fa51138a5743bbed5bed96435f990f80cbfb4f348b04a0edf2",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/OSWI.pat",
+     "source": "strategy/CSW24.pat",
+     "sha256": "222d37ae5057fa0a091992c1a0a1a9f46d2086a5d772369cc316529ed6630e03",
+     "bytes": 2870
+    },
+    {
+     "path": "strategy/OSWI_inftemp.csv",
+     "source": "strategy/OSWI_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/OSWI_pegadjust.csv",
+     "source": "strategy/OSWI_pegadjust.csv",
+     "sha256": "7a813c5f4c88b8dcaa0b9583accd3e92b9e82bf7a3a8c19379eb537a6b6294a5",
+     "bytes": 290
+    }
+   ]
+  },
+  {
+   "name": "RD29",
+   "distribution": "german",
+   "files": [
+    {
+     "path": "lexica/RD29.kwg",
+     "source": "lexica/RD29.kwg",
+     "sha256": "64653049cd986d2326be07341ff8b03169af4bb702ff7d441a7c0b32d3cdbc83",
+     "bytes": 7497048
+    },
+    {
+     "path": "lexica/RD29.klv2",
+     "source": "lexica/RD29.klv2",
+     "sha256": "dbc8c7c279bd97124eddd02734f0892367d7475d9ba686cc8ec9616008ba93eb",
+     "bytes": 5761868
+    },
+    {
+     "path": "strategy/RD29.pat",
+     "source": "strategy/RD29.pat",
+     "sha256": "e48d0e486c98f056a2dedc01b977ddfc7cc9b8e23e366720d5dadad08f43cf07",
+     "bytes": 3558
+    },
+    {
+     "path": "strategy/RD29_pegadjust.csv",
+     "source": "strategy/RD29_pegadjust.csv",
+     "sha256": "c3c1405d196e87b1e75a64417234209aef810abe312d087e1b0ea1436a4cda05",
+     "bytes": 287
+    }
+   ]
+  },
+  {
+   "name": "TWL06",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/TWL06.kwg",
+     "source": "lexica/TWL06.kwg",
+     "sha256": "1f4b5c6ab7f689d9e9ab5f5c3ed80f28f30debb26d79338915f82c10ec7bdef8",
+     "bytes": 3321924
+    },
+    {
+     "path": "lexica/TWL06.klv2",
+     "source": "lexica/TWL06.klv2",
+     "sha256": "172f8c84335f2dbc3e3d07bb8dd2017da23a72f6825b736645f2e90815cecd0f",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/TWL06.pat",
+     "source": "strategy/TWL06.pat",
+     "sha256": "4665ac6236dae34c6c6a690255594683f022e7c8d959dfc6061d4eb5142c3d7a",
+     "bytes": 3556
+    },
+    {
+     "path": "strategy/TWL06_inftemp.csv",
+     "source": "strategy/TWL06_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/TWL06_pegadjust.csv",
+     "source": "strategy/TWL06_pegadjust.csv",
+     "sha256": "c937112aaf2abcf868cae2d1afaf7e47faace1443589a0efc18cc9b5fed86df8",
+     "bytes": 292
+    }
+   ]
+  },
+  {
+   "name": "TWL14",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/TWL14.kwg",
+     "source": "lexica/TWL14.kwg",
+     "sha256": "1936fec8e7c2fdeb85152364d691af7806b723eb042b874df0d18036254075d0",
+     "bytes": 3458308
+    },
+    {
+     "path": "lexica/TWL14.klv2",
+     "source": "lexica/TWL14.klv2",
+     "sha256": "77cab3c90937d73bf64cd85befcb34e31eadb52a48d6d17b1c6ce4472419bac2",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/TWL14.pat",
+     "source": "strategy/TWL14.pat",
+     "sha256": "7b0aaefbbbda058b4f9dda0b0b0993ca46c2c8581d9cd1e4839436f8ae0433de",
+     "bytes": 3558
+    },
+    {
+     "path": "strategy/TWL14_inftemp.csv",
+     "source": "strategy/TWL14_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/TWL14_pegadjust.csv",
+     "source": "strategy/TWL14_pegadjust.csv",
+     "sha256": "312e8a0e142167fba945edf557314081fcc12382cd6a477cdccc2180c7749632",
+     "bytes": 292
+    }
+   ]
+  },
+  {
+   "name": "TWL98",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/TWL98.kwg",
+     "source": "lexica/TWL98.kwg",
+     "sha256": "39d19d112a708eb30482081995d2fcbc9973988aae1402861e4872ea202ebf47",
+     "bytes": 3176428
+    },
+    {
+     "path": "lexica/TWL98.klv2",
+     "source": "lexica/TWL98.klv2",
+     "sha256": "10b8d3f93f7e22c2c5b4ca32e9a2b46c2c51f3216a386e7ec8885c6eb2696263",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/TWL98.pat",
+     "source": "strategy/TWL98.pat",
+     "sha256": "2fcfe2f9a3d71165ac3142181c6ec238c99d7e10725772144e01aa82889b6541",
+     "bytes": 3555
+    },
+    {
+     "path": "strategy/TWL98_inftemp.csv",
+     "source": "strategy/TWL98_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/TWL98_pegadjust.csv",
+     "source": "strategy/TWL98_pegadjust.csv",
+     "sha256": "f08f27514ea51880c2ae9c72cc1b51327e0e7bc657735d5c43d15358dc3925cb",
+     "bytes": 293
+    }
+   ]
+  }
+ ]
+}

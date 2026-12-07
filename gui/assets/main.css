@@ -1174,3 +1174,37 @@ pre.log {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+/* The Lexicons view. */
+.lexicon-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 50vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.lexicon-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.4rem 0.6rem;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+}
+.lexicon-row:last-child {
+  border-bottom: none;
+}
+.lexicon-row progress {
+  width: 8rem;
+}
+.notice {
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+button.danger {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+}

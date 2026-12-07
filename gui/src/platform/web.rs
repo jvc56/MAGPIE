@@ -21,6 +21,16 @@ pub fn engine_config() -> EngineConfig {
     }
 }
 
+/// The web build downloads nothing itself: the worker fetches a lexicon's
+/// files the first time a game uses it.
+pub fn downloaded_data_bytes() -> u64 {
+    0
+}
+
+pub fn remove_downloaded_data() -> Result<(), String> {
+    Ok(())
+}
+
 fn local_storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok().flatten()
 }

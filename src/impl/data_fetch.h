@@ -3,6 +3,7 @@
 
 #include "../util/io_util.h"
 #include <stdbool.h>
+#include <stdint.h>
 
 // `data fetch`: downloads MAGPIE's data into a data directory with nothing but
 // MAGPIE itself (no bash, curl or tar, which a Windows user does not have).
@@ -45,6 +46,30 @@ void data_fetch(const char *base_url, const char *data_dir,
 // The archive is not checked against the pinned SHA-256s.
 void data_fetch_unpack_archive(const char *archive_path, const char *data_dir,
                                ErrorStack *error_stack);
+
+// One file of a per-file download: where it goes, relative to the data
+// directory, where it is, relative to the base URL, and what it holds.
+typedef struct DataFetchFile {
+  const char *path;
+  const char *source;
+  const char *sha256;
+  int64_t bytes;
+} DataFetchFile;
+
+// Called before each file and once at the end, with the files and bytes done
+// so far (a file already there counts as done); returns false to cancel.
+typedef bool (*data_fetch_files_progress_t)(void *context, int files_done,
+                                            int64_t bytes_done);
+
+// Downloads each of `files` from `base_url` into `data_dir`, creating its
+// folders, unless the file there already has the expected SHA-256. Each is
+// checked against its size and SHA-256 and written in one step, so a failed
+// or cancelled download leaves no partial file. Pushes onto `error_stack` and
+// stops at the first failure or a cancel.
+void data_fetch_files(const char *base_url, const char *data_dir,
+                      const DataFetchFile *files, int count,
+                      data_fetch_files_progress_t progress, void *context,
+                      ErrorStack *error_stack);
 
 // What a data directory holds, as far as starting MAGPIE goes.
 typedef enum {

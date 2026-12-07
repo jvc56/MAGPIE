@@ -38,8 +38,8 @@ enum {
   // The most a pax header may hold; MAGPIE-DATA's hold a time or a comment.
   TAR_PAX_MAX_BYTES = 65536,
   // Room on disk a fetch asks for: the compressed tarball while it unpacks
-  // (195 MB) and its contents (270 MB), and some to spare.
-  DATA_FETCH_MIN_FREE_BYTES = 600 * 1048576,
+  // (341 MB) and its contents (457 MB), and some to spare.
+  DATA_FETCH_MIN_FREE_BYTES = 850 * 1048576,
   DATA_FETCH_COPY_BUFFER_BYTES = 65536,
   DATA_FETCH_MB = 1024 * 1024,
 };
@@ -796,6 +796,156 @@ data_fetch_state_t data_fetch_get_state(const char *data_dir) {
   }
   free(version);
   return state;
+}
+
+// Whether `path` holds `file`'s contents already.
+static bool data_fetch_file_is_current(const char *path,
+                                       const DataFetchFile *file) {
+  ErrorStack *errors = error_stack_create();
+  char *hash = sha256_hash_file(path, errors);
+  const bool current = error_stack_is_empty(errors) && hash &&
+                       strings_iequal(hash, file->sha256);
+  free(hash);
+  error_stack_destroy(errors);
+  return current;
+}
+
+// Downloads one file, checks it, and writes it in one step.
+static void data_fetch_one_file(HttpClient *client, const char *url,
+                                const char *destination,
+                                const DataFetchFile *file,
+                                ErrorStack *error_stack) {
+  ChttpResponse response = {0};
+  http_client_get(client, url, &response, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  char *received = sha256_hash_bytes(response.body, response.body_length);
+  if (response.status_code != 200) {
+    error_stack_push(error_stack, ERROR_STATUS_HTTP_REQUEST_FAILED,
+                     get_formatted_string("downloading %s returned HTTP %ld",
+                                          url, response.status_code));
+  } else if ((int64_t)response.body_length != file->bytes ||
+             !strings_iequal(received, file->sha256)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_DATA_FETCH_FILE_MISMATCH,
+        get_formatted_string("%s is not the file expected (%zu bytes, SHA-256 "
+                             "%s; expected %" PRId64 " bytes, %s)",
+                             url, response.body_length, received, file->bytes,
+                             file->sha256));
+  } else {
+    CFileAtomicWrite atomic_write;
+    FILE *output = cfile_atomic_replace_begin(&atomic_write, destination);
+    bool written = output != NULL;
+    if (output) {
+      written = fwrite(response.body, 1, response.body_length, output) ==
+                response.body_length;
+      written = cfile_atomic_write_end(&atomic_write, written) && written;
+    }
+    if (!written) {
+      error_stack_push(error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+                       get_formatted_string("could not write %s: %s",
+                                            destination, strerror(errno)));
+    }
+  }
+  free(received);
+  chttp_response_destroy(&response);
+}
+
+typedef struct DataFetchAbort {
+  data_fetch_files_progress_t progress;
+  void *context;
+  int files_done;
+  int64_t bytes_done;
+} DataFetchAbort;
+
+static bool data_fetch_files_aborted(void *context) {
+  const DataFetchAbort *abort_state = context;
+  return abort_state->progress &&
+         !abort_state->progress(abort_state->context, abort_state->files_done,
+                                abort_state->bytes_done);
+}
+
+void data_fetch_files(const char *base_url, const char *data_dir,
+                      const DataFetchFile *files, int count,
+                      data_fetch_files_progress_t progress, void *context,
+                      ErrorStack *error_stack) {
+  if (!chttp_is_available()) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_HTTP_UNAVAILABLE,
+        string_duplicate("this build of MAGPIE cannot download files"));
+    return;
+  }
+  for (int file_idx = 0; file_idx < count; file_idx++) {
+    if (!data_fetch_is_safe_path(files[file_idx].path) ||
+        !data_fetch_is_safe_path(files[file_idx].source)) {
+      error_stack_push(error_stack, ERROR_STATUS_DATA_FETCH_FILE_MISMATCH,
+                       get_formatted_string("%s is not a data file path",
+                                            files[file_idx].path
+                                                ? files[file_idx].path
+                                                : "(none)"));
+      return;
+    }
+  }
+  if (!data_fetch_make_directories(data_dir)) {
+    error_stack_push(error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+                     get_formatted_string("could not create %s: %s", data_dir,
+                                          strerror(errno)));
+    return;
+  }
+  int64_t total_bytes = 0;
+  for (int file_idx = 0; file_idx < count; file_idx++) {
+    total_bytes += files[file_idx].bytes;
+  }
+  int64_t free_bytes = 0;
+  if (cfile_free_bytes(data_dir, &free_bytes) &&
+      free_bytes < total_bytes + DATA_FETCH_MB) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+        get_formatted_string("the files need %" PRId64
+                             " MB free in %s, and there are %" PRId64 " MB",
+                             total_bytes / DATA_FETCH_MB + 1, data_dir,
+                             free_bytes / DATA_FETCH_MB));
+    return;
+  }
+  DataFetchAbort abort_state = {.progress = progress,
+                                .context = context,
+                                .files_done = 0,
+                                .bytes_done = 0};
+  HttpClient *client = http_client_create("", NULL, NULL);
+  http_client_set_abort_check(client, data_fetch_files_aborted, &abort_state);
+  for (int file_idx = 0; file_idx < count && error_stack_is_empty(error_stack);
+       file_idx++) {
+    if (data_fetch_files_aborted(&abort_state)) {
+      error_stack_push(error_stack, ERROR_STATUS_HTTP_REQUEST_FAILED,
+                       string_duplicate("the download was cancelled"));
+      break;
+    }
+    const DataFetchFile *file = &files[file_idx];
+    char *destination = get_formatted_string("%s/%s", data_dir, file->path);
+    if (!data_fetch_file_is_current(destination, file)) {
+      char *directory = string_duplicate(destination);
+      directory[strlen(directory) - strlen(strrchr(destination, '/'))] = '\0';
+      if (!data_fetch_make_directories(directory)) {
+        error_stack_push(error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+                         get_formatted_string("could not create %s: %s",
+                                              directory, strerror(errno)));
+      }
+      free(directory);
+      if (error_stack_is_empty(error_stack)) {
+        char *url = get_formatted_string("%s/%s", base_url, file->source);
+        data_fetch_one_file(client, url, destination, file, error_stack);
+        free(url);
+      }
+    }
+    free(destination);
+    abort_state.files_done++;
+    abort_state.bytes_done += file->bytes;
+  }
+  http_client_destroy(client);
+  if (error_stack_is_empty(error_stack) && progress) {
+    (void)progress(context, abort_state.files_done, abort_state.bytes_done);
+  }
 }
 
 void data_fetch(const char *base_url, const char *data_dir,

@@ -26,9 +26,9 @@ use connection::{Connection, Transport};
 use magpie_types::wire::{game_update, reply_field, Request};
 use magpie_types::{share_profile, valid_share_token};
 use magpie_types::{
-    AnalysisEvent, AnalysisRequest, ChallengeRule, Distribution, EngineConfig, EngineError,
-    GameAction, GameRecord, GameUpdate, GcgHeader, GenOpts, LexiconInfo, Move, PegOutcomes,
-    ShareKind, SharedLink, PROTOCOL_VERSION,
+    AnalysisEvent, AnalysisRequest, ChallengeRule, DataFile, Distribution, DownloadStatus,
+    EngineConfig, EngineError, GameAction, GameRecord, GameUpdate, GcgHeader, GenOpts, LexiconInfo,
+    Move, PegOutcomes, ShareKind, SharedLink, PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -446,6 +446,33 @@ impl Engine {
             })
             .await?;
         reply_field(&reply, "outcomes")
+    }
+
+    /// Starts downloading `files` from `base_url` into the engine's data
+    /// folder; `download_status` follows it. Files already there are kept.
+    pub async fn download(&self, base_url: &str, files: Vec<DataFile>) -> Result<(), EngineError> {
+        self.call(Request::Download {
+            base_url: base_url.into(),
+            files,
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// How the last download is going; `None` when there was none.
+    pub async fn download_status(&self) -> Result<Option<DownloadStatus>, EngineError> {
+        let reply = self.call(Request::DownloadStatus).await?;
+        if reply.get("finished").is_none() {
+            return Ok(None);
+        }
+        serde_json::from_value(reply)
+            .map(Some)
+            .map_err(|error| EngineError::Protocol(error.to_string()))
+    }
+
+    /// Stops the download before its next file.
+    pub async fn cancel_download(&self) -> Result<(), EngineError> {
+        self.call(Request::CancelDownload).await.map(|_| ())
     }
 
     /// The share link to a position (its CGP) or a game (its GCG) in an

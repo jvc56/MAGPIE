@@ -1,5 +1,8 @@
 #include "engine_dispatch.h"
 
+#include "../compat/cpath.h"
+#include "../compat/cpthread.h"
+#include "../compat/cpthread_defs.h"
 #include "../compat/cterm.h"
 #include "../compat/ctime.h"
 #include "../def/board_defs.h"
@@ -31,6 +34,7 @@
 #include "cmd_api.h"
 #include "cmd_api_internal.h"
 #include "config.h"
+#include "data_fetch.h"
 #include "endgame.h"
 #include "exec.h"
 #include "gameplay.h"
@@ -105,6 +109,23 @@ static analysis_kind_t analysis_kind_from_name(const char *name) {
   return ANALYSIS_KIND_NONE;
 }
 
+// A download of data files into the first data path, on its own thread.
+typedef struct DataDownload {
+  cpthread_t thread;
+  char *base_url;
+  char *data_dir;
+  DataFetchFile *files;
+  int count;
+  int64_t total_bytes;
+  // The rest under the mutex.
+  cpthread_mutex_t mutex;
+  int files_done;
+  int64_t bytes_done;
+  bool cancel;
+  bool finished;
+  char *error;
+} DataDownload;
+
 struct MagpieEngine {
   char *data_paths;
   // Long commands run on this handle's thread.
@@ -138,6 +159,8 @@ struct MagpieEngine {
   // Events produced outside poll (a pending request replaced or cancelled),
   // comma-separated, for the next poll.
   StringBuilder *queued_events;
+  // The last data download, running or finished, if any.
+  DataDownload *download;
 };
 
 void magpie_engine_process_setup(void) {
@@ -165,13 +188,35 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->pending_analyze = NULL;
   engine->pending_id = 0;
   engine->queued_events = string_builder_create();
+  engine->download = NULL;
   return engine;
+}
+
+static void data_download_destroy(DataDownload *download) {
+  if (!download) {
+    return;
+  }
+  cpthread_mutex_lock(&download->mutex);
+  download->cancel = true;
+  cpthread_mutex_unlock(&download->mutex);
+  cpthread_join(download->thread);
+  for (int file_idx = 0; file_idx < download->count; file_idx++) {
+    free((char *)download->files[file_idx].path);
+    free((char *)download->files[file_idx].source);
+    free((char *)download->files[file_idx].sha256);
+  }
+  free(download->files);
+  free(download->base_url);
+  free(download->data_dir);
+  free(download->error);
+  free(download);
 }
 
 void magpie_engine_destroy(MagpieEngine *engine) {
   if (!engine) {
     return;
   }
+  data_download_destroy(engine->download);
   magpie_destroy(engine->analysis);
   browser_game_context_destroy(engine->game);
   free(engine->data_paths);
@@ -1465,6 +1510,134 @@ static void request_xs(const MagpieEngine *engine, const JsonValue *request,
   error_stack_destroy(errors);
 }
 
+static bool data_download_progress(void *context, int files_done,
+                                   int64_t bytes_done) {
+  DataDownload *download = context;
+  cpthread_mutex_lock(&download->mutex);
+  download->files_done = files_done;
+  download->bytes_done = bytes_done;
+  const bool go_on = !download->cancel;
+  cpthread_mutex_unlock(&download->mutex);
+  return go_on;
+}
+
+static void *data_download_main(void *context) {
+  DataDownload *download = context;
+  ErrorStack *errors = error_stack_create();
+  data_fetch_files(download->base_url, download->data_dir, download->files,
+                   download->count, data_download_progress, download, errors);
+  char *error = error_stack_is_empty(errors)
+                    ? NULL
+                    : error_stack_get_string_and_reset(errors);
+  error_stack_destroy(errors);
+  cpthread_mutex_lock(&download->mutex);
+  download->error = error;
+  download->finished = true;
+  cpthread_mutex_unlock(&download->mutex);
+  return NULL;
+}
+
+static bool data_download_is_running(DataDownload *download) {
+  if (!download) {
+    return false;
+  }
+  cpthread_mutex_lock(&download->mutex);
+  const bool running = !download->finished;
+  cpthread_mutex_unlock(&download->mutex);
+  return running;
+}
+
+// "download": baseUrl, files: [{path, source, sha256, bytes}] -> started,
+// into the first data path. One at a time.
+static void request_download(MagpieEngine *engine, const JsonValue *request,
+                             StringBuilder *reply, int64_t id) {
+  if (data_download_is_running(engine->download)) {
+    write_error_reply(reply, id, "A download is already running.");
+    return;
+  }
+  const char *base_url = json_get_string_or_null(request, "baseUrl");
+  const JsonValue *files = json_object_get(request, "files");
+  if (!base_url || !files || !json_is_array(files)) {
+    write_error_reply(reply, id, "A download needs baseUrl and files.");
+    return;
+  }
+  char **data_paths = NULL;
+  const int data_path_count = cpath_split_list(engine->data_paths, &data_paths);
+  if (data_path_count < 1) {
+    cpath_list_destroy(data_paths, data_path_count);
+    write_error_reply(reply, id, "There is no data folder to download into.");
+    return;
+  }
+  data_download_destroy(engine->download);
+  DataDownload *download = calloc_or_die(1, sizeof(DataDownload));
+  download->base_url = string_duplicate(base_url);
+  download->data_dir = string_duplicate(data_paths[0]);
+  cpath_list_destroy(data_paths, data_path_count);
+  download->count = json_array_length(files);
+  download->files =
+      calloc_or_die((size_t)(download->count > 0 ? download->count : 1),
+                    sizeof(DataFetchFile));
+  for (int file_idx = 0; file_idx < download->count; file_idx++) {
+    const JsonValue *file = json_array_get(files, file_idx);
+    const char *path = json_get_string_or_null(file, "path");
+    const char *source = json_get_string_or_null(file, "source");
+    const char *sha256 = json_get_string_or_null(file, "sha256");
+    download->files[file_idx].path = string_duplicate(path ? path : "");
+    download->files[file_idx].source =
+        string_duplicate(source ? source : (path ? path : ""));
+    download->files[file_idx].sha256 = string_duplicate(sha256 ? sha256 : "");
+    download->files[file_idx].bytes = json_get_int64_or(file, "bytes", 0);
+    download->total_bytes += download->files[file_idx].bytes;
+  }
+  cpthread_mutex_init(&download->mutex);
+  engine->download = download;
+  cpthread_create(&download->thread, data_download_main, download);
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_raw_key(reply, "started", &first);
+  string_builder_add_string(reply, "true");
+  json_write_object_end(reply);
+}
+
+// "downloadStatus" -> filesDone, files, bytesDone, bytes, finished, error;
+// null fields when there has been no download.
+static void request_download_status(const MagpieEngine *engine,
+                                    StringBuilder *reply, int64_t id) {
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  DataDownload *download = engine->download;
+  if (download) {
+    cpthread_mutex_lock(&download->mutex);
+    json_write_int_field(reply, "filesDone", download->files_done, &first);
+    json_write_int_field(reply, "files", download->count, &first);
+    json_write_int_field(reply, "bytesDone", download->bytes_done, &first);
+    json_write_int_field(reply, "bytes", download->total_bytes, &first);
+    json_write_raw_key(reply, "finished", &first);
+    string_builder_add_string(reply, download->finished ? "true" : "false");
+    if (download->error) {
+      json_write_string_field(reply, "downloadError", download->error, &first);
+    }
+    cpthread_mutex_unlock(&download->mutex);
+  }
+  json_write_object_end(reply);
+}
+
+static void request_cancel_download(const MagpieEngine *engine,
+                                    StringBuilder *reply, int64_t id) {
+  DataDownload *download = engine->download;
+  if (download) {
+    cpthread_mutex_lock(&download->mutex);
+    download->cancel = true;
+    cpthread_mutex_unlock(&download->mutex);
+  }
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_object_end(reply);
+}
+
 static void request_pause(MagpieEngine *engine, const JsonValue *request,
                           StringBuilder *reply, int64_t id) {
   const bool pause = json_get_bool_or(request, "paused", true);
@@ -1524,6 +1697,12 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_peg_outcomes(engine, request, reply, id);
     } else if (strings_equal(type, "xs")) {
       request_xs(engine, request, reply, id);
+    } else if (strings_equal(type, "download")) {
+      request_download(engine, request, reply, id);
+    } else if (strings_equal(type, "downloadStatus")) {
+      request_download_status(engine, reply, id);
+    } else if (strings_equal(type, "cancelDownload")) {
+      request_cancel_download(engine, reply, id);
     } else {
       write_error_reply(reply, id, "Unknown request type.");
     }

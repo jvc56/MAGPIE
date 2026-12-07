@@ -1,0 +1,158 @@
+//! The Lexicons view's work (D45, D53): which lexica there are, downloading
+//! one on desktop, and removing what was downloaded.
+
+use crate::state::{AppState, Dialog};
+use dioxus::core::spawn_forever;
+use dioxus::prelude::*;
+use magpie_client::types::{DataManifest, DownloadStatus};
+use std::sync::OnceLock;
+
+/// The files each lexicon downloads, pinned to one MAGPIE-DATA commit.
+pub fn manifest() -> &'static DataManifest {
+    static MANIFEST: OnceLock<DataManifest> = OnceLock::new();
+    MANIFEST.get_or_init(|| {
+        serde_json::from_str(include_str!("../data-manifest.json"))
+            .expect("data-manifest.json is the manifest make_data_manifest.py writes")
+    })
+}
+
+/// A lexicon's description, when it is one players know by name.
+pub fn description(name: &str, distribution: &str) -> String {
+    let year = |prefix: &str| {
+        name.strip_prefix(prefix)
+            .and_then(|digits| digits.parse::<u32>().ok())
+            .map(|year| if year < 50 { 2000 + year } else { 1900 + year })
+    };
+    if let Some(year) = year("CSW") {
+        return format!("Collins Scrabble Words {year}");
+    }
+    if let Some(year) = year("NWL") {
+        return format!("NASPA Word List {year}");
+    }
+    if let Some(year) = year("TWL") {
+        return format!("Tournament Word List {year}");
+    }
+    let mut language = distribution.to_string();
+    if let Some(first) = language.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    language
+}
+
+/// The download running, for which lexicon, and how far it has come.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Download {
+    pub lexicon: String,
+    pub status: DownloadStatus,
+}
+
+/// How often the view asks the engine how the download is going.
+const DOWNLOAD_POLL_MS: u64 = 250;
+
+impl AppState {
+    /// Downloads a lexicon's files into the user data folder, then lists
+    /// the lexica again. One download at a time.
+    pub fn download_lexicon(mut self, name: String) {
+        let Some(engine) = self.engine() else { return };
+        if self.download.read().is_some() {
+            return;
+        }
+        let files = manifest().files_for(&name);
+        if files.is_empty() {
+            return;
+        }
+        let bytes = files.iter().map(|file| file.bytes).sum();
+        self.download.set(Some(Download {
+            lexicon: name.clone(),
+            status: DownloadStatus {
+                files: files.len() as u32,
+                bytes,
+                ..DownloadStatus::default()
+            },
+        }));
+        spawn_forever(async move {
+            if let Err(error) = engine.download(&manifest().base_url, files).await {
+                self.download.set(None);
+                self.report(format!("Couldn't download {name}: {error}"));
+                return;
+            }
+            let status = loop {
+                crate::platform::sleep_ms(DOWNLOAD_POLL_MS).await;
+                match engine.download_status().await {
+                    Ok(Some(status)) if status.finished => break Ok(status),
+                    Ok(Some(status)) => {
+                        if let Some(download) = self.download.write().as_mut() {
+                            download.status = status;
+                        }
+                    }
+                    Ok(None) => break Err("the engine lost the download".to_string()),
+                    Err(error) => break Err(error.to_string()),
+                }
+            };
+            self.download.set(None);
+            match status {
+                Ok(DownloadStatus {
+                    download_error: Some(error),
+                    ..
+                }) => {
+                    if !error.contains("cancelled") {
+                        self.report(format!("Couldn't download {name}: {error}"));
+                    }
+                }
+                Ok(_) => {
+                    self.refresh_lexica().await;
+                    self.report(format!("{name} is ready."));
+                }
+                Err(error) => self.report(format!("Couldn't download {name}: {error}")),
+            }
+        });
+    }
+
+    pub fn cancel_download(self) {
+        let Some(engine) = self.engine() else { return };
+        spawn_forever(async move {
+            let _ = engine.cancel_download().await;
+        });
+    }
+
+    /// Lists the lexica the engine has data for again, and starts a game if
+    /// there was none for want of a lexicon (first run).
+    pub async fn refresh_lexica(mut self) {
+        let Some(engine) = self.engine() else { return };
+        match engine.lexica().await {
+            Ok(lexica) => {
+                let preferred = self.settings.read().lexicon.clone();
+                if !lexica.iter().any(|lexicon| lexicon.name == preferred) {
+                    if let Some(first) = lexica.first() {
+                        self.settings.write().lexicon = first.name.clone();
+                    }
+                }
+                let first_lexicon = self.lexica.read().is_empty() && !lexica.is_empty();
+                self.lexica.set(lexica);
+                if first_lexicon && self.record.read().is_none() {
+                    self.new_game();
+                }
+            }
+            Err(error) => self.report(error),
+        }
+    }
+
+    /// Removes every downloaded lexicon and built table (D45).
+    pub fn remove_downloaded_data(self) {
+        if self.download.read().is_some() {
+            return;
+        }
+        if let Err(error) = crate::platform::remove_downloaded_data() {
+            self.report(error);
+        }
+        spawn_forever(async move {
+            self.refresh_lexica().await;
+        });
+    }
+
+    /// With no lexicon to play in (a first run with no data), the Lexicons
+    /// view opens to get one.
+    pub(crate) fn offer_first_lexicon(mut self) {
+        self.dialog.set(Some(Dialog::Lexicons));
+    }
+}
