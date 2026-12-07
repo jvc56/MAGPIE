@@ -206,6 +206,10 @@ typedef struct CensusShared {
   char *failure;
   double *sum;
   uint32_t *count;
+  // Research (lab/eqnet): the second value (CensusApportionArgs.aux_leave)
+  const Equity *aux_leave;
+  bool aux_all_plays;
+  double *aux_sum;
 } CensusShared;
 
 typedef struct CensusWorker {
@@ -215,6 +219,7 @@ typedef struct CensusWorker {
   Equity *play_scores;
   Equity *rack_best;
   CensusSums *sums;
+  CensusSums *aux_sums;
   uint8_t unseen_tally[CENSUS_MAX_LETTERS];
 } CensusWorker;
 
@@ -329,8 +334,22 @@ static void census_value_board(CensusWorker *worker, uint64_t board_index) {
       .null_leave = shared->null_leave,
       .superset_sum = pool >= CENSUS_SUPERSET_SUM_POOL_MIN,
       .scatter = shared->scatter,
+      .aux_leave = shared->aux_leave,
+      .aux_sums = worker->aux_sums,
+      .aux_all_plays = shared->aux_all_plays,
   };
+  if (shared->aux_leave != NULL) {
+    memset(worker->aux_sums, 0, sizeof(CensusSums) * lattice_size);
+  }
   census_apportion(&apportion_args, worker->sums, worker->rack_best);
+  if (shared->aux_leave != NULL) {
+    CensusSums *aux_sums = worker->aux_sums;
+    for (uint32_t index = 0; index < lattice_size; index++) {
+      if (aux_sums[index].den > 0.0) {
+        aux_sums[index].num = round(aux_sums[index].num / aux_sums[index].den);
+      }
+    }
+  }
   // The board's value of each leave, rounded to a millipoint, outside the
   // lock.
   CensusSums *sums = worker->sums;
@@ -344,6 +363,9 @@ static void census_value_board(CensusWorker *worker, uint64_t board_index) {
     if (sums[index].den > 0.0) {
       shared->sum[index] += sums[index].num;
       shared->count[index]++;
+      if (shared->aux_leave != NULL) {
+        shared->aux_sum[index] += worker->aux_sums[index].num;
+      }
     }
   }
   shared->completed_boards++;
@@ -539,7 +561,15 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
   if (!board_counts) {
     return;
   }
-  if (args->table_only && (number_of_gens != 1 || args->null_start)) {
+  // Research (lab/eqnet): MAGPIE_CENSUS_AUX=bingo or all carries a second
+  // value through a table-only census of several generations, all valued
+  // with the game's leaves: each rack's points from plays of the whole rack
+  // (or from every play), this turn and, through the second value of the
+  // leave kept, on every later one. Each generation feeds its second leave
+  // values to the next; the last writes them as <name>_aux.
+  const char *aux_mode = getenv("MAGPIE_CENSUS_AUX");
+  const bool aux = aux_mode != NULL && aux_mode[0] != '\0';
+  if (args->table_only && ((number_of_gens != 1 && !aux) || args->null_start)) {
     error_stack_push(
         error_stack, ERROR_STATUS_CENSUS_MALFORMED_RECIPE,
         string_duplicate("a rack value table for the current leaves takes one "
@@ -649,6 +679,15 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
       .count = calloc_or_die(lattice_size, sizeof(uint32_t)),
   };
   cpthread_mutex_init(&shared.mutex);
+  Equity *aux_leave = NULL;
+  double *aux_exact = NULL;
+  if (aux) {
+    aux_leave = calloc_or_die(lattice_size, sizeof(Equity));
+    aux_exact = calloc_or_die(lattice_size, sizeof(double));
+    shared.aux_leave = aux_leave;
+    shared.aux_all_plays = strings_equal(aux_mode, "all");
+    shared.aux_sum = calloc_or_die(lattice_size, sizeof(double));
+  }
 
   int number_of_threads =
       args->number_of_threads < 1 ? 1 : args->number_of_threads;
@@ -665,6 +704,8 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
     worker->play_scores = malloc_or_die(sizeof(Equity) * lattice_size);
     worker->rack_best = malloc_or_die(sizeof(Equity) * lattice_size);
     worker->sums = malloc_or_die(sizeof(CensusSums) * lattice_size);
+    worker->aux_sums =
+        aux ? malloc_or_die(sizeof(CensusSums) * lattice_size) : NULL;
   }
 
   thread_control_print_formatted(
@@ -695,6 +736,9 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
     shared.completed_boards = 0;
     memset(shared.sum, 0, sizeof(double) * lattice_size);
     memset(shared.count, 0, sizeof(uint32_t) * lattice_size);
+    if (aux) {
+      memset(shared.aux_sum, 0, sizeof(double) * lattice_size);
+    }
 
     census_run_phase(workers, sizeof(CensusWorker), number_of_threads,
                      census_worker_run);
@@ -720,13 +764,50 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
             ? shared.sum[empty_index] / (double)shared.count[empty_index]
             : 0.0;
     uint32_t number_valued = 0;
+    double leave_change = 0.0;
     for (uint32_t index = 0; index < lattice_size; index++) {
       if (shared.count[index] > 0) {
         ever_valued[index] = true;
+        leave_change += fabs(
+            shared.sum[index] / (double)shared.count[index] - base -
+            exact[index]);
         exact[index] = shared.sum[index] / (double)shared.count[index] - base;
-        leave[index] = (Equity)llround(exact[index]);
+        if (!aux) {
+          leave[index] = (Equity)llround(exact[index]);
+        }
         number_valued++;
       }
+    }
+    if (aux) {
+      const double aux_base =
+          shared.aux_sum[empty_index] / (double)shared.count[empty_index];
+      const uint32_t full_rack_start =
+          census_lattice_get_full_rack_start(lattice);
+      double max_change = 0.0;
+      double sum_change = 0.0;
+      uint32_t number_of_leaves = 0;
+      for (uint32_t index = 0; index < lattice_size; index++) {
+        if (shared.count[index] == 0) {
+          continue;
+        }
+        const double value =
+            shared.aux_sum[index] / (double)shared.count[index] - aux_base;
+        if (index < full_rack_start) {
+          const double change = fabs(value - aux_exact[index]);
+          max_change = change > max_change ? change : max_change;
+          sum_change += change;
+          number_of_leaves++;
+          aux_leave[index] = (Equity)llround(value);
+        }
+        aux_exact[index] = value;
+      }
+      thread_control_print_formatted(
+          args->thread_control,
+          "census: second value, generation %d: baseline %.3f, leaves changed "
+          "by %.3f on average, %.3f at most (%.1fs)\n",
+          gen_idx + 1, aux_base / 1000.0,
+          sum_change / (double)number_of_leaves / 1000.0, max_change / 1000.0,
+          ctimer_elapsed_seconds(&timer));
     }
     // Play scores no later generation reads.
     if (shared.play_scores_cache) {
@@ -741,6 +822,9 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
           "census: %lu boards, %u multisets valued, baseline %.3f (%.1fs)\n",
           (unsigned long)shared.gen_boards, number_valued, base / 1000.0,
           ctimer_elapsed_seconds(&timer));
+      if (aux && gen_idx + 1 < number_of_gens) {
+        continue;
+      }
       break;
     }
     char *gen_name =
@@ -750,9 +834,11 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
     thread_control_print_formatted(
         args->thread_control,
         "census: generation %d of %d, %lu boards, %u multisets valued, "
-        "baseline %.3f, wrote %s (%.1fs)\n",
+        "baseline %.3f, mean change %.3f, wrote %s (%.1fs)\n",
         gen_idx + 1, number_of_gens, (unsigned long)shared.gen_boards,
-        number_valued, base / 1000.0, gen_name, ctimer_elapsed_seconds(&timer));
+        number_valued, base / 1000.0,
+        leave_change / (double)(number_valued > 0 ? number_valued : 1) / 1000.0,
+        gen_name, ctimer_elapsed_seconds(&timer));
     free(gen_name);
     if (!error_stack_is_empty(error_stack)) {
       break;
@@ -772,6 +858,16 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
       census_write_rack_values(&shared, exact, ever_valued, args->output_name,
                                klv_hash, error_stack);
     }
+    if (aux && error_stack_is_empty(error_stack)) {
+      char *aux_name = get_formatted_string("%s_aux", args->output_name);
+      census_write_klv(&shared, ld, aux_exact, ever_valued, aux_name, true,
+                       NULL, error_stack);
+      if (error_stack_is_empty(error_stack)) {
+        census_write_rack_values(&shared, aux_exact, ever_valued, aux_name,
+                                 klv_hash, error_stack);
+      }
+      free(aux_name);
+    }
     if (error_stack_is_empty(error_stack)) {
       thread_control_print_formatted(
           args->thread_control, "census: wrote %s (%.1fs)\n", args->output_name,
@@ -786,8 +882,12 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
     free(worker->play_scores);
     free(worker->rack_best);
     free(worker->sums);
+    free(worker->aux_sums);
   }
   free(workers);
+  free(aux_leave);
+  free(aux_exact);
+  free(shared.aux_sum);
   free(shared.leave_max_over_subsets);
   if (shared.play_scores_cache) {
     for (uint64_t board_idx = 0; board_idx < play_scores_cache_length;

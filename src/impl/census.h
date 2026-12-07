@@ -294,6 +294,14 @@ typedef struct CensusApportionArgs {
   // each rack's splits. The same values; faster except on the largest
   // alphabets. Needs superset_sum.
   bool scatter;
+  // Research (lab/eqnet): a second value carried along the best split of
+  // each rack, or NULL for none. A rack's is the score of its best play, if
+  // aux_all_plays or the play places the whole rack, plus aux_leave of the
+  // tiles kept, averaged over the splits that tie for best. Its weighted sums
+  // go to aux_sums as the values' go to sums.
+  const Equity *aux_leave;
+  CensusSums *aux_sums;
+  bool aux_all_plays;
 } CensusApportionArgs;
 
 // For every full rack R the board's pool can deal, best(R) is the largest

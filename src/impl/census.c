@@ -899,6 +899,38 @@ static void best_split(const ApportionContext *context, int letter_idx,
   }
 }
 
+// The sum and count, over the splits whose value is best, of the second value
+// (CensusApportionArgs.aux_leave).
+static void aux_split(const ApportionContext *context, int letter_idx,
+                      uint32_t played_index, uint32_t keep_index, Equity best,
+                      double *aux_total, int *number_of_ties) {
+  if (letter_idx == 0) {
+    const Equity score = context->args->play_scores[played_index];
+    if (score + context->args->leave[keep_index] == best) {
+      const bool counted = context->args->aux_all_plays || keep_index == 0;
+      *aux_total += (double)(counted ? score : 0) +
+                    (double)context->args->aux_leave[keep_index];
+      (*number_of_ties)++;
+    }
+    return;
+  }
+  const CensusAddTable *add_table = context->args->add_table;
+  const LetterCount *letter = &context->letters[letter_idx - 1];
+  for (int played_count = 0; played_count <= letter->count; played_count++) {
+    uint32_t split_keep_index = keep_index;
+    for (int kept_idx = 0; kept_idx < letter->count - played_count;
+         kept_idx++) {
+      split_keep_index =
+          census_add_table_add(add_table, split_keep_index, letter->ml);
+    }
+    aux_split(context, letter_idx - 1, played_index, split_keep_index, best,
+              aux_total, number_of_ties);
+    if (played_count < letter->count) {
+      played_index = census_add_table_add(add_table, played_index, letter->ml);
+    }
+  }
+}
+
 // Adds the rack's weighted value to every subrack of its first letter_idx
 // nonzero letters.
 static void apportion_to_subracks(ApportionContext *context, int letter_idx,
@@ -935,6 +967,26 @@ static void enumerate_drawable(ApportionContext *context, int ml, int remaining,
       best_split(context, number_of_letters, 0, 0, &best);
     }
     const double best_double = (double)best;
+    if (context->args->aux_leave != NULL && context->total == NULL) {
+      double aux_total = 0.0;
+      int number_of_ties = 0;
+      aux_split(context, number_of_letters, 0, 0, best, &aux_total,
+                &number_of_ties);
+      if (number_of_ties == 0) {
+        log_fatal("census: no split of a rack has its best value");
+      }
+      const double aux = aux_total / (double)number_of_ties;
+      if (context->args->superset_sum) {
+        context->args->aux_sums[index].num = weight * aux;
+        context->args->aux_sums[index].den = weight;
+      } else {
+        CensusSums *value_sums = context->sums;
+        context->sums = context->args->aux_sums;
+        apportion_to_subracks(context, number_of_letters, 0, weight,
+                              weight * aux);
+        context->sums = value_sums;
+      }
+    }
     if (context->total != NULL) {
       context->total->num += weight * best_double;
       context->total->den += weight;
@@ -1251,5 +1303,9 @@ void census_apportion(const CensusApportionArgs *args, CensusSums *sums,
   enumerate_drawable(&context, 0, rack_size, 1.0, 0, 0);
   if (args->superset_sum) {
     sum_over_supersets(&context);
+    if (args->aux_leave != NULL) {
+      context.sums = args->aux_sums;
+      sum_over_supersets(&context);
+    }
   }
 }
