@@ -1,3 +1,4 @@
+use crate::components::peg_outcomes::PegOutcomesView;
 use crate::state::{AnalysisKind, AppState};
 use dioxus::prelude::*;
 use magpie_client::types::Inference;
@@ -18,6 +19,12 @@ pub fn ChoicesPanel() -> Element {
     let played_key = state.played().map(|played| played.key);
     let assessment = state.played_assessment();
     let can_continue = state.can_continue_sim() && state.review.read().is_none();
+    let can_resume = state.can_resume_peg() && state.review.read().is_none();
+    // The pre-endgame play selected, whose draw outcomes show below.
+    let peg_selected = current
+        .and_then(|index| choices.get(index))
+        .filter(|choice| choice.peg.is_some())
+        .map(|choice| choice.mv.text.clone());
     let typed = !state.move_text.read().trim().is_empty();
     rsx! {
         if sim.running || sim.ended.is_some() {
@@ -79,6 +86,15 @@ pub fn ChoicesPanel() -> Element {
                             title: "Simulate the move typed or put on the board, and add it to these",
                             onclick: move |_| state.add_to_sim(),
                             "Add to sim"
+                        }
+                    }
+                }
+                if can_resume {
+                    div { class: "continue",
+                        button {
+                            title: "Carry the solve on from where it stopped, for another time limit",
+                            onclick: move |_| state.resume_pre_endgame(),
+                            "Resume solve"
                         }
                     }
                 }
@@ -211,6 +227,9 @@ pub fn ChoicesPanel() -> Element {
                         }
                     }
                 }
+            }
+            if let Some(move_text) = peg_selected {
+                PegOutcomesView { key: "{move_text}", move_text }
             }
         }
     }

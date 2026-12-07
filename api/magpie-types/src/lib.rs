@@ -14,8 +14,8 @@ pub mod wire;
 
 pub use analysis::{
     AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameMove,
-    EndgameParams, EndgameStatus, InferParams, Inference, InferredLeave, LetterOdds, PegParams,
-    PegPlay, PegStatus, SimParams, SimPlay,
+    EndgameParams, EndgameStatus, InferParams, Inference, InferredLeave, LetterOdds, PegOutcome,
+    PegOutcomes, PegParams, PegPlay, PegStatus, SimParams, SimPlay,
 };
 pub use config::{EngineBudget, EngineConfig, TablePolicy};
 pub use error::EngineError;

@@ -271,6 +271,7 @@ impl AppState {
             Some(1..=4) => AnalysisRequest::Peg(PegParams {
                 seconds: budget,
                 rack: Some(rack.clone()),
+                outcomes: Some(false),
                 ..PegParams::default()
             }),
             _ => AnalysisRequest::Sim(SimParams {

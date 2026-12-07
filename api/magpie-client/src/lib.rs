@@ -26,7 +26,8 @@ use connection::{Connection, Transport};
 use magpie_types::wire::{game_update, reply_field, Request};
 use magpie_types::{
     AnalysisEvent, AnalysisRequest, ChallengeRule, Distribution, EngineConfig, EngineError,
-    GameAction, GameRecord, GameUpdate, GcgHeader, GenOpts, LexiconInfo, Move, PROTOCOL_VERSION,
+    GameAction, GameRecord, GameUpdate, GcgHeader, GenOpts, LexiconInfo, Move, PegOutcomes,
+    PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -434,6 +435,18 @@ impl Engine {
         reply_field(&reply, "moves")
     }
 
+    /// A move's draw outcomes in the last pre-endgame solve, by the move's
+    /// text (`Move::text`); `None` when that solve didn't keep them or
+    /// hasn't reached the move.
+    pub async fn peg_outcomes(&self, move_text: &str) -> Result<Option<PegOutcomes>, EngineError> {
+        let reply = self
+            .call(Request::PegOutcomes {
+                mv: move_text.to_string(),
+            })
+            .await?;
+        reply_field(&reply, "outcomes")
+    }
+
     /// Starts an analysis of the game at event `at`. A running analysis is
     /// stopped first.
     pub fn analyze(
@@ -459,6 +472,8 @@ impl Engine {
                 played: params.played.clone(),
                 moves: params.moves.clone(),
                 keep: params.keep.clone(),
+                outcomes: None,
+                resume: false,
             },
             AnalysisRequest::Endgame(params) => Request::Analyze {
                 kind: "endgame".into(),
@@ -476,6 +491,8 @@ impl Engine {
                 played: params.played.clone(),
                 moves: Vec::new(),
                 keep: Vec::new(),
+                outcomes: None,
+                resume: false,
             },
             AnalysisRequest::Infer(_) => Request::Analyze {
                 kind: "infer".into(),
@@ -493,6 +510,8 @@ impl Engine {
                 played: None,
                 moves: Vec::new(),
                 keep: Vec::new(),
+                outcomes: None,
+                resume: false,
             },
             AnalysisRequest::Peg(params) => Request::Analyze {
                 kind: "peg".into(),
@@ -510,6 +529,8 @@ impl Engine {
                 played: params.played.clone(),
                 moves: Vec::new(),
                 keep: Vec::new(),
+                outcomes: params.outcomes,
+                resume: params.resume,
             },
         };
         let (id, events) = self

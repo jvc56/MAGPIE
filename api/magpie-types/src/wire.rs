@@ -96,6 +96,16 @@ pub enum Request {
         moves: Vec<String>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         keep: Vec<String>,
+        /// A pre-endgame solve's: keep draw outcomes, and resume.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        outcomes: Option<bool>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        resume: bool,
+    },
+    /// One move's draw outcomes in the last pre-endgame solve.
+    PegOutcomes {
+        #[serde(rename = "move")]
+        mv: String,
     },
     Stop,
     Pause {

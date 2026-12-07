@@ -279,6 +279,7 @@ impl AppState {
                 seconds: settings.peg_seconds,
                 rack,
                 played,
+                ..PegParams::default()
             }),
             _ => AnalysisRequest::Sim(SimParams {
                 plies: settings.plies,

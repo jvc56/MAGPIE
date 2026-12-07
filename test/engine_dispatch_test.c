@@ -299,7 +299,7 @@ static void test_engine_peg(MagpieEngine *engine) {
           "\"gcg\":");
   string_builder_add_json_string(sb, gcg);
   string_builder_add_char(sb, '}');
-  free(gcg);
+  char *gcg_text = gcg;
   char *analyze = string_builder_dump_and_destroy(sb, NULL);
   assert_reply_has(engine, analyze, "{\"id\":50,\"started\":true}");
   free(analyze);
@@ -312,7 +312,41 @@ static void test_engine_peg(MagpieEngine *engine) {
       !has_substring(finished, "\"valid\":true")) {
     log_fatal("unexpected peg result: %s", finished);
   }
+  // The best play's draw outcomes.
+  const char *move_start = strstr(finished, "\"plays\":[{\"move\":\"") +
+                           strlen("\"plays\":[{\"move\":\"");
+  const char *move_end = strchr(move_start, '"');
+  StringBuilder *query = string_builder_create();
+  string_builder_add_string(query,
+                            "{\"id\":51,\"type\":\"pegOutcomes\",\"move\":\"");
+  string_builder_add_bytes(query, move_start, (size_t)(move_end - move_start));
+  string_builder_add_string(query, "\"}");
+  assert_reply_has(engine, string_builder_peek(query),
+                   "\"outcomes\":{\"depth\":");
+  string_builder_destroy(query);
+  assert_reply_has(engine,
+                   "{\"id\":52,\"type\":\"pegOutcomes\",\"move\":\"8A ZZZ\"}",
+                   "\"outcomes\":null");
   free(finished);
+
+  // Resumed: the solve carries on from its checkpoint.
+  sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":53,\"type\":\"analyze\",\"kind\":\"peg\","
+          "\"lexicon\":\"CSW21\",\"eventIndex\":21,\"seconds\":3,"
+          "\"resume\":true,\"gcg\":");
+  string_builder_add_json_string(sb, gcg_text);
+  string_builder_add_char(sb, '}');
+  analyze = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, analyze, "{\"id\":53,\"started\":true}");
+  free(analyze);
+  finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"kind\":\"peg\",") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("unexpected resumed peg result: %s", finished);
+  }
+  free(finished);
+  free(gcg_text);
 }
 
 static void test_engine_infer(MagpieEngine *engine) {

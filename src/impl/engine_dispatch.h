@@ -32,7 +32,9 @@
 //              kind "endgame": gcg, lexicon, eventIndex, rack, plies (search
 //              depth, at most 25), lines (how many best lines), seconds;
 //              kind "peg" (1 to 4 tiles in the bag): gcg, lexicon,
-//              eventIndex, rack, seconds (0: a complete solve);
+//              eventIndex, rack, seconds (0: a complete solve), outcomes
+//              (keep each move's draw outcomes and a checkpoint; default
+//              true), resume (carry on from the last solve's checkpoint);
 //              kind "infer": gcg, lexicon, eventIndex (infers the play
 //              before it; needs no rack);
 //              a sim, endgame or peg also takes played ("8D RETAINS", "ex
@@ -42,6 +44,9 @@
 //              analysis is running: that one is stopped, and this one starts
 //              once it finishes (replacing any request already queued)
 //   stop       -> stopping (also cancels a queued analyze)
+//   pegOutcomes move (as a play's "move" field) -> outcomes: that move's
+//              draw outcomes in the last pre-endgame solve, {depth, rows:
+//              [drawn, remaining, weight, margin, pv]}, or null
 //   pause      paused -> paused (false when nothing runs). A sim or endgame
 //              pauses in place: its workers stop at their next checkpoint and
 //              keep their results; a stop or a new analyze still ends it.

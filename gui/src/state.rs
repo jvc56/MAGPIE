@@ -249,6 +249,8 @@ pub struct AppState {
     pub analysis_key: Signal<Option<String>>,
     /// The sim a continuation pools its run with (continuation.rs).
     pub sim_base: Signal<Option<crate::continuation::SimBase>>,
+    /// The key of the turn whose pre-endgame solve the engine can resume.
+    pub peg_resumable: Signal<Option<String>>,
     /// Each turn's analysis, by its key (review.rs).
     pub saved: Signal<std::collections::HashMap<String, crate::review::SavedAnalysis>>,
     /// Analyze game, while it runs.
@@ -291,6 +293,7 @@ impl AppState {
             analysis: Signal::new(None),
             analysis_key: Signal::new(None),
             sim_base: Signal::new(None),
+            peg_resumable: Signal::new(None),
             saved: Signal::new(std::collections::HashMap::new()),
             review: Signal::new(None),
             sim: Signal::new(SimStatus::default()),
@@ -590,6 +593,34 @@ impl AppState {
             seconds: self.settings.read().peg_seconds,
             rack: (!rack.is_empty()).then_some(rack),
             played: self.played().map(|played| played.text),
+            ..PegParams::default()
+        };
+        self.run_analysis(AnalysisKind::Peg, AnalysisRequest::Peg(params));
+    }
+
+    /// Whether the pre-endgame solve shown stopped short and the engine
+    /// still holds its checkpoint.
+    pub fn can_resume_peg(&self) -> bool {
+        let sim = self.sim.read();
+        if sim.kind != AnalysisKind::Peg || sim.running || sim.searched_out || sim.ended.is_none() {
+            return false;
+        }
+        drop(sim);
+        let slot = crate::review::slot(AnalysisKind::Peg, &self.settings.read());
+        let key = self.analysis_key(&slot);
+        key.is_some() && *self.peg_resumable.read() == key
+    }
+
+    /// Carries the last pre-endgame solve on from where it stopped, for
+    /// another time limit.
+    pub fn resume_pre_endgame(self) {
+        let rack = self.rack.read().clone();
+        let params = PegParams {
+            seconds: self.settings.read().peg_seconds,
+            rack: (!rack.is_empty()).then_some(rack),
+            played: self.played().map(|played| played.text),
+            resume: true,
+            ..PegParams::default()
         };
         self.run_analysis(AnalysisKind::Peg, AnalysisRequest::Peg(params));
     }
@@ -625,11 +656,21 @@ impl AppState {
         self.stop_analysis();
         let at = *self.cursor.read();
         let handle = Rc::new(engine.analyze(&record, at, &request));
+        // A solve that keeps no draw outcomes keeps no checkpoint either.
+        let peg_checkpoint = match &request {
+            AnalysisRequest::Peg(params) => Some(params.outcomes != Some(false)),
+            _ => None,
+        };
         self.analysis.set(Some(Rc::clone(&handle)));
         self.sim_base.set(None);
         let key = (kind != AnalysisKind::Infer)
             .then(|| self.analysis_key(&crate::review::slot(kind, &self.settings.read())))
             .flatten();
+        match peg_checkpoint {
+            Some(true) => self.peg_resumable.set(key.clone()),
+            Some(false) => self.peg_resumable.set(None),
+            None => {}
+        }
         self.analysis_key.set(key);
         self.sim.set(SimStatus {
             kind,

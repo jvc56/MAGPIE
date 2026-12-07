@@ -90,6 +90,36 @@ pub struct PegParams {
     /// The move played here, in review: kept through every stage.
     #[serde(default)]
     pub played: Option<String>,
+    /// Whether to keep each move's draw outcomes, and the checkpoint a
+    /// resumed solve needs; `None` keeps them. MAGPIE's own moves don't.
+    #[serde(default)]
+    pub outcomes: Option<bool>,
+    /// Carry on from the last solve's checkpoint, with its candidates (the
+    /// same position).
+    #[serde(default)]
+    pub resume: bool,
+}
+
+/// A move's outcomes over the orders the bag can be drawn in, from a
+/// pre-endgame solve.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PegOutcomes {
+    /// The endgame depth they were solved to; 0 for the quick first pass.
+    pub depth: i32,
+    pub rows: Vec<PegOutcome>,
+}
+
+/// One draw: the tiles the mover draws, the ones left for the opponent,
+/// how many of the possible draws go this way, and the final margin for
+/// the mover (with the line, when known).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PegOutcome {
+    pub drawn: String,
+    pub remaining: String,
+    pub weight: i64,
+    pub margin: i32,
+    #[serde(default)]
+    pub pv: String,
 }
 
 /// Inference settings: what the player who just moved most likely kept,

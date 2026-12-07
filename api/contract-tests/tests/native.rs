@@ -324,8 +324,7 @@ fn pre_endgame_solves() {
         21,
         &AnalysisRequest::Peg(PegParams {
             seconds: 3,
-            rack: None,
-            played: None,
+            ..PegParams::default()
         }),
     );
     let events = collect_until_final(handle.events(), Duration::from_secs(60));
@@ -337,6 +336,13 @@ fn pre_endgame_solves() {
     assert!(!peg.plays.is_empty());
     let best = &peg.plays[0];
     assert!(best.win_pct.is_some_and(|win| (0.0..=100.0).contains(&win)));
+    // Its draw outcomes: one tile in the bag, so each row draws one.
+    let outcomes = block_on(engine.peg_outcomes(&best.mv.text))
+        .unwrap()
+        .expect("the best play's outcomes");
+    assert!(!outcomes.rows.is_empty());
+    assert!(outcomes.rows.iter().all(|row| row.weight > 0));
+    assert_eq!(block_on(engine.peg_outcomes("8A ZZZ")).unwrap(), None);
 }
 
 #[test]

@@ -2,6 +2,7 @@ pub mod board;
 pub mod choices;
 pub mod dialogs;
 pub mod history;
+pub mod peg_outcomes;
 pub mod rack;
 pub mod settings;
 pub mod side;

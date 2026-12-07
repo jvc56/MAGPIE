@@ -1259,9 +1259,11 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
                                                                 : "false",
       engine->census ? "true" : "false");
   if (peg) {
-    // Outcomes off: no per-scenario charts, and no checkpoint to resume.
+    // Outcomes kept (the default) give each move's draw outcomes and the
+    // checkpoint a resumed solve carries on from.
     char *with_peg = get_formatted_string(
-        "%s -pegjson true -pegoutcomes false -pegtlim %lld", settings,
+        "%s -pegjson true -pegoutcomes %s -pegtlim %lld", settings,
+        json_get_bool_or(request, "outcomes", true) ? "true" : "false",
         (long long)seconds);
     free(settings);
     settings = with_peg;
@@ -1309,8 +1311,14 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
                       : string_duplicate("endgame");
     break;
   case ANALYSIS_KIND_PEG:
-    command =
-        *played ? peg_command_protecting(played) : string_duplicate("peg");
+    // A resumed solve carries on from the last one's checkpoint, with its
+    // candidates; it needs that solve's position.
+    if (json_get_bool_or(request, "resume", false)) {
+      command = string_duplicate("peg resume");
+    } else {
+      command =
+          *played ? peg_command_protecting(played) : string_duplicate("peg");
+    }
     break;
   case ANALYSIS_KIND_INFER:
     command = string_duplicate("infer");
@@ -1365,6 +1373,22 @@ static void request_stop(MagpieEngine *engine, StringBuilder *reply,
   json_write_object_end(reply);
 }
 
+// One move's draw outcomes from the last pre-endgame solve (kept unless it
+// ran with outcomes off): {depth, rows: [drawn, remaining, weight, margin,
+// pv]}, or null.
+static void request_peg_outcomes(MagpieEngine *engine, const JsonValue *request,
+                                 StringBuilder *reply, int64_t id) {
+  char *outcomes = magpie_get_peg_outcomes(engine->analysis,
+                                           string_or_empty(request, "move"));
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_raw_key(reply, "outcomes", &first);
+  string_builder_add_string(reply, outcomes ? outcomes : "null");
+  json_write_object_end(reply);
+  free(outcomes);
+}
+
 static void request_pause(MagpieEngine *engine, const JsonValue *request,
                           StringBuilder *reply, int64_t id) {
   const bool paused =
@@ -1411,6 +1435,8 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_stop(engine, reply, id);
     } else if (strings_equal(type, "pause")) {
       request_pause(engine, request, reply, id);
+    } else if (strings_equal(type, "pegOutcomes")) {
+      request_peg_outcomes(engine, request, reply, id);
     } else {
       write_error_reply(reply, id, "Unknown request type.");
     }

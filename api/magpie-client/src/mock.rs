@@ -155,6 +155,7 @@ impl MockTransport {
         let body = match request["type"].as_str().unwrap_or("") {
             "hello" => json!({"protocol": magpie_types::PROTOCOL_VERSION, "version": "mock"}),
             "configure" | "pause" => json!({}),
+            "pegOutcomes" => json!({"outcomes": null}),
             "lexica" => json!({"lexica": [
                 {"name": "CSW24", "distribution": "english", "hasWordmap": true, "wordmapSupported": true},
                 {"name": "NWL23", "distribution": "english", "hasWordmap": false, "wordmapSupported": true},

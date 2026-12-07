@@ -17,6 +17,8 @@
   --accent-text: #1a1206;
   --selected: #2a3040;
   --danger: #e5484d;
+  --win: #5fc27a;
+  --loss: #f07178;
   --square: #262a34;
   --tile: #efe3c8;
   --tile-text: #1d1a14;
@@ -54,6 +56,8 @@
   --selected: #fde9cf;
   --square: #e3e6ec;
   --coord: #5b6270;
+  --win: #1f7a3a;
+  --loss: #b3261e;
 }
 
 /* Following the system (D39): light when it asks for light. */
@@ -74,6 +78,8 @@
     --selected: #fde9cf;
     --square: #e3e6ec;
     --coord: #5b6270;
+    --win: #1f7a3a;
+    --loss: #b3261e;
   }
 }
 
@@ -948,4 +954,57 @@ body.tile-dragging * {
   flex-direction: row;
   align-items: center;
   gap: 8px;
+}
+
+/* A pre-endgame play's draw outcomes (D18). */
+.peg-outcomes {
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.peg-outcomes table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin: 8px 0;
+}
+
+.peg-outcomes th,
+.peg-outcomes td {
+  padding: 4px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.peg-outcomes .num {
+  text-align: right;
+}
+
+.peg-outcomes-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.peg-outcomes .winning {
+  color: var(--win);
+  font-weight: 600;
+}
+
+.peg-outcomes .losing {
+  color: var(--loss);
+  font-weight: 600;
+}
+
+.peg-outcomes .pager {
+  white-space: nowrap;
+}
+
+/* Numbers and records stay on one line in a narrow panel. */
+.choices th.num,
+.choices td.num {
+  white-space: nowrap;
 }
