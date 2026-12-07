@@ -6,7 +6,8 @@
 //! Over a pipe (the desktop engine process), each message is one line.
 
 use crate::analysis::{
-    AnalysisEvent, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameStatus, SimPlay,
+    AnalysisEvent, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameStatus, PegPlay,
+    PegStatus, SimPlay,
 };
 use crate::error::EngineError;
 use crate::game::{GameRecord, GameUpdate, PositionSnapshot};
@@ -154,10 +155,19 @@ pub struct WireEvent {
     pub iterations: u64,
     #[serde(default)]
     pub seconds: f64,
+    /// A sim's or a pre-endgame solve's plays, read by `kind`.
     #[serde(default)]
-    pub plays: Vec<SimPlay>,
+    pub plays: Vec<Value>,
     #[serde(default)]
     pub depth: i32,
+    #[serde(default)]
+    pub stage: i32,
+    #[serde(default)]
+    pub completed: u32,
+    #[serde(default)]
+    pub total: u32,
+    #[serde(default)]
+    pub done: bool,
     #[serde(default)]
     pub status: String,
     #[serde(default)]
@@ -172,16 +182,45 @@ pub struct WireEvent {
 
 impl WireEvent {
     pub fn into_analysis_event(self) -> AnalysisEvent {
+        fn read_plays<T: for<'de> Deserialize<'de>>(plays: Vec<Value>) -> Result<Vec<T>, String> {
+            plays
+                .into_iter()
+                .map(serde_json::from_value)
+                .collect::<Result<_, _>>()
+                .map_err(|error| error.to_string())
+        }
         let endgame = (self.kind == "endgame").then(|| EndgameStatus {
             depth: self.depth,
             status: self.status,
             lines: self.lines,
         });
+        let (plays, peg) = if self.kind == "peg" {
+            match read_plays::<PegPlay>(self.plays) {
+                Ok(plays) => (
+                    Vec::new(),
+                    Some(PegStatus {
+                        stage: self.stage,
+                        depth: self.depth,
+                        completed: self.completed,
+                        total: self.total,
+                        done: self.done,
+                        plays,
+                    }),
+                ),
+                Err(error) => return AnalysisEvent::Failed(error),
+            }
+        } else {
+            match read_plays::<SimPlay>(self.plays) {
+                Ok(plays) => (plays, None),
+                Err(error) => return AnalysisEvent::Failed(error),
+            }
+        };
         let snapshot = AnalysisSnapshot {
             iterations: self.iterations,
             seconds: self.seconds,
-            plays: self.plays,
+            plays,
             endgame,
+            peg,
         };
         match self.event.as_str() {
             "snapshot" => AnalysisEvent::Snapshot(snapshot),

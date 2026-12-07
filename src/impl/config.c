@@ -750,6 +750,16 @@ const PegResult *config_get_peg_result(const Config *config) {
   return &config->peg_result;
 }
 
+bool config_read_peg_poll(Config *config, PegPollSnapshot *snapshot) {
+  cpthread_mutex_lock(&config->peg_status_mutex);
+  const bool armed = peg_poll_is_armed(config->peg_poll);
+  if (armed) {
+    peg_poll_read(config->peg_poll, snapshot);
+  }
+  cpthread_mutex_unlock(&config->peg_status_mutex);
+  return armed;
+}
+
 AutoplayResults *config_get_autoplay_results(const Config *config) {
   return config->autoplay_results;
 }

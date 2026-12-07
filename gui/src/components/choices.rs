@@ -10,6 +10,7 @@ pub fn ChoicesPanel() -> Element {
     let choices = state.choices.read().clone();
     let simulated = choices.iter().any(|choice| choice.win_pct.is_some());
     let solved = choices.iter().any(|choice| choice.endgame.is_some());
+    let pre_endgame = choices.iter().any(|choice| choice.peg.is_some());
     let current = *selected.read();
     let settings = state.settings.read().clone();
     rsx! {
@@ -20,13 +21,25 @@ pub fn ChoicesPanel() -> Element {
                         if sim.running && sim.paused {
                             "Paused"
                         } else if sim.running {
-                            if sim.kind == AnalysisKind::Endgame { "Solving the endgame…" } else { "Simulating…" }
+                            match sim.kind {
+                                AnalysisKind::Endgame => "Solving the endgame…",
+                                AnalysisKind::Peg => "Solving the pre-endgame…",
+                                AnalysisKind::Sim => "Simulating…",
+                            }
                         } else {
                             "{sim.ended.clone().unwrap_or_default()}"
                         }
                     }
                     div { class: "muted small",
-                        if sim.kind == AnalysisKind::Endgame {
+                        if sim.kind == AnalysisKind::Peg {
+                            if sim.searched_out {
+                                "Solved · {sim.seconds:.1} s"
+                            } else if sim.stage <= 0 {
+                                "Ranking the plays · {sim.seconds:.1} s"
+                            } else {
+                                "{sim.depth} moves deep: {sim.completed} of {sim.total} plays · {sim.seconds:.1} s"
+                            }
+                        } else if sim.kind == AnalysisKind::Endgame {
                             if sim.searched_out {
                                 "Searched to the end · {sim.seconds:.1} s"
                             } else if sim.depth > 0 {
@@ -66,6 +79,10 @@ pub fn ChoicesPanel() -> Element {
                             if solved {
                                 th { class: "num", "Value" }
                                 th { "Then" }
+                            } else if pre_endgame {
+                                th { class: "num", "Win %" }
+                                th { class: "num", "Spread" }
+                                th { class: "num", title: "Draw orders won, tied and lost", "W–T–L" }
                             } else {
                                 th { class: "num", "Leave" }
                                 th { class: "num", if simulated { "Equity" } else { "Valuation" } }
@@ -100,7 +117,23 @@ pub fn ChoicesPanel() -> Element {
                                         },
                                         td { class: "mono", "{choice.mv.text}" }
                                         td { class: "num", "{choice.mv.score}" }
-                                        if let Some(endgame) = &choice.endgame {
+                                        if let Some(peg) = &choice.peg {
+                                            td { class: "num strong",
+                                                title: if peg.cut { "Cut short: at most this" } else { "" },
+                                                match choice.win_pct {
+                                                    Some(win) if peg.cut => format!("≤{win:.1}%"),
+                                                    Some(win) => format!("{win:.1}%"),
+                                                    None => "…".to_string(),
+                                                }
+                                            }
+                                            td { class: "num",
+                                                match peg.spread {
+                                                    Some(spread) => format!("{spread:+.1}"),
+                                                    None => String::new(),
+                                                }
+                                            }
+                                            td { class: "num mono", "{peg.record}" }
+                                        } else if let Some(endgame) = &choice.endgame {
                                             td { class: "num strong",
                                                 if endgame.value > 0 { "+{endgame.value}" } else { "{endgame.value}" }
                                             }

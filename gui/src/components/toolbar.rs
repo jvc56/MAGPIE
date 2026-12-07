@@ -25,6 +25,7 @@ pub fn Toolbar() -> Element {
     let ready = state.record.read().is_some();
     let running = state.sim.read().running;
     let endgame = state.bag_is_empty();
+    let pre_endgame = state.in_pre_endgame();
     let cursor = *state.cursor.read();
     let count = state
         .record
@@ -48,6 +49,14 @@ pub fn Toolbar() -> Element {
                     }
                 } else {
                     button { class: "primary", disabled: !ready || busy, onclick: move |_| state.simulate(), "Simulate" }
+                    if pre_endgame {
+                        button {
+                            disabled: !ready || busy,
+                            title: "1 to 4 tiles in the bag: solve every order they can be drawn in",
+                            onclick: move |_| state.solve_pre_endgame(),
+                            "Solve pre-endgame"
+                        }
+                    }
                 }
             }
             span { class: "spacer" }

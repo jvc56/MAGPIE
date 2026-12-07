@@ -243,6 +243,9 @@ EndgameResults *config_get_endgame_results(const Config *config);
 char *config_get_peg_outcomes(Config *config, const char *move);
 
 const PegResult *config_get_peg_result(const Config *config);
+// Copies the pre-endgame solve's live ranking into *snapshot. Safe while the
+// peg command runs on another thread. Returns false before any solve began.
+bool config_read_peg_poll(Config *config, PegPollSnapshot *snapshot);
 AutoplayResults *config_get_autoplay_results(const Config *config);
 const char *config_get_settings_filename(const Config *config);
 const char *config_get_current_exec_name(const Config *config);

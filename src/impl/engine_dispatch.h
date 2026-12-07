@@ -27,7 +27,9 @@
 //   analyze    kind "sim": gcg, lexicon, eventIndex, rack, plies, iterations,
 //              numPlays, seconds, seed (0 iterations or seconds: no limit);
 //              kind "endgame": gcg, lexicon, eventIndex, rack, plies (search
-//              depth, at most 25), lines (how many best lines), seconds
+//              depth, at most 25), lines (how many best lines), seconds;
+//              kind "peg" (1 to 4 tiles in the bag): gcg, lexicon,
+//              eventIndex, rack, seconds (0: a complete solve)
 //              -> started, or queued when an
 //              analysis is running: that one is stopped, and this one starts
 //              once it finishes (replacing any request already queued)
@@ -42,7 +44,10 @@
 //   winPctError, simEquity, simEquityError, rollouts]. An endgame's: depth,
 //   seconds, status, lines: [{value, exact, moves: [move fields, player,
 //   opponentRack and rackPoints on the move that ends the game]}], its best
-//   line so far while it runs, its best lines once done.
+//   line so far while it runs, its best lines once done. A pre-endgame
+//   solve's: seconds, stage, depth, completed, total, done, plays: [move
+//   fields, winPct, spread (null when unknown), wins, ties, losses (wins null
+//   when cut short), depth, cut], the current stage's then the last stage's.
 //   A queued analyze that never started finishes with no plays: stopped when
 //   replaced or cancelled, or with an error when it could not start.
 

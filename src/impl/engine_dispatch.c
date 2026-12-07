@@ -32,6 +32,8 @@
 #include "endgame.h"
 #include "exec.h"
 #include "gameplay.h"
+#include "peg.h"
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -49,6 +51,8 @@ enum {
   MAGPIE_ENGINE_MAX_NUM_PLAYS = 1000,
   MAGPIE_ENGINE_MAX_RACK_LENGTH = 128,
   MAGPIE_ENGINE_DEFAULT_ENDGAME_LINES = 5,
+  // A pre-endgame ranking lists no more plays than this.
+  MAGPIE_ENGINE_MAX_PEG_ROWS = 30,
 };
 
 // A sim with no iteration limit runs until stopped or out of time; the engine
@@ -59,10 +63,18 @@ typedef enum {
   ANALYSIS_KIND_NONE,
   ANALYSIS_KIND_SIM,
   ANALYSIS_KIND_ENDGAME,
+  ANALYSIS_KIND_PEG,
 } analysis_kind_t;
 
 static const char *analysis_kind_name(analysis_kind_t kind) {
-  return kind == ANALYSIS_KIND_ENDGAME ? "endgame" : "sim";
+  switch (kind) {
+  case ANALYSIS_KIND_ENDGAME:
+    return "endgame";
+  case ANALYSIS_KIND_PEG:
+    return "peg";
+  default:
+    return "sim";
+  }
 }
 
 static analysis_kind_t analysis_kind_from_name(const char *name) {
@@ -71,6 +83,9 @@ static analysis_kind_t analysis_kind_from_name(const char *name) {
   }
   if (strings_equal(name, "endgame")) {
     return ANALYSIS_KIND_ENDGAME;
+  }
+  if (strings_equal(name, "peg")) {
+    return ANALYSIS_KIND_PEG;
   }
   return ANALYSIS_KIND_NONE;
 }
@@ -93,6 +108,7 @@ struct MagpieEngine {
   int64_t analysis_id;
   bool stop_requested;
   int64_t last_snapshot_ns;
+  int64_t started_ns;
   // An analyze request that came while an analysis ran: the running one is
   // stopped, and poll starts this one when it finishes.
   char *pending_analyze;
@@ -346,6 +362,114 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
   }
   endgame_results_unlock(results, ENDGAME_RESULT_DISPLAY);
   json_write_array_end(sb);
+}
+
+static const Rack *rack_on_turn(const Config *config) {
+  const Game *game = config_get_game(config);
+  return player_get_rack(
+      game_get_player(game, game_get_player_on_turn_index(game)));
+}
+
+// Writes one ranked pre-endgame play: its move, then its win chance and mean
+// spread (null when unknown) over the bag orderings, how many it won, tied and
+// lost (null when it was cut short), and the depth it was solved to.
+static void write_peg_row(StringBuilder *sb, const PegRankedCand *row,
+                          int depth, const Board *board, const Rack *rack,
+                          const LetterDistribution *ld) {
+  bool first = true;
+  json_write_object_start(sb);
+  write_move_fields(sb, &row->move, board, rack, ld, &first);
+  json_write_raw_key(sb, "winPct", &first);
+  if (row->weight_sum > 0 && isfinite(row->win_pct) && row->win_pct >= 0) {
+    string_builder_add_formatted_string(sb, "%.4f", 100.0 * row->win_pct);
+  } else {
+    string_builder_add_string(sb, "null");
+  }
+  json_write_raw_key(sb, "spread", &first);
+  if (row->spread_unknown || !isfinite(row->mean_spread)) {
+    string_builder_add_string(sb, "null");
+  } else {
+    string_builder_add_formatted_string(sb, "%.4f", row->mean_spread);
+  }
+  if (row->cut) {
+    json_write_raw_key(sb, "wins", &first);
+    string_builder_add_string(sb, "null");
+  } else {
+    json_write_int_field(sb, "wins", row->win_count, &first);
+    json_write_int_field(sb, "ties", row->tie_count, &first);
+    json_write_int_field(sb, "losses",
+                         row->weight_sum - row->win_count - row->tie_count,
+                         &first);
+  }
+  json_write_int_field(sb, "depth", depth, &first);
+  json_write_raw_key(sb, "cut", &first);
+  string_builder_add_string(sb, row->cut ? "true" : "false");
+  json_write_object_end(sb);
+}
+
+// Writes the pre-endgame solve's progress ("stage", "depth", "completed" and
+// "total" of the stage's plays, "done") and "plays", its ranking so far: the
+// current stage's, or the last stage's until the current one ranks any.
+static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
+                            bool *first) {
+  PegPollSnapshot *snapshot = calloc_or_die(1, sizeof(*snapshot));
+  const bool armed = config_read_peg_poll(config, snapshot);
+  json_write_double_field(sb, "seconds", seconds, first);
+  json_write_int_field(sb, "stage", armed ? snapshot->stage : -1, first);
+  json_write_int_field(sb, "depth", armed ? snapshot->fidelity_plies : 0,
+                       first);
+  int completed = 0;
+  int total = 0;
+  if (armed && snapshot->n_stage_history > 0) {
+    const PegStageSnapshot *stage =
+        &snapshot->stage_history[snapshot->n_stage_history - 1];
+    completed = stage->cands_done;
+    total = stage->field_size;
+  }
+  json_write_int_field(sb, "completed", completed, first);
+  json_write_int_field(sb, "total", total, first);
+  json_write_raw_key(sb, "done", first);
+  string_builder_add_string(sb, armed && snapshot->done ? "true" : "false");
+  json_write_array_start(sb, "plays", first);
+  if (armed) {
+    // The current stage's ranking, then the plays the last stage ranked that
+    // the current one has not reached or dropped, at the last stage's depth.
+    const Game *game = config_get_game(config);
+    int written = 0;
+    for (int row_idx = 0;
+         row_idx < snapshot->n_entries && written < MAGPIE_ENGINE_MAX_PEG_ROWS;
+         row_idx++) {
+      if (written++ > 0) {
+        string_builder_add_char(sb, ',');
+      }
+      write_peg_row(sb, &snapshot->entries[row_idx], snapshot->fidelity_plies,
+                    game_get_board(game), rack_on_turn(config),
+                    config_get_ld(config));
+    }
+    for (int row_idx = 0; row_idx < snapshot->n_baseline_entries &&
+                          written < MAGPIE_ENGINE_MAX_PEG_ROWS;
+         row_idx++) {
+      const PegRankedCand *row = &snapshot->baseline_entries[row_idx];
+      bool listed = false;
+      for (int entry_idx = 0; entry_idx < snapshot->n_entries; entry_idx++) {
+        if (compare_moves_without_equity(&snapshot->entries[entry_idx].move,
+                                         &row->move, true) == -1) {
+          listed = true;
+          break;
+        }
+      }
+      if (listed) {
+        continue;
+      }
+      if (written++ > 0) {
+        string_builder_add_char(sb, ',');
+      }
+      write_peg_row(sb, row, snapshot->baseline_fidelity, game_get_board(game),
+                    rack_on_turn(config), config_get_ld(config));
+    }
+  }
+  json_write_array_end(sb);
+  free(snapshot);
 }
 
 // --- Validation ------------------------------------------------------------
@@ -710,12 +834,6 @@ static void position_at_event(Config *config, int event_index, const char *rack,
   free(goto_command);
 }
 
-static const Rack *rack_on_turn(const Config *config) {
-  const Game *game = config_get_game(config);
-  return player_get_rack(
-      game_get_player(game, game_get_player_on_turn_index(game)));
-}
-
 static void request_generate(MagpieEngine *engine, const JsonValue *request,
                              StringBuilder *reply, int64_t id) {
   const char *lexicon = string_or_empty(request, "lexicon");
@@ -864,6 +982,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   const analysis_kind_t kind =
       analysis_kind_from_name(string_or_empty(request, "kind"));
   const bool endgame = kind == ANALYSIS_KIND_ENDGAME;
+  const bool peg = kind == ANALYSIS_KIND_PEG;
   const char *lexicon = string_or_empty(request, "lexicon");
   const char *rack = string_or_empty(request, "rack");
   const int max_plies = endgame ? MAX_VARIANT_LENGTH : MAGPIE_ENGINE_MAX_PLIES;
@@ -889,6 +1008,14 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
       "-sinfer %s -scensus %s",
       lexicon, engine->wmp, engine->rit, engine->threads,
       engine->inference ? "true" : "false", engine->census ? "true" : "false");
+  if (peg) {
+    // Outcomes off: no per-scenario charts, and no checkpoint to resume.
+    char *with_peg = get_formatted_string(
+        "%s -pegjson true -pegoutcomes false -pegtlim %lld", settings,
+        (long long)seconds);
+    free(settings);
+    settings = with_peg;
+  }
   if (endgame) {
     char *with_endgame =
         get_formatted_string("%s -eplies %d -etopk %d -etlim %lld", settings,
@@ -922,8 +1049,9 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   }
   error_stack_destroy(errors);
   char *command =
-      endgame
-          ? string_duplicate("endgame")
+      endgame ? string_duplicate("endgame")
+      : peg
+          ? string_duplicate("peg")
           : get_formatted_string(
                 "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld "
                 "-seed %lld",
@@ -941,6 +1069,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   engine->analysis_id = id;
   engine->stop_requested = false;
   engine->last_snapshot_ns = ctimer_monotonic_ns();
+  engine->started_ns = engine->last_snapshot_ns;
   bool first = true;
   json_write_object_start(reply);
   json_write_int_field(reply, "id", id, &first);
@@ -1034,11 +1163,19 @@ static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
   json_write_int_field(sb, "id", engine->analysis_id, &first);
   json_write_string_field(sb, "kind", analysis_kind_name(engine->analysis_kind),
                           &first);
-  const Config *config = cmd_api_get_config(engine->analysis);
-  if (engine->analysis_kind == ANALYSIS_KIND_ENDGAME) {
+  Config *config = cmd_api_get_config(engine->analysis);
+  switch (engine->analysis_kind) {
+  case ANALYSIS_KIND_ENDGAME:
     write_endgame_lines(sb, config, &first);
-  } else {
+    break;
+  case ANALYSIS_KIND_PEG:
+    write_peg_plays(sb, config,
+                    (double)(ctimer_monotonic_ns() - engine->started_ns) / 1e9,
+                    &first);
+    break;
+  default:
     write_sim_plays(sb, config, &first);
+    break;
   }
 }
 
@@ -1049,6 +1186,10 @@ static bool analysis_results_are_valid(const MagpieEngine *engine,
   if (engine->analysis_kind == ANALYSIS_KIND_ENDGAME) {
     return endgame_results_get_valid_for_current_game_state(
         config_get_endgame_results(config));
+  }
+  if (engine->analysis_kind == ANALYSIS_KIND_PEG) {
+    // The solve reads the position it was given and nothing changes it.
+    return true;
   }
   return sim_results_get_valid_for_current_game_state(
       config_get_sim_results(config));

@@ -55,10 +55,66 @@ impl Default for EndgameParams {
     }
 }
 
+/// Pre-endgame settings: a solve over every order the last few tiles in the
+/// bag (1 to 4) can be drawn in.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PegParams {
+    /// Stop after this many seconds, which solves in stages that deepen as
+    /// time allows; 0 solves completely, which can take minutes.
+    pub seconds: u64,
+    /// The rack of the player to move; `None` uses the record's.
+    pub rack: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AnalysisRequest {
     Sim(SimParams),
     Endgame(EndgameParams),
+    Peg(PegParams),
+}
+
+/// A move ranked by the pre-endgame solve.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PegPlay {
+    #[serde(flatten)]
+    pub mv: Move,
+    /// Its chance to win over the draw orders, in percent: an upper bound
+    /// when `cut`; `None` before it has one.
+    #[serde(default)]
+    pub win_pct: Option<f64>,
+    /// Its mean spread over the draw orders, in points, when known.
+    #[serde(default)]
+    pub spread: Option<f64>,
+    /// How many draw orders it wins, ties and loses; `None` when cut.
+    #[serde(default)]
+    pub wins: Option<i64>,
+    #[serde(default)]
+    pub ties: Option<i64>,
+    #[serde(default)]
+    pub losses: Option<i64>,
+    /// The endgame depth it was solved to, in moves; 0 for the quick first
+    /// ranking.
+    pub depth: i32,
+    /// Stopped early, once it could not catch the best play.
+    pub cut: bool,
+}
+
+/// Where a pre-endgame solve stands.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PegStatus {
+    /// The stage: 0 is the quick first ranking; each later one solves the
+    /// best plays so far deeper. Negative before the first.
+    pub stage: i32,
+    /// The current stage's endgame depth.
+    pub depth: i32,
+    /// How many of the stage's plays it has solved, of how many.
+    pub completed: u32,
+    pub total: u32,
+    pub done: bool,
+    pub plays: Vec<PegPlay>,
 }
 
 /// A move of an endgame line.
@@ -117,19 +173,21 @@ pub struct SimPlay {
 }
 
 /// The current ranking of a running analysis, best first: a sim's plays,
-/// or an endgame's lines.
+/// an endgame's lines, or a pre-endgame solve's plays.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AnalysisSnapshot {
     pub iterations: u64,
     pub seconds: f64,
     pub plays: Vec<SimPlay>,
     pub endgame: Option<EndgameStatus>,
+    pub peg: Option<PegStatus>,
 }
 
 impl AnalysisSnapshot {
     /// Whether it ranks anything yet.
     pub fn is_empty(&self) -> bool {
         self.plays.is_empty()
+            && self.peg.as_ref().is_none_or(|peg| peg.plays.is_empty())
             && self
                 .endgame
                 .as_ref()

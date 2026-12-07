@@ -286,12 +286,42 @@ static void test_engine_endgame(MagpieEngine *engine) {
   free(finished);
 }
 
+static void test_engine_peg(MagpieEngine *engine) {
+  ErrorStack *errors = error_stack_create();
+  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
+  assert(error_stack_is_empty(errors));
+  error_stack_destroy(errors);
+  // After 21 events one tile is in the bag, and Josh has EMNORST.
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":50,\"type\":\"analyze\",\"kind\":\"peg\","
+          "\"lexicon\":\"CSW21\",\"eventIndex\":21,\"seconds\":3,"
+          "\"gcg\":");
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  free(gcg);
+  char *analyze = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, analyze, "{\"id\":50,\"started\":true}");
+  free(analyze);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"kind\":\"peg\",") ||
+      !has_substring(finished, "\"done\":true") ||
+      !has_substring(finished, "\"plays\":[{\"move\":\"") ||
+      !has_substring(finished, "\"winPct\":") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("unexpected peg result: %s", finished);
+  }
+  free(finished);
+}
+
 void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
     test_engine_requests(engine);
     test_engine_sim(engine);
     test_engine_endgame(engine);
+    test_engine_peg(engine);
   } else {
     assert_reply_has(engine, "{\"id\":1,\"type\":\"hello\"}", "\"protocol\":1");
   }

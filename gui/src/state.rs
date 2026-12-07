@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 use magpie_client::types::{
-    join_letters, split_letters, typed_placement_tiles, EndgameLine, EndgameParams, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
+    join_letters, split_letters, typed_placement_tiles, EndgameLine, EndgameParams, PegParams, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
     EngineError, LexiconInfo, Move, Position, SimParams,
 };
 use crate::entry::{DraftTile, PendingBlank, TypingCursor};
@@ -37,6 +37,22 @@ pub struct Choice {
     pub sim_equity: Option<f64>,
     pub rollouts: u64,
     pub endgame: Option<EndgameChoice>,
+    pub peg: Option<PegChoice>,
+}
+
+/// What a pre-endgame solve says of a move.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PegChoice {
+    /// Mean spread over the draw orders, when known.
+    pub spread: Option<f64>,
+    /// Wins, ties and losses over the draw orders, as "5–1–2"; empty when
+    /// the move was cut short.
+    pub record: String,
+    /// The endgame depth it was solved to; 0 for the quick first ranking.
+    pub depth: i32,
+    /// Cut short once it could not catch the best: its win chance is the
+    /// most it could reach.
+    pub cut: bool,
 }
 
 /// What an endgame line adds to its first move.
@@ -80,6 +96,18 @@ pub enum AnalysisKind {
     #[default]
     Sim,
     Endgame,
+    /// The pre-endgame solver, with 1 to 4 tiles in the bag.
+    Peg,
+}
+
+impl AnalysisKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            AnalysisKind::Sim => "Simulation",
+            AnalysisKind::Endgame => "Endgame",
+            AnalysisKind::Peg => "Pre-endgame",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -91,6 +119,10 @@ pub struct SimStatus {
     /// An endgame's depth searched, and whether it searched to the end.
     pub depth: i32,
     pub searched_out: bool,
+    /// A pre-endgame solve's stage, and how many of its plays it solved.
+    pub stage: i32,
+    pub completed: u32,
+    pub total: u32,
     /// Paused in place; the engine keeps its results.
     pub paused: bool,
     /// How the last sim ended, when it has.
@@ -128,6 +160,9 @@ pub struct Settings {
     pub num_plays: u32,
     /// 0: until stopped.
     pub sim_seconds: u64,
+    /// The pre-endgame solver's time limit; 0 solves completely, which can
+    /// take many minutes with more than one tile in the bag.
+    pub peg_seconds: u64,
     pub players: [String; 2],
 }
 
@@ -139,6 +174,7 @@ impl Default for Settings {
             plies: 2,
             num_plays: 15,
             sim_seconds: 0,
+            peg_seconds: 60,
             players: ["Player 1".into(), "Player 2".into()],
         }
     }
@@ -370,6 +406,7 @@ impl AppState {
                                 sim_equity: None,
                                 rollouts: 0,
                                 endgame: None,
+                                peg: None,
                             })
                             .collect(),
                     );
@@ -399,21 +436,40 @@ impl AppState {
     /// Whether the bag is empty at the cursor, with the rack known: an
     /// endgame, which is solved rather than simulated.
     pub fn bag_is_empty(&self) -> bool {
+        self.bag_size() == Some(0)
+    }
+
+    /// Whether 1 to 4 tiles are in the bag at the cursor, with the rack
+    /// known: a pre-endgame, which can be solved.
+    pub fn in_pre_endgame(&self) -> bool {
+        self.bag_size().is_some_and(|size| (1..=4).contains(&size))
+    }
+
+    /// The tiles in the bag at the cursor, when the rack is known: what is
+    /// unseen less the opponent's rack.
+    pub fn bag_size(&self) -> Option<u32> {
         let rack = split_letters(&self.rack.read());
         if rack.is_empty() {
-            return false;
+            return None;
         }
-        let (Some(position), Some(distribution)) =
-            (self.position(), self.distribution.read().clone())
-        else {
-            return false;
-        };
+        let position = self.position()?;
+        let distribution = self.distribution.read().clone()?;
         let unseen: u32 = distribution
             .unseen(&position, &rack)
             .iter()
             .map(|(_, count)| count)
             .sum();
-        unseen <= 7
+        Some(unseen.saturating_sub(7))
+    }
+
+    /// Solves the pre-endgame at the cursor, within the time limit setting.
+    pub fn solve_pre_endgame(self) {
+        let rack = self.rack.read().clone();
+        let params = PegParams {
+            seconds: self.settings.read().peg_seconds,
+            rack: (!rack.is_empty()).then_some(rack),
+        };
+        self.run_analysis(AnalysisKind::Peg, AnalysisRequest::Peg(params));
     }
 
     /// Solves the endgame at the cursor, to the end unless stopped.
@@ -485,8 +541,35 @@ impl AppState {
                     sim_equity: Some(play.sim_equity),
                     rollouts: play.rollouts,
                     endgame: None,
+                    peg: None,
                 })
                 .collect();
+            if let Some(peg) = &snapshot.peg {
+                choices.extend(peg.plays.iter().map(|play| Choice {
+                    mv: play.mv.clone(),
+                    win_pct: play.win_pct,
+                    sim_equity: None,
+                    rollouts: 0,
+                    endgame: None,
+                    peg: Some(PegChoice {
+                        spread: play.spread,
+                        record: match (play.wins, play.ties, play.losses) {
+                            (Some(wins), Some(ties), Some(losses)) => {
+                                format!("{wins}–{ties}–{losses}")
+                            }
+                            _ => String::new(),
+                        },
+                        depth: play.depth,
+                        cut: play.cut,
+                    }),
+                }));
+                let mut sim = self.sim.write();
+                sim.depth = peg.depth;
+                sim.stage = peg.stage;
+                sim.completed = peg.completed;
+                sim.total = peg.total;
+                sim.searched_out = peg.done;
+            }
             if let Some(endgame) = &snapshot.endgame {
                 choices.extend(endgame.lines.iter().filter_map(|line| {
                     Some(Choice {
@@ -495,6 +578,7 @@ impl AppState {
                         sim_equity: None,
                         rollouts: 0,
                         endgame: Some(EndgameChoice::from_line(line)),
+                        peg: None,
                     })
                 }));
                 let mut sim = self.sim.write();
@@ -509,10 +593,7 @@ impl AppState {
             sim.iterations = snapshot.iterations;
             sim.seconds = snapshot.seconds;
         }
-        let name = match self.sim.read().kind {
-            AnalysisKind::Sim => "Simulation",
-            AnalysisKind::Endgame => "Endgame",
-        };
+        let name = self.sim.read().kind.name();
         let ended = match event {
             AnalysisEvent::Finished(_) => Some(format!("{name} finished")),
             AnalysisEvent::Stopped(Some(_)) => Some(format!("{name} stopped")),
@@ -556,10 +637,7 @@ impl AppState {
             self.analysis.set(None);
             let mut sim = self.sim.write();
             sim.running = false;
-            sim.ended = Some(match sim.kind {
-                AnalysisKind::Sim => "Simulation stopped".into(),
-                AnalysisKind::Endgame => "Endgame stopped".into(),
-            });
+            sim.ended = Some(format!("{} stopped", sim.kind.name()));
         }
     }
 

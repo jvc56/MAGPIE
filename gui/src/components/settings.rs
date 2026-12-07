@@ -80,6 +80,19 @@ pub fn SettingsPanel() -> Element {
                 }
             }
             label {
+                "Stop pre-endgame solves after (seconds, 0: solve completely)"
+                input {
+                    r#type: "number",
+                    min: "0",
+                    value: "{current.peg_seconds}",
+                    oninput: move |event| {
+                        if let Ok(seconds) = event.value().parse::<u64>() {
+                            settings.write().peg_seconds = seconds;
+                        }
+                    },
+                }
+            }
+            label {
                 "Player 1"
                 input {
                     value: "{current.players[0]}",

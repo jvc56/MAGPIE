@@ -4,7 +4,7 @@
 use futures::executor::block_on;
 use magpie_client::types::{
     AnalysisEvent, AnalysisRequest, EndgameParams, EngineError, GameAction, GenOpts, MoveKind,
-    SimParams,
+    PegParams, SimParams,
 };
 use magpie_client::{desktop_config, Engine};
 use std::time::{Duration, Instant};
@@ -235,4 +235,33 @@ fn engine_restarts_after_a_crash() {
     assert!(!moves.is_empty());
     let second = engine.engine_process_id().expect("a new engine runs");
     assert_ne!(first, second);
+}
+
+#[test]
+fn pre_endgame_solves() {
+    let engine = engine();
+    let gcg = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testdata/gcgs/success.gcg"
+    ))
+    .unwrap();
+    let record = block_on(engine.import_gcg(&gcg, "CSW21", None)).unwrap();
+    // After 21 events one tile is in the bag, and Josh has EMNORST.
+    let handle = engine.analyze(
+        &record,
+        21,
+        &AnalysisRequest::Peg(PegParams {
+            seconds: 3,
+            rack: None,
+        }),
+    );
+    let events = collect_until_final(handle.events(), Duration::from_secs(60));
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("{events:?}");
+    };
+    let peg = result.snapshot.peg.as_ref().expect("a pre-endgame status");
+    assert!(peg.done);
+    assert!(!peg.plays.is_empty());
+    let best = &peg.plays[0];
+    assert!(best.win_pct.is_some_and(|win| (0.0..=100.0).contains(&win)));
 }

@@ -10,7 +10,9 @@ mod budget;
 mod connection;
 #[cfg(feature = "mock")]
 mod mock;
+// A mock build keeps the native backend compiled but never starts it.
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg_attr(feature = "mock", allow(dead_code))]
 mod native;
 #[cfg(all(feature = "web", target_arch = "wasm32"))]
 mod web;
@@ -54,6 +56,7 @@ pub struct Engine {
 /// Forwards to a shared native transport, so the engine can also reach it
 /// for diagnostics.
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg_attr(feature = "mock", allow(dead_code))]
 struct SharedTransport(Arc<native::NativeTransport>);
 
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -407,6 +410,19 @@ impl Engine {
                 plies: params.plies,
                 num_plays: 1,
                 lines: params.lines,
+                iterations: 0,
+                seconds: params.seconds,
+                seed: 0,
+            },
+            AnalysisRequest::Peg(params) => Request::Analyze {
+                kind: "peg".into(),
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: at,
+                rack: params.rack.clone().unwrap_or_default(),
+                plies: 1,
+                num_plays: 1,
+                lines: 1,
                 iterations: 0,
                 seconds: params.seconds,
                 seed: 0,
