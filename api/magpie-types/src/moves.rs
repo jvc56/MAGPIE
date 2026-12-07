@@ -142,10 +142,7 @@ pub fn typed_placement_tiles(position: &Position, text: &str) -> Option<Vec<Stri
 
 /// The squares a typed placement puts tiles on, with their letters (a
 /// blank's lower case): (row, col, letter).
-fn typed_placement_squares(
-    position: &Position,
-    text: &str,
-) -> Option<Vec<(usize, usize, String)>> {
+fn typed_placement_squares(position: &Position, text: &str) -> Option<Vec<(usize, usize, String)>> {
     let mut words = text.split_whitespace();
     let (coordinate, word) = (words.next()?, words.next()?);
     if words.next().is_some() {
@@ -162,11 +159,19 @@ fn typed_placement_squares(
         .unwrap_or(coordinate.len());
     let (row, col, direction) = if digits_end > 0 {
         let row: usize = coordinate[..digits_end].parse().ok()?;
-        (row.checked_sub(1)?, column_of(&coordinate[digits_end..])?, Direction::Horizontal)
+        (
+            row.checked_sub(1)?,
+            column_of(&coordinate[digits_end..])?,
+            Direction::Horizontal,
+        )
     } else {
         let letters_end = coordinate.find(|c: char| c.is_ascii_digit())?;
         let row: usize = coordinate[letters_end..].parse().ok()?;
-        (row.checked_sub(1)?, column_of(&coordinate[..letters_end])?, Direction::Vertical)
+        (
+            row.checked_sub(1)?,
+            column_of(&coordinate[..letters_end])?,
+            Direction::Vertical,
+        )
     };
     let mut tiles = Vec::new();
     let mut through = false;
@@ -281,10 +286,10 @@ pub fn placement_text(
             return None;
         }
     } else {
-        let across = (first_col > 0 && filled(first_row, first_col - 1))
-            || filled(first_row, first_col + 1);
-        let down = (first_row > 0 && filled(first_row - 1, first_col))
-            || filled(first_row + 1, first_col);
+        let across =
+            (first_col > 0 && filled(first_row, first_col - 1)) || filled(first_row, first_col + 1);
+        let down =
+            (first_row > 0 && filled(first_row - 1, first_col)) || filled(first_row + 1, first_col);
         match (direction, across, down) {
             // The direction asked for, unless the tile only hooks the other
             // way.
@@ -310,7 +315,10 @@ pub fn placement_text(
             .iter()
             .find(|(tile_row, tile_col, _)| *tile_row == row && *tile_col == col)
     };
-    if tiles.iter().any(|(row, col, _)| *row >= size || *col >= size || filled(*row, *col)) {
+    if tiles
+        .iter()
+        .any(|(row, col, _)| *row >= size || *col >= size || filled(*row, *col))
+    {
         return None;
     }
     let offsets = tiles.iter().map(|(row, col, _)| offset_of((*row, *col)));
@@ -420,17 +428,32 @@ mod tests {
 
     #[test]
     fn typed_placements_give_the_tiles_they_put_down() {
-        let empty = Position::from_cgp("15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0", 0, None)
-            .unwrap();
+        let empty = Position::from_cgp(
+            "15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0",
+            0,
+            None,
+        )
+        .unwrap();
         assert_eq!(
-            typed_placement_tiles(&empty, "8D RETaINS").unwrap().concat(),
+            typed_placement_tiles(&empty, "8D RETaINS")
+                .unwrap()
+                .concat(),
             "RET?INS"
         );
         let board = position_with_retains();
         // Through the R of RETAINS at 8D, down column D.
-        assert_eq!(typed_placement_tiles(&board, "D7 A(R)E").unwrap().concat(), "AE");
-        assert_eq!(typed_placement_tiles(&board, "D7 ARE").unwrap().concat(), "AE");
-        assert_eq!(typed_placement_tiles(&board, "D7 A.E").unwrap().concat(), "AE");
+        assert_eq!(
+            typed_placement_tiles(&board, "D7 A(R)E").unwrap().concat(),
+            "AE"
+        );
+        assert_eq!(
+            typed_placement_tiles(&board, "D7 ARE").unwrap().concat(),
+            "AE"
+        );
+        assert_eq!(
+            typed_placement_tiles(&board, "D7 A.E").unwrap().concat(),
+            "AE"
+        );
         assert!(typed_placement_tiles(&board, "8D RETAINS").is_none());
         assert!(typed_placement_tiles(&board, "8N TOO").is_none());
         assert!(typed_placement_tiles(&board, "exch ABC").is_none());
@@ -446,9 +469,15 @@ mod tests {
         assert_eq!(engine_move_text(&board, "--"), None);
         assert_eq!(engine_move_text(&board, "(challenge)"), None);
         assert_eq!(engine_move_text(&board, "(AEI)"), None);
-        assert_eq!(engine_move_text(&board, "D7 A.T").as_deref(), Some("D7 ART"));
+        assert_eq!(
+            engine_move_text(&board, "D7 A.T").as_deref(),
+            Some("D7 ART")
+        );
         assert_eq!(engine_move_text(&board, "9E ab").as_deref(), Some("9E ab"));
-        assert_eq!(engine_move_text(&board, "D7 A(R)T").as_deref(), Some("D7 ART"));
+        assert_eq!(
+            engine_move_text(&board, "D7 A(R)T").as_deref(),
+            Some("D7 ART")
+        );
     }
 
     #[test]

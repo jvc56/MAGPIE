@@ -93,8 +93,10 @@ mod imp {
             if process_info_class.is_null() || string_class.is_null() {
                 return;
             }
-            let process_info =
-                send_id(process_info_class, sel_registerName(c"processInfo".as_ptr()));
+            let process_info = send_id(
+                process_info_class,
+                sel_registerName(c"processInfo".as_ptr()),
+            );
             let reason = send_text(
                 string_class,
                 sel_registerName(c"stringWithUTF8String:".as_ptr()),

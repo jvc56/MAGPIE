@@ -3,8 +3,8 @@
 
 use futures::executor::block_on;
 use magpie_client::types::{
-    AnalysisEvent, AnalysisRequest, ChallengeRule, EndgameParams, EngineError, GameAction, GenOpts, MoveKind,
-    InferParams, PegParams, SimParams, move_key,
+    move_key, AnalysisEvent, AnalysisRequest, ChallengeRule, EndgameParams, EngineError,
+    GameAction, GenOpts, InferParams, MoveKind, PegParams, SimParams,
 };
 use magpie_client::{desktop_config, Engine};
 use std::time::{Duration, Instant};
@@ -228,9 +228,18 @@ fn review_keeps_the_played_move() {
         panic!("the sim didn't finish: {events:?}");
     };
     assert!(
-        result.snapshot.plays.iter().any(|play| play.mv.key() == key),
+        result
+            .snapshot
+            .plays
+            .iter()
+            .any(|play| play.mv.key() == key),
         "{played} is not among {:?}",
-        result.snapshot.plays.iter().map(|play| &play.mv.text).collect::<Vec<_>>()
+        result
+            .snapshot
+            .plays
+            .iter()
+            .map(|play| &play.mv.text)
+            .collect::<Vec<_>>()
     );
 
     // Tim's RELATCH was a phony, taken off; then Josh goes out with his F.
@@ -352,7 +361,10 @@ fn inference_reads_the_last_play() {
     assert!(!inference.leaves.is_empty());
     let total: f64 = inference.leaves.iter().map(|leave| leave.pct).sum();
     assert!(total <= 100.0 + 1e-6, "{total}");
-    assert!(inference.letters.iter().all(|odds| (0.0..=100.0).contains(&odds.pct)));
+    assert!(inference
+        .letters
+        .iter()
+        .all(|odds| (0.0..=100.0).contains(&odds.pct)));
 }
 
 /// Untimed play against the engine (D16): a deal, a human move, and the
@@ -366,7 +378,11 @@ fn live_game_plays_turns() {
         .record;
     let start = dealt.position(dealt.event_count()).unwrap();
     assert_eq!(start.racks[0].len(), 7);
-    assert_eq!(start.racks[1].len(), 7, "the last position holds both racks");
+    assert_eq!(
+        start.racks[1].len(),
+        7,
+        "the last position holds both racks"
+    );
     // The GCG names only the rack of the player on turn.
     assert!(dealt.gcg.contains("#rack1 "));
     assert!(!dealt.gcg.contains("#rack2 "));

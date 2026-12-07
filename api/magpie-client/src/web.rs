@@ -233,9 +233,11 @@ impl Transport for WebTransport {
             return false;
         }
         let shared = self.shared.borrow();
-        shared
-            .running
-            .as_ref()
-            .is_some_and(|running| running.worker.post_message(&JsValue::from_str(&line)).is_ok())
+        shared.running.as_ref().is_some_and(|running| {
+            running
+                .worker
+                .post_message(&JsValue::from_str(&line))
+                .is_ok()
+        })
     }
 }

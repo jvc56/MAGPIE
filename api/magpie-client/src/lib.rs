@@ -25,8 +25,8 @@ pub use native::run_engine_if_requested;
 use connection::{Connection, Transport};
 use magpie_types::wire::{game_update, reply_field, Request};
 use magpie_types::{
-    AnalysisEvent, AnalysisRequest, ChallengeRule, Distribution, EngineConfig, EngineError, GameAction,
-    GameRecord, GameUpdate, GcgHeader, GenOpts, LexiconInfo, Move, PROTOCOL_VERSION,
+    AnalysisEvent, AnalysisRequest, ChallengeRule, Distribution, EngineConfig, EngineError,
+    GameAction, GameRecord, GameUpdate, GcgHeader, GenOpts, LexiconInfo, Move, PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -154,7 +154,9 @@ impl Engine {
         not(all(feature = "web", target_arch = "wasm32"))
     ))]
     fn start(_config: &EngineConfig) -> Result<Engine, EngineError> {
-        Err(EngineError::Engine("This build has no engine backend.".into()))
+        Err(EngineError::Engine(
+            "This build has no engine backend.".into(),
+        ))
     }
 
     /// A canned engine for UI work (§7.3).
@@ -366,7 +368,10 @@ impl Engine {
                 mv,
                 rule,
                 seed,
-            } => self.live("liveMove", game, mv, *player, *seed, *rule, true).await,
+            } => {
+                self.live("liveMove", game, mv, *player, *seed, *rule, true)
+                    .await
+            }
             GameAction::LiveChallenge { player, rule } => {
                 self.live("liveChallenge", game, "", *player, 0, *rule, true)
                     .await

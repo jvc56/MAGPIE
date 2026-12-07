@@ -59,11 +59,23 @@ mod tests {
 
     #[test]
     fn web_budget_tiers() {
-        let s21 = WebDevice { cores: 8, mobile: true, memory_gb: Some(8.0) };
+        let s21 = WebDevice {
+            cores: 8,
+            mobile: true,
+            memory_gb: Some(8.0),
+        };
         assert_eq!(web_budget(s21).threads, 4);
-        let iphone = WebDevice { cores: 6, mobile: true, memory_gb: None };
+        let iphone = WebDevice {
+            cores: 6,
+            mobile: true,
+            memory_gb: None,
+        };
         assert_eq!(web_budget(iphone).threads, 2);
-        let laptop = WebDevice { cores: 2, mobile: false, memory_gb: None };
+        let laptop = WebDevice {
+            cores: 2,
+            mobile: false,
+            memory_gb: None,
+        };
         assert_eq!(web_budget(laptop).threads, 1);
         assert_eq!(web_budget(WebDevice::default()).threads, 1);
     }
