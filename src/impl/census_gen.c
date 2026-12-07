@@ -300,6 +300,18 @@ static void census_value_board(CensusWorker *worker, uint64_t board_index) {
     }
   }
 
+  // Research (lab/eqnet): MAGPIE_CENSUS_NO_BINGO values every rack as if no
+  // play of the whole rack scored: the worker's copy of the board's play
+  // scores loses its full racks, which can still be exchanged away for 0.
+  // The values less these are what the plays of the whole rack add.
+  const char *no_bingo = getenv("MAGPIE_CENSUS_NO_BINGO");
+  if (no_bingo != NULL && no_bingo[0] != '\0') {
+    const uint32_t full_rack_start =
+        census_lattice_get_full_rack_start(shared->lattice);
+    memset(worker->play_scores + full_rack_start, 0,
+           sizeof(Equity) * (lattice_size - full_rack_start));
+  }
+
   int pool = 0;
   for (int ml = 0; ml < census_lattice_get_num_letters(shared->lattice); ml++) {
     pool += worker->unseen_tally[ml];
