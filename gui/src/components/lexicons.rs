@@ -26,6 +26,7 @@ struct Row {
     wordmap_supported: bool,
     has_wordmap: bool,
     wordmap_stale: bool,
+    has_rack_info_table: bool,
 }
 
 #[component]
@@ -49,6 +50,7 @@ pub fn LexiconsDialog() -> Element {
             wordmap_supported: !web && known.is_some_and(|known| known.wordmap_supported),
             has_wordmap: known.is_some_and(|known| known.has_wordmap),
             wordmap_stale: !web && crate::lexicons::wordmap_is_stale(name),
+            has_rack_info_table: known.is_some_and(|known| known.has_rack_info_table),
         }
     };
     let mut rows: Vec<Row> = Vec::new();
@@ -69,6 +71,7 @@ pub fn LexiconsDialog() -> Element {
         }
     }
     let busy = download.is_some() || building.is_some();
+    let rack_info_tables = !web && state.settings.read().rack_info_table;
     rsx! {
         h2 { "Lexicons" }
         if ready.is_empty() && !web {
@@ -92,12 +95,17 @@ pub fn LexiconsDialog() -> Element {
                         }
                         button { onclick: move |_| state.cancel_download(), "Cancel" }
                     } else if let Some(build) = building.as_ref().filter(|build| build.lexicon == row.name) {
-                        progress {
-                            max: "1000",
-                            value: "{(build.fraction() * 1000.0).round()}",
-                            "aria-label": "Building the {row.name} word map",
+                        if build.table == "rit" {
+                            // No progress or cancel: it takes a few minutes.
+                            progress { "aria-label": "Building the {row.name} rack info table" }
+                        } else {
+                            progress {
+                                max: "1000",
+                                value: "{(build.fraction() * 1000.0).round()}",
+                                "aria-label": "Building the {row.name} word map",
+                            }
+                            button { onclick: move |_| state.cancel_wordmap(), "Cancel" }
                         }
-                        button { onclick: move |_| state.cancel_wordmap(), "Cancel" }
                     } else if row.ready {
                         if row.wordmap_supported && (!row.has_wordmap || row.wordmap_stale) {
                             button {
@@ -105,9 +113,19 @@ pub fn LexiconsDialog() -> Element {
                                 title: "A word map makes move generation faster. It is built on this computer and uses about 150 MB.",
                                 onclick: {
                                     let name = row.name.clone();
-                                    move |_| state.build_wordmap(name.clone())
+                                    move |_| state.build_table(name.clone(), false)
                                 },
                                 if row.has_wordmap { "Rebuild word map" } else { "Build word map" }
+                            }
+                        } else if rack_info_tables && row.has_wordmap && !row.has_rack_info_table {
+                            button {
+                                disabled: busy,
+                                title: "Takes a few minutes and about 1.9 GB of disk.",
+                                onclick: {
+                                    let name = row.name.clone();
+                                    move |_| state.build_table(name.clone(), true)
+                                },
+                                "Build rack info table"
                             }
                         } else if row.has_wordmap {
                             span { class: "muted small", "Ready, with word map" }

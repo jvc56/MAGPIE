@@ -480,9 +480,37 @@ impl Engine {
     pub async fn build_wordmap(&self, lexicon: &str) -> Result<(), EngineError> {
         self.call(Request::BuildWordmap {
             lexicon: lexicon.into(),
+            table: None,
         })
         .await
         .map(|_| ())
+    }
+
+    /// Starts building `lexicon`'s rack info table (D13) from its leaves and
+    /// word map; `wordmap_status` follows it, with no stages.
+    pub async fn build_rack_info_table(&self, lexicon: &str) -> Result<(), EngineError> {
+        self.call(Request::BuildWordmap {
+            lexicon: lexicon.into(),
+            table: Some("rit".into()),
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// Changes the engine's budget (a table setting), for this engine and
+    /// any it restarts as.
+    pub async fn configure(&self, budget: &magpie_types::EngineBudget) -> Result<(), EngineError> {
+        let request = configure_request(&EngineConfig {
+            budget: budget.clone(),
+            data_paths: Vec::new(),
+            engine_executable: None,
+            web_root: None,
+        });
+        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        if let Some(native) = &self.inner.native {
+            native.set_startup_lines(vec![request.to_line(0)]);
+        }
+        self.call(request).await.map(|_| ())
     }
 
     /// How the last word map build is going; `None` when there was none.
@@ -753,6 +781,7 @@ mod tests {
             distribution: "french".into(),
             has_wordmap: false,
             wordmap_supported: true,
+            has_rack_info_table: false,
         }];
         assert_eq!(suggest_lexicon("FRA24", &lexica).as_deref(), Some("FRA20"));
         assert_eq!(suggest_lexicon("NWL23", &lexica), None);

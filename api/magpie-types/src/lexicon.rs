@@ -11,6 +11,9 @@ pub struct LexiconInfo {
     pub has_wordmap: bool,
     /// Whether a wordmap can exist for it (not for Polish).
     pub wordmap_supported: bool,
+    /// Whether its rack info table (D13) is on disk.
+    #[serde(default)]
+    pub has_rack_info_table: bool,
 }
 
 /// One letter of a distribution.

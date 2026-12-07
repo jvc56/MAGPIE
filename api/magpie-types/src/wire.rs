@@ -121,6 +121,9 @@ pub enum Request {
     /// Builds a lexicon's word map into the engine's data folder.
     BuildWordmap {
         lexicon: String,
+        /// `rit` for the rack info table.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        table: Option<String>,
     },
     WordmapStatus,
     CancelWordmap,

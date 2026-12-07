@@ -74,6 +74,9 @@ pub struct DownloadStatus {
 #[serde(rename_all = "camelCase")]
 pub struct WordmapStatus {
     pub lexicon: String,
+    /// `wordmap`, or `rit` for a rack info table, which reports no stages.
+    #[serde(default)]
+    pub table: String,
     pub stage: u32,
     pub completed: u32,
     pub total: u32,

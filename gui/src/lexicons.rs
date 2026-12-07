@@ -81,6 +81,27 @@ pub fn wordmap_is_stale(lexicon: &str) -> bool {
 }
 
 impl AppState {
+    /// The engine's config, with the table settings (D13).
+    pub(crate) fn engine_config(&self) -> magpie_client::types::EngineConfig {
+        let mut config = crate::platform::engine_config();
+        if !crate::platform::WEB && self.settings.read().rack_info_table {
+            config.budget.rack_info_table = magpie_client::types::TablePolicy::Auto;
+        }
+        config
+    }
+
+    /// Turns the rack info table on or off (D13), in the running engine too.
+    pub fn set_rack_info_table(mut self, on: bool) {
+        self.settings.write().rack_info_table = on;
+        let Some(engine) = self.engine() else { return };
+        let budget = self.engine_config().budget;
+        spawn_forever(async move {
+            if let Err(error) = engine.configure(&budget).await {
+                self.report(error);
+            }
+        });
+    }
+
     /// Downloads a lexicon's files into the user data folder, then lists
     /// the lexica again. One download at a time.
     pub fn download_lexicon(mut self, name: String) {
@@ -139,20 +160,32 @@ impl AppState {
         });
     }
 
-    /// Builds a lexicon's word map (desktop), then lists the lexica again.
-    pub fn build_wordmap(mut self, name: String) {
+    /// Builds a lexicon's word map (desktop), or with `rack_info_table` its
+    /// rack info table, then lists the lexica again.
+    pub fn build_table(mut self, name: String, rack_info_table: bool) {
         let Some(engine) = self.engine() else { return };
         if self.wordmap_build.read().is_some() {
             return;
         }
+        let what = if rack_info_table {
+            "rack info table"
+        } else {
+            "word map"
+        };
         self.wordmap_build.set(Some(WordmapStatus {
             lexicon: name.clone(),
+            table: if rack_info_table { "rit" } else { "wordmap" }.into(),
             ..WordmapStatus::default()
         }));
         spawn_forever(async move {
-            if let Err(error) = engine.build_wordmap(&name).await {
+            let started = if rack_info_table {
+                engine.build_rack_info_table(&name).await
+            } else {
+                engine.build_wordmap(&name).await
+            };
+            if let Err(error) = started {
                 self.wordmap_build.set(None);
-                self.report(format!("Couldn't build the {name} word map: {error}"));
+                self.report(format!("Couldn't build the {name} {what}: {error}"));
                 return;
             }
             let status = loop {
@@ -171,11 +204,11 @@ impl AppState {
                     ..
                 }) => {
                     if !error.contains("cancelled") {
-                        self.report(format!("Couldn't build the {name} word map: {error}"));
+                        self.report(format!("Couldn't build the {name} {what}: {error}"));
                     }
                 }
                 Ok(_) => {
-                    if let Some(sha256) = kwg_sha256(&name) {
+                    if let (false, Some(sha256)) = (rack_info_table, kwg_sha256(&name)) {
                         let mut built = built_wordmaps();
                         built.insert(name.clone(), sha256);
                         if let Ok(text) = serde_json::to_string(&built) {
@@ -183,9 +216,9 @@ impl AppState {
                         }
                     }
                     self.refresh_lexica().await;
-                    self.report(format!("The {name} word map is ready."));
+                    self.report(format!("The {name} {what} is ready."));
                 }
-                Err(error) => self.report(format!("Couldn't build the {name} word map: {error}")),
+                Err(error) => self.report(format!("Couldn't build the {name} {what}: {error}")),
             }
         });
     }

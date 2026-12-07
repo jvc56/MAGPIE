@@ -213,6 +213,9 @@ pub struct Settings {
     /// Whether empty premium squares say TW, DW, TL and DL, or show only
     /// their colour.
     pub premium_labels: bool,
+    /// Whether the engine loads a lexicon's rack info table (D13, desktop):
+    /// faster, for about 1.9 GB of disk and memory.
+    pub rack_info_table: bool,
 }
 
 impl Default for Settings {
@@ -234,6 +237,7 @@ impl Default for Settings {
             review_seconds: 10,
             players: ["Player 1".into(), "Player 2".into()],
             premium_labels: true,
+            rack_info_table: false,
         }
     }
 }
@@ -469,7 +473,7 @@ impl AppState {
 
     pub fn connect(mut self) {
         spawn_forever(async move {
-            match Engine::connect(crate::platform::engine_config()).await {
+            match Engine::connect(self.engine_config()).await {
                 Ok(engine) => {
                     self.engine.set(Some(engine.clone()));
                     match engine.lexica().await {

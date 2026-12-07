@@ -1,5 +1,6 @@
 #include "engine_dispatch.h"
 
+#include "../compat/cfile.h"
 #include "../compat/cpath.h"
 #include "../compat/cpthread.h"
 #include "../compat/cpthread_defs.h"
@@ -17,12 +18,14 @@
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/inference_results.h"
+#include "../ent/klv.h"
 #include "../ent/kwg.h"
 #include "../ent/leave_rack.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/player.h"
 #include "../ent/rack.h"
+#include "../ent/rack_info_table.h"
 #include "../ent/sim_results.h"
 #include "../ent/stats.h"
 #include "../ent/transposition_table.h"
@@ -42,6 +45,7 @@
 #include "exec.h"
 #include "gameplay.h"
 #include "peg.h"
+#include "rack_info_table_maker.h"
 #include "wmp_maker.h"
 #include "xs_game.h"
 #include "xs_position.h"
@@ -130,10 +134,11 @@ typedef struct DataDownload {
   char *error;
 } DataDownload;
 
-// A word map built from a lexicon's KWG into the first data path, on its
-// own thread.
+// A word map built from a lexicon's KWG, or a rack info table from its
+// leaves and word map, into the first data path, on its own thread.
 typedef struct WordmapBuild {
   cpthread_t thread;
+  bool rack_info_table;
   char *lexicon;
   char *data_paths;
   char *data_dir;
@@ -842,6 +847,19 @@ static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
     const bool has_wordmap = wordmap != NULL && error_stack_is_empty(errors);
     error_stack_reset(errors);
     free(wordmap);
+    // As -rit auto names it for the lexicon's own leaves, or the older name.
+    bool has_rack_info_table = false;
+    char *paired = get_formatted_string("%s.%s", name, name);
+    const char *const rit_names[] = {paired, name};
+    for (int name_idx = 0; name_idx < 2 && !has_rack_info_table; name_idx++) {
+      char *rit = data_filepaths_get_readable_filename(
+          engine->data_paths, rit_names[name_idx],
+          DATA_FILEPATH_TYPE_RACK_INFO_TABLE, errors);
+      has_rack_info_table = rit != NULL && error_stack_is_empty(errors);
+      error_stack_reset(errors);
+      free(rit);
+    }
+    free(paired);
     if (written > 0) {
       string_builder_add_char(reply, ',');
     }
@@ -856,6 +874,8 @@ static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
     json_write_raw_key(reply, "wordmapSupported", &lexicon_first);
     string_builder_add_string(
         reply, config_lexicon_supports_wordmap(name) ? "true" : "false");
+    json_write_raw_key(reply, "hasRackInfoTable", &lexicon_first);
+    string_builder_add_string(reply, has_rack_info_table ? "true" : "false");
     json_write_object_end(reply);
     free(distribution);
     free(name);
@@ -1675,8 +1695,54 @@ static void request_cancel_download(const MagpieEngine *engine,
   json_write_object_end(reply);
 }
 
-// Builds the word map and writes it to <data dir>/lexica/<lexicon>.wmp.
-// Returns an error message, or NULL.
+// Builds the rack info table "<lexicon>.<lexicon>" (the lexicon with its
+// default leaves, as -rit auto names it) from the leaves and the word map,
+// which must be on disk. Returns an error message, or NULL.
+static char *rack_info_table_build_run(const WordmapBuild *build,
+                                       const LetterDistribution *ld,
+                                       const KWG *kwg, ErrorStack *errors) {
+  KLV *klv = klv_create(build->data_paths, build->lexicon, errors);
+  WMP *wmp = error_stack_is_empty(errors)
+                 ? wmp_create(build->data_paths, build->lexicon, errors)
+                 : NULL;
+  char *message = NULL;
+  if (!error_stack_is_empty(errors)) {
+    message = get_formatted_string(
+        "A rack info table for %s needs its leaves and word map first.",
+        build->lexicon);
+  }
+  char *name = get_formatted_string("%s.%s", build->lexicon, build->lexicon);
+  char *filename = NULL;
+  if (!message) {
+    int64_t free_bytes = 0;
+    const int64_t needed = rack_info_table_file_bytes(ld);
+    if (cfile_free_bytes(build->data_dir, &free_bytes) &&
+        free_bytes < needed + needed / 4) {
+      message = get_formatted_string(
+          "A rack info table needs about %lld MB free, and there are %lld MB.",
+          (long long)(needed / 1048576), (long long)(free_bytes / 1048576));
+    } else {
+      filename = data_filepaths_get_writable_filename(
+          build->data_dir, name, DATA_FILEPATH_TYPE_RACK_INFO_TABLE, errors);
+    }
+  }
+  if (!message && filename && error_stack_is_empty(errors)) {
+    // The full coverage convert klvwmp2rit builds.
+    RackInfoTable *rit = make_rack_info_table(klv, wmp, ld, build->threads, 1);
+    rit->klv_hash = klv_get_hash(klv);
+    rit->kwg_hash = kwg_get_hash(kwg);
+    rack_info_table_write_to_file(rit, filename, errors);
+    rack_info_table_destroy(rit);
+  }
+  free(filename);
+  free(name);
+  wmp_destroy(wmp);
+  klv_destroy(klv);
+  return message;
+}
+
+// Builds the word map and writes it to <data dir>/lexica/<lexicon>.wmp, or
+// the rack info table. Returns an error message, or NULL.
 static char *wordmap_build_run(const WordmapBuild *build) {
   ErrorStack *errors = error_stack_create();
   char *message = NULL;
@@ -1692,8 +1758,18 @@ static char *wordmap_build_run(const WordmapBuild *build) {
                                    "too large.",
                                    build->lexicon);
   }
+  if (error_stack_is_empty(errors) && !message && build->rack_info_table) {
+    char *folder = get_formatted_string("%s/lexica", build->data_dir);
+    if (!data_fetch_make_directories(folder)) {
+      message = get_formatted_string("Couldn't create %s.", folder);
+    }
+    free(folder);
+    if (!message) {
+      message = rack_info_table_build_run(build, ld, kwg, errors);
+    }
+  }
   WMP *wmp = NULL;
-  if (error_stack_is_empty(errors) && !message) {
+  if (error_stack_is_empty(errors) && !message && !build->rack_info_table) {
     wmp = make_wmp_from_kwg_with_progress(kwg, ld, build->threads,
                                           build->progress);
     if (!wmp) {
@@ -1769,6 +1845,8 @@ static void request_build_wordmap(MagpieEngine *engine,
   wordmap_build_destroy(engine->wordmap);
   WordmapBuild *build = calloc_or_die(1, sizeof(WordmapBuild));
   build->lexicon = string_duplicate(lexicon);
+  const char *table = json_get_string_or_null(request, "table");
+  build->rack_info_table = table && strings_equal(table, "rit");
   build->data_paths = string_duplicate(engine->data_paths);
   build->data_dir = string_duplicate(data_paths[0]);
   cpath_list_destroy(data_paths, data_path_count);
@@ -1799,6 +1877,8 @@ static void request_wordmap_status(const MagpieEngine *engine,
     int total = 0;
     wmp_build_progress_snapshot(build->progress, &stage, &completed, &total);
     json_write_string_field(reply, "lexicon", build->lexicon, &first);
+    json_write_string_field(reply, "table",
+                            build->rack_info_table ? "rit" : "wordmap", &first);
     json_write_int_field(reply, "stage", (int64_t)stage, &first);
     json_write_int_field(reply, "completed", completed, &first);
     json_write_int_field(reply, "total", total, &first);

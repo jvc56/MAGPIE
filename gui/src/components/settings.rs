@@ -38,6 +38,16 @@ pub fn SettingsPanel() -> Element {
                 }
                 "Label premium squares (TW, DW, TL, DL)"
             }
+            if !crate::platform::WEB {
+                label { class: "check",
+                    input {
+                        r#type: "checkbox",
+                        checked: current.rack_info_table,
+                        onchange: move |event| state.set_rack_info_table(event.checked()),
+                    }
+                    "Use rack info tables: faster analysis, for about 1.9 GB of disk and memory per lexicon. Build them in Lexicons."
+                }
+            }
             label {
                 "Lexicon for new games"
                 select {

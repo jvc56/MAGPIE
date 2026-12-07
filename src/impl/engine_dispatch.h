@@ -64,10 +64,14 @@
 //   downloadStatus -> filesDone, files, bytesDone, bytes, finished,
 //              downloadError? (nothing when there has been no download)
 //   cancelDownload -> {}: the download stops before its next file
-//   buildWordmap lexicon -> started: builds the lexicon's word map from its
-//              KWG on its own thread and saves it in the first data path's
-//              lexica/, where -wmp auto finds it. One at a time.
-//   wordmapStatus -> lexicon, stage, completed, total, finished,
+//   (lexica's entries also carry hasRackInfoTable)
+//   buildWordmap lexicon, table? -> started: builds the lexicon's word map
+//              from its KWG on its own thread and saves it in the first data
+//              path's lexica/, where -wmp auto finds it. With table "rit",
+//              the rack info table "<lexicon>.<lexicon>" instead, from the
+//              leaves and the word map, with no progress and no cancel, after
+//              a free-space check. One at a time.
+//   wordmapStatus -> lexicon, table, stage, completed, total, finished,
 //              buildError? (nothing when there has been no build)
 //   cancelWordmap -> {}
 //   pause      paused -> paused (false when nothing runs). A sim, endgame,

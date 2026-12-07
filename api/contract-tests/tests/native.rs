@@ -581,5 +581,16 @@ fn builds_a_word_map() {
     let status = wait();
     assert!(status.build_error.is_some(), "{status:?}");
     assert!(!folder.join("lexica/OSW2.wmp").exists());
+    // A rack info table needs the word map first.
+    block_on(engine.build_rack_info_table("OSW3")).unwrap();
+    let status = wait();
+    assert_eq!(status.table, "rit");
+    assert!(
+        status
+            .build_error
+            .as_deref()
+            .is_some_and(|error| error.contains("word map first")),
+        "{status:?}"
+    );
     let _ = std::fs::remove_dir_all(&folder);
 }
