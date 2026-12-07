@@ -5,13 +5,37 @@ use magpie_client::types::ChallengeRule;
 
 /// The challenge rules, as the New game dialog offers them.
 const CHALLENGE_RULES: [(ChallengeRule, &str, &str); 7] = [
-    (ChallengeRule::Single, "single", "Single: a phony comes off; a valid play stands"),
-    (ChallengeRule::Double, "double", "Double: the loser of a challenge loses a turn"),
+    (
+        ChallengeRule::Single,
+        "single",
+        "Single: a phony comes off; a valid play stands",
+    ),
+    (
+        ChallengeRule::Double,
+        "double",
+        "Double: the loser of a challenge loses a turn",
+    ),
     (ChallengeRule::Void, "void", "Void: phonies can't be played"),
-    (ChallengeRule::FivePerPlay, "five-per-play", "5 points per play challenged off"),
-    (ChallengeRule::TenPerPlay, "ten-per-play", "10 points per play challenged off"),
-    (ChallengeRule::FivePerWord, "five-per-word", "5 points per word, a valid play"),
-    (ChallengeRule::TenPerWord, "ten-per-word", "10 points per word, a valid play"),
+    (
+        ChallengeRule::FivePerPlay,
+        "five-per-play",
+        "5 points per play challenged off",
+    ),
+    (
+        ChallengeRule::TenPerPlay,
+        "ten-per-play",
+        "10 points per play challenged off",
+    ),
+    (
+        ChallengeRule::FivePerWord,
+        "five-per-word",
+        "5 points per word, a valid play",
+    ),
+    (
+        ChallengeRule::TenPerWord,
+        "ten-per-word",
+        "10 points per word, a valid play",
+    ),
 ];
 
 fn seat_value(seat: Seat) -> &'static str {

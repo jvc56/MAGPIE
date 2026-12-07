@@ -16,7 +16,9 @@ pub fn RackBar() -> Element {
         match (record.as_ref(), position) {
             // Against MAGPIE, the rack shown is always the human's.
             (Some(record), Some(position)) => {
-                let seat = state.session().map_or(position.on_turn, |session| session.human);
+                let seat = state
+                    .session()
+                    .map_or(position.on_turn, |session| session.human);
                 record.players[seat].clone()
             }
             _ => String::new(),

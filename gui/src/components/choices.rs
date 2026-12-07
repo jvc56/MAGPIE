@@ -1,6 +1,6 @@
 use crate::state::{AnalysisKind, AppState};
-use magpie_client::types::Inference;
 use dioxus::prelude::*;
+use magpie_client::types::Inference;
 
 #[component]
 pub fn ChoicesPanel() -> Element {

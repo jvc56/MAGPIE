@@ -86,19 +86,42 @@ impl AppState {
         let mut status = self.sim.read().clone();
         status.running = false;
         status.paused = false;
-        self.saved
-            .write()
-            .insert(key, SavedAnalysis { choices, status });
+        let analysis = SavedAnalysis { choices, status };
+        crate::persist::save_analysis(&key, &analysis);
+        self.saved.write().insert(key, analysis);
+    }
+
+    /// Reads the analysis saved in earlier runs, and shows the turn's if it
+    /// has some and nothing else is shown.
+    pub fn load_saved_analysis(mut self) {
+        spawn_forever(async move {
+            let loaded = crate::persist::load_analyses().await;
+            {
+                let mut saved = self.saved.write();
+                for (key, analysis) in loaded {
+                    saved.entry(key).or_insert(analysis);
+                }
+            }
+            let idle = self.analysis.read().is_none() && self.choices.read().is_empty();
+            if idle {
+                self.restore_saved();
+            }
+        });
     }
 
     /// Shows the analysis kept for the turn shown, the most thorough first:
     /// its search, then a static ranking. False when there is none.
     pub(crate) fn restore_saved(mut self) -> bool {
-        let mut slots = Vec::new();
-        if let Some(kind) = self.search_kind() {
-            slots.push(slot(kind, &self.settings.read()));
-        }
-        slots.push(GENERATE_SLOT.to_string());
+        // The key holds the position, so only the search its bag calls for
+        // can be kept; trying each needs no letter distribution, which a
+        // reload shows the turn before it has.
+        let settings = self.settings.read().clone();
+        let slots = [
+            slot(AnalysisKind::Endgame, &settings),
+            slot(AnalysisKind::Peg, &settings),
+            slot(AnalysisKind::Sim, &settings),
+            GENERATE_SLOT.to_string(),
+        ];
         for slot in slots {
             let Some(key) = self.analysis_key(&slot) else {
                 continue;
@@ -224,9 +247,11 @@ impl AppState {
         if self.review.read().is_some() || self.session().is_some() {
             return;
         }
-        let ended = self.record.read().as_ref().is_some_and(|record| {
-            record.ended && *self.cursor.read() >= record.event_count()
-        });
+        let ended = self
+            .record
+            .read()
+            .as_ref()
+            .is_some_and(|record| record.ended && *self.cursor.read() >= record.event_count());
         if ended || self.rack.read().is_empty() {
             return;
         }

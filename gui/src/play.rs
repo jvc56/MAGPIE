@@ -115,7 +115,9 @@ impl AppState {
 
     /// Plays the human's move (UCGI or typed) in the game against MAGPIE.
     pub fn play_human_move(self, mv: String) {
-        let Some(session) = self.session() else { return };
+        let Some(session) = self.session() else {
+            return;
+        };
         if !self.human_to_move() {
             let at_end = self
                 .record
@@ -134,7 +136,9 @@ impl AppState {
 
     /// Challenges MAGPIE's last play.
     pub fn challenge_live(mut self) {
-        let Some(session) = self.session() else { return };
+        let Some(session) = self.session() else {
+            return;
+        };
         let Some(engine) = self.engine() else { return };
         let Some(record) = self.record.read().clone() else {
             return;
@@ -169,7 +173,9 @@ impl AppState {
     }
 
     fn live_move(mut self, player: usize, mv: String) {
-        let Some(session) = self.session() else { return };
+        let Some(session) = self.session() else {
+            return;
+        };
         let Some(engine) = self.engine() else { return };
         let Some(record) = self.record.read().clone() else {
             return;
@@ -209,12 +215,16 @@ impl AppState {
     /// After any live turn: MAGPIE moves if it is on turn, and a finished
     /// game says who won.
     pub(crate) fn after_live_turn(self) {
-        let Some(session) = self.session() else { return };
+        let Some(session) = self.session() else {
+            return;
+        };
         let Some(record) = self.record.read().clone() else {
             return;
         };
         let at = record.event_count();
-        let Ok(position) = record.position(at) else { return };
+        let Ok(position) = record.position(at) else {
+            return;
+        };
         if record.ended {
             let [first, second] = position.scores;
             let human = position.scores[session.human];
@@ -238,7 +248,9 @@ impl AppState {
     fn computer_turn(mut self, record: GameRecord, session: PlaySession) {
         let Some(engine) = self.engine() else { return };
         let at = record.event_count();
-        let Ok(position) = record.position(at) else { return };
+        let Ok(position) = record.position(at) else {
+            return;
+        };
         let rack = position.racks[session.computer()].concat();
         let budget = self.settings.read().computer_seconds.max(1);
         let bag = self.distribution.read().as_ref().map(|distribution| {
@@ -291,9 +303,7 @@ impl AppState {
                             let line = snapshot.endgame.as_ref()?.lines.first()?;
                             Some(line.moves.first()?.mv.ucgi.clone())
                         })
-                        .or_else(|| {
-                            Some(snapshot.peg.as_ref()?.plays.first()?.mv.ucgi.clone())
-                        });
+                        .or_else(|| Some(snapshot.peg.as_ref()?.plays.first()?.mv.ucgi.clone()));
                 }
                 if event.is_final() {
                     break;

@@ -85,6 +85,36 @@ pub fn save_text(name: &str, text: &str) {
     }
 }
 
+/// A store's records (saved analysis, D45): the files of its folder under
+/// the root folder. Each record's text carries its own key.
+pub async fn load_records(store: &str) -> Vec<String> {
+    let Some(folder) = root_dir().map(|root| root.join(store)) else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .filter_map(|entry| std::fs::read_to_string(entry.path()).ok())
+        .collect()
+}
+
+/// Saves a record in its store, as a file named for its key.
+pub fn save_record(store: &str, key: &str, text: &str) {
+    // FNV-1a: a stable file name for any key.
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    save_text(&format!("{store}/{hash:016x}.json"), text);
+}
+
 /// The data that ships with the app, read-only.
 fn installed_data_dir() -> Option<PathBuf> {
     let executable = std::env::current_exe().ok()?;
@@ -149,4 +179,34 @@ pub fn random_seed() -> u32 {
         hasher.write_u128(now.as_nanos());
     }
     hasher.finish() as u32
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_round_trip_through_their_folder() {
+        let root = std::env::temp_dir().join(format!("magpie-dioxus-test-{}", std::process::id()));
+        std::env::set_var("XDG_DATA_HOME", &root);
+        save_record("analysis", "first|key", "{\"one\":1}");
+        save_record("analysis", "second|key", "{\"two\":2}");
+        save_record("analysis", "first|key", "{\"one\":11}");
+        let mut records = block_on(load_records("analysis"));
+        records.sort();
+        assert_eq!(records, ["{\"one\":11}", "{\"two\":2}"]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Runs a future that never waits.
+    fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
+        let waker = std::task::Waker::noop();
+        let mut context = std::task::Context::from_waker(waker);
+        let mut future = std::pin::pin!(future);
+        loop {
+            if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut context) {
+                return value;
+            }
+        }
+    }
 }

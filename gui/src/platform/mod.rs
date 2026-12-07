@@ -7,9 +7,15 @@ mod desktop;
 mod web;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use desktop::{engine_config, launch, load_text, random_seed, save_text, save_text_file};
+pub use desktop::{
+    engine_config, launch, load_records, load_text, random_seed, save_record, save_text,
+    save_text_file,
+};
 #[cfg(target_arch = "wasm32")]
-pub use web::{engine_config, launch, load_text, random_seed, save_text, save_text_file};
+pub use web::{
+    engine_config, launch, load_records, load_text, random_seed, save_record, save_text,
+    save_text_file,
+};
 
 /// Copies text to the clipboard through the page, on every platform: the
 /// Clipboard API where the page may use it, else a selected text area.

@@ -12,7 +12,9 @@ use serde::Deserialize;
 enum PageEvent {
     /// Sent once: whether this looks like a phone (a coarse pointer and a
     /// small screen), which decides the hidden-tab default.
-    Device { phone: bool },
+    Device {
+        phone: bool,
+    },
     Hidden,
     Visible,
     /// The browser froze the tab (Chrome's Energy Saver, or a phone's tab

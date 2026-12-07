@@ -40,7 +40,9 @@ thread_local! {
 /// keep the site's storage (§6.3); browsers decide without prompting.
 /// Failures (storage full or disabled) are silent.
 pub fn save_text(name: &str, text: &str) {
-    let Some(storage) = local_storage() else { return };
+    let Some(storage) = local_storage() else {
+        return;
+    };
     let _ = storage.set_item(&format!("{STORAGE_PREFIX}{name}"), text);
     if !PERSISTENCE_REQUESTED.replace(true) {
         if let Some(window) = web_sys::window() {
@@ -52,7 +54,11 @@ pub fn save_text(name: &str, text: &str) {
 /// Saves a text file: the share sheet on a phone that can share files,
 /// otherwise a download named `name`. Always `Ok(true)`: the browser
 /// doesn't say whether the user went through with it.
-pub async fn save_text_file(name: &str, _extension: &str, contents: String) -> Result<bool, String> {
+pub async fn save_text_file(
+    name: &str,
+    _extension: &str,
+    contents: String,
+) -> Result<bool, String> {
     let eval = document::eval(
         r#"
         const [name, text] = await dioxus.recv();
@@ -72,8 +78,63 @@ pub async fn save_text_file(name: &str, _extension: &str, contents: String) -> R
         setTimeout(() => URL.revokeObjectURL(link.href), 10000);
         "#,
     );
-    eval.send((name, contents)).map_err(|error| error.to_string())?;
+    eval.send((name, contents))
+        .map_err(|error| error.to_string())?;
     Ok(true)
+}
+
+/// Opens the site's IndexedDB database for a store of records.
+const OPEN_STORE: &str = r#"
+    const openStore = (store) => new Promise((resolve, reject) => {
+        const request = indexedDB.open(`magpie-dioxus-${store}`, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("records");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(new Error("storage is blocked"));
+    });
+"#;
+
+/// A store's records (saved analysis, D45), from the site's IndexedDB. Each
+/// record's text carries its own key. None when storage is unavailable.
+pub async fn load_records(store: &str) -> Vec<String> {
+    let mut eval = document::eval(&format!(
+        r#"{OPEN_STORE}
+        const store = await dioxus.recv();
+        try {{
+            const db = await openStore(store);
+            const records = await new Promise((resolve, reject) => {{
+                const request = db.transaction("records").objectStore("records").getAll();
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            }});
+            db.close();
+            dioxus.send(records.filter((record) => typeof record === "string"));
+        }} catch (error) {{
+            dioxus.send([]);
+        }}
+        "#
+    ));
+    if eval.send(store).is_err() {
+        return Vec::new();
+    }
+    eval.recv::<Vec<String>>().await.unwrap_or_default()
+}
+
+/// Saves a record in its store. Failures are silent.
+pub fn save_record(store: &str, key: &str, text: &str) {
+    let eval = document::eval(&format!(
+        r#"{OPEN_STORE}
+        const [store, key, text] = await dioxus.recv();
+        try {{
+            const db = await openStore(store);
+            const transaction = db.transaction("records", "readwrite");
+            transaction.objectStore("records").put(text, key);
+            transaction.oncomplete = () => db.close();
+            transaction.onabort = () => db.close();
+        }} catch (error) {{}}
+        "#
+    ));
+    let _ = eval.send((store, key, text));
 }
 
 /// A random value, for deals and sims.

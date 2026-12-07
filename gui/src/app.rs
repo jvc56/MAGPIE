@@ -21,6 +21,7 @@ const MAIN_CSS: Asset = asset!("/assets/main.css");
 pub fn App() -> Element {
     let state = use_context_provider(AppState::new);
     use_hook(move || state.connect());
+    use_hook(move || state.load_saved_analysis());
     use_hook(move || crate::entry::run_tile_drag(state));
     use_hook(move || crate::lifecycle::run(state));
     crate::lifecycle::keep_awake(state);

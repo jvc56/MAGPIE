@@ -1,15 +1,31 @@
-//! What the app keeps between runs (D45): the settings, and an autosave of
-//! the game on screen, as JSON. Where it goes is the platform's business
-//! (files under the GUI's root folder, or the site's local storage).
+//! What the app keeps between runs (D45): the settings, an autosave of the
+//! game on screen, and each turn's analysis, as JSON. Where it goes is the
+//! platform's business: files under the GUI's root folder, or the site's
+//! local storage and IndexedDB.
 
 use crate::platform;
 use crate::play::PlaySession;
+use crate::review::SavedAnalysis;
 use crate::state::Settings;
 use magpie_client::types::GameRecord;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 const SETTINGS: &str = "settings.json";
 const AUTOSAVE: &str = "autosave/current.json";
+/// The store saved analysis lives in: `analysis/` on desktop (D45).
+const ANALYSIS: &str = "analysis";
+/// Saved analysis of another version is left unread: bump it when a change
+/// to the engine or the GUI makes old results wrong to show.
+const ANALYSIS_VERSION: u32 = 1;
+
+/// A turn's analysis as saved, with the key it is kept under.
+#[derive(Serialize, Deserialize)]
+struct StoredAnalysis {
+    version: u32,
+    key: String,
+    analysis: SavedAnalysis,
+}
 
 /// The game on screen: its GCG, which holds its moves, racks and notes, and
 /// the turn shown. A game against MAGPIE also keeps the session and the
@@ -54,5 +70,27 @@ pub fn save_autosave(record: &GameRecord, cursor: usize, play: Option<PlaySessio
     };
     if let Ok(text) = serde_json::to_string(&autosave) {
         platform::save_text(AUTOSAVE, &text);
+    }
+}
+
+/// Every turn's analysis saved, by key.
+pub async fn load_analyses() -> HashMap<String, SavedAnalysis> {
+    platform::load_records(ANALYSIS)
+        .await
+        .into_iter()
+        .filter_map(|text| serde_json::from_str::<StoredAnalysis>(&text).ok())
+        .filter(|stored| stored.version == ANALYSIS_VERSION)
+        .map(|stored| (stored.key, stored.analysis))
+        .collect()
+}
+
+pub fn save_analysis(key: &str, analysis: &SavedAnalysis) {
+    let stored = StoredAnalysis {
+        version: ANALYSIS_VERSION,
+        key: key.to_string(),
+        analysis: analysis.clone(),
+    };
+    if let Ok(text) = serde_json::to_string(&stored) {
+        platform::save_record(ANALYSIS, key, &text);
     }
 }

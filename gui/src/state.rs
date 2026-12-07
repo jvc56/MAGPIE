@@ -5,13 +5,14 @@
 //! started from a dialog would otherwise be cancelled when the dialog
 //! closes.
 
+use crate::entry::{DraftTile, PendingBlank, TypingCursor};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    join_letters, split_letters, typed_placement_tiles, ChallengeRule, EndgameLine, EndgameParams, Inference, InferParams, PegParams, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
-    EngineError, LexiconInfo, Move, Position, SimParams,
+    join_letters, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest,
+    ChallengeRule, Distribution, EndgameLine, EndgameParams, EngineError, GameAction, GameRecord,
+    GenOpts, InferParams, Inference, LexiconInfo, Move, PegParams, Position, SimParams,
 };
-use crate::entry::{DraftTile, PendingBlank, TypingCursor};
 use magpie_client::{AnalysisHandle, Engine};
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
@@ -730,17 +731,23 @@ impl AppState {
                 sim.searched_out = peg.done;
             }
             if let Some(endgame) = &snapshot.endgame {
-                choices.extend(endgame.lines.iter().enumerate().filter_map(|(index, line)| {
-                    Some(Choice {
-                        mv: line.moves.first()?.mv.clone(),
-                        rank: Some(index + 1),
-                        win_pct: None,
-                        sim_equity: None,
-                        rollouts: 0,
-                        endgame: Some(EndgameChoice::from_line(line)),
-                        peg: None,
-                    })
-                }));
+                choices.extend(
+                    endgame
+                        .lines
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, line)| {
+                            Some(Choice {
+                                mv: line.moves.first()?.mv.clone(),
+                                rank: Some(index + 1),
+                                win_pct: None,
+                                sim_equity: None,
+                                rollouts: 0,
+                                endgame: Some(EndgameChoice::from_line(line)),
+                                peg: None,
+                            })
+                        }),
+                );
                 // The played move, below the best lines when it isn't one.
                 if let Some(line) = &endgame.played {
                     if let Some(first) = line.moves.first() {

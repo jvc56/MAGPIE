@@ -104,7 +104,11 @@ impl AppState {
         row < position.dim()
             && col < position.dim()
             && position.tile(row, col).is_none()
-            && !self.draft.read().iter().any(|tile| tile.row == row && tile.col == col)
+            && !self
+                .draft
+                .read()
+                .iter()
+                .any(|tile| tile.row == row && tile.col == col)
     }
 
     /// The draft's move text, in the move box.
@@ -147,15 +151,23 @@ impl AppState {
     /// next; tapping it again lets go.
     pub fn tap_rack_tile(mut self, letter: String) {
         let held = self.held.read().clone();
-        self.held
-            .set(if held.as_ref() == Some(&letter) { None } else { Some(letter) });
+        self.held.set(if held.as_ref() == Some(&letter) {
+            None
+        } else {
+            Some(letter)
+        });
     }
 
     /// A board square was tapped: a draft tile there goes back to the rack;
     /// on an open square the held tile goes down, or typing starts there
     /// (tapping the typing square again turns its direction).
     pub fn tap_square(mut self, row: usize, col: usize) {
-        if self.record.read().as_ref().is_some_and(|record| record.ended) {
+        if self
+            .record
+            .read()
+            .as_ref()
+            .is_some_and(|record| record.ended)
+        {
             return;
         }
         let draft_index = self
@@ -190,7 +202,11 @@ impl AppState {
             Some(cursor) => cursor.direction,
             None => Direction::Horizontal,
         };
-        self.typing.set(Some(TypingCursor { row, col, direction }));
+        self.typing.set(Some(TypingCursor {
+            row,
+            col,
+            direction,
+        }));
         self.show_draft();
     }
 
@@ -274,7 +290,9 @@ impl AppState {
 
     /// Moves the typing cursor past (row, col) to the next open square.
     fn advance_typing_from(mut self, row: usize, col: usize) {
-        let Some(cursor) = *self.typing.read() else { return };
+        let Some(cursor) = *self.typing.read() else {
+            return;
+        };
         if (cursor.row, cursor.col) != (row, col) {
             return;
         }
