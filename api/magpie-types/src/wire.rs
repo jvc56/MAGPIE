@@ -91,6 +91,11 @@ pub enum Request {
         /// The move played here, in review.
         #[serde(skip_serializing_if = "Option::is_none")]
         played: Option<String>,
+        /// A sim's own candidates, and moves it never prunes.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        moves: Vec<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        keep: Vec<String>,
     },
     Stop,
     Pause {

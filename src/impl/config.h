@@ -238,6 +238,9 @@ exec_mode_t config_get_exec_mode(const Config *config);
 Game *config_get_game(const Config *config);
 GameHistory *config_get_game_history(const Config *config);
 MoveList *config_get_move_list(const Config *config);
+// Empties the move list, for a list built move by move (addmoves), and
+// marks the sim results stale.
+void config_reset_move_list_and_invalidate_sim_results(Config *config);
 SimResults *config_get_sim_results(const Config *config);
 // The last infer command's results. Read them only once it has finished.
 InferenceResults *config_get_inference_results(const Config *config);

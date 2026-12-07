@@ -17,6 +17,8 @@ pub fn ChoicesPanel() -> Element {
     // Review: the move played here, and how it fares.
     let played_key = state.played().map(|played| played.key);
     let assessment = state.played_assessment();
+    let can_continue = state.can_continue_sim() && state.review.read().is_none();
+    let typed = !state.move_text.read().trim().is_empty();
     rsx! {
         if sim.running || sim.ended.is_some() {
             div { class: "sim-status",
@@ -56,6 +58,27 @@ pub fn ChoicesPanel() -> Element {
                             }
                         } else {
                             "{settings.plies} plies · {sim.iterations} iterations · {sim.seconds:.1} s"
+                        }
+                    }
+                }
+                if can_continue {
+                    div { class: "continue",
+                        button {
+                            title: "Simulate these plays again, adding to their statistics",
+                            onclick: move |_| state.continue_sim(false),
+                            "Continue sim"
+                        }
+                        button {
+                            disabled: current.is_none(),
+                            title: "Simulate the selected play alone, adding to its statistics",
+                            onclick: move |_| state.continue_sim(true),
+                            "Continue selected"
+                        }
+                        button {
+                            disabled: !typed,
+                            title: "Simulate the move typed or put on the board, and add it to these",
+                            onclick: move |_| state.add_to_sim(),
+                            "Add to sim"
                         }
                     }
                 }

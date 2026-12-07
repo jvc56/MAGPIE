@@ -247,6 +247,8 @@ pub struct AppState {
     pub analysis: Signal<Option<Rc<AnalysisHandle>>>,
     /// Where the running analysis's results are kept (review.rs).
     pub analysis_key: Signal<Option<String>>,
+    /// The sim a continuation pools its run with (continuation.rs).
+    pub sim_base: Signal<Option<crate::continuation::SimBase>>,
     /// Each turn's analysis, by its key (review.rs).
     pub saved: Signal<std::collections::HashMap<String, crate::review::SavedAnalysis>>,
     /// Analyze game, while it runs.
@@ -288,6 +290,7 @@ impl AppState {
             selected: Signal::new(None),
             analysis: Signal::new(None),
             analysis_key: Signal::new(None),
+            sim_base: Signal::new(None),
             saved: Signal::new(std::collections::HashMap::new()),
             review: Signal::new(None),
             sim: Signal::new(SimStatus::default()),
@@ -539,8 +542,8 @@ impl AppState {
             num_plays: settings.num_plays,
             seed: next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
-            inference: None,
             played: self.played().map(|played| played.text),
+            ..SimParams::default()
         };
         self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));
     }
@@ -623,6 +626,7 @@ impl AppState {
         let at = *self.cursor.read();
         let handle = Rc::new(engine.analyze(&record, at, &request));
         self.analysis.set(Some(Rc::clone(&handle)));
+        self.sim_base.set(None);
         let key = (kind != AnalysisKind::Infer)
             .then(|| self.analysis_key(&crate::review::slot(kind, &self.settings.read())))
             .flatten();
@@ -769,13 +773,23 @@ impl AppState {
                 sim.depth = endgame.depth;
                 sim.searched_out = endgame.status == "finished";
             }
+            // A continuation shows its run pooled with the sim it continues.
+            let base = self.sim_base.read().clone();
+            let (choices, iterations, seconds) = match base {
+                Some(base) if self.sim.read().kind == AnalysisKind::Sim => (
+                    crate::continuation::pool(&base.choices, choices),
+                    base.iterations + snapshot.iterations,
+                    base.seconds + snapshot.seconds,
+                ),
+                _ => (choices, snapshot.iterations, snapshot.seconds),
+            };
             let selected = selected_move
                 .and_then(|ucgi| choices.iter().position(|choice| choice.mv.ucgi == ucgi));
             self.choices.set(choices);
             self.selected.set(selected);
             let mut sim = self.sim.write();
-            sim.iterations = snapshot.iterations;
-            sim.seconds = snapshot.seconds;
+            sim.iterations = iterations;
+            sim.seconds = seconds;
         }
         let name = self.sim.read().kind.name();
         let ended = match event {

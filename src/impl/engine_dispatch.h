@@ -27,7 +27,8 @@
 //   analyze    kind "sim": gcg, lexicon, eventIndex, rack, plies, iterations,
 //              numPlays, seconds, seed (0 iterations or seconds: no limit),
 //              inference (whether to infer first; configure's setting when
-//              absent);
+//              absent), moves (the candidates, instead of the best numPlays
+//              by equity), keep (moves added to them and never pruned);
 //              kind "endgame": gcg, lexicon, eventIndex, rack, plies (search
 //              depth, at most 25), lines (how many best lines), seconds;
 //              kind "peg" (1 to 4 tiles in the bag): gcg, lexicon,

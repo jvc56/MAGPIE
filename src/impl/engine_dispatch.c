@@ -1108,25 +1108,79 @@ static char *peg_command_protecting(const char *played) {
   return command;
 }
 
-// Generates the candidates, adds the played move to them, and returns the
-// sim that keeps it to the end (snoprune), or NULL when the move isn't
-// valid here.
-static char *sim_command_keeping(MagpieEngine *engine, const char *played,
-                                 int plies, int num_plays, long long iterations,
-                                 int64_t seconds, int64_t seed) {
-  char *generate = get_formatted_string("generate -numplays %d", num_plays);
-  char *add = get_formatted_string("addmoves %s", played);
+// The moves in the request's array `key`, then `extra` when given, joined
+// with commas as addmoves and snoprune take them. Clears *valid when the
+// field isn't an array of safe moves.
+static char *joined_moves(const JsonValue *request, const char *key,
+                          const char *extra, bool *valid) {
+  StringBuilder *sb = string_builder_create();
+  const JsonValue *array = json_object_get(request, key);
+  if (array && !json_is_null(array)) {
+    const int count = json_is_array(array) ? json_array_length(array) : -1;
+    if (count < 0 || count > MAGPIE_ENGINE_MAX_NUM_PLAYS) {
+      *valid = false;
+    }
+    for (int move_idx = 0; move_idx < count && *valid; move_idx++) {
+      const char *move = json_array_get_string(array, move_idx);
+      if (!move || !*move || !played_move_is_safe(move)) {
+        *valid = false;
+        break;
+      }
+      if (string_builder_length(sb) > 0) {
+        string_builder_add_char(sb, ',');
+      }
+      string_builder_add_string(sb, move);
+    }
+  }
+  if (extra && *extra) {
+    if (string_builder_length(sb) > 0) {
+      string_builder_add_char(sb, ',');
+    }
+    string_builder_add_string(sb, extra);
+  }
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
+// A sim's command. Over `moves` when given, else the generated candidates,
+// with `keep`'s moves added and never pruned (snoprune); a plain generate and
+// sim when both are empty. NULL when a move isn't valid here.
+static char *sim_command(MagpieEngine *engine, Config *config,
+                         const char *moves, const char *keep, int plies,
+                         int num_plays, long long iterations, int64_t seconds,
+                         int64_t seed) {
+  if (!*moves && !*keep) {
+    return get_formatted_string(
+        "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld "
+        "-seed %lld",
+        plies, num_plays, iterations, (long long)seconds, (long long)seed);
+  }
+  bool ready = true;
+  if (*moves) {
+    config_reset_move_list_and_invalidate_sim_results(config);
+    char *add = get_formatted_string("addmoves %s", moves);
+    ready = magpie_run_sync(engine->analysis, add) == MAGPIE_SUCCESS;
+    free(add);
+  } else {
+    char *generate = get_formatted_string("generate -numplays %d", num_plays);
+    ready = magpie_run_sync(engine->analysis, generate) == MAGPIE_SUCCESS;
+    free(generate);
+  }
+  if (ready && *keep) {
+    char *add = get_formatted_string("addmoves %s", keep);
+    ready = magpie_run_sync(engine->analysis, add) == MAGPIE_SUCCESS;
+    free(add);
+  }
   char *settings = get_formatted_string(
       "set -plies %d -iterations %lld -tlim %lld -seed %lld", plies, iterations,
       (long long)seconds, (long long)seed);
-  const bool ready =
-      magpie_run_sync(engine->analysis, generate) == MAGPIE_SUCCESS &&
-      magpie_run_sync(engine->analysis, add) == MAGPIE_SUCCESS &&
-      magpie_run_sync(engine->analysis, settings) == MAGPIE_SUCCESS;
-  free(generate);
-  free(add);
+  ready =
+      ready && magpie_run_sync(engine->analysis, settings) == MAGPIE_SUCCESS;
   free(settings);
-  return ready ? get_formatted_string("snoprune ,%s", played) : NULL;
+  if (!ready) {
+    return NULL;
+  }
+  return *keep ? get_formatted_string("snoprune ,%s", keep)
+               : string_duplicate("simulate");
 }
 
 static void drop_pending_analyze(MagpieEngine *engine) {
@@ -1182,8 +1236,13 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   const int64_t seed = json_get_int64_or(request, "seed", 0);
   // The move played here, in review: it stays a candidate to the end.
   const char *played = string_or_empty(request, "played");
+  // A sim's own candidates, and the moves it keeps to the end, checked
+  // here and joined once the sim is set up.
+  bool moves_valid = played_move_is_safe(played);
+  free(joined_moves(request, "moves", NULL, &moves_valid));
+  free(joined_moves(request, "keep", NULL, &moves_valid));
   if (kind == ANALYSIS_KIND_NONE || !lexicon_name_is_safe(lexicon) ||
-      !rack_text_is_safe(rack) || !played_move_is_safe(played) || plies < 1 ||
+      !rack_text_is_safe(rack) || !moves_valid || plies < 1 ||
       plies > max_plies || num_plays < 1 ||
       num_plays > MAGPIE_ENGINE_MAX_NUM_PLAYS || lines < 1 ||
       lines > MAX_ENDGAME_DISPLAY_PVS || iterations < 0 || seconds < 0 ||
@@ -1256,23 +1315,20 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   case ANALYSIS_KIND_INFER:
     command = string_duplicate("infer");
     break;
-  default:
-    if (*played) {
-      command = sim_command_keeping(engine, played, plies, num_plays,
-                                    sim_iterations, seconds, seed);
-      if (!command) {
-        reply_with_handle_error(engine, reply, id,
-                                "The played move can't be simulated here.");
-        return;
-      }
-    } else {
-      command = get_formatted_string(
-          "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld "
-          "-seed %lld",
-          plies, num_plays, sim_iterations, (long long)seconds,
-          (long long)seed);
+  default: {
+    char *moves = joined_moves(request, "moves", NULL, &moves_valid);
+    char *keep = joined_moves(request, "keep", played, &moves_valid);
+    command = sim_command(engine, config, moves, keep, plies, num_plays,
+                          sim_iterations, seconds, seed);
+    free(moves);
+    free(keep);
+    if (!command) {
+      reply_with_handle_error(engine, reply, id,
+                              "A move to simulate isn't valid here.");
+      return;
     }
     break;
+  }
   }
   const cmd_exit_code started = magpie_run_async(engine->analysis, command);
   free(command);

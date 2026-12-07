@@ -281,6 +281,16 @@ button:focus-visible {
   border-bottom: 1px solid var(--border);
 }
 
+.sim-status {
+  flex-wrap: wrap;
+}
+
+.sim-status .continue {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .empty {
   padding: 16px;
 }

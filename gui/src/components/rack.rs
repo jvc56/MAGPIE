@@ -24,11 +24,12 @@ pub fn RackBar() -> Element {
             _ => String::new(),
         }
     };
+    // A finished game takes no move at its end; earlier turns still can.
     let ended = state
         .record
         .read()
         .as_ref()
-        .is_some_and(|record| record.ended);
+        .is_some_and(|record| record.ended && *state.cursor.read() >= record.event_count());
     rsx! {
         div { class: "rack-bar", "aria-label": "{on_turn_name}'s rack",
             if *editing.read() {

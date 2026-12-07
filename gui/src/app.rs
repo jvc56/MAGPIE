@@ -125,11 +125,12 @@ fn MoveBox() -> Element {
     let placeholder = selected
         .as_ref()
         .map_or("8D RETAINS".to_string(), |choice| choice.mv.text.clone());
+    // A finished game takes no move at its end; earlier turns still can.
     let ended = state
         .record
         .read()
         .as_ref()
-        .is_some_and(|record| record.ended);
+        .is_some_and(|record| record.ended && *state.cursor.read() >= record.event_count());
     let at_end = state
         .record
         .read()

@@ -362,6 +362,39 @@ static void test_engine_played(MagpieEngine *engine) {
   }
   free(finished);
 
+  // Only the moves given, and moves kept beside the generated ones.
+  char *listed = request_with_game(
+      "{\"id\":75,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"iterations\":100,\"seed\":3,"
+      "\"moves\":[\"ex DIOU\",\"pass\"]",
+      "}");
+  assert_reply_has(engine, listed, "{\"id\":75,\"started\":true}");
+  free(listed);
+  finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"type\":\"exchange\"") ||
+      !has_substring(finished, "\"type\":\"pass\"") ||
+      has_substring(finished, "\"type\":\"place\"")) {
+    log_fatal("the sim was not of the moves given: %s", finished);
+  }
+  free(finished);
+  char *kept = request_with_game(
+      "{\"id\":76,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"numPlays\":3,"
+      "\"iterations\":100,\"seed\":3,\"keep\":[\"pass\"]",
+      "}");
+  assert_reply_has(engine, kept, "{\"id\":76,\"started\":true}");
+  free(kept);
+  finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"type\":\"pass\"") ||
+      !has_substring(finished, "\"type\":\"place\"")) {
+    log_fatal("the kept pass is missing: %s", finished);
+  }
+  free(finished);
+  assert_reply_has(engine,
+                   "{\"id\":77,\"type\":\"analyze\",\"kind\":\"sim\","
+                   "\"lexicon\":\"CSW21\",\"moves\":[\"pass,ex A\"]}",
+                   "Invalid analysis request.");
+
   char *phony = request_with_game(
       "{\"id\":71,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
       "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"played\":\"8A ZZZ\"",

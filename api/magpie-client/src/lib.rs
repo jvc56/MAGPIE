@@ -457,6 +457,8 @@ impl Engine {
                 seed: params.seed,
                 inference: params.inference,
                 played: params.played.clone(),
+                moves: params.moves.clone(),
+                keep: params.keep.clone(),
             },
             AnalysisRequest::Endgame(params) => Request::Analyze {
                 kind: "endgame".into(),
@@ -472,6 +474,8 @@ impl Engine {
                 seed: 0,
                 inference: None,
                 played: params.played.clone(),
+                moves: Vec::new(),
+                keep: Vec::new(),
             },
             AnalysisRequest::Infer(_) => Request::Analyze {
                 kind: "infer".into(),
@@ -487,6 +491,8 @@ impl Engine {
                 seed: 0,
                 inference: None,
                 played: None,
+                moves: Vec::new(),
+                keep: Vec::new(),
             },
             AnalysisRequest::Peg(params) => Request::Analyze {
                 kind: "peg".into(),
@@ -502,6 +508,8 @@ impl Engine {
                 seed: 0,
                 inference: None,
                 played: params.played.clone(),
+                moves: Vec::new(),
+                keep: Vec::new(),
             },
         };
         let (id, events) = self

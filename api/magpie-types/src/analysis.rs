@@ -22,6 +22,13 @@ pub struct SimParams {
     /// The move played here, in review: kept a candidate to the end.
     #[serde(default)]
     pub played: Option<String>,
+    /// The candidates to simulate (engine notation); empty: the best
+    /// `num_plays` by static equity.
+    #[serde(default)]
+    pub moves: Vec<String>,
+    /// Moves added to the candidates and never pruned.
+    #[serde(default)]
+    pub keep: Vec<String>,
 }
 
 impl Default for SimParams {
@@ -35,6 +42,8 @@ impl Default for SimParams {
             rack: None,
             inference: None,
             played: None,
+            moves: Vec::new(),
+            keep: Vec::new(),
         }
     }
 }
