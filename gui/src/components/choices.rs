@@ -193,6 +193,7 @@ pub fn ChoicesPanel() -> Element {
                                         key: "{index}-{choice.mv.ucgi}",
                                         class: "{class}",
                                         "aria-selected": current == Some(index),
+                                        tabindex: "0",
                                         onclick: move |_| {
                                             if *selected.read() == Some(index) {
                                                 selected.set(None);
@@ -200,6 +201,19 @@ pub fn ChoicesPanel() -> Element {
                                                 state.clear_draft();
                                                 selected.set(Some(index));
                                                 move_text.set(String::new());
+                                            }
+                                        },
+                                        // Enter or Space selects, as a click does.
+                                        onkeydown: move |event| {
+                                            if crate::components::activates(&event) {
+                                                event.prevent_default();
+                                                if *selected.read() == Some(index) {
+                                                    selected.set(None);
+                                                } else {
+                                                    state.clear_draft();
+                                                    selected.set(Some(index));
+                                                    move_text.set(String::new());
+                                                }
                                             }
                                         },
                                         ondoubleclick: move |_| {

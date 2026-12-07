@@ -327,37 +327,45 @@ pub fn Board() -> Element {
                 }
             },
             div { class: "board", style: "{style}", role: "grid", "aria-label": "Board",
-                div { class: "coord corner" }
-                for col in 0..dim {
-                    div { class: "coord", key: "c{col}", "{&COLUMNS[col..=col]}" }
+                // Rows for assistive technology; display: contents leaves the
+                // squares in the board's own grid.
+                div { class: "board-row", role: "row",
+                    div { class: "coord corner", role: "columnheader", "aria-label": "Rows and columns" }
+                    for col in 0..dim {
+                        div { class: "coord", key: "c{col}", role: "columnheader", "{&COLUMNS[col..=col]}" }
+                    }
                 }
                 for row in 0..dim {
-                    div { class: "coord", key: "r{row}", "{row + 1}" }
-                    for col in 0..dim {
-                        {
-                            let square = &squares[row * dim + col];
-                            rsx! {
-                                div {
-                                    key: "{row}-{col}",
-                                    class: "{square.class}",
-                                    role: "gridcell",
-                                    "aria-label": "{square.label}",
-                                    "data-row": "{row}",
-                                    "data-col": "{col}",
-                                    onclick: move |_| {
-                                        if state.editing.read().is_some() {
-                                            state.edit_tap(row, col);
+                    div { class: "board-row", key: "row{row}", role: "row",
+                        div { class: "coord", role: "rowheader", "{row + 1}" }
+                        for col in 0..dim {
+                            {
+                                let square = &squares[row * dim + col];
+                                rsx! {
+                                    div {
+                                        key: "{row}-{col}",
+                                        class: "{square.class}",
+                                        role: "gridcell",
+                                        "data-row": "{row}",
+                                        "data-col": "{col}",
+                                        onclick: move |_| {
+                                            if state.editing.read().is_some() {
+                                                state.edit_tap(row, col);
+                                            } else {
+                                                state.tap_square(row, col);
+                                            }
+                                        },
+                                        // Named by its label, said in words; what
+                                        // it shows (TW, a tile's value) is hidden.
+                                        span { class: "visually-hidden", "{square.label}" }
+                                        if let Some(arrow) = square.arrow {
+                                            span { class: "arrow", "aria-hidden": "true", "{arrow}" }
                                         } else {
-                                            state.tap_square(row, col);
+                                            span { class: "letter", "aria-hidden": "true", "{square.letter}" }
                                         }
-                                    },
-                                    if let Some(arrow) = square.arrow {
-                                        span { class: "arrow", "aria-hidden": "true", "{arrow}" }
-                                    } else {
-                                        span { class: "letter", "{square.letter}" }
-                                    }
-                                    if !square.value.is_empty() {
-                                        span { class: "value", "{square.value}" }
+                                        if !square.value.is_empty() {
+                                            span { class: "value", "aria-hidden": "true", "{square.value}" }
+                                        }
                                     }
                                 }
                             }

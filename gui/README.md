@@ -43,3 +43,25 @@ On a host that sends neither, `public/isolation.js` adds them with a service
 worker, at the cost of one reload.
 
 `--features mock` swaps the engine for a canned one, on either platform.
+
+## Tests
+
+```bash
+./gui/docker/run.sh sh -c 'cd gui && cargo test --features desktop'   # unit tests
+cd api && cargo test --release --workspace        # API and the contract suite
+```
+
+`e2e/` runs Playwright and axe-core on a web build: every view checked
+against WCAG 2.1 AA, and keyboard-only flows, in Chromium and WebKit at
+desktop size and in Galaxy S21 and iPhone profiles. Build the app as above,
+then:
+
+```bash
+cd gui/e2e && npm ci && npx playwright install chromium webkit
+npx playwright test                       # serves the debug build itself
+MAGPIE_GUI_WEB_DIR=$PWD/../target-docker/dx/magpie-dioxus/release/web/public npx playwright test
+MAGPIE_GUI_BROWSERS=chromium npx playwright test   # one browser
+```
+
+`MAGPIE_GUI_CHROMIUM` runs a Chromium already installed instead of
+Playwright's own. `.github/workflows/test-gui.yml` runs all of it in CI.

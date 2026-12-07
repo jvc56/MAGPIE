@@ -160,7 +160,7 @@ impl Request {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Incoming {
     Reply { id: u64, body: Value },
-    Event { id: u64, event: WireEvent },
+    Event { id: u64, event: Box<WireEvent> },
 }
 
 impl Incoming {
@@ -171,7 +171,10 @@ impl Incoming {
         if body.get("event").is_some() {
             let event: WireEvent = serde_json::from_value(body)
                 .map_err(|error| EngineError::Protocol(error.to_string()))?;
-            return Ok(Incoming::Event { id, event });
+            return Ok(Incoming::Event {
+                id,
+                event: Box::new(event),
+            });
         }
         Ok(Incoming::Reply { id, body })
     }
@@ -250,7 +253,7 @@ impl WireEvent {
                 .collect::<Result<_, _>>()
                 .map_err(|error| error.to_string())
         }
-        let endgame = (self.kind == "endgame").then(|| EndgameStatus {
+        let endgame = (self.kind == "endgame").then_some(EndgameStatus {
             depth: self.depth,
             status: self.status,
             lines: self.lines,

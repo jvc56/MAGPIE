@@ -129,7 +129,8 @@ pub fn LexiconsDialog() -> Element {
         if web {
             p { class: "muted small", "Each lexicon downloads the first time a game uses it." }
         }
-        div { class: "lexicon-groups",
+        // Focusable, so the keyboard can scroll it.
+        div { class: "lexicon-groups", tabindex: "0", role: "region", "aria-label": "Lexica",
             for (group, group_rows) in groups {
                 if let Some(group) = group {
                     h3 { class: "lexicon-group", "{group}" }

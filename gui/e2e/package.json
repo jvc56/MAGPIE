@@ -1,0 +1,13 @@
+{
+  "name": "magpie-gui-e2e",
+  "private": true,
+  "description": "Playwright and axe-core tests of the built MAGPIE web app (MAGPIE_GUI_PLAN.md §8, D12)",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@playwright/test": "1.58.2"
+  }
+}

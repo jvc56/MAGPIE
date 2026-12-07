@@ -85,11 +85,14 @@ pub fn RackBar() -> Element {
                                     r#type: "button",
                                     class: "{class}",
                                     "aria-pressed": is_held,
-                                    "aria-label": if blank { "Blank".to_string() } else { format!("{letter}, {value} points") },
                                     "data-rack-index": "{index}",
                                     onclick: move |_| state.tap_rack_tile(tapped.clone()),
-                                    span { class: "letter", "{letter}" }
-                                    span { class: "value", "{value}" }
+                                    // Named in words; the tile's face is hidden.
+                                    span { class: "visually-hidden",
+                                        if blank { "Blank" } else { "{letter}, {value} points" }
+                                    }
+                                    span { class: "letter", "aria-hidden": "true", "{letter}" }
+                                    span { class: "value", "aria-hidden": "true", "{value}" }
                                 }
                             }
                         }

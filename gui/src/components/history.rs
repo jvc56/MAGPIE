@@ -80,7 +80,15 @@ pub fn HistoryPanel() -> Element {
                                 tr {
                                     key: "{index}",
                                     class: if cursor == index + 1 { "selected" } else { "" },
+                                    tabindex: "0",
+                                    "aria-current": if cursor == index + 1 { "step" } else { "false" },
                                     onclick: move |_| state.visit(index + 1),
+                                    onkeydown: move |event| {
+                                        if crate::components::activates(&event) {
+                                            event.prevent_default();
+                                            state.visit(index + 1);
+                                        }
+                                    },
                                     td { class: "muted", "{index + 1}" }
                                     td { "{record.players[event.player]}" }
                                     td { class: "mono", "{rack}" }

@@ -13,6 +13,16 @@ pub mod toolbar;
 use crate::state::AppState;
 use dioxus::prelude::*;
 
+/// Whether a key press activates a focused row, as a click does: Enter or
+/// Space.
+pub fn activates(event: &KeyboardEvent) -> bool {
+    match event.key() {
+        Key::Enter => true,
+        Key::Character(text) => text == " ",
+        _ => false,
+    }
+}
+
 #[component]
 pub fn StatusBar() -> Element {
     let state = use_context::<AppState>();

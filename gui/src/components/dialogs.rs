@@ -58,10 +58,22 @@ pub fn Dialogs() -> Element {
         div {
             class: "scrim",
             onclick: move |_| close.set(None),
+            onkeydown: move |event| {
+                if event.key() == Key::Escape {
+                    event.stop_propagation();
+                    close.set(None);
+                }
+            },
             div {
                 class: "dialog",
                 role: "dialog",
                 "aria-modal": "true",
+                // Focus moves into the dialog as it opens, so the keyboard
+                // starts there, and Escape closes it.
+                tabindex: "-1",
+                onmounted: move |element| async move {
+                    let _ = element.data().set_focus(true).await;
+                },
                 onclick: move |event| event.stop_propagation(),
                 match dialog {
                     Dialog::NewGame => rsx! { NewGameDialog {} },
@@ -203,6 +215,7 @@ fn OpenGcgDialog() -> Element {
         input {
             r#type: "file",
             accept: ".gcg,text/plain",
+            "aria-label": "GCG file",
             onchange: move |event| async move {
                 let files = event.files();
                 let Some(file) = files.into_iter().next() else {
@@ -239,6 +252,7 @@ fn OpenGcgDialog() -> Element {
             class: "mono",
             rows: "12",
             placeholder: "#player1 …",
+            "aria-label": "GCG or CGP text",
             value: "{text}",
             oninput: move |event| {
                 text.set(event.value());
@@ -345,7 +359,7 @@ fn ExportGcgDialog() -> Element {
     rsx! {
         h2 { "Export the game" }
         p { class: "muted small", "The game as GCG text." }
-        textarea { class: "mono", rows: "14", readonly: true, value: "{gcg}" }
+        textarea { class: "mono", rows: "14", readonly: true, "aria-label": "The game as GCG", value: "{gcg}" }
         p { class: "muted small", role: "status", "{status}" }
         div { class: "actions",
             button {
@@ -508,7 +522,7 @@ fn AboutDialog() -> Element {
         if !diagnostics.is_empty() {
             details {
                 summary { "Engine diagnostics" }
-                textarea { class: "mono", rows: "8", readonly: true, value: "{diagnostics}" }
+                textarea { class: "mono", rows: "8", readonly: true, "aria-label": "Engine diagnostics", value: "{diagnostics}" }
                 button {
                     onclick: move |_| {
                         let text = diagnostics.clone();
