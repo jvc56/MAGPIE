@@ -43,6 +43,16 @@ pub fn SettingsPanel() -> Element {
                 }
                 "Label premium squares (TW, DW, TL, DL)"
             }
+            if crate::platform::WEB {
+                label { class: "check",
+                    input {
+                        r#type: "checkbox",
+                        checked: current.web_wordmaps,
+                        onchange: move |event| state.set_web_wordmaps(event.checked()),
+                    }
+                    "Use word maps: faster move generation in English lexica. Each is built in this browser and kept in its storage, about 180 MB. Build them in Lexicons."
+                }
+            }
             if !crate::platform::WEB {
                 label { class: "check",
                     input {

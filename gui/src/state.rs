@@ -222,6 +222,10 @@ pub struct Settings {
     /// results, when the lexicon has a book (D20, desktop).
     #[serde(default)]
     pub opening_book: bool,
+    /// Whether the browser builds, keeps and uses word maps (D3, web): off
+    /// by default, and turned off after a build that stopped the page.
+    #[serde(default)]
+    pub web_wordmaps: bool,
 }
 
 impl Default for Settings {
@@ -245,6 +249,7 @@ impl Default for Settings {
             premium_labels: true,
             rack_info_table: false,
             opening_book: false,
+            web_wordmaps: false,
         }
     }
 }
@@ -479,6 +484,7 @@ impl AppState {
     }
 
     pub fn connect(mut self) {
+        self.check_wordmap_build_crash();
         spawn_forever(async move {
             match Engine::connect(self.engine_config()).await {
                 Ok(engine) => {

@@ -6,6 +6,7 @@
 #include "../compat/cpthread_defs.h"
 #include "../compat/cterm.h"
 #include "../compat/ctime.h"
+#include "../compat/memory_info.h"
 #include "../def/board_defs.h"
 #include "../def/equity_defs.h"
 #include "../def/game_history_defs.h"
@@ -1430,6 +1431,25 @@ static void drop_pending_analyze(MagpieEngine *engine) {
   engine->pending_id = 0;
 }
 
+// The -wmp setting for an analysis in `lexicon`. In the browser (bounded
+// search memory) auto budgets tables against a fixed 256 MiB, which no word
+// map fits, so a word map that is there is named outright: the web worker
+// puts one there only when the user turned word maps on and the device can
+// hold it (D3).
+static const char *analysis_wordmap_setting(const MagpieEngine *engine,
+                                            const char *lexicon) {
+  if (!search_memory_is_bounded() || !strings_equal(engine->wmp, "auto")) {
+    return engine->wmp;
+  }
+  ErrorStack *errors = error_stack_create();
+  char *path = data_filepaths_get_readable_filename(
+      engine->data_paths, lexicon, DATA_FILEPATH_TYPE_WORDMAP, errors);
+  const bool has_wordmap = path != NULL && error_stack_is_empty(errors);
+  free(path);
+  error_stack_destroy(errors);
+  return has_wordmap ? "true" : engine->wmp;
+}
+
 static void request_analyze(MagpieEngine *engine, const JsonValue *request,
                             const char *request_json, StringBuilder *reply,
                             int64_t id) {
@@ -1491,7 +1511,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   char *settings = get_formatted_string(
       "set -lex %s -wmp %s -rit %s -pegadjust auto -inftemps auto -threads %d "
       "-sinfer %s -scensus %s -tliminfer %s",
-      lexicon, engine->wmp, engine->rit, engine->threads,
+      lexicon, analysis_wordmap_setting(engine, lexicon), engine->rit,
+      engine->threads,
       json_get_bool_or(request, "inference", engine->inference) ? "true"
                                                                 : "false",
       engine->census ? "true" : "false",

@@ -94,6 +94,9 @@ def main():
             "distribution": lexicon["distribution"],
             "files": [entry["path"] for entry in lexicon_files],
             "bytes": sum(entry["bytes"] for entry in lexicon_files),
+            # What a word map the browser built and kept is checked against.
+            "kwgSha256": next(entry["sha256"] for entry in lexicon["files"]
+                              if entry["path"] == f"lexica/{name}.kwg"),
         })
     downloaded = 0
     for entry in sorted(files.values(), key=lambda entry: entry["path"]):

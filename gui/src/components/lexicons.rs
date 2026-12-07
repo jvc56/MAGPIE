@@ -68,6 +68,7 @@ pub fn LexiconsDialog() -> Element {
     let download = state.download.read().clone();
     let building = state.wordmap_build.read().clone();
     let web = crate::platform::WEB;
+    let web_wordmaps = state.settings.read().web_wordmaps;
     // Read again whenever the lexica, a download or a build change.
     let used = crate::platform::downloaded_data_bytes();
     let row = |name: &str, distribution: &str, bytes: Option<u64>| {
@@ -77,7 +78,8 @@ pub fn LexiconsDialog() -> Element {
             description: description(name, distribution),
             bytes,
             ready: known.is_some(),
-            wordmap_supported: !web && known.is_some_and(|known| known.wordmap_supported),
+            wordmap_supported: (!web || web_wordmaps)
+                && known.is_some_and(|known| known.wordmap_supported),
             has_wordmap: known.is_some_and(|known| known.has_wordmap),
             wordmap_stale: !web && crate::lexicons::wordmap_is_stale(name),
             has_rack_info_table: known.is_some_and(|known| known.has_rack_info_table),
@@ -191,7 +193,7 @@ pub fn LexiconsDialog() -> Element {
                                 if row.wordmap_supported && (!row.has_wordmap || row.wordmap_stale) {
                                     button {
                                         disabled: busy,
-                                        title: "A word map makes move generation faster. It is built on this computer and uses about 150 MB.",
+                                        title: if web { "A word map makes move generation faster. It is built in this browser, which takes a minute or two, and kept in its storage (about 180 MB)." } else { "A word map makes move generation faster. It is built on this computer and uses about 150 MB." },
                                         onclick: {
                                             let name = row.name.clone();
                                             move |_| state.build_table(name.clone(), false)

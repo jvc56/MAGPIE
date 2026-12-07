@@ -40,6 +40,18 @@ const lexiconLoads = new Map();
 // bytes would otherwise stay in the wasm heap for the session.
 const releasedLexica = new Set();
 
+// Word maps (D3): off unless configure asks for them; built on this device
+// by the dispatcher into the file system, kept in IndexedDB with the SHA-256
+// of the KWG they came from, and written back to the file system before a
+// request names their lexicon. English lexica only (the others' maps are
+// 200-500 MB), and only when the wasm memory could grow to 1 GiB.
+const WORDMAP_DATABASE = "magpie-gui-wordmaps";
+const WORDMAP_MEMORY_MB = 1024;
+let wordmaps = false;
+let memoryMaximumMB = 0;
+const installedWordmaps = new Set();
+let wordmapBuilding = null;
+
 function postLine(line) {
   postMessage(line);
 }
@@ -60,11 +72,13 @@ self.addEventListener("error", (event) =>
 function sharedMemory() {
   for (const maximumMB of [1024, 512, 256]) {
     try {
-      return new WebAssembly.Memory({
+      const memory = new WebAssembly.Memory({
         initial: 4096,
         maximum: maximumMB * 16,
         shared: true,
       });
+      memoryMaximumMB = maximumMB;
+      return memory;
     } catch (error) {
       if (maximumMB === 256) {
         throw error;
@@ -134,11 +148,12 @@ function largeFiles(entry) {
                             (path.endsWith(".kwg") || path.endsWith(".klv2")));
 }
 
-// Drops the KWG and KLV2 files of every lexicon both contexts hold.
+// Drops the KWG and KLV2 files of every lexicon both contexts hold, but for
+// one whose word map is being built from its KWG.
 function releaseHeldLexica() {
   for (const name of heldLexica()) {
     const entry = lexiconEntry(name);
-    if (!entry || releasedLexica.has(name)) {
+    if (!entry || releasedLexica.has(name) || name === wordmapBuilding) {
       continue;
     }
     for (const path of largeFiles(entry)) {
@@ -195,16 +210,146 @@ function shareLinkFiles(request) {
                             (extension) => `xs/english-v1/${lexicon}.${extension}`));
 }
 
-function lexicaReply(id) {
+function wordmapSupported(entry) {
+  return entry.distribution === "english" && Boolean(entry.kwgSha256) &&
+         memoryMaximumMB >= WORDMAP_MEMORY_MB;
+}
+
+function wordmapPath(name) {
+  return `${DATA_ROOT}/lexica/${name}.wmp`;
+}
+
+function openWordmaps() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(WORDMAP_DATABASE, 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore("metadata", {keyPath: "lexicon"});
+      request.result.createObjectStore("files");
+    };
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("Another tab holds the word maps."));
+    request.onsuccess = () => resolve(request.result);
+  });
+}
+
+// Runs `perform` in one transaction over both stores and resolves with what
+// it returns once the transaction completes. Storage may be unavailable
+// (private windows), which callers treat as having no saved maps.
+async function wordmapTransaction(mode, perform) {
+  const db = await openWordmaps();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(["metadata", "files"], mode);
+      const result = {};
+      perform(tx, result);
+      tx.oncomplete = () => resolve(result.value);
+      tx.onabort = () => reject(tx.error || new Error("The word map store failed."));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+// The lexica with a saved word map from the KWG this site serves.
+async function savedWordmaps() {
+  try {
+    const records = await wordmapTransaction("readonly", (tx, result) => {
+      const request = tx.objectStore("metadata").getAll();
+      request.onsuccess = () => { result.value = request.result; };
+    });
+    return new Set((records || [])
+                       .filter((record) => lexiconEntry(record.lexicon)?.kwgSha256 ===
+                                           record.kwgSha256)
+                       .map((record) => record.lexicon));
+  } catch (error) {
+    return new Set();
+  }
+}
+
+async function saveWordmap(entry, bytes) {
+  await wordmapTransaction("readwrite", (tx) => {
+    tx.objectStore("metadata").put(
+        {lexicon: entry.name, kwgSha256: entry.kwgSha256, bytes: bytes.byteLength});
+    tx.objectStore("files").put(new Blob([bytes]), entry.name);
+  });
+}
+
+async function readWordmap(entry) {
+  const record = await wordmapTransaction("readonly", (tx, result) => {
+    const metadata = tx.objectStore("metadata").get(entry.name);
+    const file = tx.objectStore("files").get(entry.name);
+    file.onsuccess = () => {
+      result.value = {metadata: metadata.result, file: file.result};
+    };
+  });
+  if (!record?.file || record.metadata?.kwgSha256 !== entry.kwgSha256) {
+    return null;
+  }
+  const data = record.file instanceof Blob ? await record.file.arrayBuffer()
+                                           : record.file;
+  return new Uint8Array(data);
+}
+
+// Puts the lexicon's saved word map where -wmp auto finds it.
+async function installWordmap(name) {
+  const entry = lexiconEntry(name);
+  if (!wordmaps || !entry || !wordmapSupported(entry) ||
+      installedWordmaps.has(name)) {
+    return;
+  }
+  try {
+    const bytes = await readWordmap(entry);
+    if (bytes) {
+      Module.FS_mkdirTree(`${DATA_ROOT}/lexica`);
+      Module.FS_writeFile(wordmapPath(name), bytes);
+      installedWordmaps.add(name);
+    }
+  } catch (error) {
+    console.warn(`Could not load the ${name} word map: ${error.message}`);
+  }
+}
+
+function removeInstalledWordmaps() {
+  for (const name of installedWordmaps) {
+    try {
+      Module.FS_unlink(wordmapPath(name));
+    } catch (error) {
+      // Already gone.
+    }
+  }
+  installedWordmaps.clear();
+}
+
+// After a word map build finishes, keeps the map in IndexedDB. A failure to
+// save loses nothing but the next visit's map.
+async function keepBuiltWordmap(reply) {
+  const status = JSON.parse(reply);
+  if (!wordmapBuilding || status.lexicon !== wordmapBuilding || !status.finished) {
+    return;
+  }
+  wordmapBuilding = null;
+  if (status.buildError || status.table !== "wordmap") {
+    return;
+  }
+  const entry = lexiconEntry(status.lexicon);
+  installedWordmaps.add(status.lexicon);
+  try {
+    await saveWordmap(entry, Module.FS_readFile(wordmapPath(status.lexicon)));
+  } catch (error) {
+    console.warn(`Could not keep the ${status.lexicon} word map: ${error.message}`);
+  }
+}
+
+async function lexicaReply(id) {
+  const saved = await savedWordmaps();
   return JSON.stringify({
     id,
     lexica: manifest.lexica.map((entry) => ({
       name: entry.name,
       distribution: entry.distribution,
-      // Word maps don't fit the browser's memory for every lexicon; the web
-      // build plays without them for now.
-      hasWordmap: false,
-      wordmapSupported: false,
+      hasWordmap: wordmapSupported(entry) &&
+                  (saved.has(entry.name) || installedWordmaps.has(entry.name)),
+      wordmapSupported: wordmapSupported(entry),
     })),
   });
 }
@@ -223,11 +368,26 @@ async function handle(line) {
   const id = request.id;
   try {
     if (request.type === "lexica") {
-      postLine(lexicaReply(id));
+      postLine(await lexicaReply(id));
+      return;
+    }
+    if (request.type === "buildWordmap" &&
+        (request.table === "rit" || !wordmapSupported(lexiconEntry(request.lexicon) || {}))) {
+      postLine(JSON.stringify(
+          {id, error: "This browser builds word maps for English lexica only."}));
       return;
     }
     if (typeof request.lexicon === "string" && request.lexicon) {
       await ensureLexicon(request.lexicon, request.type === "buildWordmap");
+      if (request.type !== "buildWordmap") {
+        await installWordmap(request.lexicon);
+      }
+    }
+    if (request.type === "configure" && typeof request.wmp === "string") {
+      wordmaps = request.wmp !== "false";
+      if (!wordmaps) {
+        removeInstalledWordmaps();
+      }
     }
     if (request.type === "xs") {
       await loadFiles(shareLinkFiles(request));
@@ -238,7 +398,7 @@ async function handle(line) {
     if (request.type === "configure" && Number.isInteger(request.threads)) {
       threads = Math.max(1, Math.min(MAX_THREADS, request.threads));
     }
-    if (request.type === "analyze") {
+    if (request.type === "analyze" || request.type === "buildWordmap") {
       // Pthreads start from this thread's event loop, so the pool must hold
       // every worker the analysis will ask for before it starts.
       await Module.warmThreads(threads + SPARE_THREADS);
@@ -247,13 +407,23 @@ async function handle(line) {
       return;
     }
     requestRunning = true;
+    let reply;
     try {
-      postLine(callWithString(Module._magpie_engine_request, line));
+      reply = callWithString(Module._magpie_engine_request, line);
+      postLine(reply);
+      if (request.type === "buildWordmap" && !JSON.parse(reply).error) {
+        wordmapBuilding = request.lexicon;
+      }
       if (typeof request.lexicon === "string" && request.lexicon) {
         releaseHeldLexica();
       }
     } finally {
       requestRunning = false;
+    }
+    if (request.type === "wordmapStatus") {
+      // Requests after this one wait for the save, so a lexica request the
+      // finished build prompts sees the saved map.
+      await keepBuiltWordmap(reply);
     }
   } catch (error) {
     if (fatal || error instanceof WebAssembly.RuntimeError) {

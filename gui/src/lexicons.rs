@@ -100,6 +100,10 @@ const DOWNLOAD_POLL_MS: u64 = 250;
 /// it built came from: a word map holds no record of its own (D45).
 const WORDMAPS_FILE: &str = "wordmaps.json";
 
+/// The lexicon whose word map the browser is building, saved until the
+/// build ends: a page that stops mid-build leaves it behind (D3).
+const WORDMAP_BUILD_FILE: &str = "wordmap-building";
+
 fn built_wordmaps() -> BTreeMap<String, String> {
     crate::platform::load_text(WORDMAPS_FILE)
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -134,7 +138,44 @@ impl AppState {
             config.budget.rack_info_table = magpie_client::types::TablePolicy::Auto;
         }
         config.budget.opening_book = !crate::platform::WEB && self.settings.read().opening_book;
+        if crate::platform::WEB && self.settings.read().web_wordmaps {
+            config.budget.wordmap = magpie_client::types::TablePolicy::Auto;
+        }
         config
+    }
+
+    /// Turns the browser's word maps on or off (D3), in the running engine
+    /// too, and lists the lexica again to show which have one.
+    pub fn set_web_wordmaps(mut self, on: bool) {
+        self.settings.write().web_wordmaps = on;
+        let Some(engine) = self.engine() else { return };
+        let budget = self.engine_config().budget;
+        spawn_forever(async move {
+            if let Err(error) = engine.configure(&budget).await {
+                self.report(error);
+            }
+            self.refresh_lexica().await;
+        });
+    }
+
+    /// A word map build that was running when the page last closed may have
+    /// stopped it, out of memory: word maps go off, and the user is told.
+    pub(crate) fn check_wordmap_build_crash(mut self) {
+        if !crate::platform::WEB {
+            return;
+        }
+        let building = crate::platform::load_text(WORDMAP_BUILD_FILE).unwrap_or_default();
+        if building.is_empty() {
+            return;
+        }
+        crate::platform::save_text(WORDMAP_BUILD_FILE, "");
+        if self.settings.read().web_wordmaps {
+            self.settings.write().web_wordmaps = false;
+            self.report(format!(
+                "The page stopped while building the {building} word map, so word maps are off. \
+                 This device may not have the memory for them."
+            ));
+        }
     }
 
     /// Turns the rack info table on or off (D13), in the running engine too.
@@ -282,6 +323,9 @@ impl AppState {
             table: if rack_info_table { "rit" } else { "wordmap" }.into(),
             ..WordmapStatus::default()
         }));
+        if crate::platform::WEB {
+            crate::platform::save_text(WORDMAP_BUILD_FILE, &name);
+        }
         spawn_forever(async move {
             let started = if rack_info_table {
                 engine.build_rack_info_table(&name).await
@@ -290,6 +334,9 @@ impl AppState {
             };
             if let Err(error) = started {
                 self.wordmap_build.set(None);
+                if crate::platform::WEB {
+                    crate::platform::save_text(WORDMAP_BUILD_FILE, "");
+                }
                 self.report(format!("Couldn't build the {name} {what}: {error}"));
                 return;
             }
@@ -303,6 +350,9 @@ impl AppState {
                 }
             };
             self.wordmap_build.set(None);
+            if crate::platform::WEB {
+                crate::platform::save_text(WORDMAP_BUILD_FILE, "");
+            }
             match status {
                 Ok(WordmapStatus {
                     build_error: Some(error),
