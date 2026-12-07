@@ -44,6 +44,7 @@
 #include "../ent/game_history.h"
 #include "../ent/heat_map.h"
 #include "../ent/inference_args.h"
+#include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
 #include "../ent/klv.h"
 #include "../ent/klv_csv.h"
@@ -278,6 +279,11 @@ struct Config {
   int endgame_tt_bingo_bonus;
   SimResults *sim_results;
   InferenceResults *inference_results;
+  // -icarry: whether a softmax inference carries over what the opponent's
+  // earlier plays said about the tiles they kept (see inference_carry.h),
+  // and the tables of the game history's inferences.
+  bool inference_carry;
+  InferenceCarry *inference_carry_tables;
   EndgameResults *endgame_results;
   PegPoll *peg_poll;
   // Held by status while it draws the game, and by a solve while it updates the
@@ -1883,6 +1889,20 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
     *text = "Specifies the maximum equity loss for an opponent's play when "
             "running an inference.";
     break;
+  case ARG_TOKEN_INFERENCE_CARRY:
+    usages[0] = "<true_or_false>";
+    examples[0] = "false";
+    *text = "Specifies whether an inference carries over what the opponent's "
+            "earlier plays said. Each play says something about the tiles "
+            "kept from it, which are most of the next rack. The racks of the "
+            "play inferred are then weighed by how likely the play before "
+            "made the tiles kept from it, back to the opponent's last play "
+            "of a whole rack, as well as by the play itself. Only softmax "
+            "inferences carry over ('inftemps' or 'inftemp'). An inference "
+            "from a game history infers the earlier plays it has not yet "
+            "inferred; one given the play directly carries nothing over. On "
+            "by default.";
+    break;
   case ARG_TOKEN_P1_INFERENCE_MARGIN:
   case ARG_TOKEN_P2_INFERENCE_MARGIN:
     usages[0] = "<inference_equity_margin>";
@@ -3193,6 +3213,7 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_P1_INFERENCE_TEMPERATURES:
     case ARG_TOKEN_P2_INFERENCE_TEMPERATURES:
     case ARG_TOKEN_INFERENCE_MARGIN:
+    case ARG_TOKEN_INFERENCE_CARRY:
     case ARG_TOKEN_P1_INFERENCE_MARGIN:
     case ARG_TOKEN_P2_INFERENCE_MARGIN:
       add_inference_help_arg(arg_token, usages, examples, &text);
@@ -4390,6 +4411,10 @@ void config_fill_infer_args(const Config *config, bool use_game_history,
                   target_known_rack, nontarget_known_rack);
   args->temperature = config->inference_temperature;
   config_set_inference_temperatures(config, args);
+  // The tables follow the game history, so only its inferences use them.
+  args->carry = config->inference_carry && use_game_history
+                    ? config->inference_carry_tables
+                    : NULL;
 }
 
 // Use target_index < 0 to infer using the game history
@@ -6153,6 +6178,7 @@ void config_fill_autoplay_args(const Config *config,
             : config->max_num_display_plays;
   }
   autoplay_args->use_game_pairs = config_get_use_game_pairs(config);
+  autoplay_args->inference_carry = config->inference_carry;
   autoplay_args->human_readable = config_get_human_readable(config);
   autoplay_args->print_boards = config->print_boards;
   autoplay_args->print_results = !config->contribute_task;
@@ -15654,6 +15680,12 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     config->eq_margin_inference = double_to_equity(eq_margin_inference_double);
   }
 
+  config_load_bool(config, ARG_TOKEN_INFERENCE_CARRY, &config->inference_carry,
+                   error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   const char *new_eq_margin_movegen =
       config_get_parg_value(config, ARG_TOKEN_MOVEGEN_MARGIN, 0);
   if (new_eq_margin_movegen) {
@@ -18111,6 +18143,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_P1_INFERENCE_TEMPERATURES, "inftemps1", 1, 1);
   arg(ARG_TOKEN_P2_INFERENCE_TEMPERATURES, "inftemps2", 1, 1);
   arg(ARG_TOKEN_INFERENCE_MARGIN, "imargin", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_CARRY, "icarry", 1, 1);
   arg(ARG_TOKEN_MOVEGEN_MARGIN, "mmargin", 1, 1);
   arg(ARG_TOKEN_USE_GAME_PAIRS, "gp", 1, 1);
   arg(ARG_TOKEN_USE_SMALL_PLAYS, "sp", 1, 1);
@@ -18315,6 +18348,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->p2_inference_temperature =
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
   config->eq_margin_inference = int_to_equity(CONFIG_DEFAULT_INFERENCE_MARGIN);
+  config->inference_carry = true;
   config->eq_margin_movegen = int_to_equity(CONFIG_DEFAULT_EQ_MARGIN);
   config->min_play_iterations = CONFIG_DEFAULT_MIN_PLAY_ITERATIONS;
   config->max_iterations = CONFIG_DEFAULT_MAX_ITERATIONS;
@@ -18456,6 +18490,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->endgame_tt_bingo_bonus = config->bingo_bonus;
   config->sim_results = sim_results_create(config->cutoff);
   config->inference_results = inference_results_create(NULL);
+  config->inference_carry_tables = inference_carry_create();
   config->endgame_results = endgame_results_create();
   config->autoplay_results = autoplay_results_create();
   config->conversion_results = conversion_results_create();
@@ -18493,6 +18528,7 @@ void config_destroy(Config *config) {
   free(config->added_moves_new);
   sim_results_destroy(config->sim_results);
   inference_results_destroy(config->inference_results);
+  inference_carry_destroy(config->inference_carry_tables);
   endgame_results_destroy(config->endgame_results);
   peg_checkpoint_destroy(config->peg_checkpoint);
   board_destroy(config->peg_outcomes_board);
@@ -19205,6 +19241,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
             config, sb, arg_token,
             equity_to_double(config->p2_inference_temperature));
       }
+      break;
+    case ARG_TOKEN_INFERENCE_CARRY:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->inference_carry);
       break;
     case ARG_TOKEN_INFERENCE_MARGIN:
       if (config->eq_margin_inference !=
