@@ -25,7 +25,8 @@
 //   gcgHeader  gcg, fallbackLexicon -> lexicon, lexiconFromHeader, players
 //   generate   gcg, lexicon, eventIndex, rack, count -> moves, rack
 //   analyze    kind "sim", gcg, lexicon, eventIndex, rack, plies, iterations,
-//              numPlays, seconds, seed -> started, or queued when an
+//              numPlays, seconds, seed (0 iterations or seconds: no limit)
+//              -> started, or queued when an
 //              analysis is running: that one is stopped, and this one starts
 //              once it finishes (replacing any request already queued)
 //   stop       -> stopping (also cancels a queued analyze)

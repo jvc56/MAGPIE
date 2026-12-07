@@ -46,6 +46,10 @@ enum {
   MAGPIE_ENGINE_MAX_RACK_LENGTH = 128,
 };
 
+// A sim with no iteration limit runs until stopped or out of time; the engine
+// needs some limit, so it gets one no sim reaches.
+static const int64_t unlimited_sim_iterations = 1000000000000LL;
+
 typedef enum {
   ANALYSIS_KIND_NONE,
   ANALYSIS_KIND_SIM,
@@ -790,8 +794,9 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   char *command = get_formatted_string(
       "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld -seed "
       "%lld",
-      plies, num_plays, (long long)iterations, (long long)seconds,
-      (long long)seed);
+      plies, num_plays,
+      (long long)(iterations > 0 ? iterations : unlimited_sim_iterations),
+      (long long)seconds, (long long)seed);
   const cmd_exit_code started = magpie_run_async(engine->analysis, command);
   free(command);
   if (started != MAGPIE_SUCCESS) {

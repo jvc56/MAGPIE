@@ -63,4 +63,74 @@ impl Distribution {
     pub fn total_tiles(&self) -> u32 {
         self.letters.iter().map(|entry| entry.count).sum()
     }
+
+    /// The tiles a player hasn't seen: the distribution less the board and
+    /// the player's own rack, in the distribution's order, with counts.
+    pub fn unseen(&self, position: &crate::Position, own_rack: &[String]) -> Vec<(String, u32)> {
+        let mut counts: Vec<(String, u32)> = self
+            .letters
+            .iter()
+            .map(|entry| {
+                (
+                    crate::display_letter(&entry.letter).to_string(),
+                    entry.count,
+                )
+            })
+            .collect();
+        let mut take = |letter: &str| {
+            // The board gives blanks as "?"; rack letters are upper case.
+            let letter = crate::display_letter(letter).to_uppercase();
+            if let Some(entry) = counts.iter_mut().find(|(name, _)| *name == letter) {
+                entry.1 = entry.1.saturating_sub(1);
+            }
+        };
+        for letter in position.board_letters() {
+            take(letter);
+        }
+        for letter in own_rack {
+            take(letter);
+        }
+        counts.retain(|(_, count)| *count > 0);
+        counts
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_unseen_tiles() {
+        let distribution = Distribution {
+            name: "tiny".into(),
+            letters: vec![
+                DistributionLetter {
+                    letter: "?".into(),
+                    blank: String::new(),
+                    count: 1,
+                    score: 0,
+                    vowel: false,
+                },
+                DistributionLetter {
+                    letter: "A".into(),
+                    blank: "a".into(),
+                    count: 3,
+                    score: 1,
+                    vowel: true,
+                },
+                DistributionLetter {
+                    letter: "[NY]".into(),
+                    blank: "[ny]".into(),
+                    count: 1,
+                    score: 10,
+                    vowel: false,
+                },
+            ],
+        };
+        let cgp = "[NY]a13/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0";
+        let position = crate::Position::from_cgp(cgp, 0, None).unwrap();
+        let unseen = distribution.unseen(&position, &["A".to_string()]);
+        assert_eq!(unseen, vec![("A".to_string(), 2)]);
+        assert_eq!(distribution.tile_score("NY", false), 10);
+    }
 }

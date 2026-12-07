@@ -1,0 +1,24 @@
+[package]
+name = "magpie-dioxus"
+description = "MAGPIE's desktop and web app"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+dioxus = { version = "=0.7.10" }
+magpie-client = { path = "../api/magpie-client", default-features = false }
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+default = ["desktop"]
+desktop = ["dioxus/desktop", "magpie-client/native"]
+web = ["dioxus/web"]
+# The canned engine, for UI work without the C engine.
+mock = ["magpie-client/mock"]
+
+[profile.release]
+opt-level = 3

@@ -1,0 +1,11 @@
+[application]
+name = "magpie-dioxus"
+default_platform = "desktop"
+asset_dir = "assets"
+
+[web.app]
+title = "MAGPIE"
+
+[bundle]
+identifier = "io.github.jvc56.magpie"
+publisher = "MAGPIE"

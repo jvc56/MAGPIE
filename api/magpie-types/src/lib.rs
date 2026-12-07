@@ -18,7 +18,8 @@ pub use analysis::{
 pub use config::{EngineBudget, EngineConfig, TablePolicy};
 pub use error::EngineError;
 pub use game::{
-    ChallengeRule, GameAction, GameRecord, GameUpdate, GcgHeader, HeaderPlayer, PositionSnapshot,
+    ChallengeRule, EventSummary, GameAction, GameRecord, GameUpdate, GcgHeader, HeaderPlayer,
+    PositionSnapshot,
 };
 pub use letters::{display_letter, split_letters};
 pub use lexicon::{Distribution, DistributionLetter, LexiconInfo};

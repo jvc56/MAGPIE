@@ -1,0 +1,491 @@
+//! App state (§6.2): signals the components read, and the actions that
+//! change them through the engine.
+
+use dioxus::prelude::*;
+use magpie_client::types::{
+    split_letters, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
+    LexiconInfo, Move, Position, SimParams,
+};
+use magpie_client::{AnalysisHandle, Engine};
+use std::rc::Rc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Choices,
+    History,
+    Settings,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Dialog {
+    NewGame,
+    OpenGcg,
+    ExportGcg,
+    About,
+}
+
+/// A ranked candidate: static, or with its sim statistics.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice {
+    pub mv: Move,
+    pub win_pct: Option<f64>,
+    pub sim_equity: Option<f64>,
+    pub rollouts: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SimStatus {
+    pub running: bool,
+    pub iterations: u64,
+    pub seconds: f64,
+    /// How the last sim ended, when it has.
+    pub ended: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub lexicon: String,
+    pub plies: u32,
+    pub num_plays: u32,
+    /// 0: until stopped.
+    pub sim_seconds: u64,
+    pub players: [String; 2],
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            lexicon: "CSW24".into(),
+            plies: 2,
+            num_plays: 15,
+            sim_seconds: 0,
+            players: ["Player 1".into(), "Player 2".into()],
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct AppState {
+    pub engine: Signal<Option<Engine>>,
+    pub engine_error: Signal<Option<String>>,
+    pub message: Signal<Option<String>>,
+    pub busy: Signal<bool>,
+    pub lexica: Signal<Vec<LexiconInfo>>,
+    pub distribution: Signal<Option<Distribution>>,
+    /// The lexicon `distribution` belongs to.
+    pub distribution_lexicon: Signal<String>,
+    pub record: Signal<Option<GameRecord>>,
+    /// The position shown: before event `cursor`.
+    pub cursor: Signal<usize>,
+    /// The rack of the player on turn at the cursor, as typed or recorded.
+    pub rack: Signal<String>,
+    pub move_text: Signal<String>,
+    pub choices: Signal<Vec<Choice>>,
+    pub selected: Signal<Option<usize>>,
+    pub analysis: Signal<Option<Rc<AnalysisHandle>>>,
+    pub sim: Signal<SimStatus>,
+    pub settings: Signal<Settings>,
+    pub tab: Signal<Tab>,
+    pub dialog: Signal<Option<Dialog>>,
+    pub shuffle_seed: Signal<u64>,
+    pub sim_seed: Signal<u64>,
+}
+
+impl AppState {
+    pub fn new() -> AppState {
+        AppState {
+            engine: Signal::new(None),
+            engine_error: Signal::new(None),
+            message: Signal::new(None),
+            busy: Signal::new(false),
+            lexica: Signal::new(Vec::new()),
+            distribution: Signal::new(None),
+            distribution_lexicon: Signal::new(String::new()),
+            record: Signal::new(None),
+            cursor: Signal::new(0),
+            rack: Signal::new(String::new()),
+            move_text: Signal::new(String::new()),
+            choices: Signal::new(Vec::new()),
+            selected: Signal::new(None),
+            analysis: Signal::new(None),
+            sim: Signal::new(SimStatus::default()),
+            settings: Signal::new(Settings::default()),
+            tab: Signal::new(Tab::Choices),
+            dialog: Signal::new(None),
+            shuffle_seed: Signal::new(0),
+            sim_seed: Signal::new(0),
+        }
+    }
+
+    /// The position at the cursor.
+    pub fn position(&self) -> Option<Position> {
+        let record = self.record.read();
+        record.as_ref()?.position(*self.cursor.read()).ok()
+    }
+
+    fn engine(&self) -> Option<Engine> {
+        self.engine.read().clone()
+    }
+
+    fn report(mut self, error: impl ToString) {
+        self.message.set(Some(error.to_string()));
+    }
+
+    /// Shows the record at `cursor`, with the rack it records for the
+    /// player on turn, and clears the choices.
+    pub fn go_to(mut self, cursor: usize) {
+        self.stop_analysis();
+        let count = self
+            .record
+            .read()
+            .as_ref()
+            .map_or(0, GameRecord::event_count);
+        let cursor = cursor.min(count);
+        self.cursor.set(cursor);
+        let rack = self
+            .position()
+            .map(|position| position.racks[position.on_turn].concat())
+            .unwrap_or_default();
+        self.rack.set(rack);
+        self.choices.set(Vec::new());
+        self.selected.set(None);
+        self.move_text.set(String::new());
+        self.sim.set(SimStatus::default());
+    }
+
+    fn set_record(mut self, record: GameRecord, cursor: usize) {
+        let lexicon = record.lexicon.clone();
+        let lexicon_changed = *self.distribution_lexicon.read() != lexicon;
+        self.record.set(Some(record));
+        self.go_to(cursor);
+        if lexicon_changed {
+            self.distribution_lexicon.set(lexicon.clone());
+            self.distribution.set(None);
+            self.load_distribution(lexicon);
+        }
+    }
+
+    fn load_distribution(mut self, lexicon: String) {
+        let Some(engine) = self.engine() else { return };
+        spawn(async move {
+            match engine.distribution(&lexicon).await {
+                Ok(distribution) => self.distribution.set(Some(distribution)),
+                Err(error) => self.report(error),
+            }
+        });
+    }
+
+    pub fn connect(mut self) {
+        spawn(async move {
+            match Engine::connect(crate::platform::engine_config()).await {
+                Ok(engine) => {
+                    self.engine.set(Some(engine.clone()));
+                    match engine.lexica().await {
+                        Ok(lexica) => {
+                            let preferred = self.settings.read().lexicon.clone();
+                            if !lexica.iter().any(|lexicon| lexicon.name == preferred) {
+                                if let Some(first) = lexica.first() {
+                                    self.settings.write().lexicon = first.name.clone();
+                                }
+                            }
+                            self.lexica.set(lexica);
+                            self.new_game();
+                        }
+                        Err(error) => self.report(error),
+                    }
+                }
+                Err(error) => self.engine_error.set(Some(error.to_string())),
+            }
+        });
+    }
+
+    pub fn new_game(mut self) {
+        let Some(engine) = self.engine() else { return };
+        let settings = self.settings.read().clone();
+        self.busy.set(true);
+        spawn(async move {
+            let players = [settings.players[0].as_str(), settings.players[1].as_str()];
+            match engine.new_game(&settings.lexicon, players).await {
+                Ok(record) => self.set_record(record, 0),
+                Err(error) => self.report(error),
+            }
+            self.busy.set(false);
+        });
+    }
+
+    pub fn open_gcg(mut self, text: String) {
+        let Some(engine) = self.engine() else { return };
+        let fallback = self.settings.read().lexicon.clone();
+        self.busy.set(true);
+        spawn(async move {
+            match engine.import_gcg(&text, &fallback, None).await {
+                Ok(record) => {
+                    let end = record.event_count();
+                    self.set_record(record, end);
+                    self.dialog.set(None);
+                }
+                Err(error) => self.report(error),
+            }
+            self.busy.set(false);
+        });
+    }
+
+    pub fn generate(mut self) {
+        let Some(engine) = self.engine() else { return };
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        self.stop_analysis();
+        let at = *self.cursor.read();
+        let rack = self.rack.read().clone();
+        let count = self.settings.read().num_plays.max(15);
+        self.busy.set(true);
+        spawn(async move {
+            let opts = GenOpts {
+                rack: (!rack.is_empty()).then_some(rack),
+                count,
+            };
+            match engine.generate(&record, at, &opts).await {
+                Ok(moves) => {
+                    self.choices.set(
+                        moves
+                            .into_iter()
+                            .map(|mv| Choice {
+                                mv,
+                                win_pct: None,
+                                sim_equity: None,
+                                rollouts: 0,
+                            })
+                            .collect(),
+                    );
+                    self.selected.set(None);
+                    self.tab.set(Tab::Choices);
+                }
+                Err(error) => self.report(error),
+            }
+            self.busy.set(false);
+        });
+    }
+
+    pub fn simulate(mut self) {
+        let Some(engine) = self.engine() else { return };
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        let at = *self.cursor.read();
+        let rack = self.rack.read().clone();
+        let settings = self.settings.read().clone();
+        let params = SimParams {
+            plies: settings.plies,
+            iterations: 0,
+            seconds: settings.sim_seconds,
+            num_plays: settings.num_plays,
+            seed: next_seed(self.sim_seed),
+            rack: (!rack.is_empty()).then_some(rack),
+        };
+        let handle = Rc::new(engine.analyze(&record, at, &AnalysisRequest::Sim(params)));
+        let events = handle.events();
+        self.analysis.set(Some(Rc::clone(&handle)));
+        self.sim.set(SimStatus {
+            running: true,
+            ..SimStatus::default()
+        });
+        self.tab.set(Tab::Choices);
+        spawn(async move {
+            while let Ok(event) = events.recv().await {
+                // A newer analysis owns the panel now.
+                let current = self
+                    .analysis
+                    .read()
+                    .as_ref()
+                    .is_some_and(|running| Rc::ptr_eq(running, &handle));
+                if !current {
+                    return;
+                }
+                let finished = event.is_final();
+                self.show_analysis_event(event);
+                if finished {
+                    self.analysis.set(None);
+                    return;
+                }
+            }
+        });
+    }
+
+    fn show_analysis_event(mut self, event: AnalysisEvent) {
+        let snapshot = match &event {
+            AnalysisEvent::Snapshot(snapshot) => Some(snapshot.clone()),
+            AnalysisEvent::Finished(result) => Some(result.snapshot.clone()),
+            AnalysisEvent::Stopped(Some(result)) => Some(result.snapshot.clone()),
+            _ => None,
+        };
+        if let Some(snapshot) = snapshot {
+            let selected_move = self.selected.read().and_then(|index| {
+                self.choices
+                    .read()
+                    .get(index)
+                    .map(|choice| choice.mv.ucgi.clone())
+            });
+            let choices: Vec<Choice> = snapshot
+                .plays
+                .into_iter()
+                .map(|play| Choice {
+                    mv: play.mv,
+                    win_pct: Some(play.win_pct),
+                    sim_equity: Some(play.sim_equity),
+                    rollouts: play.rollouts,
+                })
+                .collect();
+            let selected = selected_move
+                .and_then(|ucgi| choices.iter().position(|choice| choice.mv.ucgi == ucgi));
+            self.choices.set(choices);
+            self.selected.set(selected);
+            let mut sim = self.sim.write();
+            sim.iterations = snapshot.iterations;
+            sim.seconds = snapshot.seconds;
+        }
+        let ended = match event {
+            AnalysisEvent::Finished(_) => Some("Simulation finished".to_string()),
+            AnalysisEvent::Stopped(Some(_)) => Some("Simulation stopped".to_string()),
+            AnalysisEvent::Stopped(None) => {
+                Some("Simulation stopped before it had results".to_string())
+            }
+            AnalysisEvent::Failed(error) => {
+                self.report(&error);
+                Some("Simulation failed".to_string())
+            }
+            _ => None,
+        };
+        if let Some(ended) = ended {
+            let mut sim = self.sim.write();
+            sim.running = false;
+            sim.ended = Some(ended);
+        }
+    }
+
+    pub fn stop_analysis(mut self) {
+        if let Some(handle) = self.analysis.read().as_ref() {
+            handle.stop();
+        }
+        if self.analysis.read().is_some() {
+            self.analysis.set(None);
+            let mut sim = self.sim.write();
+            sim.running = false;
+            sim.ended = Some("Simulation stopped".into());
+        }
+    }
+
+    /// Commits the typed move, or else the selected choice.
+    pub fn commit(mut self) {
+        let Some(engine) = self.engine() else { return };
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        let typed = self.move_text.read().trim().to_string();
+        let mv = if typed.is_empty() {
+            match self.selected_choice() {
+                Some(choice) => choice.mv.ucgi,
+                None => {
+                    self.report("Type a move, or pick one of the choices.");
+                    return;
+                }
+            }
+        } else {
+            typed
+        };
+        self.stop_analysis();
+        let at = *self.cursor.read();
+        let rack = self.rack.read().clone();
+        self.busy.set(true);
+        spawn(async move {
+            let action = GameAction::Commit {
+                at,
+                rack,
+                mv,
+                note: String::new(),
+            };
+            match engine.apply(&record, &action).await {
+                Ok(update) => {
+                    if !update.warning.trim().is_empty() {
+                        self.report(update.warning.trim());
+                    }
+                    let end = update.record.event_count();
+                    self.set_record(update.record, end);
+                }
+                Err(error) => self.report(error),
+            }
+            self.busy.set(false);
+        });
+    }
+
+    pub fn challenge(self) {
+        let Some(engine) = self.engine() else { return };
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        let at = *self.cursor.read();
+        spawn(async move {
+            match engine.apply(&record, &GameAction::Challenge { at }).await {
+                Ok(update) => {
+                    let end = update.record.event_count();
+                    self.set_record(update.record, end);
+                }
+                Err(error) => self.report(error),
+            }
+        });
+    }
+
+    /// Saves the note on the event that led to the cursor's position.
+    pub fn save_note(mut self, note: String) {
+        let Some(engine) = self.engine() else { return };
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        let at = *self.cursor.read();
+        if at == 0 {
+            self.report("Select an event before adding a note.");
+            return;
+        }
+        spawn(async move {
+            match engine.apply(&record, &GameAction::Note { at, note }).await {
+                Ok(update) => {
+                    // Keep the same position in view.
+                    self.record.set(Some(update.record));
+                }
+                Err(error) => self.report(error),
+            }
+        });
+    }
+
+    pub fn selected_choice(&self) -> Option<Choice> {
+        let index = (*self.selected.read())?;
+        self.choices.read().get(index).cloned()
+    }
+
+    /// The rack's letters in their shuffled order.
+    pub fn rack_letters(&self) -> Vec<String> {
+        let mut letters = split_letters(&self.rack.read());
+        let seed = *self.shuffle_seed.read();
+        if seed != 0 {
+            let mut state = seed;
+            for index in (1..letters.len()).rev() {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                letters.swap(index, (state % (index as u64 + 1)) as usize);
+            }
+        }
+        letters
+    }
+}
+
+/// A fresh, nonzero value from a counter (no clock on the web's wasm32).
+pub fn next_seed(mut counter: Signal<u64>) -> u64 {
+    let next = counter
+        .read()
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407)
+        | 1;
+    counter.set(next);
+    next
+}

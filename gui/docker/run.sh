@@ -4,7 +4,7 @@
 # The repository is mounted at /src; caches go to .gui-docker-cache/.
 set -eu
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-image=magpie-gui-toolchain:2
+image=magpie-gui-toolchain:3
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   docker build -t "$image" "$repo/gui/docker"
 fi

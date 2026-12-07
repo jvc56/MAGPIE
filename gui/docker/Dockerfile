@@ -24,6 +24,10 @@ ARG DX_VERSION=0.7.10
 RUN cargo install dioxus-cli --version ${DX_VERSION} --locked --root /usr/local \
     && rm -rf /opt/cargo/registry /opt/cargo/git
 
+# For driving the app in UI checks under Xvfb.
+RUN apt-get update && apt-get install -y --no-install-recommends xdotool \
+    && rm -rf /var/lib/apt/lists/*
+
 # Cargo's registry and dx's downloads (wasm-bindgen, wasm-opt) go under the
 # mounted cache folder, so they persist between runs.
 ENV HOME=/cache/home CARGO_HOME=/cache/cargo

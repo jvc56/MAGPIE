@@ -1,0 +1,79 @@
+use crate::state::AppState;
+use dioxus::prelude::*;
+
+#[component]
+pub fn SettingsPanel() -> Element {
+    let state = use_context::<AppState>();
+    let mut settings = state.settings;
+    let current = settings.read().clone();
+    let lexica = state.lexica.read().clone();
+    rsx! {
+        div { class: "settings",
+            label {
+                "Lexicon for new games"
+                select {
+                    value: "{current.lexicon}",
+                    onchange: move |event| settings.write().lexicon = event.value(),
+                    for lexicon in lexica {
+                        option { value: "{lexicon.name}", selected: lexicon.name == current.lexicon, "{lexicon.name}" }
+                    }
+                }
+            }
+            label {
+                "Sim plies"
+                input {
+                    r#type: "number",
+                    min: "1",
+                    max: "10",
+                    value: "{current.plies}",
+                    oninput: move |event| {
+                        if let Ok(plies) = event.value().parse::<u32>() {
+                            settings.write().plies = plies.clamp(1, 10);
+                        }
+                    },
+                }
+            }
+            label {
+                "Plays to simulate"
+                input {
+                    r#type: "number",
+                    min: "1",
+                    max: "100",
+                    value: "{current.num_plays}",
+                    oninput: move |event| {
+                        if let Ok(count) = event.value().parse::<u32>() {
+                            settings.write().num_plays = count.clamp(1, 100);
+                        }
+                    },
+                }
+            }
+            label {
+                "Stop sims after (seconds, 0: never)"
+                input {
+                    r#type: "number",
+                    min: "0",
+                    value: "{current.sim_seconds}",
+                    oninput: move |event| {
+                        if let Ok(seconds) = event.value().parse::<u64>() {
+                            settings.write().sim_seconds = seconds;
+                        }
+                    },
+                }
+            }
+            label {
+                "Player 1"
+                input {
+                    value: "{current.players[0]}",
+                    oninput: move |event| settings.write().players[0] = event.value(),
+                }
+            }
+            label {
+                "Player 2"
+                input {
+                    value: "{current.players[1]}",
+                    oninput: move |event| settings.write().players[1] = event.value(),
+                }
+            }
+        }
+    }
+}

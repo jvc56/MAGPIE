@@ -1,0 +1,93 @@
+use crate::state::AppState;
+use dioxus::prelude::*;
+
+#[component]
+pub fn ChoicesPanel() -> Element {
+    let state = use_context::<AppState>();
+    let mut selected = state.selected;
+    let mut move_text = state.move_text;
+    let sim = state.sim.read().clone();
+    let choices = state.choices.read().clone();
+    let simulated = choices.iter().any(|choice| choice.win_pct.is_some());
+    let current = *selected.read();
+    let settings = state.settings.read().clone();
+    rsx! {
+        if sim.running || sim.ended.is_some() {
+            div { class: "sim-status",
+                div { class: "grow",
+                    div { class: "strong",
+                        if sim.running { "Simulating…" } else { "{sim.ended.clone().unwrap_or_default()}" }
+                    }
+                    div { class: "muted small",
+                        "{settings.plies} plies · {sim.iterations} iterations · {sim.seconds:.1} s"
+                    }
+                }
+                if sim.running {
+                    button {
+                        disabled: true,
+                        title: "Pausing a sim comes with the engine's pause support",
+                        "Pause"
+                    }
+                    button { onclick: move |_| state.stop_analysis(), "Stop" }
+                }
+            }
+        }
+        if choices.is_empty() {
+            div { class: "empty",
+                p { "No choices yet." }
+                p { class: "muted small",
+                    "Set the rack, then Generate choices to rank moves by static equity, or Simulate to rank them by win chance."
+                }
+            }
+        } else {
+            div { class: "table-scroll",
+                table { class: "choices",
+                    thead {
+                        tr {
+                            th { "Play" }
+                            th { class: "num", "Score" }
+                            th { class: "num", "Leave" }
+                            th { class: "num", if simulated { "Equity" } else { "Valuation" } }
+                            if simulated {
+                                th { class: "num", "Win %" }
+                            }
+                        }
+                    }
+                    tbody {
+                        for (index, choice) in choices.into_iter().enumerate() {
+                            {
+                                let valuation = choice.sim_equity.unwrap_or(choice.mv.equity);
+                                let ucgi = choice.mv.ucgi.clone();
+                                rsx! {
+                                    tr {
+                                        key: "{choice.mv.ucgi}",
+                                        class: if current == Some(index) { "selected" } else { "" },
+                                        "aria-selected": current == Some(index),
+                                        onclick: move |_| {
+                                            if *selected.read() == Some(index) {
+                                                selected.set(None);
+                                            } else {
+                                                selected.set(Some(index));
+                                                move_text.set(String::new());
+                                            }
+                                        },
+                                        ondoubleclick: move |_| {
+                                            move_text.set(ucgi.clone());
+                                        },
+                                        td { class: "mono", "{choice.mv.text}" }
+                                        td { class: "num", "{choice.mv.score}" }
+                                        td { class: "num mono", "{choice.mv.leave}" }
+                                        td { class: "num", "{valuation:.1}" }
+                                        if let Some(win) = choice.win_pct {
+                                            td { class: "num strong", "{win:.1}%" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

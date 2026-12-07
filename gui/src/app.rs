@@ -1,0 +1,148 @@
+use crate::components::{
+    board::Board,
+    choices::ChoicesPanel,
+    dialogs::Dialogs,
+    history::HistoryPanel,
+    rack::RackBar,
+    settings::SettingsPanel,
+    side::SidePanel,
+    toolbar::{MenuBar, Toolbar},
+    StatusBar,
+};
+use crate::state::{AppState, Tab};
+use dioxus::prelude::*;
+
+const MAIN_CSS: Asset = asset!("/assets/main.css");
+
+/// The Quackle-style layout (D58): a tabbed panel on the left, the board in
+/// the middle, scores, unseen tiles and notes on the right. Narrow screens
+/// stack them (CSS).
+#[component]
+pub fn App() -> Element {
+    let state = use_context_provider(AppState::new);
+    use_hook(move || state.connect());
+    rsx! {
+        document::Title { "MAGPIE" }
+        document::Meta { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" }
+        document::Stylesheet { href: MAIN_CSS }
+        div { class: "app",
+            MenuBar {}
+            Toolbar {}
+            EngineBanner {}
+            div { class: "workspace",
+                LeftPanel {}
+                section { class: "center",
+                    MoveBox {}
+                    Board {}
+                    RackBar {}
+                }
+                SidePanel {}
+            }
+            StatusBar {}
+            Dialogs {}
+        }
+    }
+}
+
+#[component]
+fn EngineBanner() -> Element {
+    let state = use_context::<AppState>();
+    let mut message = state.message;
+    let engine_error = state.engine_error.read().clone();
+    let current = message.read().clone();
+    rsx! {
+        if let Some(error) = engine_error {
+            div { class: "banner error", role: "alert",
+                "The engine couldn't start: {error}"
+            }
+        }
+        if let Some(text) = current {
+            div { class: "banner", role: "status",
+                span { "{text}" }
+                button { class: "link", onclick: move |_| message.set(None), "Dismiss" }
+            }
+        }
+    }
+}
+
+#[component]
+fn LeftPanel() -> Element {
+    let state = use_context::<AppState>();
+    let mut tab = state.tab;
+    let current = *tab.read();
+    let tabs = [
+        (Tab::Choices, "Choices"),
+        (Tab::History, "History"),
+        (Tab::Settings, "Settings"),
+    ];
+    rsx! {
+        section { class: "panel left",
+            div { class: "tabs", role: "tablist",
+                for (id, label) in tabs {
+                    button {
+                        role: "tab",
+                        class: if current == id { "tab active" } else { "tab" },
+                        "aria-selected": current == id,
+                        onclick: move |_| tab.set(id),
+                        "{label}"
+                    }
+                }
+            }
+            match current {
+                Tab::Choices => rsx! { ChoicesPanel {} },
+                Tab::History => rsx! { HistoryPanel {} },
+                Tab::Settings => rsx! { SettingsPanel {} },
+            }
+        }
+    }
+}
+
+#[component]
+fn MoveBox() -> Element {
+    let state = use_context::<AppState>();
+    let mut move_text = state.move_text;
+    let selected = state.selected_choice();
+    let placeholder = selected
+        .as_ref()
+        .map_or("8D RETAINS".to_string(), |choice| choice.mv.text.clone());
+    let ended = state
+        .record
+        .read()
+        .as_ref()
+        .is_some_and(|record| record.ended);
+    let at_end = state
+        .record
+        .read()
+        .as_ref()
+        .is_some_and(|record| *state.cursor.read() == record.event_count());
+    let label = if at_end { "Commit" } else { "Commit here" };
+    rsx! {
+        form {
+            class: "move-box",
+            onsubmit: move |event| {
+                event.prevent_default();
+                state.commit();
+            },
+            label { r#for: "move", "Move: position and word (8D RETAINS), \"exch\" and tiles, or \"pass\"" }
+            div { class: "row",
+                input {
+                    id: "move",
+                    class: "mono",
+                    autocomplete: "off",
+                    spellcheck: "false",
+                    placeholder: "{placeholder}",
+                    value: "{move_text}",
+                    disabled: ended,
+                    oninput: move |event| move_text.set(event.value()),
+                }
+                button {
+                    class: "primary",
+                    r#type: "submit",
+                    disabled: ended || *state.busy.read(),
+                    title: if at_end { "Record this move" } else { "Record this move here, replacing the later moves" },
+                    "{label}"
+                }
+            }
+        }
+    }
+}
