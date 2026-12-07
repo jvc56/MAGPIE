@@ -49,3 +49,9 @@ tags
 PR_DESCRIPTION.md
 PR_TITLE.txt
 SPEEDUP_NOTES.md
+
+# The GUI (gui/docker/run.sh caches, Cargo build output)
+.gui-docker-cache/
+gui/target/
+gui/target-docker/
+api/target/

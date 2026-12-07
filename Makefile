@@ -96,7 +96,7 @@ OBJ_ROOT := obj
 # portable_release additionally keys on its target: the whole point of that
 # flavor is that the target is fixed, so changing it has to recompile rather
 # than relink objects built for the old one.
-ifeq ($(BUILD),portable_release)
+ifneq ($(filter portable_release gui_core,$(BUILD)),)
 OBJ_DIR := $(OBJ_ROOT)/$(OBJ_TARGET_PREFIX)$(BUILD)-$(PORTABLE_MARCH)-$(OBJ_CC)-b$(BOARD_DIM)-r$(RACK_SIZE)
 else
 OBJ_DIR := $(OBJ_ROOT)/$(OBJ_TARGET_PREFIX)$(BUILD)-$(OBJ_CC)-b$(BOARD_DIM)-r$(RACK_SIZE)
@@ -273,6 +273,10 @@ pgo_use_flags := -fprofile-instr-use=$(PGO_PROFILE) \
                  -Wno-profile-instr-unprofiled
 cflags.pgo_use := $(cflags.no_pgo_release) $(pgo_use_flags)
 cflags.test_pgo_use := $(cflags.test_no_pgo_release) $(pgo_use_flags)
+# The GUI's engine library (api/magpie-sys builds it with `make core_lib
+# BUILD=gui_core`): the portable instruction set, so the desktop app runs where
+# the released command line does, and no LTO, so Rust's linker can link it.
+cflags.gui_core := -O3 -march=$(PORTABLE_MARCH) -DNDEBUG -Wall -Wno-trigraphs -fPIC $(align_cflags)
 # Shared library flavor: release optimization plus -fPIC, no sanitizers
 cflags.lib := -O3 -flto -march=native -DNDEBUG -Wall -Wno-trigraphs -fPIC $(align_cflags)
 lflags.cov := --coverage
@@ -304,7 +308,7 @@ CFLAGS := ${cflags.${BUILD}}
 # `magpie builders` and recorded by birdtest beside every derived-file hash.
 # See src/def/builder_defs.h for why a hash is only meaningful together with
 # the build that produced it.
-ifeq ($(BUILD),portable_release)
+ifneq ($(filter portable_release gui_core,$(BUILD)),)
 BUILD_TARGET := $(PORTABLE_MARCH)
 else ifneq ($(findstring -march=native,${cflags.${BUILD}}),)
 BUILD_TARGET := native
@@ -479,7 +483,7 @@ else ifeq ($(TUI_FLAVOR)$(TUI_PGO),release1)
     TUI_PGO_CC := $(if $(PGO_CC_USABLE),$(PGO_CC))
 endif
 
-.PHONY: all clean iwyu release leavegen_pgo_release pgo pgo_sim pgo_peg word_frequencies \
+.PHONY: all clean iwyu release core_lib core_lib_path leavegen_pgo_release pgo pgo_sim pgo_peg word_frequencies \
 	pgo_toolchain_check \
 	pgo_eg peg_eg pgo_workload prepare_data libmagpie examples magpie_tui \
 	magpie_tui_test
@@ -488,6 +492,19 @@ all: magpie magpie_test
 
 libmagpie_core.a: $(OBJ_SRC)
 	ar rcs $@ $^
+
+# The engine as a static library in this flavor's object folder, where builds
+# for two targets or flavors can't overwrite each other. core_lib_path prints
+# where it goes.
+CORE_LIB := $(OBJ_DIR)/libmagpie_core.a
+core_lib: $(CORE_LIB)
+
+$(CORE_LIB): $(OBJ_SRC)
+	$(RM) $@
+	$(AR) rcs $@ $^
+
+core_lib_path:
+	@echo $(CORE_LIB)
 
 # Shared library for embedding magpie; the API surface is src/impl/cmd_api.h
 # and only magpie_* symbols are exported. Re-invokes make with BUILD=lib so

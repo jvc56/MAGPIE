@@ -16,6 +16,8 @@
 //   hello      -> protocol, version
 //   configure  wmp, rit ("auto" or "none"), threads, inference, census
 //   lexica     -> lexica: [{name, distribution, hasWordmap, wordmapSupported}]
+//   distribution lexicon -> name, letters: [{letter, blank, count, score,
+//              vowel}], the blank first
 //   game       action (import, commit, note, challenge, deal, liveMove,
 //              liveChallenge), gcg, lexicon, eventIndex, rack, move, note,
 //              cgp, seed, player, challengeRule -> result (the game's record,
@@ -23,12 +25,16 @@
 //   gcgHeader  gcg, fallbackLexicon -> lexicon, lexiconFromHeader, players
 //   generate   gcg, lexicon, eventIndex, rack, count -> moves, rack
 //   analyze    kind "sim", gcg, lexicon, eventIndex, rack, plies, iterations,
-//              numPlays, seconds, seed -> started
-//   stop       -> stopping
+//              numPlays, seconds, seed -> started, or queued when an
+//              analysis is running: that one is stopped, and this one starts
+//              once it finishes (replacing any request already queued)
+//   stop       -> stopping (also cancels a queued analyze)
 //   pause      paused -> paused
 // Events:
 //   {event: "snapshot", id, kind, iterations, seconds, plays: [...]}
 //   {event: "finished", id, kind, stopped, valid, error?, plays: [...]}
+//   A queued analyze that never started finishes with no plays: stopped when
+//   replaced or cancelled, or with an error when it could not start.
 
 #include "../def/cmd_api_defs.h"
 

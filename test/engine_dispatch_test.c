@@ -81,6 +81,15 @@ static void test_engine_requests(MagpieEngine *engine) {
                    "\"inference\":false}",
                    "{\"id\":4}");
 
+  assert_reply_has(
+      engine, "{\"id\":3,\"type\":\"distribution\",\"lexicon\":\"CSW21\"}",
+      "{\"letter\":\"?\",\"blank\":\"\",\"count\":2,\"score\":0,"
+      "\"vowel\":false},{\"letter\":\"A\",\"blank\":\"a\",\"count\":9,"
+      "\"score\":1,\"vowel\":true}");
+  assert_reply_has(engine,
+                   "{\"id\":3,\"type\":\"distribution\",\"lexicon\":\"../x\"}",
+                   "\"error\":");
+
   char *header = request_with_game("{\"id\":5,\"type\":\"gcgHeader\"",
                                    ",\"fallbackLexicon\":\"NWL23\"}");
   assert_reply_has(engine, header,
@@ -151,8 +160,6 @@ static void test_engine_sim(MagpieEngine *engine) {
       "\"iterations\":200,\"seed\":3",
       "}");
   assert_reply_has(engine, analyze, "{\"id\":20,\"started\":true}");
-  // One analysis at a time.
-  assert_reply_has(engine, analyze, "\"error\":");
   // Game requests run beside it.
   char *generate = request_with_game(
       "{\"id\":21,\"type\":\"generate\",\"lexicon\":\"CSW21\","
@@ -189,6 +196,52 @@ static void test_engine_sim(MagpieEngine *engine) {
   free(finished);
   assert_reply_has(engine, "{\"id\":24,\"type\":\"stop\"}",
                    "\"stopping\":false");
+
+  // An analyze while one runs stops it and starts once it has finished; a
+  // later one replaces a queued one.
+  char *first_sim = request_with_game(
+      "{\"id\":30,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":100000000,\"seed\":3",
+      "}");
+  assert_reply_has(engine, first_sim, "\"started\":true");
+  free(first_sim);
+  char *replaced = request_with_game(
+      "{\"id\":31,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":100,\"seed\":4",
+      "}");
+  assert_reply_has(engine, replaced, "{\"id\":31,\"queued\":true}");
+  free(replaced);
+  char *queued = request_with_game(
+      "{\"id\":32,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":100,\"seed\":5",
+      "}");
+  assert_reply_has(engine, queued, "{\"id\":32,\"queued\":true}");
+  free(queued);
+  bool saw_30 = false;
+  bool saw_31 = false;
+  bool saw_32 = false;
+  for (int poll_idx = 0; poll_idx < ENGINE_TEST_POLL_LIMIT && !saw_32;
+       poll_idx++) {
+    events = magpie_engine_poll(engine);
+    if (has_substring(events, "\"event\":\"finished\",\"id\":30,")) {
+      assert(has_substring(events, "\"stopped\":true"));
+      saw_30 = true;
+    }
+    if (has_substring(events, "\"event\":\"finished\",\"id\":31,")) {
+      saw_31 = true;
+    }
+    if (has_substring(events, "\"event\":\"finished\",\"id\":32,")) {
+      assert(saw_30 && saw_31);
+      assert(has_substring(events, "\"winPct\":"));
+      saw_32 = true;
+    }
+    free(events);
+    ctime_nap(0.05);
+  }
+  assert(saw_32);
   // The handle runs the next analysis after a stopped one.
   assert_reply_has(engine, analyze, "\"started\":true");
   free(analyze);

@@ -69,6 +69,13 @@ struct MagpieEngine {
   int64_t analysis_id;
   bool stop_requested;
   int64_t last_snapshot_ns;
+  // An analyze request that came while an analysis ran: the running one is
+  // stopped, and poll starts this one when it finishes.
+  char *pending_analyze;
+  int64_t pending_id;
+  // Events produced outside poll (a pending request replaced or cancelled),
+  // comma-separated, for the next poll.
+  StringBuilder *queued_events;
 };
 
 void magpie_engine_process_setup(void) {
@@ -90,6 +97,9 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->analysis_id = 0;
   engine->stop_requested = false;
   engine->last_snapshot_ns = 0;
+  engine->pending_analyze = NULL;
+  engine->pending_id = 0;
+  engine->queued_events = string_builder_create();
   return engine;
 }
 
@@ -102,6 +112,8 @@ void magpie_engine_destroy(MagpieEngine *engine) {
   free(engine->data_paths);
   free(engine->wmp);
   free(engine->rit);
+  free(engine->pending_analyze);
+  string_builder_destroy(engine->queued_events);
   free(engine);
 }
 
@@ -358,6 +370,69 @@ static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
   error_stack_destroy(errors);
 }
 
+// The letter distribution of a lexicon: each letter in the distribution's own
+// order, the blank first, with its blank-designated form, count, score and
+// whether it is a vowel. Multi-character letters are bracketed, as in CGP.
+static void request_distribution(const MagpieEngine *engine,
+                                 const JsonValue *request, StringBuilder *reply,
+                                 int64_t id) {
+  const char *lexicon = json_get_string_or_null(request, "lexicon");
+  if (!lexicon_name_is_safe(lexicon)) {
+    write_error_reply(reply, id, "Invalid lexicon.");
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  char *ld_name = ld_get_default_name_from_lexicon_name(lexicon, errors);
+  LetterDistribution *ld = error_stack_is_empty(errors)
+                               ? ld_create(engine->data_paths, ld_name, errors)
+                               : NULL;
+  if (!error_stack_is_empty(errors)) {
+    char *message = error_stack_get_string_and_reset(errors);
+    write_error_reply(reply, id, message);
+    free(message);
+  } else {
+    bool first = true;
+    json_write_object_start(reply);
+    json_write_int_field(reply, "id", id, &first);
+    json_write_string_field(reply, "name", ld_name, &first);
+    json_write_array_start(reply, "letters", &first);
+    StringBuilder *letter = string_builder_create();
+    for (int ml = 0; ml < ld_get_size(ld); ml++) {
+      if (ml > 0) {
+        string_builder_add_char(reply, ',');
+      }
+      bool letter_first = true;
+      json_write_object_start(reply);
+      string_builder_clear(letter);
+      string_builder_add_user_visible_letter(letter, ld, (MachineLetter)ml);
+      json_write_string_field(reply, "letter", string_builder_peek(letter),
+                              &letter_first);
+      string_builder_clear(letter);
+      if (ml != BLANK_MACHINE_LETTER) {
+        string_builder_add_user_visible_letter(
+            letter, ld, get_blanked_machine_letter((MachineLetter)ml));
+      }
+      json_write_string_field(reply, "blank", string_builder_peek(letter),
+                              &letter_first);
+      json_write_int_field(reply, "count", ld_get_dist(ld, (MachineLetter)ml),
+                           &letter_first);
+      json_write_int_field(reply, "score",
+                           equity_to_int(ld_get_score(ld, (MachineLetter)ml)),
+                           &letter_first);
+      json_write_raw_key(reply, "vowel", &letter_first);
+      string_builder_add_string(
+          reply, ld_get_is_vowel(ld, (MachineLetter)ml) ? "true" : "false");
+      json_write_object_end(reply);
+    }
+    string_builder_destroy(letter);
+    json_write_array_end(reply);
+    json_write_object_end(reply);
+  }
+  ld_destroy(ld);
+  free(ld_name);
+  error_stack_destroy(errors);
+}
+
 typedef struct GameActionName {
   const char *name;
   BrowserGameAction action;
@@ -607,10 +682,57 @@ static void reply_with_handle_error(MagpieEngine *engine, StringBuilder *reply,
   free(message);
 }
 
+// An analysis that ends without running: a pending request that was replaced
+// or stopped (error NULL), or one that could not start.
+static void queue_unstarted_event(MagpieEngine *engine, int64_t id,
+                                  const char *error) {
+  if (string_builder_length(engine->queued_events) > 0) {
+    string_builder_add_char(engine->queued_events, ',');
+  }
+  bool first = true;
+  StringBuilder *sb = engine->queued_events;
+  json_write_object_start(sb);
+  json_write_string_field(sb, "event", "finished", &first);
+  json_write_int_field(sb, "id", id, &first);
+  json_write_string_field(sb, "kind", "sim", &first);
+  json_write_raw_key(sb, "stopped", &first);
+  string_builder_add_string(sb, error ? "false" : "true");
+  json_write_raw_key(sb, "valid", &first);
+  string_builder_add_string(sb, "false");
+  if (error) {
+    json_write_string_field(sb, "error", error, &first);
+  }
+  json_write_array_start(sb, "plays", &first);
+  json_write_array_end(sb);
+  json_write_object_end(sb);
+}
+
+static void drop_pending_analyze(MagpieEngine *engine) {
+  if (!engine->pending_analyze) {
+    return;
+  }
+  queue_unstarted_event(engine, engine->pending_id, NULL);
+  free(engine->pending_analyze);
+  engine->pending_analyze = NULL;
+  engine->pending_id = 0;
+}
+
 static void request_analyze(MagpieEngine *engine, const JsonValue *request,
-                            StringBuilder *reply, int64_t id) {
+                            const char *request_json, StringBuilder *reply,
+                            int64_t id) {
   if (analysis_is_running(engine)) {
-    write_error_reply(reply, id, "An analysis is already running.");
+    // Stop the running analysis; poll starts this one once it has finished.
+    drop_pending_analyze(engine);
+    engine->pending_analyze = string_duplicate(request_json);
+    engine->pending_id = id;
+    engine->stop_requested = true;
+    magpie_stop_current_command(engine->analysis);
+    bool first = true;
+    json_write_object_start(reply);
+    json_write_int_field(reply, "id", id, &first);
+    json_write_raw_key(reply, "queued", &first);
+    string_builder_add_string(reply, "true");
+    json_write_object_end(reply);
     return;
   }
   Config *config = cmd_api_get_config(engine->analysis);
@@ -690,6 +812,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
 
 static void request_stop(MagpieEngine *engine, StringBuilder *reply,
                          int64_t id) {
+  drop_pending_analyze(engine);
   const bool running = analysis_is_running(engine);
   if (running) {
     engine->stop_requested = true;
@@ -735,6 +858,8 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_configure(engine, request, reply, id);
     } else if (strings_equal(type, "lexica")) {
       request_lexica(engine, reply, id);
+    } else if (strings_equal(type, "distribution")) {
+      request_distribution(engine, request, reply, id);
     } else if (strings_equal(type, "game")) {
       request_game(engine, request, reply, id);
     } else if (strings_equal(type, "gcgHeader")) {
@@ -742,7 +867,7 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
     } else if (strings_equal(type, "generate")) {
       request_generate(engine, request, reply, id);
     } else if (strings_equal(type, "analyze")) {
-      request_analyze(engine, request, reply, id);
+      request_analyze(engine, request, request_json, reply, id);
     } else if (strings_equal(type, "stop")) {
       request_stop(engine, reply, id);
     } else if (strings_equal(type, "pause")) {
@@ -772,10 +897,43 @@ static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
   write_sim_plays(sb, cmd_api_get_config(engine->analysis), &first);
 }
 
+// Starts the analyze request that waited for the last analysis to finish.
+static void start_pending_analyze(MagpieEngine *engine) {
+  if (!engine->pending_analyze) {
+    return;
+  }
+  char *request_json = engine->pending_analyze;
+  const int64_t id = engine->pending_id;
+  engine->pending_analyze = NULL;
+  engine->pending_id = 0;
+  ErrorStack *errors = error_stack_create();
+  JsonValue *request = json_parse(request_json, errors);
+  StringBuilder *reply = string_builder_create();
+  request_analyze(engine, request, request_json, reply, id);
+  if (!analysis_is_running(engine)) {
+    JsonValue *parsed = json_parse(string_builder_peek(reply), errors);
+    const char *message =
+        parsed ? json_get_string_or_null(parsed, "error") : NULL;
+    queue_unstarted_event(engine, id,
+                          message ? message : "The analysis could not start.");
+    json_destroy(parsed);
+  }
+  string_builder_destroy(reply);
+  json_destroy(request);
+  error_stack_destroy(errors);
+  free(request_json);
+}
+
 char *magpie_engine_poll(MagpieEngine *engine) {
   StringBuilder *events = string_builder_create();
   string_builder_add_char(events, '[');
   bool first_event = true;
+  if (string_builder_length(engine->queued_events) > 0) {
+    string_builder_add_string(events,
+                              string_builder_peek(engine->queued_events));
+    string_builder_clear(engine->queued_events);
+    first_event = false;
+  }
   if (analysis_is_running(engine)) {
     const magpie_thread_status status =
         magpie_get_thread_status(engine->analysis);
@@ -802,6 +960,7 @@ char *magpie_engine_poll(MagpieEngine *engine) {
       json_write_object_end(events);
       engine->analysis_kind = ANALYSIS_KIND_NONE;
       engine->analysis_id = 0;
+      start_pending_analyze(engine);
     } else {
       const int64_t now = ctimer_monotonic_ns();
       if (now - engine->last_snapshot_ns >=
