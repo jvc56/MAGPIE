@@ -248,13 +248,28 @@ void magpie_stop_current_command(Magpie *mp) {
 
 // The command name is immutable until this command has been joined.
 // cppcheck-suppress constParameterPointer
+// The commands whose workers stop at thread_control_search_checkpoint.
+static bool command_is_pausable(const char *command) {
+  static const char *const pausable_commands[] = {
+      "peg",      "endgame",   "simulate",   "rsimulate",
+      "snoprune", "gsimulate", "rgsimulate", "infer",
+  };
+  for (size_t command_idx = 0;
+       command_idx < sizeof(pausable_commands) / sizeof(pausable_commands[0]);
+       command_idx++) {
+    if (strings_equal(command, pausable_commands[command_idx])) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool magpie_set_search_paused(Magpie *mp, bool paused) {
   if (!mp || !mp->config) {
     return false;
   }
   const char *command = config_get_current_exec_name(mp->config);
-  if (!command ||
-      (!strings_equal(command, "peg") && !strings_equal(command, "endgame"))) {
+  if (!command || !command_is_pausable(command)) {
     return false;
   }
   return thread_control_set_paused(config_get_thread_control(mp->config),

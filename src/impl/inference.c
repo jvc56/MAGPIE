@@ -913,6 +913,8 @@ void iterate_through_all_possible_leaves(Inference *inference,
       }
       if (inference->current_rack_index + 1 ==
           inference->claimed_rack_index + inference->claim_size) {
+        // A pause holds the worker between claims; it holds no lock here.
+        (void)thread_control_search_checkpoint(inference->thread_control);
         claim_next_racks(inference);
       }
     }

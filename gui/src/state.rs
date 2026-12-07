@@ -91,6 +91,8 @@ pub struct SimStatus {
     /// An endgame's depth searched, and whether it searched to the end.
     pub depth: i32,
     pub searched_out: bool,
+    /// Paused in place; the engine keeps its results.
+    pub paused: bool,
     /// How the last sim ended, when it has.
     pub ended: Option<String>,
 }
@@ -526,6 +528,17 @@ impl AppState {
             sim.running = false;
             sim.ended = Some(ended);
         }
+    }
+
+    /// Pauses the running analysis in place, or resumes it.
+    pub fn toggle_pause(mut self) {
+        let paused = !self.sim.read().paused;
+        if let Some(handle) = self.analysis.read().as_ref() {
+            handle.set_paused(paused);
+        } else {
+            return;
+        }
+        self.sim.write().paused = paused;
     }
 
     pub fn stop_analysis(mut self) {

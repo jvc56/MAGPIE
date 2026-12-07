@@ -1703,7 +1703,7 @@ static inline void sim_unpruned_to_winner(BAIWorkerArgs *bai_worker_args) {
       bai_options->parent_worker_thread_index + bai_worker_args->thread_index;
   const uint64_t winner_count =
       sync_data->arm_data[sync_data->avoid_prune_best_arm_idx].num_samples;
-  while (thread_control_get_status(sync_data->thread_control) !=
+  while (thread_control_search_checkpoint(sync_data->thread_control) !=
          THREAD_CONTROL_STATUS_USER_INTERRUPT) {
     const int arm_index = get_avoid_prune_next_idx(sync_data, winner_count);
     if (arm_index < 0) {
@@ -1829,6 +1829,8 @@ static inline void bai_worker_round_loop(BAIWorkerArgs *bai_worker_args,
         unsigned char *record = speculation->record;
         cpthread_mutex_unlock(&sync_data->mutex);
         bai_sched_idle_end(worker_stats);
+        // A pause holds the worker here, outside the mutex.
+        (void)thread_control_search_checkpoint(thread_control);
         const int64_t sample_start_ns = bai_sched_now();
         const double sample = rvs_sample_with_seed(
             rvs, (uint64_t)arm_index, seed, rvs_thread_index, NULL, record);
@@ -1849,6 +1851,9 @@ static inline void bai_worker_round_loop(BAIWorkerArgs *bai_worker_args,
     }
     cpthread_mutex_unlock(&sync_data->mutex);
     bai_sched_idle_end(worker_stats);
+    // A pause holds the worker here, outside the mutex, with its claim. The
+    // workers waiting on work_available wait on until it resumes.
+    (void)thread_control_search_checkpoint(thread_control);
     const int num_sampled = bai_worker_sample_claim(
         worker_stats, bai_worker_args, &claim, sample_values, &abandoned);
     if (!abandoned) {

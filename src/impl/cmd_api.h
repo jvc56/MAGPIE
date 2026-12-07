@@ -130,8 +130,11 @@ char *magpie_get_last_command_output(const Magpie *mp);
 // Signals the currently running command to stop.
 void magpie_stop_current_command(Magpie *mp);
 
-// Cooperatively pause/resume an active PEG or endgame command, preserving its
+// Cooperatively pause/resume an active PEG, endgame, sim (simulate,
+// rsimulate, snoprune, gsimulate, rgsimulate) or infer command, preserving its
 // search state. Returns false for other commands or when no command is running.
+// A sim's LAMC search and census table builds have no checkpoints, so they run
+// to their end before its workers pause.
 // Polling remains nonblocking; await still waits for completion. Stop also
 // wakes paused workers. Intended for untimed analysis: existing deadlines are
 // wall clock deadlines and are not extended by a pause.

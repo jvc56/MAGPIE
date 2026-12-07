@@ -17,7 +17,9 @@ pub fn ChoicesPanel() -> Element {
             div { class: "sim-status",
                 div { class: "grow",
                     div { class: "strong",
-                        if sim.running {
+                        if sim.running && sim.paused {
+                            "Paused"
+                        } else if sim.running {
                             if sim.kind == AnalysisKind::Endgame { "Solving the endgame…" } else { "Simulating…" }
                         } else {
                             "{sim.ended.clone().unwrap_or_default()}"
@@ -38,12 +40,10 @@ pub fn ChoicesPanel() -> Element {
                     }
                 }
                 if sim.running {
-                    if sim.kind == AnalysisKind::Sim {
-                        button {
-                            disabled: true,
-                            title: "Pausing a sim comes with the engine's pause support",
-                            "Pause"
-                        }
+                    button {
+                        title: "Pause in place; Resume carries on from the same results",
+                        onclick: move |_| state.toggle_pause(),
+                        if sim.paused { "Resume" } else { "Pause" }
                     }
                     button { onclick: move |_| state.stop_analysis(), "Stop" }
                 }

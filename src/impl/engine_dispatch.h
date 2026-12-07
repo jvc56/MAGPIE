@@ -32,7 +32,9 @@
 //              analysis is running: that one is stopped, and this one starts
 //              once it finishes (replacing any request already queued)
 //   stop       -> stopping (also cancels a queued analyze)
-//   pause      paused -> paused
+//   pause      paused -> paused (false when nothing runs). A sim or endgame
+//              pauses in place: its workers stop at their next checkpoint and
+//              keep their results; a stop or a new analyze still ends it.
 // Events:
 //   {event: "snapshot", id, kind, ...results}
 //   {event: "finished", id, kind, stopped, valid, error?, ...results}
