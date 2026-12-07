@@ -38,6 +38,7 @@
 #include "../ent/data_filepaths.h"
 #include "../ent/endgame_results.h"
 #include "../ent/eqnet.h"
+#include "bingo_split.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
@@ -788,6 +789,14 @@ void config_game_update(const Config *config, Game *game) {
 //  - The config is loaded
 // Gives each of the game's players its equity net, if any (see -eqnet).
 static void config_apply_eqnets(const Config *config) {
+  // Research (lab/eqnet): the bingo split's settings (bingo_split.h).
+  ErrorStack *split_error_stack = error_stack_create();
+  bingo_split_init(config->data_paths, split_error_stack);
+  if (!error_stack_is_empty(split_error_stack)) {
+    error_stack_print_and_reset(split_error_stack);
+    log_fatal("could not load the table MAGPIE_SPLIT_NOB names");
+  }
+  error_stack_destroy(split_error_stack);
   if (!config->game) {
     return;
   }

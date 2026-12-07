@@ -16,7 +16,10 @@
 #include "../ent/move.h"
 #include "../ent/move_undo.h"
 #include "../ent/player.h"
+#include "../ent/pool_shift.h"
+#include "../ent/rack_value_table.h"
 #include "../ent/rack.h"
+#include "bingo_split.h"
 #include "gameplay.h"
 #include "move_gen.h"
 #include <math.h>
@@ -805,4 +808,114 @@ const Move *eqnet_rerank_top_move(Game *game, const EqNet *eqnet,
     return static_best;
   }
   return move_list_get_move(candidates, best_idx);
+}
+
+// Research (lab/eqnet): the bingo split (bingo_split.h).
+
+double eqnet_rerank_split_board_weight(const Game *game) {
+  EqRerankPosition position;
+  eqnet_rerank_position_load_set(&position, game, EQNET_RERANK_SHIP_INPUTS, 0);
+  return bingo_split_weight(position.before);
+}
+
+// What bingos add to leave's exact value for the player on turn.
+static double rerank_split_added(const Game *game, const PoolShiftTable *table,
+                                 const PoolShiftTable *no_bingo_table,
+                                 const Rack *leave) {
+  const int mover = game_get_player_on_turn_index(game);
+  const Player *player = game_get_player(game, mover);
+  const Rack *opp_rack = player_get_rack(game_get_player(game, 1 - mover));
+  const Bag *bag = game_get_bag(game);
+  const int tiles_on_rack = rack_get_total_letters(player_get_rack(player));
+  const Equity all = pool_shift_get_leave_shift(
+      table, player_get_klv(player), POOL_SHIFT_EXACT_WEIGHT_MILLI,
+      game_get_ld(game), bag, opp_rack, leave, tiles_on_rack,
+      bag_get_letters(bag));
+  const Equity no_bingo = pool_shift_get_leave_shift(
+      no_bingo_table, player_get_klv(player), POOL_SHIFT_EXACT_WEIGHT_MILLI,
+      game_get_ld(game), bag, opp_rack, leave, tiles_on_rack,
+      bag_get_letters(bag));
+  return (double)(all - no_bingo) / 1000.0;
+}
+
+const Move *eqnet_rerank_split_top_move(Game *game, Equity window,
+                                        MoveList *move_list,
+                                        MoveList *candidates, MoveUndo *undo) {
+  const int mover = game_get_player_on_turn_index(game);
+  const Player *player = game_get_player(game, mover);
+  const PoolShiftTable *table = player_get_pool_shift_table(player);
+  const RackValueTable *no_bingo_values = bingo_split_get_no_bingo_values();
+  if (table == NULL || no_bingo_values == NULL ||
+      player_get_pool_shift_weight(player) != POOL_SHIFT_EXACT_WEIGHT_MILLI) {
+    return get_top_equity_move(game, move_list);
+  }
+  const MoveGenArgs args = {
+      .game = game,
+      .move_list = candidates,
+      .move_record_type = MOVE_RECORD_WITHIN_X_EQUITY_OF_BEST,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = window,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&args);
+  const int count = move_list_get_count(candidates);
+  int static_idx = 0;
+  for (int move_idx = 1; move_idx < count; move_idx++) {
+    if (move_get_equity(move_list_get_move(candidates, move_idx)) >
+        move_get_equity(move_list_get_move(candidates, static_idx))) {
+      static_idx = move_idx;
+    }
+  }
+  if (count <= 1) {
+    return get_top_equity_move(game, move_list);
+  }
+  PoolShiftTable no_bingo_table = *table;
+  no_bingo_table.exact_values = no_bingo_values;
+  EqRerankPosition position;
+  eqnet_rerank_position_load_set(&position, game, EQNET_RERANK_SHIP_INPUTS, 0);
+  // The weight the generation valued the leaves with.
+  const double base_weight =
+      bingo_split_player_lags(mover) ? bingo_split_weight(position.before)
+                                     : 1.0;
+  Rack leave_rack;
+  rack_set_dist_size_and_reset(&leave_rack, ld_get_size(position.ld));
+  const double empty_added =
+      rerank_split_added(game, table, &no_bingo_table, &leave_rack);
+  float inputs[EQNET_RERANK_MAX_INPUTS];
+  int best_idx = 0;
+  double best_value = 0;
+  const float *after = inputs + RERANK_CONTEXT_INPUTS +
+                       EQNET_RERANK_BINGO_FEATURES;
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    const Move *move = move_list_get_move(candidates, move_idx);
+    const int move_type = move_get_type(move);
+    rack_copy(&leave_rack, player_get_rack(player));
+    for (int tile_idx = 0; tile_idx < move_get_tiles_length(move);
+         tile_idx++) {
+      const MachineLetter ml = move_get_tile(move, tile_idx);
+      if (move_type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+        if (ml != PLAYED_THROUGH_MARKER) {
+          rack_take_letter(&leave_rack,
+                           get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
+        }
+      } else if (move_type == GAME_EVENT_EXCHANGE) {
+        rack_take_letter(&leave_rack, ml);
+      }
+    }
+    eqnet_rerank_move_inputs(&position, game, move, undo, inputs);
+    const double weight = bingo_split_weight_of(after[1], after[3], after[5]);
+    const double added =
+        rerank_split_added(game, table, &no_bingo_table, &leave_rack);
+    const double value = (double)move_get_equity(move) / 1000.0 +
+                         (weight - base_weight) * (added - empty_added);
+    if (move_idx == 0 || value > best_value) {
+      best_value = value;
+      best_idx = move_idx;
+    }
+  }
+  if (best_idx != static_idx) {
+    return move_list_get_move(candidates, best_idx);
+  }
+  return get_top_equity_move(game, move_list);
 }

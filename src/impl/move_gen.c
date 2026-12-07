@@ -45,6 +45,8 @@
 #include "move_gen_base.h"
 #include "movegen_woadwage.h"
 #include "wmp_move_gen.h"
+#include "bingo_split.h"
+#include "eqnet_rerank.h"
 #include <assert.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -3284,6 +3286,33 @@ gen_load_pool_shift(MoveGen *gen, const Game *game, const Player *player,
                          player_get_pool_shift_weight(player),
                          &gen->player_rack, &gen->own_pool_shift);
     prepared = &gen->own_pool_shift;
+    // Research (lab/eqnet): a player set to blend (bingo_split.h) values
+    // each leave by the bingo windows of the board as it stands.
+    const RackValueTable *no_bingo_values = bingo_split_get_no_bingo_values();
+    if (no_bingo_values != NULL &&
+        bingo_split_player_lags(player_get_index(player)) &&
+        player_get_pool_shift_weight(player) ==
+            POOL_SHIFT_EXACT_WEIGHT_MILLI) {
+      PoolShiftTable no_bingo_table = *table;
+      no_bingo_table.exact_values = no_bingo_values;
+      PoolShiftRack no_bingo_rack;
+      pool_shift_fill_rack(&no_bingo_table, &gen->ld, game_get_bag(game),
+                           &gen->opponent_rack, POOL_SHIFT_EXACT_WEIGHT_MILLI,
+                           &gen->player_rack, &no_bingo_rack);
+      const double weight = eqnet_rerank_split_board_weight(game);
+      PoolShiftRack *own = &gen->own_pool_shift;
+      Equity empty_added = 0;
+      for (int idx = 0; idx < own->count; idx++) {
+        if (own->sizes[idx] == 0) {
+          empty_added = own->shifts[idx] - no_bingo_rack.shifts[idx];
+        }
+      }
+      for (int idx = 0; idx < own->count - 1; idx++) {
+        const Equity added = own->shifts[idx] - no_bingo_rack.shifts[idx];
+        own->shifts[idx] +=
+            (Equity)lround((weight - 1.0) * (double)(added - empty_added));
+      }
+    }
   }
   gen->rack_shift = prepared;
   gen->pool_shift_table = table;

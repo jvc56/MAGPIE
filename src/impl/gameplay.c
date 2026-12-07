@@ -26,6 +26,7 @@
 #include "../str/rack_string.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
+#include "bingo_split.h"
 #include "cgp.h"
 #include "eqnet_rerank.h"
 #include "move_gen.h"
@@ -1012,6 +1013,15 @@ const Move *get_top_move_for_player_on_turn(Game *game, MoveList *move_list,
     const Player *player =
         game_get_player(game, game_get_player_on_turn_index(game));
     const EqNet *eqnet = player_get_eqnet(player);
+    // Research (lab/eqnet): the bingo split's revaluing of the best few
+    // moves (bingo_split.h).
+    if (bingo_split_player_revalues(player_get_index(player)) &&
+        bag_get_letters(game_get_bag(game)) > RACK_SIZE) {
+      return eqnet_rerank_split_top_move(
+          game, double_to_equity(bingo_split_get_window()), move_list,
+          gen_get_rerank_move_list(bingo_split_get_top_k()),
+          gen_get_rerank_undo());
+    }
     if (eqnet != NULL && eqnet_is_rerank_net(eqnet)) {
       const int bag = bag_get_letters(game_get_bag(game));
       // On the empty board the rerank scores more of static's moves (see

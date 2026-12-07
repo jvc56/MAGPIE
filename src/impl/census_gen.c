@@ -11,6 +11,7 @@
 #include "../def/players_data_defs.h"
 #include "../def/rack_defs.h"
 #include "../def/thread_control_defs.h"
+#include "../ent/bag.h"
 #include "../ent/bit_rack.h"
 #include "../ent/board.h"
 #include "../ent/dictionary_word.h"
@@ -29,6 +30,7 @@
 #include "../util/string_util.h"
 #include "census.h"
 #include "census_play_scores.h"
+#include "eqnet_rerank.h"
 #include "gameplay.h"
 #include "kwg_maker.h"
 #include "move_gen.h"
@@ -36,6 +38,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -349,6 +352,40 @@ static void census_value_board(CensusWorker *worker, uint64_t board_index) {
         aux_sums[index].num = round(aux_sums[index].num / aux_sums[index].den);
       }
     }
+  }
+  // Research (lab/eqnet): MAGPIE_CENSUS_BOARD_LOG appends a line a board to
+  // that file: the board's tiles, the bag's, the expected best of a rack
+  // drawn from its pool as played and with no play of the whole rack
+  // scoring, and the mover's bingo-window lane totals. Values the board a
+  // second time, so the census's own output is then the no-bingo one.
+  const char *board_log = getenv("MAGPIE_CENSUS_BOARD_LOG");
+  if (board_log != NULL && board_log[0] != '\0' && !reuse_board) {
+    const double expected_all = worker->sums[0].num / worker->sums[0].den;
+    const uint32_t full_rack_start =
+        census_lattice_get_full_rack_start(shared->lattice);
+    memset(worker->play_scores + full_rack_start, 0,
+           sizeof(Equity) * (lattice_size - full_rack_start));
+    memset(worker->sums, 0, sizeof(CensusSums) * lattice_size);
+    census_apportion(&apportion_args, worker->sums, worker->rack_best);
+    const double expected_no_bingo =
+        worker->sums[0].num / worker->sums[0].den;
+    EqRerankPosition position;
+    eqnet_rerank_position_load_set(&position, worker->game,
+                                   EQNET_RERANK_SHIP_INPUTS, 2);
+    cpthread_mutex_lock(&shared->mutex);
+    FILE *log_file = fopen(board_log, "a");
+    if (log_file != NULL) {
+      fprintf(log_file, "%lu %d %d %d %.1f %.1f", (unsigned long)board_index,
+              board_get_tiles_played(game_get_board(worker->game)),
+              bag_get_letters(game_get_bag(worker->game)),
+              position.unseen_total, expected_all, expected_no_bingo);
+      for (int idx = 0; idx < EQNET_RERANK_LANE_FEATURES; idx++) {
+        fprintf(log_file, " %.5f", position.before[idx]);
+      }
+      fprintf(log_file, "\n");
+      fclose(log_file);
+    }
+    cpthread_mutex_unlock(&shared->mutex);
   }
   // The board's value of each leave, rounded to a millipoint, outside the
   // lock.
