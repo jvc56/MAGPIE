@@ -542,3 +542,44 @@ fn downloads_a_lexicon() {
     block_on(engine.download(&manifest.base_url, manifest.files_for("OSW1"))).unwrap();
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Builds a word map into an empty data folder ahead of the repository's,
+/// where the lexica then report it, and cancels a second build.
+#[test]
+fn builds_a_word_map() {
+    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let folder = std::env::temp_dir().join(format!("magpie-wordmap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut config = desktop_config(vec![
+        folder.to_string_lossy().into_owned(),
+        format!("{repo}/data"),
+    ]);
+    config.engine_executable = Some(env!("CARGO_BIN_EXE_contract-engine").into());
+    config.budget.threads = 2;
+    let engine = block_on(Engine::connect(config)).expect("the engine starts");
+    let wait = || {
+        let deadline = Instant::now() + Duration::from_secs(240);
+        loop {
+            let status = block_on(engine.wordmap_status()).unwrap().unwrap();
+            if status.finished || Instant::now() > deadline {
+                return status;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    block_on(engine.build_wordmap("OSW1")).unwrap();
+    let status = wait();
+    assert_eq!(status.build_error, None, "{status:?}");
+    assert!(folder.join("lexica/OSW1.wmp").is_file());
+    let lexica = block_on(engine.lexica()).unwrap();
+    assert!(lexica
+        .iter()
+        .any(|lexicon| lexicon.name == "OSW1" && lexicon.has_wordmap));
+    block_on(engine.build_wordmap("OSW2")).unwrap();
+    block_on(engine.cancel_wordmap()).unwrap();
+    let status = wait();
+    assert!(status.build_error.is_some(), "{status:?}");
+    assert!(!folder.join("lexica/OSW2.wmp").exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}

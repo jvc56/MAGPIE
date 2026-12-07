@@ -160,7 +160,11 @@ impl MockTransport {
             "downloadStatus" => {
                 json!({"filesDone": 0, "files": 0, "bytesDone": 0, "bytes": 0, "finished": true})
             }
-            "cancelDownload" => json!({}),
+            "cancelDownload" | "cancelWordmap" => json!({}),
+            "buildWordmap" => json!({"started": true}),
+            "wordmapStatus" => {
+                json!({"lexicon": "CSW24", "stage": 4, "completed": 1, "total": 1, "finished": true})
+            }
             "xs" => json!({"error": "The mock engine makes no share links."}),
             "lexica" => json!({"lexica": [
                 {"name": "CSW24", "distribution": "english", "hasWordmap": true, "wordmapSupported": true},

@@ -10,12 +10,14 @@
 #include "../def/game_history_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../ent/bai_result.h"
+#include "../ent/bit_rack.h"
 #include "../ent/board.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/inference_results.h"
+#include "../ent/kwg.h"
 #include "../ent/leave_rack.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
@@ -24,6 +26,7 @@
 #include "../ent/sim_results.h"
 #include "../ent/stats.h"
 #include "../ent/transposition_table.h"
+#include "../ent/wmp.h"
 #include "../str/letter_distribution_string.h"
 #include "../str/move_string.h"
 #include "../str/rack_string.h"
@@ -39,6 +42,7 @@
 #include "exec.h"
 #include "gameplay.h"
 #include "peg.h"
+#include "wmp_maker.h"
 #include "xs_game.h"
 #include "xs_position.h"
 #include <math.h>
@@ -126,6 +130,21 @@ typedef struct DataDownload {
   char *error;
 } DataDownload;
 
+// A word map built from a lexicon's KWG into the first data path, on its
+// own thread.
+typedef struct WordmapBuild {
+  cpthread_t thread;
+  char *lexicon;
+  char *data_paths;
+  char *data_dir;
+  int threads;
+  WMPBuildProgress *progress;
+  // The rest under the mutex.
+  cpthread_mutex_t mutex;
+  bool finished;
+  char *error;
+} WordmapBuild;
+
 struct MagpieEngine {
   char *data_paths;
   // Long commands run on this handle's thread.
@@ -161,6 +180,8 @@ struct MagpieEngine {
   StringBuilder *queued_events;
   // The last data download, running or finished, if any.
   DataDownload *download;
+  // The last word map build, running or finished, if any.
+  WordmapBuild *wordmap;
 };
 
 void magpie_engine_process_setup(void) {
@@ -189,6 +210,7 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->pending_id = 0;
   engine->queued_events = string_builder_create();
   engine->download = NULL;
+  engine->wordmap = NULL;
   return engine;
 }
 
@@ -212,11 +234,26 @@ static void data_download_destroy(DataDownload *download) {
   free(download);
 }
 
+static void wordmap_build_destroy(WordmapBuild *build) {
+  if (!build) {
+    return;
+  }
+  wmp_build_progress_cancel(build->progress);
+  cpthread_join(build->thread);
+  wmp_build_progress_destroy(build->progress);
+  free(build->lexicon);
+  free(build->data_paths);
+  free(build->data_dir);
+  free(build->error);
+  free(build);
+}
+
 void magpie_engine_destroy(MagpieEngine *engine) {
   if (!engine) {
     return;
   }
   data_download_destroy(engine->download);
+  wordmap_build_destroy(engine->wordmap);
   magpie_destroy(engine->analysis);
   browser_game_context_destroy(engine->game);
   free(engine->data_paths);
@@ -1638,6 +1675,155 @@ static void request_cancel_download(const MagpieEngine *engine,
   json_write_object_end(reply);
 }
 
+// Builds the word map and writes it to <data dir>/lexica/<lexicon>.wmp.
+// Returns an error message, or NULL.
+static char *wordmap_build_run(const WordmapBuild *build) {
+  ErrorStack *errors = error_stack_create();
+  char *message = NULL;
+  char *ld_name = ld_get_default_name_from_lexicon_name(build->lexicon, errors);
+  LetterDistribution *ld = error_stack_is_empty(errors)
+                               ? ld_create(build->data_paths, ld_name, errors)
+                               : NULL;
+  KWG *kwg = error_stack_is_empty(errors)
+                 ? kwg_create(build->data_paths, build->lexicon, errors)
+                 : NULL;
+  if (error_stack_is_empty(errors) && !bit_rack_is_compatible_with_ld(ld)) {
+    message = get_formatted_string("%s can't have a word map: its alphabet is "
+                                   "too large.",
+                                   build->lexicon);
+  }
+  WMP *wmp = NULL;
+  if (error_stack_is_empty(errors) && !message) {
+    wmp = make_wmp_from_kwg_with_progress(kwg, ld, build->threads,
+                                          build->progress);
+    if (!wmp) {
+      message = string_duplicate("The word map build was cancelled.");
+    }
+  }
+  if (wmp) {
+    char *folder = get_formatted_string("%s/lexica", build->data_dir);
+    if (!data_fetch_make_directories(folder)) {
+      message = get_formatted_string("Couldn't create %s.", folder);
+    }
+    free(folder);
+    char *filename = message ? NULL
+                             : data_filepaths_get_writable_filename(
+                                   build->data_dir, build->lexicon,
+                                   DATA_FILEPATH_TYPE_WORDMAP, errors);
+    if (filename && error_stack_is_empty(errors)) {
+      wmp_write_to_file(wmp, filename, errors);
+    }
+    free(filename);
+    wmp_destroy(wmp);
+  }
+  if (!message && !error_stack_is_empty(errors)) {
+    message = error_stack_get_string_and_reset(errors);
+  }
+  kwg_destroy(kwg);
+  ld_destroy(ld);
+  free(ld_name);
+  error_stack_destroy(errors);
+  return message;
+}
+
+static void *wordmap_build_main(void *context) {
+  WordmapBuild *build = context;
+  char *error = wordmap_build_run(build);
+  cpthread_mutex_lock(&build->mutex);
+  build->error = error;
+  build->finished = true;
+  cpthread_mutex_unlock(&build->mutex);
+  return NULL;
+}
+
+static bool wordmap_build_is_running(WordmapBuild *build) {
+  if (!build) {
+    return false;
+  }
+  cpthread_mutex_lock(&build->mutex);
+  const bool running = !build->finished;
+  cpthread_mutex_unlock(&build->mutex);
+  return running;
+}
+
+// "buildWordmap": lexicon -> started. One at a time.
+static void request_build_wordmap(MagpieEngine *engine,
+                                  const JsonValue *request,
+                                  StringBuilder *reply, int64_t id) {
+  if (wordmap_build_is_running(engine->wordmap)) {
+    write_error_reply(reply, id, "A word map is already being built.");
+    return;
+  }
+  const char *lexicon = json_get_string_or_null(request, "lexicon");
+  if (!lexicon || !*lexicon) {
+    write_error_reply(reply, id, "A word map build needs a lexicon.");
+    return;
+  }
+  char **data_paths = NULL;
+  const int data_path_count = cpath_split_list(engine->data_paths, &data_paths);
+  if (data_path_count < 1) {
+    cpath_list_destroy(data_paths, data_path_count);
+    write_error_reply(reply, id, "There is no data folder to build into.");
+    return;
+  }
+  wordmap_build_destroy(engine->wordmap);
+  WordmapBuild *build = calloc_or_die(1, sizeof(WordmapBuild));
+  build->lexicon = string_duplicate(lexicon);
+  build->data_paths = string_duplicate(engine->data_paths);
+  build->data_dir = string_duplicate(data_paths[0]);
+  cpath_list_destroy(data_paths, data_path_count);
+  build->threads = engine->threads;
+  build->progress = wmp_build_progress_create();
+  cpthread_mutex_init(&build->mutex);
+  engine->wordmap = build;
+  cpthread_create(&build->thread, wordmap_build_main, build);
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_raw_key(reply, "started", &first);
+  string_builder_add_string(reply, "true");
+  json_write_object_end(reply);
+}
+
+// "wordmapStatus" -> lexicon, stage, completed, total, finished,
+// buildError?; nothing when there has been no build.
+static void request_wordmap_status(const MagpieEngine *engine,
+                                   StringBuilder *reply, int64_t id) {
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  WordmapBuild *build = engine->wordmap;
+  if (build) {
+    wmp_build_stage_t stage = WMP_BUILD_WORD_LIST;
+    int completed = 0;
+    int total = 0;
+    wmp_build_progress_snapshot(build->progress, &stage, &completed, &total);
+    json_write_string_field(reply, "lexicon", build->lexicon, &first);
+    json_write_int_field(reply, "stage", (int64_t)stage, &first);
+    json_write_int_field(reply, "completed", completed, &first);
+    json_write_int_field(reply, "total", total, &first);
+    cpthread_mutex_lock(&build->mutex);
+    json_write_raw_key(reply, "finished", &first);
+    string_builder_add_string(reply, build->finished ? "true" : "false");
+    if (build->error) {
+      json_write_string_field(reply, "buildError", build->error, &first);
+    }
+    cpthread_mutex_unlock(&build->mutex);
+  }
+  json_write_object_end(reply);
+}
+
+static void request_cancel_wordmap(const MagpieEngine *engine,
+                                   StringBuilder *reply, int64_t id) {
+  if (engine->wordmap) {
+    wmp_build_progress_cancel(engine->wordmap->progress);
+  }
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_object_end(reply);
+}
+
 static void request_pause(MagpieEngine *engine, const JsonValue *request,
                           StringBuilder *reply, int64_t id) {
   const bool pause = json_get_bool_or(request, "paused", true);
@@ -1703,6 +1889,12 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_download_status(engine, reply, id);
     } else if (strings_equal(type, "cancelDownload")) {
       request_cancel_download(engine, reply, id);
+    } else if (strings_equal(type, "buildWordmap")) {
+      request_build_wordmap(engine, request, reply, id);
+    } else if (strings_equal(type, "wordmapStatus")) {
+      request_wordmap_status(engine, reply, id);
+    } else if (strings_equal(type, "cancelWordmap")) {
+      request_cancel_wordmap(engine, reply, id);
     } else {
       write_error_reply(reply, id, "Unknown request type.");
     }

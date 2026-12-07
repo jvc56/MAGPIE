@@ -118,6 +118,12 @@ pub enum Request {
     },
     DownloadStatus,
     CancelDownload,
+    /// Builds a lexicon's word map into the engine's data folder.
+    BuildWordmap {
+        lexicon: String,
+    },
+    WordmapStatus,
+    CancelWordmap,
     /// A share link's token from a CGP or GCG (`encodePosition`,
     /// `encodeGame`), or back (`decodePosition`, `decodeGame`).
     Xs {

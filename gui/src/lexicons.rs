@@ -4,7 +4,8 @@
 use crate::state::{AppState, Dialog};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use magpie_client::types::{DataManifest, DownloadStatus};
+use magpie_client::types::{DataManifest, DownloadStatus, WordmapStatus};
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 /// The files each lexicon downloads, pinned to one MAGPIE-DATA commit.
@@ -48,6 +49,36 @@ pub struct Download {
 
 /// How often the view asks the engine how the download is going.
 const DOWNLOAD_POLL_MS: u64 = 250;
+
+/// Where the app records, by lexicon, the SHA-256 of the KWG each word map
+/// it built came from: a word map holds no record of its own (D45).
+const WORDMAPS_FILE: &str = "wordmaps.json";
+
+fn built_wordmaps() -> BTreeMap<String, String> {
+    crate::platform::load_text(WORDMAPS_FILE)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// The SHA-256 the manifest gives a lexicon's KWG.
+fn kwg_sha256(lexicon: &str) -> Option<String> {
+    let path = format!("lexica/{lexicon}.kwg");
+    manifest()
+        .lexicon(lexicon)?
+        .files
+        .iter()
+        .find(|file| file.path == path)
+        .map(|file| file.sha256.clone())
+}
+
+/// Whether the word map the app built for `lexicon` came from another KWG
+/// than the one this version pins, so it needs building again.
+pub fn wordmap_is_stale(lexicon: &str) -> bool {
+    match (built_wordmaps().get(lexicon), kwg_sha256(lexicon)) {
+        (Some(built), Some(current)) => *built != current,
+        _ => false,
+    }
+}
 
 impl AppState {
     /// Downloads a lexicon's files into the user data folder, then lists
@@ -108,6 +139,64 @@ impl AppState {
         });
     }
 
+    /// Builds a lexicon's word map (desktop), then lists the lexica again.
+    pub fn build_wordmap(mut self, name: String) {
+        let Some(engine) = self.engine() else { return };
+        if self.wordmap_build.read().is_some() {
+            return;
+        }
+        self.wordmap_build.set(Some(WordmapStatus {
+            lexicon: name.clone(),
+            ..WordmapStatus::default()
+        }));
+        spawn_forever(async move {
+            if let Err(error) = engine.build_wordmap(&name).await {
+                self.wordmap_build.set(None);
+                self.report(format!("Couldn't build the {name} word map: {error}"));
+                return;
+            }
+            let status = loop {
+                crate::platform::sleep_ms(DOWNLOAD_POLL_MS).await;
+                match engine.wordmap_status().await {
+                    Ok(Some(status)) if status.finished => break Ok(status),
+                    Ok(Some(status)) => self.wordmap_build.set(Some(status)),
+                    Ok(None) => break Err("the engine lost the build".to_string()),
+                    Err(error) => break Err(error.to_string()),
+                }
+            };
+            self.wordmap_build.set(None);
+            match status {
+                Ok(WordmapStatus {
+                    build_error: Some(error),
+                    ..
+                }) => {
+                    if !error.contains("cancelled") {
+                        self.report(format!("Couldn't build the {name} word map: {error}"));
+                    }
+                }
+                Ok(_) => {
+                    if let Some(sha256) = kwg_sha256(&name) {
+                        let mut built = built_wordmaps();
+                        built.insert(name.clone(), sha256);
+                        if let Ok(text) = serde_json::to_string(&built) {
+                            crate::platform::save_text(WORDMAPS_FILE, &text);
+                        }
+                    }
+                    self.refresh_lexica().await;
+                    self.report(format!("The {name} word map is ready."));
+                }
+                Err(error) => self.report(format!("Couldn't build the {name} word map: {error}")),
+            }
+        });
+    }
+
+    pub fn cancel_wordmap(self) {
+        let Some(engine) = self.engine() else { return };
+        spawn_forever(async move {
+            let _ = engine.cancel_wordmap().await;
+        });
+    }
+
     pub fn cancel_download(self) {
         let Some(engine) = self.engine() else { return };
         spawn_forever(async move {
@@ -139,12 +228,13 @@ impl AppState {
 
     /// Removes every downloaded lexicon and built table (D45).
     pub fn remove_downloaded_data(self) {
-        if self.download.read().is_some() {
+        if self.download.read().is_some() || self.wordmap_build.read().is_some() {
             return;
         }
         if let Err(error) = crate::platform::remove_downloaded_data() {
             self.report(error);
         }
+        crate::platform::save_text(WORDMAPS_FILE, "{}");
         spawn_forever(async move {
             self.refresh_lexica().await;
         });

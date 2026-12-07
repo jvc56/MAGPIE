@@ -28,7 +28,7 @@ use magpie_types::{share_profile, valid_share_token};
 use magpie_types::{
     AnalysisEvent, AnalysisRequest, ChallengeRule, DataFile, Distribution, DownloadStatus,
     EngineConfig, EngineError, GameAction, GameRecord, GameUpdate, GcgHeader, GenOpts, LexiconInfo,
-    Move, PegOutcomes, ShareKind, SharedLink, PROTOCOL_VERSION,
+    Move, PegOutcomes, ShareKind, SharedLink, WordmapStatus, PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -473,6 +473,31 @@ impl Engine {
     /// Stops the download before its next file.
     pub async fn cancel_download(&self) -> Result<(), EngineError> {
         self.call(Request::CancelDownload).await.map(|_| ())
+    }
+
+    /// Starts building `lexicon`'s word map into the engine's data folder;
+    /// `wordmap_status` follows it.
+    pub async fn build_wordmap(&self, lexicon: &str) -> Result<(), EngineError> {
+        self.call(Request::BuildWordmap {
+            lexicon: lexicon.into(),
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// How the last word map build is going; `None` when there was none.
+    pub async fn wordmap_status(&self) -> Result<Option<WordmapStatus>, EngineError> {
+        let reply = self.call(Request::WordmapStatus).await?;
+        if reply.get("finished").is_none() {
+            return Ok(None);
+        }
+        serde_json::from_value(reply)
+            .map(Some)
+            .map_err(|error| EngineError::Protocol(error.to_string()))
+    }
+
+    pub async fn cancel_wordmap(&self) -> Result<(), EngineError> {
+        self.call(Request::CancelWordmap).await.map(|_| ())
     }
 
     /// The share link to a position (its CGP) or a game (its GCG) in an

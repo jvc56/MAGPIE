@@ -247,6 +247,8 @@ pub struct AppState {
     pub lexica: Signal<Vec<LexiconInfo>>,
     /// The lexicon download running, if any (desktop).
     pub download: Signal<Option<crate::lexicons::Download>>,
+    /// The word map build running, if any (desktop).
+    pub wordmap_build: Signal<Option<magpie_client::types::WordmapStatus>>,
     pub distribution: Signal<Option<Distribution>>,
     /// The lexicon `distribution` belongs to.
     pub distribution_lexicon: Signal<String>,
@@ -329,6 +331,7 @@ impl AppState {
             busy: Signal::new(false),
             lexica: Signal::new(Vec::new()),
             download: Signal::new(None),
+            wordmap_build: Signal::new(None),
             distribution: Signal::new(None),
             distribution_lexicon: Signal::new(String::new()),
             record: Signal::new(None),

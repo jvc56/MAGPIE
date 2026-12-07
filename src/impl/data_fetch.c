@@ -120,7 +120,7 @@ static bool data_fetch_is_safe_path(const char *path) {
 // either separator on Windows. Works back from the end, so a part that
 // already exists and cannot be made (a drive, "\\server\share") is never
 // made.
-static bool data_fetch_make_directories(const char *directory) {
+bool data_fetch_make_directories(const char *directory) {
   if (!directory[0]) {
     errno = ENOENT;
     return false;

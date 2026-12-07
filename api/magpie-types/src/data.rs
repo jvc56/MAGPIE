@@ -67,6 +67,35 @@ pub struct DownloadStatus {
     pub download_error: Option<String>,
 }
 
+/// How the engine's word map build is going. Its stages are the engine's
+/// (`wmp_build_stage_t`): the word list, words, blanks, double blanks and
+/// indexes, each counted in word-length groups.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WordmapStatus {
+    pub lexicon: String,
+    pub stage: u32,
+    pub completed: u32,
+    pub total: u32,
+    pub finished: bool,
+    #[serde(default)]
+    pub build_error: Option<String>,
+}
+
+impl WordmapStatus {
+    pub const STAGES: u32 = 5;
+
+    /// How far the build has come, from 0 to 1.
+    pub fn fraction(&self) -> f64 {
+        let within = if self.total > 0 {
+            f64::from(self.completed) / f64::from(self.total)
+        } else {
+            0.0
+        };
+        ((f64::from(self.stage) + within) / f64::from(Self::STAGES)).min(1.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

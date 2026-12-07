@@ -20,7 +20,7 @@ pub use analysis::{
     PegOutcomes, PegParams, PegPlay, PegStatus, SimParams, SimPlay,
 };
 pub use config::{EngineBudget, EngineConfig, TablePolicy};
-pub use data::{DataFile, DataManifest, DownloadStatus, ManifestLexicon};
+pub use data::{DataFile, DataManifest, DownloadStatus, ManifestLexicon, WordmapStatus};
 pub use error::EngineError;
 pub use game::{
     ChallengeRule, EventSummary, GameAction, GameRecord, GameUpdate, GcgHeader, HeaderPlayer,

@@ -47,6 +47,10 @@ void data_fetch(const char *base_url, const char *data_dir,
 void data_fetch_unpack_archive(const char *archive_path, const char *data_dir,
                                ErrorStack *error_stack);
 
+// Creates `directory` and every directory on the way to it. Returns false,
+// with errno set, when one could not be made.
+bool data_fetch_make_directories(const char *directory);
+
 // One file of a per-file download: where it goes, relative to the data
 // directory, where it is, relative to the base URL, and what it holds.
 typedef struct DataFetchFile {

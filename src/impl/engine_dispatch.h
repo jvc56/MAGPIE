@@ -64,6 +64,12 @@
 //   downloadStatus -> filesDone, files, bytesDone, bytes, finished,
 //              downloadError? (nothing when there has been no download)
 //   cancelDownload -> {}: the download stops before its next file
+//   buildWordmap lexicon -> started: builds the lexicon's word map from its
+//              KWG on its own thread and saves it in the first data path's
+//              lexica/, where -wmp auto finds it. One at a time.
+//   wordmapStatus -> lexicon, stage, completed, total, finished,
+//              buildError? (nothing when there has been no build)
+//   cancelWordmap -> {}
 //   pause      paused -> paused (false when nothing runs). A sim, endgame,
 //              pre-endgame solve or inference pauses in place: its workers
 //              stop at their next checkpoint and keep their results; a stop or
