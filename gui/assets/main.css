@@ -537,6 +537,12 @@ tbody tr.selected {
   gap: 12px;
 }
 
+.scores {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .card {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -640,9 +646,91 @@ tbody tr.selected {
     gap: 12px;
   }
 
+  /* One column: the scores side by side, the board and rack, the tabs,
+     then the unseen tiles and notes. No panel grows past its content. */
+  .center,
+  .panel.left,
+  .side {
+    flex: none;
+  }
+
   .center {
     order: -1;
     width: 100%;
+  }
+
+  .side {
+    display: contents;
+  }
+
+  .scores {
+    order: -2;
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .scores .card {
+    padding: 6px 10px;
+  }
+
+  .scores .label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .scores .score-row {
+    font-size: 16px;
+    margin-top: 2px;
+  }
+
+  .scores .score-row span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .side > .card,
+  .side > .notes {
+    width: 100%;
+  }
+
+  /* The menu is one row, scrolled sideways when it overflows; the toolbar
+     wraps its arrows onto a row of their own, and leaves New game to the
+     menu. */
+  .menubar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+
+  .menubar .spacer {
+    flex: 0 0 4px;
+  }
+
+  .toolbar .new-game {
+    display: none;
+  }
+
+  .toolbar .spacer {
+    flex: 1 0 100%;
+    height: 0;
+  }
+
+  .toolbar .spacer ~ button {
+    flex: 1 1 0;
+  }
+
+  .toolbar button {
+    flex: none;
+    padding: 0 12px;
+  }
+
+  .nav-label {
+    display: none;
   }
 
   .panel.left,

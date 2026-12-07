@@ -34,7 +34,7 @@ pub fn Toolbar() -> Element {
         .map_or(0, |record| record.event_count());
     rsx! {
         div { class: "toolbar",
-            button { onclick: move |_| dialog.set(Some(Dialog::NewGame)), "New game" }
+            button { class: "new-game", onclick: move |_| dialog.set(Some(Dialog::NewGame)), "New game" }
             button { disabled: !ready || busy, onclick: move |_| state.generate(), "Generate choices" }
             if running {
                 button { class: "primary", onclick: move |_| state.stop_analysis(), "Stop" }
@@ -66,10 +66,10 @@ pub fn Toolbar() -> Element {
                 }
             }
             span { class: "spacer" }
-            button { disabled: cursor == 0, onclick: move |_| state.go_to(0), "« Start" }
-            button { disabled: cursor == 0, onclick: move |_| state.go_to(cursor.saturating_sub(1)), "◀ Back" }
-            button { disabled: cursor >= count, onclick: move |_| state.go_to(cursor + 1), "Forward ▶" }
-            button { disabled: cursor >= count, onclick: move |_| state.go_to(count), "End »" }
+            button { disabled: cursor == 0, title: "Start", "aria-label": "Start", onclick: move |_| state.go_to(0), "«" span { class: "nav-label", " Start" } }
+            button { disabled: cursor == 0, title: "Back", "aria-label": "Back", onclick: move |_| state.go_to(cursor.saturating_sub(1)), "◀" span { class: "nav-label", " Back" } }
+            button { disabled: cursor >= count, title: "Forward", "aria-label": "Forward", onclick: move |_| state.go_to(cursor + 1), span { class: "nav-label", "Forward " } "▶" }
+            button { disabled: cursor >= count, title: "End", "aria-label": "End", onclick: move |_| state.go_to(count), span { class: "nav-label", "End " } "»" }
         }
     }
 }

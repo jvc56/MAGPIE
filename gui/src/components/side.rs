@@ -34,6 +34,7 @@ pub fn SidePanel() -> Element {
     };
     rsx! {
         aside { class: "side",
+            div { class: "scores",
             for player in 0..2usize {
                 div { class: if position.on_turn == player && !record.ended { "card score to-move" } else { "card score" },
                     div { class: "label",
@@ -44,6 +45,7 @@ pub fn SidePanel() -> Element {
                         span { "{position.scores[player]}" }
                     }
                 }
+            }
             }
             div { class: "card",
                 div { class: "strong", "Unseen: {unseen_total} tiles" }
