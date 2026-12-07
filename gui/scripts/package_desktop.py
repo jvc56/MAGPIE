@@ -5,8 +5,9 @@ D31, D45, D46, D54, D56) from executables `dx build --release` made.
     package_desktop.py stage-data DIR
         The data the app ships with, read-only beside it: the board layout,
         the English letter distribution and win% table, and CSW24 and NWL23,
-        so a fresh install plays offline. Files come from data/ when they
-        have the pinned checksums and are downloaded otherwise.
+        so a fresh install plays offline, and the share links' frozen files
+        (D21). Files come from data/ when they have the pinned checksums and
+        are downloaded otherwise; the share links' must be in data/xs.
 
     package_desktop.py deb --version V --arch x86_64|aarch64 --binary EXE
                            --data DIR --out DIR
@@ -63,8 +64,16 @@ def stage_data(destination):
             entries[entry["path"]] = entry
     for entry in sorted(entries.values(), key=lambda entry: entry["path"]):
         package_web_data.place(entry, ROOT / "data", destination, manifest["baseUrl"])
-    total = sum(entry["bytes"] for entry in entries.values())
-    print(f"{len(entries)} files, {total / 1048576:.1f} MiB, in {destination}")
+    for path in package_web_data.SHARE_LINK_FILES:
+        source = ROOT / "data" / path
+        if not source.is_file():
+            raise SystemExit(f"Missing {source}: run ./download_data.sh")
+        (destination / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination / path)
+    files = list(destination.rglob("*"))
+    total = sum(path.stat().st_size for path in files if path.is_file())
+    print(f"{sum(path.is_file() for path in files)} files, {total / 1048576:.1f} MiB, "
+          f"in {destination}")
 
 
 def shlib_depends(binary):

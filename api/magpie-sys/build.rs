@@ -54,7 +54,24 @@ fn main() {
     println!("cargo:rustc-link-lib=static=magpie_core");
     println!("cargo:rustc-link-lib=m");
     match os.as_str() {
-        "windows" => println!("cargo:rustc-link-lib=winhttp"),
+        "windows" => {
+            println!("cargo:rustc-link-lib=winhttp");
+            // The engine's threads are MinGW's winpthreads, which Rust's own
+            // std doesn't use; linked in, so no libwinpthread-1.dll ships.
+            // rustc finds static libraries itself, in the compiler's folder.
+            let compiler = env::var(format!("CC_{target_underscored}"))
+                .or_else(|_| env::var(format!("CC_{target}")))
+                .unwrap_or_else(|_| "cc".into());
+            let output = Command::new(&compiler)
+                .arg("-print-file-name=libwinpthread.a")
+                .output()
+                .expect("the C compiler runs");
+            let winpthread = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim());
+            if let Some(folder) = winpthread.parent().filter(|_| winpthread.is_absolute()) {
+                println!("cargo:rustc-link-search=native={}", folder.display());
+            }
+            println!("cargo:rustc-link-lib=static=winpthread");
+        }
         "linux" => {
             println!("cargo:rustc-link-lib=dl");
             println!("cargo:rustc-link-lib=pthread");

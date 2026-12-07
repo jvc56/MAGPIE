@@ -11,6 +11,7 @@ magpie*
 !tui/assets/magpie.ttf
 !examples/magpie.py
 !windows/magpie.iss
+!windows/magpie-dioxus.*
 !api/magpie-*/
 !api/magpie-*/**
 dev/*.txt

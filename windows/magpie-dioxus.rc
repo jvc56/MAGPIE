@@ -1,0 +1,43 @@
+// Resources linked into the desktop app's magpie-dioxus.exe by
+// gui/scripts/build_windows.sh: the application manifest (the UTF-8 code page
+// the engine's paths need, as magpie.exe's), the icon, and the version shown
+// in the file's properties. MAGPIE_VERSION_TEXT and MAGPIE_VERSION_COMMAS are
+// defined as the Makefile defines them for magpie.rc.
+#include <winver.h>
+
+#define MAGPIE_QUOTE(text) #text
+#define MAGPIE_STRING(text) MAGPIE_QUOTE(text)
+#define MAGPIE_VERSION_STRING MAGPIE_STRING(MAGPIE_VERSION_TEXT)
+
+1 24 "magpie-dioxus.manifest"
+// 32512 (IDI_APPLICATION) is the id Dioxus looks for; Explorer shows it too.
+32512 ICON "magpie-dioxus.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION MAGPIE_VERSION_COMMAS
+PRODUCTVERSION MAGPIE_VERSION_COMMAS
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "MAGPIE"
+      VALUE "FileDescription", "MAGPIE"
+      VALUE "FileVersion", MAGPIE_VERSION_STRING
+      VALUE "InternalName", "magpie-dioxus"
+      VALUE "LegalCopyright", "See LICENSE.txt"
+      VALUE "OriginalFilename", "magpie-dioxus.exe"
+      VALUE "ProductName", "MAGPIE"
+      VALUE "ProductVersion", MAGPIE_VERSION_STRING
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

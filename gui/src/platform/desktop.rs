@@ -1,6 +1,6 @@
 use crate::state::Theme;
 use dioxus::desktop::tao::window::Theme as WindowTheme;
-use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
+use dioxus::desktop::{icon_from_memory, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use magpie_client::types::EngineConfig;
 use std::path::{Path, PathBuf};
@@ -30,11 +30,20 @@ pub fn launch(app: fn() -> Element) {
         .with_inner_size(LogicalSize::new(1440.0, 960.0))
         .with_min_inner_size(LogicalSize::new(720.0, 560.0))
         .with_theme(theme);
-    let config = Config::new()
+    let mut config = Config::new()
         .with_window(window)
         .with_background_color(background)
         .with_menu(None)
         .with_disable_context_menu(!cfg!(debug_assertions));
+    // The webview's own storage under the app's folder too (D45): WebView2
+    // would otherwise make %LOCALAPPDATA%\magpie-dioxus.
+    if let Some(root) = root_dir() {
+        config = config.with_data_directory(root.join("webview"));
+    }
+    // The app's own icon, where Dioxus would show its logo.
+    if let Ok(icon) = icon_from_memory(include_bytes!("../../assets/icon.png")) {
+        config = config.with_icon(icon);
+    }
     dioxus::LaunchBuilder::desktop()
         .with_cfg(config)
         .launch(app);

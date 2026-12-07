@@ -1,0 +1,7 @@
+# Windows (D9): libunwind and the C runtime linked in, as the CLI links
+# statically, so the app ships only WebView2Loader.dll beside its exe.
+[target.x86_64-pc-windows-gnullvm]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-gnullvm]
+rustflags = ["-C", "target-feature=+crt-static"]
