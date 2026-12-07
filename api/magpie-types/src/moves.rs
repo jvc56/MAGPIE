@@ -66,12 +66,86 @@ impl Move {
     }
 }
 
+/// What tells two moves apart, whatever their notation: the tiles a
+/// placement puts on which squares, the tiles an exchange throws in, or a
+/// pass.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MoveKey {
+    /// (row, col, letter), sorted; a blank's letter is lower case.
+    Place(Vec<(usize, usize, String)>),
+    /// The tiles, sorted.
+    Exchange(Vec<String>),
+    Pass,
+}
+
+impl Move {
+    pub fn key(&self) -> MoveKey {
+        match self.kind {
+            MoveKind::Pass => MoveKey::Pass,
+            MoveKind::Exchange => {
+                let mut tiles = self.tiles.clone();
+                tiles.sort();
+                MoveKey::Exchange(tiles)
+            }
+            MoveKind::Place => {
+                let mut tiles: Vec<(usize, usize, String)> = self
+                    .placed_tiles()
+                    .into_iter()
+                    .map(|(row, col, letter)| (row, col, letter.to_string()))
+                    .collect();
+                tiles.sort();
+                MoveKey::Place(tiles)
+            }
+        }
+    }
+}
+
+/// The key of a move written as the engine reads it (`8D RETAINS`,
+/// `ex ABC`, `pass`) in `position`.
+pub fn move_key(position: &Position, text: &str) -> Option<MoveKey> {
+    let mut words = text.split_whitespace();
+    match (words.next()?, words.next(), words.next()) {
+        ("pass", None, None) => Some(MoveKey::Pass),
+        ("ex" | "exch", Some(tiles), None) => {
+            let mut tiles = split_letters(tiles);
+            tiles.sort();
+            Some(MoveKey::Exchange(tiles))
+        }
+        _ => {
+            let mut tiles = typed_placement_squares(position, text)?;
+            tiles.sort();
+            Some(MoveKey::Place(tiles))
+        }
+    }
+}
+
 /// The tiles a typed placement (`8D RETAINS`, `H8 QI(N)`) puts down in
 /// `position`, as rack letters: the letters on its empty squares, `?` for a
 /// blank (a lower-case letter). Letters in parentheses, or on squares that
 /// hold a tile, are played through. `None` when the text isn't a placement
 /// that fits the board or it puts nothing down.
 pub fn typed_placement_tiles(position: &Position, text: &str) -> Option<Vec<String>> {
+    let tiles = typed_placement_squares(position, text)?;
+    Some(
+        tiles
+            .into_iter()
+            .map(|(_, _, letter)| {
+                if letter.chars().any(char::is_lowercase) {
+                    "?".to_string()
+                } else {
+                    letter
+                }
+            })
+            .collect(),
+    )
+}
+
+/// The squares a typed placement puts tiles on, with their letters (a
+/// blank's lower case): (row, col, letter).
+fn typed_placement_squares(
+    position: &Position,
+    text: &str,
+) -> Option<Vec<(usize, usize, String)>> {
     let mut words = text.split_whitespace();
     let (coordinate, word) = (words.next()?, words.next()?);
     if words.next().is_some() {
@@ -115,10 +189,68 @@ pub fn typed_placement_tiles(position: &Position, text: &str) -> Option<Vec<Stri
         if occupied || marked_through || letter == "." {
             continue;
         }
-        let is_blank = letter.chars().any(char::is_lowercase);
-        tiles.push(if is_blank { "?".to_string() } else { letter });
+        tiles.push((square_row, square_col, letter));
     }
     (!tiles.is_empty()).then_some(tiles)
+}
+
+/// A move as a GCG records it (`8D RE.AINS`, `-ABC`, `-`), written as the
+/// engine reads it in `position`, the position before it: `8D RETAINS`,
+/// `ex ABC`, `pass`. Played-through tiles are written as their letters (a
+/// blank's lower case), as the pre-endgame solver needs them. `None` for
+/// anything else: a phony taken off, a challenge, the tiles left at the end.
+pub fn engine_move_text(position: &Position, gcg_move: &str) -> Option<String> {
+    let gcg_move = gcg_move.trim();
+    if gcg_move == "-" {
+        return Some("pass".to_string());
+    }
+    if let Some(tiles) = gcg_move.strip_prefix('-') {
+        let valid = !tiles.is_empty() && !tiles.starts_with('-') && !tiles.contains(' ');
+        return valid.then(|| format!("ex {tiles}"));
+    }
+    let mut words = gcg_move.split_whitespace();
+    let (coordinate, word) = (words.next()?, words.next()?);
+    if words.next().is_some() || coordinate.starts_with('(') {
+        return None;
+    }
+    // Where the word starts, and which way it runs: a row number first runs
+    // across.
+    let digits_end = coordinate.find(|c: char| !c.is_ascii_digit())?;
+    let (row, col, across) = if digits_end > 0 {
+        let row: usize = coordinate[..digits_end].parse().ok()?;
+        let col = COLUMN_LETTERS.find(coordinate[digits_end..].to_ascii_uppercase().as_str())?;
+        (row.checked_sub(1)?, col, true)
+    } else {
+        let letters_end = coordinate.find(|c: char| c.is_ascii_digit())?;
+        let row: usize = coordinate[letters_end..].parse().ok()?;
+        let col = COLUMN_LETTERS.find(coordinate[..letters_end].to_ascii_uppercase().as_str())?;
+        (row.checked_sub(1)?, col, false)
+    };
+    let mut written = String::new();
+    let mut offset = 0;
+    for piece in split_letters(word) {
+        if piece == "(" || piece == ")" {
+            continue;
+        }
+        let (square_row, square_col) = if across {
+            (row, col + offset)
+        } else {
+            (row + offset, col)
+        };
+        offset += 1;
+        if piece == "." {
+            let tile = position.tile(square_row, square_col)?;
+            let letter = if tile.blank {
+                tile.letter.to_lowercase()
+            } else {
+                tile.letter.clone()
+            };
+            written.push_str(&join_letters(&[letter]));
+        } else {
+            written.push_str(&join_letters(&[piece]));
+        }
+    }
+    Some(format!("{coordinate} {written}"))
 }
 
 /// The letters of a board's columns, for coordinates.
@@ -303,5 +435,29 @@ mod tests {
         assert!(typed_placement_tiles(&board, "8N TOO").is_none());
         assert!(typed_placement_tiles(&board, "exch ABC").is_none());
         assert!(typed_placement_tiles(&board, "pass").is_none());
+    }
+
+    #[test]
+    fn reads_recorded_moves_as_the_engine_does() {
+        // RETAINS runs across row 8 from D; its R is at 8D.
+        let board = position_with_retains();
+        assert_eq!(engine_move_text(&board, "-").as_deref(), Some("pass"));
+        assert_eq!(engine_move_text(&board, "-AEI").as_deref(), Some("ex AEI"));
+        assert_eq!(engine_move_text(&board, "--"), None);
+        assert_eq!(engine_move_text(&board, "(challenge)"), None);
+        assert_eq!(engine_move_text(&board, "(AEI)"), None);
+        assert_eq!(engine_move_text(&board, "D7 A.T").as_deref(), Some("D7 ART"));
+        assert_eq!(engine_move_text(&board, "9E ab").as_deref(), Some("9E ab"));
+        assert_eq!(engine_move_text(&board, "D7 A(R)T").as_deref(), Some("D7 ART"));
+    }
+
+    #[test]
+    fn keys_moves_whatever_their_notation() {
+        let board = position_with_retains();
+        let written = move_key(&board, "D7 ART").unwrap();
+        assert_eq!(written, move_key(&board, "D7 A.T").unwrap());
+        assert_eq!(written, MoveKey::Place(tiles(&[(6, 3, "A"), (8, 3, "T")])));
+        assert_eq!(move_key(&board, "ex IEA"), move_key(&board, "exch AEI"));
+        assert_eq!(move_key(&board, "pass"), Some(MoveKey::Pass));
     }
 }

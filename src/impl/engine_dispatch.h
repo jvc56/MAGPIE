@@ -33,7 +33,10 @@
 //              kind "peg" (1 to 4 tiles in the bag): gcg, lexicon,
 //              eventIndex, rack, seconds (0: a complete solve);
 //              kind "infer": gcg, lexicon, eventIndex (infers the play
-//              before it; needs no rack)
+//              before it; needs no rack);
+//              a sim, endgame or peg also takes played ("8D RETAINS", "ex
+//              ABC" or "pass", played-through tiles written as letters): the
+//              move played there, kept a candidate to the end
 //              -> started, or queued when an
 //              analysis is running: that one is stopped, and this one starts
 //              once it finishes (replacing any request already queued)
@@ -48,7 +51,8 @@
 //   winPctError, simEquity, simEquityError, rollouts]. An endgame's: depth,
 //   seconds, status, lines: [{value, exact, moves: [move fields, player,
 //   opponentRack and rackPoints on the move that ends the game]}], its best
-//   line so far while it runs, its best lines once done. A pre-endgame
+//   line so far while it runs, its best lines once done, and played: the
+//   played move's line, once the solve has valued it. A pre-endgame
 //   solve's: seconds, stage, depth, completed, total, done, plays: [move
 //   fields, winPct, spread (null when unknown), wins, ties, losses (wins null
 //   when cut short), depth, cut], the current stage's then the last stage's.

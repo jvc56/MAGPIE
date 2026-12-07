@@ -19,6 +19,9 @@ pub struct SimParams {
     /// engine's setting. The computer's moves don't infer (D47).
     #[serde(default)]
     pub inference: Option<bool>,
+    /// The move played here, in review: kept a candidate to the end.
+    #[serde(default)]
+    pub played: Option<String>,
 }
 
 impl Default for SimParams {
@@ -31,6 +34,7 @@ impl Default for SimParams {
             seed: 0,
             rack: None,
             inference: None,
+            played: None,
         }
     }
 }
@@ -47,6 +51,9 @@ pub struct EndgameParams {
     pub seconds: u64,
     /// The rack of the player to move; `None` uses the record's.
     pub rack: Option<String>,
+    /// The move played here, in review: the solve values it too.
+    #[serde(default)]
+    pub played: Option<String>,
 }
 
 impl Default for EndgameParams {
@@ -56,6 +63,7 @@ impl Default for EndgameParams {
             lines: 5,
             seconds: 0,
             rack: None,
+            played: None,
         }
     }
 }
@@ -70,6 +78,9 @@ pub struct PegParams {
     pub seconds: u64,
     /// The rack of the player to move; `None` uses the record's.
     pub rack: Option<String>,
+    /// The move played here, in review: kept through every stage.
+    #[serde(default)]
+    pub played: Option<String>,
 }
 
 /// Inference settings: what the player who just moved most likely kept,
@@ -210,6 +221,9 @@ pub struct EndgameStatus {
     pub status: String,
     /// While it runs, the best line so far; once done, the best lines.
     pub lines: Vec<EndgameLine>,
+    /// The played move's line, once the solve has valued it (review).
+    #[serde(default)]
+    pub played: Option<EndgameLine>,
 }
 
 /// A simulated move with its statistics.

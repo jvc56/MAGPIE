@@ -4,7 +4,7 @@
 use futures::executor::block_on;
 use magpie_client::types::{
     AnalysisEvent, AnalysisRequest, ChallengeRule, EndgameParams, EngineError, GameAction, GenOpts, MoveKind,
-    InferParams, PegParams, SimParams,
+    InferParams, PegParams, SimParams, move_key,
 };
 use magpie_client::{desktop_config, Engine};
 use std::time::{Duration, Instant};
@@ -194,6 +194,69 @@ fn endgame_solves() {
     assert!(best.moves.iter().any(|mv| mv.opponent_rack.is_some()));
 }
 
+/// In review, the move played stays a candidate: a sim keeps it however it
+/// ranks, and an endgame values it in the same solve.
+#[test]
+fn review_keeps_the_played_move() {
+    let engine = engine();
+    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let gcg = std::fs::read_to_string(format!("{repo}/testdata/gcgs/success.gcg")).unwrap();
+    let record = block_on(engine.import_gcg(&gcg, "CSW21", None)).unwrap();
+    // The first play through a tile on the board.
+    let events = record.events();
+    let at = (0..events.len())
+        .find(|at| events[*at].description.contains('.') && record.played_move(*at).is_some())
+        .expect("a play through a tile");
+    let played = record.played_move(at).unwrap();
+    assert!(!played.contains('.'), "{played}");
+    let position = record.position(at).unwrap();
+    let key = move_key(&position, &played).expect("the played move reads");
+    let handle = engine.analyze(
+        &record,
+        at,
+        &AnalysisRequest::Sim(SimParams {
+            iterations: 100,
+            num_plays: 3,
+            seed: 1,
+            inference: Some(false),
+            played: Some(played.clone()),
+            ..SimParams::default()
+        }),
+    );
+    let events = collect_until_final(handle.events(), Duration::from_secs(120));
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("the sim didn't finish: {events:?}");
+    };
+    assert!(
+        result.snapshot.plays.iter().any(|play| play.mv.key() == key),
+        "{played} is not among {:?}",
+        result.snapshot.plays.iter().map(|play| &play.mv.text).collect::<Vec<_>>()
+    );
+
+    // Tim's RELATCH was a phony, taken off; then Josh goes out with his F.
+    assert_eq!(record.played_move(22), None);
+    let played = record.played_move(24).expect("event 24 is a play");
+    let key = move_key(&record.position(24).unwrap(), &played).unwrap();
+    let handle = engine.analyze(
+        &record,
+        24,
+        &AnalysisRequest::Endgame(EndgameParams {
+            plies: 4,
+            lines: 1,
+            played: Some(played),
+            ..EndgameParams::default()
+        }),
+    );
+    let events = collect_until_final(handle.events(), Duration::from_secs(60));
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("the endgame didn't finish: {events:?}");
+    };
+    let endgame = result.snapshot.endgame.as_ref().expect("endgame results");
+    let line = endgame.played.as_ref().expect("the played move's line");
+    assert_eq!(line.moves[0].mv.key(), key);
+    assert!(line.value <= endgame.lines[0].value);
+}
+
 /// A killed engine process fails what was waiting on it, and the next
 /// request starts a new one; the game lives in the caller's record.
 #[cfg(unix)]
@@ -253,6 +316,7 @@ fn pre_endgame_solves() {
         &AnalysisRequest::Peg(PegParams {
             seconds: 3,
             rack: None,
+            played: None,
         }),
     );
     let events = collect_until_final(handle.events(), Duration::from_secs(60));

@@ -344,6 +344,75 @@ static void test_engine_infer(MagpieEngine *engine) {
   free(finished);
 }
 
+// The played move stays a candidate to the end of a sim, an endgame and a
+// pre-endgame solve, however it ranks.
+static void test_engine_played(MagpieEngine *engine) {
+  char *sim = request_with_game(
+      "{\"id\":70,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":3,"
+      "\"iterations\":200,\"seed\":3,\"played\":\"ex DIOU\"",
+      "}");
+  assert_reply_has(engine, sim, "{\"id\":70,\"started\":true}");
+  free(sim);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"type\":\"exchange\"") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("the played exchange was not simmed: %s", finished);
+  }
+  free(finished);
+
+  char *phony = request_with_game(
+      "{\"id\":71,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"played\":\"8A ZZZ\"",
+      "}");
+  assert_reply_has(engine, phony, "\"error\":");
+  free(phony);
+  assert_reply_has(engine,
+                   "{\"id\":72,\"type\":\"analyze\",\"kind\":\"sim\","
+                   "\"lexicon\":\"CSW21\",\"played\":\"8D A;quit\"}",
+                   "Invalid analysis request.");
+
+  ErrorStack *errors = error_stack_create();
+  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
+  assert(error_stack_is_empty(errors));
+  error_stack_destroy(errors);
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":73,\"type\":\"analyze\",\"kind\":\"endgame\","
+          "\"lexicon\":\"CSW21\",\"eventIndex\":22,\"plies\":4,"
+          "\"lines\":1,\"played\":\"pass\",\"gcg\":");
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  char *endgame = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, endgame, "{\"id\":73,\"started\":true}");
+  free(endgame);
+  finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"played\":{\"value\":") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("the played move's endgame line is missing: %s", finished);
+  }
+  free(finished);
+
+  sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":74,\"type\":\"analyze\",\"kind\":\"peg\","
+          "\"lexicon\":\"CSW21\",\"eventIndex\":21,\"seconds\":3,"
+          "\"played\":\"pass\",\"gcg\":");
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  free(gcg);
+  char *peg = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, peg, "{\"id\":74,\"started\":true}");
+  free(peg);
+  finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"type\":\"pass\"") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("the played pass was not solved: %s", finished);
+  }
+  free(finished);
+}
+
 void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
@@ -352,6 +421,7 @@ void test_engine_dispatch(void) {
     test_engine_endgame(engine);
     test_engine_peg(engine);
     test_engine_infer(engine);
+    test_engine_played(engine);
   } else {
     assert_reply_has(engine, "{\"id\":1,\"type\":\"hello\"}", "\"protocol\":1");
   }

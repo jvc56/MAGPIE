@@ -487,6 +487,7 @@ impl AppState {
             seed: next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
             inference: None,
+            played: None,
         };
         self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));
     }
@@ -532,6 +533,7 @@ impl AppState {
         let params = PegParams {
             seconds: self.settings.read().peg_seconds,
             rack: (!rack.is_empty()).then_some(rack),
+            ..PegParams::default()
         };
         self.run_analysis(AnalysisKind::Peg, AnalysisRequest::Peg(params));
     }

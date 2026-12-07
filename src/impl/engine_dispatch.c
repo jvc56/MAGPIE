@@ -347,8 +347,19 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
                               ? "interrupted"
                               : "running",
                           first);
-  json_write_array_start(sb, "lines", first);
   const Game *start = endgame_results_get_start_game(results);
+  // The played move's own line, from the same solve, once it is done.
+  if (start && endgame_results_get_actual_move_found(results)) {
+    endgame_results_lock(results, ENDGAME_RESULT_ACTUAL);
+    const PVLine actual =
+        *endgame_results_get_pvline(results, ENDGAME_RESULT_ACTUAL);
+    const int actual_value =
+        endgame_results_get_value(results, ENDGAME_RESULT_ACTUAL);
+    endgame_results_unlock(results, ENDGAME_RESULT_ACTUAL);
+    json_write_raw_key(sb, "played", first);
+    write_endgame_line(sb, &actual, start, actual_value);
+  }
+  json_write_array_start(sb, "lines", first);
   if (depth >= 0 && start) {
     const int line_count = endgame_results_get_num_pvs(results);
     if (line_count == 0) {
@@ -607,6 +618,23 @@ static bool rack_text_is_safe(const char *rack) {
     const unsigned char letter = (unsigned char)*cursor;
     if (letter <= ' ' || letter == '-' || letter == '"' || letter == '\'' ||
         letter == '\\' || letter == ';') {
+      return false;
+    }
+  }
+  return true;
+}
+
+// A played move: "8D RETAINS", "ex ABC" or "pass". Nothing that could end
+// the command it goes into or start another move: no control characters,
+// quotes, backslashes, semicolons or commas.
+static bool played_move_is_safe(const char *played) {
+  if (strlen(played) > MAGPIE_ENGINE_MAX_RACK_LENGTH) {
+    return false;
+  }
+  for (const char *cursor = played; *cursor; cursor++) {
+    const unsigned char letter = (unsigned char)*cursor;
+    if ((letter < ' ' || letter == 127) || letter == '"' || letter == '\'' ||
+        letter == '\\' || letter == ';' || letter == ',') {
       return false;
     }
   }
@@ -1066,6 +1094,41 @@ static void queue_unstarted_event(MagpieEngine *engine, int64_t id,
   json_write_object_end(sb);
 }
 
+// "peg leaves1 8D.RETAINS": the default candidate set, with the played move
+// added and kept through every stage. PEG writes a move's coordinate and
+// tiles with a period between them.
+static char *peg_command_protecting(const char *played) {
+  char *period_form = string_duplicate(played);
+  char *space = strchr(period_form, ' ');
+  if (space) {
+    *space = '.';
+  }
+  char *command = get_formatted_string("peg leaves1 %s", period_form);
+  free(period_form);
+  return command;
+}
+
+// Generates the candidates, adds the played move to them, and returns the
+// sim that keeps it to the end (snoprune), or NULL when the move isn't
+// valid here.
+static char *sim_command_keeping(MagpieEngine *engine, const char *played,
+                                 int plies, int num_plays, long long iterations,
+                                 int64_t seconds, int64_t seed) {
+  char *generate = get_formatted_string("generate -numplays %d", num_plays);
+  char *add = get_formatted_string("addmoves %s", played);
+  char *settings = get_formatted_string(
+      "set -plies %d -iterations %lld -tlim %lld -seed %lld", plies, iterations,
+      (long long)seconds, (long long)seed);
+  const bool ready =
+      magpie_run_sync(engine->analysis, generate) == MAGPIE_SUCCESS &&
+      magpie_run_sync(engine->analysis, add) == MAGPIE_SUCCESS &&
+      magpie_run_sync(engine->analysis, settings) == MAGPIE_SUCCESS;
+  free(generate);
+  free(add);
+  free(settings);
+  return ready ? get_formatted_string("snoprune ,%s", played) : NULL;
+}
+
 static void drop_pending_analyze(MagpieEngine *engine) {
   if (!engine->pending_analyze) {
     return;
@@ -1117,9 +1180,12 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   const int64_t iterations = json_get_int64_or(request, "iterations", 0);
   const int64_t seconds = json_get_int64_or(request, "seconds", 0);
   const int64_t seed = json_get_int64_or(request, "seed", 0);
+  // The move played here, in review: it stays a candidate to the end.
+  const char *played = string_or_empty(request, "played");
   if (kind == ANALYSIS_KIND_NONE || !lexicon_name_is_safe(lexicon) ||
-      !rack_text_is_safe(rack) || plies < 1 || plies > max_plies ||
-      num_plays < 1 || num_plays > MAGPIE_ENGINE_MAX_NUM_PLAYS || lines < 1 ||
+      !rack_text_is_safe(rack) || !played_move_is_safe(played) || plies < 1 ||
+      plies > max_plies || num_plays < 1 ||
+      num_plays > MAGPIE_ENGINE_MAX_NUM_PLAYS || lines < 1 ||
       lines > MAX_ENDGAME_DISPLAY_PVS || iterations < 0 || seconds < 0 ||
       seed < 0) {
     write_error_reply(reply, id, "Invalid analysis request.");
@@ -1176,19 +1242,36 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   }
   error_stack_destroy(errors);
   char *command = NULL;
+  const long long sim_iterations =
+      (long long)(iterations > 0 ? iterations : unlimited_sim_iterations);
   switch (kind) {
   case ANALYSIS_KIND_ENDGAME:
+    command = *played ? get_formatted_string("endgame %s", played)
+                      : string_duplicate("endgame");
+    break;
   case ANALYSIS_KIND_PEG:
+    command =
+        *played ? peg_command_protecting(played) : string_duplicate("peg");
+    break;
   case ANALYSIS_KIND_INFER:
-    command = string_duplicate(analysis_kind_name(kind));
+    command = string_duplicate("infer");
     break;
   default:
-    command = get_formatted_string(
-        "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld "
-        "-seed %lld",
-        plies, num_plays,
-        (long long)(iterations > 0 ? iterations : unlimited_sim_iterations),
-        (long long)seconds, (long long)seed);
+    if (*played) {
+      command = sim_command_keeping(engine, played, plies, num_plays,
+                                    sim_iterations, seconds, seed);
+      if (!command) {
+        reply_with_handle_error(engine, reply, id,
+                                "The played move can't be simulated here.");
+        return;
+      }
+    } else {
+      command = get_formatted_string(
+          "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld "
+          "-seed %lld",
+          plies, num_plays, sim_iterations, (long long)seconds,
+          (long long)seed);
+    }
     break;
   }
   const cmd_exit_code started = magpie_run_async(engine->analysis, command);

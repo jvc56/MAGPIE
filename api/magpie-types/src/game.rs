@@ -79,6 +79,26 @@ impl GameRecord {
         fields.join(" ")
     }
 
+    /// The move made at event `at`, as the engine reads it (`8D RETAINS`,
+    /// `ex ABC`, `pass`): for review, where the analysis keeps it a
+    /// candidate. `None` when the event isn't a play, exchange or pass by
+    /// the player on turn, or was a phony taken off.
+    pub fn played_move(&self, at: usize) -> Option<String> {
+        let events = self.events();
+        let event = events.get(at)?;
+        let position = self.position(at).ok()?;
+        if event.player != position.on_turn {
+            return None;
+        }
+        if events
+            .get(at + 1)
+            .is_some_and(|next| next.description == "--" && next.player == event.player)
+        {
+            return None;
+        }
+        crate::moves::engine_move_text(&position, &event.description)
+    }
+
     /// The note on event `index` (counted from 0), if any.
     pub fn note(&self, index: usize) -> &str {
         index

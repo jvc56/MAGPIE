@@ -88,6 +88,9 @@ pub enum Request {
         /// A sim's: whether to infer first; the engine's setting when absent.
         #[serde(skip_serializing_if = "Option::is_none")]
         inference: Option<bool>,
+        /// The move played here, in review.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        played: Option<String>,
     },
     Stop,
     Pause {
@@ -178,6 +181,8 @@ pub struct WireEvent {
     #[serde(default)]
     pub lines: Vec<EndgameLine>,
     #[serde(default)]
+    pub played: Option<EndgameLine>,
+    #[serde(default)]
     pub stopped: bool,
     #[serde(default)]
     pub valid: bool,
@@ -198,6 +203,7 @@ impl WireEvent {
             depth: self.depth,
             status: self.status,
             lines: self.lines,
+            played: self.played,
         });
         let (plays, peg) = if self.kind == "peg" {
             match read_plays::<PegPlay>(self.plays) {
