@@ -9447,6 +9447,10 @@ static const char *config_wordmap_unsupported_reason(const char *lexicon) {
   return NULL;
 }
 
+bool config_lexicon_supports_wordmap(const char *lexicon) {
+  return config_wordmap_unsupported_reason(lexicon) == NULL;
+}
+
 static char *contribute_size_text(int64_t bytes);
 
 // The bytes of the data file `name` of `type`, or -1 when there is none.

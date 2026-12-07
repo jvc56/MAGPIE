@@ -2,6 +2,7 @@
 
 #include "../compat/cpthread.h"
 #include "../compat/cpthread_defs.h"
+#include "../compat/memory_info.h"
 #include "../def/players_data_defs.h"
 #include "../def/thread_control_defs.h"
 #include "../ent/kwg.h"
@@ -11,6 +12,7 @@
 #include "../ent/wmp.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
+#include "cmd_api_internal.h"
 #include "cmd_api_wmp.h"
 #include "config.h"
 #include "exec.h"
@@ -175,7 +177,12 @@ static cmd_exit_code run_async_with_output_format(Magpie *mp,
     mp->last_exit_code = MAGPIE_DID_NOT_RUN;
     return mp->last_exit_code;
   }
-  cpthread_create(&mp->async_thread, async_command_worker, mp);
+  if (CMD_API_ASYNC_STACK_BYTES > 0) {
+    cpthread_create_with_stack(&mp->async_thread, async_command_worker, mp,
+                               CMD_API_ASYNC_STACK_BYTES);
+  } else {
+    cpthread_create(&mp->async_thread, async_command_worker, mp);
+  }
   mp->async_thread_joinable = true;
   return MAGPIE_SUCCESS;
 }
@@ -263,6 +270,8 @@ magpie_thread_status magpie_get_thread_status(const Magpie *mp) {
 }
 
 void magpie_free_string(char *str) { free(str); }
+
+Config *cmd_api_get_config(const Magpie *mp) { return mp->config; }
 
 // Do not mutate the shared error stack while an async command owns it.
 static bool prepare_word_map_operation(Magpie *mp) {

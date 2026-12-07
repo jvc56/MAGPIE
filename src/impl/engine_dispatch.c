@@ -1,0 +1,817 @@
+#include "engine_dispatch.h"
+
+#include "../compat/cterm.h"
+#include "../compat/ctime.h"
+#include "../def/board_defs.h"
+#include "../def/equity_defs.h"
+#include "../def/game_history_defs.h"
+#include "../def/letter_distribution_defs.h"
+#include "../ent/bai_result.h"
+#include "../ent/board.h"
+#include "../ent/data_filepaths.h"
+#include "../ent/equity.h"
+#include "../ent/game.h"
+#include "../ent/letter_distribution.h"
+#include "../ent/move.h"
+#include "../ent/player.h"
+#include "../ent/rack.h"
+#include "../ent/sim_results.h"
+#include "../ent/stats.h"
+#include "../str/letter_distribution_string.h"
+#include "../str/move_string.h"
+#include "../str/rack_string.h"
+#include "../util/io_util.h"
+#include "../util/json.h"
+#include "../util/string_util.h"
+#include "browser_game.h"
+#include "cmd_api.h"
+#include "cmd_api_internal.h"
+#include "config.h"
+#include "exec.h"
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+  MAGPIE_ENGINE_PROTOCOL = 1,
+  // Snapshots of a running analysis come no closer together than this, however
+  // often the relay polls.
+  MAGPIE_ENGINE_SNAPSHOT_INTERVAL_NS = 200000000,
+  MAGPIE_ENGINE_MAX_GENERATE_COUNT = 1000,
+  MAGPIE_ENGINE_MAX_THREADS = 512,
+  MAGPIE_ENGINE_MAX_PLIES = 50,
+  MAGPIE_ENGINE_MAX_NUM_PLAYS = 1000,
+  MAGPIE_ENGINE_MAX_RACK_LENGTH = 128,
+};
+
+typedef enum {
+  ANALYSIS_KIND_NONE,
+  ANALYSIS_KIND_SIM,
+} analysis_kind_t;
+
+struct MagpieEngine {
+  char *data_paths;
+  // Long commands run on this handle's thread.
+  Magpie *analysis;
+  // Game actions and static move generation, which reply at once, run here,
+  // beside any analysis.
+  BrowserGameContext *game;
+  // Configure's settings, applied when an analysis starts.
+  char *wmp;
+  char *rit;
+  int threads;
+  bool inference;
+  bool census;
+  // The running analysis, if any.
+  analysis_kind_t analysis_kind;
+  int64_t analysis_id;
+  bool stop_requested;
+  int64_t last_snapshot_ns;
+};
+
+void magpie_engine_process_setup(void) {
+  io_set_stream_out(stderr);
+  cterm_disable_error_dialogs();
+}
+
+MagpieEngine *magpie_engine_create(const char *data_paths) {
+  MagpieEngine *engine = malloc_or_die(sizeof(MagpieEngine));
+  engine->data_paths = string_duplicate(data_paths);
+  engine->analysis = magpie_create(data_paths);
+  engine->game = browser_game_context_create(data_paths);
+  engine->wmp = string_duplicate("auto");
+  engine->rit = string_duplicate("auto");
+  engine->threads = 1;
+  engine->inference = true;
+  engine->census = false;
+  engine->analysis_kind = ANALYSIS_KIND_NONE;
+  engine->analysis_id = 0;
+  engine->stop_requested = false;
+  engine->last_snapshot_ns = 0;
+  return engine;
+}
+
+void magpie_engine_destroy(MagpieEngine *engine) {
+  if (!engine) {
+    return;
+  }
+  magpie_destroy(engine->analysis);
+  browser_game_context_destroy(engine->game);
+  free(engine->data_paths);
+  free(engine->wmp);
+  free(engine->rit);
+  free(engine);
+}
+
+// --- Writing ---------------------------------------------------------------
+
+static void write_error_reply(StringBuilder *reply, int64_t id,
+                              const char *message) {
+  string_builder_clear(reply);
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_string_field(reply, "error", message, &first);
+  json_write_object_end(reply);
+}
+
+static void write_move_fields(StringBuilder *sb, const Move *move,
+                              const Board *board, const Rack *rack,
+                              const LetterDistribution *ld, bool *first) {
+  StringBuilder *text = string_builder_create();
+  string_builder_add_move(text, board, move, ld, false);
+  json_write_string_field(sb, "move", string_builder_peek(text), first);
+  string_builder_clear(text);
+  string_builder_add_ucgi_move(text, move, board, ld);
+  json_write_string_field(sb, "ucgi", string_builder_peek(text), first);
+  string_builder_clear(text);
+  const game_event_t type = move_get_type(move);
+  const char *type_name = "pass";
+  if (type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    type_name = "place";
+  } else if (type == GAME_EVENT_EXCHANGE) {
+    type_name = "exchange";
+  }
+  json_write_string_field(sb, "type", type_name, first);
+  json_write_int_field(sb, "score", equity_to_int(move_get_score(move)), first);
+  json_write_double_field(sb, "equity",
+                          type == GAME_EVENT_PASS
+                              ? EQUITY_PASS_DISPLAY_DOUBLE
+                              : equity_to_double(move_get_equity(move)),
+                          first);
+  if (rack && rack_get_dist_size(rack) > 0) {
+    string_builder_add_move_leave(text, rack, move, ld);
+  }
+  json_write_string_field(sb, "leave", string_builder_peek(text), first);
+  if (type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    json_write_int_field(sb, "row", move_get_row_start(move), first);
+    json_write_int_field(sb, "col", move_get_col_start(move), first);
+    json_write_string_field(
+        sb, "dir", move_get_dir(move) == BOARD_HORIZONTAL_DIRECTION ? "h" : "v",
+        first);
+  }
+  // A placement's tiles in order along its word, "" where it plays through a
+  // tile on the board; an exchange's tiles thrown in.
+  json_write_array_start(sb, "tiles", first);
+  const int length = type == GAME_EVENT_PASS ? 0 : move_get_tiles_length(move);
+  for (int tile_idx = 0; tile_idx < length; tile_idx++) {
+    if (tile_idx > 0) {
+      string_builder_add_char(sb, ',');
+    }
+    const MachineLetter ml = move_get_tile(move, tile_idx);
+    string_builder_clear(text);
+    if (ml != PLAYED_THROUGH_MARKER || type == GAME_EVENT_EXCHANGE) {
+      string_builder_add_user_visible_letter(text, ld, ml);
+    }
+    json_write_quoted(sb, string_builder_peek(text));
+  }
+  json_write_array_end(sb);
+  string_builder_destroy(text);
+}
+
+// Writes "plays":[...] from the sim's display copy, sorted best first.
+static void write_sim_plays(StringBuilder *sb, const Config *config,
+                            bool *first) {
+  SimResults *sim_results = config_get_sim_results(config);
+  json_write_int_field(sb, "iterations",
+                       (int64_t)sim_results_get_iteration_count(sim_results),
+                       first);
+  json_write_double_field(
+      sb, "seconds",
+      bai_result_get_elapsed_seconds(sim_results_get_bai_result(sim_results)),
+      first);
+  json_write_array_start(sb, "plays", first);
+  if (sim_results_lock_and_sort_display_simmed_plays(sim_results)) {
+    const Board *board = game_get_board(config_get_game(config));
+    const LetterDistribution *ld = config_get_ld(config);
+    const Rack *rack = sim_results_get_rack(sim_results);
+    const int count = sim_results_get_number_of_plays(sim_results);
+    for (int play_idx = 0; play_idx < count; play_idx++) {
+      const SimmedPlay *play =
+          sim_results_get_display_simmed_play(sim_results, play_idx);
+      if (play_idx > 0) {
+        string_builder_add_char(sb, ',');
+      }
+      bool play_first = true;
+      json_write_object_start(sb);
+      write_move_fields(sb, simmed_play_get_move(play), board, rack, ld,
+                        &play_first);
+      const Stat *win_pct = simmed_play_get_win_pct_stat(play);
+      const Stat *equity = simmed_play_get_equity_stat(play);
+      json_write_double_field(sb, "winPct", stat_get_mean(win_pct) * 100,
+                              &play_first);
+      json_write_double_field(sb, "winPctError", stat_get_sem(win_pct) * 100,
+                              &play_first);
+      json_write_double_field(sb, "simEquity", stat_get_mean(equity),
+                              &play_first);
+      json_write_double_field(sb, "simEquityError", stat_get_sem(equity),
+                              &play_first);
+      json_write_int_field(sb, "rollouts",
+                           (int64_t)simmed_play_get_num_rollouts(play),
+                           &play_first);
+      json_write_object_end(sb);
+    }
+    sim_results_unlock_display_infos(sim_results);
+  }
+  json_write_array_end(sb);
+}
+
+// --- Validation ------------------------------------------------------------
+
+// A rack goes into a command line, so it may hold letters, blanks and the
+// brackets of multi-character letters, and nothing a parser could read as
+// another argument.
+static bool rack_text_is_safe(const char *rack) {
+  if (strlen(rack) > MAGPIE_ENGINE_MAX_RACK_LENGTH) {
+    return false;
+  }
+  for (const char *cursor = rack; *cursor; cursor++) {
+    const unsigned char letter = (unsigned char)*cursor;
+    if (letter <= ' ' || letter == '-' || letter == '"' || letter == '\'' ||
+        letter == '\\' || letter == ';') {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool lexicon_name_is_safe(const char *lexicon) {
+  return lexicon && *lexicon && data_filepaths_is_safe_name(lexicon) &&
+         strchr(lexicon, '.') == NULL;
+}
+
+static bool table_setting_is_valid(const char *setting) {
+  return strings_equal(setting, "auto") || strings_equal(setting, "none") ||
+         strings_equal(setting, "true") || strings_equal(setting, "false");
+}
+
+// --- Requests --------------------------------------------------------------
+
+static void request_hello(StringBuilder *reply, int64_t id) {
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_int_field(reply, "protocol", MAGPIE_ENGINE_PROTOCOL, &first);
+  json_write_string_field(reply, "version", config_get_magpie_version(),
+                          &first);
+  json_write_object_end(reply);
+}
+
+static void request_configure(MagpieEngine *engine, const JsonValue *request,
+                              StringBuilder *reply, int64_t id) {
+  const char *wmp = json_get_string_or_null(request, "wmp");
+  const char *rit = json_get_string_or_null(request, "rit");
+  const int threads = json_get_int_or(request, "threads", engine->threads);
+  if ((wmp && !table_setting_is_valid(wmp)) ||
+      (rit && !table_setting_is_valid(rit)) || threads < 1 ||
+      threads > MAGPIE_ENGINE_MAX_THREADS) {
+    write_error_reply(reply, id, "Invalid engine settings.");
+    return;
+  }
+  if (wmp) {
+    free(engine->wmp);
+    engine->wmp = string_duplicate(wmp);
+  }
+  if (rit) {
+    free(engine->rit);
+    engine->rit = string_duplicate(rit);
+  }
+  engine->threads = threads;
+  engine->inference = json_get_bool_or(request, "inference", engine->inference);
+  engine->census = json_get_bool_or(request, "census", engine->census);
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_object_end(reply);
+}
+
+// The lexicon name of a .kwg path: its file name without directory or
+// extension.
+static char *lexicon_name_from_path(const char *path) {
+  const char *name = path;
+  for (const char *cursor = path; *cursor; cursor++) {
+    if (*cursor == '/' || *cursor == '\\') {
+      name = cursor + 1;
+    }
+  }
+  char *result = string_duplicate(name);
+  char *dot = strrchr(result, '.');
+  if (dot) {
+    *dot = '\0';
+  }
+  return result;
+}
+
+static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
+                           int64_t id) {
+  ErrorStack *errors = error_stack_create();
+  StringList *paths = data_filepaths_get_all_data_path_names(
+      engine->data_paths, DATA_FILEPATH_TYPE_KWG, errors);
+  // No lexica at all is an empty list, not an error: the GUI offers the
+  // download.
+  error_stack_reset(errors);
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_array_start(reply, "lexica", &first);
+  const int count = paths ? string_list_get_count(paths) : 0;
+  int written = 0;
+  for (int path_idx = 0; path_idx < count; path_idx++) {
+    char *name =
+        lexicon_name_from_path(string_list_get_string(paths, path_idx));
+    char *distribution = ld_get_default_name_from_lexicon_name(name, errors);
+    if (!error_stack_is_empty(errors)) {
+      // A word list of no known language can't be played.
+      error_stack_reset(errors);
+      free(distribution);
+      free(name);
+      continue;
+    }
+    char *wordmap = data_filepaths_get_readable_filename(
+        engine->data_paths, name, DATA_FILEPATH_TYPE_WORDMAP, errors);
+    const bool has_wordmap = wordmap != NULL && error_stack_is_empty(errors);
+    error_stack_reset(errors);
+    free(wordmap);
+    if (written > 0) {
+      string_builder_add_char(reply, ',');
+    }
+    written++;
+    bool lexicon_first = true;
+    json_write_object_start(reply);
+    json_write_string_field(reply, "name", name, &lexicon_first);
+    json_write_string_field(reply, "distribution", distribution,
+                            &lexicon_first);
+    json_write_raw_key(reply, "hasWordmap", &lexicon_first);
+    string_builder_add_string(reply, has_wordmap ? "true" : "false");
+    json_write_raw_key(reply, "wordmapSupported", &lexicon_first);
+    string_builder_add_string(
+        reply, config_lexicon_supports_wordmap(name) ? "true" : "false");
+    json_write_object_end(reply);
+    free(distribution);
+    free(name);
+  }
+  json_write_array_end(reply);
+  json_write_object_end(reply);
+  string_list_destroy(paths);
+  error_stack_destroy(errors);
+}
+
+typedef struct GameActionName {
+  const char *name;
+  BrowserGameAction action;
+} GameActionName;
+
+static const GameActionName game_action_names[] = {
+    {"import", BROWSER_GAME_IMPORT},
+    {"commit", BROWSER_GAME_COMMIT},
+    {"note", BROWSER_GAME_NOTE},
+    {"challenge", BROWSER_GAME_CHALLENGE},
+    {"deal", BROWSER_GAME_DEAL},
+    {"liveMove", BROWSER_GAME_LIVE_MOVE},
+    {"liveChallenge", BROWSER_GAME_LIVE_CHALLENGE},
+};
+
+static const char *string_or_empty(const JsonValue *request, const char *key) {
+  const char *value = json_get_string_or_null(request, key);
+  return value ? value : "";
+}
+
+static void request_game(MagpieEngine *engine, const JsonValue *request,
+                         StringBuilder *reply, int64_t id) {
+  const char *action_name = string_or_empty(request, "action");
+  int action = -1;
+  for (size_t action_idx = 0;
+       action_idx < sizeof(game_action_names) / sizeof(game_action_names[0]);
+       action_idx++) {
+    if (strings_equal(action_name, game_action_names[action_idx].name)) {
+      action = (int)game_action_names[action_idx].action;
+    }
+  }
+  const char *lexicon = string_or_empty(request, "lexicon");
+  if (action < 0 || !lexicon_name_is_safe(lexicon)) {
+    write_error_reply(reply, id, "Invalid game action or lexicon.");
+    return;
+  }
+  char *result = browser_game_context_action(
+      engine->game, string_or_empty(request, "gcg"), lexicon,
+      json_get_int_or(request, "eventIndex", 0),
+      string_or_empty(request, "rack"), string_or_empty(request, "move"),
+      string_or_empty(request, "note"), (BrowserGameAction)action,
+      string_or_empty(request, "cgp"),
+      (unsigned int)json_get_int64_or(request, "seed", 0),
+      json_get_int_or(request, "player", 0),
+      json_get_int_or(request, "challengeRule", 0));
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_raw_key(reply, "result", &first);
+  string_builder_add_string(reply, result);
+  json_write_object_end(reply);
+  free(result);
+}
+
+// The value of a GCG pragma line "#<pragma> <value>", trimmed, or NULL.
+static char *gcg_pragma_value(const char *line, size_t line_length,
+                              const char *pragma) {
+  const size_t pragma_length = strlen(pragma);
+  if (line_length <= pragma_length + 1 || line[0] != '#' ||
+      strncmp(line + 1, pragma, pragma_length) != 0 ||
+      (line[pragma_length + 1] != ' ' && line[pragma_length + 1] != '\t')) {
+    return NULL;
+  }
+  const size_t value_length = line_length - pragma_length - 1;
+  char *value = malloc_or_die(value_length + 1);
+  memcpy(value, line + pragma_length + 1, value_length);
+  value[value_length] = '\0';
+  trim_whitespace(value);
+  return value;
+}
+
+// Reads a GCG's header without parsing its moves, which need its lexicon:
+// the GUI asks what lexicon a file names before importing it (D52).
+static void request_gcg_header(const JsonValue *request, StringBuilder *reply,
+                               int64_t id) {
+  const char *gcg = string_or_empty(request, "gcg");
+  char *lexicon = NULL;
+  char *players[2] = {NULL, NULL};
+  const char *line = gcg;
+  while (*line) {
+    const char *end = strchr(line, '\n');
+    const size_t length = end ? (size_t)(end - line) : strlen(line);
+    if (!lexicon) {
+      lexicon = gcg_pragma_value(line, length, "lexicon");
+    }
+    for (int player_idx = 0; player_idx < 2; player_idx++) {
+      if (!players[player_idx]) {
+        players[player_idx] = gcg_pragma_value(
+            line, length, player_idx == 0 ? "player1" : "player2");
+      }
+    }
+    if (!end) {
+      break;
+    }
+    line = end + 1;
+  }
+  const bool from_header = lexicon != NULL && *lexicon;
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_string_field(
+      reply, "lexicon",
+      from_header ? lexicon : string_or_empty(request, "fallbackLexicon"),
+      &first);
+  json_write_raw_key(reply, "lexiconFromHeader", &first);
+  string_builder_add_string(reply, from_header ? "true" : "false");
+  json_write_array_start(reply, "players", &first);
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    if (player_idx > 0) {
+      string_builder_add_char(reply, ',');
+    }
+    // "#player1 <nickname> <full name>"
+    const char *nickname = players[player_idx] ? players[player_idx] : "";
+    const char *space = strchr(nickname, ' ');
+    bool player_first = true;
+    json_write_object_start(reply);
+    if (space) {
+      char *nick = string_duplicate(nickname);
+      nick[space - nickname] = '\0';
+      json_write_string_field(reply, "nickname", nick, &player_first);
+      char *full = string_duplicate(space + 1);
+      trim_whitespace(full);
+      json_write_string_field(reply, "name", full, &player_first);
+      free(full);
+      free(nick);
+    } else {
+      json_write_string_field(reply, "nickname", nickname, &player_first);
+      json_write_string_field(reply, "name", nickname, &player_first);
+    }
+    json_write_object_end(reply);
+  }
+  json_write_array_end(reply);
+  json_write_object_end(reply);
+  free(players[0]);
+  free(players[1]);
+  free(lexicon);
+}
+
+// Moves the configuration, whose game history holds a parsed GCG, to the
+// position before event `event_index`, with `rack` on turn when one is given.
+static void position_at_event(Config *config, int event_index, const char *rack,
+                              ErrorStack *errors) {
+  const char *commands[3] = {"goto end", NULL, NULL};
+  char *goto_command = get_formatted_string("goto %d", event_index);
+  char *rack_command = *rack ? get_formatted_string("rack %s", rack) : NULL;
+  commands[1] = goto_command;
+  commands[2] = rack_command;
+  for (int command_idx = 0; command_idx < 3; command_idx++) {
+    if (!commands[command_idx] || !error_stack_is_empty(errors)) {
+      continue;
+    }
+    char *output = NULL;
+    run_str_api_command(config, errors, commands[command_idx], &output);
+    free(output);
+  }
+  free(rack_command);
+  free(goto_command);
+}
+
+static const Rack *rack_on_turn(const Config *config) {
+  const Game *game = config_get_game(config);
+  return player_get_rack(
+      game_get_player(game, game_get_player_on_turn_index(game)));
+}
+
+static void request_generate(MagpieEngine *engine, const JsonValue *request,
+                             StringBuilder *reply, int64_t id) {
+  const char *lexicon = string_or_empty(request, "lexicon");
+  const char *rack = string_or_empty(request, "rack");
+  const int count = json_get_int_or(request, "count", 15);
+  if (!lexicon_name_is_safe(lexicon) || !rack_text_is_safe(rack) || count < 1 ||
+      count > MAGPIE_ENGINE_MAX_GENERATE_COUNT) {
+    write_error_reply(reply, id, "Invalid lexicon, rack or move count.");
+    return;
+  }
+  // Importing loads the record onto the game context's configuration.
+  char *imported = browser_game_context_action(
+      engine->game, string_or_empty(request, "gcg"), lexicon, 0, "", "", "",
+      BROWSER_GAME_IMPORT, "", 0, 0, 0);
+  const bool import_failed = has_prefix("{\"error\":", imported);
+  if (import_failed) {
+    string_builder_add_formatted_string(reply, "{\"id\":%lld,\"result\":%s}",
+                                        (long long)id, imported);
+    free(imported);
+    return;
+  }
+  free(imported);
+  Config *config = browser_game_context_get_config(engine->game);
+  ErrorStack *errors = error_stack_create();
+  position_at_event(config, json_get_int_or(request, "eventIndex", 0), rack,
+                    errors);
+  if (error_stack_is_empty(errors) && rack_is_empty(rack_on_turn(config))) {
+    error_stack_push(errors, ERROR_STATUS_CONFIG_LOAD_MALFORMED_RACK_ARG,
+                     string_duplicate("Enter a rack to generate moves for."));
+  }
+  if (error_stack_is_empty(errors)) {
+    char *command = get_formatted_string("generate -numplays %d", count);
+    char *output = NULL;
+    run_str_api_command(config, errors, command, &output);
+    free(output);
+    free(command);
+  }
+  if (!error_stack_is_empty(errors)) {
+    char *message = error_stack_get_string_and_reset(errors);
+    write_error_reply(reply, id, message);
+    free(message);
+    error_stack_destroy(errors);
+    return;
+  }
+  error_stack_destroy(errors);
+  const MoveList *move_list = config_get_move_list(config);
+  const Board *board = game_get_board(config_get_game(config));
+  const LetterDistribution *ld = config_get_ld(config);
+  const Rack *rack_in_play = rack_on_turn(config);
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  StringBuilder *rack_text = string_builder_create();
+  string_builder_add_rack(rack_text, rack_in_play, ld, false);
+  json_write_string_field(reply, "rack", string_builder_peek(rack_text),
+                          &first);
+  string_builder_destroy(rack_text);
+  json_write_array_start(reply, "moves", &first);
+  const int move_count = move_list ? move_list_get_count(move_list) : 0;
+  for (int move_idx = 0; move_idx < move_count; move_idx++) {
+    if (move_idx > 0) {
+      string_builder_add_char(reply, ',');
+    }
+    bool move_first = true;
+    json_write_object_start(reply);
+    write_move_fields(reply, move_list_get_move(move_list, move_idx), board,
+                      rack_in_play, ld, &move_first);
+    json_write_object_end(reply);
+  }
+  json_write_array_end(reply);
+  json_write_object_end(reply);
+}
+
+static bool analysis_is_running(const MagpieEngine *engine) {
+  return engine->analysis_kind != ANALYSIS_KIND_NONE;
+}
+
+static void reply_with_handle_error(MagpieEngine *engine, StringBuilder *reply,
+                                    int64_t id, const char *fallback) {
+  char *message = magpie_get_and_clear_error(engine->analysis);
+  write_error_reply(reply, id, *message ? message : fallback);
+  free(message);
+}
+
+static void request_analyze(MagpieEngine *engine, const JsonValue *request,
+                            StringBuilder *reply, int64_t id) {
+  if (analysis_is_running(engine)) {
+    write_error_reply(reply, id, "An analysis is already running.");
+    return;
+  }
+  Config *config = cmd_api_get_config(engine->analysis);
+  if (!config) {
+    reply_with_handle_error(engine, reply, id, "The engine failed to start.");
+    return;
+  }
+  const char *kind = string_or_empty(request, "kind");
+  const char *lexicon = string_or_empty(request, "lexicon");
+  const char *rack = string_or_empty(request, "rack");
+  const int plies = json_get_int_or(request, "plies", 2);
+  const int num_plays = json_get_int_or(request, "numPlays", 15);
+  const int64_t iterations = json_get_int64_or(request, "iterations", 0);
+  const int64_t seconds = json_get_int64_or(request, "seconds", 0);
+  const int64_t seed = json_get_int64_or(request, "seed", 0);
+  if (!strings_equal(kind, "sim") || !lexicon_name_is_safe(lexicon) ||
+      !rack_text_is_safe(rack) || plies < 1 ||
+      plies > MAGPIE_ENGINE_MAX_PLIES || num_plays < 1 ||
+      num_plays > MAGPIE_ENGINE_MAX_NUM_PLAYS || iterations < 0 ||
+      seconds < 0 || seed < 0) {
+    write_error_reply(reply, id, "Invalid analysis request.");
+    return;
+  }
+  free(magpie_get_and_clear_error(engine->analysis));
+  char *settings = get_formatted_string(
+      "set -lex %s -wmp %s -rit %s -pegadjust auto -inftemps auto -threads %d "
+      "-sinfer %s -scensus %s",
+      lexicon, engine->wmp, engine->rit, engine->threads,
+      engine->inference ? "true" : "false", engine->census ? "true" : "false");
+  const cmd_exit_code set_result = magpie_run_sync(engine->analysis, settings);
+  free(settings);
+  if (set_result != MAGPIE_SUCCESS) {
+    reply_with_handle_error(engine, reply, id, "Could not load the lexicon.");
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  config_parse_gcg_string(config, string_or_empty(request, "gcg"),
+                          config_get_game_history(config), errors);
+  if (error_stack_is_empty(errors)) {
+    position_at_event(config, json_get_int_or(request, "eventIndex", 0), rack,
+                      errors);
+  }
+  if (error_stack_is_empty(errors) && rack_is_empty(rack_on_turn(config))) {
+    error_stack_push(errors, ERROR_STATUS_CONFIG_LOAD_MALFORMED_RACK_ARG,
+                     string_duplicate("Enter a rack to analyze."));
+  }
+  if (!error_stack_is_empty(errors)) {
+    char *message = error_stack_get_string_and_reset(errors);
+    write_error_reply(reply, id, message);
+    free(message);
+    error_stack_destroy(errors);
+    return;
+  }
+  error_stack_destroy(errors);
+  char *command = get_formatted_string(
+      "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld -seed "
+      "%lld",
+      plies, num_plays, (long long)iterations, (long long)seconds,
+      (long long)seed);
+  const cmd_exit_code started = magpie_run_async(engine->analysis, command);
+  free(command);
+  if (started != MAGPIE_SUCCESS) {
+    reply_with_handle_error(engine, reply, id, "The analysis could not start.");
+    return;
+  }
+  engine->analysis_kind = ANALYSIS_KIND_SIM;
+  engine->analysis_id = id;
+  engine->stop_requested = false;
+  engine->last_snapshot_ns = ctimer_monotonic_ns();
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_raw_key(reply, "started", &first);
+  string_builder_add_string(reply, "true");
+  json_write_object_end(reply);
+}
+
+static void request_stop(MagpieEngine *engine, StringBuilder *reply,
+                         int64_t id) {
+  const bool running = analysis_is_running(engine);
+  if (running) {
+    engine->stop_requested = true;
+    magpie_stop_current_command(engine->analysis);
+  }
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_raw_key(reply, "stopping", &first);
+  string_builder_add_string(reply, running ? "true" : "false");
+  json_write_object_end(reply);
+}
+
+static void request_pause(MagpieEngine *engine, const JsonValue *request,
+                          StringBuilder *reply, int64_t id) {
+  const bool paused =
+      analysis_is_running(engine) &&
+      magpie_set_search_paused(engine->analysis,
+                               json_get_bool_or(request, "paused", true));
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_raw_key(reply, "paused", &first);
+  string_builder_add_string(reply, paused ? "true" : "false");
+  json_write_object_end(reply);
+}
+
+char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
+  StringBuilder *reply = string_builder_create();
+  ErrorStack *errors = error_stack_create();
+  JsonValue *request = json_parse(request_json, errors);
+  int64_t id = 0;
+  if (request && json_is_object(request)) {
+    id = json_get_int64_or(request, "id", 0);
+  }
+  if (!request || !json_is_object(request) || !error_stack_is_empty(errors)) {
+    write_error_reply(reply, id, "The request is not a JSON object.");
+  } else {
+    const char *type = string_or_empty(request, "type");
+    if (strings_equal(type, "hello")) {
+      request_hello(reply, id);
+    } else if (strings_equal(type, "configure")) {
+      request_configure(engine, request, reply, id);
+    } else if (strings_equal(type, "lexica")) {
+      request_lexica(engine, reply, id);
+    } else if (strings_equal(type, "game")) {
+      request_game(engine, request, reply, id);
+    } else if (strings_equal(type, "gcgHeader")) {
+      request_gcg_header(request, reply, id);
+    } else if (strings_equal(type, "generate")) {
+      request_generate(engine, request, reply, id);
+    } else if (strings_equal(type, "analyze")) {
+      request_analyze(engine, request, reply, id);
+    } else if (strings_equal(type, "stop")) {
+      request_stop(engine, reply, id);
+    } else if (strings_equal(type, "pause")) {
+      request_pause(engine, request, reply, id);
+    } else {
+      write_error_reply(reply, id, "Unknown request type.");
+    }
+  }
+  json_destroy(request);
+  error_stack_destroy(errors);
+  return string_builder_dump_and_destroy(reply, NULL);
+}
+
+// --- Events ----------------------------------------------------------------
+
+static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
+                                 const char *event, bool *first_event) {
+  if (!*first_event) {
+    string_builder_add_char(sb, ',');
+  }
+  *first_event = false;
+  bool first = true;
+  json_write_object_start(sb);
+  json_write_string_field(sb, "event", event, &first);
+  json_write_int_field(sb, "id", engine->analysis_id, &first);
+  json_write_string_field(sb, "kind", "sim", &first);
+  write_sim_plays(sb, cmd_api_get_config(engine->analysis), &first);
+}
+
+char *magpie_engine_poll(MagpieEngine *engine) {
+  StringBuilder *events = string_builder_create();
+  string_builder_add_char(events, '[');
+  bool first_event = true;
+  if (analysis_is_running(engine)) {
+    const magpie_thread_status status =
+        magpie_get_thread_status(engine->analysis);
+    if (status == MAGPIE_THREAD_STATUS_FINISHED) {
+      // The command's thread has finished its work, so this returns at once.
+      const cmd_exit_code result = magpie_await(engine->analysis);
+      const Config *config = cmd_api_get_config(engine->analysis);
+      write_snapshot_event(engine, events, "finished", &first_event);
+      bool first = false;
+      json_write_raw_key(events, "stopped", &first);
+      string_builder_add_string(events,
+                                engine->stop_requested ? "true" : "false");
+      json_write_raw_key(events, "valid", &first);
+      string_builder_add_string(events,
+                                sim_results_get_valid_for_current_game_state(
+                                    config_get_sim_results(config))
+                                    ? "true"
+                                    : "false");
+      if (result != MAGPIE_SUCCESS) {
+        char *message = magpie_get_and_clear_error(engine->analysis);
+        json_write_string_field(events, "error", message, &first);
+        free(message);
+      }
+      json_write_object_end(events);
+      engine->analysis_kind = ANALYSIS_KIND_NONE;
+      engine->analysis_id = 0;
+    } else {
+      const int64_t now = ctimer_monotonic_ns();
+      if (now - engine->last_snapshot_ns >=
+          MAGPIE_ENGINE_SNAPSHOT_INTERVAL_NS) {
+        engine->last_snapshot_ns = now;
+        write_snapshot_event(engine, events, "snapshot", &first_event);
+        json_write_object_end(events);
+      }
+    }
+  }
+  string_builder_add_char(events, ']');
+  return string_builder_dump_and_destroy(events, NULL);
+}

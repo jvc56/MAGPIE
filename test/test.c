@@ -38,6 +38,7 @@
 #include "dawg_packed_test.h"
 #include "embedding_lifecycle_test.h"
 #include "endgame_test.h"
+#include "engine_dispatch_test.h"
 #include "equity_adjustment_test.h"
 #include "equity_test.h"
 #include "game_test.h"
@@ -188,6 +189,7 @@ static TestEntry test_table[] = {
     {"wordmapapi", test_word_map_embedding},
     {"cmdapi", test_cmd_api},
     {"browsergame", test_browser_game},
+    {"enginedispatch", test_engine_dispatch},
     {"gcg", test_gcg},
     {"analyze", test_analyze},
     {"autoplay", test_autoplay},

@@ -8,6 +8,9 @@
 // struct retains the internal game state between commands, and the caller
 // is responsible for freeing all returned strings with free().
 //
+// The GUI's JSON protocol over these handles, magpie_engine_*, is declared in
+// engine_dispatch.h, and exported from the library beside these.
+//
 // Build the embeddable shared library with `make libmagpie`; it produces
 // bin/libmagpie.so (bin/libmagpie.dylib on macOS) exporting only the
 // magpie_* functions declared here.

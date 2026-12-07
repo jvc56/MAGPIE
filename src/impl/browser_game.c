@@ -87,14 +87,61 @@ static bool write_snapshot(const GameHistory *game_history, const Game *game,
   return true;
 }
 
-static Config *browser_game_config;
-static char *browser_game_lexicon;
+// A game context: the configuration game actions run on, kept while the
+// lexicon stays the same. The wasm exports use one process-wide context,
+// limited to the lexica and racks its page offers; the GUI's engine creates
+// its own, with its own data paths, for every lexicon in the data.
+struct BrowserGameContext {
+  Config *config;
+  char *lexicon;
+  char *data_paths;
+  bool restricted;
+};
+
+static BrowserGameContext browser_game_default_context = {
+    .config = NULL, .lexicon = NULL, .data_paths = NULL, .restricted = true};
+
+static void browser_game_context_reset(BrowserGameContext *context) {
+  config_destroy(context->config);
+  context->config = NULL;
+  free(context->lexicon);
+  context->lexicon = NULL;
+}
 
 void browser_game_cache_destroy(void) {
-  config_destroy(browser_game_config);
-  browser_game_config = NULL;
-  free(browser_game_lexicon);
-  browser_game_lexicon = NULL;
+  browser_game_context_reset(&browser_game_default_context);
+}
+
+BrowserGameContext *browser_game_context_create(const char *data_paths) {
+  BrowserGameContext *context = malloc_or_die(sizeof(BrowserGameContext));
+  context->config = NULL;
+  context->lexicon = NULL;
+  context->data_paths = string_duplicate(data_paths);
+  context->restricted = false;
+  return context;
+}
+
+void browser_game_context_destroy(BrowserGameContext *context) {
+  if (!context) {
+    return;
+  }
+  browser_game_context_reset(context);
+  free(context->data_paths);
+  free(context);
+}
+
+Config *browser_game_context_get_config(const BrowserGameContext *context) {
+  return context->config;
+}
+
+const char *
+browser_game_context_get_lexicon(const BrowserGameContext *context) {
+  return context->lexicon;
+}
+
+static const char *
+browser_game_context_data_paths(const BrowserGameContext *context) {
+  return context->data_paths ? context->data_paths : DEFAULT_DATA_PATHS;
 }
 
 static bool valid_rack(const char *rack) {
@@ -360,12 +407,12 @@ static Game *live_challenge(Config *config, const char *cgp, int on_turn,
 }
 
 // Each edit is transactional: adopt only after validation/confirmation.
-char *browser_game_action(const char *text, const char *lexicon,
-                          const int event_index, const char *rack,
-                          const char *move, const char *note,
-                          const BrowserGameAction action,
-                          const char *current_cgp, const unsigned int seed,
-                          const int current_player, const int challenge_rule) {
+char *browser_game_context_action(
+    BrowserGameContext *context, const char *text, const char *lexicon,
+    const int event_index, const char *rack, const char *move, const char *note,
+    const BrowserGameAction action, const char *current_cgp,
+    const unsigned int seed, const int current_player,
+    const int challenge_rule) {
   int event_count = 0;
   for (const char *cursor = text; *cursor; cursor++) {
     if (*cursor == '>' && (cursor == text || cursor[-1] == '\n')) {
@@ -378,31 +425,42 @@ char *browser_game_action(const char *text, const char *lexicon,
        (current_player < 0 || current_player > 1)) ||
       challenge_rule < BROWSER_CHALLENGE_VOID ||
       challenge_rule > BROWSER_CHALLENGE_TEN_PER_WORD ||
-      !(strings_equal(lexicon, "CSW24") || strings_equal(lexicon, "NWL23") ||
-        strings_equal(lexicon, "FRA24")) ||
+      (context->restricted &&
+       !(strings_equal(lexicon, "CSW24") || strings_equal(lexicon, "NWL23") ||
+         strings_equal(lexicon, "FRA24"))) ||
+      !*lexicon ||
       ((action == BROWSER_GAME_COMMIT || action == BROWSER_GAME_LIVE_MOVE) &&
-       !valid_rack(rack))) {
+       (context->restricted ? !valid_rack(rack)
+                            : strlen(rack) > 16UL * RACK_SIZE))) {
     return string_duplicate("{\"error\":\"Invalid game action or import "
                             "exceeds its size limit.\"}");
   }
   ErrorStack *error_stack = error_stack_create();
-  const ConfigArgs args = {.data_paths = DEFAULT_DATA_PATHS,
+  const ConfigArgs args = {.data_paths =
+                               browser_game_context_data_paths(context),
                            .settings_filename = NULL,
                            .use_wmp = false};
-  if (browser_game_config && !strings_equal(browser_game_lexicon, lexicon)) {
-    browser_game_cache_destroy();
+  if (context->config && !strings_equal(context->lexicon, lexicon)) {
+    browser_game_context_reset(context);
   }
-  const bool first_use = browser_game_config == NULL;
+  const bool first_use = context->config == NULL;
   if (first_use) {
-    browser_game_config = config_create(&args, error_stack);
-    browser_game_lexicon = string_duplicate(lexicon);
+    context->config = config_create(&args, error_stack);
+    context->lexicon = string_duplicate(lexicon);
   }
-  Config *config = browser_game_config;
+  Config *config = context->config;
   StringBuilder *result = string_builder_create();
   StringBuilder *warnings = string_builder_create();
   Game *live_game = NULL;
   if (first_use && error_stack_is_empty(error_stack)) {
-    char *command = get_formatted_string("set -lex %s", lexicon);
+    // The GUI's contexts rank moves with the same tables as the command line
+    // (the pre-endgame adjustments and inference temperatures; PAT is on by
+    // default); the wasm page's context keeps its old settings.
+    char *command =
+        context->restricted
+            ? get_formatted_string("set -lex %s", lexicon)
+            : get_formatted_string("set -lex %s -pegadjust auto -inftemps auto",
+                                   lexicon);
     char *output = NULL;
     run_str_api_command(config, error_stack, command, &output);
     free(output);
@@ -639,10 +697,21 @@ char *browser_game_action(const char *text, const char *lexicon,
   string_builder_destroy(warnings);
   game_destroy(live_game);
   if (failed && first_use) {
-    browser_game_cache_destroy();
+    browser_game_context_reset(context);
   }
   error_stack_destroy(error_stack);
   return json;
+}
+
+char *browser_game_action(const char *text, const char *lexicon,
+                          const int event_index, const char *rack,
+                          const char *move, const char *note,
+                          const BrowserGameAction action,
+                          const char *current_cgp, const unsigned int seed,
+                          const int current_player, const int challenge_rule) {
+  return browser_game_context_action(
+      &browser_game_default_context, text, lexicon, event_index, rack, move,
+      note, action, current_cgp, seed, current_player, challenge_rule);
 }
 
 char *browser_game_import_gcg(const char *text, const char *lexicon) {

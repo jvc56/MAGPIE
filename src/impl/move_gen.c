@@ -221,6 +221,13 @@ static _Atomic uint64_t movegen_limit_charged = 0;
 static atomic_bool movegen_limit_reached = false;
 
 void gen_start_movegen_limit(uint64_t limit, ThreadControl *thread_control) {
+  // Commands with no limit leave the globals alone, so a command with none
+  // can start while another one generates moves (the GUI's game context runs
+  // beside its analysis, and neither sets a limit). The flag and count are
+  // only set while a limit is on, and the next limited command resets them.
+  if (limit == 0 && movegen_limit == 0) {
+    return;
+  }
   // A generator's uncharged count from an earlier command is not this one's.
   cpthread_mutex_lock(&cache_mutex);
   for (int i = 0; i < MAX_THREADS; i++) {
@@ -239,9 +246,10 @@ void gen_start_movegen_limit(uint64_t limit, ThreadControl *thread_control) {
 }
 
 bool gen_stop_movegen_limit(void) {
-  if (movegen_limit > 0) {
-    gen_add_accounting_users(-1);
+  if (movegen_limit == 0) {
+    return false;
   }
+  gen_add_accounting_users(-1);
   movegen_limit = 0;
   movegen_limit_thread_control = NULL;
   return atomic_load(&movegen_limit_reached);

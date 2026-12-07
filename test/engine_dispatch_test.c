@@ -1,0 +1,209 @@
+#include "engine_dispatch_test.h"
+
+#include "../src/compat/ctime.h"
+#include "../src/def/board_defs.h"
+#include "../src/impl/engine_dispatch.h"
+#include "../src/util/io_util.h"
+#include "../src/util/string_util.h"
+#include "test_util.h"
+#include <assert.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+  // A sim this test starts finishes or is stopped well before this.
+  ENGINE_TEST_POLL_LIMIT = 6000,
+};
+
+static const char *const ENGINE_TEST_GAME =
+    "#character-encoding UTF-8\n"
+    "#lexicon CSW21\n"
+    "#player1 alice Alice Liddell\n"
+    "#player2 bob Bob\n"
+    ">alice: AEINRST 8D RETAINS +66 66\n";
+
+static char *engine_request(MagpieEngine *engine, const char *json) {
+  char *reply = magpie_engine_request(engine, json);
+  assert(reply);
+  return reply;
+}
+
+static void assert_reply_has(MagpieEngine *engine, const char *json,
+                             const char *expected) {
+  char *reply = engine_request(engine, json);
+  if (!has_substring(reply, expected)) {
+    log_fatal("reply to %s lacks %s: %s", json, expected, reply);
+  }
+  free(reply);
+}
+
+// A JSON request with the game record as its "gcg" field.
+static char *request_with_game(const char *before, const char *after) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(sb, before);
+  string_builder_add_string(sb, ",\"gcg\":");
+  string_builder_add_json_string(sb, ENGINE_TEST_GAME);
+  string_builder_add_string(sb, after);
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
+// Polls until the analysis finishes, and returns its finished event.
+static char *poll_until_finished(MagpieEngine *engine, bool *saw_snapshot) {
+  for (int poll_idx = 0; poll_idx < ENGINE_TEST_POLL_LIMIT; poll_idx++) {
+    char *events = magpie_engine_poll(engine);
+    assert(events[0] == '[');
+    if (has_substring(events, "\"event\":\"snapshot\"")) {
+      *saw_snapshot = true;
+    }
+    if (has_substring(events, "\"event\":\"finished\"")) {
+      return events;
+    }
+    free(events);
+    ctime_nap(0.05);
+  }
+  log_fatal("the analysis did not finish");
+  return NULL;
+}
+
+static void test_engine_requests(MagpieEngine *engine) {
+  assert_reply_has(engine, "{\"id\":1,\"type\":\"hello\"}", "\"protocol\":1");
+  assert_reply_has(engine, "not json", "\"error\":");
+  assert_reply_has(engine, "{\"id\":2,\"type\":\"nothing\"}",
+                   "{\"id\":2,\"error\":");
+  assert_reply_has(engine, "{\"id\":3,\"type\":\"lexica\"}",
+                   "{\"name\":\"CSW21\",\"distribution\":\"english\"");
+  assert_reply_has(
+      engine, "{\"id\":4,\"type\":\"configure\",\"threads\":2,\"wmp\":\"x\"}",
+      "\"error\":");
+  assert_reply_has(engine,
+                   "{\"id\":4,\"type\":\"configure\",\"threads\":2,"
+                   "\"inference\":false}",
+                   "{\"id\":4}");
+
+  char *header = request_with_game("{\"id\":5,\"type\":\"gcgHeader\"",
+                                   ",\"fallbackLexicon\":\"NWL23\"}");
+  assert_reply_has(engine, header,
+                   "\"lexicon\":\"CSW21\",\"lexiconFromHeader\":true");
+  assert_reply_has(engine, header,
+                   "{\"nickname\":\"alice\",\"name\":\"Alice Liddell\"}");
+  free(header);
+  assert_reply_has(
+      engine,
+      "{\"id\":6,\"type\":\"gcgHeader\",\"gcg\":\"#player1 a A\\n\","
+      "\"fallbackLexicon\":\"NWL23\"}",
+      "\"lexicon\":\"NWL23\",\"lexiconFromHeader\":false");
+
+  char *import = request_with_game(
+      "{\"id\":7,\"type\":\"game\",\"action\":\"import\",\"lexicon\":\"CSW21\"",
+      "}");
+  assert_reply_has(engine, import, "3RETAINS5/");
+  free(import);
+  char *commit = request_with_game(
+      "{\"id\":8,\"type\":\"game\",\"action\":\"commit\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"move\":\"9C OUTSIDE\"",
+      "}");
+  assert_reply_has(engine, commit, "\"score\":");
+  free(commit);
+  assert_reply_has(engine,
+                   "{\"id\":9,\"type\":\"game\",\"action\":\"fly\","
+                   "\"lexicon\":\"CSW21\",\"gcg\":\"\"}",
+                   "\"error\":");
+
+  char *generate = request_with_game(
+      "{\"id\":10,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"QUIZ?ED\",\"count\":5",
+      "}");
+  char *moves = engine_request(engine, generate);
+  free(generate);
+  assert(has_substring(moves, "\"rack\":\"DEIQUZ?\""));
+  assert(has_substring(moves, "\"type\":\"place\""));
+  assert(has_substring(moves, "\"tiles\":["));
+  int move_count = 0;
+  for (const char *cursor = strstr(moves, "\"ucgi\":"); cursor;
+       cursor = strstr(cursor + 1, "\"ucgi\":")) {
+    move_count++;
+  }
+  assert(move_count == 5);
+  free(moves);
+  char *no_rack = request_with_game(
+      "{\"id\":11,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"\"",
+      "}");
+  assert_reply_has(engine, no_rack, "\"error\":");
+  free(no_rack);
+  char *injected = request_with_game(
+      "{\"id\":12,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"ABC -threads 9\"",
+      "}");
+  assert_reply_has(engine, injected, "\"error\":");
+  free(injected);
+}
+
+static void test_engine_sim(MagpieEngine *engine) {
+  char *events = magpie_engine_poll(engine);
+  assert(strings_equal(events, "[]"));
+  free(events);
+
+  char *analyze = request_with_game(
+      "{\"id\":20,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":200,\"seed\":3",
+      "}");
+  assert_reply_has(engine, analyze, "{\"id\":20,\"started\":true}");
+  // One analysis at a time.
+  assert_reply_has(engine, analyze, "\"error\":");
+  // Game requests run beside it.
+  char *generate = request_with_game(
+      "{\"id\":21,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"AEEGLNR\",\"count\":3",
+      "}");
+  assert_reply_has(engine, generate, "\"moves\":[{");
+  free(generate);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  assert(has_substring(finished, "\"id\":20"));
+  assert(has_substring(finished, "\"stopped\":false"));
+  assert(has_substring(finished, "\"winPct\":"));
+  assert(!has_substring(finished, "\"error\":"));
+  free(finished);
+  events = magpie_engine_poll(engine);
+  assert(strings_equal(events, "[]"));
+  free(events);
+
+  // A long sim, stopped.
+  char *long_sim = request_with_game(
+      "{\"id\":22,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":100000000,\"seed\":3",
+      "}");
+  assert_reply_has(engine, long_sim, "\"started\":true");
+  free(long_sim);
+  ctime_nap(0.3);
+  assert_reply_has(engine, "{\"id\":23,\"type\":\"stop\"}",
+                   "\"stopping\":true");
+  saw_snapshot = false;
+  finished = poll_until_finished(engine, &saw_snapshot);
+  assert(has_substring(finished, "\"id\":22"));
+  assert(has_substring(finished, "\"stopped\":true"));
+  free(finished);
+  assert_reply_has(engine, "{\"id\":24,\"type\":\"stop\"}",
+                   "\"stopping\":false");
+  // The handle runs the next analysis after a stopped one.
+  assert_reply_has(engine, analyze, "\"started\":true");
+  free(analyze);
+  finished = poll_until_finished(engine, &saw_snapshot);
+  assert(has_substring(finished, "\"stopped\":false"));
+  free(finished);
+}
+
+void test_engine_dispatch(void) {
+  MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
+  if (BOARD_DIM == DEFAULT_BOARD_DIM) {
+    test_engine_requests(engine);
+    test_engine_sim(engine);
+  } else {
+    assert_reply_has(engine, "{\"id\":1,\"type\":\"hello\"}", "\"protocol\":1");
+  }
+  magpie_engine_destroy(engine);
+}

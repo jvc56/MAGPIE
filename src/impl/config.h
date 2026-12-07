@@ -246,6 +246,9 @@ const PegResult *config_get_peg_result(const Config *config);
 AutoplayResults *config_get_autoplay_results(const Config *config);
 const char *config_get_settings_filename(const Config *config);
 const char *config_get_current_exec_name(const Config *config);
+// Whether a wordmap can be built for the lexicon (one can't for a letter
+// distribution with more letters than a wordmap's rack bits hold).
+bool config_lexicon_supports_wordmap(const char *lexicon);
 int config_get_num_threads(const Config *config);
 int config_get_print_interval(const Config *config);
 Equity config_get_inference_temperature(const Config *config);
