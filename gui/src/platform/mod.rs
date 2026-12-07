@@ -37,5 +37,8 @@ pub async fn copy_text(text: String) -> bool {
     eval.recv::<bool>().await.unwrap_or(false)
 }
 
+/// Whether this is the web build, which alone acts on a hidden tab (D28).
+pub const WEB: bool = cfg!(target_arch = "wasm32");
+
 /// Whether this build talks to the canned mock engine.
 pub const MOCK_ENGINE: bool = cfg!(feature = "mock");

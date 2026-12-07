@@ -163,6 +163,9 @@ pub struct Settings {
     pub num_plays: u32,
     /// 0: until stopped.
     pub sim_seconds: u64,
+    /// Whether to pause analysis while the tab is hidden (web, D28); unset
+    /// follows the device: on for phones, off for desktop browsers.
+    pub pause_when_hidden: Option<bool>,
     /// The pre-endgame solver's time limit; 0 solves completely, which can
     /// take many minutes with more than one tile in the bag.
     pub peg_seconds: u64,
@@ -178,6 +181,7 @@ impl Default for Settings {
             num_plays: 15,
             sim_seconds: 0,
             peg_seconds: 60,
+            pause_when_hidden: None,
             players: ["Player 1".into(), "Player 2".into()],
         }
     }
@@ -200,6 +204,10 @@ pub struct AppState {
     pub rack: Signal<String>,
     pub move_text: Signal<String>,
     pub choices: Signal<Vec<Choice>>,
+    /// Whether this looks like a phone (the page says, D28).
+    pub phone: Signal<bool>,
+    /// Whether the running analysis was paused because the tab was hidden.
+    pub paused_for_hidden: Signal<bool>,
     /// The last inference at this turn.
     pub inference: Signal<Option<Inference>>,
     pub selected: Signal<Option<usize>>,
@@ -233,6 +241,8 @@ impl AppState {
             rack: Signal::new(String::new()),
             move_text: Signal::new(String::new()),
             choices: Signal::new(Vec::new()),
+            phone: Signal::new(false),
+            paused_for_hidden: Signal::new(false),
             inference: Signal::new(None),
             selected: Signal::new(None),
             analysis: Signal::new(None),
@@ -636,6 +646,34 @@ impl AppState {
             let mut sim = self.sim.write();
             sim.running = false;
             sim.ended = Some(ended);
+        }
+    }
+
+    /// Whether a hidden tab pauses analysis: the setting, or by default on
+    /// phones only (D28).
+    pub fn pause_when_hidden(&self) -> bool {
+        self.settings
+            .read()
+            .pause_when_hidden
+            .unwrap_or(*self.phone.read())
+    }
+
+    /// Pauses a running analysis as the tab hides, to resume it on return.
+    pub fn pause_for_hidden_tab(mut self) {
+        let sim = self.sim.read().clone();
+        if sim.running && !sim.paused {
+            self.toggle_pause();
+            self.paused_for_hidden.set(true);
+        }
+    }
+
+    /// Resumes what a hidden tab paused.
+    pub fn resume_after_hidden_tab(mut self) {
+        if *self.paused_for_hidden.read() {
+            self.paused_for_hidden.set(false);
+            if self.sim.read().running && self.sim.read().paused {
+                self.toggle_pause();
+            }
         }
     }
 

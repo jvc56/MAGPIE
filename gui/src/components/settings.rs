@@ -7,6 +7,7 @@ pub fn SettingsPanel() -> Element {
     let mut settings = state.settings;
     let current = settings.read().clone();
     let lexica = state.lexica.read().clone();
+    let pause_when_hidden = state.pause_when_hidden();
     rsx! {
         div { class: "settings",
             label {
@@ -77,6 +78,16 @@ pub fn SettingsPanel() -> Element {
                             settings.write().sim_seconds = seconds;
                         }
                     },
+                }
+            }
+            if crate::platform::WEB {
+                label { class: "check",
+                    input {
+                        r#type: "checkbox",
+                        checked: pause_when_hidden,
+                        onchange: move |event| settings.write().pause_when_hidden = Some(event.checked()),
+                    }
+                    "Pause analysis while this tab is hidden"
                 }
             }
             label {

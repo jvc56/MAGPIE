@@ -799,3 +799,10 @@ body.tile-dragging * {
 .odds.down {
   opacity: 0.6;
 }
+
+.settings label.check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}

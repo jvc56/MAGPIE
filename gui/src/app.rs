@@ -22,6 +22,8 @@ pub fn App() -> Element {
     let state = use_context_provider(AppState::new);
     use_hook(move || state.connect());
     use_hook(move || crate::entry::run_tile_drag(state));
+    use_hook(move || crate::lifecycle::run(state));
+    crate::lifecycle::keep_awake(state);
     // Settings and the game on screen are saved whenever they change (D45),
     // so a closed window or a discarded tab loses nothing (D28).
     use_effect(move || crate::persist::save_settings(&state.settings.read()));
