@@ -45,6 +45,21 @@ pub fn Board() -> Element {
         None
     };
     let distribution = state.distribution.read().clone();
+    // Who played each tile: 0, 1, or -1 when unknown (a game that starts
+    // from a position).
+    let owners = state
+        .record
+        .read()
+        .as_ref()
+        .and_then(|record| record.positions.get(cursor))
+        .map(|snapshot| snapshot.owners.clone())
+        .unwrap_or_default();
+    let players = state
+        .record
+        .read()
+        .as_ref()
+        .map(|record| record.players.clone())
+        .unwrap_or_default();
     let draft = state.draft.read().clone();
     let typing = *state.typing.read();
     let preview = state.selected_choice();
@@ -98,12 +113,25 @@ pub fn Board() -> Element {
                 if last.contains(&(row, col)) {
                     class.push_str(" last");
                 }
+                let owner = owners
+                    .get(row)
+                    .and_then(|cells| cells.get(col))
+                    .copied()
+                    .and_then(|owner| usize::try_from(owner).ok())
+                    .filter(|owner| *owner < 2);
+                if let Some(owner) = owner {
+                    class.push_str(&format!(" owner-{owner}"));
+                }
+                let played_by = owner
+                    .and_then(|owner| players.get(owner))
+                    .map(|player| format!(", played by {player}"))
+                    .unwrap_or_default();
                 Square {
                     letter: tile.letter.clone(),
                     value: score_of(&tile.letter, tile.blank),
                     class,
                     label: format!(
-                        "{name}: {}{}",
+                        "{name}: {}{}{played_by}",
                         tile.letter,
                         if tile.blank { " (blank)" } else { "" }
                     ),

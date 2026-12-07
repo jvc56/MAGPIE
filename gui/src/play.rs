@@ -101,7 +101,7 @@ impl AppState {
                 Ok(update) => {
                     self.play.set(Some(session));
                     let end = update.record.event_count();
-                    self.set_record(update.record, end);
+                    self.show_new_record(update.record, end);
                     self.busy.set(false);
                     self.after_live_turn();
                 }

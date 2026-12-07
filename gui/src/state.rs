@@ -272,7 +272,20 @@ pub struct AppState {
     /// attempt failed.
     pub gcg_log: Signal<Vec<String>>,
     pub gcg_error: Signal<Option<String>>,
+    /// The game before each change made to it, newest last (Undo game
+    /// change).
+    pub game_undo: Signal<Vec<GameUndo>>,
 }
+
+/// A game as it was before a change, and the turn shown.
+#[derive(Clone, PartialEq)]
+pub struct GameUndo {
+    pub record: GameRecord,
+    pub cursor: usize,
+}
+
+/// The game changes Undo game change can go back through.
+const GAME_UNDO_LIMIT: usize = 20;
 
 impl AppState {
     pub fn new() -> AppState {
@@ -300,6 +313,7 @@ impl AppState {
             sim_base: Signal::new(None),
             gcg_log: Signal::new(crate::diagnostics::load_gcg_log()),
             gcg_error: Signal::new(None),
+            game_undo: Signal::new(Vec::new()),
             peg_resumable: Signal::new(None),
             saved: Signal::new(std::collections::HashMap::new()),
             review: Signal::new(None),
@@ -370,6 +384,15 @@ impl AppState {
         }
     }
 
+    /// Shows another game (a new one, or one opened): Undo game change
+    /// starts afresh.
+    pub(crate) fn show_new_record(mut self, record: GameRecord, cursor: usize) {
+        self.game_undo.set(Vec::new());
+        self.set_record(record, cursor);
+    }
+
+    /// Shows `record` at `cursor`; a change to the game shown keeps what it
+    /// replaced first (`remember_game`).
     pub(crate) fn set_record(mut self, record: GameRecord, cursor: usize) {
         let lexicon = record.lexicon.clone();
         let lexicon_changed = *self.distribution_lexicon.read() != lexicon;
@@ -430,7 +453,7 @@ impl AppState {
         spawn_forever(async move {
             let players = [settings.players[0].as_str(), settings.players[1].as_str()];
             match engine.new_game(&settings.lexicon, players).await {
-                Ok(record) => self.set_record(record, 0),
+                Ok(record) => self.show_new_record(record, 0),
                 Err(error) => self.report(error),
             }
             self.busy.set(false);
@@ -525,7 +548,7 @@ impl AppState {
                     );
                     self.play.set(None);
                     let end = record.event_count();
-                    self.set_record(record, end);
+                    self.show_new_record(record, end);
                     self.dialog.set(None);
                 }
                 Err(error) => {
@@ -1016,6 +1039,10 @@ impl AppState {
         }
         self.busy.set(true);
         spawn_forever(async move {
+            let before = GameUndo {
+                record: record.clone(),
+                cursor: at,
+            };
             let action = GameAction::Commit {
                 at,
                 rack,
@@ -1026,7 +1053,12 @@ impl AppState {
                 Ok(update) => {
                     if !update.warning.trim().is_empty() {
                         self.report(update.warning.trim());
+                    } else if at < before.record.event_count() {
+                        self.report(
+                            "The moves after this one were replaced. Undo game change brings them back.",
+                        );
                     }
+                    self.remember_game(before);
                     let end = update.record.event_count();
                     self.set_record(update.record, end);
                 }
@@ -1047,8 +1079,13 @@ impl AppState {
         };
         let at = *self.cursor.read();
         spawn_forever(async move {
+            let before = GameUndo {
+                record: record.clone(),
+                cursor: at,
+            };
             match engine.apply(&record, &GameAction::Challenge { at }).await {
                 Ok(update) => {
+                    self.remember_game(before);
                     let end = update.record.event_count();
                     self.set_record(update.record, end);
                 }
@@ -1077,6 +1114,32 @@ impl AppState {
                 Err(error) => self.report(error),
             }
         });
+    }
+
+    /// Keeps the game as it was before a change, for Undo game change.
+    fn remember_game(mut self, before: GameUndo) {
+        let mut undo = self.game_undo.write();
+        undo.push(before);
+        let excess = undo.len().saturating_sub(GAME_UNDO_LIMIT);
+        undo.drain(..excess);
+    }
+
+    /// Whether Undo game change has something to restore. A game against
+    /// MAGPIE can't go back: MAGPIE's racks would be known.
+    pub fn can_undo_game_change(&self) -> bool {
+        !self.game_undo.read().is_empty() && self.play.read().is_none()
+    }
+
+    /// Restores the game before its last change, at the turn shown then.
+    pub fn undo_game_change(mut self) {
+        if !self.can_undo_game_change() || *self.busy.read() {
+            return;
+        }
+        let Some(previous) = self.game_undo.write().pop() else {
+            return;
+        };
+        self.set_record(previous.record, previous.cursor);
+        self.report("Game change undone.");
     }
 
     pub fn selected_choice(&self) -> Option<Choice> {

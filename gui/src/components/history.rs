@@ -30,6 +30,12 @@ pub fn HistoryPanel() -> Element {
                     "Analyze game"
                 }
             }
+            button {
+                disabled: busy || !state.can_undo_game_change(),
+                title: "Restore the game as it was before the last move committed or challenge",
+                onclick: move |_| state.undo_game_change(),
+                "Undo game change"
+            }
             span { class: "spacer" }
             label { class: "check small",
                 input {

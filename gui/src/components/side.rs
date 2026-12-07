@@ -41,7 +41,10 @@ pub fn SidePanel() -> Element {
                         if position.on_turn == player && !record.ended { "TO MOVE" } else { "{last_by(player)}" }
                     }
                     div { class: "score-row",
-                        span { "{record.players[player]}" }
+                        span {
+                            span { class: "owner-swatch owner-{player}", "aria-hidden": "true" }
+                            "{record.players[player]}"
+                        }
                         span { "{position.scores[player]}" }
                     }
                 }

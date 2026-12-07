@@ -19,6 +19,8 @@
   --danger: #e5484d;
   --win: #5fc27a;
   --loss: #f07178;
+  --owner-0: #5b9bd5;
+  --owner-1: #d9822b;
   --square: #262a34;
   --tile: #efe3c8;
   --tile-text: #1d1a14;
@@ -1041,4 +1043,31 @@ pre.log {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+
+/* Who played each tile: a strip along its foot, matching the swatch by
+   each player's name. */
+.square.tile.owner-0 {
+  box-shadow: inset 0 -3px 0 var(--owner-0);
+}
+
+.square.tile.owner-1 {
+  box-shadow: inset 0 -3px 0 var(--owner-1);
+}
+
+.owner-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: baseline;
+}
+
+.owner-swatch.owner-0 {
+  background: var(--owner-0);
+}
+
+.owner-swatch.owner-1 {
+  background: var(--owner-1);
 }

@@ -127,7 +127,7 @@ impl AppState {
             match opened {
                 Ok(record) => {
                     self.play.set(None);
-                    self.set_record(record, 0);
+                    self.show_new_record(record, 0);
                     self.message.set(Some(match link.kind {
                         ShareKind::Position => "Shared position opened.".into(),
                         ShareKind::Game => "Shared game opened.".into(),
