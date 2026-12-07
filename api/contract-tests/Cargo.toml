@@ -13,8 +13,8 @@ path = "src/contract_engine.rs"
 
 [dependencies]
 magpie-client = { path = "../magpie-client" }
+async-channel.workspace = true
 
 [dev-dependencies]
 futures.workspace = true
-async-channel.workspace = true
 serde_json.workspace = true

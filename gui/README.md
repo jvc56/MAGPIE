@@ -51,6 +51,9 @@ worker, at the cost of one reload.
 cd api && cargo test --release --workspace        # API and the contract suite
 ```
 
+Each contract test starts its own engine process, so where memory is short,
+limit how many run at once: `cargo test ... -- --test-threads 1`.
+
 `e2e/` runs Playwright and axe-core on a web build: every view checked
 against WCAG 2.1 AA, and keyboard-only flows, in Chromium and WebKit at
 desktop size and in Galaxy S21 and iPhone profiles. Build the app as above,

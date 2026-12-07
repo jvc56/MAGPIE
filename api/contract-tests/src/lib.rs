@@ -1,0 +1,457 @@
+//! The typed-API suite every engine backend must pass (MAGPIE_GUI_PLAN.md
+//! §8, §11): one body per test, run against the native engine by
+//! tests/native.rs and in the browser by tests/web.rs. Each takes the
+//! engine, the [`Platform`]'s clock where it waits, and the fixture game
+//! testdata/gcgs/success.gcg where it needs one.
+
+use magpie_client::types::{
+    move_key, read_shared_link, AnalysisEvent, AnalysisRequest, ChallengeRule, EndgameParams,
+    EngineError, GameAction, GameRecord, GenOpts, InferParams, MoveKind, PegParams, ShareKind,
+    SharedLink, SimParams,
+};
+use magpie_client::Engine;
+use std::future::Future;
+
+/// A game of one move, in a lexicon every backend has.
+pub const GAME: &str = "#character-encoding UTF-8\n#lexicon CSW21\n#player1 alice Alice\n#player2 bob Bob\n>alice: AEINRST 8D RETAINS +66 66\n";
+
+/// What waiting needs, which differs between a thread and a browser page.
+pub trait Platform {
+    /// Milliseconds since a fixed moment.
+    fn now_ms(&self) -> f64;
+    /// Waits without holding up the engine's replies.
+    fn sleep(&self, ms: u32) -> impl Future<Output = ()>;
+}
+
+/// An analysis's events up to and including its final one.
+pub async fn collect_until_final(
+    platform: &impl Platform,
+    events: async_channel::Receiver<AnalysisEvent>,
+    limit_seconds: u32,
+) -> Vec<AnalysisEvent> {
+    let deadline = platform.now_ms() + f64::from(limit_seconds) * 1000.0;
+    let mut seen = Vec::new();
+    while platform.now_ms() < deadline {
+        match events.try_recv() {
+            Ok(event) => {
+                let last = event.is_final();
+                seen.push(event);
+                if last {
+                    return seen;
+                }
+            }
+            Err(_) => platform.sleep(20).await,
+        }
+    }
+    panic!("no final event in {limit_seconds} s: {seen:?}");
+}
+
+pub async fn lexica_and_distribution(engine: &Engine) {
+    let lexica = engine.lexica().await.unwrap();
+    assert!(lexica.iter().any(|lexicon| lexicon.name == "CSW21"));
+    let distribution = engine.distribution("CSW21").await.unwrap();
+    assert_eq!(distribution.total_tiles(), 100);
+    assert_eq!(distribution.tile_score("Q", false), 10);
+    assert_eq!(distribution.tile_score("q", true), 0);
+}
+
+pub async fn import_commit_and_generate(engine: &Engine) {
+    let record = engine.import_gcg(GAME, "NWL23", None).await.unwrap();
+    assert_eq!(record.event_count(), 1);
+    assert_eq!(record.players, ["Alice".to_string(), "Bob".to_string()]);
+    let after = record.position(1).unwrap();
+    assert_eq!(after.scores, [66, 0]);
+    assert_eq!(after.on_turn, 1);
+    assert_eq!(after.tile(7, 3).unwrap().letter, "R");
+
+    let moves = engine
+        .generate(
+            &record,
+            1,
+            &GenOpts {
+                rack: Some("DEIOSTU".into()),
+                count: 10,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(moves.len(), 10);
+    assert_eq!(moves[0].kind, MoveKind::Place);
+    assert!(moves
+        .windows(2)
+        .all(|pair| pair[0].equity >= pair[1].equity));
+
+    let update = engine
+        .apply(
+            &record,
+            &GameAction::Commit {
+                at: 1,
+                rack: "DEIOSTU".into(),
+                mv: moves[0].ucgi.clone(),
+                note: "best".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(update.record.event_count(), 2);
+    assert_eq!(update.score, moves[0].score);
+    assert_eq!(update.record.note(1), "best");
+
+    let bad = engine
+        .apply(
+            &record,
+            &GameAction::Commit {
+                at: 1,
+                rack: "DEIOSTU".into(),
+                mv: "8A ZZZ".into(),
+                note: String::new(),
+            },
+        )
+        .await;
+    assert!(matches!(bad, Err(EngineError::Engine(_))), "{bad:?}");
+}
+
+pub async fn unknown_lexicon_is_typed(engine: &Engine) {
+    let gcg = GAME.replace("CSW21", "FRA99");
+    match engine.import_gcg(&gcg, "CSW21", None).await {
+        Err(EngineError::UnsupportedLexicon { name, .. }) => assert_eq!(name, "FRA99"),
+        other => panic!("{other:?}"),
+    }
+    let record = engine
+        .import_gcg(&gcg, "CSW21", Some("CSW21"))
+        .await
+        .unwrap();
+    assert_eq!(record.lexicon, "CSW21");
+}
+
+pub async fn sim_finishes_and_stops(engine: &Engine, platform: &impl Platform) {
+    let record = engine.import_gcg(GAME, "CSW21", None).await.unwrap();
+    let request = |iterations, seed| {
+        AnalysisRequest::Sim(SimParams {
+            plies: 2,
+            iterations,
+            num_plays: 5,
+            seed,
+            rack: Some("DEIOSTU".into()),
+            ..SimParams::default()
+        })
+    };
+    let handle = engine.analyze(&record, 1, &request(300, 1));
+    let events = collect_until_final(platform, handle.events(), 120).await;
+    match events.last().unwrap() {
+        AnalysisEvent::Finished(result) => {
+            assert_eq!(result.snapshot.plays.len(), 5);
+            assert!(result.snapshot.iterations >= 300);
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // A second analysis replaces a running one, which ends as stopped.
+    let long = engine.analyze(&record, 1, &request(100_000_000, 2));
+    platform.sleep(300).await;
+    let short = engine.analyze(&record, 1, &request(100, 3));
+    let long_events = collect_until_final(platform, long.events(), 60).await;
+    assert!(
+        matches!(long_events.last(), Some(AnalysisEvent::Stopped(_))),
+        "{long_events:?}"
+    );
+    let short_events = collect_until_final(platform, short.events(), 120).await;
+    assert!(
+        matches!(short_events.last(), Some(AnalysisEvent::Finished(_))),
+        "{short_events:?}"
+    );
+
+    let stopped = engine.analyze(&record, 1, &request(100_000_000, 4));
+    platform.sleep(300).await;
+    stopped.stop();
+    let stopped_events = collect_until_final(platform, stopped.events(), 60).await;
+    assert!(
+        matches!(stopped_events.last(), Some(AnalysisEvent::Stopped(_))),
+        "{stopped_events:?}"
+    );
+}
+
+pub async fn endgame_solves(engine: &Engine, platform: &impl Platform, gcg: &str) {
+    let record = engine.import_gcg(gcg, "CSW21", None).await.unwrap();
+    // After 22 events the bag is empty: Tim, with ACEHLRT, against an F.
+    let handle = engine.analyze(
+        &record,
+        22,
+        &AnalysisRequest::Endgame(EndgameParams {
+            plies: 4,
+            lines: 3,
+            ..EndgameParams::default()
+        }),
+    );
+    let events = collect_until_final(platform, handle.events(), 60).await;
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("the endgame didn't finish: {events:?}");
+    };
+    let endgame = result.snapshot.endgame.as_ref().expect("endgame results");
+    assert_eq!(endgame.depth, 4);
+    assert_eq!(endgame.status, "finished");
+    assert_eq!(endgame.lines.len(), 3);
+    let best = &endgame.lines[0];
+    assert_eq!(best.value, 22);
+    assert_eq!(best.moves[0].player, 0);
+    assert!(best.moves.iter().any(|mv| mv.opponent_rack.is_some()));
+}
+
+/// In review, the move played stays a candidate: a sim keeps it however it
+/// ranks, and an endgame values it in the same solve.
+pub async fn review_keeps_the_played_move(engine: &Engine, platform: &impl Platform, gcg: &str) {
+    let record = engine.import_gcg(gcg, "CSW21", None).await.unwrap();
+    // The first play through a tile on the board.
+    let events = record.events();
+    let at = (0..events.len())
+        .find(|at| events[*at].description.contains('.') && record.played_move(*at).is_some())
+        .expect("a play through a tile");
+    let played = record.played_move(at).unwrap();
+    assert!(!played.contains('.'), "{played}");
+    let position = record.position(at).unwrap();
+    let key = move_key(&position, &played).expect("the played move reads");
+    let handle = engine.analyze(
+        &record,
+        at,
+        &AnalysisRequest::Sim(SimParams {
+            iterations: 100,
+            num_plays: 3,
+            seed: 1,
+            inference: Some(false),
+            played: Some(played.clone()),
+            ..SimParams::default()
+        }),
+    );
+    let events = collect_until_final(platform, handle.events(), 120).await;
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("the sim didn't finish: {events:?}");
+    };
+    assert!(
+        result
+            .snapshot
+            .plays
+            .iter()
+            .any(|play| play.mv.key() == key),
+        "{played} is not among {:?}",
+        result
+            .snapshot
+            .plays
+            .iter()
+            .map(|play| &play.mv.text)
+            .collect::<Vec<_>>()
+    );
+
+    // Tim's RELATCH was a phony, taken off; then Josh goes out with his F.
+    assert_eq!(record.played_move(22), None);
+    let played = record.played_move(24).expect("event 24 is a play");
+    let key = move_key(&record.position(24).unwrap(), &played).unwrap();
+    let handle = engine.analyze(
+        &record,
+        24,
+        &AnalysisRequest::Endgame(EndgameParams {
+            plies: 4,
+            lines: 1,
+            played: Some(played),
+            ..EndgameParams::default()
+        }),
+    );
+    let events = collect_until_final(platform, handle.events(), 60).await;
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("the endgame didn't finish: {events:?}");
+    };
+    let endgame = result.snapshot.endgame.as_ref().expect("endgame results");
+    let line = endgame.played.as_ref().expect("the played move's line");
+    assert_eq!(line.moves[0].mv.key(), key);
+    assert!(line.value <= endgame.lines[0].value);
+}
+
+pub async fn pre_endgame_solves(engine: &Engine, platform: &impl Platform, gcg: &str) {
+    let record = engine.import_gcg(gcg, "CSW21", None).await.unwrap();
+    // After 21 events one tile is in the bag, and Josh has EMNORST.
+    let handle = engine.analyze(
+        &record,
+        21,
+        &AnalysisRequest::Peg(PegParams {
+            seconds: 3,
+            ..PegParams::default()
+        }),
+    );
+    let events = collect_until_final(platform, handle.events(), 60).await;
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("{events:?}");
+    };
+    let peg = result.snapshot.peg.as_ref().expect("a pre-endgame status");
+    assert!(peg.done);
+    assert!(!peg.plays.is_empty());
+    let best = &peg.plays[0];
+    assert!(best.win_pct.is_some_and(|win| (0.0..=100.0).contains(&win)));
+    // The draw outcomes of the best play the solve got to, which on a busy
+    // machine may not be the best play: one tile in the bag, so each row
+    // draws one.
+    let mut outcomes = None;
+    for play in &peg.plays {
+        outcomes = engine.peg_outcomes(&play.mv.text).await.unwrap();
+        if outcomes.is_some() {
+            break;
+        }
+    }
+    let outcomes = outcomes.expect("a play's outcomes");
+    assert!(!outcomes.rows.is_empty());
+    assert!(outcomes.rows.iter().all(|row| row.weight > 0));
+    assert_eq!(engine.peg_outcomes("8A ZZZ").await.unwrap(), None);
+}
+
+pub async fn inference_reads_the_last_play(engine: &Engine, platform: &impl Platform, gcg: &str) {
+    let record = engine.import_gcg(gcg, "CSW21", None).await.unwrap();
+    // The first event is Tim's 8D WAITE for 24.
+    let handle = engine.analyze(&record, 1, &AnalysisRequest::Infer(InferParams {}));
+    let events = collect_until_final(platform, handle.events(), 60).await;
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("{events:?}");
+    };
+    let inference = result.snapshot.inference.as_ref().expect("an inference");
+    assert_eq!(inference.played, "AEITW");
+    assert_eq!(inference.score, 24);
+    assert!(inference.racks > 0);
+    assert!(!inference.leaves.is_empty());
+    let total: f64 = inference.leaves.iter().map(|leave| leave.pct).sum();
+    assert!(total <= 100.0 + 1e-6, "{total}");
+    assert!(inference
+        .letters
+        .iter()
+        .all(|odds| (0.0..=100.0).contains(&odds.pct)));
+}
+
+/// Untimed play against the engine (D16): a deal, a human move, and the
+/// computer's reply chosen by a sim without inference, all live.
+pub async fn live_game_plays_turns(engine: &Engine, platform: &impl Platform) {
+    let record = engine.new_game("CSW21", ["Me", "MAGPIE"]).await.unwrap();
+    let dealt = engine
+        .apply(&record, &GameAction::Deal { first: 0, seed: 7 })
+        .await
+        .unwrap()
+        .record;
+    let start = dealt.position(dealt.event_count()).unwrap();
+    assert_eq!(start.racks[0].len(), 7);
+    assert_eq!(
+        start.racks[1].len(),
+        7,
+        "the last position holds both racks"
+    );
+    // The GCG names only the rack of the player on turn.
+    assert!(dealt.gcg.contains("#rack1 "));
+    assert!(!dealt.gcg.contains("#rack2 "));
+    let exchange = format!("ex {}", start.racks[0][..2].concat());
+    let after_human = engine
+        .apply(
+            &dealt,
+            &GameAction::LiveMove {
+                player: 0,
+                mv: exchange,
+                rule: ChallengeRule::Single,
+                seed: 8,
+            },
+        )
+        .await
+        .unwrap()
+        .record;
+    assert_eq!(after_human.event_count(), 1);
+    let turn = after_human.position(1).unwrap();
+    assert_eq!(turn.on_turn, 1);
+    assert!(after_human.gcg.contains("#rack2 "));
+    // The computer's move: a short sim, no inference, then played live.
+    let handle = engine.analyze(
+        &after_human,
+        1,
+        &AnalysisRequest::Sim(SimParams {
+            plies: 2,
+            iterations: 200,
+            num_plays: 5,
+            seed: 3,
+            inference: Some(false),
+            ..SimParams::default()
+        }),
+    );
+    let events = collect_until_final(platform, handle.events(), 60).await;
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("{events:?}");
+    };
+    let best = result.snapshot.plays[0].mv.ucgi.clone();
+    let after_computer = engine
+        .apply(
+            &after_human,
+            &GameAction::LiveMove {
+                player: 1,
+                mv: best,
+                rule: ChallengeRule::Single,
+                seed: 9,
+            },
+        )
+        .await
+        .unwrap()
+        .record;
+    assert_eq!(after_computer.event_count(), 2);
+    assert_eq!(after_computer.position(2).unwrap().on_turn, 0);
+    // A challenge of a valid play: the computer's move stands.
+    let challenged = engine
+        .apply(
+            &after_computer,
+            &GameAction::LiveChallenge {
+                player: 0,
+                rule: ChallengeRule::Single,
+            },
+        )
+        .await
+        .unwrap()
+        .record;
+    assert!(challenged.event_count() >= 2);
+}
+
+pub async fn share_links_round_trip(engine: &Engine, gcg: &str) {
+    let record = engine
+        .import_gcg(gcg, "CSW24", Some("CSW24"))
+        .await
+        .unwrap();
+    // A game: the same events come back.
+    let link = engine
+        .share_link(ShareKind::Game, &record.gcg, "CSW24")
+        .await
+        .unwrap();
+    assert_eq!(read_shared_link(&link.url()), Ok(Some(link.clone())));
+    let shared = engine.open_shared_link(&link).await.unwrap();
+    let reopened = engine.import_gcg(&shared, "CSW24", None).await.unwrap();
+    assert_eq!(reopened.positions.len(), record.positions.len());
+    assert_eq!(
+        reopened.positions.last().unwrap().cgp,
+        record.positions.last().unwrap().cgp
+    );
+    // A position, with one rack unknown: the board, racks and scores.
+    let cgp = &record.positions[10].cgp;
+    let link = engine
+        .share_link(ShareKind::Position, cgp, "CSW24")
+        .await
+        .unwrap();
+    let shared = engine.open_shared_link(&link).await.unwrap();
+    let fields = |text: &str| {
+        text.split_whitespace()
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(fields(&shared), fields(cgp), "{cgp} came back as {shared}");
+    // It opens as a game that starts there.
+    let start = GameRecord::gcg_from_position(&shared, "CSW24", ["Ann", "Bob"]);
+    let opened = engine
+        .import_gcg(&start, "CSW24", None)
+        .await
+        .unwrap_or_else(|error| panic!("{start}: {error}"));
+    assert_eq!(opened.event_count(), 0);
+    assert_eq!(fields(&opened.positions[0].cgp), fields(cgp), "{start}");
+    assert!(engine
+        .open_shared_link(&SharedLink {
+            kind: ShareKind::Game,
+            token: "AAAAAAAAAAAAAAAA".into(),
+        })
+        .await
+        .is_err());
+}
