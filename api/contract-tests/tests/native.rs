@@ -193,3 +193,46 @@ fn endgame_solves() {
     assert_eq!(best.moves[0].player, 0);
     assert!(best.moves.iter().any(|mv| mv.opponent_rack.is_some()));
 }
+
+/// A killed engine process fails what was waiting on it, and the next
+/// request starts a new one; the game lives in the caller's record.
+#[cfg(unix)]
+#[test]
+fn engine_restarts_after_a_crash() {
+    let engine = engine();
+    let record = block_on(engine.import_gcg(GAME, "CSW21", None)).unwrap();
+    let analysis = engine.analyze(
+        &record,
+        1,
+        &AnalysisRequest::Sim(SimParams {
+            plies: 2,
+            num_plays: 5,
+            seed: 1,
+            rack: Some("DEIOSTU".into()),
+            ..SimParams::default()
+        }),
+    );
+    let events = analysis.events();
+    std::thread::sleep(Duration::from_millis(500));
+    let first = engine.engine_process_id().expect("the engine runs");
+    let killed = std::process::Command::new("kill")
+        .args(["-9", &first.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let seen = collect_until_final(events, Duration::from_secs(10));
+    match seen.last() {
+        Some(AnalysisEvent::Failed(error)) => {
+            assert_eq!(error, &EngineError::Disconnected.to_string())
+        }
+        other => panic!("expected Failed, got {other:?}"),
+    }
+    let opts = GenOpts {
+        rack: Some("DEIOSTU".into()),
+        ..GenOpts::default()
+    };
+    let moves = block_on(engine.generate(&record, 1, &opts)).unwrap();
+    assert!(!moves.is_empty());
+    let second = engine.engine_process_id().expect("a new engine runs");
+    assert_ne!(first, second);
+}

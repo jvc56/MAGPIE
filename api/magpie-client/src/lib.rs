@@ -193,6 +193,16 @@ impl Engine {
         Ok(())
     }
 
+    /// The engine process's id while it runs (desktop only), for
+    /// diagnostics and the crash-recovery tests.
+    pub fn engine_process_id(&self) -> Option<u32> {
+        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        if let Some(native) = &self.inner.native {
+            return native.process_id();
+        }
+        None
+    }
+
     /// The engine process's recent diagnostics (D50), for "Copy
     /// diagnostics".
     pub fn diagnostics(&self) -> Vec<String> {

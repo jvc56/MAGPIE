@@ -66,6 +66,13 @@ impl NativeTransport {
         *self.startup_lines.lock().unwrap() = lines;
     }
 
+    /// The running engine process's id, if one is running.
+    pub(crate) fn process_id(&self) -> Option<u32> {
+        let mut process = self.process.lock().unwrap();
+        let running = process.as_mut()?;
+        matches!(running.child.try_wait(), Ok(None)).then(|| running.child.id())
+    }
+
     pub(crate) fn diagnostics(&self) -> Vec<String> {
         self.diagnostics.lock().unwrap().iter().cloned().collect()
     }

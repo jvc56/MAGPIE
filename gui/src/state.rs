@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use magpie_client::types::{
     join_letters, split_letters, typed_placement_tiles, EndgameLine, EndgameParams, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
-    LexiconInfo, Move, Position, SimParams,
+    EngineError, LexiconInfo, Move, Position, SimParams,
 };
 use crate::entry::{DraftTile, PendingBlank, TypingCursor};
 use magpie_client::{AnalysisHandle, Engine};
@@ -518,7 +518,14 @@ impl AppState {
             AnalysisEvent::Stopped(Some(_)) => Some(format!("{name} stopped")),
             AnalysisEvent::Stopped(None) => Some(format!("{name} stopped before it had results")),
             AnalysisEvent::Failed(error) => {
-                self.report(&error);
+                if *error == EngineError::Disconnected.to_string() {
+                    // The engine restarts with the next request, and the
+                    // game is in the record, so nothing is lost but this
+                    // analysis.
+                    self.report("The engine stopped. It restarts when you next use it; your game is intact.");
+                } else {
+                    self.report(error);
+                }
                 Some(format!("{name} failed"))
             }
             _ => None,
