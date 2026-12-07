@@ -107,6 +107,10 @@ SimResults *sim_results_duplicate(SimResults *sim_results);
 void sim_results_reset(const MoveList *move_list, SimResults *sim_results,
                        int num_plies, uint64_t seed, bool use_heat_map);
 void sim_results_destroy(SimResults *sim_results);
+// Empties the results (no plays, no iterations) and marks them invalid,
+// keeping their allocations, so nothing reads the last sim's results as this
+// one's before it starts.
+void sim_results_clear(SimResults *sim_results);
 
 int sim_results_get_number_of_plays(const SimResults *sim_results);
 int sim_results_get_num_plies(const SimResults *sim_results);

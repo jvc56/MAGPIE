@@ -285,6 +285,12 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
   uint64_t num_infer_leaves = 0;
   if (sim_args->use_inference) {
     if (!sim_args->use_precomputed_inference) {
+      // A stop during or just after inference returns before the sim resets
+      // its results, which must not then still hold the last sim's. A resumed
+      // sim keeps the results it resumes.
+      if (!sim_args->resume_results) {
+        sim_results_clear(sim_results);
+      }
       Timer inference_timer;
       ctimer_start(&inference_timer);
       infer(&sim_args->inference_args, &((*sim_ctx)->inference_ctx),

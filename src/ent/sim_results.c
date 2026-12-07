@@ -431,6 +431,15 @@ void sim_results_reset(const MoveList *move_list, SimResults *sim_results,
   cpthread_mutex_unlock(&sim_results->display_mutex);
 }
 
+void sim_results_clear(SimResults *sim_results) {
+  cpthread_mutex_lock(&sim_results->display_mutex);
+  sim_results->num_simmed_plays = 0;
+  atomic_store(&sim_results->node_count, 0);
+  atomic_store(&sim_results->iteration_count, 0);
+  sim_results->valid_for_current_game_state = false;
+  cpthread_mutex_unlock(&sim_results->display_mutex);
+}
+
 SimResults *sim_results_create(const double cutoff) {
   SimResults *sim_results = malloc_or_die(sizeof(SimResults));
   sim_results->num_simmed_plays = 0;
