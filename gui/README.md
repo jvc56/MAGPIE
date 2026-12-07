@@ -27,7 +27,8 @@ engine and its data go there:
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp \
   -e EM_CACHE=/src/.gui-docker-cache/emcache -v $PWD:/src -w /src \
   emscripten/emsdk:6.0.12 make -f Makefile-wasm -j magpie_gui_worker
-# The lexica: gui/public/data/ (CSW24, NWL23 and FRA20 by default)
+# The lexica: gui/public/data/, every one data-manifest.json pins (about
+# 180 MB), from data/ where it matches and otherwise downloaded
 python3 gui/scripts/package_web_data.py
 # The app
 ./gui/docker/run.sh sh -c 'cd gui && dx build --platform web'

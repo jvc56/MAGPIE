@@ -38,7 +38,10 @@ pub fn EditPanel() -> Element {
                 for player in 0..2usize {
                     fieldset { key: "{player}",
                         legend {
-                            span { class: "owner-swatch owner-{player}", "aria-hidden": "true" }
+                            span {
+                                class: "owner-swatch owner-{player}",
+                                "aria-hidden": "true",
+                            }
                             "{players[player]}"
                         }
                         label {
@@ -107,8 +110,9 @@ pub fn EditPanel() -> Element {
                                 let lexicon = event.value();
                                 state.change_edit(|_, current| *current = lexicon);
                             },
-                            for lexicon in lexica {
-                                option { value: "{lexicon.name}", selected: lexicon.name == edit.lexicon, "{lexicon.name}" }
+                            crate::components::lexicons::LexiconOptions {
+                                lexica: lexica.iter().map(|lexicon| lexicon.name.clone()).collect::<Vec<_>>(),
+                                selected: edit.lexicon.clone(),
                             }
                         }
                     }
@@ -118,7 +122,11 @@ pub fn EditPanel() -> Element {
                 p { class: "error", role: "alert", "{error}" }
             }
             div { class: "actions",
-                button { disabled: edit.undo.is_empty(), onclick: move |_| state.undo_edit(), "Undo edit" }
+                button {
+                    disabled: edit.undo.is_empty(),
+                    onclick: move |_| state.undo_edit(),
+                    "Undo edit"
+                }
                 button { onclick: move |_| state.clear_edit_board(), "Clear board" }
                 span { class: "spacer" }
                 button { onclick: move |_| state.cancel_edit(), "Cancel" }

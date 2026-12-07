@@ -17,6 +17,25 @@ pub fn manifest() -> &'static DataManifest {
     })
 }
 
+/// The current edition of each language's list, in the order lists show
+/// them (D53); every other lexicon is under "Older lexica".
+pub const CURRENT_LEXICA: [&str; 7] = [
+    "CSW24", "NWL23", "FRA20", "DISC2", "RD29", "DSW25", "OSPS49",
+];
+
+/// `names` as lists show them (D53): the current editions in their order,
+/// then the older ones by name.
+pub fn current_and_older<'a>(
+    names: impl IntoIterator<Item = &'a str>,
+) -> (Vec<&'a str>, Vec<&'a str>) {
+    let (mut current, mut older): (Vec<&str>, Vec<&str>) = names
+        .into_iter()
+        .partition(|name| CURRENT_LEXICA.contains(name));
+    current.sort_by_key(|name| CURRENT_LEXICA.iter().position(|known| known == name));
+    older.sort();
+    (current, older)
+}
+
 /// A lexicon's description, when it is one players know by name.
 pub fn description(name: &str, distribution: &str) -> String {
     let year = |prefix: &str| {
@@ -363,5 +382,26 @@ impl AppState {
     /// view opens to get one.
     pub(crate) fn offer_first_lexicon(mut self) {
         self.dialog.set(Some(Dialog::Lexicons));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn current_editions_come_first() {
+        let (current, older) = current_and_older([
+            "TWL06", "OSPS49", "CSW21", "NWL23", "CSW24", "RD29", "CSW07",
+        ]);
+        assert_eq!(current, ["CSW24", "NWL23", "RD29", "OSPS49"]);
+        assert_eq!(older, ["CSW07", "CSW21", "TWL06"]);
+    }
+
+    #[test]
+    fn the_manifest_has_every_current_edition() {
+        for name in CURRENT_LEXICA {
+            assert!(manifest().lexicon(name).is_some(), "{name}");
+        }
     }
 }

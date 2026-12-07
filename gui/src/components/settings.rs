@@ -21,7 +21,12 @@ pub fn SettingsPanel() -> Element {
                             _ => Theme::Dark,
                         };
                     },
-                    for (theme , name) in [(Theme::Dark, "Dark"), (Theme::Light, "Light"), (Theme::System, "Follow the system")] {
+                    for (theme, name) in [
+                        (Theme::Dark, "Dark"),
+                        (Theme::Light, "Light"),
+                        (Theme::System, "Follow the system"),
+                    ]
+                    {
                         option {
                             value: theme.attribute(),
                             selected: theme == current.theme,
@@ -61,8 +66,9 @@ pub fn SettingsPanel() -> Element {
                 select {
                     value: "{current.lexicon}",
                     onchange: move |event| settings.write().lexicon = event.value(),
-                    for lexicon in lexica {
-                        option { value: "{lexicon.name}", selected: lexicon.name == current.lexicon, "{lexicon.name}" }
+                    crate::components::lexicons::LexiconOptions {
+                        lexica: lexica.iter().map(|lexicon| lexicon.name.clone()).collect::<Vec<_>>(),
+                        selected: current.lexicon.clone(),
                     }
                 }
             }
@@ -144,8 +150,9 @@ pub fn SettingsPanel() -> Element {
                         (AutoAnalyze::Off, "off", "Do nothing"),
                         (AutoAnalyze::Generate, "generate", "Generate choices"),
                         (AutoAnalyze::Search, "search", "Simulate, or solve the endgame"),
-                    ] {
-                        option { value: value, selected: mode == current.auto_analyze, "{name}" }
+                    ]
+                    {
+                        option { value, selected: mode == current.auto_analyze, "{name}" }
                     }
                 }
             }

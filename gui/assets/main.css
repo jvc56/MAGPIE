@@ -1176,13 +1176,19 @@ pre.log {
 }
 
 /* The Lexicons view. */
+.lexicon-groups {
+  max-height: 55vh;
+  overflow-y: auto;
+}
 .lexicon-list {
   display: flex;
   flex-direction: column;
-  max-height: 50vh;
-  overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+.lexicon-group {
+  font-size: 0.95rem;
+  margin: 1rem 0 0.4rem;
 }
 .lexicon-row {
   display: flex;

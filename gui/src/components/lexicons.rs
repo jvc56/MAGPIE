@@ -1,7 +1,7 @@
 //! The Lexicons view (D45, D52, D53): every lexicon, which are ready, the
 //! downloads on desktop, and the disk they use.
 
-use crate::lexicons::{description, manifest};
+use crate::lexicons::{current_and_older, description, manifest};
 use crate::state::AppState;
 use dioxus::prelude::*;
 
@@ -31,6 +31,32 @@ struct Row {
     book_available: bool,
     book_bytes: u64,
     has_opening_book: bool,
+}
+
+/// A lexicon select's options: the current editions, then the older ones
+/// in their own group (D53).
+#[component]
+pub fn LexiconOptions(lexica: Vec<String>, selected: String) -> Element {
+    let (current, older) = current_and_older(lexica.iter().map(String::as_str));
+    let current: Vec<String> = current.into_iter().map(str::to_string).collect();
+    let older: Vec<String> = older.into_iter().map(str::to_string).collect();
+    rsx! {
+        for name in current {
+            option { key: "{name}", value: "{name}", selected: name == selected, "{name}" }
+        }
+        if !older.is_empty() {
+            optgroup { label: "Older lexica",
+                for name in older {
+                    option {
+                        key: "{name}",
+                        value: "{name}",
+                        selected: name == selected,
+                        "{name}"
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[component]
@@ -77,6 +103,19 @@ pub fn LexiconsDialog() -> Element {
             rows.push(row(&lexicon.name, &lexicon.distribution, None));
         }
     }
+    // Current editions first, then the older ones under their own heading
+    // (D53).
+    let (current_names, _) = current_and_older(rows.iter().map(|row| row.name.as_str()));
+    let current_names: Vec<String> = current_names.into_iter().map(str::to_string).collect();
+    let (mut current_rows, mut older_rows): (Vec<Row>, Vec<Row>) = rows
+        .into_iter()
+        .partition(|row| current_names.contains(&row.name));
+    current_rows.sort_by_key(|row| current_names.iter().position(|name| *name == row.name));
+    older_rows.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut groups: Vec<(Option<&'static str>, Vec<Row>)> = vec![(None, current_rows)];
+    if !older_rows.is_empty() {
+        groups.push((Some("Older lexica"), older_rows));
+    }
     let busy = download.is_some() || building.is_some();
     let rack_info_tables = !web && state.settings.read().rack_info_table;
     let opening_books = !web && state.settings.read().opening_book;
@@ -88,90 +127,113 @@ pub fn LexiconsDialog() -> Element {
         if web {
             p { class: "muted small", "Each lexicon downloads the first time a game uses it." }
         }
-        div { class: "lexicon-list", role: "list",
-            for row in rows {
-                div { class: "lexicon-row", role: "listitem", key: "{row.name}",
-                    div { class: "grow",
-                        div { class: "strong", "{row.name}" }
-                        div { class: "muted small", "{row.description}" }
-                    }
-                    if let Some(running) = download.as_ref().filter(|running| running.lexicon == row.name && running.book) {
-                        progress { "aria-label": "Downloading the {row.name} opening book" }
-                        span { class: "muted small", "{megabytes(running.status.bytes_done)}" }
-                        button { onclick: move |_| state.cancel_download(), "Cancel" }
-                    } else if row.ready && opening_books && row.book_available && !row.has_opening_book {
-                        button {
-                            disabled: busy,
-                            title: "A sim at the first move then shows results simulated ahead of time.",
-                            onclick: {
-                                let name = row.name.clone();
-                                move |_| state.download_book(name.clone())
-                            },
-                            "Download opening book ({megabytes(row.book_bytes)})"
-                        }
-                    }
-                    if let Some(running) = download.as_ref().filter(|running| running.lexicon == row.name && !running.book) {
-                        progress {
-                            max: "{running.status.bytes.max(1)}",
-                            value: "{running.status.bytes_done}",
-                            "aria-label": "Downloading {row.name}",
-                        }
-                        button { onclick: move |_| state.cancel_download(), "Cancel" }
-                    } else if let Some(build) = building.as_ref().filter(|build| build.lexicon == row.name) {
-                        if build.table == "rit" {
-                            // No progress or cancel: it takes a few minutes.
-                            progress { "aria-label": "Building the {row.name} rack info table" }
-                        } else {
-                            progress {
-                                max: "1000",
-                                value: "{(build.fraction() * 1000.0).round()}",
-                                "aria-label": "Building the {row.name} word map",
+        div { class: "lexicon-groups",
+            for (group, group_rows) in groups {
+                if let Some(group) = group {
+                    h3 { class: "lexicon-group", "{group}" }
+                }
+                div {
+                    class: "lexicon-list",
+                    role: "list",
+                    "aria-label": group.unwrap_or("Lexicons"),
+                    for row in group_rows {
+                        div {
+                            class: "lexicon-row",
+                            role: "listitem",
+                            key: "{row.name}",
+                            div { class: "grow",
+                                div { class: "strong", "{row.name}" }
+                                div { class: "muted small", "{row.description}" }
                             }
-                            button { onclick: move |_| state.cancel_wordmap(), "Cancel" }
-                        }
-                    } else if row.ready {
-                        if row.wordmap_supported && (!row.has_wordmap || row.wordmap_stale) {
-                            button {
-                                disabled: busy,
-                                title: "A word map makes move generation faster. It is built on this computer and uses about 150 MB.",
-                                onclick: {
-                                    let name = row.name.clone();
-                                    move |_| state.build_table(name.clone(), false)
-                                },
-                                if row.has_wordmap { "Rebuild word map" } else { "Build word map" }
+                            if let Some(running) = download
+                                .as_ref()
+                                .filter(|running| running.lexicon == row.name && running.book)
+                            {
+                                progress { "aria-label": "Downloading the {row.name} opening book" }
+                                span { class: "muted small", "{megabytes(running.status.bytes_done)}" }
+                                button { onclick: move |_| state.cancel_download(), "Cancel" }
+                            } else if row.ready && opening_books && row.book_available && !row.has_opening_book {
+                                button {
+                                    disabled: busy,
+                                    title: "A sim at the first move then shows results simulated ahead of time.",
+                                    onclick: {
+                                        let name = row.name.clone();
+                                        move |_| state.download_book(name.clone())
+                                    },
+                                    "Download opening book ({megabytes(row.book_bytes)})"
+                                }
                             }
-                        } else if rack_info_tables && row.has_wordmap && !row.has_rack_info_table {
-                            button {
-                                disabled: busy,
-                                title: "Takes a few minutes and about 1.9 GB of disk.",
-                                onclick: {
-                                    let name = row.name.clone();
-                                    move |_| state.build_table(name.clone(), true)
-                                },
-                                "Build rack info table"
+                            if let Some(running) = download
+                                .as_ref()
+                                .filter(|running| running.lexicon == row.name && !running.book)
+                            {
+                                progress {
+                                    max: "{running.status.bytes.max(1)}",
+                                    value: "{running.status.bytes_done}",
+                                    "aria-label": "Downloading {row.name}",
+                                }
+                                button { onclick: move |_| state.cancel_download(), "Cancel" }
+                            } else if let Some(build) = building.as_ref().filter(|build| build.lexicon == row.name) {
+                                if build.table == "rit" {
+                                    // No progress or cancel: it takes a few minutes.
+                                    progress { "aria-label": "Building the {row.name} rack info table" }
+                                } else {
+                                    progress {
+                                        max: "1000",
+                                        value: "{(build.fraction() * 1000.0).round()}",
+                                        "aria-label": "Building the {row.name} word map",
+                                    }
+                                    button { onclick: move |_| state.cancel_wordmap(),
+                                        "Cancel"
+                                    }
+                                }
+                            } else if row.ready {
+                                if row.wordmap_supported && (!row.has_wordmap || row.wordmap_stale) {
+                                    button {
+                                        disabled: busy,
+                                        title: "A word map makes move generation faster. It is built on this computer and uses about 150 MB.",
+                                        onclick: {
+                                            let name = row.name.clone();
+                                            move |_| state.build_table(name.clone(), false)
+                                        },
+                                        if row.has_wordmap {
+                                            "Rebuild word map"
+                                        } else {
+                                            "Build word map"
+                                        }
+                                    }
+                                } else if rack_info_tables && row.has_wordmap && !row.has_rack_info_table {
+                                    button {
+                                        disabled: busy,
+                                        title: "Takes a few minutes and about 1.9 GB of disk.",
+                                        onclick: {
+                                            let name = row.name.clone();
+                                            move |_| state.build_table(name.clone(), true)
+                                        },
+                                        "Build rack info table"
+                                    }
+                                } else if row.has_wordmap {
+                                    span { class: "muted small", "Ready, with word map" }
+                                } else {
+                                    span { class: "muted small", "Ready" }
+                                }
+                            } else if let Some(bytes) = row.bytes {
+                                button {
+                                    disabled: busy,
+                                    "aria-label": "Download {row.name}",
+                                    onclick: {
+                                        let name = row.name.clone();
+                                        move |_| state.download_lexicon(name.clone())
+                                    },
+                                    "Download ({megabytes(bytes)})"
+                                }
                             }
-                        } else if row.has_wordmap {
-                            span { class: "muted small", "Ready, with word map" }
-                        } else {
-                            span { class: "muted small", "Ready" }
-                        }
-                    } else if let Some(bytes) = row.bytes {
-                        button {
-                            disabled: busy,
-                            "aria-label": "Download {row.name}",
-                            onclick: {
-                                let name = row.name.clone();
-                                move |_| state.download_lexicon(name.clone())
-                            },
-                            "Download ({megabytes(bytes)})"
                         }
                     }
                 }
             }
         }
-        p { class: "muted small",
-            "French is FRA20 only. A game in FRA24 opens as FRA20."
-        }
+        p { class: "muted small", "French is FRA20 only. A game in FRA24 opens as FRA20." }
         if !web {
             if used > 0 {
                 p { class: "small", "Downloaded data uses {megabytes(used)}." }
