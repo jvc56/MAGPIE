@@ -226,6 +226,8 @@ pub struct Settings {
     /// by default, and turned off after a build that stopped the page.
     #[serde(default)]
     pub web_wordmaps: bool,
+    /// Whether the desktop app looks for a newer release at startup (D37).
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -250,6 +252,7 @@ impl Default for Settings {
             rack_info_table: false,
             opening_book: false,
             web_wordmaps: false,
+            check_updates: true,
         }
     }
 }
@@ -259,6 +262,8 @@ pub struct AppState {
     pub engine: Signal<Option<Engine>>,
     pub engine_error: Signal<Option<String>>,
     pub message: Signal<Option<String>>,
+    /// A newer release with this platform's package (D37, desktop).
+    pub update: Signal<Option<crate::update::Update>>,
     pub busy: Signal<bool>,
     pub lexica: Signal<Vec<LexiconInfo>>,
     /// The lexicon download running, if any (desktop).
@@ -344,6 +349,7 @@ impl AppState {
             engine: Signal::new(None),
             engine_error: Signal::new(None),
             message: Signal::new(None),
+            update: Signal::new(None),
             busy: Signal::new(false),
             lexica: Signal::new(Vec::new()),
             download: Signal::new(None),
@@ -507,6 +513,7 @@ impl AppState {
                         }
                         Err(error) => self.report(error),
                     }
+                    self.check_for_update();
                 }
                 Err(error) => self.engine_error.set(Some(error.to_string())),
             }

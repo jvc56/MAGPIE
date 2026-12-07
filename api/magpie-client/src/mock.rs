@@ -161,7 +161,8 @@ impl MockTransport {
                 json!({"filesDone": 0, "files": 0, "bytesDone": 0, "bytes": 0, "finished": true})
             }
             "cancelDownload" | "cancelWordmap" => json!({}),
-            "buildWordmap" => json!({"started": true}),
+            "buildWordmap" | "checkReleases" => json!({"started": true}),
+            "releaseCheckStatus" => json!({"finished": true, "releases": []}),
             "wordmapStatus" => {
                 json!({"lexicon": "CSW24", "stage": 4, "completed": 1, "total": 1, "finished": true})
             }

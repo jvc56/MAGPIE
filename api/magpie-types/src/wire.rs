@@ -132,6 +132,11 @@ pub enum Request {
     },
     WordmapStatus,
     CancelWordmap,
+    /// Fetches the release list at `url` for the update check (D37).
+    CheckReleases {
+        url: String,
+    },
+    ReleaseCheckStatus,
     /// A share link's token from a CGP or GCG (`encodePosition`,
     /// `encodeGame`), or back (`decodePosition`, `decodeGame`).
     Xs {

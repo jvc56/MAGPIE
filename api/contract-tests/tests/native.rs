@@ -689,3 +689,40 @@ fn downloads_an_opening_book() {
     assert!(has_book());
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Fetches a release list from a local server and finds the newer release
+/// with this platform's package (D37); a list that isn't JSON is an error.
+#[test]
+fn checks_for_a_newer_release() {
+    use magpie_client::types::release::{newer_release, AppPlatform};
+    let engine = engine();
+    let platform = AppPlatform::LinuxX86_64;
+    let listing = format!(
+        r#"[{{"tag_name":"v99.0.0","html_url":"https://example.org/v99","assets":[{{"name":"{}"}}]}},
+            {{"tag_name":"v100.0.0","assets":[]}}]"#,
+        platform.asset_name("99.0.0")
+    );
+    let listing: &'static str = Box::leak(listing.into_boxed_str());
+    let check = |url: String| {
+        block_on(engine.check_releases(&url)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let status = block_on(engine.release_check_status()).unwrap().unwrap();
+            if status.finished || Instant::now() > deadline {
+                break status;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let status = check(serve(listing.as_bytes()));
+    assert_eq!(status.check_error, None, "{status:?}");
+    let releases = status.releases.unwrap();
+    let version = block_on(engine.engine_version()).unwrap();
+    let newer = newer_release(&releases, &version, platform).unwrap();
+    assert_eq!(newer.tag_name, "v99.0.0");
+    assert_eq!(newer.html_url, "https://example.org/v99");
+
+    let refused = check(serve(b"<html>rate limited</html>"));
+    assert!(refused.check_error.is_some(), "{refused:?}");
+    assert!(refused.releases.is_none());
+}

@@ -57,6 +57,14 @@ pub fn SettingsPanel() -> Element {
                 label { class: "check",
                     input {
                         r#type: "checkbox",
+                        checked: current.check_updates,
+                        onchange: move |event| settings.write().check_updates = event.checked(),
+                    }
+                    "Check for a new version at startup"
+                }
+                label { class: "check",
+                    input {
+                        r#type: "checkbox",
                         checked: current.rack_info_table,
                         onchange: move |event| state.set_rack_info_table(event.checked()),
                     }

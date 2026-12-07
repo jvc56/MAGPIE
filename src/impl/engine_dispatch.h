@@ -81,6 +81,10 @@
 //   wordmapStatus -> lexicon, table, stage, completed, total, finished,
 //              buildError? (nothing when there has been no build)
 //   cancelWordmap -> {}
+//   checkReleases url -> started: fetches the release list at url (GitHub's
+//              API) on its own thread, for the app's update check (D37)
+//   releaseCheckStatus -> finished, releases? (the list as it came),
+//              checkError? (nothing when there has been no check)
 //   pause      paused -> paused (false when nothing runs). A sim, endgame,
 //              pre-endgame solve or inference pauses in place: its workers
 //              stop at their next checkpoint and keep their results; a stop or

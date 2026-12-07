@@ -82,6 +82,7 @@ fn EngineBanner() -> Element {
                 "The engine couldn't start: {error}"
             }
         }
+        crate::update::UpdateBanner {}
         if let Some(text) = current {
             div { class: "banner", role: "status",
                 span { "{text}" }

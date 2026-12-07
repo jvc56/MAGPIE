@@ -485,6 +485,33 @@ impl Engine {
             .map_err(|error| EngineError::Protocol(error.to_string()))
     }
 
+    /// The engine's version, as its release is tagged.
+    pub async fn engine_version(&self) -> Result<String, EngineError> {
+        let reply = self.call(Request::Hello).await?;
+        reply_field(&reply, "version")
+    }
+
+    /// Starts fetching the release list at `url` (D37);
+    /// `release_check_status` follows it.
+    pub async fn check_releases(&self, url: &str) -> Result<(), EngineError> {
+        self.call(Request::CheckReleases { url: url.into() })
+            .await
+            .map(|_| ())
+    }
+
+    /// How the last release check is going; `None` when there was none.
+    pub async fn release_check_status(
+        &self,
+    ) -> Result<Option<magpie_types::release::ReleaseCheckStatus>, EngineError> {
+        let reply = self.call(Request::ReleaseCheckStatus).await?;
+        if reply.get("finished").is_none() {
+            return Ok(None);
+        }
+        serde_json::from_value(reply)
+            .map(Some)
+            .map_err(|error| EngineError::Protocol(error.to_string()))
+    }
+
     /// Stops the download before its next file.
     pub async fn cancel_download(&self) -> Result<(), EngineError> {
         self.call(Request::CancelDownload).await.map(|_| ())

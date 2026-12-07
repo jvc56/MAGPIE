@@ -11,6 +11,7 @@ mod letters;
 mod lexicon;
 mod moves;
 mod position;
+pub mod release;
 mod share;
 pub mod wire;
 

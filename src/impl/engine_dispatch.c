@@ -1,6 +1,7 @@
 #include "engine_dispatch.h"
 
 #include "../compat/cfile.h"
+#include "../compat/chttp.h"
 #include "../compat/cpath.h"
 #include "../compat/cpthread.h"
 #include "../compat/cpthread_defs.h"
@@ -143,6 +144,18 @@ typedef struct DataDownload {
   char *error;
 } DataDownload;
 
+// A check for newer releases (D37), on its own thread: what the GitHub API's
+// list of releases answered, checked to be JSON.
+typedef struct ReleaseCheck {
+  cpthread_t thread;
+  char *url;
+  // The rest under the mutex.
+  cpthread_mutex_t mutex;
+  bool finished;
+  char *body;
+  char *error;
+} ReleaseCheck;
+
 // A word map built from a lexicon's KWG, or a rack info table from its
 // leaves and word map, into the first data path, on its own thread.
 typedef struct WordmapBuild {
@@ -199,6 +212,8 @@ struct MagpieEngine {
   DataDownload *download;
   // The last word map build, running or finished, if any.
   WordmapBuild *wordmap;
+  // The last release check, running or finished, if any.
+  ReleaseCheck *release_check;
 };
 
 void magpie_engine_process_setup(void) {
@@ -229,6 +244,7 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->queued_events = string_builder_create();
   engine->download = NULL;
   engine->wordmap = NULL;
+  engine->release_check = NULL;
   return engine;
 }
 
@@ -270,11 +286,25 @@ static void wordmap_build_destroy(WordmapBuild *build) {
   free(build);
 }
 
+// Waits for the check: a request that makes no progress fails within its
+// timeout.
+static void release_check_destroy(ReleaseCheck *check) {
+  if (!check) {
+    return;
+  }
+  cpthread_join(check->thread);
+  free(check->url);
+  free(check->body);
+  free(check->error);
+  free(check);
+}
+
 void magpie_engine_destroy(MagpieEngine *engine) {
   if (!engine) {
     return;
   }
   data_download_destroy(engine->download);
+  release_check_destroy(engine->release_check);
   wordmap_build_destroy(engine->wordmap);
   magpie_destroy(engine->analysis);
   browser_game_context_destroy(engine->game);
@@ -1763,6 +1793,120 @@ static bool data_download_is_running(DataDownload *download) {
   return running;
 }
 
+enum {
+  // How long a release check may make no progress before it fails.
+  RELEASE_CHECK_TIMEOUT_SECONDS = 20,
+};
+
+static void *release_check_run(void *argument) {
+  ReleaseCheck *check = argument;
+  ErrorStack *errors = error_stack_create();
+  char *body = NULL;
+  char *error = NULL;
+  if (!chttp_is_available()) {
+    error = string_duplicate("This build can't reach the internet.");
+  } else {
+    const char *const headers[] = {"Accept: application/vnd.github+json",
+                                   "User-Agent: MAGPIE"};
+    const ChttpRequest request = {
+        .method = CHTTP_GET,
+        .url = check->url,
+        .headers = headers,
+        .num_headers = 2,
+        .timeout_seconds = RELEASE_CHECK_TIMEOUT_SECONDS,
+    };
+    ChttpResponse response = {0};
+    chttp_request(&request, &response, errors);
+    if (!error_stack_is_empty(errors)) {
+      error = error_stack_get_string_and_reset(errors);
+    } else if (response.status_code != 200) {
+      error = get_formatted_string("The release list answered HTTP %ld.",
+                                   response.status_code);
+    } else {
+      JsonValue *parsed = json_parse(response.body, errors);
+      if (parsed) {
+        // On one line, as every reply is: JSON strings hold no raw line
+        // breaks, so each one here is whitespace.
+        body = string_duplicate(response.body);
+        for (char *cursor = body; *cursor; cursor++) {
+          if (*cursor == '\n' || *cursor == '\r') {
+            *cursor = ' ';
+          }
+        }
+        json_destroy(parsed);
+      } else {
+        error = string_duplicate("The release list isn't JSON.");
+      }
+      error_stack_reset(errors);
+    }
+    chttp_response_destroy(&response);
+  }
+  error_stack_destroy(errors);
+  cpthread_mutex_lock(&check->mutex);
+  check->body = body;
+  check->error = error;
+  check->finished = true;
+  cpthread_mutex_unlock(&check->mutex);
+  return NULL;
+}
+
+// "checkReleases" url -> started: fetches the release list at url (GitHub's
+// API) on its own thread, for the app to look for a newer release (D37).
+static void request_check_releases(MagpieEngine *engine,
+                                   const JsonValue *request,
+                                   StringBuilder *reply, int64_t id) {
+  const char *url = json_get_string_or_null(request, "url");
+  if (!url || (!has_prefix("https://", url) && !has_prefix("http://", url))) {
+    write_error_reply(reply, id, "A release check needs an http(s) url.");
+    return;
+  }
+  if (engine->release_check) {
+    cpthread_mutex_lock(&engine->release_check->mutex);
+    const bool running = !engine->release_check->finished;
+    cpthread_mutex_unlock(&engine->release_check->mutex);
+    if (running) {
+      write_error_reply(reply, id, "A release check is already running.");
+      return;
+    }
+  }
+  release_check_destroy(engine->release_check);
+  ReleaseCheck *check = calloc_or_die(1, sizeof(ReleaseCheck));
+  check->url = string_duplicate(url);
+  cpthread_mutex_init(&check->mutex);
+  engine->release_check = check;
+  cpthread_create(&check->thread, release_check_run, check);
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_raw_key(reply, "started", &first);
+  string_builder_add_string(reply, "true");
+  json_write_object_end(reply);
+}
+
+// "releaseCheckStatus" -> finished, releases? (the list as it came),
+// checkError?; nothing when there has been no check.
+static void request_release_check_status(const MagpieEngine *engine,
+                                         StringBuilder *reply, int64_t id) {
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  ReleaseCheck *check = engine->release_check;
+  if (check) {
+    cpthread_mutex_lock(&check->mutex);
+    json_write_raw_key(reply, "finished", &first);
+    string_builder_add_string(reply, check->finished ? "true" : "false");
+    if (check->body) {
+      json_write_raw_key(reply, "releases", &first);
+      string_builder_add_string(reply, check->body);
+    }
+    if (check->error) {
+      json_write_string_field(reply, "checkError", check->error, &first);
+    }
+    cpthread_mutex_unlock(&check->mutex);
+  }
+  json_write_object_end(reply);
+}
+
 // "download": baseUrl, files: [{path, source, sha256, bytes}] -> started,
 // into the first data path; or with book: {url, gzSha256, sha256, lexicon,
 // bytes}, an opening book. One at a time.
@@ -2129,6 +2273,10 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_lexica(engine, reply, id);
     } else if (strings_equal(type, "loadedLexica")) {
       request_loaded_lexica(engine, reply, id);
+    } else if (strings_equal(type, "checkReleases")) {
+      request_check_releases(engine, request, reply, id);
+    } else if (strings_equal(type, "releaseCheckStatus")) {
+      request_release_check_status(engine, reply, id);
     } else if (strings_equal(type, "distribution")) {
       request_distribution(engine, request, reply, id);
     } else if (strings_equal(type, "game")) {
