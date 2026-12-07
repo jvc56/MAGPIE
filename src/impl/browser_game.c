@@ -559,8 +559,10 @@ char *browser_game_context_action(
         }
         free(trimmed_move);
       }
-      if (!*current_cgp) {
-        command = get_formatted_string("rack %s", *rack ? rack : "-");
+      // With no rack given, the player keeps the rack the record holds,
+      // and a move typed for an unknown rack draws its tiles.
+      if (!*current_cgp && *rack) {
+        command = get_formatted_string("rack %s", rack);
         run_game_command(config, error_stack, command, NULL);
         free(command);
       }

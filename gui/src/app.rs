@@ -21,6 +21,21 @@ const MAIN_CSS: Asset = asset!("/assets/main.css");
 pub fn App() -> Element {
     let state = use_context_provider(AppState::new);
     use_hook(move || state.connect());
+    // Settings and the game on screen are saved whenever they change (D45),
+    // so a closed window or a discarded tab loses nothing (D28).
+    use_effect(move || crate::persist::save_settings(&state.settings.read()));
+    use_effect(move || {
+        let cursor = *state.cursor.read();
+        if let Some(record) = state.record.read().as_ref() {
+            crate::persist::save_autosave(record, cursor);
+        }
+    });
+    use_effect(move || {
+        let theme = state.settings.read().theme.attribute();
+        document::eval(&format!(
+            "document.documentElement.dataset.theme = {theme:?};"
+        ));
+    });
     rsx! {
         document::Title { "MAGPIE" }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" }

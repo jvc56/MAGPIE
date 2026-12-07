@@ -3,10 +3,11 @@
 
 use dioxus::prelude::*;
 use magpie_client::types::{
-    split_letters, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
+    join_letters, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
     LexiconInfo, Move, Position, SimParams,
 };
 use magpie_client::{AnalysisHandle, Engine};
+use serde::{Deserialize, Serialize};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,8 +43,32 @@ pub struct SimStatus {
     pub ended: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// The colour theme (D39).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Dark,
+    Light,
+    /// Follows the system's light or dark setting.
+    System,
+}
+
+impl Theme {
+    /// The `data-theme` value assets/main.css keys off.
+    pub fn attribute(self) -> &'static str {
+        match self {
+            Theme::Dark => "dark",
+            Theme::Light => "light",
+            Theme::System => "system",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    pub theme: Theme,
     pub lexicon: String,
     pub plies: u32,
     pub num_plays: u32,
@@ -55,6 +80,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            theme: Theme::Dark,
             lexicon: "CSW24".into(),
             plies: 2,
             num_plays: 15,
@@ -109,7 +135,7 @@ impl AppState {
             selected: Signal::new(None),
             analysis: Signal::new(None),
             sim: Signal::new(SimStatus::default()),
-            settings: Signal::new(Settings::default()),
+            settings: Signal::new(crate::persist::load_settings()),
             tab: Signal::new(Tab::Choices),
             dialog: Signal::new(None),
             shuffle_seed: Signal::new(0),
@@ -189,7 +215,7 @@ impl AppState {
                                 }
                             }
                             self.lexica.set(lexica);
-                            self.new_game();
+                            self.restore_or_new_game();
                         }
                         Err(error) => self.report(error),
                     }
@@ -210,6 +236,29 @@ impl AppState {
                 Err(error) => self.report(error),
             }
             self.busy.set(false);
+        });
+    }
+
+    /// Reopens the autosaved game at the turn it showed, or starts a new
+    /// game when there is none or it no longer opens.
+    fn restore_or_new_game(mut self) {
+        let Some(saved) = crate::persist::load_autosave() else {
+            self.new_game();
+            return;
+        };
+        let Some(engine) = self.engine() else { return };
+        self.busy.set(true);
+        spawn(async move {
+            match engine.import_gcg(&saved.gcg, &saved.lexicon, None).await {
+                Ok(record) => {
+                    self.busy.set(false);
+                    self.set_record(record, saved.cursor);
+                }
+                Err(_) => {
+                    self.busy.set(false);
+                    self.new_game();
+                }
+            }
         });
     }
 
@@ -395,7 +444,17 @@ impl AppState {
         };
         self.stop_analysis();
         let at = *self.cursor.read();
-        let rack = self.rack.read().clone();
+        let mut rack = self.rack.read().clone();
+        // With the rack unknown, a typed placement records the tiles it puts
+        // down as the rack, which the engine needs to hold them.
+        if rack.is_empty() {
+            if let Some(tiles) = self
+                .position()
+                .and_then(|position| typed_placement_tiles(&position, &mv))
+            {
+                rack = join_letters(&tiles);
+            }
+        }
         self.busy.set(true);
         spawn(async move {
             let action = GameAction::Commit {

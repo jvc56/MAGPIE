@@ -1,4 +1,4 @@
-use crate::state::AppState;
+use crate::state::{AppState, Theme};
 use dioxus::prelude::*;
 
 #[component]
@@ -9,6 +9,25 @@ pub fn SettingsPanel() -> Element {
     let lexica = state.lexica.read().clone();
     rsx! {
         div { class: "settings",
+            label {
+                "Theme"
+                select {
+                    onchange: move |event| {
+                        settings.write().theme = match event.value().as_str() {
+                            "light" => Theme::Light,
+                            "system" => Theme::System,
+                            _ => Theme::Dark,
+                        };
+                    },
+                    for (theme , name) in [(Theme::Dark, "Dark"), (Theme::Light, "Light"), (Theme::System, "Follow the system")] {
+                        option {
+                            value: theme.attribute(),
+                            selected: theme == current.theme,
+                            "{name}"
+                        }
+                    }
+                }
+            }
             label {
                 "Lexicon for new games"
                 select {

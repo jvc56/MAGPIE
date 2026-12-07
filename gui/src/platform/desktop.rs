@@ -1,19 +1,31 @@
+use crate::state::Theme;
+use dioxus::desktop::tao::window::Theme as WindowTheme;
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use magpie_client::types::EngineConfig;
 use std::path::{Path, PathBuf};
 
-const BACKGROUND: (u8, u8, u8, u8) = (0x14, 0x16, 0x1b, 0xff);
+/// The themes' page backgrounds (assets/main.css), so the window never
+/// flashes another colour before the page paints (§6.1).
+const DARK_BACKGROUND: (u8, u8, u8, u8) = (0x14, 0x16, 0x1b, 0xff);
+const LIGHT_BACKGROUND: (u8, u8, u8, u8) = (0xf4, 0xf5, 0xf7, 0xff);
 
 pub fn launch(app: fn() -> Element) {
+    // The saved theme, read before the window exists. Following the system
+    // leaves the window's theme unset, with the dark default behind it.
+    let (theme, background) = match crate::persist::load_settings().theme {
+        Theme::Dark => (Some(WindowTheme::Dark), DARK_BACKGROUND),
+        Theme::Light => (Some(WindowTheme::Light), LIGHT_BACKGROUND),
+        Theme::System => (None, DARK_BACKGROUND),
+    };
     let window = WindowBuilder::new()
         .with_title("MAGPIE")
         .with_inner_size(LogicalSize::new(1440.0, 960.0))
         .with_min_inner_size(LogicalSize::new(720.0, 560.0))
-        .with_theme(Some(dioxus::desktop::tao::window::Theme::Dark));
+        .with_theme(theme);
     let config = Config::new()
         .with_window(window)
-        .with_background_color(BACKGROUND)
+        .with_background_color(background)
         .with_menu(None)
         .with_disable_context_menu(!cfg!(debug_assertions));
     dioxus::LaunchBuilder::desktop()
@@ -21,20 +33,17 @@ pub fn launch(app: fn() -> Element) {
         .launch(app);
 }
 
-/// The GUI's own data folder (D45), which downloads and built tables go to.
-fn user_data_dir() -> Option<PathBuf> {
+/// The GUI's own folder (D45), apart from the CLI's: everything the app
+/// writes goes under it.
+fn root_dir() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
-        std::env::var_os("LOCALAPPDATA")
-            .map(|base| PathBuf::from(base).join("MAGPIE Dioxus").join("data"))
+        std::env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join("MAGPIE Dioxus"))
     }
     #[cfg(target_os = "macos")]
     {
-        std::env::var_os("HOME").map(|home| {
-            PathBuf::from(home)
-                .join("Library/Application Support/MAGPIE")
-                .join("data")
-        })
+        std::env::var_os("HOME")
+            .map(|home| PathBuf::from(home).join("Library/Application Support/MAGPIE"))
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
@@ -44,7 +53,35 @@ fn user_data_dir() -> Option<PathBuf> {
             .or_else(|| {
                 std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
             })?;
-        Some(base.join("magpie-dioxus").join("data"))
+        Some(base.join("magpie-dioxus"))
+    }
+}
+
+/// The engine's user data folder, which downloads and built tables go to.
+fn user_data_dir() -> Option<PathBuf> {
+    Some(root_dir()?.join("data"))
+}
+
+/// A file under the root folder, by its relative path.
+pub fn load_text(name: &str) -> Option<String> {
+    std::fs::read_to_string(root_dir()?.join(name)).ok()
+}
+
+/// Replaces a file under the root folder whole: written beside it, then
+/// renamed over it, so a crash never leaves half a file. Failures are
+/// silent; the app runs on without saving.
+pub fn save_text(name: &str, text: &str) {
+    let Some(path) = root_dir().map(|root| root.join(name)) else {
+        return;
+    };
+    let Some(folder) = path.parent() else { return };
+    if std::fs::create_dir_all(folder).is_err() {
+        return;
+    }
+    let mut temporary = path.clone().into_os_string();
+    temporary.push(".tmp");
+    if std::fs::write(&temporary, text).is_ok() && std::fs::rename(&temporary, &path).is_err() {
+        let _ = std::fs::remove_file(&temporary);
     }
 }
 

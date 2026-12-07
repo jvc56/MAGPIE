@@ -3,6 +3,7 @@
 
 mod app;
 mod components;
+mod persist;
 mod platform;
 mod state;
 

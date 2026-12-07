@@ -114,6 +114,13 @@ static void test_engine_requests(MagpieEngine *engine) {
       "}");
   assert_reply_has(engine, commit, "\"score\":");
   free(commit);
+  // A move needs its tiles on the rack: with none given, the record's.
+  char *unknown_rack_commit = request_with_game(
+      "{\"id\":8,\"type\":\"game\",\"action\":\"commit\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"\",\"move\":\"9C OUTSIDE\"",
+      "}");
+  assert_reply_has(engine, unknown_rack_commit, "are not on the rack");
+  free(unknown_rack_commit);
   assert_reply_has(engine,
                    "{\"id\":9,\"type\":\"game\",\"action\":\"fly\","
                    "\"lexicon\":\"CSW21\",\"gcg\":\"\"}",

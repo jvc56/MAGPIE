@@ -8,8 +8,22 @@
     <meta name="theme-color" content="#14161b">
     <meta name="description" content="MAGPIE: crossword game analysis in your browser. Every computation runs on your device.">
     <link rel="manifest" href="/{base_path}/manifest.webmanifest">
-    <!-- The dark background before the app paints (D39). -->
-    <style>html, body { margin: 0; background: #14161b; color: #e8e9ec; }</style>
+    <!-- The saved theme, and its background, before the app paints (D39). -->
+    <style>
+      html, body { margin: 0; background: #14161b; color: #e6e8ee; }
+      html[data-theme="light"], html[data-theme="light"] body { background: #f4f5f7; color: #1b1e24; }
+      @media (prefers-color-scheme: light) {
+        html[data-theme="system"], html[data-theme="system"] body { background: #f4f5f7; color: #1b1e24; }
+      }
+    </style>
+    <script>
+      try {
+        var saved = JSON.parse(localStorage.getItem("magpie-dioxus/settings.json") || "{}");
+        if (saved.theme === "light" || saved.theme === "system") {
+          document.documentElement.dataset.theme = saved.theme;
+        }
+      } catch (error) {}
+    </script>
     <!-- The engine's threads need a cross-origin isolated page. -->
     <script src="/{base_path}/isolation.js"></script>
   </head>
