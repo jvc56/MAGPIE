@@ -1,11 +1,12 @@
 name: Test GUI
 
 # The Dioxus GUI and its engine API (MAGPIE_GUI_PLAN.md §8, D12), in a
-# workflow of their own: formatting, clippy and unit tests for gui/ and api/,
-# the contract suite against the native engine, and Playwright with
-# axe-core on the built web app in Chromium and WebKit, at desktop size and
-# in phone profiles. Runs like test-wasm.yml: pushes to main, pull requests
-# into main, and by hand.
+# workflow of their own: the platform boundary lint, formatting, clippy and
+# unit tests for gui/ and api/, the contract suite against the native engine
+# on Linux, macOS and Windows (cross-built, as the releases are), and
+# Playwright with axe-core on the built web app in Chromium and WebKit, at
+# desktop size and in phone profiles. Runs like test-wasm.yml: pushes to
+# main, pull requests into main, and by hand.
 on:
   push:
     branches: [main]
@@ -64,6 +65,9 @@ jobs:
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
         run: ./download_data.sh && ./convert_lexica.sh
 
+      - name: The GUI's platform boundary
+        run: python3 gui/scripts/check_platform_boundary.py
+
       - name: Formatting
         run: |
           (cd api && cargo fmt --all --check)
@@ -80,6 +84,139 @@ jobs:
 
       - name: GUI unit tests
         run: cd gui && cargo test --features desktop
+
+  # The contract suite against the native engine on macOS.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            api/target
+          key: gui-macos-cargo-${{ hashFiles('api/Cargo.lock') }}
+          restore-keys: gui-macos-cargo-
+
+      - name: Get datafile cache
+        id: cache-datafiles
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-37
+
+      - name: Download data files and convert lexica
+        if: steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh && ./convert_lexica.sh
+
+      - name: The contract suite
+        run: cd api && cargo test --release -p contract-tests
+
+  # The contract suite on Windows: cross-built on Linux with the pinned
+  # llvm-mingw, as the app and the command line are (D9), and run on a
+  # Windows runner, which reads the repository and the engine process's
+  # path from MAGPIE_CONTRACT_REPO and MAGPIE_CONTRACT_ENGINE.
+  windows-contract-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # As release-windows.yml pins them: keep in step.
+      LLVM_MINGW_VERSION: "20261006"
+      LLVM_MINGW: llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64
+      LLVM_MINGW_SHA256: 5f9c6ed95b2d4bdb2869a488c5fd5857fbdabcf288a0aa3eb1da43f6a08d8ab4
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install libclang for the bindings
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-gnullvm
+
+      - name: Get llvm-mingw cache
+        id: cache-llvm-mingw
+        uses: actions/cache@v4
+        with:
+          path: ~/llvm-mingw-download
+          key: ${{ env.LLVM_MINGW }}-sha256-${{ env.LLVM_MINGW_SHA256 }}
+
+      - name: Download llvm-mingw
+        if: steps.cache-llvm-mingw.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/llvm-mingw-download
+          curl -fsSL -o ~/llvm-mingw-download/$LLVM_MINGW.tar.xz \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/$LLVM_MINGW.tar.xz"
+
+      - name: Verify and unpack llvm-mingw
+        run: |
+          echo "$LLVM_MINGW_SHA256  $HOME/llvm-mingw-download/$LLVM_MINGW.tar.xz" | sha256sum -c --strict -
+          mkdir -p ~/llvm-mingw
+          tar xJf ~/llvm-mingw-download/$LLVM_MINGW.tar.xz -C ~/llvm-mingw
+
+      - name: Build the contract suite
+        run: |
+          export PATH="$HOME/llvm-mingw/$LLVM_MINGW/bin:$PATH"
+          arch=x86_64 . gui/scripts/windows_cross_env.sh
+          mkdir -p contract-windows
+          cd api
+          cargo test --release --no-run -p contract-tests --target "$target" --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .executable != null and (.target.kind | index("test"))) | .executable' \
+            | while read -r suite; do cp "$suite" ../contract-windows/; done
+          cp "target/$target/release/contract-engine.exe" ../contract-windows/
+          ls -la ../contract-windows
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contract-windows
+          path: contract-windows/
+
+  windows-contract:
+    needs: windows-contract-build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # run-tests.yml's copy of the data without symlinks, saved on main.
+      - name: Get the Windows data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: windows-data
+          key: windows-data-files-37
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+
+      - name: Put the data in place
+        shell: bash
+        run: mv windows-data/data windows-data/testdata .
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-windows
+          path: contract-windows
+
+      - name: The contract suite
+        shell: pwsh
+        run: |
+          $env:MAGPIE_CONTRACT_REPO = $env:GITHUB_WORKSPACE
+          $env:MAGPIE_CONTRACT_ENGINE = "$env:GITHUB_WORKSPACE\contract-windows\contract-engine.exe"
+          foreach ($suite in Get-ChildItem contract-windows\*.exe -Exclude contract-engine.exe) {
+            & $suite.FullName
+            if ($LASTEXITCODE -ne 0) { throw "$($suite.Name) exited with $LASTEXITCODE" }
+          }
 
   web:
     runs-on: ubuntu-24.04

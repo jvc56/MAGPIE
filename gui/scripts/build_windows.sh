@@ -4,8 +4,7 @@
 #
 #   gui/scripts/build_windows.sh x86_64|aarch64
 #
-# Rust's gnullvm target, the engine compiled by the same clang (magpie-sys
-# runs the Makefile with CC and AR from the variables below), and dx for the
+# Rust's gnullvm target with windows_cross_env.sh's settings, and dx for the
 # assets/ folder beside the exe, with windows/magpie-dioxus.rc's manifest,
 # icon and version linked in, and WebView2Loader.dll, which the exe loads on
 # gnu targets. Prints that folder, ready for windows/magpie-dioxus.iss.
@@ -15,17 +14,11 @@ case "$arch" in
   x86_64|aarch64) ;;
   *) echo "build_windows.sh: x86_64 or aarch64, not $arch" >&2; exit 2 ;;
 esac
-target="$arch-pc-windows-gnullvm"
-underscored=$(echo "$target" | tr - _)
-upper=$(echo "$underscored" | tr a-z A-Z)
-compiler="$arch-w64-mingw32-clang"
-sysroot=$(cd "$(dirname "$(command -v "$compiler")")/../$arch-w64-mingw32" && pwd)
-
 repo=$(cd "$(dirname "$0")/../.." && pwd)
+. "$repo/gui/scripts/windows_cross_env.sh"
 version=$(sed -n 's/^#define MAGPIE_VERSION "\(.*\)"/\1/p' "$repo/src/impl/config.c")
 
 rustup target add "$target" >/dev/null
-export "CC_$underscored=$compiler" "AR_$underscored=llvm-ar"
 target_dir=${CARGO_TARGET_DIR:-$repo/gui/target}
 # A fixed folder: the linker's path is part of what cargo rebuilds for.
 work="$target_dir/windows-link-$arch"
@@ -49,9 +42,7 @@ done
 exec $compiler "\$@" "$work/resources.o"
 LINK
 chmod +x "$work/link"
-export "CARGO_TARGET_${upper}_LINKER=$work/link"
-# bindgen reads the engine's headers as the Windows target sees them.
-export "BINDGEN_EXTRA_CLANG_ARGS_$underscored=--sysroot=$sysroot"
+export "CARGO_TARGET_${target_upper}_LINKER=$work/link"
 
 cd "$repo/gui"
 dx build --release --platform windows --target "$target" >&2

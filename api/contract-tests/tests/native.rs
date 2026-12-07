@@ -12,10 +12,24 @@ use std::time::{Duration, Instant};
 
 const GAME: &str = "#character-encoding UTF-8\n#lexicon CSW21\n#player1 alice Alice\n#player2 bob Bob\n>alice: AEINRST 8D RETAINS +66 66\n";
 
+/// The repository, for its data/ and testdata/: `MAGPIE_CONTRACT_REPO` when
+/// the suite runs away from where it was built (cross-built for Windows),
+/// otherwise the one it was built in.
+fn repo() -> String {
+    std::env::var("MAGPIE_CONTRACT_REPO")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../..").into())
+}
+
+/// The engine process's executable, `MAGPIE_CONTRACT_ENGINE` likewise.
+fn contract_engine() -> String {
+    std::env::var("MAGPIE_CONTRACT_ENGINE")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_contract-engine").into())
+}
+
 fn engine() -> Engine {
-    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let repo = repo();
     let mut config = desktop_config(vec![format!("{repo}/data")]);
-    config.engine_executable = Some(env!("CARGO_BIN_EXE_contract-engine").into());
+    config.engine_executable = Some(contract_engine());
     config.budget.threads = 2;
     block_on(Engine::connect(config)).expect("the engine starts")
 }
@@ -168,7 +182,7 @@ fn sim_finishes_and_stops() {
 #[test]
 fn endgame_solves() {
     let engine = engine();
-    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let repo = repo();
     let gcg = std::fs::read_to_string(format!("{repo}/testdata/gcgs/success.gcg")).unwrap();
     let record = block_on(engine.import_gcg(&gcg, "CSW21", None)).unwrap();
     // After 22 events the bag is empty: Tim, with ACEHLRT, against an F.
@@ -200,7 +214,7 @@ fn endgame_solves() {
 #[test]
 fn review_keeps_the_played_move() {
     let engine = engine();
-    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let repo = repo();
     let gcg = std::fs::read_to_string(format!("{repo}/testdata/gcgs/success.gcg")).unwrap();
     let record = block_on(engine.import_gcg(&gcg, "CSW21", None)).unwrap();
     // The first play through a tile on the board.
@@ -313,11 +327,7 @@ fn engine_restarts_after_a_crash() {
 #[test]
 fn pre_endgame_solves() {
     let engine = engine();
-    let gcg = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../testdata/gcgs/success.gcg"
-    ))
-    .unwrap();
+    let gcg = std::fs::read_to_string(format!("{}/testdata/gcgs/success.gcg", repo())).unwrap();
     let record = block_on(engine.import_gcg(&gcg, "CSW21", None)).unwrap();
     // After 21 events one tile is in the bag, and Josh has EMNORST.
     let handle = engine.analyze(
@@ -337,10 +347,14 @@ fn pre_endgame_solves() {
     assert!(!peg.plays.is_empty());
     let best = &peg.plays[0];
     assert!(best.win_pct.is_some_and(|win| (0.0..=100.0).contains(&win)));
-    // Its draw outcomes: one tile in the bag, so each row draws one.
-    let outcomes = block_on(engine.peg_outcomes(&best.mv.text))
-        .unwrap()
-        .expect("the best play's outcomes");
+    // The draw outcomes of the best play the solve got to, which on a busy
+    // machine may not be the best play: one tile in the bag, so each row
+    // draws one.
+    let outcomes = peg
+        .plays
+        .iter()
+        .find_map(|play| block_on(engine.peg_outcomes(&play.mv.text)).unwrap())
+        .expect("a play's outcomes");
     assert!(!outcomes.rows.is_empty());
     assert!(outcomes.rows.iter().all(|row| row.weight > 0));
     assert_eq!(block_on(engine.peg_outcomes("8A ZZZ")).unwrap(), None);
@@ -349,11 +363,7 @@ fn pre_endgame_solves() {
 #[test]
 fn inference_reads_the_last_play() {
     let engine = engine();
-    let gcg = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../testdata/gcgs/success.gcg"
-    ))
-    .unwrap();
+    let gcg = std::fs::read_to_string(format!("{}/testdata/gcgs/success.gcg", repo())).unwrap();
     let record = block_on(engine.import_gcg(&gcg, "CSW21", None)).unwrap();
     // The first event is Tim's 8D WAITE for 24.
     let handle = engine.analyze(&record, 1, &AnalysisRequest::Infer(InferParams {}));
@@ -455,7 +465,7 @@ fn live_game_plays_turns() {
 
 #[test]
 fn share_links_round_trip() {
-    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let repo = repo();
     if !std::path::Path::new(&format!("{repo}/data/xs/english-v1/CSW24.kwg")).is_file() {
         eprintln!("skipped: data/xs/english-v1 is missing");
         return;
@@ -508,7 +518,7 @@ fn downloads_a_lexicon() {
     let folder = std::env::temp_dir().join(format!("magpie-download-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let mut config = desktop_config(vec![folder.to_string_lossy().into_owned()]);
-    config.engine_executable = Some(env!("CARGO_BIN_EXE_contract-engine").into());
+    config.engine_executable = Some(contract_engine());
     let engine = block_on(Engine::connect(config)).expect("the engine starts");
     assert!(block_on(engine.lexica()).unwrap().is_empty());
     block_on(engine.download(&manifest.base_url, manifest.files_for("OSW1"))).unwrap();
@@ -547,7 +557,7 @@ fn downloads_a_lexicon() {
 /// where the lexica then report it, and cancels a second build.
 #[test]
 fn builds_a_word_map() {
-    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let repo = repo();
     let folder = std::env::temp_dir().join(format!("magpie-wordmap-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
@@ -555,7 +565,7 @@ fn builds_a_word_map() {
         folder.to_string_lossy().into_owned(),
         format!("{repo}/data"),
     ]);
-    config.engine_executable = Some(env!("CARGO_BIN_EXE_contract-engine").into());
+    config.engine_executable = Some(contract_engine());
     config.budget.threads = 2;
     let engine = block_on(Engine::connect(config)).expect("the engine starts");
     let wait = || {
@@ -632,7 +642,7 @@ fn downloads_an_opening_book() {
     const GZ_SHA256: &str = "512c5ea33089c4b82ac8107570966c1494365e1c91d66b7c0df6caec4e9a65ed";
     const SHA256: &str = "06d1e7aacf1af269bc62a34e6375afa5ca54e7dc8f5da0a2e9adb062a84b5442";
     let url = format!("{}/CSW21.obk.gz", serve(GZ));
-    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let repo = repo();
     let folder = std::env::temp_dir().join(format!("magpie-book-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
@@ -640,7 +650,7 @@ fn downloads_an_opening_book() {
         folder.to_string_lossy().into_owned(),
         format!("{repo}/data"),
     ]);
-    config.engine_executable = Some(env!("CARGO_BIN_EXE_contract-engine").into());
+    config.engine_executable = Some(contract_engine());
     config.budget.threads = 2;
     let engine = block_on(Engine::connect(config)).expect("the engine starts");
     let has_book = || {

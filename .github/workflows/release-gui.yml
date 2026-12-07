@@ -41,6 +41,7 @@ on:
       - gui/scripts/package_desktop.py
       - gui/scripts/build_windows.sh
       - gui/.cargo/config.toml
+      - gui/scripts/windows_cross_env.sh
       - windows/magpie-dioxus.*
   workflow_dispatch:
 
