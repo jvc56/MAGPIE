@@ -179,7 +179,21 @@ fn NewGameDialog() -> Element {
 fn OpenGcgDialog() -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
+    let mut gcg_error = state.gcg_error;
     let mut text = use_signal(String::new);
+    // A file's name, or "pasted".
+    let mut source = use_signal(|| "pasted".to_string());
+    let mut copied = use_signal(String::new);
+    use_hook(move || {
+        gcg_error.set(None);
+        state.log_gcg(
+            "dialog.open",
+            serde_json::json!({ "busy": *state.busy.peek() }),
+        );
+    });
+    let error = gcg_error.read().clone();
+    let busy = *state.busy.read();
+    let log = state.gcg_log.read().join("\n");
     rsx! {
         h2 { "Open a game" }
         p { class: "muted small", "Choose a GCG file, or paste its text." }
@@ -187,9 +201,33 @@ fn OpenGcgDialog() -> Element {
             r#type: "file",
             accept: ".gcg,text/plain",
             onchange: move |event| async move {
-                if let Some(file) = event.files().into_iter().next() {
-                    if let Ok(contents) = file.read_string().await {
+                let files = event.files();
+                let Some(file) = files.into_iter().next() else {
+                    state.log_gcg("chooser.cancel", serde_json::Value::Null);
+                    return;
+                };
+                let name = file.name();
+                state.log_gcg(
+                    "chooser.selection",
+                    serde_json::json!({ "name": name, "bytes": file.size() }),
+                );
+                let started = crate::platform::now_ms();
+                match file.read_string().await {
+                    Ok(contents) => {
+                        state.log_gcg(
+                            "file.read",
+                            serde_json::json!({
+                                "bytes": contents.len(),
+                                "elapsedMs": (crate::platform::now_ms() - started).round(),
+                            }),
+                        );
                         text.set(contents);
+                        source.set(name);
+                    }
+                    Err(failure) => {
+                        let message = failure.to_string();
+                        state.log_gcg("file.error", serde_json::json!({ "message": message }));
+                        gcg_error.set(Some(format!("Couldn't read {name}: {message}")));
                     }
                 }
             },
@@ -199,14 +237,43 @@ fn OpenGcgDialog() -> Element {
             rows: "12",
             placeholder: "#player1 …",
             value: "{text}",
-            oninput: move |event| text.set(event.value()),
+            oninput: move |event| {
+                text.set(event.value());
+                source.set("pasted".into());
+            },
+        }
+        if let Some(error) = error.as_ref() {
+            p { class: "error", role: "alert", "{error}" }
+        } else if busy {
+            p { class: "muted small", role: "status", "Opening…" }
+        }
+        details { open: error.is_some(),
+            summary { "Diagnostics" }
+            p { class: "muted small",
+                "Each step of opening a game, kept on this device. If a game won't open, copy the log into a report."
+            }
+            pre { class: "mono small log", "{log}" }
+            button {
+                onclick: move |_| {
+                    let text = state.gcg_log.read().join("\n");
+                    async move {
+                        copied.set(if crate::platform::copy_text(text).await {
+                            "Copied.".into()
+                        } else {
+                            "Couldn't copy: select the log and copy it.".into()
+                        });
+                    }
+                },
+                "Copy log"
+            }
+            span { class: "muted small", role: "status", " {copied}" }
         }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), "Cancel" }
             button {
                 class: "primary",
-                disabled: text.read().trim().is_empty() || *state.busy.read(),
-                onclick: move |_| state.open_gcg(text.read().clone()),
+                disabled: text.read().trim().is_empty() || busy,
+                onclick: move |_| state.open_gcg(text.read().clone(), source.read().clone()),
                 "Open"
             }
         }

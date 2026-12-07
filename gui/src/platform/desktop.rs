@@ -171,6 +171,13 @@ pub async fn save_text_file(name: &str, extension: &str, contents: String) -> Re
         .map_err(|error| format!("Couldn't save {}: {error}", handle.path().display()))
 }
 
+/// The time, in milliseconds since the Unix epoch.
+pub fn now_ms() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
+}
+
 /// A random value, for deals and sims (the OS seeds the hasher).
 pub fn random_seed() -> u32 {
     use std::hash::{BuildHasher, Hasher};

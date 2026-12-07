@@ -268,6 +268,10 @@ pub struct AppState {
     pub held: Signal<Option<String>>,
     pub typing: Signal<Option<TypingCursor>>,
     pub blank_pending: Signal<Option<PendingBlank>>,
+    /// Opening a game: each step's log (diagnostics.rs), and why the last
+    /// attempt failed.
+    pub gcg_log: Signal<Vec<String>>,
+    pub gcg_error: Signal<Option<String>>,
 }
 
 impl AppState {
@@ -294,6 +298,8 @@ impl AppState {
             analysis: Signal::new(None),
             analysis_key: Signal::new(None),
             sim_base: Signal::new(None),
+            gcg_log: Signal::new(crate::diagnostics::load_gcg_log()),
+            gcg_error: Signal::new(None),
             peg_resumable: Signal::new(None),
             saved: Signal::new(std::collections::HashMap::new()),
             review: Signal::new(None),
@@ -464,19 +470,75 @@ impl AppState {
         });
     }
 
-    pub fn open_gcg(mut self, text: String) {
-        let Some(engine) = self.engine() else { return };
+    /// Opens a game from its GCG text, from `source` (a file's name, or
+    /// pasted), logging each step (diagnostics.rs).
+    pub fn open_gcg(mut self, text: String, source: String) {
+        let Some(engine) = self.engine() else {
+            self.log_gcg("load.no-engine", serde_json::Value::Null);
+            self.gcg_error.set(Some(
+                "The engine isn't ready yet. Try again in a moment.".into(),
+            ));
+            return;
+        };
         let fallback = self.settings.read().lexicon.clone();
+        self.gcg_error.set(None);
         self.busy.set(true);
+        let started = crate::platform::now_ms();
+        self.log_gcg(
+            "load.start",
+            serde_json::json!({
+                "source": source,
+                "bytes": text.len(),
+                "lines": text.lines().count(),
+            }),
+        );
+        let elapsed = move || (crate::platform::now_ms() - started).round();
         spawn_forever(async move {
-            match engine.import_gcg(&text, &fallback, None).await {
+            let header = engine.gcg_header(&text, &fallback).await;
+            let stage = match &header {
+                Ok(header) => {
+                    self.log_gcg(
+                        "load.header",
+                        serde_json::json!({
+                            "lexicon": header.lexicon,
+                            "fromHeader": header.lexicon_from_header,
+                            "elapsedMs": elapsed(),
+                        }),
+                    );
+                    "engine.import"
+                }
+                Err(_) => "load.header",
+            };
+            let result = match header {
+                Ok(_) => engine.import_gcg(&text, &fallback, None).await,
+                Err(error) => Err(error),
+            };
+            match result {
                 Ok(record) => {
+                    self.log_gcg(
+                        "load.complete",
+                        serde_json::json!({
+                            "events": record.event_count(),
+                            "lexicon": record.lexicon,
+                            "elapsedMs": elapsed(),
+                        }),
+                    );
                     self.play.set(None);
                     let end = record.event_count();
                     self.set_record(record, end);
                     self.dialog.set(None);
                 }
-                Err(error) => self.report(error),
+                Err(error) => {
+                    self.log_gcg(
+                        "load.failed",
+                        serde_json::json!({
+                            "stage": stage,
+                            "message": error.to_string(),
+                            "elapsedMs": elapsed(),
+                        }),
+                    );
+                    self.gcg_error.set(Some(error.to_string()));
+                }
             }
             self.busy.set(false);
         });

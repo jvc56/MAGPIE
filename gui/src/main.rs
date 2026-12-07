@@ -4,6 +4,7 @@
 mod app;
 mod components;
 mod continuation;
+mod diagnostics;
 mod entry;
 mod lifecycle;
 mod persist;

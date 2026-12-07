@@ -137,6 +137,11 @@ pub fn save_record(store: &str, key: &str, text: &str) {
     let _ = eval.send((store, key, text));
 }
 
+/// The time, in milliseconds since the Unix epoch.
+pub fn now_ms() -> f64 {
+    js_sys::Date::now()
+}
+
 /// A random value, for deals and sims.
 pub fn random_seed() -> u32 {
     (js_sys::Math::random() * f64::from(u32::MAX)) as u32

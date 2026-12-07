@@ -1024,3 +1024,21 @@ form.inline .grow {
   flex: 1;
   min-width: 0;
 }
+
+/* A dialog's failure, and the diagnostics log under it. */
+p.error {
+  color: var(--danger);
+  margin: 8px 0;
+  white-space: pre-line;
+}
+
+pre.log {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
