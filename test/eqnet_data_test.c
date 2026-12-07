@@ -37,7 +37,9 @@
 #include "../src/ent/sim_results.h"
 #include "../src/ent/stats.h"
 #include "../src/ent/wmp.h"
+#include "../src/impl/bingo_split.h"
 #include "../src/impl/config.h"
+#include "../src/impl/eqnet_rerank.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/random_variable.h"
@@ -112,6 +114,33 @@ static void eqnet_value_bingo_racks(const LetterDistribution *ld,
   }
   for (; added > 0; added--) {
     bit_rack_take_letter(bit_rack, (MachineLetter)ml);
+  }
+}
+
+// The exact value of leave for the pool by each of the tables, or nan where
+// the exact values do not apply (EQNET_FEATURES_ONLY=5).
+static void eqnet_write_table_values(FILE *out, PoolShiftTable **tables,
+                                     int number_of_tables,
+                                     const Player *mover_player,
+                                     const LetterDistribution *ld,
+                                     const Bag *bag, const Rack *other_rack,
+                                     const Rack *leave, int bag_tiles) {
+  const KLV *klv = player_get_klv(mover_player);
+  const int tiles_on_rack =
+      rack_get_total_letters(player_get_rack(mover_player));
+  for (int table_idx = 0; table_idx < number_of_tables; table_idx++) {
+    if (!pool_shift_applies(tables[table_idx], klv,
+                            POOL_SHIFT_EXACT_WEIGHT_MILLI, tiles_on_rack,
+                            bag_tiles) ||
+        rack_get_total_letters(leave) >= RACK_SIZE) {
+      fprintf(out, " nan");
+      continue;
+    }
+    const Equity shift = pool_shift_get_leave_shift(
+        tables[table_idx], klv, POOL_SHIFT_EXACT_WEIGHT_MILLI, ld, bag,
+        other_rack, leave, RACK_SIZE, bag_tiles);
+    fprintf(out, " %.3f",
+            equity_to_double(shift + klv_get_leave_value(klv, leave)));
   }
 }
 
@@ -217,6 +246,48 @@ void test_eqnet_data(void) {
                   equity_to_double(fresh) / EQNET_BINGO_RACK_POINTS);
   }
 
+  // EQNET_FEATURES_ONLY=5 writes, for each candidate, "T", the openness of
+  // the board after it (the fit of bingo_split.c), and its leave's exact
+  // value for the pool by each full-rack table EQNET_TABLES names (comma
+  // separated), in the tables' units; each position's line carries the
+  // openness of the board as it stands and the empty leave's values. nan
+  // where the exact values do not apply. Needs -poolshift exact.
+  enum { EQNET_MAX_TABLES = 8 };
+  RackValueTable *named_racks[EQNET_MAX_TABLES];
+  PoolShiftTable *named_tables[EQNET_MAX_TABLES];
+  int number_of_named = 0;
+  if (features_mode == 5) {
+    const Player *first_player = game_get_player(game, 0);
+    const KLV *klv = player_get_klv(first_player);
+    const PoolShiftTable *own = player_get_pool_shift_table(first_player);
+    if (own == NULL || own->exact_values == NULL) {
+      log_fatal("eqnetdata: EQNET_FEATURES_ONLY=5 needs -poolshift exact");
+    }
+    StringSplitter *names = split_string(getenv("EQNET_TABLES"), ',', true);
+    number_of_named = string_splitter_get_number_of_items(names);
+    if (number_of_named > EQNET_MAX_TABLES) {
+      log_fatal("eqnetdata: too many tables");
+    }
+    for (int table_idx = 0; table_idx < number_of_named; table_idx++) {
+      named_racks[table_idx] = rack_value_table_create(
+          config_get_data_paths(config),
+          string_splitter_get_item(names, table_idx), false, errors);
+      if (!error_stack_is_empty(errors)) {
+        error_stack_print_and_reset(errors);
+        log_fatal("eqnetdata: cannot load a table of EQNET_TABLES");
+      }
+      named_tables[table_idx] = pool_shift_table_create(klv, ld);
+      // Whatever leaves the table was made with: set up for the player's
+      // own table, then read the named one.
+      if (!pool_shift_table_set_exact_values(named_tables[table_idx],
+                                             own->exact_values, ld)) {
+        log_fatal("eqnetdata: the player's table does not fit the leaves");
+      }
+      named_tables[table_idx]->exact_values = named_racks[table_idx];
+    }
+    string_splitter_destroy(names);
+  }
+
   int position = 0;
   for (uint64_t game_idx = 0; position < positions; game_idx++) {
     game_reset(game);
@@ -264,19 +335,56 @@ void test_eqnet_data(void) {
             }
           }
           double before2[EQNET_BINGO_FEATURES2];
-          if (features_mode != 4) {
+          if (features_mode < 4) {
             eqnet_bingo_features2(game_get_board(game), ld, &unseen, before2);
           }
           fprintf(out, "P %d %llu %d %d", position,
                   (unsigned long long)game_idx, turn, bag_tiles);
-          for (int idx = 0; features_mode != 4 && idx < EQNET_BINGO_FEATURES2;
+          for (int idx = 0; features_mode < 4 && idx < EQNET_BINGO_FEATURES2;
                idx++) {
             fprintf(out, " %.6g", before2[idx]);
+          }
+          EqRerankPosition rerank_position;
+          if (features_mode == 5) {
+            eqnet_rerank_position_load_set(&rerank_position, game,
+                                           EQNET_RERANK_SHIP_INPUTS, 0);
+            fprintf(out, " %.4f",
+                    bingo_split_weight_of(rerank_position.before[1],
+                                          rerank_position.before[3],
+                                          rerank_position.before[5]));
+            Rack none;
+            rack_set_dist_size_and_reset(&none, ld_get_size(ld));
+            eqnet_write_table_values(out, named_tables, number_of_named,
+                                     mover_player, ld, game_get_bag(game),
+                                     other_rack, &none, bag_tiles);
           }
           fprintf(out, "\n");
           for (int move_idx = 0; move_idx < move_list_get_count(moves);
                move_idx++) {
             const Move *move = move_list_get_move(moves, move_idx);
+            if (features_mode == 5) {
+              Rack leave_rack;
+              eqnet_move_leave(move, player_get_rack(mover_player),
+                               &leave_rack);
+              float inputs[EQNET_RERANK_MAX_INPUTS];
+              eqnet_rerank_move_inputs(&rerank_position, game, move,
+                                       gen_get_rerank_undo(), inputs);
+              // The context inputs, then the window totals' changes, then
+              // the totals after the move.
+              const float *after_totals = inputs + 13 +
+                                          EQNET_RERANK_BINGO_FEATURES;
+              fprintf(out, "C %d %.3f %d %d T %.4f", position,
+                      (double)move_get_equity(move) / 1000.0,
+                      equity_to_int(move_get_score(move)),
+                      move_get_tiles_played(move),
+                      bingo_split_weight_of(after_totals[1], after_totals[3],
+                                            after_totals[5]));
+              eqnet_write_table_values(out, named_tables, number_of_named,
+                                       mover_player, ld, game_get_bag(game),
+                                       other_rack, &leave_rack, bag_tiles);
+              fprintf(out, "\n");
+              continue;
+            }
             if (features_mode == 4) {
               const KLV *klv = player_get_klv(mover_player);
               const Rack *mover_rack = player_get_rack(mover_player);

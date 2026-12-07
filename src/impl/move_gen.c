@@ -3300,6 +3300,17 @@ gen_load_pool_shift(MoveGen *gen, const Game *game, const Player *player,
                            &gen->opponent_rack, POOL_SHIFT_EXACT_WEIGHT_MILLI,
                            &gen->player_rack, &no_bingo_rack);
       const double weight = eqnet_rerank_split_board_weight(game);
+      const char *split_log = getenv("MAGPIE_SPLIT_LOG");
+      if (split_log != NULL && split_log[0] != '\0') {
+        FILE *log_file = fopen(split_log, "a");
+        if (log_file != NULL) {
+          fprintf(log_file, "%d %d %d %.4f\n",
+                  board_get_tiles_played(game_get_board(game)),
+                  bag_get_letters(game_get_bag(game)),
+                  player_get_index(player), weight);
+          fclose(log_file);
+        }
+      }
       PoolShiftRack *own = &gen->own_pool_shift;
       Equity empty_added = 0;
       for (int idx = 0; idx < own->count; idx++) {

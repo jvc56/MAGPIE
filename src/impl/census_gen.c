@@ -64,6 +64,20 @@ static uint64_t census_mix64(uint64_t value) {
   return value ^ (value >> 31);
 }
 
+// Research (lab/eqnet): a board's openness (MAGPIE_CENSUS_SENS), the fit of
+// bingo_split.c less its trend in the bag.
+#define CENSUS_OPENNESS_CONSTANT 2.5733
+#define CENSUS_OPENNESS_SEVENS 1.1257
+#define CENSUS_OPENNESS_EIGHTS (-0.0331)
+#define CENSUS_OPENNESS_MULTIPLIER 0.0946
+#define CENSUS_OPENNESS_TREND_CONSTANT 3.5604
+#define CENSUS_OPENNESS_TREND_BAG 0.04908
+#define CENSUS_SENS_MIN_BOARDS 50.0
+
+enum {
+  CENSUS_SENS_SUMS = 8,
+};
+
 // The recipe
 
 static uint64_t *census_parse_recipe(const char *recipe, int *number_of_gens,
@@ -213,6 +227,12 @@ typedef struct CensusShared {
   const Equity *aux_leave;
   bool aux_all_plays;
   double *aux_sum;
+  // Research (lab/eqnet): MAGPIE_CENSUS_SENS. Eight sums a multiset, over
+  // the boards that value it, for the regression of its value less the
+  // board's mean on the board's openness (see census_gen): the count, the
+  // sum of y, and for the closed and the open side of the openness the sums
+  // of z, of z squared and of z times y.
+  double *sens;
 } CensusShared;
 
 typedef struct CensusWorker {
@@ -395,7 +415,41 @@ static void census_value_board(CensusWorker *worker, uint64_t board_index) {
       sums[index].num = round(sums[index].num / sums[index].den);
     }
   }
+  double openness = 0.0;
+  if (shared->sens != NULL && !reuse_board) {
+    EqRerankPosition position;
+    eqnet_rerank_position_load_set(&position, worker->game,
+                                   EQNET_RERANK_SHIP_INPUTS, 0);
+    // The fitted worth of bingos on the board (bingo_split.c) less its trend
+    // in the bag.
+    openness = CENSUS_OPENNESS_CONSTANT +
+               CENSUS_OPENNESS_SEVENS * position.before[1] +
+               CENSUS_OPENNESS_EIGHTS * position.before[3] +
+               CENSUS_OPENNESS_MULTIPLIER * position.before[5] -
+               (CENSUS_OPENNESS_TREND_CONSTANT +
+                CENSUS_OPENNESS_TREND_BAG *
+                    (double)bag_get_letters(game_get_bag(worker->game)));
+  }
   cpthread_mutex_lock(&shared->mutex);
+  if (shared->sens != NULL && !reuse_board && sums[0].den > 0.0) {
+    const double closed = openness < 0.0 ? -openness : 0.0;
+    const double open = openness > 0.0 ? openness : 0.0;
+    const double board_mean = sums[0].num;
+    for (uint32_t index = 0; index < lattice_size; index++) {
+      if (sums[index].den > 0.0) {
+        const double value = sums[index].num - board_mean;
+        double *sens = shared->sens + (size_t)index * CENSUS_SENS_SUMS;
+        sens[0] += 1.0;
+        sens[1] += value;
+        sens[2] += closed;
+        sens[3] += closed * closed;
+        sens[4] += closed * value;
+        sens[5] += open;
+        sens[6] += open * open;
+        sens[7] += open * value;
+      }
+    }
+  }
   for (uint32_t index = 0; index < lattice_size; index++) {
     if (sums[index].den > 0.0) {
       shared->sum[index] += sums[index].num;
@@ -716,6 +770,11 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
       .count = calloc_or_die(lattice_size, sizeof(uint32_t)),
   };
   cpthread_mutex_init(&shared.mutex);
+  const char *sens_mode = getenv("MAGPIE_CENSUS_SENS");
+  if (sens_mode != NULL && sens_mode[0] != '\0') {
+    shared.sens =
+        calloc_or_die((size_t)lattice_size * CENSUS_SENS_SUMS, sizeof(double));
+  }
   Equity *aux_leave = NULL;
   double *aux_exact = NULL;
   if (aux) {
@@ -895,6 +954,58 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
       census_write_rack_values(&shared, exact, ever_valued, args->output_name,
                                klv_hash, error_stack);
     }
+    if (shared.sens != NULL && error_stack_is_empty(error_stack)) {
+      // Each multiset's slopes in the openness: one line, and one each side
+      // of an average board. A multiset on too few boards has none.
+      double *slope = calloc_or_die(lattice_size, sizeof(double));
+      double *slope_closed = calloc_or_die(lattice_size, sizeof(double));
+      double *slope_open = calloc_or_die(lattice_size, sizeof(double));
+      bool *fitted = calloc_or_die(lattice_size, sizeof(bool));
+      for (uint32_t index = 0; index < lattice_size; index++) {
+        const double *sens = shared.sens + (size_t)index * CENSUS_SENS_SUMS;
+        const double count = sens[0];
+        if (count < CENSUS_SENS_MIN_BOARDS) {
+          continue;
+        }
+        const double closed_var = sens[3] - sens[2] * sens[2] / count;
+        const double open_var = sens[6] - sens[5] * sens[5] / count;
+        const double cross = -sens[2] * sens[5] / count;
+        const double closed_cov = sens[4] - sens[2] * sens[1] / count;
+        const double open_cov = sens[7] - sens[5] * sens[1] / count;
+        const double determinant = closed_var * open_var - cross * cross;
+        const double line_mean = (sens[5] - sens[2]) / count;
+        const double line_var = sens[3] + sens[6] - count * line_mean * line_mean;
+        if (determinant <= 0.0 || line_var <= 0.0) {
+          continue;
+        }
+        fitted[index] = true;
+        slope[index] =
+            (sens[7] - sens[4] - line_mean * sens[1]) / line_var;
+        // per unit of openness on each side: closed is minus the openness
+        slope_closed[index] =
+            -(closed_cov * open_var - open_cov * cross) / determinant;
+        slope_open[index] =
+            (open_cov * closed_var - closed_cov * cross) / determinant;
+      }
+      const double *const slopes[3] = {slope, slope_closed, slope_open};
+      const char *const suffixes[3] = {"sens", "sens_closed", "sens_open"};
+      for (int table_idx = 0;
+           table_idx < 3 && error_stack_is_empty(error_stack); table_idx++) {
+        char *sens_name = get_formatted_string("%s_%s", args->output_name,
+                                               suffixes[table_idx]);
+        census_write_klv(&shared, ld, slopes[table_idx], fitted, sens_name,
+                         true, NULL, error_stack);
+        if (error_stack_is_empty(error_stack)) {
+          census_write_rack_values(&shared, slopes[table_idx], fitted,
+                                   sens_name, klv_hash, error_stack);
+        }
+        free(sens_name);
+      }
+      free(slope);
+      free(slope_closed);
+      free(slope_open);
+      free(fitted);
+    }
     if (aux && error_stack_is_empty(error_stack)) {
       char *aux_name = get_formatted_string("%s_aux", args->output_name);
       census_write_klv(&shared, ld, aux_exact, ever_valued, aux_name, true,
@@ -925,6 +1036,7 @@ void census_gen(const CensusGenArgs *args, ErrorStack *error_stack) {
   free(aux_leave);
   free(aux_exact);
   free(shared.aux_sum);
+  free(shared.sens);
   free(shared.leave_max_over_subsets);
   if (shared.play_scores_cache) {
     for (uint64_t board_idx = 0; board_idx < play_scores_cache_length;
