@@ -30,6 +30,12 @@ pub fn StatusBar() -> Element {
     } else if state.engine.read().is_none() && state.engine_error.read().is_none() {
         parts.push("Starting the engine…".into());
     }
+    if let Some(progress) = *state.review.read() {
+        parts.push(format!(
+            "Analyzing the game: {} of {} turns",
+            progress.done, progress.total
+        ));
+    }
     if *state.thinking.read() {
         parts.push("MAGPIE is thinking…".into());
     } else if state.human_to_move() {

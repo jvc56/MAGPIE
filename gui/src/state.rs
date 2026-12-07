@@ -35,9 +35,12 @@ pub enum Dialog {
 
 /// A ranked candidate: static, with its sim statistics, or the first move
 /// of an endgame line.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Choice {
     pub mv: Move,
+    /// Its place in the ranking, from 1; `None` for a played move shown
+    /// below the ranking it isn't part of (an endgame's best lines).
+    pub rank: Option<usize>,
     pub win_pct: Option<f64>,
     pub sim_equity: Option<f64>,
     pub rollouts: u64,
@@ -46,7 +49,7 @@ pub struct Choice {
 }
 
 /// What a pre-endgame solve says of a move.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PegChoice {
     /// Mean spread over the draw orders, when known.
     pub spread: Option<f64>,
@@ -61,7 +64,7 @@ pub struct PegChoice {
 }
 
 /// What an endgame line adds to its first move.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EndgameChoice {
     /// The spread the player to move gains.
     pub value: i32,
@@ -96,7 +99,7 @@ impl EndgameChoice {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AnalysisKind {
     #[default]
     Sim,
@@ -118,7 +121,8 @@ impl AnalysisKind {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SimStatus {
     pub kind: AnalysisKind,
     pub running: bool,
@@ -181,6 +185,11 @@ pub struct Settings {
     /// The pre-endgame solver's time limit; 0 solves completely, which can
     /// take many minutes with more than one tile in the bag.
     pub peg_seconds: u64,
+    /// Review (D18): hide the moves after the turn shown, analyze a turn on
+    /// going to it, and Analyze game's time per sim.
+    pub hide_spoilers: bool,
+    pub auto_analyze: crate::review::AutoAnalyze,
+    pub review_seconds: u64,
     pub players: [String; 2],
 }
 
@@ -198,6 +207,9 @@ impl Default for Settings {
             seat: crate::play::Seat::First,
             challenge_rule: ChallengeRule::Single,
             computer_seconds: 10,
+            hide_spoilers: false,
+            auto_analyze: crate::review::AutoAnalyze::Off,
+            review_seconds: 10,
             players: ["Player 1".into(), "Player 2".into()],
         }
     }
@@ -232,6 +244,12 @@ pub struct AppState {
     pub inference: Signal<Option<Inference>>,
     pub selected: Signal<Option<usize>>,
     pub analysis: Signal<Option<Rc<AnalysisHandle>>>,
+    /// Where the running analysis's results are kept (review.rs).
+    pub analysis_key: Signal<Option<String>>,
+    /// Each turn's analysis, by its key (review.rs).
+    pub saved: Signal<std::collections::HashMap<String, crate::review::SavedAnalysis>>,
+    /// Analyze game, while it runs.
+    pub review: Signal<Option<crate::review::ReviewProgress>>,
     pub sim: Signal<SimStatus>,
     pub settings: Signal<Settings>,
     pub tab: Signal<Tab>,
@@ -268,6 +286,9 @@ impl AppState {
             inference: Signal::new(None),
             selected: Signal::new(None),
             analysis: Signal::new(None),
+            analysis_key: Signal::new(None),
+            saved: Signal::new(std::collections::HashMap::new()),
+            review: Signal::new(None),
             sim: Signal::new(SimStatus::default()),
             settings: Signal::new(crate::persist::load_settings()),
             tab: Signal::new(Tab::Choices),
@@ -319,6 +340,20 @@ impl AppState {
         self.move_text.set(String::new());
         self.clear_draft();
         self.sim.set(SimStatus::default());
+        self.restore_saved();
+    }
+
+    /// Goes to a turn as the history and the arrows do: shows its kept
+    /// analysis, or analyzes it if auto-analyze is on.
+    /// Analyze game steps through the turns itself until it is stopped.
+    pub fn visit(self, cursor: usize) {
+        if self.review.read().is_some() {
+            return;
+        }
+        self.go_to(cursor);
+        if self.choices.read().is_empty() {
+            self.auto_analyze();
+        }
     }
 
     pub(crate) fn set_record(mut self, record: GameRecord, cursor: usize) {
@@ -445,7 +480,11 @@ impl AppState {
         self.stop_analysis();
         let at = *self.cursor.read();
         let rack = self.rack.read().clone();
-        let count = self.settings.read().num_plays.max(15);
+        let shown = self.settings.read().num_plays.max(15) as usize;
+        // In review, rank the played move however far down it is.
+        let played = self.played();
+        let count = if played.is_some() { 500 } else { shown as u32 };
+        let key = self.analysis_key(crate::review::GENERATE_SLOT);
         self.busy.set(true);
         spawn_forever(async move {
             let opts = GenOpts {
@@ -454,21 +493,34 @@ impl AppState {
             };
             match engine.generate(&record, at, &opts).await {
                 Ok(moves) => {
-                    self.choices.set(
-                        moves
-                            .into_iter()
-                            .map(|mv| Choice {
-                                mv,
-                                win_pct: None,
-                                sim_equity: None,
-                                rollouts: 0,
-                                endgame: None,
-                                peg: None,
-                            })
-                            .collect(),
-                    );
+                    let mut choices: Vec<Choice> = moves
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, mv)| Choice {
+                            mv,
+                            rank: Some(index + 1),
+                            win_pct: None,
+                            sim_equity: None,
+                            rollouts: 0,
+                            endgame: None,
+                            peg: None,
+                        })
+                        .collect();
+                    let played_row = played.and_then(|played| {
+                        choices
+                            .iter()
+                            .skip(shown)
+                            .find(|choice| choice.mv.key() == played.key)
+                            .cloned()
+                    });
+                    choices.truncate(shown);
+                    choices.extend(played_row);
+                    self.choices.set(choices);
                     self.selected.set(None);
                     self.tab.set(Tab::Choices);
+                    if let Some(key) = key {
+                        self.save_analysis(key);
+                    }
                 }
                 Err(error) => self.report(error),
             }
@@ -487,7 +539,7 @@ impl AppState {
             seed: next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
             inference: None,
-            played: None,
+            played: self.played().map(|played| played.text),
         };
         self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));
     }
@@ -533,7 +585,7 @@ impl AppState {
         let params = PegParams {
             seconds: self.settings.read().peg_seconds,
             rack: (!rack.is_empty()).then_some(rack),
-            ..PegParams::default()
+            played: self.played().map(|played| played.text),
         };
         self.run_analysis(AnalysisKind::Peg, AnalysisRequest::Peg(params));
     }
@@ -543,45 +595,75 @@ impl AppState {
         let rack = self.rack.read().clone();
         let params = EndgameParams {
             rack: (!rack.is_empty()).then_some(rack),
+            played: self.played().map(|played| played.text),
             ..EndgameParams::default()
         };
         self.run_analysis(AnalysisKind::Endgame, AnalysisRequest::Endgame(params));
     }
 
-    fn run_analysis(mut self, kind: AnalysisKind, request: AnalysisRequest) {
-        let Some(engine) = self.engine() else { return };
-        let Some(record) = self.record.read().clone() else {
-            return;
-        };
+    fn run_analysis(self, kind: AnalysisKind, request: AnalysisRequest) {
+        if let Some(handle) = self.start_analysis(kind, request) {
+            spawn_forever(async move {
+                self.follow_analysis(handle).await;
+            });
+        }
+    }
+
+    /// Starts an analysis of the turn shown, which owns the panel until it
+    /// ends or another starts; `follow_analysis` shows its events.
+    pub(crate) fn start_analysis(
+        mut self,
+        kind: AnalysisKind,
+        request: AnalysisRequest,
+    ) -> Option<Rc<AnalysisHandle>> {
+        let engine = self.engine()?;
+        let record = self.record.read().clone()?;
+        self.stop_analysis();
         let at = *self.cursor.read();
         let handle = Rc::new(engine.analyze(&record, at, &request));
-        let events = handle.events();
         self.analysis.set(Some(Rc::clone(&handle)));
+        let key = (kind != AnalysisKind::Infer)
+            .then(|| self.analysis_key(&crate::review::slot(kind, &self.settings.read())))
+            .flatten();
+        self.analysis_key.set(key);
         self.sim.set(SimStatus {
             kind,
             running: true,
             ..SimStatus::default()
         });
         self.tab.set(Tab::Choices);
-        spawn_forever(async move {
-            while let Ok(event) = events.recv().await {
-                // A newer analysis owns the panel now.
-                let current = self
-                    .analysis
-                    .read()
-                    .as_ref()
-                    .is_some_and(|running| Rc::ptr_eq(running, &handle));
-                if !current {
-                    return;
-                }
-                let finished = event.is_final();
-                self.show_analysis_event(event);
-                if finished {
-                    self.analysis.set(None);
-                    return;
-                }
+        Some(handle)
+    }
+
+    /// Shows an analysis's events until it ends, and keeps its results for
+    /// the turn. True when it finished or was stopped with results.
+    pub(crate) async fn follow_analysis(mut self, handle: Rc<AnalysisHandle>) -> bool {
+        let events = handle.events();
+        while let Ok(event) = events.recv().await {
+            // A newer analysis owns the panel now.
+            let current = self
+                .analysis
+                .read()
+                .as_ref()
+                .is_some_and(|running| Rc::ptr_eq(running, &handle));
+            if !current {
+                return false;
             }
-        });
+            let finished = event.is_final();
+            let with_results = matches!(
+                event,
+                AnalysisEvent::Finished(_) | AnalysisEvent::Stopped(Some(_))
+            );
+            self.show_analysis_event(event);
+            if finished {
+                self.analysis.set(None);
+                if let (true, Some(key)) = (with_results, self.analysis_key.take()) {
+                    self.save_analysis(key);
+                }
+                return with_results;
+            }
+        }
+        false
     }
 
     fn show_analysis_event(mut self, event: AnalysisEvent) {
@@ -609,8 +691,10 @@ impl AppState {
             let mut choices: Vec<Choice> = snapshot
                 .plays
                 .into_iter()
-                .map(|play| Choice {
+                .enumerate()
+                .map(|(index, play)| Choice {
                     mv: play.mv,
+                    rank: Some(index + 1),
                     win_pct: Some(play.win_pct),
                     sim_equity: Some(play.sim_equity),
                     rollouts: play.rollouts,
@@ -619,8 +703,9 @@ impl AppState {
                 })
                 .collect();
             if let Some(peg) = &snapshot.peg {
-                choices.extend(peg.plays.iter().map(|play| Choice {
+                choices.extend(peg.plays.iter().enumerate().map(|(index, play)| Choice {
                     mv: play.mv.clone(),
+                    rank: Some(index + 1),
                     win_pct: play.win_pct,
                     sim_equity: None,
                     rollouts: 0,
@@ -645,9 +730,10 @@ impl AppState {
                 sim.searched_out = peg.done;
             }
             if let Some(endgame) = &snapshot.endgame {
-                choices.extend(endgame.lines.iter().filter_map(|line| {
+                choices.extend(endgame.lines.iter().enumerate().filter_map(|(index, line)| {
                     Some(Choice {
                         mv: line.moves.first()?.mv.clone(),
+                        rank: Some(index + 1),
                         win_pct: None,
                         sim_equity: None,
                         rollouts: 0,
@@ -655,6 +741,23 @@ impl AppState {
                         peg: None,
                     })
                 }));
+                // The played move, below the best lines when it isn't one.
+                if let Some(line) = &endgame.played {
+                    if let Some(first) = line.moves.first() {
+                        let key = first.mv.key();
+                        if !choices.iter().any(|choice| choice.mv.key() == key) {
+                            choices.push(Choice {
+                                mv: first.mv.clone(),
+                                rank: None,
+                                win_pct: None,
+                                sim_equity: None,
+                                rollouts: 0,
+                                endgame: Some(EndgameChoice::from_line(line)),
+                                peg: None,
+                            });
+                        }
+                    }
+                }
                 let mut sim = self.sim.write();
                 sim.depth = endgame.depth;
                 sim.searched_out = endgame.status == "finished";
@@ -737,9 +840,15 @@ impl AppState {
         }
         if self.analysis.read().is_some() {
             self.analysis.set(None);
-            let mut sim = self.sim.write();
-            sim.running = false;
-            sim.ended = Some(format!("{} stopped", sim.kind.name()));
+            {
+                let mut sim = self.sim.write();
+                sim.running = false;
+                sim.ended = Some(format!("{} stopped", sim.kind.name()));
+            }
+            // What it found so far is kept for the turn.
+            if let Some(key) = self.analysis_key.take() {
+                self.save_analysis(key);
+            }
         }
     }
 

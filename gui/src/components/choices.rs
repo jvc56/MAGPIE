@@ -14,6 +14,9 @@ pub fn ChoicesPanel() -> Element {
     let pre_endgame = choices.iter().any(|choice| choice.peg.is_some());
     let current = *selected.read();
     let settings = state.settings.read().clone();
+    // Review: the move played here, and how it fares.
+    let played_key = state.played().map(|played| played.key);
+    let assessment = state.played_assessment();
     rsx! {
         if sim.running || sim.ended.is_some() {
             div { class: "sim-status",
@@ -62,12 +65,17 @@ pub fn ChoicesPanel() -> Element {
                         onclick: move |_| state.toggle_pause(),
                         if sim.paused { "Resume" } else { "Pause" }
                     }
-                    button { onclick: move |_| state.stop_analysis(), "Stop" }
+                    button { onclick: move |_| state.stop(),
+                        if state.review.read().is_some() { "Stop review" } else { "Stop" }
+                    }
                 }
             }
         }
         if let Some(inference) = state.inference.read().clone() {
             InferenceView { inference }
+        }
+        if let Some(assessment) = assessment {
+            div { class: "played-note", role: "status", "{assessment}" }
         }
         if choices.is_empty() {
             div { class: "empty",
@@ -104,10 +112,24 @@ pub fn ChoicesPanel() -> Element {
                             {
                                 let valuation = choice.sim_equity.unwrap_or(choice.mv.equity);
                                 let ucgi = choice.mv.ucgi.clone();
+                                let played = played_key.as_ref() == Some(&choice.mv.key());
+                                let mut class = String::new();
+                                if current == Some(index) {
+                                    class.push_str("selected ");
+                                }
+                                if played {
+                                    class.push_str("played");
+                                }
+                                // A played move shown below the ranking carries its rank.
+                                let rank = match choice.rank {
+                                    Some(rank) if rank != index + 1 => Some(format!("#{rank}")),
+                                    None => Some("—".to_string()),
+                                    _ => None,
+                                };
                                 rsx! {
                                     tr {
                                         key: "{index}-{choice.mv.ucgi}",
-                                        class: if current == Some(index) { "selected" } else { "" },
+                                        class: "{class}",
                                         "aria-selected": current == Some(index),
                                         onclick: move |_| {
                                             if *selected.read() == Some(index) {
@@ -122,7 +144,15 @@ pub fn ChoicesPanel() -> Element {
                                             state.clear_draft();
                                             move_text.set(ucgi.clone());
                                         },
-                                        td { class: "mono", "{choice.mv.text}" }
+                                        td { class: "mono",
+                                            if let Some(rank) = rank {
+                                                span { class: "rank muted small", "{rank} " }
+                                            }
+                                            "{choice.mv.text}"
+                                            if played {
+                                                span { class: "played-tag", "played" }
+                                            }
+                                        }
                                         td { class: "num", "{choice.mv.score}" }
                                         if let Some(peg) = &choice.peg {
                                             td { class: "num strong",

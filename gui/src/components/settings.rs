@@ -1,3 +1,4 @@
+use crate::review::AutoAnalyze;
 use crate::state::{AppState, Theme};
 use dioxus::prelude::*;
 
@@ -99,6 +100,38 @@ pub fn SettingsPanel() -> Element {
                     oninput: move |event| {
                         if let Ok(seconds) = event.value().parse::<u64>() {
                             settings.write().peg_seconds = seconds;
+                        }
+                    },
+                }
+            }
+            label {
+                "On going to a turn with no analysis"
+                select {
+                    onchange: move |event| {
+                        settings.write().auto_analyze = match event.value().as_str() {
+                            "generate" => AutoAnalyze::Generate,
+                            "search" => AutoAnalyze::Search,
+                            _ => AutoAnalyze::Off,
+                        };
+                    },
+                    for (mode, value, name) in [
+                        (AutoAnalyze::Off, "off", "Do nothing"),
+                        (AutoAnalyze::Generate, "generate", "Generate choices"),
+                        (AutoAnalyze::Search, "search", "Simulate, or solve the endgame"),
+                    ] {
+                        option { value: value, selected: mode == current.auto_analyze, "{name}" }
+                    }
+                }
+            }
+            label {
+                "Analyze game: seconds per sim"
+                input {
+                    r#type: "number",
+                    min: "1",
+                    value: "{current.review_seconds}",
+                    oninput: move |event| {
+                        if let Ok(seconds) = event.value().parse::<u64>() {
+                            settings.write().review_seconds = seconds.max(1);
                         }
                     },
                 }
