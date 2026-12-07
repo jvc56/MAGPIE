@@ -1,7 +1,7 @@
 use crate::components::peg_outcomes::PegOutcomesView;
 use crate::state::{AnalysisKind, AppState};
 use dioxus::prelude::*;
-use magpie_client::types::Inference;
+use magpie_client::types::{EndgameMove, Inference};
 
 #[component]
 pub fn ChoicesPanel() -> Element {
@@ -20,6 +20,14 @@ pub fn ChoicesPanel() -> Element {
     let assessment = state.played_assessment();
     let can_continue = state.can_continue_sim() && state.review.read().is_none();
     let can_resume = state.can_resume_peg() && state.review.read().is_none();
+    // The endgame line selected, to step through on the board.
+    let line_selected = current
+        .and_then(|index| choices.get(index))
+        .and_then(|choice| {
+            let endgame = choice.endgame.as_ref()?;
+            (!endgame.line.is_empty())
+                .then(|| (choice.mv.ucgi.clone(), endgame.line.clone(), endgame.exact))
+        });
     // The pre-endgame play selected, whose draw outcomes show below.
     let peg_selected = current
         .and_then(|index| choices.get(index))
@@ -228,8 +236,71 @@ pub fn ChoicesPanel() -> Element {
                     }
                 }
             }
+            if let Some((first, line, exact)) = line_selected {
+                EndgameLineView { key: "{first}", first, line, exact }
+            }
             if let Some(move_text) = peg_selected {
                 PegOutcomesView { key: "{move_text}", move_text }
+            }
+        }
+    }
+}
+
+/// An endgame line's moves, each showing the board through it.
+#[component]
+fn EndgameLineView(first: String, line: Vec<EndgameMove>, exact: usize) -> Element {
+    let state = use_context::<AppState>();
+    let mut preview = state.line_preview;
+    let through = preview
+        .read()
+        .as_ref()
+        .filter(|(shown, _)| *shown == first)
+        .map(|(_, steps)| *steps);
+    let players = state
+        .record
+        .read()
+        .as_ref()
+        .map(|record| record.players.clone())
+        .unwrap_or_default();
+    rsx! {
+        div { class: "endgame-line",
+            div { class: "peg-outcomes-bar",
+                strong { "The line" }
+                span { class: "muted small", "Choose a move to show the line through it on the board." }
+            }
+            div { class: "line-steps", role: "group", "aria-label": "Endgame line",
+                for (index, step) in line.into_iter().enumerate() {
+                    if index == exact && exact > 0 {
+                        span {
+                            class: "muted small",
+                            title: "The exact search ends here; the rest is a quick playout",
+                            "|"
+                        }
+                    }
+                    button {
+                        class: "line-step owner-{step.player}",
+                        "aria-pressed": through == Some(index + 1),
+                        "aria-label": {
+                            let who = players.get(step.player).cloned().unwrap_or_default();
+                            format!("{who}: {}, {} points", step.mv.text, step.mv.score)
+                        },
+                        onclick: {
+                            let first = first.clone();
+                            move |_| {
+                                if through == Some(index + 1) {
+                                    preview.set(None);
+                                } else {
+                                    preview.set(Some((first.clone(), index + 1)));
+                                }
+                            }
+                        },
+                        span { class: "owner-swatch owner-{step.player}", "aria-hidden": "true" }
+                        "{index + 1}. {step.mv.text} · {step.mv.score}"
+                        if let (Some(rack), Some(points)) = (&step.opponent_rack, step.rack_points) {
+                            " (out: {rack} +{points})"
+                        }
+                    }
+                }
             }
         }
     }

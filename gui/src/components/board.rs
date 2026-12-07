@@ -4,6 +4,16 @@ use magpie_client::types::{BoardLayout, Bonus, Direction, Position};
 
 const COLUMNS: &str = "ABCDEFGHIJKLMNOPQRSTU";
 
+/// A tile the board shows ahead of play: of the selected move, or of an
+/// endgame line, with who plays it and at which of its moves.
+struct PreviewTile {
+    row: usize,
+    col: usize,
+    letter: String,
+    player: Option<usize>,
+    step: Option<usize>,
+}
+
 struct Square {
     letter: String,
     value: String,
@@ -64,17 +74,50 @@ pub fn Board() -> Element {
     let draft = state.draft.read().clone();
     let typing = *state.typing.read();
     let preview = state.selected_choice();
-    let preview_tiles: Vec<(usize, usize, String)> = preview
-        .as_ref()
-        .map(|choice| {
-            choice
-                .mv
-                .placed_tiles()
-                .into_iter()
-                .map(|(row, col, letter)| (row, col, letter.to_string()))
-                .collect()
-        })
-        .unwrap_or_default();
+    // The selected play, or an endgame line through the moves chosen:
+    // each tile with who plays it and at which move of the line.
+    let line_preview = state.line_preview.read().clone();
+    let preview_tiles: Vec<PreviewTile> =
+        preview
+            .as_ref()
+            .map(|choice| {
+                let through = line_preview
+                    .as_ref()
+                    .filter(|(first, _)| *first == choice.mv.ucgi)
+                    .map(|(_, steps)| *steps);
+                match (choice.endgame.as_ref(), through) {
+                    (Some(endgame), Some(steps)) if !endgame.line.is_empty() => endgame
+                        .line
+                        .iter()
+                        .take(steps)
+                        .enumerate()
+                        .flat_map(|(step, line_move)| {
+                            line_move.mv.placed_tiles().into_iter().map(
+                                move |(row, col, letter)| PreviewTile {
+                                    row,
+                                    col,
+                                    letter: letter.to_string(),
+                                    player: Some(line_move.player),
+                                    step: Some(step + 1),
+                                },
+                            )
+                        })
+                        .collect(),
+                    _ => choice
+                        .mv
+                        .placed_tiles()
+                        .into_iter()
+                        .map(|(row, col, letter)| PreviewTile {
+                            row,
+                            col,
+                            letter: letter.to_string(),
+                            player: None,
+                            step: None,
+                        })
+                        .collect(),
+                }
+            })
+            .unwrap_or_default();
     let dim = position.as_ref().map_or(layout.dim(), Position::dim);
     let last = position
         .as_ref()
@@ -98,7 +141,7 @@ pub fn Board() -> Element {
                 .and_then(|position| position.tile(row, col));
             let previewed = preview_tiles
                 .iter()
-                .find(|(preview_row, preview_col, _)| *preview_row == row && *preview_col == col);
+                .find(|tile| tile.row == row && tile.col == col);
             let drafted = draft.iter().find(|tile| tile.row == row && tile.col == col);
             let arrow = typing
                 .filter(|cursor| cursor.row == row && cursor.col == col)
@@ -152,18 +195,26 @@ pub fn Board() -> Element {
                     },
                     arrow: None,
                 }
-            } else if let Some((_, _, letter)) = previewed {
-                let blank = letter.chars().any(char::is_lowercase);
-                let upper = letter.to_uppercase();
+            } else if let Some(tile) = previewed {
+                let blank = tile.letter.chars().any(char::is_lowercase);
+                let upper = tile.letter.to_uppercase();
+                let mut class = String::from("square tile preview");
+                if blank {
+                    class.push_str(" blank");
+                }
+                let label = match (tile.step, tile.player) {
+                    (Some(step), Some(player)) => {
+                        class.push_str(&format!(" line owner-{player}"));
+                        let who = players.get(player).cloned().unwrap_or_default();
+                        format!("{name}: {upper}, move {step} of the line, by {who}")
+                    }
+                    _ => format!("{name}: {upper}, proposed"),
+                };
                 Square {
                     value: score_of(&upper, blank),
-                    label: format!("{name}: {upper}, proposed"),
+                    label,
                     letter: upper,
-                    class: if blank {
-                        "square tile preview blank".into()
-                    } else {
-                        "square tile preview".into()
-                    },
+                    class,
                     arrow: None,
                 }
             } else {

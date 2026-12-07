@@ -1103,3 +1103,36 @@ pre.log {
   width: 100%;
   text-align: left;
 }
+
+/* An endgame line, move by move; the board shows it through the move
+   pressed, each tile edged in its player's colour. */
+.endgame-line {
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.line-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.line-step {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.line-step[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+
+.square.tile.preview.line.owner-0 {
+  box-shadow: inset 0 0 0 2px var(--owner-0);
+}
+
+.square.tile.preview.line.owner-1 {
+  box-shadow: inset 0 0 0 2px var(--owner-1);
+}

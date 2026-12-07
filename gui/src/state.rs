@@ -10,8 +10,8 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
     join_letters, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest,
-    ChallengeRule, Distribution, EndgameLine, EndgameParams, EngineError, GameAction, GameRecord,
-    GenOpts, InferParams, Inference, LexiconInfo, Move, PegParams, Position, SimParams,
+    ChallengeRule, Distribution, EndgameLine, EndgameMove, EndgameParams, EngineError, GameAction,
+    GameRecord, GenOpts, InferParams, Inference, LexiconInfo, Move, PegParams, Position, SimParams,
 };
 use magpie_client::{AnalysisHandle, Engine};
 use serde::{Deserialize, Serialize};
@@ -72,6 +72,12 @@ pub struct EndgameChoice {
     pub value: i32,
     /// The rest of the line, `|` where the exact search ends.
     pub continuation: String,
+    /// The whole line, to preview move by move, and how many of its moves
+    /// the exact search found.
+    #[serde(default)]
+    pub line: Vec<EndgameMove>,
+    #[serde(default)]
+    pub exact: usize,
 }
 
 impl EndgameChoice {
@@ -97,6 +103,8 @@ impl EndgameChoice {
         EndgameChoice {
             value: line.value,
             continuation: continuation.trim().to_string(),
+            line: line.moves.clone(),
+            exact: line.exact,
         }
     }
 }
@@ -281,6 +289,9 @@ pub struct AppState {
     pub game_undo: Signal<Vec<GameUndo>>,
     /// Games the app showed before (library.rs).
     pub recent: Signal<Vec<crate::library::RecentGame>>,
+    /// An endgame line shown on the board through some of its moves: the
+    /// line's first move (`ucgi`) and how many moves.
+    pub line_preview: Signal<Option<(String, usize)>>,
 }
 
 /// A game as it was before a change, and the turn shown.
@@ -321,6 +332,7 @@ impl AppState {
             gcg_error: Signal::new(None),
             game_undo: Signal::new(Vec::new()),
             recent: Signal::new(crate::library::load_recent()),
+            line_preview: Signal::new(None),
             peg_resumable: Signal::new(None),
             saved: Signal::new(std::collections::HashMap::new()),
             review: Signal::new(None),
