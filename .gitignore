@@ -57,3 +57,7 @@ SPEEDUP_NOTES.md
 gui/target/
 gui/target-docker/
 api/target/
+# The GUI's web build products: the engine worker (make -f Makefile-wasm
+# magpie_gui_worker) and the packaged data (gui/scripts/package_web_data.py).
+gui/public/engine/
+gui/public/data/

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+  <head>
+    <title>{app_title}</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="dark light">
+    <meta name="theme-color" content="#14161b">
+    <meta name="description" content="MAGPIE: crossword game analysis in your browser. Every computation runs on your device.">
+    <link rel="manifest" href="/{base_path}/manifest.webmanifest">
+    <!-- The dark background before the app paints (D39). -->
+    <style>html, body { margin: 0; background: #14161b; color: #e8e9ec; }</style>
+    <!-- The engine's threads need a cross-origin isolated page. -->
+    <script src="/{base_path}/isolation.js"></script>
+  </head>
+  <body>
+    <div id="main"></div>
+  </body>
+</html>

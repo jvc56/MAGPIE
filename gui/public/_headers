@@ -1,0 +1,7 @@
+# Headers for hosts that read this file (Cloudflare Pages, Netlify). The web
+# engine's threads need a cross-origin isolated page; isolation.js falls back
+# to a service worker on hosts that ignore it.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin

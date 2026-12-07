@@ -135,6 +135,7 @@ impl Connection {
     }
 
     /// The engine is gone: every waiting request fails.
+    #[cfg_attr(not(any(feature = "native", feature = "web")), allow(dead_code))]
     pub(crate) fn disconnect(&self) {
         let (replies, analyses) = {
             let mut state = self.state.lock().unwrap();

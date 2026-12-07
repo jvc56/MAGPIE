@@ -16,8 +16,9 @@ serde_json = "1"
 [features]
 default = ["desktop"]
 desktop = ["dioxus/desktop", "magpie-client/native"]
-web = ["dioxus/web"]
-# The canned engine, for UI work without the C engine.
+web = ["dioxus/web", "magpie-client/web"]
+# The canned engine, for UI work without the C engine: it replaces the
+# platform's engine.
 mock = ["magpie-client/mock"]
 
 [profile.release]

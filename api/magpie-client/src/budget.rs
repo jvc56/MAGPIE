@@ -21,5 +21,50 @@ pub fn desktop_config(data_paths: Vec<String>) -> EngineConfig {
         budget: desktop_budget(),
         data_paths,
         engine_executable: None,
+        web_root: None,
+    }
+}
+
+/// What a browser says about its device, for [`web_budget`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WebDevice {
+    /// `navigator.hardwareConcurrency`.
+    pub cores: u32,
+    /// A phone or tablet, by user agent.
+    pub mobile: bool,
+    /// `navigator.deviceMemory` in GB, which iOS never reports.
+    pub memory_gb: Option<f64>,
+}
+
+/// The web defaults (D29, as wasmentry/device-budget.mjs): a phone that
+/// reports 4 GB or less, or no memory at all, gets 2 threads; other devices
+/// up to 4, leaving a core free. No wordmap or rack info table, which don't
+/// fit the browser's memory, and no census rollouts; inference stays on.
+pub fn web_budget(device: WebDevice) -> EngineBudget {
+    let cores = device.cores.max(1);
+    let constrained = device.mobile && device.memory_gb.is_none_or(|memory| memory <= 4.0);
+    let cap = if constrained { 2 } else { 4 };
+    EngineBudget {
+        threads: cores.saturating_sub(1).clamp(1, cap),
+        wordmap: TablePolicy::Off,
+        rack_info_table: TablePolicy::Off,
+        census: false,
+        inference: true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn web_budget_tiers() {
+        let s21 = WebDevice { cores: 8, mobile: true, memory_gb: Some(8.0) };
+        assert_eq!(web_budget(s21).threads, 4);
+        let iphone = WebDevice { cores: 6, mobile: true, memory_gb: None };
+        assert_eq!(web_budget(iphone).threads, 2);
+        let laptop = WebDevice { cores: 2, mobile: false, memory_gb: None };
+        assert_eq!(web_budget(laptop).threads, 1);
+        assert_eq!(web_budget(WebDevice::default()).threads, 1);
     }
 }

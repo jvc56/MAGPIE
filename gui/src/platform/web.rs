@@ -5,11 +5,13 @@ pub fn launch(app: fn() -> Element) {
     dioxus::LaunchBuilder::web().launch(app);
 }
 
-/// The web engine's budget (§7.2). Until the worker backend lands, the web
-/// build talks to the mock engine.
+/// The web engine (§7.2): the worker under the site's `engine/`, with its
+/// data under `data/`, on this device's budget (D29).
 pub fn engine_config() -> EngineConfig {
-    let mut config = magpie_client::desktop_config(Vec::new());
-    config.budget.threads = 4;
-    config.budget.census = false;
-    config
+    EngineConfig {
+        budget: magpie_client::browser_budget(),
+        data_paths: Vec::new(),
+        engine_executable: None,
+        web_root: Some("/".into()),
+    }
 }

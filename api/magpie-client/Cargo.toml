@@ -10,8 +10,12 @@ rust-version.workspace = true
 default = ["native"]
 # The desktop backend: the C engine in a child process of the app (D24).
 native = ["dep:magpie-sys"]
-# A canned engine for UI work: no C build, no engine process. Build with
-# default-features = false to leave the C engine out entirely.
+# The web backend: the C engine, built with Emscripten, in a Web Worker
+# (api/web-worker/engine-worker.js, §7.2).
+web = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
+# A canned engine for UI work: no C build, no engine process. It takes the
+# place of any other backend. Build with default-features = false to leave
+# the C engine out entirely.
 mock = []
 
 [dependencies]
@@ -22,3 +26,18 @@ async-channel.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 magpie-sys = { path = "../magpie-sys", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "0.2", optional = true }
+js-sys = { version = "0.3", optional = true }
+web-sys = { version = "0.3", optional = true, features = [
+    "Document",
+    "ErrorEvent",
+    "MessageEvent",
+    "Navigator",
+    "Url",
+    "Window",
+    "Worker",
+    "WorkerOptions",
+    "WorkerType",
+] }

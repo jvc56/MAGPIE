@@ -12,4 +12,4 @@ pub use desktop::{engine_config, launch};
 pub use web::{engine_config, launch};
 
 /// Whether this build talks to the canned mock engine.
-pub const MOCK_ENGINE: bool = cfg!(feature = "mock") && !cfg!(feature = "desktop");
+pub const MOCK_ENGINE: bool = cfg!(feature = "mock");

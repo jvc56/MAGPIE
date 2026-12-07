@@ -42,4 +42,9 @@ pub struct EngineConfig {
     /// own (for tests). Desktop only.
     #[serde(default)]
     pub engine_executable: Option<String>,
+    /// The URL under which the web build's `engine/` and `data/`
+    /// directories are served, ending in `/`; the page's own directory when
+    /// unset. Web only.
+    #[serde(default)]
+    pub web_root: Option<String>,
 }

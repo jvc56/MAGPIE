@@ -1,0 +1,257 @@
+// MAGPIE Dioxus's web engine (MAGPIE_GUI_PLAN.md §7.2): a module worker that
+// relays the JSON protocol of src/impl/engine_dispatch.h, as the desktop
+// app's engine process does over stdin and stdout (D24).
+//
+// The page posts one handshake object first:
+//   {magpieEngine: 1, dataBase: "<URL of the data directory>", threads: N}
+// then request lines, as strings. The worker posts reply and event lines,
+// as strings, and one {"fatal": "<reason>"} line if the engine dies.
+//
+// The dispatcher reads its data from Emscripten's in-memory file system. The
+// worker fills it on demand: the data directory's manifest.json (written by
+// gui/scripts/package_web_data.py) lists each lexicon's files, which are
+// fetched before the first request naming that lexicon. The lexica request
+// is answered from the manifest, since the engine only sees what was fetched.
+//
+// Requests run one at a time, in order, so a request waiting for its lexicon
+// holds back the ones after it.
+
+const PROTOCOL_VERSION = 1;
+const POLL_INTERVAL_MS = 100;
+const DATA_ROOT = "data";
+// The engine's threads, plus the pool's spare workers for helpers
+// (wasmentry/warm-threads.js).
+const SPARE_THREADS = 3;
+const MAX_THREADS = 32;
+
+let Module;
+let engine = 0;
+let manifest;
+let dataBase;
+let threads = 1;
+let fatal = false;
+let chain = Promise.resolve();
+let requestRunning = false;
+const loadedFiles = new Set();
+const lexiconLoads = new Map();
+
+function postLine(line) {
+  postMessage(line);
+}
+
+function failEngine(reason) {
+  if (fatal) {
+    return;
+  }
+  fatal = true;
+  postLine(JSON.stringify({fatal: String(reason || "The engine stopped.")}));
+}
+
+self.addEventListener("error", (event) =>
+  failEngine(event.message || "The engine worker failed."));
+
+// The largest shared memory this browser grants, as wasmentry does: some
+// phones refuse 1 GiB.
+function sharedMemory() {
+  for (const maximumMB of [1024, 512, 256]) {
+    try {
+      return new WebAssembly.Memory({
+        initial: 4096,
+        maximum: maximumMB * 16,
+        shared: true,
+      });
+    } catch (error) {
+      if (maximumMB === 256) {
+        throw error;
+      }
+    }
+  }
+  return undefined;
+}
+
+function callWithString(fn, text) {
+  const argument = Module.stringToNewUTF8(text);
+  try {
+    return takeString(fn(engine, argument));
+  } finally {
+    Module._free(argument);
+  }
+}
+
+function takeString(pointer) {
+  if (!pointer) {
+    return "";
+  }
+  try {
+    return Module.UTF8ToString(pointer);
+  } finally {
+    Module._magpie_free_string(pointer);
+  }
+}
+
+async function fetchBytes(path) {
+  const response = await fetch(new URL(path, dataBase));
+  if (!response.ok) {
+    throw new Error(`Could not download ${path} (HTTP ${response.status}).`);
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function loadFiles(paths) {
+  const missing = paths.filter((path) => !loadedFiles.has(path));
+  const contents = await Promise.all(missing.map(fetchBytes));
+  missing.forEach((path, index) => {
+    const target = `${DATA_ROOT}/${path}`;
+    Module.FS_mkdirTree(target.slice(0, target.lastIndexOf("/")));
+    Module.FS_writeFile(target, contents[index]);
+    loadedFiles.add(path);
+  });
+}
+
+function lexiconEntry(name) {
+  return manifest.lexica.find((entry) => entry.name === name);
+}
+
+// Fetches a lexicon's files once; a failed download can be retried.
+function ensureLexicon(name) {
+  const entry = lexiconEntry(name);
+  if (!entry) {
+    // The engine reports an unknown lexicon itself.
+    return Promise.resolve();
+  }
+  if (!lexiconLoads.has(name)) {
+    const load = loadFiles(entry.files).catch((error) => {
+      lexiconLoads.delete(name);
+      throw error;
+    });
+    lexiconLoads.set(name, load);
+  }
+  return lexiconLoads.get(name);
+}
+
+function lexicaReply(id) {
+  return JSON.stringify({
+    id,
+    lexica: manifest.lexica.map((entry) => ({
+      name: entry.name,
+      distribution: entry.distribution,
+      // Word maps don't fit the browser's memory for every lexicon; the web
+      // build plays without them for now.
+      hasWordmap: false,
+      wordmapSupported: false,
+    })),
+  });
+}
+
+async function handle(line) {
+  if (fatal) {
+    return;
+  }
+  let request;
+  try {
+    request = JSON.parse(line);
+  } catch (error) {
+    postLine(JSON.stringify({error: "The request is not JSON."}));
+    return;
+  }
+  const id = request.id;
+  try {
+    if (request.type === "lexica") {
+      postLine(lexicaReply(id));
+      return;
+    }
+    if (typeof request.lexicon === "string" && request.lexicon) {
+      await ensureLexicon(request.lexicon);
+    }
+    if (request.type === "configure" && Number.isInteger(request.threads)) {
+      threads = Math.max(1, Math.min(MAX_THREADS, request.threads));
+    }
+    if (request.type === "analyze") {
+      // Pthreads start from this thread's event loop, so the pool must hold
+      // every worker the analysis will ask for before it starts.
+      await Module.warmThreads(threads + SPARE_THREADS);
+    }
+    if (fatal) {
+      return;
+    }
+    requestRunning = true;
+    try {
+      postLine(callWithString(Module._magpie_engine_request, line));
+    } finally {
+      requestRunning = false;
+    }
+  } catch (error) {
+    if (fatal || error instanceof WebAssembly.RuntimeError) {
+      failEngine(error.message);
+    } else {
+      postLine(JSON.stringify({id, error: error.message}));
+    }
+  }
+}
+
+function poll() {
+  if (fatal || !engine || requestRunning) {
+    return;
+  }
+  try {
+    const events = JSON.parse(takeString(Module._magpie_engine_poll(engine)));
+    for (const event of events) {
+      postLine(JSON.stringify(event));
+    }
+  } catch (error) {
+    failEngine(error.message);
+  }
+}
+
+async function start(handshake) {
+  if (handshake.magpieEngine !== PROTOCOL_VERSION) {
+    throw new Error(
+      `The app speaks protocol ${handshake.magpieEngine}, this engine ` +
+        `${PROTOCOL_VERSION}.`);
+  }
+  if (typeof SharedArrayBuffer === "undefined") {
+    throw new Error(
+      "The engine needs a cross-origin isolated page (HTTPS with COOP and " +
+        "COEP headers).");
+  }
+  dataBase = new URL(handshake.dataBase, self.location.href);
+  threads = Math.max(1, Math.min(MAX_THREADS, handshake.threads || 1));
+  const {default: createMagpieEngine} = await import(
+    "./magpie_gui_worker.mjs");
+  Module = await createMagpieEngine({
+    initialThreadPoolSize: threads + SPARE_THREADS,
+    wasmMemory: sharedMemory(),
+    onAbort: failEngine,
+    print: (text) => console.log(text),
+    printErr: (text) => console.warn(text),
+    locateFile: (path) => new URL(path, self.location.href).href,
+  });
+  const response = await fetch(new URL("manifest.json", dataBase));
+  if (!response.ok) {
+    throw new Error(
+      `Could not download the data manifest (HTTP ${response.status}).`);
+  }
+  manifest = await response.json();
+  await loadFiles(manifest.common);
+  const root = Module.stringToNewUTF8(DATA_ROOT);
+  try {
+    engine = Module._magpie_engine_create(root);
+  } finally {
+    Module._free(root);
+  }
+  setInterval(poll, POLL_INTERVAL_MS);
+}
+
+onmessage = ({data}) => {
+  if (fatal) {
+    return;
+  }
+  if (typeof data === "string") {
+    chain = chain.then(() => handle(data));
+    return;
+  }
+  if (data && typeof data === "object" && "magpieEngine" in data) {
+    chain = chain.then(() => start(data)).catch((error) =>
+      failEngine(error.message));
+  }
+};

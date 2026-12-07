@@ -3020,9 +3020,12 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "futures",
+ "js-sys",
  "magpie-sys",
  "magpie-types",
  "serde_json",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

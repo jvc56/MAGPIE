@@ -12,8 +12,10 @@ mod connection;
 mod mock;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod native;
+#[cfg(all(feature = "web", target_arch = "wasm32"))]
+mod web;
 
-pub use budget::{desktop_budget, desktop_config};
+pub use budget::{desktop_budget, desktop_config, web_budget, WebDevice};
 pub use magpie_types as types;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub use native::run_engine_if_requested;
@@ -38,6 +40,8 @@ struct Inner {
     distributions: Mutex<HashMap<String, Distribution>>,
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     native: Option<Arc<native::NativeTransport>>,
+    #[cfg(all(feature = "web", target_arch = "wasm32"))]
+    web: Option<Arc<web::WebTransport>>,
 }
 
 /// A handle to an engine. Cheap to clone; the engine stops when the last
@@ -59,6 +63,24 @@ impl Transport for SharedTransport {
     }
 }
 
+/// Forwards to a shared web transport, as [`SharedTransport`] does.
+#[cfg(all(feature = "web", target_arch = "wasm32"))]
+struct SharedWebTransport(Arc<web::WebTransport>);
+
+#[cfg(all(feature = "web", target_arch = "wasm32"))]
+impl Transport for SharedWebTransport {
+    fn send_line(&self, line: String) -> bool {
+        self.0.send_line(line)
+    }
+}
+
+/// The budget the web build should use on this browser's device.
+#[cfg(all(feature = "web", target_arch = "wasm32"))]
+pub fn browser_budget() -> magpie_types::EngineBudget {
+    web::browser_budget()
+}
+
+#[cfg_attr(feature = "mock", allow(dead_code))]
 fn configure_request(config: &EngineConfig) -> Request {
     Request::Configure {
         wmp: config.budget.wordmap.wire_value().into(),
@@ -71,39 +93,65 @@ fn configure_request(config: &EngineConfig) -> Request {
 
 impl Engine {
     /// Starts the engine for this target and checks it speaks this protocol.
+    /// A build with the mock feature gets the mock engine instead.
     pub async fn connect(config: EngineConfig) -> Result<Engine, EngineError> {
-        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        #[cfg(feature = "mock")]
         {
-            let connection = Connection::default();
-            let transport = Arc::new(native::NativeTransport::new(&config, connection.clone()));
-            // Every (re)started engine process gets the settings first.
-            transport.set_startup_lines(vec![configure_request(&config).to_line(0)]);
-            let engine = Engine {
-                inner: Arc::new(Inner {
-                    connection,
-                    transport: Box::new(SharedTransport(Arc::clone(&transport))),
-                    distributions: Mutex::new(HashMap::new()),
-                    native: Some(transport),
-                }),
-            };
+            let _ = config;
+            Ok(Engine::mock())
+        }
+        #[cfg(not(feature = "mock"))]
+        {
+            let engine = Engine::start(&config)?;
             engine.hello().await?;
             Ok(engine)
         }
-        #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
-        {
-            #[cfg(feature = "mock")]
-            {
-                let _ = config;
-                Ok(Engine::mock())
-            }
-            #[cfg(not(feature = "mock"))]
-            {
-                let _ = config;
-                Err(EngineError::Engine(
-                    "This build has no engine backend.".into(),
-                ))
-            }
-        }
+    }
+
+    /// The desktop backend: the engine process (D24).
+    #[cfg(all(not(feature = "mock"), feature = "native", not(target_arch = "wasm32")))]
+    fn start(config: &EngineConfig) -> Result<Engine, EngineError> {
+        let connection = Connection::default();
+        let transport = Arc::new(native::NativeTransport::new(config, connection.clone()));
+        // Every (re)started engine process gets the settings first.
+        transport.set_startup_lines(vec![configure_request(config).to_line(0)]);
+        Ok(Engine {
+            inner: Arc::new(Inner {
+                connection,
+                transport: Box::new(SharedTransport(Arc::clone(&transport))),
+                distributions: Mutex::new(HashMap::new()),
+                native: Some(transport),
+            }),
+        })
+    }
+
+    /// The web backend: the engine worker (§7.2).
+    #[cfg(all(not(feature = "mock"), feature = "web", target_arch = "wasm32"))]
+    fn start(config: &EngineConfig) -> Result<Engine, EngineError> {
+        let connection = Connection::default();
+        // Every (re)started worker gets the settings first.
+        let transport = Arc::new(web::WebTransport::new(
+            config,
+            connection.clone(),
+            vec![configure_request(config).to_line(0)],
+        )?);
+        Ok(Engine {
+            inner: Arc::new(Inner {
+                connection,
+                transport: Box::new(SharedWebTransport(Arc::clone(&transport))),
+                distributions: Mutex::new(HashMap::new()),
+                web: Some(transport),
+            }),
+        })
+    }
+
+    #[cfg(all(
+        not(feature = "mock"),
+        not(all(feature = "native", not(target_arch = "wasm32"))),
+        not(all(feature = "web", target_arch = "wasm32"))
+    ))]
+    fn start(_config: &EngineConfig) -> Result<Engine, EngineError> {
+        Err(EngineError::Engine("This build has no engine backend.".into()))
     }
 
     /// A canned engine for UI work (§7.3).
@@ -118,6 +166,8 @@ impl Engine {
                 distributions: Mutex::new(HashMap::new()),
                 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
                 native: None,
+                #[cfg(all(feature = "web", target_arch = "wasm32"))]
+                web: None,
             }),
         }
     }
@@ -130,6 +180,7 @@ impl Engine {
         receiver.await.unwrap_or(Err(EngineError::Disconnected))
     }
 
+    #[cfg_attr(feature = "mock", allow(dead_code))]
     async fn hello(&self) -> Result<(), EngineError> {
         let reply = self.call(Request::Hello).await?;
         let protocol: u32 = reply_field(&reply, "protocol")?;
@@ -148,6 +199,10 @@ impl Engine {
         #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
         if let Some(native) = &self.inner.native {
             return native.diagnostics();
+        }
+        #[cfg(all(feature = "web", target_arch = "wasm32"))]
+        if let Some(web) = &self.inner.web {
+            return web.diagnostics();
         }
         Vec::new()
     }
