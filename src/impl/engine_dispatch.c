@@ -25,6 +25,7 @@
 #include "../ent/move.h"
 #include "../ent/opening_book.h"
 #include "../ent/player.h"
+#include "../ent/players_data.h"
 #include "../ent/rack.h"
 #include "../ent/rack_info_table.h"
 #include "../ent/sim_results.h"
@@ -955,6 +956,47 @@ static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
   json_write_object_end(reply);
   string_list_destroy(paths);
   error_stack_destroy(errors);
+}
+
+// Whether the config holds `name`'s KWG and KLV for both players, so it
+// needs neither file again until it loads another lexicon.
+static bool config_holds_lexicon(const Config *config, const char *name) {
+  const PlayersData *players_data = config_get_players_data(config);
+  const players_data_t types[] = {PLAYERS_DATA_TYPE_KWG, PLAYERS_DATA_TYPE_KLV};
+  for (int type_idx = 0; type_idx < 2; type_idx++) {
+    for (int player_idx = 0; player_idx < 2; player_idx++) {
+      if (!strings_equal(players_data_get_data_name(
+                             players_data, types[type_idx], player_idx),
+                         name)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// "loadedLexica" -> lexica: the lexica both the game context and the
+// analysis handle hold, whose KWG and KLV files neither reads again until
+// it loads another lexicon. The web worker drops those files' bytes.
+static void request_loaded_lexica(const MagpieEngine *engine,
+                                  StringBuilder *reply, int64_t id) {
+  const Config *game_config = browser_game_context_get_config(engine->game);
+  const Config *analysis_config = cmd_api_get_config(engine->analysis);
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_array_start(reply, "lexica", &first);
+  const char *name =
+      game_config
+          ? players_data_get_data_name(config_get_players_data(game_config),
+                                       PLAYERS_DATA_TYPE_KWG, 0)
+          : NULL;
+  if (name && analysis_config && config_holds_lexicon(game_config, name) &&
+      config_holds_lexicon(analysis_config, name)) {
+    string_builder_add_json_string(reply, name);
+  }
+  json_write_array_end(reply);
+  json_write_object_end(reply);
 }
 
 // The letter distribution of a lexicon: each letter in the distribution's own
@@ -2064,6 +2106,8 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_configure(engine, request, reply, id);
     } else if (strings_equal(type, "lexica")) {
       request_lexica(engine, reply, id);
+    } else if (strings_equal(type, "loadedLexica")) {
+      request_loaded_lexica(engine, reply, id);
     } else if (strings_equal(type, "distribution")) {
       request_distribution(engine, request, reply, id);
     } else if (strings_equal(type, "game")) {

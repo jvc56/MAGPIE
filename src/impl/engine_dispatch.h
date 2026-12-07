@@ -14,8 +14,14 @@
 //
 // Requests:
 //   hello      -> protocol, version
-//   configure  wmp, rit ("auto", "true" or "false"), threads, inference, census
-//   lexica     -> lexica: [{name, distribution, hasWordmap, wordmapSupported}]
+//   configure  wmp, rit ("auto", "true" or "false"), threads, inference,
+//              census, book (sims at the first move answer from the opening
+//              book, when the lexicon has one)
+//   lexica     -> lexica: [{name, distribution, hasWordmap, wordmapSupported,
+//              hasRackInfoTable, hasOpeningBook}]
+//   loadedLexica -> lexica: those the game context and the analysis handle
+//              both hold, KWG and KLV for both players; neither reads those
+//              files again until it loads another lexicon
 //   distribution lexicon -> name, letters: [{letter, blank, count, score,
 //              vowel}], the blank first
 //   game       action (import, commit, note, challenge, deal, liveMove,
@@ -60,11 +66,12 @@
 //              downloads each file from baseUrl/source into path under the
 //              first data path, checked against its SHA-256, on its own
 //              thread; a file already there with that SHA-256 is kept. One at
-//              a time.
+//              a time. Or book: {url, gzSha256, sha256, lexicon, bytes}: a
+//              gzipped opening book, checked before and after unpacking to
+//              books/<lexicon>.obk.
 //   downloadStatus -> filesDone, files, bytesDone, bytes, finished,
 //              downloadError? (nothing when there has been no download)
 //   cancelDownload -> {}: the download stops before its next file
-//   (lexica's entries also carry hasRackInfoTable)
 //   buildWordmap lexicon, table? -> started: builds the lexicon's word map
 //              from its KWG on its own thread and saves it in the first data
 //              path's lexica/, where -wmp auto finds it. With table "rit",

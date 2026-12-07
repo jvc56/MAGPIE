@@ -184,6 +184,10 @@ static void test_engine_sim(MagpieEngine *engine) {
   events = magpie_engine_poll(engine);
   assert(strings_equal(events, "[]"));
   free(events);
+  // Both the game context (generate) and the analysis handle (the sim)
+  // hold CSW21 now.
+  assert_reply_has(engine, "{\"id\":25,\"type\":\"loadedLexica\"}",
+                   "\"lexica\":[\"CSW21\"]");
 
   // A time limit that counts the inference: the sim reports how long the
   // inference took, and the two together keep to about the limit.

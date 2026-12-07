@@ -34,6 +34,11 @@ let chain = Promise.resolve();
 let requestRunning = false;
 const loadedFiles = new Set();
 const lexiconLoads = new Map();
+// Lexica whose KWG and KLV2 files were dropped from the file system once the
+// game context and the analysis handle both held them (MAGPIE_GUI_PLAN.md
+// §5.3): neither reads them again until it loads another lexicon, and the
+// bytes would otherwise stay in the wasm heap for the session.
+const releasedLexica = new Set();
 
 function postLine(line) {
   postMessage(line);
@@ -112,12 +117,56 @@ function lexiconEntry(name) {
   return manifest.lexica.find((entry) => entry.name === name);
 }
 
-// Fetches a lexicon's files once; a failed download can be retried.
-function ensureLexicon(name) {
+// The lexica both engine contexts hold.
+function heldLexica() {
+  try {
+    const reply = JSON.parse(callWithString(
+        Module._magpie_engine_request,
+        JSON.stringify({id: 0, type: "loadedLexica"})));
+    return Array.isArray(reply.lexica) ? reply.lexica : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function largeFiles(entry) {
+  return entry.files.filter((path) => path.startsWith("lexica/") &&
+                            (path.endsWith(".kwg") || path.endsWith(".klv2")));
+}
+
+// Drops the KWG and KLV2 files of every lexicon both contexts hold.
+function releaseHeldLexica() {
+  for (const name of heldLexica()) {
+    const entry = lexiconEntry(name);
+    if (!entry || releasedLexica.has(name)) {
+      continue;
+    }
+    for (const path of largeFiles(entry)) {
+      if (loadedFiles.has(path)) {
+        Module.FS_unlink(`${DATA_ROOT}/${path}`);
+        loadedFiles.delete(path);
+      }
+    }
+    releasedLexica.add(name);
+  }
+}
+
+// Fetches a lexicon's files once; a failed download can be retried. A
+// lexicon whose large files were dropped is fetched again (usually from the
+// HTTP cache) unless both contexts still hold it and the request reads no
+// lexicon file itself (`readsFiles`, as a word map build does).
+function ensureLexicon(name, readsFiles = false) {
   const entry = lexiconEntry(name);
   if (!entry) {
     // The engine reports an unknown lexicon itself.
     return Promise.resolve();
+  }
+  if (releasedLexica.has(name)) {
+    if (!readsFiles && heldLexica().includes(name)) {
+      return Promise.resolve();
+    }
+    releasedLexica.delete(name);
+    lexiconLoads.delete(name);
   }
   if (!lexiconLoads.has(name)) {
     const load = loadFiles(entry.files).catch((error) => {
@@ -178,7 +227,7 @@ async function handle(line) {
       return;
     }
     if (typeof request.lexicon === "string" && request.lexicon) {
-      await ensureLexicon(request.lexicon);
+      await ensureLexicon(request.lexicon, request.type === "buildWordmap");
     }
     if (request.type === "xs") {
       await loadFiles(shareLinkFiles(request));
@@ -200,6 +249,9 @@ async function handle(line) {
     requestRunning = true;
     try {
       postLine(callWithString(Module._magpie_engine_request, line));
+      if (typeof request.lexicon === "string" && request.lexicon) {
+        releaseHeldLexica();
+      }
     } finally {
       requestRunning = false;
     }
