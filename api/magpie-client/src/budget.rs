@@ -12,6 +12,7 @@ pub fn desktop_budget() -> EngineBudget {
         rack_info_table: TablePolicy::Off,
         census: true,
         inference: true,
+        opening_book: false,
     }
 }
 
@@ -50,6 +51,7 @@ pub fn web_budget(device: WebDevice) -> EngineBudget {
         rack_info_table: TablePolicy::Off,
         census: false,
         inference: true,
+        opening_book: false,
     }
 }
 

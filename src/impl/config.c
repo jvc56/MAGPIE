@@ -737,6 +737,10 @@ GameHistory *config_get_game_history(const Config *config) {
   return config->game_history;
 }
 
+const OpeningBookRecord *config_get_opening_book_record(const Config *config) {
+  return config->opening_book_record;
+}
+
 MoveList *config_get_move_list(const Config *config) {
   return config->move_list;
 }

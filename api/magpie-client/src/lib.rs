@@ -26,9 +26,10 @@ use connection::{Connection, Transport};
 use magpie_types::wire::{game_update, reply_field, Request};
 use magpie_types::{share_profile, valid_share_token};
 use magpie_types::{
-    AnalysisEvent, AnalysisRequest, ChallengeRule, DataFile, Distribution, DownloadStatus,
-    EngineConfig, EngineError, GameAction, GameRecord, GameUpdate, GcgHeader, GenOpts, LexiconInfo,
-    Move, PegOutcomes, ShareKind, SharedLink, WordmapStatus, PROTOCOL_VERSION,
+    AnalysisEvent, AnalysisRequest, BookDownload, ChallengeRule, DataFile, Distribution,
+    DownloadStatus, EngineConfig, EngineError, GameAction, GameRecord, GameUpdate, GcgHeader,
+    GenOpts, LexiconInfo, Move, PegOutcomes, ShareKind, SharedLink, WordmapStatus,
+    PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -93,6 +94,7 @@ fn configure_request(config: &EngineConfig) -> Request {
         threads: config.budget.threads.max(1),
         inference: config.budget.inference,
         census: config.budget.census,
+        book: config.budget.opening_book,
     }
 }
 
@@ -454,6 +456,19 @@ impl Engine {
         self.call(Request::Download {
             base_url: base_url.into(),
             files,
+            book: None,
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// Starts downloading an opening book into the engine's data folder;
+    /// `download_status` follows it, counting compressed bytes.
+    pub async fn download_book(&self, book: BookDownload) -> Result<(), EngineError> {
+        self.call(Request::Download {
+            base_url: String::new(),
+            files: Vec::new(),
+            book: Some(book),
         })
         .await
         .map(|_| ())
@@ -782,6 +797,7 @@ mod tests {
             has_wordmap: false,
             wordmap_supported: true,
             has_rack_info_table: false,
+            has_opening_book: false,
         }];
         assert_eq!(suggest_lexicon("FRA24", &lexica).as_deref(), Some("FRA20"));
         assert_eq!(suggest_lexicon("NWL23", &lexica), None);

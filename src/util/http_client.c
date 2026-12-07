@@ -195,6 +195,8 @@ static void perform(HttpClient *client, chttp_method_t method, const char *path,
   request.body = body;
   request.body_length = body ? string_length(body) : 0;
   request.timeout_seconds = REQUEST_TIMEOUT_SECONDS;
+  request.sink = NULL;
+  request.sink_context = NULL;
 
   int rate_limit_retries = 0;
   int transient_retries = 0;

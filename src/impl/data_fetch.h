@@ -75,6 +75,17 @@ void data_fetch_files(const char *base_url, const char *data_dir,
                       data_fetch_files_progress_t progress, void *context,
                       ErrorStack *error_stack);
 
+// Downloads the gzipped file at `url`, streaming it to disk beside
+// `destination` (no larger than memory need be), checks it against
+// `gz_sha256`, and unpacks it to `destination` in one step, checked against
+// `sha256`, creating its folder. `progress` gets the compressed bytes so far
+// (files_done 0) and may cancel. Pushes onto `error_stack` on any failure,
+// leaving nothing behind.
+void data_fetch_gzipped_file(const char *url, const char *gz_sha256,
+                             const char *destination, const char *sha256,
+                             data_fetch_files_progress_t progress,
+                             void *context, ErrorStack *error_stack);
+
 // What a data directory holds, as far as starting MAGPIE goes.
 typedef enum {
   // No data: no board layout, which every game needs. What tells a first run

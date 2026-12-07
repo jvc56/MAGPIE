@@ -23,6 +23,7 @@
 #include "../ent/leave_rack.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
+#include "../ent/opening_book.h"
 #include "../ent/player.h"
 #include "../ent/rack.h"
 #include "../ent/rack_info_table.h"
@@ -120,6 +121,12 @@ static analysis_kind_t analysis_kind_from_name(const char *name) {
 // A download of data files into the first data path, on its own thread.
 typedef struct DataDownload {
   cpthread_t thread;
+  // An opening book (NULL url for data files): one gzipped file, unpacked
+  // to books/<lexicon>.obk.
+  char *book_url;
+  char *book_gz_sha256;
+  char *book_sha256;
+  char *book_lexicon;
   char *base_url;
   char *data_dir;
   DataFetchFile *files;
@@ -163,6 +170,9 @@ struct MagpieEngine {
   int threads;
   bool inference;
   bool census;
+  // Whether a sim at a game's first move shows the opening book's results
+  // when there is a book for the lexicon (D20).
+  bool book;
   // The running analysis, if any.
   analysis_kind_t analysis_kind;
   int64_t analysis_id;
@@ -204,6 +214,7 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->threads = 1;
   engine->inference = true;
   engine->census = false;
+  engine->book = false;
   engine->analysis_kind = ANALYSIS_KIND_NONE;
   engine->analysis_id = 0;
   engine->stop_requested = false;
@@ -233,6 +244,10 @@ static void data_download_destroy(DataDownload *download) {
     free((char *)download->files[file_idx].sha256);
   }
   free(download->files);
+  free(download->book_url);
+  free(download->book_gz_sha256);
+  free(download->book_sha256);
+  free(download->book_lexicon);
   free(download->base_url);
   free(download->data_dir);
   free(download->error);
@@ -336,8 +351,56 @@ static void write_move_fields(StringBuilder *sb, const Move *move,
 }
 
 // Writes "plays":[...] from the sim's display copy, sorted best first.
+// The opening book's plays for the rack, in its order, as a sim's (D20).
+static void write_book_plays(StringBuilder *sb, const Config *config,
+                             const OpeningBookRecord *record, bool *first) {
+  json_write_int_field(sb, "iterations", 0, first);
+  json_write_double_field(sb, "seconds", 0, first);
+  json_write_raw_key(sb, "fromBook", first);
+  string_builder_add_string(sb, "true");
+  json_write_array_start(sb, "plays", first);
+  const Game *game = config_get_game(config);
+  const Board *board = game_get_board(game);
+  const LetterDistribution *ld = config_get_ld(config);
+  const Rack *rack = player_get_rack(
+      game_get_player(game, game_get_player_on_turn_index(game)));
+  const MoveList *move_list = config_get_move_list(config);
+  const int num_moves = opening_book_record_get_num_moves(record);
+  const int count = move_list && move_list_get_count(move_list) < num_moves
+                        ? move_list_get_count(move_list)
+                        : num_moves;
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    const OpeningBookMove *book_move =
+        opening_book_record_get_move(record, move_idx);
+    if (move_idx > 0) {
+      string_builder_add_char(sb, ',');
+    }
+    bool play_first = true;
+    json_write_object_start(sb);
+    write_move_fields(sb, move_list_get_move(move_list, move_idx), board, rack,
+                      ld, &play_first);
+    json_write_double_field(
+        sb, "winPct", opening_book_move_get_win_pct(book_move), &play_first);
+    json_write_double_field(sb, "winPctError", 0, &play_first);
+    json_write_double_field(
+        sb, "simEquity",
+        equity_to_double(opening_book_move_get_equity(book_move)), &play_first);
+    json_write_double_field(sb, "simEquityError", 0, &play_first);
+    json_write_int_field(sb, "rollouts",
+                         (int64_t)opening_book_move_get_iterations(book_move),
+                         &play_first);
+    json_write_object_end(sb);
+  }
+  json_write_array_end(sb);
+}
+
 static void write_sim_plays(StringBuilder *sb, const Config *config,
                             bool *first) {
+  const OpeningBookRecord *record = config_get_opening_book_record(config);
+  if (record) {
+    write_book_plays(sb, config, record, first);
+    return;
+  }
   SimResults *sim_results = config_get_sim_results(config);
   json_write_int_field(sb, "iterations",
                        (int64_t)sim_results_get_iteration_count(sim_results),
@@ -794,6 +857,7 @@ static void request_configure(MagpieEngine *engine, const JsonValue *request,
   engine->threads = threads;
   engine->inference = json_get_bool_or(request, "inference", engine->inference);
   engine->census = json_get_bool_or(request, "census", engine->census);
+  engine->book = json_get_bool_or(request, "book", engine->book);
   bool first = true;
   json_write_object_start(reply);
   json_write_int_field(reply, "id", id, &first);
@@ -860,6 +924,11 @@ static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
       free(rit);
     }
     free(paired);
+    char *book = data_filepaths_get_readable_filename(
+        engine->data_paths, name, DATA_FILEPATH_TYPE_OPENING_BOOK, errors);
+    const bool has_opening_book = book != NULL && error_stack_is_empty(errors);
+    error_stack_reset(errors);
+    free(book);
     if (written > 0) {
       string_builder_add_char(reply, ',');
     }
@@ -876,6 +945,8 @@ static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
         reply, config_lexicon_supports_wordmap(name) ? "true" : "false");
     json_write_raw_key(reply, "hasRackInfoTable", &lexicon_first);
     string_builder_add_string(reply, has_rack_info_table ? "true" : "false");
+    json_write_raw_key(reply, "hasOpeningBook", &lexicon_first);
+    string_builder_add_string(reply, has_opening_book ? "true" : "false");
     json_write_object_end(reply);
     free(distribution);
     free(name);
@@ -1401,6 +1472,22 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     free(settings);
     settings = with_endgame;
   }
+  if (kind == ANALYSIS_KIND_SIM) {
+    // The book, cached by name, when there is one for this lexicon.
+    ErrorStack *book_errors = error_stack_create();
+    char *book_path = engine->book
+                          ? data_filepaths_get_readable_filename(
+                                engine->data_paths, lexicon,
+                                DATA_FILEPATH_TYPE_OPENING_BOOK, book_errors)
+                          : NULL;
+    const bool has_book = book_path && error_stack_is_empty(book_errors);
+    free(book_path);
+    error_stack_destroy(book_errors);
+    char *with_book = get_formatted_string("%s -obook %s", settings,
+                                           has_book ? lexicon : "false");
+    free(settings);
+    settings = with_book;
+  }
   const cmd_exit_code set_result = magpie_run_sync(engine->analysis, settings);
   free(settings);
   if (set_result != MAGPIE_SUCCESS) {
@@ -1581,8 +1668,17 @@ static bool data_download_progress(void *context, int files_done,
 static void *data_download_main(void *context) {
   DataDownload *download = context;
   ErrorStack *errors = error_stack_create();
-  data_fetch_files(download->base_url, download->data_dir, download->files,
-                   download->count, data_download_progress, download, errors);
+  if (download->book_url) {
+    char *destination = get_formatted_string(
+        "%s/books/%s.obk", download->data_dir, download->book_lexicon);
+    data_fetch_gzipped_file(download->book_url, download->book_gz_sha256,
+                            destination, download->book_sha256,
+                            data_download_progress, download, errors);
+    free(destination);
+  } else {
+    data_fetch_files(download->base_url, download->data_dir, download->files,
+                     download->count, data_download_progress, download, errors);
+  }
   char *error = error_stack_is_empty(errors)
                     ? NULL
                     : error_stack_get_string_and_reset(errors);
@@ -1605,7 +1701,8 @@ static bool data_download_is_running(DataDownload *download) {
 }
 
 // "download": baseUrl, files: [{path, source, sha256, bytes}] -> started,
-// into the first data path. One at a time.
+// into the first data path; or with book: {url, gzSha256, sha256, lexicon,
+// bytes}, an opening book. One at a time.
 static void request_download(MagpieEngine *engine, const JsonValue *request,
                              StringBuilder *reply, int64_t id) {
   if (data_download_is_running(engine->download)) {
@@ -1614,7 +1711,22 @@ static void request_download(MagpieEngine *engine, const JsonValue *request,
   }
   const char *base_url = json_get_string_or_null(request, "baseUrl");
   const JsonValue *files = json_object_get(request, "files");
-  if (!base_url || !files || !json_is_array(files)) {
+  const JsonValue *book = json_object_get(request, "book");
+  const char *book_url = book ? json_get_string_or_null(book, "url") : NULL;
+  const char *book_gz_sha256 =
+      book ? json_get_string_or_null(book, "gzSha256") : NULL;
+  const char *book_sha256 =
+      book ? json_get_string_or_null(book, "sha256") : NULL;
+  const char *book_lexicon =
+      book ? json_get_string_or_null(book, "lexicon") : NULL;
+  if (book && (!book_url || !book_gz_sha256 || !book_sha256 || !book_lexicon ||
+               !lexicon_name_is_safe(book_lexicon))) {
+    write_error_reply(reply, id,
+                      "A book download needs its url, lexicon "
+                      "and checksums.");
+    return;
+  }
+  if (!book && (!base_url || !files || !json_is_array(files))) {
     write_error_reply(reply, id, "A download needs baseUrl and files.");
     return;
   }
@@ -1627,10 +1739,17 @@ static void request_download(MagpieEngine *engine, const JsonValue *request,
   }
   data_download_destroy(engine->download);
   DataDownload *download = calloc_or_die(1, sizeof(DataDownload));
-  download->base_url = string_duplicate(base_url);
+  download->base_url = string_duplicate(base_url ? base_url : "");
   download->data_dir = string_duplicate(data_paths[0]);
   cpath_list_destroy(data_paths, data_path_count);
-  download->count = json_array_length(files);
+  if (book) {
+    download->book_url = string_duplicate(book_url);
+    download->book_gz_sha256 = string_duplicate(book_gz_sha256);
+    download->book_sha256 = string_duplicate(book_sha256);
+    download->book_lexicon = string_duplicate(book_lexicon);
+    download->total_bytes = json_get_int64_or(book, "bytes", 0);
+  }
+  download->count = book ? 0 : json_array_length(files);
   download->files =
       calloc_or_die((size_t)(download->count > 0 ? download->count : 1),
                     sizeof(DataFetchFile));
@@ -2036,8 +2155,10 @@ static bool analysis_results_are_valid(const MagpieEngine *engine,
     // The solve reads the position it was given and nothing changes it.
     return true;
   }
-  return sim_results_get_valid_for_current_game_state(
-      config_get_sim_results(config));
+  // A book's results are for the position as given.
+  return config_get_opening_book_record(config) != NULL ||
+         sim_results_get_valid_for_current_game_state(
+             config_get_sim_results(config));
 }
 
 // Starts the analyze request that waited for the last analysis to finish.

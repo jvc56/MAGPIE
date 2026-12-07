@@ -9,7 +9,9 @@
 // results computed from different bytes. The hash itself is vendored in
 // src/compat/sha256; this is the ErrorStack-aware wrapper MAGPIE code uses.
 
+#include "../compat/sha256/sha256.h"
 #include "io_util.h"
+#include <stdint.h>
 
 // SHA-256 of the file at `path`, as a newly allocated lowercase hex string the
 // caller frees. Pushes onto `error_stack` and returns NULL if the file cannot
@@ -22,5 +24,8 @@ char *sha256_hash_file(const char *path, ErrorStack *error_stack);
 // SHA-256 of a memory buffer, same hex form. Used to verify a fetched
 // leave-generation KLV, and in tests.
 char *sha256_hash_bytes(const void *data, size_t length);
+
+// A finished SHA-256 digest in the same lower-case hex form.
+char *sha256_hex_digest(const uint8_t digest[SHA256_BLOCK_SIZE]);
 
 #endif

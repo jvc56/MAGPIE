@@ -36,6 +36,8 @@ static char *fetch_url(const char *url, const char *body,
   request.body = body;
   request.body_length = body ? string_length(body) : 0;
   request.timeout_seconds = 60;
+  request.sink = NULL;
+  request.sink_context = NULL;
 
   ChttpResponse response;
   ErrorStack *errors = error_stack_create();

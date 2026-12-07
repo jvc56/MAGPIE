@@ -300,6 +300,9 @@ pub struct AnalysisSnapshot {
     /// spends first.
     #[serde(default)]
     pub inference_seconds: Option<f64>,
+    /// A sim's results came from the opening book, not a simulation (D20).
+    #[serde(default)]
+    pub from_book: bool,
 }
 
 impl AnalysisSnapshot {

@@ -158,6 +158,8 @@ pub struct SimStatus {
     /// inference took (D47).
     pub limit_seconds: u64,
     pub inference_seconds: Option<f64>,
+    /// A sim at the first move answered from the opening book (D20).
+    pub from_book: bool,
 }
 
 /// The colour theme (D39).
@@ -216,6 +218,10 @@ pub struct Settings {
     /// Whether the engine loads a lexicon's rack info table (D13, desktop):
     /// faster, for about 1.9 GB of disk and memory.
     pub rack_info_table: bool,
+    /// Whether a sim at a game's first move shows the opening book's
+    /// results, when the lexicon has a book (D20, desktop).
+    #[serde(default)]
+    pub opening_book: bool,
 }
 
 impl Default for Settings {
@@ -238,6 +244,7 @@ impl Default for Settings {
             players: ["Player 1".into(), "Player 2".into()],
             premium_labels: true,
             rack_info_table: false,
+            opening_book: false,
         }
     }
 }
@@ -1004,6 +1011,7 @@ impl AppState {
             if snapshot.inference_seconds.is_some() {
                 sim.inference_seconds = snapshot.inference_seconds;
             }
+            sim.from_book = snapshot.from_book;
         }
         let name = self.sim.read().kind.name();
         let ended = match event {

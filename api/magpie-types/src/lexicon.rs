@@ -14,6 +14,9 @@ pub struct LexiconInfo {
     /// Whether its rack info table (D13) is on disk.
     #[serde(default)]
     pub has_rack_info_table: bool,
+    /// Whether its opening book (D20) is on disk.
+    #[serde(default)]
+    pub has_opening_book: bool,
 }
 
 /// One letter of a distribution.

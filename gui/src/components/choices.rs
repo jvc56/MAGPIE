@@ -39,7 +39,9 @@ pub fn ChoicesPanel() -> Element {
             div { class: "sim-status",
                 div { class: "grow",
                     div { class: "strong",
-                        if sim.running && sim.paused && sim.pause_settled {
+                        if sim.from_book && !sim.running {
+                            "From the opening book"
+                        } else if sim.running && sim.paused && sim.pause_settled {
                             "Paused"
                         } else if sim.running && sim.paused {
                             "Pausing…"
@@ -73,6 +75,8 @@ pub fn ChoicesPanel() -> Element {
                             } else {
                                 "Starting · {sim.seconds:.1} s"
                             }
+                        } else if sim.from_book {
+                            "Results from simulations made ahead of time"
                         } else {
                             "{settings.plies} plies · {sim.iterations} iterations · {sim.seconds:.1} s"
                         }

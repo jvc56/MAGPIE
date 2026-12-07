@@ -185,6 +185,26 @@ static bool chttp_win32_perform_request(const ChttpRequest *request,
   DWORD available = 0;
   while (WinHttpQueryDataAvailable(resources->handle, &available) &&
          available > 0) {
+    if (request->sink) {
+      // Read into the buffer from its start, and hand each piece on.
+      if (available + 1 > capacity) {
+        while (available + 1 > capacity) {
+          capacity *= 2;
+        }
+        body = (char *)realloc_or_die(body, capacity);
+      }
+      DWORD piece = 0;
+      if (!WinHttpReadData(resources->handle, body, available, &piece)) {
+        break;
+      }
+      if (!request->sink(request->sink_context, body, piece)) {
+        free(body);
+        error_stack_push(error_stack, ERROR_STATUS_HTTP_REQUEST_FAILED,
+                         string_duplicate("the download was stopped"));
+        return false;
+      }
+      continue;
+    }
     if (length + available + 1 > capacity) {
       while (length + available + 1 > capacity) {
         capacity *= 2;
@@ -343,12 +363,20 @@ typedef struct ResponseBuffer {
   char *data;
   size_t length;
   size_t capacity;
+  chttp_sink_t sink;
+  void *sink_context;
 } ResponseBuffer;
 
 static size_t write_callback(void *contents, size_t size, size_t count,
                              void *user_data) {
   ResponseBuffer *buffer = (ResponseBuffer *)user_data;
   const size_t total = size * count;
+  if (buffer->sink) {
+    // Anything but `total` makes libcurl stop with CURLE_WRITE_ERROR.
+    return buffer->sink(buffer->sink_context, (const char *)contents, total)
+               ? total
+               : 0;
+  }
   if (buffer->length + total + 1 > buffer->capacity) {
     while (buffer->length + total + 1 > buffer->capacity) {
       buffer->capacity *= 2;
@@ -392,6 +420,8 @@ void chttp_request(const ChttpRequest *request, ChttpResponse *response,
   buffer.length = 0;
   buffer.data = (char *)malloc_or_die(buffer.capacity);
   buffer.data[0] = '\0';
+  buffer.sink = request->sink;
+  buffer.sink_context = request->sink_context;
 
   curl_api.easy_setopt(handle, CURLOPT_URL, request->url);
   curl_api.easy_setopt(handle, CURLOPT_WRITEFUNCTION, write_callback);

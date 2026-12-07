@@ -58,6 +58,7 @@ impl AppState {
     pub fn can_continue_sim(&self) -> bool {
         !self.sim.read().running
             && self.sim.read().kind == AnalysisKind::Sim
+            && !self.sim.read().from_book
             && self
                 .choices
                 .read()

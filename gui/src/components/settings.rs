@@ -47,6 +47,14 @@ pub fn SettingsPanel() -> Element {
                     }
                     "Use rack info tables: faster analysis, for about 1.9 GB of disk and memory per lexicon. Build them in Lexicons."
                 }
+                label { class: "check",
+                    input {
+                        r#type: "checkbox",
+                        checked: current.opening_book,
+                        onchange: move |event| state.set_opening_book(event.checked()),
+                    }
+                    "Use opening books: a sim of a game's first move shows results simulated ahead of time. Download them in Lexicons (CSW24, about 1.3 GB)."
+                }
             }
             label {
                 "Lexicon for new games"

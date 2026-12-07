@@ -3,9 +3,9 @@
 
 use futures::executor::block_on;
 use magpie_client::types::{
-    move_key, read_shared_link, AnalysisEvent, AnalysisRequest, ChallengeRule, EndgameParams,
-    EngineError, GameAction, GameRecord, GenOpts, InferParams, MoveKind, PegParams, ShareKind,
-    SharedLink, SimParams,
+    move_key, read_shared_link, AnalysisEvent, AnalysisRequest, BookDownload, ChallengeRule,
+    EndgameParams, EngineError, GameAction, GameRecord, GenOpts, InferParams, MoveKind, PegParams,
+    ShareKind, SharedLink, SimParams,
 };
 use magpie_client::{desktop_config, Engine};
 use std::time::{Duration, Instant};
@@ -592,5 +592,100 @@ fn builds_a_word_map() {
             .is_some_and(|error| error.contains("word map first")),
         "{status:?}"
     );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Serves `body` to every GET on a local port until the test ends, and
+/// returns the base URL.
+fn serve(body: &'static [u8]) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 1024];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                match stream.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(read) => request.extend_from_slice(&buffer[..read]),
+                }
+            }
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/gzip\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(body);
+        }
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
+/// Downloads a gzipped opening book from a local server into the first
+/// data folder, where the lexica then report it; and refuses one whose
+/// checksum is wrong, leaving nothing behind (D20).
+#[test]
+fn downloads_an_opening_book() {
+    const GZ: &[u8] = include_bytes!("book.obk.gz");
+    const GZ_SHA256: &str = "512c5ea33089c4b82ac8107570966c1494365e1c91d66b7c0df6caec4e9a65ed";
+    const SHA256: &str = "06d1e7aacf1af269bc62a34e6375afa5ca54e7dc8f5da0a2e9adb062a84b5442";
+    let url = format!("{}/CSW21.obk.gz", serve(GZ));
+    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let folder = std::env::temp_dir().join(format!("magpie-book-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut config = desktop_config(vec![
+        folder.to_string_lossy().into_owned(),
+        format!("{repo}/data"),
+    ]);
+    config.engine_executable = Some(env!("CARGO_BIN_EXE_contract-engine").into());
+    config.budget.threads = 2;
+    let engine = block_on(Engine::connect(config)).expect("the engine starts");
+    let has_book = || {
+        block_on(engine.lexica())
+            .unwrap()
+            .iter()
+            .any(|lexicon| lexicon.name == "CSW21" && lexicon.has_opening_book)
+    };
+    let download = |gz_sha256: &str| {
+        block_on(engine.download_book(BookDownload {
+            url: url.clone(),
+            gz_sha256: gz_sha256.into(),
+            sha256: SHA256.into(),
+            lexicon: "CSW21".into(),
+            bytes: GZ.len() as u64,
+        }))
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let status = block_on(engine.download_status()).unwrap().unwrap();
+            if status.finished || Instant::now() > deadline {
+                break status;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    assert!(!has_book());
+    let book = folder.join("books").join("CSW21.obk");
+
+    let refused = download(&"0".repeat(64));
+    assert!(refused.finished, "{refused:?}");
+    assert!(refused.download_error.is_some(), "{refused:?}");
+    assert!(!book.exists());
+    let leftovers: Vec<_> = std::fs::read_dir(folder.join("books"))
+        .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
+        .unwrap_or_default();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+
+    let status = download(GZ_SHA256);
+    assert_eq!(status.download_error, None, "{status:?}");
+    assert_eq!(status.bytes_done, GZ.len() as u64, "{status:?}");
+    let expected: Vec<u8> = (0..400)
+        .flat_map(|line| format!("opening book line {line}\n").into_bytes())
+        .collect();
+    assert_eq!(std::fs::read(&book).unwrap(), expected);
+    assert!(has_book());
     let _ = std::fs::remove_dir_all(&folder);
 }

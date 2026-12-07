@@ -29,6 +29,10 @@ pub struct EngineBudget {
     pub census: bool,
     /// Sims at a game turn infer the opponent's leave (D34).
     pub inference: bool,
+    /// A sim at a game's first move shows the opening book's results, when
+    /// there is a book for the lexicon (D20, desktop).
+    #[serde(default)]
+    pub opening_book: bool,
 }
 
 /// How to start an engine.

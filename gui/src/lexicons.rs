@@ -4,7 +4,7 @@
 use crate::state::{AppState, Dialog};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use magpie_client::types::{DataManifest, DownloadStatus, WordmapStatus};
+use magpie_client::types::{BookDownload, DataManifest, DownloadStatus, WordmapStatus};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -40,11 +40,38 @@ pub fn description(name: &str, distribution: &str) -> String {
     language
 }
 
-/// The download running, for which lexicon, and how far it has come.
+/// The download running, for which lexicon, whether it is the lexicon's
+/// opening book, and how far it has come.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Download {
     pub lexicon: String,
+    pub book: bool,
     pub status: DownloadStatus,
+}
+
+/// An opening book (D20): a gzipped `.obk` attached to a MAGPIE-DATA
+/// release, as `download_data.sh --book` lists them.
+pub struct OpeningBook {
+    pub lexicon: &'static str,
+    pub tag: &'static str,
+    pub gz_sha256: &'static str,
+    pub sha256: &'static str,
+    /// The unpacked book's size, which the download needs on disk.
+    pub bytes: u64,
+}
+
+pub const OPENING_BOOKS: &[OpeningBook] = &[OpeningBook {
+    lexicon: "CSW24",
+    tag: "book-CSW24-20261206",
+    gz_sha256: "289b870c0ce57d461f2ce67287db8691a058b3f9608c70eb526f522b1ca5eb6d",
+    sha256: "009265ae35d60012bf4b49c956391112b1034dd9234d15044a8ee7cd8916f888",
+    bytes: 1_300_000_000,
+}];
+
+const BOOK_RELEASES: &str = "https://github.com/jvc56/MAGPIE-DATA/releases/download";
+
+pub fn opening_book(lexicon: &str) -> Option<&'static OpeningBook> {
+    OPENING_BOOKS.iter().find(|book| book.lexicon == lexicon)
 }
 
 /// How often the view asks the engine how the download is going.
@@ -87,12 +114,24 @@ impl AppState {
         if !crate::platform::WEB && self.settings.read().rack_info_table {
             config.budget.rack_info_table = magpie_client::types::TablePolicy::Auto;
         }
+        config.budget.opening_book = !crate::platform::WEB && self.settings.read().opening_book;
         config
     }
 
     /// Turns the rack info table on or off (D13), in the running engine too.
     pub fn set_rack_info_table(mut self, on: bool) {
         self.settings.write().rack_info_table = on;
+        self.reconfigure();
+    }
+
+    /// Turns the opening book on or off (D20), in the running engine too.
+    pub fn set_opening_book(mut self, on: bool) {
+        self.settings.write().opening_book = on;
+        self.reconfigure();
+    }
+
+    /// Gives the running engine the settings' budget.
+    fn reconfigure(self) {
         let Some(engine) = self.engine() else { return };
         let budget = self.engine_config().budget;
         spawn_forever(async move {
@@ -116,6 +155,7 @@ impl AppState {
         let bytes = files.iter().map(|file| file.bytes).sum();
         self.download.set(Some(Download {
             lexicon: name.clone(),
+            book: false,
             status: DownloadStatus {
                 files: files.len() as u32,
                 bytes,
@@ -123,11 +163,53 @@ impl AppState {
             },
         }));
         spawn_forever(async move {
-            if let Err(error) = engine.download(&manifest().base_url, files).await {
-                self.download.set(None);
-                self.report(format!("Couldn't download {name}: {error}"));
-                return;
-            }
+            let started = engine.download(&manifest().base_url, files).await;
+            self.follow_download(engine, started, name).await;
+        });
+    }
+
+    /// Downloads a lexicon's opening book (D20) into the user data folder.
+    pub fn download_book(mut self, lexicon: String) {
+        let Some(engine) = self.engine() else { return };
+        let Some(book) = opening_book(&lexicon) else {
+            return;
+        };
+        if self.download.read().is_some() {
+            return;
+        }
+        self.download.set(Some(Download {
+            lexicon: lexicon.clone(),
+            book: true,
+            status: DownloadStatus::default(),
+        }));
+        let request = BookDownload {
+            url: format!("{BOOK_RELEASES}/{}/{}.obk.gz", book.tag, book.lexicon),
+            gz_sha256: book.gz_sha256.into(),
+            sha256: book.sha256.into(),
+            lexicon: lexicon.clone(),
+            bytes: 0,
+        };
+        spawn_forever(async move {
+            let started = engine.download_book(request).await;
+            self.follow_download(engine, started, format!("the {lexicon} opening book"))
+                .await;
+        });
+    }
+
+    /// Follows the download started, reports how it ended, and lists the
+    /// lexica again when it finished.
+    async fn follow_download(
+        mut self,
+        engine: magpie_client::Engine,
+        started: Result<(), magpie_client::types::EngineError>,
+        name: String,
+    ) {
+        if let Err(error) = started {
+            self.download.set(None);
+            self.report(format!("Couldn't download {name}: {error}"));
+            return;
+        }
+        {
             let status = loop {
                 crate::platform::sleep_ms(DOWNLOAD_POLL_MS).await;
                 match engine.download_status().await {
@@ -153,11 +235,15 @@ impl AppState {
                 }
                 Ok(_) => {
                     self.refresh_lexica().await;
-                    self.report(format!("{name} is ready."));
+                    let mut ready = name.clone();
+                    if let Some(first) = ready.get_mut(0..1) {
+                        first.make_ascii_uppercase();
+                    }
+                    self.report(format!("{ready} is ready."));
                 }
                 Err(error) => self.report(format!("Couldn't download {name}: {error}")),
             }
-        });
+        }
     }
 
     /// Builds a lexicon's word map (desktop), or with `rack_info_table` its

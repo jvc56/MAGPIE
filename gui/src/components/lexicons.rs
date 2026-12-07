@@ -27,6 +27,10 @@ struct Row {
     has_wordmap: bool,
     wordmap_stale: bool,
     has_rack_info_table: bool,
+    /// Whether it has an opening book to download, and whether it is there.
+    book_available: bool,
+    book_bytes: u64,
+    has_opening_book: bool,
 }
 
 #[component]
@@ -51,6 +55,9 @@ pub fn LexiconsDialog() -> Element {
             has_wordmap: known.is_some_and(|known| known.has_wordmap),
             wordmap_stale: !web && crate::lexicons::wordmap_is_stale(name),
             has_rack_info_table: known.is_some_and(|known| known.has_rack_info_table),
+            book_available: !web && crate::lexicons::opening_book(name).is_some(),
+            book_bytes: crate::lexicons::opening_book(name).map_or(0, |book| book.bytes),
+            has_opening_book: known.is_some_and(|known| known.has_opening_book),
         }
     };
     let mut rows: Vec<Row> = Vec::new();
@@ -72,6 +79,7 @@ pub fn LexiconsDialog() -> Element {
     }
     let busy = download.is_some() || building.is_some();
     let rack_info_tables = !web && state.settings.read().rack_info_table;
+    let opening_books = !web && state.settings.read().opening_book;
     rsx! {
         h2 { "Lexicons" }
         if ready.is_empty() && !web {
@@ -87,7 +95,22 @@ pub fn LexiconsDialog() -> Element {
                         div { class: "strong", "{row.name}" }
                         div { class: "muted small", "{row.description}" }
                     }
-                    if let Some(running) = download.as_ref().filter(|running| running.lexicon == row.name) {
+                    if let Some(running) = download.as_ref().filter(|running| running.lexicon == row.name && running.book) {
+                        progress { "aria-label": "Downloading the {row.name} opening book" }
+                        span { class: "muted small", "{megabytes(running.status.bytes_done)}" }
+                        button { onclick: move |_| state.cancel_download(), "Cancel" }
+                    } else if row.ready && opening_books && row.book_available && !row.has_opening_book {
+                        button {
+                            disabled: busy,
+                            title: "A sim at the first move then shows results simulated ahead of time.",
+                            onclick: {
+                                let name = row.name.clone();
+                                move |_| state.download_book(name.clone())
+                            },
+                            "Download opening book ({megabytes(row.book_bytes)})"
+                        }
+                    }
+                    if let Some(running) = download.as_ref().filter(|running| running.lexicon == row.name && !running.book) {
                         progress {
                             max: "{running.status.bytes.max(1)}",
                             value: "{running.status.bytes_done}",

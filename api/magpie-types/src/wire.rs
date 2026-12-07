@@ -38,6 +38,7 @@ pub enum Request {
         threads: u32,
         inference: bool,
         census: bool,
+        book: bool,
     },
     Lexica,
     Distribution {
@@ -113,8 +114,12 @@ pub enum Request {
     /// Downloads data files into the engine's first data folder.
     #[serde(rename_all = "camelCase")]
     Download {
+        #[serde(skip_serializing_if = "String::is_empty")]
         base_url: String,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
         files: Vec<crate::DataFile>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        book: Option<crate::BookDownload>,
     },
     DownloadStatus,
     CancelDownload,
@@ -221,6 +226,8 @@ pub struct WireEvent {
     #[serde(default)]
     pub inference_seconds: Option<f64>,
     #[serde(default)]
+    pub from_book: bool,
+    #[serde(default)]
     pub status: String,
     #[serde(default)]
     pub lines: Vec<EndgameLine>,
@@ -278,6 +285,7 @@ impl WireEvent {
             peg,
             inference: self.inference,
             inference_seconds: self.inference_seconds,
+            from_book: self.from_book,
         };
         match self.event.as_str() {
             "snapshot" => AnalysisEvent::Snapshot(snapshot),

@@ -3,6 +3,7 @@
 #include "../compat/cfile.h"
 #include "../compat/chttp.h"
 #include "../compat/cpath.h"
+#include "../compat/sha256/sha256.h"
 #include "../ent/board_layout.h"
 #include "../ent/data_filepaths.h"
 #include "../util/gzip_reader.h"
@@ -946,6 +947,172 @@ void data_fetch_files(const char *base_url, const char *data_dir,
   if (error_stack_is_empty(error_stack) && progress) {
     (void)progress(context, abort_state.files_done, abort_state.bytes_done);
   }
+}
+
+// The state of a streamed download or its decompression: where the bytes
+// go, their running hash and count, and the progress to report.
+typedef struct DataFetchStream {
+  FILE *output;
+  SHA256_CTX hash;
+  int64_t bytes;
+  bool written;
+  data_fetch_files_progress_t progress;
+  void *context;
+} DataFetchStream;
+
+static bool data_fetch_stream_take(DataFetchStream *stream, const void *bytes,
+                                   size_t length) {
+  sha256_update(&stream->hash, bytes, length);
+  stream->bytes += (int64_t)length;
+  if (fwrite(bytes, 1, length, stream->output) != length) {
+    stream->written = false;
+    return false;
+  }
+  return true;
+}
+
+static bool data_fetch_download_sink(void *context, const char *bytes,
+                                     size_t length) {
+  DataFetchStream *stream = context;
+  if (!data_fetch_stream_take(stream, bytes, length)) {
+    return false;
+  }
+  return !stream->progress ||
+         stream->progress(stream->context, 0, stream->bytes);
+}
+
+static bool data_fetch_gunzip_sink(void *context, const unsigned char *bytes,
+                                   size_t length) {
+  return data_fetch_stream_take(context, bytes, length);
+}
+
+// The hex digest of a stream's bytes so far. The caller frees.
+static char *data_fetch_stream_digest(DataFetchStream *stream) {
+  uint8_t digest[SHA256_BLOCK_SIZE];
+  sha256_final(&stream->hash, digest);
+  return sha256_hex_digest(digest);
+}
+
+// Downloads `url` to `gz_path`, checking its SHA-256.
+static void data_fetch_gzip_download(const char *url, const char *gz_path,
+                                     const char *gz_sha256,
+                                     data_fetch_files_progress_t progress,
+                                     void *context, ErrorStack *error_stack) {
+  DataFetchStream stream = {.output = fopen_safe(gz_path, "wb", error_stack),
+                            .bytes = 0,
+                            .written = true,
+                            .progress = progress,
+                            .context = context};
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  sha256_init(&stream.hash);
+  const ChttpRequest request = {.method = CHTTP_GET,
+                                .url = url,
+                                .headers = NULL,
+                                .num_headers = 0,
+                                .body = NULL,
+                                .body_length = 0,
+                                .timeout_seconds = 60,
+                                .sink = data_fetch_download_sink,
+                                .sink_context = &stream};
+  ChttpResponse response = {0};
+  chttp_request(&request, &response, error_stack);
+  const long status = response.status_code;
+  chttp_response_destroy(&response);
+  const bool closed = fclose(stream.output) == 0;
+  char *received = data_fetch_stream_digest(&stream);
+  if (error_stack_is_empty(error_stack)) {
+    if (!stream.written || !closed) {
+      error_stack_push(error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+                       get_formatted_string("could not write %s: %s", gz_path,
+                                            strerror(errno)));
+    } else if (status != 200) {
+      error_stack_push(error_stack, ERROR_STATUS_HTTP_REQUEST_FAILED,
+                       get_formatted_string("downloading %s returned HTTP %ld",
+                                            url, status));
+    } else if (!strings_iequal(received, gz_sha256)) {
+      error_stack_push(error_stack, ERROR_STATUS_DATA_FETCH_FILE_MISMATCH,
+                       get_formatted_string("%s is not the file expected "
+                                            "(SHA-256 %s; expected %s)",
+                                            url, received, gz_sha256));
+    }
+  }
+  free(received);
+}
+
+void data_fetch_gzipped_file(const char *url, const char *gz_sha256,
+                             const char *destination, const char *sha256,
+                             data_fetch_files_progress_t progress,
+                             void *context, ErrorStack *error_stack) {
+  if (!chttp_is_available()) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_HTTP_UNAVAILABLE,
+        string_duplicate("this build of MAGPIE cannot download files"));
+    return;
+  }
+  char *directory = string_duplicate(destination);
+  char *last_separator = directory;
+  for (char *cursor = directory; *cursor; cursor++) {
+    if (cpath_is_separator(*cursor)) {
+      last_separator = cursor;
+    }
+  }
+  *last_separator = '\0';
+  if (directory[0] && !data_fetch_make_directories(directory)) {
+    error_stack_push(error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+                     get_formatted_string("could not create %s: %s", directory,
+                                          strerror(errno)));
+  }
+  free(directory);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  char *gz_path = get_formatted_string("%s.gz.download", destination);
+  data_fetch_gzip_download(url, gz_path, gz_sha256, progress, context,
+                           error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    FILE *input = fopen_safe(gz_path, "rb", error_stack);
+    CFileAtomicWrite atomic_write;
+    DataFetchStream stream = {.output = NULL, .bytes = 0, .written = true};
+    sha256_init(&stream.hash);
+    if (input) {
+      stream.output = cfile_atomic_replace_begin(&atomic_write, destination);
+    }
+    if (input && !stream.output) {
+      error_stack_push(error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+                       get_formatted_string("could not create %s: %s",
+                                            destination, strerror(errno)));
+    }
+    if (input && stream.output) {
+      const bool unpacked =
+          gzip_reader_decompress(input, data_fetch_gunzip_sink, &stream);
+      char *received = data_fetch_stream_digest(&stream);
+      const bool matches = strings_iequal(received, sha256);
+      if (!unpacked || !stream.written) {
+        error_stack_push(error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+                         get_formatted_string("could not unpack %s", url));
+      } else if (!matches) {
+        error_stack_push(error_stack, ERROR_STATUS_DATA_FETCH_FILE_MISMATCH,
+                         get_formatted_string("%s unpacks to other contents "
+                                              "(SHA-256 %s; expected %s)",
+                                              url, received, sha256));
+      }
+      free(received);
+      if (!cfile_atomic_write_end(&atomic_write,
+                                  unpacked && stream.written && matches) &&
+          error_stack_is_empty(error_stack)) {
+        error_stack_push(
+            error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+            get_formatted_string("could not write %s", destination));
+      }
+    }
+    if (input) {
+      fclose_or_die(input);
+    }
+  }
+  (void)remove(gz_path);
+  free(gz_path);
 }
 
 void data_fetch(const char *base_url, const char *data_dir,

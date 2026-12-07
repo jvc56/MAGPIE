@@ -54,6 +54,19 @@ impl DataManifest {
     }
 }
 
+/// An opening book (D20): a gzipped file, checked before and after it is
+/// unpacked to `books/<lexicon>.obk`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookDownload {
+    pub url: String,
+    pub gz_sha256: String,
+    pub sha256: String,
+    pub lexicon: String,
+    /// The download's size, when known, for progress; 0 when not.
+    pub bytes: u64,
+}
+
 /// How the engine's data download is going.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

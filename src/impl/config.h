@@ -15,6 +15,7 @@
 #include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
+#include "../ent/opening_book.h"
 #include "../ent/players_data.h"
 #include "../ent/rack.h"
 #include "../ent/rlamc_args.h"
@@ -254,6 +255,9 @@ bool config_read_peg_poll(Config *config, PegPollSnapshot *snapshot);
 AutoplayResults *config_get_autoplay_results(const Config *config);
 const char *config_get_settings_filename(const Config *config);
 const char *config_get_current_exec_name(const Config *config);
+// The opening book's record the last sim showed in place of simulating
+// (-obook), or NULL when it simulated.
+const OpeningBookRecord *config_get_opening_book_record(const Config *config);
 // Whether a wordmap can be built for the lexicon (one can't for a letter
 // distribution with more letters than a wordmap's rack bits hold).
 bool config_lexicon_supports_wordmap(const char *lexicon);
