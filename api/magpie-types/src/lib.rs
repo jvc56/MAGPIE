@@ -13,7 +13,8 @@ mod position;
 pub mod wire;
 
 pub use analysis::{
-    AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, SimParams, SimPlay,
+    AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameMove,
+    EndgameParams, EndgameStatus, SimParams, SimPlay,
 };
 pub use config::{EngineBudget, EngineConfig, TablePolicy};
 pub use error::EngineError;

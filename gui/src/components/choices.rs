@@ -1,4 +1,4 @@
-use crate::state::AppState;
+use crate::state::{AnalysisKind, AppState};
 use dioxus::prelude::*;
 
 #[component]
@@ -9,6 +9,7 @@ pub fn ChoicesPanel() -> Element {
     let sim = state.sim.read().clone();
     let choices = state.choices.read().clone();
     let simulated = choices.iter().any(|choice| choice.win_pct.is_some());
+    let solved = choices.iter().any(|choice| choice.endgame.is_some());
     let current = *selected.read();
     let settings = state.settings.read().clone();
     rsx! {
@@ -16,17 +17,33 @@ pub fn ChoicesPanel() -> Element {
             div { class: "sim-status",
                 div { class: "grow",
                     div { class: "strong",
-                        if sim.running { "Simulating…" } else { "{sim.ended.clone().unwrap_or_default()}" }
+                        if sim.running {
+                            if sim.kind == AnalysisKind::Endgame { "Solving the endgame…" } else { "Simulating…" }
+                        } else {
+                            "{sim.ended.clone().unwrap_or_default()}"
+                        }
                     }
                     div { class: "muted small",
-                        "{settings.plies} plies · {sim.iterations} iterations · {sim.seconds:.1} s"
+                        if sim.kind == AnalysisKind::Endgame {
+                            if sim.searched_out {
+                                "Searched to the end · {sim.seconds:.1} s"
+                            } else if sim.depth > 0 {
+                                "{sim.depth} moves deep · {sim.seconds:.1} s"
+                            } else {
+                                "Starting · {sim.seconds:.1} s"
+                            }
+                        } else {
+                            "{settings.plies} plies · {sim.iterations} iterations · {sim.seconds:.1} s"
+                        }
                     }
                 }
                 if sim.running {
-                    button {
-                        disabled: true,
-                        title: "Pausing a sim comes with the engine's pause support",
-                        "Pause"
+                    if sim.kind == AnalysisKind::Sim {
+                        button {
+                            disabled: true,
+                            title: "Pausing a sim comes with the engine's pause support",
+                            "Pause"
+                        }
                     }
                     button { onclick: move |_| state.stop_analysis(), "Stop" }
                 }
@@ -46,10 +63,15 @@ pub fn ChoicesPanel() -> Element {
                         tr {
                             th { "Play" }
                             th { class: "num", "Score" }
-                            th { class: "num", "Leave" }
-                            th { class: "num", if simulated { "Equity" } else { "Valuation" } }
-                            if simulated {
-                                th { class: "num", "Win %" }
+                            if solved {
+                                th { class: "num", "Value" }
+                                th { "Then" }
+                            } else {
+                                th { class: "num", "Leave" }
+                                th { class: "num", if simulated { "Equity" } else { "Valuation" } }
+                                if simulated {
+                                    th { class: "num", "Win %" }
+                                }
                             }
                         }
                     }
@@ -60,7 +82,7 @@ pub fn ChoicesPanel() -> Element {
                                 let ucgi = choice.mv.ucgi.clone();
                                 rsx! {
                                     tr {
-                                        key: "{choice.mv.ucgi}",
+                                        key: "{index}-{choice.mv.ucgi}",
                                         class: if current == Some(index) { "selected" } else { "" },
                                         "aria-selected": current == Some(index),
                                         onclick: move |_| {
@@ -78,10 +100,17 @@ pub fn ChoicesPanel() -> Element {
                                         },
                                         td { class: "mono", "{choice.mv.text}" }
                                         td { class: "num", "{choice.mv.score}" }
-                                        td { class: "num mono", "{choice.mv.leave}" }
-                                        td { class: "num", "{valuation:.1}" }
-                                        if let Some(win) = choice.win_pct {
-                                            td { class: "num strong", "{win:.1}%" }
+                                        if let Some(endgame) = &choice.endgame {
+                                            td { class: "num strong",
+                                                if endgame.value > 0 { "+{endgame.value}" } else { "{endgame.value}" }
+                                            }
+                                            td { class: "mono small line", "{endgame.continuation}" }
+                                        } else {
+                                            td { class: "num mono", "{choice.mv.leave}" }
+                                            td { class: "num", "{valuation:.1}" }
+                                            if let Some(win) = choice.win_pct {
+                                                td { class: "num strong", "{win:.1}%" }
+                                            }
                                         }
                                     }
                                 }

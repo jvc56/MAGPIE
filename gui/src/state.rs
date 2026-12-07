@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 use magpie_client::types::{
-    join_letters, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
+    join_letters, split_letters, typed_placement_tiles, EndgameLine, EndgameParams, AnalysisEvent, AnalysisRequest, Distribution, GameAction, GameRecord, GenOpts,
     LexiconInfo, Move, Position, SimParams,
 };
 use crate::entry::{DraftTile, PendingBlank, TypingCursor};
@@ -28,20 +28,69 @@ pub enum Dialog {
     BlankPicker,
 }
 
-/// A ranked candidate: static, or with its sim statistics.
+/// A ranked candidate: static, with its sim statistics, or the first move
+/// of an endgame line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Choice {
     pub mv: Move,
     pub win_pct: Option<f64>,
     pub sim_equity: Option<f64>,
     pub rollouts: u64,
+    pub endgame: Option<EndgameChoice>,
+}
+
+/// What an endgame line adds to its first move.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EndgameChoice {
+    /// The spread the player to move gains.
+    pub value: i32,
+    /// The rest of the line, `|` where the exact search ends.
+    pub continuation: String,
+}
+
+impl EndgameChoice {
+    fn from_line(line: &EndgameLine) -> EndgameChoice {
+        let mut continuation = String::new();
+        for (index, step) in line.moves.iter().enumerate().skip(1) {
+            if !continuation.is_empty() {
+                continuation.push(' ');
+            }
+            if index == line.exact && line.exact > 0 {
+                continuation.push_str("| ");
+            }
+            continuation.push_str(&step.mv.text);
+            if let (Some(rack), Some(points)) = (&step.opponent_rack, step.rack_points) {
+                continuation.push_str(&format!(" ({rack} +{points})"));
+            }
+        }
+        if let Some(first) = line.moves.first() {
+            if let (Some(rack), Some(points)) = (&first.opponent_rack, first.rack_points) {
+                continuation = format!("out ({rack} +{points}) {continuation}");
+            }
+        }
+        EndgameChoice {
+            value: line.value,
+            continuation: continuation.trim().to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AnalysisKind {
+    #[default]
+    Sim,
+    Endgame,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SimStatus {
+    pub kind: AnalysisKind,
     pub running: bool,
     pub iterations: u64,
     pub seconds: f64,
+    /// An endgame's depth searched, and whether it searched to the end.
+    pub depth: i32,
+    pub searched_out: bool,
     /// How the last sim ended, when it has.
     pub ended: Option<String>,
 }
@@ -318,6 +367,7 @@ impl AppState {
                                 win_pct: None,
                                 sim_equity: None,
                                 rollouts: 0,
+                                endgame: None,
                             })
                             .collect(),
                     );
@@ -330,12 +380,7 @@ impl AppState {
         });
     }
 
-    pub fn simulate(mut self) {
-        let Some(engine) = self.engine() else { return };
-        let Some(record) = self.record.read().clone() else {
-            return;
-        };
-        let at = *self.cursor.read();
+    pub fn simulate(self) {
         let rack = self.rack.read().clone();
         let settings = self.settings.read().clone();
         let params = SimParams {
@@ -346,10 +391,50 @@ impl AppState {
             seed: next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
         };
-        let handle = Rc::new(engine.analyze(&record, at, &AnalysisRequest::Sim(params)));
+        self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));
+    }
+
+    /// Whether the bag is empty at the cursor, with the rack known: an
+    /// endgame, which is solved rather than simulated.
+    pub fn bag_is_empty(&self) -> bool {
+        let rack = split_letters(&self.rack.read());
+        if rack.is_empty() {
+            return false;
+        }
+        let (Some(position), Some(distribution)) =
+            (self.position(), self.distribution.read().clone())
+        else {
+            return false;
+        };
+        let unseen: u32 = distribution
+            .unseen(&position, &rack)
+            .iter()
+            .map(|(_, count)| count)
+            .sum();
+        unseen <= 7
+    }
+
+    /// Solves the endgame at the cursor, to the end unless stopped.
+    pub fn solve_endgame(self) {
+        let rack = self.rack.read().clone();
+        let params = EndgameParams {
+            rack: (!rack.is_empty()).then_some(rack),
+            ..EndgameParams::default()
+        };
+        self.run_analysis(AnalysisKind::Endgame, AnalysisRequest::Endgame(params));
+    }
+
+    fn run_analysis(mut self, kind: AnalysisKind, request: AnalysisRequest) {
+        let Some(engine) = self.engine() else { return };
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        let at = *self.cursor.read();
+        let handle = Rc::new(engine.analyze(&record, at, &request));
         let events = handle.events();
         self.analysis.set(Some(Rc::clone(&handle)));
         self.sim.set(SimStatus {
+            kind,
             running: true,
             ..SimStatus::default()
         });
@@ -389,7 +474,7 @@ impl AppState {
                     .get(index)
                     .map(|choice| choice.mv.ucgi.clone())
             });
-            let choices: Vec<Choice> = snapshot
+            let mut choices: Vec<Choice> = snapshot
                 .plays
                 .into_iter()
                 .map(|play| Choice {
@@ -397,8 +482,23 @@ impl AppState {
                     win_pct: Some(play.win_pct),
                     sim_equity: Some(play.sim_equity),
                     rollouts: play.rollouts,
+                    endgame: None,
                 })
                 .collect();
+            if let Some(endgame) = &snapshot.endgame {
+                choices.extend(endgame.lines.iter().filter_map(|line| {
+                    Some(Choice {
+                        mv: line.moves.first()?.mv.clone(),
+                        win_pct: None,
+                        sim_equity: None,
+                        rollouts: 0,
+                        endgame: Some(EndgameChoice::from_line(line)),
+                    })
+                }));
+                let mut sim = self.sim.write();
+                sim.depth = endgame.depth;
+                sim.searched_out = endgame.status == "finished";
+            }
             let selected = selected_move
                 .and_then(|ucgi| choices.iter().position(|choice| choice.mv.ucgi == ucgi));
             self.choices.set(choices);
@@ -407,15 +507,17 @@ impl AppState {
             sim.iterations = snapshot.iterations;
             sim.seconds = snapshot.seconds;
         }
+        let name = match self.sim.read().kind {
+            AnalysisKind::Sim => "Simulation",
+            AnalysisKind::Endgame => "Endgame",
+        };
         let ended = match event {
-            AnalysisEvent::Finished(_) => Some("Simulation finished".to_string()),
-            AnalysisEvent::Stopped(Some(_)) => Some("Simulation stopped".to_string()),
-            AnalysisEvent::Stopped(None) => {
-                Some("Simulation stopped before it had results".to_string())
-            }
+            AnalysisEvent::Finished(_) => Some(format!("{name} finished")),
+            AnalysisEvent::Stopped(Some(_)) => Some(format!("{name} stopped")),
+            AnalysisEvent::Stopped(None) => Some(format!("{name} stopped before it had results")),
             AnalysisEvent::Failed(error) => {
                 self.report(&error);
-                Some("Simulation failed".to_string())
+                Some(format!("{name} failed"))
             }
             _ => None,
         };
@@ -434,7 +536,10 @@ impl AppState {
             self.analysis.set(None);
             let mut sim = self.sim.write();
             sim.running = false;
-            sim.ended = Some("Simulation stopped".into());
+            sim.ended = Some(match sim.kind {
+                AnalysisKind::Sim => "Simulation stopped".into(),
+                AnalysisKind::Endgame => "Endgame stopped".into(),
+            });
         }
     }
 

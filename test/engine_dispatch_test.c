@@ -257,11 +257,41 @@ static void test_engine_sim(MagpieEngine *engine) {
   free(finished);
 }
 
+static void test_engine_endgame(MagpieEngine *engine) {
+  ErrorStack *errors = error_stack_create();
+  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
+  assert(error_stack_is_empty(errors));
+  error_stack_destroy(errors);
+  // After 22 events the bag is empty, and Tim has ACEHLRT to Josh's F.
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":40,\"type\":\"analyze\",\"kind\":\"endgame\","
+          "\"lexicon\":\"CSW21\",\"eventIndex\":22,\"plies\":4,"
+          "\"lines\":3,\"gcg\":");
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  free(gcg);
+  char *analyze = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, analyze, "{\"id\":40,\"started\":true}");
+  free(analyze);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"kind\":\"endgame\",\"depth\":4,") ||
+      !has_substring(finished, "\"status\":\"finished\"") ||
+      !has_substring(finished, "\"lines\":[{\"value\":22,") ||
+      !has_substring(finished, "\"opponentRack\":\"") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("unexpected endgame result: %s", finished);
+  }
+  free(finished);
+}
+
 void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
     test_engine_requests(engine);
     test_engine_sim(engine);
+    test_engine_endgame(engine);
   } else {
     assert_reply_has(engine, "{\"id\":1,\"type\":\"hello\"}", "\"protocol\":1");
   }

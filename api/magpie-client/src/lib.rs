@@ -374,18 +374,33 @@ impl Engine {
         at: usize,
         request: &AnalysisRequest,
     ) -> AnalysisHandle {
-        let AnalysisRequest::Sim(params) = request;
-        let wire = Request::Analyze {
-            kind: "sim".into(),
-            gcg: game.gcg.clone(),
-            lexicon: game.lexicon.clone(),
-            event_index: at,
-            rack: params.rack.clone().unwrap_or_default(),
-            plies: params.plies,
-            num_plays: params.num_plays,
-            iterations: params.iterations,
-            seconds: params.seconds,
-            seed: params.seed,
+        let wire = match request {
+            AnalysisRequest::Sim(params) => Request::Analyze {
+                kind: "sim".into(),
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: at,
+                rack: params.rack.clone().unwrap_or_default(),
+                plies: params.plies,
+                num_plays: params.num_plays,
+                lines: 1,
+                iterations: params.iterations,
+                seconds: params.seconds,
+                seed: params.seed,
+            },
+            AnalysisRequest::Endgame(params) => Request::Analyze {
+                kind: "endgame".into(),
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: at,
+                rack: params.rack.clone().unwrap_or_default(),
+                plies: params.plies,
+                num_plays: 1,
+                lines: params.lines,
+                iterations: 0,
+                seconds: params.seconds,
+                seed: 0,
+            },
         };
         let (id, events) = self
             .inner

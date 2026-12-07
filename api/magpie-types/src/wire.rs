@@ -5,7 +5,9 @@
 //!
 //! Over a pipe (the desktop engine process), each message is one line.
 
-use crate::analysis::{AnalysisEvent, AnalysisResult, AnalysisSnapshot, SimPlay};
+use crate::analysis::{
+    AnalysisEvent, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameStatus, SimPlay,
+};
 use crate::error::EngineError;
 use crate::game::{GameRecord, GameUpdate, PositionSnapshot};
 use serde::{Deserialize, Serialize};
@@ -77,6 +79,8 @@ pub enum Request {
         rack: String,
         plies: u32,
         num_plays: u32,
+        /// An endgame's: how many best lines.
+        lines: u32,
         iterations: u64,
         seconds: u64,
         seed: u64,
@@ -153,6 +157,12 @@ pub struct WireEvent {
     #[serde(default)]
     pub plays: Vec<SimPlay>,
     #[serde(default)]
+    pub depth: i32,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub lines: Vec<EndgameLine>,
+    #[serde(default)]
     pub stopped: bool,
     #[serde(default)]
     pub valid: bool,
@@ -162,10 +172,16 @@ pub struct WireEvent {
 
 impl WireEvent {
     pub fn into_analysis_event(self) -> AnalysisEvent {
+        let endgame = (self.kind == "endgame").then(|| EndgameStatus {
+            depth: self.depth,
+            status: self.status,
+            lines: self.lines,
+        });
         let snapshot = AnalysisSnapshot {
             iterations: self.iterations,
             seconds: self.seconds,
             plays: self.plays,
+            endgame,
         };
         match self.event.as_str() {
             "snapshot" => AnalysisEvent::Snapshot(snapshot),
@@ -177,8 +193,8 @@ impl WireEvent {
                 }
                 // Results the engine marks invalid (a stop during inference)
                 // are never shown as sim results (§5.3).
-                let result = (self.valid && !snapshot.plays.is_empty())
-                    .then_some(AnalysisResult { snapshot });
+                let result =
+                    (self.valid && !snapshot.is_empty()).then_some(AnalysisResult { snapshot });
                 if self.stopped {
                     AnalysisEvent::Stopped(result)
                 } else {

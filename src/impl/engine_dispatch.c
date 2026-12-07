@@ -9,6 +9,7 @@
 #include "../ent/bai_result.h"
 #include "../ent/board.h"
 #include "../ent/data_filepaths.h"
+#include "../ent/endgame_results.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/letter_distribution.h"
@@ -17,6 +18,7 @@
 #include "../ent/rack.h"
 #include "../ent/sim_results.h"
 #include "../ent/stats.h"
+#include "../ent/transposition_table.h"
 #include "../str/letter_distribution_string.h"
 #include "../str/move_string.h"
 #include "../str/rack_string.h"
@@ -27,7 +29,9 @@
 #include "cmd_api.h"
 #include "cmd_api_internal.h"
 #include "config.h"
+#include "endgame.h"
 #include "exec.h"
+#include "gameplay.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -44,6 +48,7 @@ enum {
   MAGPIE_ENGINE_MAX_PLIES = 50,
   MAGPIE_ENGINE_MAX_NUM_PLAYS = 1000,
   MAGPIE_ENGINE_MAX_RACK_LENGTH = 128,
+  MAGPIE_ENGINE_DEFAULT_ENDGAME_LINES = 5,
 };
 
 // A sim with no iteration limit runs until stopped or out of time; the engine
@@ -53,7 +58,22 @@ static const int64_t unlimited_sim_iterations = 1000000000000LL;
 typedef enum {
   ANALYSIS_KIND_NONE,
   ANALYSIS_KIND_SIM,
+  ANALYSIS_KIND_ENDGAME,
 } analysis_kind_t;
+
+static const char *analysis_kind_name(analysis_kind_t kind) {
+  return kind == ANALYSIS_KIND_ENDGAME ? "endgame" : "sim";
+}
+
+static analysis_kind_t analysis_kind_from_name(const char *name) {
+  if (strings_equal(name, "sim")) {
+    return ANALYSIS_KIND_SIM;
+  }
+  if (strings_equal(name, "endgame")) {
+    return ANALYSIS_KIND_ENDGAME;
+  }
+  return ANALYSIS_KIND_NONE;
+}
 
 struct MagpieEngine {
   char *data_paths;
@@ -77,6 +97,7 @@ struct MagpieEngine {
   // stopped, and poll starts this one when it finishes.
   char *pending_analyze;
   int64_t pending_id;
+  analysis_kind_t pending_kind;
   // Events produced outside poll (a pending request replaced or cancelled),
   // comma-separated, for the next poll.
   StringBuilder *queued_events;
@@ -231,6 +252,99 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
     }
     sim_results_unlock_display_infos(sim_results);
   }
+  json_write_array_end(sb);
+}
+
+// Writes one line of an endgame: its value for the player to move, the moves
+// the exact search found ("exact" of them) and the greedy rest, each with its
+// player and score.
+static void write_endgame_line(StringBuilder *sb, const PVLine *line,
+                               const Game *start, int value) {
+  bool first = true;
+  json_write_object_start(sb);
+  json_write_int_field(sb, "value", value, &first);
+  json_write_int_field(sb, "exact", line->negamax_depth, &first);
+  json_write_array_start(sb, "moves", &first);
+  Game *game = game_duplicate(start);
+  const LetterDistribution *ld = game_get_ld(game);
+  for (int move_idx = 0; move_idx < line->num_moves; move_idx++) {
+    Move move;
+    small_move_to_move(&move, &line->moves[move_idx], game_get_board(game));
+    const int player = game_get_player_on_turn_index(game);
+    if (move_idx > 0) {
+      string_builder_add_char(sb, ',');
+    }
+    bool move_first = true;
+    json_write_object_start(sb);
+    json_write_int_field(sb, "player", player, &move_first);
+    write_move_fields(sb, &move, game_get_board(game),
+                      player_get_rack(game_get_player(game, player)), ld,
+                      &move_first);
+    play_move(&move, game, NULL);
+    if (game_get_game_end_reason(game) == GAME_END_REASON_STANDARD) {
+      const Rack *left = player_get_rack(
+          game_get_player(game, game_get_player_on_turn_index(game)));
+      StringBuilder *rack_text = string_builder_create();
+      string_builder_add_rack(rack_text, left, ld, false);
+      json_write_string_field(sb, "opponentRack",
+                              string_builder_peek(rack_text), &move_first);
+      json_write_int_field(sb, "rackPoints",
+                           equity_to_int(calculate_end_rack_points(left, ld)),
+                           &move_first);
+      string_builder_destroy(rack_text);
+    }
+    json_write_object_end(sb);
+  }
+  game_destroy(game);
+  json_write_array_end(sb);
+  json_write_object_end(sb);
+}
+
+// Writes "depth", "seconds", "status" and "lines": while the solve runs, its
+// best line so far, extended from the transposition table; once it is done,
+// its best lines, best first.
+static void write_endgame_lines(StringBuilder *sb, const Config *config,
+                                bool *first) {
+  EndgameResults *results = config_get_endgame_results(config);
+  endgame_results_lock(results, ENDGAME_RESULT_DISPLAY);
+  endgame_results_lock(results, ENDGAME_RESULT_BEST);
+  endgame_results_update_display_data(results);
+  endgame_results_unlock(results, ENDGAME_RESULT_BEST);
+  const int depth = endgame_results_get_depth(results, ENDGAME_RESULT_DISPLAY);
+  json_write_int_field(sb, "depth", depth, first);
+  json_write_double_field(sb, "seconds",
+                          endgame_results_get_seconds_elapsed(results), first);
+  const endgame_result_status_t status = endgame_results_get_status(results);
+  json_write_string_field(sb, "status",
+                          status == ENDGAME_RESULT_STATUS_FINISHED ? "finished"
+                          : status == ENDGAME_RESULT_STATUS_INTERRUPTED
+                              ? "interrupted"
+                              : "running",
+                          first);
+  json_write_array_start(sb, "lines", first);
+  const Game *start = endgame_results_get_start_game(results);
+  if (depth >= 0 && start) {
+    const int line_count = endgame_results_get_num_pvs(results);
+    if (line_count == 0) {
+      PVLine line =
+          *endgame_results_get_pvline(results, ENDGAME_RESULT_DISPLAY);
+      Game *extension = endgame_results_prepare_ext_game(results, start);
+      pvline_extend_from_tt(&line, extension, endgame_results_get_tt(results),
+                            endgame_results_get_solving_player(results),
+                            endgame_results_get_max_depth(results));
+      write_endgame_line(
+          sb, &line, start,
+          endgame_results_get_value(results, ENDGAME_RESULT_DISPLAY));
+    }
+    for (int line_idx = 0; line_idx < line_count; line_idx++) {
+      if (line_idx > 0) {
+        string_builder_add_char(sb, ',');
+      }
+      const PVLine *line = endgame_results_get_multi_pvline(results, line_idx);
+      write_endgame_line(sb, line, start, line->score);
+    }
+  }
+  endgame_results_unlock(results, ENDGAME_RESULT_DISPLAY);
   json_write_array_end(sb);
 }
 
@@ -689,7 +803,7 @@ static void reply_with_handle_error(MagpieEngine *engine, StringBuilder *reply,
 // An analysis that ends without running: a pending request that was replaced
 // or stopped (error NULL), or one that could not start.
 static void queue_unstarted_event(MagpieEngine *engine, int64_t id,
-                                  const char *error) {
+                                  analysis_kind_t kind, const char *error) {
   if (string_builder_length(engine->queued_events) > 0) {
     string_builder_add_char(engine->queued_events, ',');
   }
@@ -698,7 +812,7 @@ static void queue_unstarted_event(MagpieEngine *engine, int64_t id,
   json_write_object_start(sb);
   json_write_string_field(sb, "event", "finished", &first);
   json_write_int_field(sb, "id", id, &first);
-  json_write_string_field(sb, "kind", "sim", &first);
+  json_write_string_field(sb, "kind", analysis_kind_name(kind), &first);
   json_write_raw_key(sb, "stopped", &first);
   string_builder_add_string(sb, error ? "false" : "true");
   json_write_raw_key(sb, "valid", &first);
@@ -706,7 +820,8 @@ static void queue_unstarted_event(MagpieEngine *engine, int64_t id,
   if (error) {
     json_write_string_field(sb, "error", error, &first);
   }
-  json_write_array_start(sb, "plays", &first);
+  json_write_array_start(sb, kind == ANALYSIS_KIND_ENDGAME ? "lines" : "plays",
+                         &first);
   json_write_array_end(sb);
   json_write_object_end(sb);
 }
@@ -715,7 +830,7 @@ static void drop_pending_analyze(MagpieEngine *engine) {
   if (!engine->pending_analyze) {
     return;
   }
-  queue_unstarted_event(engine, engine->pending_id, NULL);
+  queue_unstarted_event(engine, engine->pending_id, engine->pending_kind, NULL);
   free(engine->pending_analyze);
   engine->pending_analyze = NULL;
   engine->pending_id = 0;
@@ -729,6 +844,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     drop_pending_analyze(engine);
     engine->pending_analyze = string_duplicate(request_json);
     engine->pending_id = id;
+    engine->pending_kind =
+        analysis_kind_from_name(string_or_empty(request, "kind"));
     engine->stop_requested = true;
     magpie_stop_current_command(engine->analysis);
     bool first = true;
@@ -744,19 +861,25 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     reply_with_handle_error(engine, reply, id, "The engine failed to start.");
     return;
   }
-  const char *kind = string_or_empty(request, "kind");
+  const analysis_kind_t kind =
+      analysis_kind_from_name(string_or_empty(request, "kind"));
+  const bool endgame = kind == ANALYSIS_KIND_ENDGAME;
   const char *lexicon = string_or_empty(request, "lexicon");
   const char *rack = string_or_empty(request, "rack");
-  const int plies = json_get_int_or(request, "plies", 2);
+  const int max_plies = endgame ? MAX_VARIANT_LENGTH : MAGPIE_ENGINE_MAX_PLIES;
+  const int plies =
+      json_get_int_or(request, "plies", endgame ? MAX_VARIANT_LENGTH : 2);
   const int num_plays = json_get_int_or(request, "numPlays", 15);
+  const int lines =
+      json_get_int_or(request, "lines", MAGPIE_ENGINE_DEFAULT_ENDGAME_LINES);
   const int64_t iterations = json_get_int64_or(request, "iterations", 0);
   const int64_t seconds = json_get_int64_or(request, "seconds", 0);
   const int64_t seed = json_get_int64_or(request, "seed", 0);
-  if (!strings_equal(kind, "sim") || !lexicon_name_is_safe(lexicon) ||
-      !rack_text_is_safe(rack) || plies < 1 ||
-      plies > MAGPIE_ENGINE_MAX_PLIES || num_plays < 1 ||
-      num_plays > MAGPIE_ENGINE_MAX_NUM_PLAYS || iterations < 0 ||
-      seconds < 0 || seed < 0) {
+  if (kind == ANALYSIS_KIND_NONE || !lexicon_name_is_safe(lexicon) ||
+      !rack_text_is_safe(rack) || plies < 1 || plies > max_plies ||
+      num_plays < 1 || num_plays > MAGPIE_ENGINE_MAX_NUM_PLAYS || lines < 1 ||
+      lines > MAX_ENDGAME_DISPLAY_PVS || iterations < 0 || seconds < 0 ||
+      seed < 0) {
     write_error_reply(reply, id, "Invalid analysis request.");
     return;
   }
@@ -766,6 +889,13 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
       "-sinfer %s -scensus %s",
       lexicon, engine->wmp, engine->rit, engine->threads,
       engine->inference ? "true" : "false", engine->census ? "true" : "false");
+  if (endgame) {
+    char *with_endgame =
+        get_formatted_string("%s -eplies %d -etopk %d -etlim %lld", settings,
+                             plies, lines, (long long)seconds);
+    free(settings);
+    settings = with_endgame;
+  }
   const cmd_exit_code set_result = magpie_run_sync(engine->analysis, settings);
   free(settings);
   if (set_result != MAGPIE_SUCCESS) {
@@ -791,19 +921,23 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     return;
   }
   error_stack_destroy(errors);
-  char *command = get_formatted_string(
-      "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld -seed "
-      "%lld",
-      plies, num_plays,
-      (long long)(iterations > 0 ? iterations : unlimited_sim_iterations),
-      (long long)seconds, (long long)seed);
+  char *command =
+      endgame
+          ? string_duplicate("endgame")
+          : get_formatted_string(
+                "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld "
+                "-seed %lld",
+                plies, num_plays,
+                (long long)(iterations > 0 ? iterations
+                                           : unlimited_sim_iterations),
+                (long long)seconds, (long long)seed);
   const cmd_exit_code started = magpie_run_async(engine->analysis, command);
   free(command);
   if (started != MAGPIE_SUCCESS) {
     reply_with_handle_error(engine, reply, id, "The analysis could not start.");
     return;
   }
-  engine->analysis_kind = ANALYSIS_KIND_SIM;
+  engine->analysis_kind = kind;
   engine->analysis_id = id;
   engine->stop_requested = false;
   engine->last_snapshot_ns = ctimer_monotonic_ns();
@@ -898,8 +1032,26 @@ static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
   json_write_object_start(sb);
   json_write_string_field(sb, "event", event, &first);
   json_write_int_field(sb, "id", engine->analysis_id, &first);
-  json_write_string_field(sb, "kind", "sim", &first);
-  write_sim_plays(sb, cmd_api_get_config(engine->analysis), &first);
+  json_write_string_field(sb, "kind", analysis_kind_name(engine->analysis_kind),
+                          &first);
+  const Config *config = cmd_api_get_config(engine->analysis);
+  if (engine->analysis_kind == ANALYSIS_KIND_ENDGAME) {
+    write_endgame_lines(sb, config, &first);
+  } else {
+    write_sim_plays(sb, config, &first);
+  }
+}
+
+// Whether the finished analysis's results belong to the position it was
+// given.
+static bool analysis_results_are_valid(const MagpieEngine *engine,
+                                       const Config *config) {
+  if (engine->analysis_kind == ANALYSIS_KIND_ENDGAME) {
+    return endgame_results_get_valid_for_current_game_state(
+        config_get_endgame_results(config));
+  }
+  return sim_results_get_valid_for_current_game_state(
+      config_get_sim_results(config));
 }
 
 // Starts the analyze request that waited for the last analysis to finish.
@@ -909,6 +1061,7 @@ static void start_pending_analyze(MagpieEngine *engine) {
   }
   char *request_json = engine->pending_analyze;
   const int64_t id = engine->pending_id;
+  const analysis_kind_t kind = engine->pending_kind;
   engine->pending_analyze = NULL;
   engine->pending_id = 0;
   ErrorStack *errors = error_stack_create();
@@ -919,7 +1072,7 @@ static void start_pending_analyze(MagpieEngine *engine) {
     JsonValue *parsed = json_parse(string_builder_peek(reply), errors);
     const char *message =
         parsed ? json_get_string_or_null(parsed, "error") : NULL;
-    queue_unstarted_event(engine, id,
+    queue_unstarted_event(engine, id, kind,
                           message ? message : "The analysis could not start.");
     json_destroy(parsed);
   }
@@ -952,11 +1105,9 @@ char *magpie_engine_poll(MagpieEngine *engine) {
       string_builder_add_string(events,
                                 engine->stop_requested ? "true" : "false");
       json_write_raw_key(events, "valid", &first);
-      string_builder_add_string(events,
-                                sim_results_get_valid_for_current_game_state(
-                                    config_get_sim_results(config))
-                                    ? "true"
-                                    : "false");
+      string_builder_add_string(
+          events,
+          analysis_results_are_valid(engine, config) ? "true" : "false");
       if (result != MAGPIE_SUCCESS) {
         char *message = magpie_get_and_clear_error(engine->analysis);
         json_write_string_field(events, "error", message, &first);

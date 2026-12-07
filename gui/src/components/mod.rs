@@ -24,7 +24,7 @@ pub fn StatusBar() -> Element {
             cursor + 1,
             record.event_count() + 1
         ));
-        if record.ended {
+        if record.ended && cursor >= record.event_count() {
             parts.push("Game over".into());
         }
     } else if state.engine.read().is_none() && state.engine_error.read().is_none() {

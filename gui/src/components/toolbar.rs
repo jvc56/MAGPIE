@@ -24,6 +24,7 @@ pub fn Toolbar() -> Element {
     let busy = *state.busy.read();
     let ready = state.record.read().is_some();
     let running = state.sim.read().running;
+    let endgame = state.bag_is_empty();
     let cursor = *state.cursor.read();
     let count = state
         .record
@@ -37,7 +38,17 @@ pub fn Toolbar() -> Element {
             if running {
                 button { class: "primary", onclick: move |_| state.stop_analysis(), "Stop" }
             } else {
-                button { class: "primary", disabled: !ready || busy, onclick: move |_| state.simulate(), "Simulate" }
+                if endgame {
+                    button {
+                        class: "primary",
+                        disabled: !ready || busy,
+                        title: "The bag is empty: search the endgame exactly",
+                        onclick: move |_| state.solve_endgame(),
+                        "Solve endgame"
+                    }
+                } else {
+                    button { class: "primary", disabled: !ready || busy, onclick: move |_| state.simulate(), "Simulate" }
+                }
             }
             span { class: "spacer" }
             button { disabled: cursor == 0, onclick: move |_| state.go_to(0), "« Start" }

@@ -768,3 +768,9 @@ body.tile-dragging * {
 .square.draft {
   touch-action: none;
 }
+
+/* An endgame line's continuation wraps within its cell. */
+.choices td.line {
+  white-space: normal;
+  color: var(--muted);
+}

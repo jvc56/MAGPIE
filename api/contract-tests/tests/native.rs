@@ -3,7 +3,8 @@
 
 use futures::executor::block_on;
 use magpie_client::types::{
-    AnalysisEvent, AnalysisRequest, EngineError, GameAction, GenOpts, MoveKind, SimParams,
+    AnalysisEvent, AnalysisRequest, EndgameParams, EngineError, GameAction, GenOpts, MoveKind,
+    SimParams,
 };
 use magpie_client::{desktop_config, Engine};
 use std::time::{Duration, Instant};
@@ -161,4 +162,34 @@ fn sim_finishes_and_stops() {
         matches!(stopped_events.last(), Some(AnalysisEvent::Stopped(_))),
         "{stopped_events:?}"
     );
+}
+
+#[test]
+fn endgame_solves() {
+    let engine = engine();
+    let repo = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let gcg = std::fs::read_to_string(format!("{repo}/testdata/gcgs/success.gcg")).unwrap();
+    let record = block_on(engine.import_gcg(&gcg, "CSW21", None)).unwrap();
+    // After 22 events the bag is empty: Tim, with ACEHLRT, against an F.
+    let handle = engine.analyze(
+        &record,
+        22,
+        &AnalysisRequest::Endgame(EndgameParams {
+            plies: 4,
+            lines: 3,
+            ..EndgameParams::default()
+        }),
+    );
+    let events = collect_until_final(handle.events(), Duration::from_secs(60));
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("the endgame didn't finish: {events:?}");
+    };
+    let endgame = result.snapshot.endgame.as_ref().expect("endgame results");
+    assert_eq!(endgame.depth, 4);
+    assert_eq!(endgame.status, "finished");
+    assert_eq!(endgame.lines.len(), 3);
+    let best = &endgame.lines[0];
+    assert_eq!(best.value, 22);
+    assert_eq!(best.moves[0].player, 0);
+    assert!(best.moves.iter().any(|mv| mv.opponent_rack.is_some()));
 }

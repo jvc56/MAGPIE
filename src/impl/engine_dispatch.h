@@ -24,16 +24,23 @@
 //              positions and players, as the wasm page's game actions return)
 //   gcgHeader  gcg, fallbackLexicon -> lexicon, lexiconFromHeader, players
 //   generate   gcg, lexicon, eventIndex, rack, count -> moves, rack
-//   analyze    kind "sim", gcg, lexicon, eventIndex, rack, plies, iterations,
-//              numPlays, seconds, seed (0 iterations or seconds: no limit)
+//   analyze    kind "sim": gcg, lexicon, eventIndex, rack, plies, iterations,
+//              numPlays, seconds, seed (0 iterations or seconds: no limit);
+//              kind "endgame": gcg, lexicon, eventIndex, rack, plies (search
+//              depth, at most 25), lines (how many best lines), seconds
 //              -> started, or queued when an
 //              analysis is running: that one is stopped, and this one starts
 //              once it finishes (replacing any request already queued)
 //   stop       -> stopping (also cancels a queued analyze)
 //   pause      paused -> paused
 // Events:
-//   {event: "snapshot", id, kind, iterations, seconds, plays: [...]}
-//   {event: "finished", id, kind, stopped, valid, error?, plays: [...]}
+//   {event: "snapshot", id, kind, ...results}
+//   {event: "finished", id, kind, stopped, valid, error?, ...results}
+//   A sim's results: iterations, seconds, plays: [move fields, winPct,
+//   winPctError, simEquity, simEquityError, rollouts]. An endgame's: depth,
+//   seconds, status, lines: [{value, exact, moves: [move fields, player,
+//   opponentRack and rackPoints on the move that ends the game]}], its best
+//   line so far while it runs, its best lines once done.
 //   A queued analyze that never started finishes with no plays: stopped when
 //   replaced or cancelled, or with an error when it could not start.
 
