@@ -1071,3 +1071,35 @@ pre.log {
 .owner-swatch.owner-1 {
   background: var(--owner-1);
 }
+
+/* The Open dialog's recent games and examples. */
+.library {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.library h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.library ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.library-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+}

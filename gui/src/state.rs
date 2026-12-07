@@ -193,6 +193,9 @@ pub struct Settings {
     pub auto_analyze: crate::review::AutoAnalyze,
     pub review_seconds: u64,
     pub players: [String; 2],
+    /// Whether empty premium squares say TW, DW, TL and DL, or show only
+    /// their colour.
+    pub premium_labels: bool,
 }
 
 impl Default for Settings {
@@ -213,6 +216,7 @@ impl Default for Settings {
             auto_analyze: crate::review::AutoAnalyze::Off,
             review_seconds: 10,
             players: ["Player 1".into(), "Player 2".into()],
+            premium_labels: true,
         }
     }
 }
@@ -275,6 +279,8 @@ pub struct AppState {
     /// The game before each change made to it, newest last (Undo game
     /// change).
     pub game_undo: Signal<Vec<GameUndo>>,
+    /// Games the app showed before (library.rs).
+    pub recent: Signal<Vec<crate::library::RecentGame>>,
 }
 
 /// A game as it was before a change, and the turn shown.
@@ -314,6 +320,7 @@ impl AppState {
             gcg_log: Signal::new(crate::diagnostics::load_gcg_log()),
             gcg_error: Signal::new(None),
             game_undo: Signal::new(Vec::new()),
+            recent: Signal::new(crate::library::load_recent()),
             peg_resumable: Signal::new(None),
             saved: Signal::new(std::collections::HashMap::new()),
             review: Signal::new(None),
@@ -387,6 +394,7 @@ impl AppState {
     /// Shows another game (a new one, or one opened): Undo game change
     /// starts afresh.
     pub(crate) fn show_new_record(mut self, record: GameRecord, cursor: usize) {
+        self.remember_recent();
         self.game_undo.set(Vec::new());
         self.set_record(record, cursor);
     }

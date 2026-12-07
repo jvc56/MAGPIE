@@ -6,6 +6,7 @@ mod components;
 mod continuation;
 mod diagnostics;
 mod entry;
+mod library;
 mod lifecycle;
 mod persist;
 mod platform;

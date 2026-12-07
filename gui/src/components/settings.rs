@@ -30,6 +30,14 @@ pub fn SettingsPanel() -> Element {
                     }
                 }
             }
+            label { class: "check",
+                input {
+                    r#type: "checkbox",
+                    checked: current.premium_labels,
+                    onchange: move |event| settings.write().premium_labels = event.checked(),
+                }
+                "Label premium squares (TW, DW, TL, DL)"
+            }
             label {
                 "Lexicon for new games"
                 select {

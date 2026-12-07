@@ -194,6 +194,7 @@ fn OpenGcgDialog() -> Element {
     let error = gcg_error.read().clone();
     let busy = *state.busy.read();
     let log = state.gcg_log.read().join("\n");
+    let recent = state.recent.read().clone();
     rsx! {
         h2 { "Open a game" }
         p { class: "muted small", "Choose a GCG file, or paste its text." }
@@ -246,6 +247,45 @@ fn OpenGcgDialog() -> Element {
             p { class: "error", role: "alert", "{error}" }
         } else if busy {
             p { class: "muted small", role: "status", "Opening…" }
+        }
+        div { class: "library",
+            if !recent.is_empty() {
+                section {
+                    h3 { "Recent games" }
+                    ul {
+                        for (index, game) in recent.into_iter().enumerate() {
+                            li { key: "{index}",
+                                button {
+                                    class: "library-item",
+                                    disabled: busy,
+                                    onclick: {
+                                        let game = game.clone();
+                                        move |_| state.open_recent(game.clone())
+                                    },
+                                    span { class: "strong", "{game.title()}" }
+                                    span { class: "muted small", "{game.detail()}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            section {
+                h3 { "Examples" }
+                ul {
+                    for (index, example) in crate::library::EXAMPLES.iter().enumerate() {
+                        li { key: "{index}",
+                            button {
+                                class: "library-item",
+                                disabled: busy,
+                                onclick: move |_| state.open_example(&crate::library::EXAMPLES[index]),
+                                span { class: "strong", "{example.title}" }
+                                span { class: "muted small", "{example.detail}" }
+                            }
+                        }
+                    }
+                }
+            }
         }
         details { open: error.is_some(),
             summary { "Diagnostics" }

@@ -45,6 +45,7 @@ pub fn Board() -> Element {
         None
     };
     let distribution = state.distribution.read().clone();
+    let premium_labels = state.settings.read().premium_labels;
     // Who played each tile: 0, 1, or -1 when unknown (a game that starts
     // from a position).
     let owners = state
@@ -166,20 +167,28 @@ pub fn Board() -> Element {
                     arrow: None,
                 }
             } else {
-                let (text, class) = if dim == layout.dim() {
+                let (text, class, spoken) = if dim == layout.dim() {
                     match layout.bonus(row, col) {
-                        Bonus::TripleWord => ("TW", "square tw"),
-                        Bonus::DoubleWord if (row, col) == layout.start => ("★", "square dw start"),
-                        Bonus::DoubleWord => ("DW", "square dw"),
-                        Bonus::TripleLetter => ("TL", "square tl"),
-                        Bonus::DoubleLetter => ("DL", "square dl"),
-                        Bonus::None => ("", "square"),
+                        Bonus::TripleWord => ("TW", "square tw", ", triple word"),
+                        Bonus::DoubleWord if (row, col) == layout.start => {
+                            ("★", "square dw start", ", start, double word")
+                        }
+                        Bonus::DoubleWord => ("DW", "square dw", ", double word"),
+                        Bonus::TripleLetter => ("TL", "square tl", ", triple letter"),
+                        Bonus::DoubleLetter => ("DL", "square dl", ", double letter"),
+                        Bonus::None => ("", "square", ""),
                     }
                 } else {
-                    ("", "square")
+                    ("", "square", "")
+                };
+                // Without labels the colour says it, and the label still does.
+                let shown = if premium_labels || text == "★" {
+                    text
+                } else {
+                    ""
                 };
                 Square {
-                    letter: text.to_string(),
+                    letter: shown.to_string(),
                     value: String::new(),
                     class: if arrow.is_some() {
                         format!("{class} typing")
@@ -187,9 +196,9 @@ pub fn Board() -> Element {
                         class.to_string()
                     },
                     label: match arrow {
-                        Some("↓") => format!("{name}, typing down"),
-                        Some(_) => format!("{name}, typing across"),
-                        None => name,
+                        Some("↓") => format!("{name}{spoken}, typing down"),
+                        Some(_) => format!("{name}{spoken}, typing across"),
+                        None => format!("{name}{spoken}"),
                     },
                     arrow,
                 }
