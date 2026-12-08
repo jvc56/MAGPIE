@@ -71,6 +71,9 @@ typedef struct AutoplayArgs {
   // PATPendingObservation.
   int pat_label_plies;
   bool use_game_pairs;
+  // Whether the players' inferences carry over between an opponent's turns
+  // (see inference_carry.h).
+  bool inference_carry;
   bool human_readable;
   bool print_boards;
   // Whether the run ends by printing its results. Off for a contribute task,

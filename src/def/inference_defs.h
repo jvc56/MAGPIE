@@ -36,6 +36,15 @@
 // beats the observed play by at most this many points: effectively all.
 #define INFERENCE_TEMPERATURES_EQUITY_MARGIN 10000
 
+// Carry-over between a player's turns (see inference_carry.h): each rack's
+// carry-over weight has this fraction of the carried table's largest weight
+// added to it, so that the earlier turn alone rules no rack out.
+#define INFERENCE_CARRY_FLOOR_FRACTION 0.001
+// The carry-over weight of a rack is a mean over the choices of its tiles,
+// which are counted in the bits of a 32-bit number, so a rack of this many
+// tiles or more gets no carry-over weight.
+#define INFERENCE_CARRY_CHOICE_BITS 32
+
 typedef enum {
   INFERENCE_TYPE_LEAVE,
   INFERENCE_TYPE_EXCHANGED,

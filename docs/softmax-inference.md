@@ -103,3 +103,52 @@ the leave really kept the highest probability. The table is written to
 `<data path>/strategy/<leaves>_inftemp.csv` unless `<name>` is given, and its
 header records each band's count and gain over the draw prior. The result does
 not depend on the thread count.
+
+## Carry-over between turns
+
+A play says something about the tiles kept from it, and those tiles are most
+of the player's next rack. Without carry-over each inference starts again
+from the draw alone. With it, a softmax inference also writes a table: for
+each leave the player may have kept, its weight over the number of ways to
+draw it, which is how much more or less likely than chance the play made that
+leave. The inference of the player's next play multiplies each rack's weight
+by the mean of that table over the ways to choose which of the rack's tiles
+were the ones kept, plus a floor of 0.001 of the table's largest entry, so
+that the earlier play alone rules no rack out. That inference writes the
+table for the play after, so a table reflects every play since the player
+last played a whole rack. A pass leaves it as it is. A play or an exchange of
+the whole rack, tiles taken back after a challenge, an inference with a hard
+margin and a play from an empty bag each end it.
+
+`-icarry true` (the default) turns it on, and `-icarry false` off, for both
+players. An inference from a game history (`infer` with no arguments, and a
+simulation with `-sinfer true`) gives the same result however the position
+was reached: if the table is not already up to the player's last play, the
+plays it lacks are inferred first, oldest first. Stepping through a game
+turn by turn infers each play once. A table is used again only when the
+history up to its play, the racks its inference took as known, the lexica,
+the leaves, the temperatures and the rules are all the same; otherwise the
+play is inferred again. An earlier play that cannot be inferred from the
+history is skipped. An inference given the play directly
+(`infer <player> <tiles> ...`) carries nothing over. Autoplay keeps a table
+for each game, and drops a player's when one of their plays goes by without
+an inference, which happens on a turn that was not simulated.
+
+In the decision test of the temperature table above (CSW24, both players
+4-ply, 100,000-rollout simulations, each changed decision scored by a 4-ply
+simulation told the opponent's kept tiles), the table with carry-over against
+the table alone was +0.006 ±0.006 win percentage points per decision with 8
+or more tiles in the bag (618 games, 10,705 decisions on three machines, 95%
+interval clustered by game). That test ran the research implementation
+(`research/inference-partial-m5`), which weighs racks the same way except
+after an exchange that kept one copy of a letter and threw another back: it
+counted the ways to draw the kept tiles without the tiles thrown back, which
+this one counts.
+
+Carry-over costs inference time, not simulation time. On one thread of an M5
+Max, the 84 inferences of three passes through a 28-play game took 2.87
+seconds without it and 4.44 with it, about 19 milliseconds more per
+inference. With `-icarry false` the time and the results are those of an
+inference without the option. Each player inferred has two tables of one
+float per leave of the KLV, 3.7 MB each for the English leaves, allocated at
+the first softmax inference.
