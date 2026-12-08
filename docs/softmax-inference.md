@@ -199,6 +199,13 @@ turn it off or lower `-isteerracks` and `-isteerrollouts`; smaller samples
 have not been evaluated. With `-isteer false` the results are those of an
 inference without the option.
 
+The play chooser gives the steering of an inference a quarter of its sim's
+time at most. A fit that runs out of time is made on the racks sampled by
+then when they are at least half of the sample, and otherwise the inference
+is not steered. Such a result depends on the machine. A chooser with too
+little time or too few threads for half the sample spends that quarter and
+gets an unsteered inference, so it should turn steering off.
+
 The limit of 20 tiles is where steering measurably sharpens the inference.
 Over the 8,011 inferences of 1,499 games on three machines, steered only
 with 30 or fewer tiles in the bag before the play, the log-probability given

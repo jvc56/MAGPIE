@@ -137,7 +137,8 @@ typedef struct PlayChooserStrategy {
   // inference_args.h). The chooser fills in the rest. With
   // sim_inference_carry, the inferences carry over between the opponent's
   // turns (see inference_carry.h). The time an inference takes comes out of
-  // the sim's budget. Zero/unset: the sims infer nothing.
+  // the sim's budget, and its steering may take a quarter of that budget at
+  // most. Zero/unset: the sims infer nothing.
   bool sim_use_inference;
   bool sim_inference_carry;
   InferenceArgs sim_inference_args;
@@ -247,6 +248,11 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
 void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Game *game_before_move,
                                     const Move *move);
+
+// Forgets what the chooser carried over from the opponent's plays. A chooser
+// whose sims infer with carry-over must be told when it is used for another
+// game.
+void play_chooser_start_new_game(PlayChooser *play_chooser);
 
 // Returns the current search budget for the player on turn. Zero means there
 // is not enough safely spendable clock for a non-static search.

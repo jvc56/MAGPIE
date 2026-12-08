@@ -1669,6 +1669,7 @@ static void inference_ctx_set_loss_model(InferenceCtx *ctx,
         .num_rollouts = args->steer_rollouts,
         .num_threads = ctx->num_workers,
         .seed = inference_get_steer_seed(args, ctx->game),
+        .time_limit_seconds = args->steer_time_limit_seconds,
         .thread_control = args->thread_control,
     };
     if (inference_steer_fit(&steer_args, ctx->loss_model) > 0) {

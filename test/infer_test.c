@@ -2308,6 +2308,7 @@ static void assert_loss_models_are_equal(const InferenceLossModel *first,
 // events of the config's game. Returns the number of racks it was fitted on.
 static int fit_steer_test_model(const Config *config, int num_events_to_play,
                                 int num_racks, int num_threads,
+                                double time_limit_seconds,
                                 InferenceLossModel *model) {
   GameHistory *game_history = config_get_game_history(config);
   Game *game = game_duplicate(config_get_game(config));
@@ -2344,6 +2345,7 @@ static int fit_steer_test_model(const Config *config, int num_events_to_play,
       .num_rollouts = 3,
       .num_threads = num_threads,
       .seed = 17,
+      .time_limit_seconds = time_limit_seconds,
       .thread_control = config_get_thread_control(config),
   };
   const int number_of_fitted_racks = inference_steer_fit(&steer_args, model);
@@ -2364,7 +2366,7 @@ static void test_infer_steer(void) {
   for (int model_idx = 0; model_idx < 2; model_idx++) {
     models[model_idx] = calloc_or_die(1, sizeof(InferenceLossModel));
     const int number_of_fitted_racks = fit_steer_test_model(
-        config, 12, 60, numbers_of_threads[model_idx], models[model_idx]);
+        config, 12, 60, numbers_of_threads[model_idx], 0, models[model_idx]);
     assert(number_of_fitted_racks >= INFERENCE_STEER_MIN_RACKS);
     assert(number_of_fitted_racks <= 60);
   }
@@ -2372,8 +2374,13 @@ static void test_infer_steer(void) {
   assert(isfinite(models[0]->intercept));
   assert(isfinite(models[0]->slope));
   assert(models[0]->clip == INFERENCE_STEER_LOSS_CLIP);
-  assert(fit_steer_test_model(config, 12, INFERENCE_STEER_MIN_RACKS - 1, 1,
+  assert(fit_steer_test_model(config, 12, INFERENCE_STEER_MIN_RACKS - 1, 1, 0,
                               models[1]) == 0);
+  // Nor is it made when its time runs out before half of its racks are
+  // sampled, and a limit it keeps within changes nothing.
+  assert(fit_steer_test_model(config, 12, 60, 1, 1e-9, models[1]) == 0);
+  assert(fit_steer_test_model(config, 12, 60, 3, 3600, models[1]) > 0);
+  assert_loss_models_are_equal(models[0], models[1]);
   free(models[0]);
   free(models[1]);
   config_destroy(config);

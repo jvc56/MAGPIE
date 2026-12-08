@@ -894,7 +894,9 @@ GameRunner *game_runner_create(AutoplayWorker *autoplay_worker) {
   game_set_cross_set_cache(game_runner->game, game_runner->cross_set_cache);
   game_runner->game_one_move_behind = NULL;
   game_runner->inference_carry = NULL;
-  if (args->p1_sim_args.use_inference || args->p2_sim_args.use_inference) {
+  if (args->p1_sim_args.use_inference || args->p2_sim_args.use_inference ||
+      args->play_chooser_strategies[0].sim_use_inference ||
+      args->play_chooser_strategies[1].sim_use_inference) {
     game_runner->game_one_move_behind = game_create(args->game_args);
     if (args->inference_carry) {
       game_runner->inference_carry = inference_carry_create();

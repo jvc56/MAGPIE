@@ -61,6 +61,8 @@ static const double PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS = 0.05;
 // What a sim is left of its budget when its inference took the rest: the sim
 // then stops at its minimum iterations.
 static const double PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE = 0.001;
+// The share of a sim's budget that the steering of its inference may take.
+static const double PLAY_CHOOSER_STEER_BUDGET_FRACTION = 0.25;
 static const double PLAY_CHOOSER_MIN_ENDGAME_BUDGET_SECONDS = 0.25;
 // Hold back enough clock for static fallbacks and solver teardown. During
 // overtime, also reserve one percent of the penalty period so normal timing
@@ -345,6 +347,14 @@ void play_chooser_destroy(PlayChooser *play_chooser) {
   free(play_chooser);
 }
 
+void play_chooser_start_new_game(PlayChooser *play_chooser) {
+  if (play_chooser->inference_carry != NULL) {
+    inference_carry_reset(play_chooser->inference_carry);
+  }
+  play_chooser->game_before_previous_move = NULL;
+  play_chooser->previous_move = NULL;
+}
+
 void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Game *game_before_move,
                                     const Move *move) {
@@ -373,6 +383,7 @@ static void play_chooser_add_played_letters_to_rack(const Move *move,
 // sims infer, and it was told of a play of the opponent's that is not a pass.
 static bool play_chooser_sim_infers(const PlayChooser *play_chooser) {
   return play_chooser->strategy.sim_use_inference &&
+         play_chooser->game_before_previous_move != NULL &&
          play_chooser->previous_move != NULL &&
          move_get_type(play_chooser->previous_move) != GAME_EVENT_PASS;
 }
@@ -381,6 +392,7 @@ static bool play_chooser_sim_infers(const PlayChooser *play_chooser) {
 // play the chooser was told of, into the chooser's inference results.
 static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
                                              const Game *game, int num_threads,
+                                             double budget_seconds,
                                              ThreadControl *thread_control,
                                              ErrorStack *error_stack) {
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
@@ -424,6 +436,10 @@ static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
   args->steer_racks = settings->steer_racks;
   args->steer_rollouts = settings->steer_rollouts;
   args->steer_max_bag = settings->steer_max_bag;
+  if (budget_seconds > 0.0) {
+    args->steer_time_limit_seconds =
+        budget_seconds * PLAY_CHOOSER_STEER_BUDGET_FRACTION;
+  }
   if (is_tile_placement) {
     args->target_move = previous_move;
   }
@@ -615,14 +631,20 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
 
   // The inference is made here and handed to the sim, so that its time comes
   // out of the sim's budget.
+  // A sim that knows tiles of the opponent's rack does not draw from an
+  // inference (see rv_sim_reset), so none is made for it.
+  const Rack *known_opponent_rack =
+      player_get_known_rack_from_phonies(opponent);
   const bool sim_with_inference =
-      infer_previous_move && play_chooser_sim_infers(play_chooser);
+      infer_previous_move && play_chooser_sim_infers(play_chooser) &&
+      (known_opponent_rack == NULL || rack_is_empty(known_opponent_rack));
   double sim_budget_seconds = budget_seconds;
   if (sim_with_inference) {
     Timer inference_timer;
     ctimer_start(&inference_timer);
     play_chooser_infer_previous_move(play_chooser, game, num_threads,
-                                     thread_control, error_stack);
+                                     budget_seconds, thread_control,
+                                     error_stack);
     if (!error_stack_is_empty(error_stack)) {
       thread_control_destroy(thread_control);
       return false;

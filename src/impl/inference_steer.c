@@ -2,6 +2,8 @@
 
 #include "../compat/cpthread.h"
 #include "../compat/cpthread_defs.h"
+#include "../compat/ctime.h"
+#include "../def/board_defs.h"
 #include "../def/equity_defs.h"
 #include "../def/game_history_defs.h"
 #include "../def/inference_defs.h"
@@ -40,6 +42,9 @@ enum {
 // static equity and by simulation, in points.
 typedef struct SteerRack {
   Rack leave;
+  // Whether the rack's sampling ran to its end, and whether it then has a
+  // loss by simulation to fit.
+  bool was_sampled;
   bool is_usable;
   double static_loss;
   double sim_loss;
@@ -47,6 +52,8 @@ typedef struct SteerRack {
 
 typedef struct SteerWorker {
   const InferenceSteerArgs *args;
+  // Started when the fit was.
+  const Timer *timer;
   // The position the racks are drawn in, shared and only read.
   const Game *base_game;
   // The tiles every sampled rack holds.
@@ -60,11 +67,46 @@ typedef struct SteerWorker {
   cpthread_t cpthread_id;
 } SteerWorker;
 
+// Finds the one tile a play of a single tile places, and its square.
+static MachineLetter steer_get_single_tile(const Move *move, int *row,
+                                           int *col) {
+  const int tiles_length = move_get_tiles_length(move);
+  const bool is_vertical = move_get_dir(move) == BOARD_VERTICAL_DIRECTION;
+  for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
+    const MachineLetter ml = move_get_tile(move, tile_idx);
+    if (ml != PLAYED_THROUGH_MARKER) {
+      *row = move_get_row_start(move) + (is_vertical ? tile_idx : 0);
+      *col = move_get_col_start(move) + (is_vertical ? 0 : tile_idx);
+      return ml;
+    }
+  }
+  *row = -1;
+  *col = -1;
+  return PLAYED_THROUGH_MARKER;
+}
+
 static bool steer_moves_are_equal(const Move *first_move,
                                   const Move *second_move) {
   if (move_get_type(first_move) != move_get_type(second_move) ||
-      move_get_score(first_move) != move_get_score(second_move) ||
-      move_get_row_start(first_move) != move_get_row_start(second_move) ||
+      move_get_score(first_move) != move_get_score(second_move)) {
+    return false;
+  }
+  // A play of one tile is the same play written across or down, and a game
+  // record may have it either way.
+  if (move_get_tiles_played(first_move) == 1 &&
+      move_get_tiles_played(second_move) == 1) {
+    int first_row;
+    int first_col;
+    int second_row;
+    int second_col;
+    const MachineLetter first_ml =
+        steer_get_single_tile(first_move, &first_row, &first_col);
+    const MachineLetter second_ml =
+        steer_get_single_tile(second_move, &second_row, &second_col);
+    return first_ml == second_ml && first_row == second_row &&
+           first_col == second_col;
+  }
+  if (move_get_row_start(first_move) != move_get_row_start(second_move) ||
       move_get_col_start(first_move) != move_get_col_start(second_move) ||
       move_get_dir(first_move) != move_get_dir(second_move) ||
       move_get_tiles_length(first_move) != move_get_tiles_length(second_move)) {
@@ -84,6 +126,12 @@ static bool steer_was_stopped(const InferenceSteerArgs *args) {
   return thread_control_get_status(args->thread_control) ==
              THREAD_CONTROL_STATUS_USER_INTERRUPT ||
          gen_movegen_budget_spent();
+}
+
+static bool steer_time_is_up(const SteerWorker *worker) {
+  return worker->args->time_limit_seconds > 0 &&
+         ctimer_elapsed_seconds(worker->timer) >=
+             worker->args->time_limit_seconds;
 }
 
 // The result for the target of the game after a rollout: the spread, plus
@@ -111,6 +159,7 @@ static void steer_sample_rack(const SteerWorker *worker, int rack_index,
   const InferenceSteerArgs *args = worker->args;
   const int target_index = args->target_index;
   SteerRack *rack = &worker->racks[rack_index];
+  rack->was_sampled = false;
   rack->is_usable = false;
   game_copy(rack_game, worker->base_game);
   game_seed(rack_game, args->seed + ((uint64_t)rack_index * UINT64_C(1000003)));
@@ -135,12 +184,19 @@ static void steer_sample_rack(const SteerWorker *worker, int rack_index,
     }
   }
   if (target_move_rank < 0) {
+    rack->was_sampled = true;
     return;
   }
   rack->static_loss =
       equity_to_double(move_get_equity(move_list_get_move(ranked_moves, 0))) -
       equity_to_double(
           move_get_equity(move_list_get_move(ranked_moves, target_move_rank)));
+  if (rack->static_loss > INFERENCE_STEER_LOSS_CLIP) {
+    // The fit leaves this rack out (see steer_set_columns), so it needs no
+    // rollouts.
+    rack->was_sampled = true;
+    return;
+  }
   int number_of_plays = 0;
   int target_play_index = -1;
   for (int move_idx = 0;
@@ -162,7 +218,7 @@ static void steer_sample_rack(const SteerWorker *worker, int rack_index,
   }
   double total_values[INFERENCE_STEER_MAX_PLAYS] = {0};
   for (int rollout_idx = 0; rollout_idx < args->num_rollouts; rollout_idx++) {
-    if (steer_was_stopped(args)) {
+    if (steer_was_stopped(args) || steer_time_is_up(worker)) {
       return;
     }
     for (int play_idx = 0; play_idx < number_of_plays; play_idx++) {
@@ -192,6 +248,7 @@ static void steer_sample_rack(const SteerWorker *worker, int rack_index,
   rack->sim_loss =
       fmax(0.0, (top_total_value - total_values[target_play_index]) /
                     (double)args->num_rollouts);
+  rack->was_sampled = true;
   rack->is_usable = true;
 }
 
@@ -205,8 +262,9 @@ static void *steer_worker(void *uncasted_worker) {
   Move *plays = malloc_or_die(sizeof(Move) * INFERENCE_STEER_MAX_PLAYS);
   for (int rack_idx = worker->first_rack_index;
        rack_idx < worker->end_rack_index; rack_idx++) {
+    worker->racks[rack_idx].was_sampled = false;
     worker->racks[rack_idx].is_usable = false;
-    if (!steer_was_stopped(worker->args)) {
+    if (!steer_was_stopped(worker->args) && !steer_time_is_up(worker)) {
       steer_sample_rack(worker, rack_idx, rack_game, rollout_game, ranked_moves,
                         best_move, plays);
     }
@@ -232,7 +290,8 @@ static bool steer_solve(double *matrix, double *values, int dimension) {
       const double entry = matrix[(col * dim) + prior_col];
       diagonal -= entry * entry;
     }
-    if (diagonal <= 0) {
+    // Written so that a diagonal that is not a number fails too.
+    if (!(diagonal > 0.0)) {
       return false;
     }
     diagonal = sqrt(diagonal);
@@ -436,11 +495,15 @@ int inference_steer_fit(const InferenceSteerArgs *args,
   rack_set_dist_size_and_reset(&target_fixed_tiles, ld_size);
   rack_union(&target_fixed_tiles, args->target_played_tiles);
   rack_union(&target_fixed_tiles, args->target_known_rack);
-  if (!draw_rack_from_bag(base_game, 1 - args->target_index,
-                          args->nontarget_known_rack)) {
+  if (rack_get_total_letters(&target_fixed_tiles) > (RACK_SIZE) ||
+      !draw_rack_from_bag(base_game, 1 - args->target_index,
+                          args->nontarget_known_rack) ||
+      !rack_is_drawable(base_game, args->target_index, &target_fixed_tiles)) {
     game_destroy(base_game);
     return 0;
   }
+  Timer timer;
+  ctimer_start(&timer);
 
   const int num_workers = args->num_threads < 1 ? 1 : args->num_threads;
   SteerRack *racks = malloc_or_die(sizeof(SteerRack) * (size_t)num_racks);
@@ -449,6 +512,7 @@ int inference_steer_fit(const InferenceSteerArgs *args,
   for (int worker_idx = 0; worker_idx < num_workers; worker_idx++) {
     workers[worker_idx] = (SteerWorker){
         .args = args,
+        .timer = &timer,
         .base_game = base_game,
         .target_fixed_tiles = &target_fixed_tiles,
         .first_rack_index =
@@ -467,8 +531,17 @@ int inference_steer_fit(const InferenceSteerArgs *args,
   free(workers);
   game_destroy(base_game);
 
+  // A fit that ran out of time is made on the racks it sampled when they are
+  // at least half of the racks asked for. They are as random a sample as the
+  // whole, as each rack's draws depend only on its index.
+  int number_of_sampled_racks = 0;
+  for (int rack_idx = 0; rack_idx < num_racks; rack_idx++) {
+    if (racks[rack_idx].was_sampled) {
+      number_of_sampled_racks++;
+    }
+  }
   int number_of_fitted_racks = 0;
-  if (!steer_was_stopped(args)) {
+  if (!steer_was_stopped(args) && number_of_sampled_racks * 2 >= num_racks) {
     SteerColumns columns;
     const int number_of_usable_racks =
         steer_set_columns(racks, num_racks, ld_size, &columns);

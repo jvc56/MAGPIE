@@ -24,7 +24,8 @@
 // (InferenceLossModel), which the inference uses in place of the static one.
 //
 // Only tile placements that keep some tiles are steered. The fit depends on
-// the seed and not on the number of threads.
+// the seed and not on the number of threads, unless a time limit cuts it
+// short.
 
 typedef struct InferenceSteerArgs {
   // The position before the target's play, with the target on turn. Its
@@ -46,12 +47,16 @@ typedef struct InferenceSteerArgs {
   int num_rollouts;
   int num_threads;
   uint64_t seed;
+  // The most time the sampling may take, or 0 for no limit. A fit that runs
+  // out of time is made on the racks sampled by then if they are at least
+  // half of num_racks, and otherwise not made.
+  double time_limit_seconds;
   ThreadControl *thread_control;
 } InferenceSteerArgs;
 
 // Fits model to the target's play. Returns the number of racks it was fitted
-// on, or 0 when there were too few, the fit failed or it was interrupted: the
-// model must then not be used.
+// on, or 0 when there were too few, the fit failed, it ran out of time or it
+// was interrupted: the model must then not be used.
 int inference_steer_fit(const InferenceSteerArgs *args,
                         InferenceLossModel *model);
 

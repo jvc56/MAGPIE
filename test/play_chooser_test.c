@@ -495,6 +495,30 @@ static void test_sim_inference(void) {
   assert(stats.sim_inferences == 2);
   assert(stats.sim_calls == 4);
 
+  // Nor does a play without the position it was made in.
+  move_copy(&previous_move, get_top_equity_move(game_before_move, move_list));
+  play_chooser_set_previous_move(play_chooser, NULL, &previous_move);
+  play_chooser_choose_move(play_chooser, game, &our_move, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  play_chooser_benchmark_get(&stats);
+  assert(stats.sim_inferences == 2);
+  assert(stats.sim_calls == 5);
+
+  // A chooser told of a new game infers from its plays as a new chooser
+  // does.
+  play_chooser_start_new_game(play_chooser);
+  game_copy(game_before_move, game);
+  move_copy(&previous_move, get_top_equity_move(game, move_list));
+  assert(move_get_type(&previous_move) == GAME_EVENT_TILE_PLACEMENT_MOVE);
+  play_move(&previous_move, game, NULL);
+  play_chooser_set_previous_move(play_chooser, game_before_move,
+                                 &previous_move);
+  play_chooser_choose_move(play_chooser, game, &our_move, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  play_chooser_benchmark_get(&stats);
+  assert(stats.sim_inferences == 3);
+  assert(stats.sim_calls == 6);
+
   play_chooser_benchmark_stop();
   game_destroy(game_before_move);
   move_list_destroy(move_list);
