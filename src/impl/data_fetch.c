@@ -913,7 +913,7 @@ char *data_fetch_known_books(void) {
 static char *data_fetch_hex(const uint8_t digest[SHA256_BLOCK_SIZE]) {
   char *hex = malloc_or_die(2 * SHA256_BLOCK_SIZE + 1);
   for (int byte_idx = 0; byte_idx < SHA256_BLOCK_SIZE; byte_idx++) {
-    (void)snprintf(hex + 2 * byte_idx, 3, "%02x", digest[byte_idx]);
+    (void)snprintf(hex + (ptrdiff_t)2 * byte_idx, 3, "%02x", digest[byte_idx]);
   }
   return hex;
 }

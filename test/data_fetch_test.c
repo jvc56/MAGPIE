@@ -493,10 +493,12 @@ static void test_book_install(const char *root) {
   FILE *stream = fopen_safe(download, "rb", error_stack);
   assert(error_stack_is_empty(error_stack));
   int64_t download_bytes = 0;
-  assert(cfile_stream_size(stream, &download_bytes));
+  const bool sized = cfile_stream_size(stream, &download_bytes);
+  assert(sized);
   contents = malloc_or_die((size_t)download_bytes);
-  assert(fread(contents, 1, (size_t)download_bytes, stream) ==
-         (size_t)download_bytes);
+  const size_t read_bytes =
+      fread(contents, 1, (size_t)download_bytes, stream);
+  assert(read_bytes == (size_t)download_bytes);
   fclose_or_die(stream);
   stream = fopen_safe(truncated, "wb", error_stack);
   assert(error_stack_is_empty(error_stack));
