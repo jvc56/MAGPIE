@@ -1050,6 +1050,8 @@ const Move *game_runner_get_top_simming_move(AutoplayWorker *autoplay_worker,
     infer_args->temperatures[0] = temperatures[0];
     infer_args->temperatures[1] = temperatures[1];
     infer_args->carry = game_runner->inference_carry;
+    infer_args->steer_racks = autoplay_worker->args.inference_steer_racks;
+    infer_args->steer_rollouts = autoplay_worker->args.inference_steer_rollouts;
     if (move_get_type(&game_runner->previous_move) ==
         GAME_EVENT_TILE_PLACEMENT_MOVE) {
       infer_args->target_move = &game_runner->previous_move;

@@ -284,6 +284,12 @@ struct Config {
   // and the tables of the game history's inferences.
   bool inference_carry;
   InferenceCarry *inference_carry_tables;
+  // -isteer: whether a softmax inference of a tile placement is steered by a
+  // simulation of a sample of the racks (see inference_steer.h), with
+  // -isteerracks racks and -isteerrollouts rollouts of each play.
+  bool inference_steer;
+  int inference_steer_racks;
+  int inference_steer_rollouts;
   EndgameResults *endgame_results;
   PegPoll *peg_poll;
   // Held by status while it draws the game, and by a solve while it updates the
@@ -1903,6 +1909,37 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
             "inferred; one given the play directly carries nothing over. On "
             "by default.";
     break;
+  case ARG_TOKEN_INFERENCE_STEER:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    *text = "Specifies whether a short simulation steers an inference. A "
+            "softmax inference weighs each rack the opponent might have held "
+            "by how much static equity their play gives up against it. With "
+            "this on, a sample of those racks ('isteerracks') is simulated "
+            "instead: each rack's best static plays and the play made are "
+            "rolled out two plies ('isteerrollouts' times each), and a "
+            "regression of the play's simulated loss on its static loss and "
+            "on the tiles kept then gives every rack its loss. Only softmax "
+            "inferences of a tile placement that keeps some tiles are "
+            "steered, and only when the play itself is known (an inference "
+            "from a game history, or in autoplay). It adds a fixed time to "
+            "each such inference: about a second on 18 threads with the "
+            "default sample. Off by default.";
+    break;
+  case ARG_TOKEN_INFERENCE_STEER_RACKS:
+    usages[0] = "<number_of_racks>";
+    examples[0] = "500";
+    *text = "Specifies how many racks a steered inference samples. See "
+            "'isteer'. More racks fit the tiles kept more closely and take "
+            "proportionally longer.";
+    break;
+  case ARG_TOKEN_INFERENCE_STEER_ROLLOUTS:
+    usages[0] = "<number_of_rollouts>";
+    examples[0] = "60";
+    *text = "Specifies how many times a steered inference rolls out each "
+            "play. See 'isteer'. More rollouts measure each sampled rack's "
+            "loss more precisely and take proportionally longer.";
+    break;
   case ARG_TOKEN_P1_INFERENCE_MARGIN:
   case ARG_TOKEN_P2_INFERENCE_MARGIN:
     usages[0] = "<inference_equity_margin>";
@@ -3214,6 +3251,9 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_P2_INFERENCE_TEMPERATURES:
     case ARG_TOKEN_INFERENCE_MARGIN:
     case ARG_TOKEN_INFERENCE_CARRY:
+    case ARG_TOKEN_INFERENCE_STEER:
+    case ARG_TOKEN_INFERENCE_STEER_RACKS:
+    case ARG_TOKEN_INFERENCE_STEER_ROLLOUTS:
     case ARG_TOKEN_P1_INFERENCE_MARGIN:
     case ARG_TOKEN_P2_INFERENCE_MARGIN:
       add_inference_help_arg(arg_token, usages, examples, &text);
@@ -4415,6 +4455,9 @@ void config_fill_infer_args(const Config *config, bool use_game_history,
   args->carry = config->inference_carry && use_game_history
                     ? config->inference_carry_tables
                     : NULL;
+  args->steer_racks =
+      config->inference_steer ? config->inference_steer_racks : 0;
+  args->steer_rollouts = config->inference_steer_rollouts;
 }
 
 // Use target_index < 0 to infer using the game history
@@ -6179,6 +6222,9 @@ void config_fill_autoplay_args(const Config *config,
   }
   autoplay_args->use_game_pairs = config_get_use_game_pairs(config);
   autoplay_args->inference_carry = config->inference_carry;
+  autoplay_args->inference_steer_racks =
+      config->inference_steer ? config->inference_steer_racks : 0;
+  autoplay_args->inference_steer_rollouts = config->inference_steer_rollouts;
   autoplay_args->human_readable = config_get_human_readable(config);
   autoplay_args->print_boards = config->print_boards;
   autoplay_args->print_results = !config->contribute_task;
@@ -15686,6 +15732,24 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  config_load_bool(config, ARG_TOKEN_INFERENCE_STEER, &config->inference_steer,
+                   error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_int(config, ARG_TOKEN_INFERENCE_STEER_RACKS,
+                  INFERENCE_STEER_MIN_RACKS, INFERENCE_STEER_MAX_RACKS,
+                  &config->inference_steer_racks, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_int(config, ARG_TOKEN_INFERENCE_STEER_ROLLOUTS, 1,
+                  INFERENCE_STEER_MAX_ROLLOUTS,
+                  &config->inference_steer_rollouts, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   const char *new_eq_margin_movegen =
       config_get_parg_value(config, ARG_TOKEN_MOVEGEN_MARGIN, 0);
   if (new_eq_margin_movegen) {
@@ -18144,6 +18208,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_P2_INFERENCE_TEMPERATURES, "inftemps2", 1, 1);
   arg(ARG_TOKEN_INFERENCE_MARGIN, "imargin", 1, 1);
   arg(ARG_TOKEN_INFERENCE_CARRY, "icarry", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_STEER, "isteer", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_STEER_RACKS, "isteerracks", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_STEER_ROLLOUTS, "isteerrollouts", 1, 1);
   arg(ARG_TOKEN_MOVEGEN_MARGIN, "mmargin", 1, 1);
   arg(ARG_TOKEN_USE_GAME_PAIRS, "gp", 1, 1);
   arg(ARG_TOKEN_USE_SMALL_PLAYS, "sp", 1, 1);
@@ -18349,6 +18416,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
   config->eq_margin_inference = int_to_equity(CONFIG_DEFAULT_INFERENCE_MARGIN);
   config->inference_carry = true;
+  config->inference_steer = false;
+  config->inference_steer_racks = INFERENCE_STEER_DEFAULT_RACKS;
+  config->inference_steer_rollouts = INFERENCE_STEER_DEFAULT_ROLLOUTS;
   config->eq_margin_movegen = int_to_equity(CONFIG_DEFAULT_EQ_MARGIN);
   config->min_play_iterations = CONFIG_DEFAULT_MIN_PLAY_ITERATIONS;
   config->max_iterations = CONFIG_DEFAULT_MAX_ITERATIONS;
@@ -19245,6 +19315,18 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_INFERENCE_CARRY:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->inference_carry);
+      break;
+    case ARG_TOKEN_INFERENCE_STEER:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->inference_steer);
+      break;
+    case ARG_TOKEN_INFERENCE_STEER_RACKS:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->inference_steer_racks);
+      break;
+    case ARG_TOKEN_INFERENCE_STEER_ROLLOUTS:
+      config_add_int_setting_to_string_builder(
+          config, sb, arg_token, config->inference_steer_rollouts);
       break;
     case ARG_TOKEN_INFERENCE_MARGIN:
       if (config->eq_margin_inference !=

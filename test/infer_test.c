@@ -17,6 +17,7 @@
 #include "../src/ent/game_history.h"
 #include "../src/ent/inference_args.h"
 #include "../src/ent/inference_carry.h"
+#include "../src/ent/inference_loss_model.h"
 #include "../src/ent/inference_results.h"
 #include "../src/ent/klv.h"
 #include "../src/ent/leave_rack.h"
@@ -28,10 +29,12 @@
 #include "../src/ent/rack.h"
 #include "../src/ent/stats.h"
 #include "../src/ent/thread_control.h"
+#include "../src/ent/validated_move.h"
 #include "../src/ent/xoshiro.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/inference.h"
+#include "../src/impl/inference_steer.h"
 #include "../src/impl/move_gen.h"
 #include "../src/str/rack_string.h"
 #include "../src/util/io_util.h"
@@ -2216,10 +2219,210 @@ static void test_inference_carry_tables(void) {
   inference_carry_destroy(carry);
 }
 
+// The leaves inferred as get_carry_test_leaves infers them, by a config that
+// steers its inferences with a small sample when inference_steer is set.
+static char *get_steer_test_leaves(bool inference_carry, bool inference_steer,
+                                   const int *earlier_events,
+                                   int num_events_to_play) {
+  Config *config = create_carry_test_config(inference_carry);
+  load_and_exec_config_or_die(
+      config, inference_steer
+                  ? "set -isteer true -isteerracks 60 -isteerrollouts 3"
+                  : "set -isteer false");
+  InferenceResults *inference_results = inference_results_create(NULL);
+  for (int earlier_idx = 0; earlier_events[earlier_idx] >= 0; earlier_idx++) {
+    const error_code_t earlier_status = infer_for_test_with_history(
+        config, inference_results, earlier_events[earlier_idx], NULL);
+    assert(earlier_status == ERROR_STATUS_SUCCESS);
+  }
+  const error_code_t status = infer_for_test_with_history(
+      config, inference_results, num_events_to_play, NULL);
+  assert(status == ERROR_STATUS_SUCCESS);
+  char *leaves = get_inferred_leaves_string(config, inference_results);
+  inference_results_destroy(inference_results);
+  config_destroy(config);
+  return leaves;
+}
+
+// The loss a model gives a rack: its terms for the static loss, for each tile
+// kept and for each pair of tiles kept, never below 0, and the static loss
+// itself above the clip.
+static void test_inference_loss_model(void) {
+  Config *config = config_create_or_die("set -lex CSW21");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
+  const LetterDistribution *ld = game_get_ld(config_get_game(config));
+  const int ld_size = ld_get_size(ld);
+  const MachineLetter ml_a = ld_hl_to_ml(ld, "A");
+  const MachineLetter ml_e = ld_hl_to_ml(ld, "E");
+  const MachineLetter ml_s = ld_hl_to_ml(ld, "S");
+  InferenceLossModel *model = calloc_or_die(1, sizeof(InferenceLossModel));
+  model->intercept = 1.0;
+  model->slope = 0.5;
+  model->clip = 40.0;
+  model->letter[ml_a] = 2.0;
+  model->letter[ml_s] = -3.0;
+  model->pair[ml_a][ml_a] = 0.25;
+  model->pair[ml_a][ml_e] = 0.125;
+  Rack leave;
+  rack_set_dist_size_and_reset(&leave, ld_size);
+  // No tiles kept: the intercept and the static loss's term.
+  assert(within_epsilon(
+      inference_loss_model_get_loss(model, &leave, ld_size, 4.0), 3.0));
+  // AAE: two As, the pair of As and the pair A and E. E has no term.
+  rack_add_letters(&leave, ml_a, 2);
+  rack_add_letter(&leave, ml_e);
+  assert(within_epsilon(
+      inference_loss_model_get_loss(model, &leave, ld_size, 4.0), 7.375));
+  // A static loss above the clip is kept.
+  assert(within_epsilon(
+      inference_loss_model_get_loss(model, &leave, ld_size, 41.0), 41.0));
+  // A loss is never below 0.
+  rack_reset(&leave);
+  rack_add_letter(&leave, ml_s);
+  assert(within_epsilon(
+      inference_loss_model_get_loss(model, &leave, ld_size, 1.0), 0.0));
+  free(model);
+  config_destroy(config);
+}
+
+// Fits a model to the play that is the last of the first num_events_to_play
+// events of the config's game. Returns the number of racks it was fitted on.
+static int fit_steer_test_model(const Config *config, int num_events_to_play,
+                                int num_racks, int num_threads,
+                                InferenceLossModel *model) {
+  GameHistory *game_history = config_get_game_history(config);
+  Game *game = game_duplicate(config_get_game(config));
+  ErrorStack *error_stack = error_stack_create();
+  game_play_n_events(game_history, game, num_events_to_play - 1, false,
+                     error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  const GameEvent *event =
+      game_history_get_event(game_history, num_events_to_play - 1);
+  const Move *move = validated_moves_get_move(game_event_get_vms(event), 0);
+  const int ld_size = ld_get_size(game_get_ld(game));
+  Rack target_played_tiles;
+  rack_set_dist_size_and_reset(&target_played_tiles, ld_size);
+  for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
+    const MachineLetter ml = move_get_tile(move, tile_idx);
+    if (ml != PLAYED_THROUGH_MARKER) {
+      rack_add_letter(&target_played_tiles,
+                      get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
+    }
+  }
+  Rack no_tiles;
+  rack_set_dist_size_and_reset(&no_tiles, ld_size);
+  thread_control_set_status(config_get_thread_control(config),
+                            THREAD_CONTROL_STATUS_STARTED);
+  const InferenceSteerArgs steer_args = {
+      .game = game,
+      .target_index = game_event_get_player_index(event),
+      .target_move = move,
+      .target_played_tiles = &target_played_tiles,
+      .target_known_rack = &no_tiles,
+      .nontarget_known_rack = &no_tiles,
+      .num_racks = num_racks,
+      .num_rollouts = 3,
+      .num_threads = num_threads,
+      .seed = 17,
+      .thread_control = config_get_thread_control(config),
+  };
+  const int number_of_fitted_racks = inference_steer_fit(&steer_args, model);
+  game_destroy(game);
+  return number_of_fitted_racks;
+}
+
+// Sim steering. The game and its events are those of test_infer_carry.
+static void test_infer_steer(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  // The fit is the same for any number of threads, and is not made on too
+  // few racks.
+  Config *config = create_carry_test_config(false);
+  InferenceLossModel *models[2];
+  const int numbers_of_threads[2] = {1, 3};
+  for (int model_idx = 0; model_idx < 2; model_idx++) {
+    models[model_idx] = calloc_or_die(1, sizeof(InferenceLossModel));
+    const int number_of_fitted_racks = fit_steer_test_model(
+        config, 12, 60, numbers_of_threads[model_idx], models[model_idx]);
+    assert(number_of_fitted_racks >= INFERENCE_STEER_MIN_RACKS);
+    assert(number_of_fitted_racks <= 60);
+  }
+  assert(memcmp(models[0], models[1], sizeof(InferenceLossModel)) == 0);
+  assert(isfinite(models[0]->intercept));
+  assert(isfinite(models[0]->slope));
+  assert(models[0]->clip == INFERENCE_STEER_LOSS_CLIP);
+  assert(fit_steer_test_model(config, 12, INFERENCE_STEER_MIN_RACKS - 1, 1,
+                              models[1]) == 0);
+  free(models[0]);
+  free(models[1]);
+  config_destroy(config);
+
+  const int no_events[] = {-1};
+  const int events_8_and_10[] = {8, 10, -1};
+  // Steering changes the inference of a tile placement, the same way each
+  // time.
+  char *lido_static = get_steer_test_leaves(false, false, no_events, 12);
+  char *lido_steered = get_steer_test_leaves(false, true, no_events, 12);
+  char *lido_steered_again = get_steer_test_leaves(false, true, no_events, 12);
+  assert(!strings_equal(lido_static, lido_steered));
+  assert_strings_equal(lido_steered, lido_steered_again);
+  free(lido_static);
+  free(lido_steered);
+  free(lido_steered_again);
+
+  // With carry-over, the earlier plays are steered too, and the result does
+  // not depend on which of them were inferred before.
+  char *lido_carried = get_steer_test_leaves(true, true, no_events, 12);
+  char *lido_carried_stepped =
+      get_steer_test_leaves(true, true, events_8_and_10, 12);
+  assert_strings_equal(lido_carried, lido_carried_stepped);
+  free(lido_carried);
+  free(lido_carried_stepped);
+
+  // An exchange is not steered.
+  config = create_carry_test_config(false);
+  const int exchange_events = get_carry_test_event(
+      config_get_game_history(config), 0, GAME_EVENT_EXCHANGE, -1);
+  assert(exchange_events > 0);
+  config_destroy(config);
+  char *exchange_static =
+      get_steer_test_leaves(false, false, no_events, exchange_events);
+  char *exchange_steered =
+      get_steer_test_leaves(false, true, no_events, exchange_events);
+  assert_strings_equal(exchange_static, exchange_steered);
+  free(exchange_static);
+  free(exchange_steered);
+
+  // Neither is an inference with a hard margin.
+  char *hard_margin_leaves[2] = {NULL, NULL};
+  for (int steer_idx = 0; steer_idx < 2; steer_idx++) {
+    config = create_carry_test_config(false);
+    load_and_exec_config_or_die(
+        config, steer_idx == 1 ? "set -inftemp 0 -ima 5 -isteer true "
+                                 "-isteerracks 60 -isteerrollouts 3"
+                               : "set -inftemp 0 -ima 5");
+    InferenceResults *inference_results = inference_results_create(NULL);
+    const error_code_t status =
+        infer_for_test_with_history(config, inference_results, 12, NULL);
+    assert(status == ERROR_STATUS_SUCCESS);
+    hard_margin_leaves[steer_idx] =
+        get_inferred_leaves_string(config, inference_results);
+    inference_results_destroy(inference_results);
+    config_destroy(config);
+  }
+  assert_strings_equal(hard_margin_leaves[0], hard_margin_leaves[1]);
+  free(hard_margin_leaves[0]);
+  free(hard_margin_leaves[1]);
+}
+
 void test_infer(void) {
   test_inference_carry_tables();
   test_infer_carry();
   test_infer_carry_validity();
+  test_inference_loss_model();
+  test_infer_steer();
   test_softmax_weights();
   test_infer_movegen_accounting();
   test_leave_rack_reset();

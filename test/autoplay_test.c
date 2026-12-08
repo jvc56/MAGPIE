@@ -570,6 +570,12 @@ void test_autoplay_sim(void) {
   load_and_exec_config_or_die(
       config, "autoplay games 1 -seed 4 -mtmode igp -sinfer true -inftemp 2 "
               "-ima 20 -icarry true -gp true");
+  // The same, with each inference of a tile placement steered by a small
+  // simulation.
+  load_and_exec_config_or_die(
+      config, "autoplay games 1 -seed 5 -mtmode igp -sinfer true -inftemp 2 "
+              "-ima 20 -isteer true -isteerracks 20 -isteerrollouts 2 "
+              "-gp false");
   config_destroy(config);
 }
 
