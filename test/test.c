@@ -63,6 +63,7 @@
 #include "move_gen_test.h"
 #include "move_test.h"
 #include "movegen_budget_test.h"
+#include "opening_book_test.h"
 #include "pass_inference_test.h"
 #include "pat_eval_test.h"
 #include "pat_features_test.h"
@@ -140,6 +141,7 @@ static TestEntry test_table[] = {
     {"l", test_leaves},
     {"leavemap", test_leave_map},
     {"rit", test_rack_info_table},
+    {"openingbook", test_opening_book},
     {"rvt", test_rack_value_table},
     {"passinfer", test_pass_inference},
     {"kwg", test_kwg_alpha},

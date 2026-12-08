@@ -29,6 +29,8 @@ typedef enum {
   CONVERT_RACKEQUITY2KLV,
   // Smooths a recorded win percentage table into a new one.
   CONVERT_WINPCT,
+  // Builds the opening book from a pooled file (opening_book_builder.h).
+  CONVERT_POOLED2BOOK,
   CONVERT_COUNTS2XSW,
   CONVERT_CGP2XSP,
   CONVERT_XSP2CGP,
