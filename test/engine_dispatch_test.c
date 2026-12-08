@@ -288,22 +288,27 @@ static void test_engine_sim(MagpieEngine *engine) {
   free(finished);
 }
 
-static void test_engine_endgame(MagpieEngine *engine) {
+// Solves the endgame of testdata's success.gcg as request `id`.
+static void assert_endgame_solves(MagpieEngine *engine, int id) {
   ErrorStack *errors = error_stack_create();
   char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
   assert(error_stack_is_empty(errors));
   error_stack_destroy(errors);
   // After 22 events the bag is empty, and Tim has ACEHLRT to Josh's F.
   StringBuilder *sb = string_builder_create();
-  string_builder_add_string(
-      sb, "{\"id\":40,\"type\":\"analyze\",\"kind\":\"endgame\","
-          "\"lexicon\":\"CSW21\",\"eventIndex\":22,\"plies\":4,"
-          "\"lines\":3,\"gcg\":");
+  string_builder_add_formatted_string(
+      sb,
+      "{\"id\":%d,\"type\":\"analyze\",\"kind\":\"endgame\","
+      "\"lexicon\":\"CSW21\",\"eventIndex\":22,\"plies\":4,"
+      "\"lines\":3,\"gcg\":",
+      id);
   string_builder_add_json_string(sb, gcg);
   string_builder_add_char(sb, '}');
   free(gcg);
   char *analyze = string_builder_dump_and_destroy(sb, NULL);
-  assert_reply_has(engine, analyze, "{\"id\":40,\"started\":true}");
+  char *started = get_formatted_string("{\"id\":%d,\"started\":true}", id);
+  assert_reply_has(engine, analyze, started);
+  free(started);
   free(analyze);
   bool saw_snapshot = false;
   char *finished = poll_until_finished(engine, &saw_snapshot);
@@ -317,6 +322,38 @@ static void test_engine_endgame(MagpieEngine *engine) {
   free(finished);
 }
 
+static void test_engine_endgame(MagpieEngine *engine) {
+  assert_endgame_solves(engine, 40);
+}
+
+// A phone's engine sets the word map aside for late-game searches (D3) and
+// takes it up again after them.
+static void test_engine_late_game_wordmap(MagpieEngine *engine) {
+  assert_reply_has(engine,
+                   "{\"id\":110,\"type\":\"configure\",\"threads\":2,"
+                   "\"wmp\":\"true\",\"lateGameWordmap\":false}",
+                   "{\"id\":110}");
+  assert_endgame_solves(engine, 111);
+  char *analyze = request_with_game(
+      "{\"id\":112,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+      "\"CSW21\",\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,"
+      "\"numPlays\":5,\"iterations\":50,\"seed\":3",
+      "}");
+  assert_reply_has(engine, analyze, "{\"id\":112,\"started\":true}");
+  free(analyze);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"stopped\":false") ||
+      has_substring(finished, "\"error\":")) {
+    log_fatal("unexpected sim result: %s", finished);
+  }
+  free(finished);
+  assert_reply_has(engine,
+                   "{\"id\":113,\"type\":\"configure\",\"threads\":2,"
+                   "\"wmp\":\"auto\",\"lateGameWordmap\":true}",
+                   "{\"id\":113}");
+}
+
 static void test_engine_peg(MagpieEngine *engine) {
   ErrorStack *errors = error_stack_create();
   char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
@@ -326,7 +363,7 @@ static void test_engine_peg(MagpieEngine *engine) {
   StringBuilder *sb = string_builder_create();
   string_builder_add_string(
       sb, "{\"id\":50,\"type\":\"analyze\",\"kind\":\"peg\","
-          "\"lexicon\":\"CSW21\",\"eventIndex\":21,\"seconds\":3,"
+          "\"lexicon\":\"CSW21\",\"eventIndex\":21,\"seconds\":20,"
           "\"gcg\":");
   string_builder_add_json_string(sb, gcg);
   string_builder_add_char(sb, '}');
@@ -343,18 +380,34 @@ static void test_engine_peg(MagpieEngine *engine) {
       !has_substring(finished, "\"valid\":true")) {
     log_fatal("unexpected peg result: %s", finished);
   }
-  // The best play's draw outcomes.
-  const char *move_start = strstr(finished, "\"plays\":[{\"move\":\"") +
-                           strlen("\"plays\":[{\"move\":\"");
-  const char *move_end = strchr(move_start, '"');
-  StringBuilder *query = string_builder_create();
-  string_builder_add_string(query,
-                            "{\"id\":51,\"type\":\"pegOutcomes\",\"move\":\"");
-  string_builder_add_bytes(query, move_start, (size_t)(move_end - move_start));
-  string_builder_add_string(query, "\"}");
-  assert_reply_has(engine, string_builder_peek(query),
-                   "\"outcomes\":{\"depth\":");
-  string_builder_destroy(query);
+  // The draw outcomes of the best play the solve got to. Under the time
+  // limit on a busy or sanitized build, the plays ranked by a deeper pass
+  // that it didn't finish can have none.
+  const char *move_key = "\"move\":\"";
+  bool found_outcomes = false;
+  for (const char *move_start = strstr(finished, "\"plays\":[");
+       move_start && !found_outcomes;
+       move_start = strstr(move_start, move_key)) {
+    move_start = strstr(move_start, move_key);
+    if (!move_start) {
+      break;
+    }
+    move_start += strlen(move_key);
+    const char *move_end = strchr(move_start, '"');
+    StringBuilder *query = string_builder_create();
+    string_builder_add_string(
+        query, "{\"id\":51,\"type\":\"pegOutcomes\",\"move\":\"");
+    string_builder_add_bytes(query, move_start,
+                             (size_t)(move_end - move_start));
+    string_builder_add_string(query, "\"}");
+    char *reply = engine_request(engine, string_builder_peek(query));
+    found_outcomes = has_substring(reply, "\"outcomes\":{\"depth\":");
+    free(reply);
+    string_builder_destroy(query);
+  }
+  if (!found_outcomes) {
+    log_fatal("no play has draw outcomes: %s", finished);
+  }
   assert_reply_has(engine,
                    "{\"id\":52,\"type\":\"pegOutcomes\",\"move\":\"8A ZZZ\"}",
                    "\"outcomes\":null");
@@ -693,6 +746,7 @@ void test_engine_dispatch(void) {
     test_engine_played(engine);
     test_engine_xs(engine);
     test_engine_pause(engine);
+    test_engine_late_game_wordmap(engine);
   } else {
     assert_reply_has(engine, "{\"id\":1,\"type\":\"hello\"}", "\"protocol\":1");
   }

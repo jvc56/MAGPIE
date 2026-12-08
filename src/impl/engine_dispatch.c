@@ -12,6 +12,7 @@
 #include "../def/equity_defs.h"
 #include "../def/game_history_defs.h"
 #include "../def/letter_distribution_defs.h"
+#include "../ent/bag.h"
 #include "../ent/bai_result.h"
 #include "../ent/bit_rack.h"
 #include "../ent/board.h"
@@ -75,6 +76,10 @@ enum {
   MAGPIE_ENGINE_MAX_PEG_ROWS = 30,
   // An inference lists no more leaves than this.
   MAGPIE_ENGINE_MAX_INFERRED_LEAVES = 50,
+  // Searches with no more tiles in the bag than this are the late game's,
+  // which a phone runs without the word map (D3), as wasmentry's
+  // searchWordMapSource does.
+  MAGPIE_ENGINE_LATE_GAME_BAG_TILES = 4,
   // How long a position link's encoder searches for its shortest form, as
   // wasmentry's does.
   XS_POSITION_SEARCH_MS = 20,
@@ -188,6 +193,9 @@ struct MagpieEngine {
   // Whether a sim at a game's first move shows the opening book's results
   // when there is a book for the lexicon (D20).
   bool book;
+  // Whether late-game searches keep the word map. A phone releases it for
+  // the endgame's memory (D3).
+  bool late_game_wordmap;
   // The running analysis, if any.
   analysis_kind_t analysis_kind;
   int64_t analysis_id;
@@ -232,6 +240,7 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->inference = true;
   engine->census = false;
   engine->book = false;
+  engine->late_game_wordmap = true;
   engine->analysis_kind = ANALYSIS_KIND_NONE;
   engine->analysis_id = 0;
   engine->stop_requested = false;
@@ -890,6 +899,8 @@ static void request_configure(MagpieEngine *engine, const JsonValue *request,
   engine->inference = json_get_bool_or(request, "inference", engine->inference);
   engine->census = json_get_bool_or(request, "census", engine->census);
   engine->book = json_get_bool_or(request, "book", engine->book);
+  engine->late_game_wordmap =
+      json_get_bool_or(request, "lateGameWordmap", engine->late_game_wordmap);
   bool first = true;
   json_write_object_start(reply);
   json_write_int_field(reply, "id", id, &first);
@@ -1480,6 +1491,35 @@ static const char *analysis_wordmap_setting(const MagpieEngine *engine,
   return has_wordmap ? "true" : engine->wmp;
 }
 
+// Loads the request's game onto the configuration, at the position before
+// its event, with `rack` on turn when one is given. Every analysis but
+// inference, which reads the opponent's last play, needs a rack.
+static void load_analysis_position(Config *config, const JsonValue *request,
+                                   const char *rack, bool infer,
+                                   ErrorStack *errors) {
+  config_parse_gcg_string(config, string_or_empty(request, "gcg"),
+                          config_get_game_history(config), errors);
+  if (error_stack_is_empty(errors)) {
+    position_at_event(config, json_get_int_or(request, "eventIndex", 0), rack,
+                      errors);
+  }
+  if (!infer && error_stack_is_empty(errors) &&
+      rack_is_empty(rack_on_turn(config))) {
+    error_stack_push(errors, ERROR_STATUS_CONFIG_LOAD_MALFORMED_RACK_ARG,
+                     string_duplicate("Enter a rack to analyze."));
+  }
+}
+
+// Whether the loaded position is a late-game one that runs without the word
+// map it was set up with (`wordmap`, the -wmp setting).
+static bool releases_late_game_wordmap(const MagpieEngine *engine,
+                                       const Config *config,
+                                       const char *wordmap) {
+  return !engine->late_game_wordmap && !strings_equal(wordmap, "false") &&
+         bag_get_letters(game_get_bag(config_get_game(config))) <=
+             MAGPIE_ENGINE_LATE_GAME_BAG_TILES;
+}
+
 static void request_analyze(MagpieEngine *engine, const JsonValue *request,
                             const char *request_json, StringBuilder *reply,
                             int64_t id) {
@@ -1538,11 +1578,11 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     return;
   }
   free(magpie_get_and_clear_error(engine->analysis));
+  const char *wordmap = analysis_wordmap_setting(engine, lexicon);
   char *settings = get_formatted_string(
       "set -lex %s -wmp %s -rit %s -pegadjust auto -inftemps auto -threads %d "
       "-sinfer %s -scensus %s -tliminfer %s",
-      lexicon, analysis_wordmap_setting(engine, lexicon), engine->rit,
-      engine->threads,
+      lexicon, wordmap, engine->rit, engine->threads,
       json_get_bool_or(request, "inference", engine->inference) ? "true"
                                                                 : "false",
       engine->census ? "true" : "false",
@@ -1588,17 +1628,18 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     return;
   }
   ErrorStack *errors = error_stack_create();
-  config_parse_gcg_string(config, string_or_empty(request, "gcg"),
-                          config_get_game_history(config), errors);
-  if (error_stack_is_empty(errors)) {
-    position_at_event(config, json_get_int_or(request, "eventIndex", 0), rack,
-                      errors);
-  }
-  // Inference reads the opponent's last play, not the rack on turn.
-  if (!infer && error_stack_is_empty(errors) &&
-      rack_is_empty(rack_on_turn(config))) {
-    error_stack_push(errors, ERROR_STATUS_CONFIG_LOAD_MALFORMED_RACK_ARG,
-                     string_duplicate("Enter a rack to analyze."));
+  load_analysis_position(config, request, rack, infer, errors);
+  if (error_stack_is_empty(errors) &&
+      releases_late_game_wordmap(engine, config, wordmap)) {
+    // Setting the word map aside reloads the players' data, so the position
+    // is loaded again after it.
+    if (magpie_run_sync(engine->analysis, "set -wmp false") != MAGPIE_SUCCESS) {
+      error_stack_destroy(errors);
+      reply_with_handle_error(engine, reply, id,
+                              "Could not set the word map aside.");
+      return;
+    }
+    load_analysis_position(config, request, rack, infer, errors);
   }
   if (!error_stack_is_empty(errors)) {
     char *message = error_stack_get_string_and_reset(errors);

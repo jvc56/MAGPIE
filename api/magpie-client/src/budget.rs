@@ -13,6 +13,7 @@ pub fn desktop_budget() -> EngineBudget {
         census: true,
         inference: true,
         opening_book: false,
+        late_game_wordmap: true,
     }
 }
 
@@ -40,7 +41,9 @@ pub struct WebDevice {
 /// The web defaults (D29, as wasmentry/device-budget.mjs): a phone that
 /// reports 4 GB or less, or no memory at all, gets 2 threads; other devices
 /// up to 4, leaving a core free. No wordmap or rack info table, which don't
-/// fit the browser's memory, and no census rollouts; inference stays on.
+/// fit the browser's memory, and no census rollouts; inference stays on. A
+/// word map the user turns on is set aside on phones for late-game searches
+/// (D3, as wasmentry's searchWordMapSource does).
 pub fn web_budget(device: WebDevice) -> EngineBudget {
     let cores = device.cores.max(1);
     let constrained = device.mobile && device.memory_gb.is_none_or(|memory| memory <= 4.0);
@@ -52,6 +55,7 @@ pub fn web_budget(device: WebDevice) -> EngineBudget {
         census: false,
         inference: true,
         opening_book: false,
+        late_game_wordmap: !device.mobile,
     }
 }
 
@@ -67,6 +71,7 @@ mod tests {
             memory_gb: Some(8.0),
         };
         assert_eq!(web_budget(s21).threads, 4);
+        assert!(!web_budget(s21).late_game_wordmap);
         let iphone = WebDevice {
             cores: 6,
             mobile: true,
@@ -79,6 +84,7 @@ mod tests {
             memory_gb: None,
         };
         assert_eq!(web_budget(laptop).threads, 1);
+        assert!(web_budget(laptop).late_game_wordmap);
         assert_eq!(web_budget(WebDevice::default()).threads, 1);
     }
 }

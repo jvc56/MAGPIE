@@ -33,6 +33,14 @@ pub struct EngineBudget {
     /// there is a book for the lexicon (D20, desktop).
     #[serde(default)]
     pub opening_book: bool,
+    /// Searches with 4 tiles or fewer in the bag keep the word map. A
+    /// phone sets it aside for the endgame's memory (D3).
+    #[serde(default = "keeps_word_map")]
+    pub late_game_wordmap: bool,
+}
+
+fn keeps_word_map() -> bool {
+    true
 }
 
 /// How to start an engine.

@@ -39,6 +39,7 @@ pub enum Request {
         inference: bool,
         census: bool,
         book: bool,
+        late_game_wordmap: bool,
     },
     Lexica,
     Distribution {

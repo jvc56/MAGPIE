@@ -95,6 +95,7 @@ fn configure_request(config: &EngineConfig) -> Request {
         inference: config.budget.inference,
         census: config.budget.census,
         book: config.budget.opening_book,
+        late_game_wordmap: config.budget.late_game_wordmap,
     }
 }
 
