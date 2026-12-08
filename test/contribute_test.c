@@ -5011,7 +5011,7 @@ static void test_only_a_games_player_opens_with_a_book(void) {
       {BIRDTEST_LEAVE_FIXTURE, "leave_generation"},
   };
   for (size_t i = 0; i < sizeof(fixtures) / sizeof(fixtures[0]); i++) {
-    JsonValue *fixture = fixture_with_book(fixtures[i][0], "CSW21");
+    const JsonValue *fixture = fixture_with_book(fixtures[i][0], "CSW21");
     Config *config = config_create_or_die("set -lex CSW21");
     ErrorStack *error_stack = error_stack_create();
     char *result = NULL;
