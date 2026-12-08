@@ -14,7 +14,7 @@ other then fails a test rather than a contributor's run.
 | File | Direction | What it pins |
 |---|---|---|
 | `claim-request.json` | client → server | The required claim body: version, the build's board dimension and rack size, and unsupported set |
-| `assignment-games.json` | server → client | A games assignment with `expected_data`, two lexicons, a player 1 with a rack info table and a word info table (all three derived files pinned) and the rollout finish, LAMC and a two-level RLAMC on (every key stated), a player 2 that solves its endgame and a nested pre-endgame (every solver key stated), and a static opening (`autoplay_static_bag` 10), at a floor of 0.1.6 |
+| `assignment-games.json` | server → client | A games assignment with `expected_data`, two lexicons, a player 1 with a rack info table and a word info table (all three derived files pinned) and the rollout finish, LAMC and a two-level RLAMC on (every key stated), a player 2 that solves its endgame and a nested pre-endgame (every solver key stated), and a static opening (`autoplay_static_bag` 10), at a floor of 0.2.0 |
 | `assignment-opening-rack.json` | server → client | A rack batch for a simming player: the one job type whose request carries `racks` and a single `player` |
 | `assignment-opening-rack-candidates.json` | server → client | A reissue of two racks for a simming player, with `candidates`: one list of moves per rack, in the form a ranked play reports its `move`, which MAGPIE 0.1.5 and later rank in place of every play |
 | `assignment-leave-generation.json` | server → client | Generation 1, reading the server-built zeroed KLV, and the static `player` the bot plays both seats as |
@@ -71,7 +71,7 @@ was created with another, at most 100. Opening-rack and leave requests state
 none.
 
 Every player states `sim_finish`, `lamc` and `rlamc`, after
-`peg_nested_strides` (MAGPIE 0.1.6's `-sfinish`, `-lamc*` and `-rlamc*`). A
+`peg_nested_strides` (MAGPIE 0.2.0's `-sfinish`, `-lamc*` and `-rlamc*`). A
 static player's are null, as its other simulation settings are. A simmer's
 `sim_finish` is a boolean, and each search an object: `{"enabled": false}`,
 or `"enabled": true` beside every setting it reads --
@@ -88,7 +88,7 @@ or `"enabled": true` beside every setting it reads --
 
 Nothing a search reads is left to the build's defaults. A job that turns any
 of these on, or has a static bag above 0, has a `min_magpie_version` of at
-least 0.1.6: an older MAGPIE ignores the keys and would play something else.
+least 0.2.0: an older MAGPIE ignores the keys and would play something else.
 `assignment-games.json` is that job; every other assignment has all of them
 off.
 
@@ -98,7 +98,7 @@ player may have one; MAGPIE refuses one in an opening-rack or leave request.
 The book's bytes are an `expected_data.files` entry of role `book`, path
 `books/<name>.obk`, `tarball_date` null and no `sources`: a worker without
 them installs it with `./download_data.sh --book`. A job with a book player
-has a floor of at least 0.1.6. No fixture has one, since MAGPIE's tests run
+has a floor of at least 0.2.0. No fixture has one, since MAGPIE's tests run
 these fixtures and no test machine holds a book.
 
 A decline's `reason` is one of `missing_data`, `magpie_version`,
@@ -112,7 +112,7 @@ digest and the tarball it was first imported from, `bytes` -- the file's size
 -- and `sources`: where a worker whose own copy is missing or is other bytes
 can fetch it, best first. A source that starts with `/` is a path on the
 birdtest server (`/api/worker/input?sha256=<digest>`); the list is empty for a
-file the server holds no copy of. MAGPIE 0.1.6 fetches from the first source
+file the server holds no copy of. MAGPIE 0.2.0 fetches from the first source
 it can use, keeps the file only if it is `bytes` long and hashes to `sha256`,
 and declines `missing_data` as before when no source works. An older MAGPIE
 reads neither key.
