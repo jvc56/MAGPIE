@@ -844,7 +844,7 @@ test_contribute_opens_with_the_book(const OpeningsDir *openings_dir) {
   Config *config = opening_fixture_config_create(
       openings_dir, "-s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
                     "-threads 1 -gp false -printboards true");
-  JsonValue *both = book_players("CSW21_ab", "CSW21_ab");
+  const JsonValue *both = book_players("CSW21_ab", "CSW21_ab");
   assert(apply_books(config, state, both, "CSW21_ab") == ERROR_STATUS_SUCCESS);
   assert(strings_equal(config_get_opening_book_name(config), "CSW21_ab"));
   assert(config_get_player_use_book(config, 0));
@@ -862,20 +862,20 @@ test_contribute_opens_with_the_book(const OpeningsDir *openings_dir) {
   }
   free(output);
 
-  JsonValue *one = book_players(NULL, "CSW21_ab");
+  const JsonValue *one = book_players(NULL, "CSW21_ab");
   assert(apply_books(config, state, one, "CSW21_ab") == ERROR_STATUS_SUCCESS);
   assert(!config_get_player_use_book(config, 0));
   assert(config_get_player_use_book(config, 1));
 
-  JsonValue *none = book_players(NULL, NULL);
+  const JsonValue *none = book_players(NULL, NULL);
   assert(apply_books(config, state, none, NULL) == ERROR_STATUS_SUCCESS);
   assert(!config_get_player_use_book(config, 0));
   assert(!config_get_player_use_book(config, 1));
 
   // Refused, and nothing changed: a book the claim does not pin, two books,
   // and a name that would leave the data directory.
-  JsonValue *two = book_players("CSW21_ab", "CSW21_none");
-  JsonValue *unsafe = book_players("../CSW21_ab", NULL);
+  const JsonValue *two = book_players("CSW21_ab", "CSW21_none");
+  const JsonValue *unsafe = book_players("../CSW21_ab", NULL);
   assert(apply_books(config, state, both, NULL) ==
          ERROR_STATUS_CONTRIBUTE_SERVER_ERROR);
   assert(apply_books(config, state, both, "CSW21_none") ==
@@ -886,7 +886,7 @@ test_contribute_opens_with_the_book(const OpeningsDir *openings_dir) {
          ERROR_STATUS_CONTRIBUTE_SERVER_ERROR);
   assert(!config_get_player_use_book(config, 0));
   // A pinned book this machine does not have fails to load.
-  JsonValue *missing = book_players("CSW21_none", NULL);
+  const JsonValue *missing = book_players("CSW21_none", NULL);
   assert(apply_books(config, state, missing, "CSW21_none") !=
          ERROR_STATUS_SUCCESS);
   assert(!config_get_player_use_book(config, 0));
