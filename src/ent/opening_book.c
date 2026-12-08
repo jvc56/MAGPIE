@@ -12,6 +12,7 @@
 #include "game.h"
 #include "kwg.h"
 #include "letter_distribution.h"
+#include "move.h"
 #include "opening_move.h"
 #include "player.h"
 #include "rack.h"
@@ -152,6 +153,26 @@ opening_book_record_get_move(const OpeningBookRecord *record, int move_index) {
 const OpeningMove *
 opening_book_move_get_opening(const OpeningBookMove *book_move) {
   return &book_move->move;
+}
+
+bool opening_book_move_decode(const OpeningBookMove *book_move,
+                              const Rack *rack, Move *move) {
+  if (!opening_move_decode(opening_book_move_get_opening(book_move), move)) {
+    return false;
+  }
+  Rack remaining;
+  rack_copy(&remaining, rack);
+  for (int tile_idx = 0; tile_idx < move_get_tiles_played(move); tile_idx++) {
+    const MachineLetter ml = move_get_tile(move, tile_idx);
+    const MachineLetter rack_ml =
+        get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml;
+    if (rack_ml >= rack_get_dist_size(&remaining) ||
+        rack_get_letter(&remaining, rack_ml) == 0) {
+      return false;
+    }
+    rack_take_letter(&remaining, rack_ml);
+  }
+  return true;
 }
 
 uint32_t opening_book_move_get_iterations(const OpeningBookMove *book_move) {
