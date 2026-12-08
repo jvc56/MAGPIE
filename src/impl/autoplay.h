@@ -6,6 +6,7 @@
 #include "../ent/autoplay_solver_settings.h"
 #include "../ent/game.h"
 #include "../ent/move.h"
+#include "../ent/opening_book.h"
 #include "../ent/rack.h"
 #include "../ent/sim_args.h"
 #include "../ent/thread_control.h"
@@ -109,6 +110,11 @@ typedef struct AutoplayArgs {
   AutoplaySolverSettings solver_settings[2];
   // Each player's movegen budget for one move (-mb1, -mb2); 0 is none.
   uint64_t movegen_budget[2];
+  // Whether each player plays the opening book's best play on turn 0 (-book1,
+  // -book2), and the book they play it from (-obook), which the caller owns;
+  // NULL when none is loaded.
+  bool use_book[2];
+  const OpeningBook *opening_book;
   // While the bag holds more than this many tiles, both players play their
   // top static equity play instead of their own choice, so that a game pair
   // reaches the same late position before its players' choices differ. 0

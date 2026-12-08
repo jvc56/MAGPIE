@@ -39,6 +39,7 @@ static const HelpOptionRow tables_rows[] = {
     HELP_PLAYER_ROW(USE_WMP, USE_WMP),
     HELP_PLAYER_ROW(USE_RIT, USE_RIT),
     HELP_ROW(USE_MMAP_FOR_RIT),
+    HELP_ROW(OPENING_BOOK),
 };
 
 static const HelpOptionRow movegen_rows[] = {
@@ -162,6 +163,7 @@ static const HelpOptionRow autoplay_rows[] = {
     HELP_ROW(USE_GAME_PAIRS),
     HELP_ROW(MULTI_THREADING_MODE),
     HELP_PLAYERS_ONLY_ROW(PLAY_CHOOSER_TIME),
+    HELP_PLAYER_ROW(BOOK, BOOK),
     HELP_ROW(OVERTIME_PENALTY_POINTS),
     HELP_ROW(OVERTIME_PERIOD),
     HELP_ROW(WRITE_BUFFER_SIZE),

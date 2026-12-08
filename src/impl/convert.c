@@ -21,6 +21,7 @@
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include "kwg_maker.h"
+#include "opening_book_builder.h"
 #include "rack_info_table_maker.h"
 #include "rack_list.h"
 #include "win_pct_smoother.h"
@@ -536,6 +537,33 @@ static void convert_win_pct(const char *data_paths, const char *input_name,
   string_builder_destroy(report);
 }
 
+// Builds books/<name>.obk in the first data path from the first
+// books/<name>.pooled.jsonl the data paths hold.
+static void convert_pooled_to_book(const char *data_paths, const char *name,
+                                   ConversionResults *conversion_results,
+                                   ErrorStack *error_stack) {
+  char *pooled_filename = data_filepaths_get_readable_filename(
+      data_paths, name, DATA_FILEPATH_TYPE_POOLED_OPENINGS, error_stack);
+  char *book_filename = NULL;
+  if (error_stack_is_empty(error_stack)) {
+    book_filename = data_filepaths_get_writable_filename(
+        data_paths, name, DATA_FILEPATH_TYPE_OPENING_BOOK, error_stack);
+  }
+  int num_racks = 0;
+  if (error_stack_is_empty(error_stack)) {
+    num_racks = opening_book_build(data_paths, pooled_filename, book_filename,
+                                   error_stack);
+  }
+  if (error_stack_is_empty(error_stack)) {
+    conversion_results_set_report(
+        conversion_results,
+        get_formatted_string("wrote the opening book %s, %d racks, from %s\n",
+                             book_filename, num_racks, pooled_filename));
+  }
+  free(book_filename);
+  free(pooled_filename);
+}
+
 conversion_type_t
 get_conversion_type_from_string(const char *conversion_type_string) {
   conversion_type_t conversion_type = CONVERT_UNKNOWN;
@@ -569,6 +597,8 @@ get_conversion_type_from_string(const char *conversion_type_string) {
     conversion_type = CONVERT_RACKEQUITY2KLV;
   } else if (strings_equal(conversion_type_string, "winpct")) {
     conversion_type = CONVERT_WINPCT;
+  } else if (strings_equal(conversion_type_string, "pooled2book")) {
+    conversion_type = CONVERT_POOLED2BOOK;
   }
   if (strings_equal(conversion_type_string, "counts2xsw")) {
     conversion_type = CONVERT_COUNTS2XSW;
@@ -611,6 +641,12 @@ void convert(const ConversionArgs *args, ConversionResults *conversion_results,
                conversion_results, error_stack);
     return;
   }
+  if (conversion_type == CONVERT_POOLED2BOOK) {
+    convert_pooled_to_book(args->data_paths, args->input_and_output_name,
+                           conversion_results, error_stack);
+    return;
+  }
+
   if (conversion_type == CONVERT_WINPCT) {
     // The third argument, a letter distribution for the other conversions,
     // names the output table.

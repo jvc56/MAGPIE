@@ -455,6 +455,27 @@ draws their racks from that.
 In asynchronous mode, `status` and `stop` check on and end a running
 simulation.
 
+An opening book answers the first move without simulating. It holds
+[birdtest](https://github.com/jvc56/birdtest)'s simulations of every full rack
+on the empty board, several per rack, pooled. With one loaded, `sim`, `gs` and
+`rgs` of the game's first move show the book's results at once: its top ten
+plays by blended utility, with their win%, static equity, iterations, votes and
+the first two plies' scores and bingo rates. The plays become the move list, so
+`commit 1` plays the best. The book applies only to the first move, with a full
+rack, no known opponent rack, and a book made for the game's lexicon, letter
+distribution, board, bingo bonus and variant; otherwise MAGPIE simulates as
+usual. After an opening pass, exchange or withdrawn phony the board is still
+empty, but the book's sims no longer describe the position: what the turn
+implies about the opponent's rack changes the unseen tiles. The books are a
+separate download, for their size (1.3 GB for CSW24): `./download_data.sh
+--book` puts them in `data/books`.
+
+```
+magpie> set -lex CSW24 -obook CSW24
+magpie> rgs AEINRST
+magpie> set -obook false
+```
+
 To record heat maps, set `-useheatmap true` before simulating. `heatmap` then
 takes the play's rank in the sim results, optionally which rollout ply to show
 (1 by default), and optionally the type: `all` (the default) counts every tile
@@ -657,6 +678,15 @@ Settings ending in `1` and `2` configure each player separately. With game
 pairs (`-gp true`), each pair of games uses identical tile draws with the
 players alternating who goes first, which greatly reduces statistical noise;
 `games 1000` then plays 2000 games. See `help gp`.
+
+`-book true` (or `-book1`, `-book2` for one player) makes a player open each
+game with the opening book's best play for its rack, instead of generating or
+simulating. The book is the one `-obook` loads (see [books](#books)):
+
+```
+magpie> set -lex CSW24 -obook CSW24 -book1 true -s1 equity -s2 equity -r1 all -r2 all -numplays 1
+magpie> autoplay games 1000 -gp true -threads 8 -seed 42
+```
 
 #### Timed play with PlayChooser
 
@@ -880,6 +910,16 @@ magpie> convert winpct CSW24_winpct_record winpct_english
 The recorder splits games into two independent samples, and `convert winpct`
 chooses how much to smooth by predicting each sample from the other; it prints
 that comparison.
+
+### books
+
+This directory holds the opening books, from birdtest's simulations of every
+full rack on the empty board: `<lexicon>.obk`, the opening book that `-obook`
+loads for `rgs` and autoplay's `-book`, with each rack's top plays and their
+pooled statistics. `data fetch` and `download_data.sh` leave the books out for
+their size; `./download_data.sh --book` downloads them from MAGPIE-DATA's
+releases and checks them. `convert pooled2book <lexicon>` builds a book from
+`<lexicon>.pooled.jsonl`, the pooled simulation results.
 
 ### pegcharts
 

@@ -54,8 +54,9 @@ typedef struct DataFetchChunk {
   const char *sha256;
 } DataFetchChunk;
 
-// The chunks of data-DATA_FETCH_VERSION.tgz, in order. Update with
-// DATA_FETCH_VERSION (sha256sum data-<version>.tgz.*).
+// The chunks of data-DATA_FETCH_VERSION.tgz at MAGPIE-DATA commit
+// DATA_FETCH_COMMIT, in order. Update with either (sha256sum
+// data-<version>.tgz.* at that commit).
 static const DataFetchChunk data_fetch_chunks[] = {
     {"aa", 41943040,
      "2e38a2e8ca09d2a49738bbcc85f6a274d5b2dd5f540421a37f4fd40ef6fab7c1"},
@@ -116,11 +117,9 @@ static bool data_fetch_is_safe_path(const char *path) {
   }
 }
 
-// Creates `directory` and every directory on the way to it, splitting it at
-// either separator on Windows. Works back from the end, so a part that
-// already exists and cannot be made (a drive, "\\server\share") is never
-// made.
-static bool data_fetch_make_directories(const char *directory) {
+// Works back from the end, so a part that already exists and cannot be made
+// (a drive, "\\server\share") is never made.
+bool data_fetch_make_directories(const char *directory) {
   if (!directory[0]) {
     errno = ENOENT;
     return false;

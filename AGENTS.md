@@ -6,10 +6,19 @@ Crossword game engine in C (C99 with some C11). Move generation, Monte Carlo sim
 
 ```bash
 ./download_data.sh             # downloads data/ and testdata/ from MAGPIE-DATA repo
+./download_data.sh --book      # opening books (data/books/*.obk, 1.3 GB for CSW24), from MAGPIE-DATA releases
 ./convert_lexica.sh            # converts .kwg → .txt → .wmp (builds MAGPIE first)
 ```
 
 `data/` and `testdata/` are gitignored. Missing file errors = run these scripts.
+
+**Taking a MAGPIE-DATA rebuild.** MAGPIE-DATA rebuilds `data-<DATA_VERSION>.tgz`
+in place, and MAGPIE downloads it from a pinned MAGPIE-DATA commit. To move to
+a rebuild, set `DATA_FETCH_COMMIT` (`src/impl/data_fetch.h`) and `DATA_COMMIT`
+(`download_data.sh`) to that commit, re-pin the chunk sizes and SHA-256s in
+`src/impl/data_fetch.c`, and bump the CI data cache keys
+(`downloaded-data-files-N`, `windows-data-files-N`,
+`downloaded-data-files-wasm-N`).
 
 ## Build
 
