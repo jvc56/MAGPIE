@@ -93,11 +93,19 @@ endif
 # and switching back reuses the cached objects. `clean` wipes the whole
 # OBJ_ROOT.
 OBJ_ROOT := obj
+# The GUI's engine library (gui_core) built by gcc carries gcc's link-time
+# optimization bytecode beside its machine code (fat LTO objects), so the
+# app's release link, which gui/build.rs runs with gcc's LTO, optimizes the
+# engine across files as the released command line is (D23). Any other link
+# uses the machine code. Other compilers build plain objects.
+ifeq ($(BUILD)$(findstring gcc,$(OBJ_CC)),gui_coregcc)
+GUI_CORE_LTO := 1
+endif
 # portable_release additionally keys on its target: the whole point of that
 # flavor is that the target is fixed, so changing it has to recompile rather
 # than relink objects built for the old one.
 ifneq ($(filter portable_release gui_core,$(BUILD)),)
-OBJ_DIR := $(OBJ_ROOT)/$(OBJ_TARGET_PREFIX)$(BUILD)-$(PORTABLE_MARCH)-$(OBJ_CC)-b$(BOARD_DIM)-r$(RACK_SIZE)
+OBJ_DIR := $(OBJ_ROOT)/$(OBJ_TARGET_PREFIX)$(BUILD)$(if $(GUI_CORE_LTO),-lto)-$(PORTABLE_MARCH)-$(OBJ_CC)-b$(BOARD_DIM)-r$(RACK_SIZE)
 else
 OBJ_DIR := $(OBJ_ROOT)/$(OBJ_TARGET_PREFIX)$(BUILD)-$(OBJ_CC)-b$(BOARD_DIM)-r$(RACK_SIZE)
 endif
@@ -275,8 +283,12 @@ cflags.pgo_use := $(cflags.no_pgo_release) $(pgo_use_flags)
 cflags.test_pgo_use := $(cflags.test_no_pgo_release) $(pgo_use_flags)
 # The GUI's engine library (api/magpie-sys builds it with `make core_lib
 # BUILD=gui_core`): the portable instruction set, so the desktop app runs where
-# the released command line does, and no LTO, so Rust's linker can link it.
+# the released command line does, and position-independent code, which Rust's
+# executables are. With gcc, fat LTO objects (see GUI_CORE_LTO above).
 cflags.gui_core := -O3 -march=$(PORTABLE_MARCH) -DNDEBUG -Wall -Wno-trigraphs -fPIC $(align_cflags)
+ifeq ($(GUI_CORE_LTO),1)
+cflags.gui_core += -flto -ffat-lto-objects
+endif
 # Shared library flavor: release optimization plus -fPIC, no sanitizers
 cflags.lib := -O3 -flto -march=native -DNDEBUG -Wall -Wno-trigraphs -fPIC $(align_cflags)
 lflags.cov := --coverage

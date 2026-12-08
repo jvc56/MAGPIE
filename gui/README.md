@@ -67,6 +67,20 @@ cd api && CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=$PWD/contract-tests/web-run
 
 `GECKODRIVER` in place of `CHROMEDRIVER` runs it in Firefox.
 
+The engine's speed through the app (D23) is checked against the command
+line's by timing the same seeded sim both ways. The `sim_bench` example's
+doc comment gives the command line's commands:
+
+```bash
+cd api && cargo run --release -p contract-tests --example sim_bench -- 4 5   # threads, rounds
+```
+
+`build.rs` makes the app's release link on Linux optimize the engine with
+gcc's LTO, as the command line's link does. Without it, the engine was about
+3% slower, and with it the two measured within 1%. The engine process the
+example starts has no LTO unless it is built with
+`RUSTFLAGS="-C link-arg=-fuse-ld=bfd -C link-arg=-flto=2"`.
+
 `e2e/` runs Playwright and axe-core on a web build: every view checked
 against WCAG 2.1 AA, and keyboard-only flows, in Chromium and WebKit at
 desktop size and in Galaxy S21 and iPhone profiles. Build the app as above,
