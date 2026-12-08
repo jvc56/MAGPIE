@@ -15,11 +15,14 @@
 #include "../src/ent/opening_move.h"
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
+#include "../src/ent/thread_control.h"
 #include "../src/ent/validated_move.h"
 #include "../src/impl/config.h"
+#include "../src/impl/contribute.h"
 #include "../src/impl/convert.h"
 #include "../src/impl/opening_book_builder.h"
 #include "../src/util/io_util.h"
+#include "../src/util/json.h"
 #include "../src/util/string_util.h"
 #include "opening_fixture.h"
 #include "test_util.h"
@@ -775,6 +778,131 @@ static void test_autoplay_plays_the_book(const OpeningsDir *openings_dir) {
   }
 }
 
+// The players of a contribute games request, each opening with `book1` or
+// `book2` (NULL for none).
+static JsonValue *book_players(const char *book1, const char *book2) {
+  char *p1 = book1 ? get_formatted_string("\"%s\"", book1) : NULL;
+  char *p2 = book2 ? get_formatted_string("\"%s\"", book2) : NULL;
+  char *text = get_formatted_string(
+      "{\"player1\": {\"opening_book\": %s}, \"player2\": {\"opening_book\": "
+      "%s}}",
+      p1 ? p1 : "null", p2 ? p2 : "null");
+  free(p1);
+  free(p2);
+  ErrorStack *error_stack = error_stack_create();
+  JsonValue *players = json_parse(text, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  free(text);
+  return players;
+}
+
+// The result of applying a games request's books to `config` with `players`,
+// under a claim pinning the book `pinned` (NULL for none).
+static error_code_t apply_books(Config *config, ContributeState *state,
+                                const JsonValue *players, const char *pinned) {
+  ErrorStack *error_stack = error_stack_create();
+  char *assignment =
+      pinned ? get_formatted_string(
+                   "{\"expected_data\": {\"algorithm\": \"sha256\", "
+                   "\"files\": [{\"role\": \"book\", \"name\": \"%s\", "
+                   "\"sha256\": \"ab\"}]}}",
+                   pinned)
+             : string_duplicate("{\"expected_data\": {\"files\": []}}");
+  contribute_state_set_assignment(state, json_parse(assignment, error_stack));
+  assert(error_stack_is_empty(error_stack));
+  free(assignment);
+  config_contribute_apply_opening_books(
+      config, json_object_get(players, "player1"),
+      json_object_get(players, "player2"), state, error_stack);
+  const error_code_t status = error_stack_top(error_stack);
+  error_stack_destroy(error_stack);
+  return status;
+}
+
+// A contribute games task's players open with the book its request names,
+// which its claim pins: the book is loaded and played on each game's first
+// turn by the players that name it. Two books, a book the claim does not pin,
+// and a name that is not one are refused; no book leaves none loaded.
+static void
+test_contribute_opens_with_the_book(const OpeningsDir *openings_dir) {
+  ErrorStack *error_stack = error_stack_create();
+  char *contents = pooled_passes();
+  build_book(openings_dir, contents, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  free(contents);
+
+  const char *settings_path = "opening_book_test_contribute.txt";
+  opening_fixture_write_file(settings_path,
+                             "server https://birdtest.example\n");
+  ThreadControl *thread_control = thread_control_create();
+  ContributeState *state =
+      contribute_state_create(settings_path, thread_control, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+
+  Config *config = opening_fixture_config_create(
+      openings_dir, "-s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
+                    "-threads 1 -gp false -printboards true");
+  const JsonValue *both = book_players("CSW21_ab", "CSW21_ab");
+  assert(apply_books(config, state, both, "CSW21_ab") == ERROR_STATUS_SUCCESS);
+  assert(strings_equal(config_get_opening_book_name(config), "CSW21_ab"));
+  assert(config_get_player_use_book(config, 0));
+  assert(config_get_player_use_book(config, 1));
+  char *command =
+      get_formatted_string("autoplay games %d -seed 11", BOOK_GAMES);
+  char *output = opening_fixture_exec(config, command);
+  free(command);
+  char *first_moves[BOOK_GAMES];
+  assert(printed_moves_of_turn(output, 1, first_moves, BOOK_GAMES) ==
+         BOOK_GAMES);
+  for (int game_idx = 0; game_idx < BOOK_GAMES; game_idx++) {
+    assert(strings_equal(first_moves[game_idx], "pass"));
+    free(first_moves[game_idx]);
+  }
+  free(output);
+
+  const JsonValue *one = book_players(NULL, "CSW21_ab");
+  assert(apply_books(config, state, one, "CSW21_ab") == ERROR_STATUS_SUCCESS);
+  assert(!config_get_player_use_book(config, 0));
+  assert(config_get_player_use_book(config, 1));
+
+  const JsonValue *none = book_players(NULL, NULL);
+  assert(apply_books(config, state, none, NULL) == ERROR_STATUS_SUCCESS);
+  assert(!config_get_player_use_book(config, 0));
+  assert(!config_get_player_use_book(config, 1));
+
+  // Refused, and nothing changed: a book the claim does not pin, two books,
+  // and a name that would leave the data directory.
+  const JsonValue *two = book_players("CSW21_ab", "CSW21_none");
+  const JsonValue *unsafe = book_players("../CSW21_ab", NULL);
+  assert(apply_books(config, state, both, NULL) ==
+         ERROR_STATUS_CONTRIBUTE_SERVER_ERROR);
+  assert(apply_books(config, state, both, "CSW21_none") ==
+         ERROR_STATUS_CONTRIBUTE_SERVER_ERROR);
+  assert(apply_books(config, state, two, "CSW21_ab") ==
+         ERROR_STATUS_CONTRIBUTE_SERVER_ERROR);
+  assert(apply_books(config, state, unsafe, "../CSW21_ab") ==
+         ERROR_STATUS_CONTRIBUTE_SERVER_ERROR);
+  assert(!config_get_player_use_book(config, 0));
+  // A pinned book this machine does not have fails to load.
+  const JsonValue *missing = book_players("CSW21_none", NULL);
+  assert(apply_books(config, state, missing, "CSW21_none") !=
+         ERROR_STATUS_SUCCESS);
+  assert(!config_get_player_use_book(config, 0));
+
+  json_destroy(both);
+  json_destroy(one);
+  json_destroy(none);
+  json_destroy(two);
+  json_destroy(unsafe);
+  json_destroy(missing);
+  config_destroy(config);
+  contribute_state_destroy(state);
+  thread_control_destroy(thread_control);
+  (void)remove(settings_path);
+}
+
 void test_opening_book(void) {
   test_ranker();
   OpeningsDir openings_dir;
@@ -788,6 +916,7 @@ void test_opening_book(void) {
   test_convert(&openings_dir, game);
   test_rgs_shows_the_book(&openings_dir, game);
   test_autoplay_plays_the_book(&openings_dir);
+  test_contribute_opens_with_the_book(&openings_dir);
   game_destroy(game);
   config_destroy(config);
   openings_dir_destroy(&openings_dir);

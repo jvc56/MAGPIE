@@ -677,7 +677,8 @@ static char *tables_test_request(bool use_tables) {
       "\"board_layout\": \"standard15\", \"seed\": \"5\", "
       "\"num_games\": 4, \"capture_positions\": true, "
       "\"capture_first_divergence\": false, \"bingo_bonus\": 50, "
-      "\"sim_cutoff\": 0.005, \"player1\": %s, \"player2\": %s}",
+      "\"sim_cutoff\": 0.005, \"autoplay_static_bag\": 0, "
+      "\"player1\": %s, \"player2\": %s}",
       player, player);
   free(player);
   return request;

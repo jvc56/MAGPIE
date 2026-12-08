@@ -3,7 +3,7 @@
   "job_id": "1d4a7f60-3c1e-4a55-9f2e-2f0f5d9e6a31",
   "job_name": "NWL23 4-ply simmer vs static",
   "max_task_seconds": 3600,
-  "min_magpie_version": "0.1.2",
+  "min_magpie_version": "0.2.0",
   "expected_data": {
     "algorithm": "sha256",
     "files": [
@@ -12,35 +12,55 @@
         "name": "NWL23",
         "path": "lexica/NWL23.kwg",
         "sha256": "3e74af981fdd974e107283f686da0fe4b7ec84ad0d825d444330c338c33b91ba",
-        "tarball_date": "20260925"
+        "tarball_date": "20260925",
+        "bytes": 4719596,
+        "sources": [
+          "/api/worker/input?sha256=3e74af981fdd974e107283f686da0fe4b7ec84ad0d825d444330c338c33b91ba"
+        ]
       },
       {
         "role": "klv",
         "name": "NWL23",
         "path": "lexica/NWL23.klv2",
         "sha256": "37dea945c29c3773eb4cd5a4117f3d3256c8b548cd3bf3b5ce8a219cb5e0a3fa",
-        "tarball_date": "20260925"
+        "tarball_date": "20260925",
+        "bytes": 3667340,
+        "sources": [
+          "/api/worker/input?sha256=37dea945c29c3773eb4cd5a4117f3d3256c8b548cd3bf3b5ce8a219cb5e0a3fa"
+        ]
       },
       {
         "role": "winpct",
         "name": "winpct_english",
         "path": "strategy/winpct_english.csv",
         "sha256": "34c072d285e64973cfa0bd044f4d70f128677578c30993a35d85a5c607bc0417",
-        "tarball_date": "20260925"
+        "tarball_date": "20260925",
+        "bytes": 397459,
+        "sources": [
+          "/api/worker/input?sha256=34c072d285e64973cfa0bd044f4d70f128677578c30993a35d85a5c607bc0417"
+        ]
       },
       {
         "role": "letterdist",
         "name": "english",
         "path": "letterdistributions/english.csv",
         "sha256": "e698ce0b93e025daccd3390107a914d74581c4603de38df65131768b1c6f9102",
-        "tarball_date": "20260925"
+        "tarball_date": "20260925",
+        "bytes": 489,
+        "sources": [
+          "/api/worker/input?sha256=e698ce0b93e025daccd3390107a914d74581c4603de38df65131768b1c6f9102"
+        ]
       },
       {
         "role": "layout",
         "name": "standard15",
         "path": "layouts/standard15.txt",
         "sha256": "c1a81c35a7730f64abcca23c8c56cc872e892a68f95289a4189b373c8cc5a01f",
-        "tarball_date": "20260925"
+        "tarball_date": "20260925",
+        "bytes": 244,
+        "sources": [
+          "/api/worker/input?sha256=c1a81c35a7730f64abcca23c8c56cc872e892a68f95289a4189b373c8cc5a01f"
+        ]
       }
     ],
     "derived": [
@@ -82,6 +102,7 @@
     "bingo_bonus": 50,
     "sim_cutoff": 0.005,
     "threading_mode": "igp",
+    "autoplay_static_bag": 10,
     "player1": {
       "name": "simmer-NWL23-4ply@20260925",
       "recorder_type": "best",
@@ -118,7 +139,71 @@
       "peg_nested": null,
       "peg_nested_cand_caps": null,
       "peg_nested_max_depth": null,
-      "peg_nested_strides": null
+      "peg_nested_strides": null,
+      "sim_finish": true,
+      "lamc": {
+        "enabled": true,
+        "pool_size": 16,
+        "keep": 4,
+        "seed_plays": 12,
+        "shallow_samples": 4,
+        "max_rounds": 24,
+        "stable_rounds": 3,
+        "explore_share": 0.3,
+        "max_universe": 100000,
+        "max_evaluated": 256,
+        "max_bag": 1000,
+        "num_finalists": 0,
+        "static_finalists": 10,
+        "refine": true,
+        "skip_twins": true,
+        "length_scale": 1.5,
+        "ucb_beta": 1.0,
+        "features": [
+          "score",
+          "leave",
+          "tiles",
+          "type",
+          "bagafter",
+          "leaveshape",
+          "location",
+          "direction",
+          "premium",
+          "perimeter"
+        ]
+      },
+      "rlamc": {
+        "enabled": true,
+        "depth": 2,
+        "pre_endgame": true,
+        "levels": [
+          {
+            "last_ply": 1,
+            "num_candidates": 6,
+            "num_samples": 4,
+            "horizon_plies": 5,
+            "margin": 30,
+            "decision_cache": true,
+            "search": "lamc",
+            "pool_size": 8,
+            "rounds": 3,
+            "finish": true
+          },
+          {
+            "last_ply": 0,
+            "num_candidates": 4,
+            "num_samples": 4,
+            "horizon_plies": 2,
+            "margin": 30,
+            "decision_cache": false,
+            "search": "topk",
+            "pool_size": 8,
+            "rounds": 3,
+            "finish": false
+          }
+        ]
+      },
+      "opening_book": null
     },
     "player2": {
       "name": "static-NWL23@20260925",
@@ -171,7 +256,11 @@
         1,
         5,
         7
-      ]
+      ],
+      "sim_finish": null,
+      "lamc": null,
+      "rlamc": null,
+      "opening_book": null
     }
   }
 }
