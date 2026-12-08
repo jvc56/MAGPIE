@@ -53,6 +53,10 @@ enum {
   INFERENCE_STEER_DEFAULT_ROLLOUTS = 60,
   INFERENCE_STEER_MAX_RACKS = 4000,
   INFERENCE_STEER_MAX_ROLLOUTS = 10000,
+  // The most tiles in the bag before a play for its inference to be steered
+  // by default, and the most the limit can be set to, which no bag reaches.
+  INFERENCE_STEER_DEFAULT_MAX_BAG = 20,
+  INFERENCE_STEER_MAX_MAX_BAG = 1000,
   // A rack's plays that are rolled out: its best by static equity, and the
   // play made when it is not among them.
   INFERENCE_STEER_TOP_PLAYS = 10,

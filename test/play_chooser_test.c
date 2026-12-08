@@ -3,6 +3,7 @@
 #include "../src/compat/ctime.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/game_history_defs.h"
+#include "../src/def/inference_defs.h"
 #include "../src/def/peg_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
@@ -10,6 +11,7 @@
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
 #include "../src/ent/game_timer.h"
+#include "../src/ent/inference_args.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
@@ -411,6 +413,93 @@ static void test_keep_phony_for_triple_triple(void) {
 
   play_chooser_destroy(play_chooser);
   validated_moves_destroy(vms);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+// A simming chooser told of the opponent's play infers the tiles they kept
+// before it sims, and one not told of it, or told of a pass, does not.
+static void test_sim_inference(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/7FOLD4/15/15/15/15/15/15/15 "
+              "AEINRST/DEGUUVW 0/0 0 -lex CSW21;");
+  Game *game = config_get_game(config);
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+
+  PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_SIM,
+      .endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+      .sim_plies = 2,
+      .sim_max_candidates = 5,
+      .fixed_seconds_per_move = 0.2,
+      .win_pcts = win_pcts,
+      .num_threads = 1,
+      .sim_use_inference = true,
+      .sim_inference_carry = true,
+      .seed = 42,
+  };
+  infer_args_fill(&strategy.sim_inference_args, 0, int_to_equity(20), NULL,
+                  NULL, 1, 0, 0, NULL, false, true, 0, 0, 0, NULL, NULL, NULL);
+  strategy.sim_inference_args.temperature = int_to_equity(2);
+  // Steered by a small simulation, whatever the bag.
+  strategy.sim_inference_args.steer_racks = 20;
+  strategy.sim_inference_args.steer_rollouts = 2;
+  strategy.sim_inference_args.steer_max_bag = INFERENCE_STEER_MAX_MAX_BAG;
+  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  play_chooser_benchmark_reset();
+  PlayChooserBenchmarkStats stats;
+  MoveList *move_list = move_list_create(1);
+  Game *game_before_move = game_duplicate(game);
+  Move previous_move;
+  Move our_move;
+
+  // Two plays of the first player, each inferred from by the second player's
+  // chooser. The second inference carries over from the first.
+  for (int turn_idx = 0; turn_idx < 4; turn_idx++) {
+    game_copy(game_before_move, game);
+    move_copy(&previous_move, get_top_equity_move(game, move_list));
+    assert(move_get_type(&previous_move) == GAME_EVENT_TILE_PLACEMENT_MOVE);
+    play_move(&previous_move, game, NULL);
+    if (turn_idx % 2 == 1) {
+      continue;
+    }
+    play_chooser_set_previous_move(play_chooser, game_before_move,
+                                   &previous_move);
+    play_chooser_choose_move(play_chooser, game, &our_move, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    play_chooser_benchmark_get(&stats);
+    assert(stats.sim_inferences == (uint64_t)(turn_idx / 2 + 1));
+    assert(stats.sim_calls == stats.sim_inferences);
+  }
+
+  // Not told of the opponent's play, the chooser sims without inferring.
+  play_chooser_choose_move(play_chooser, game, &our_move, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  play_chooser_benchmark_get(&stats);
+  assert(stats.sim_inferences == 2);
+  assert(stats.sim_calls == 3);
+
+  // A pass gives nothing to infer from.
+  game_copy(game_before_move, game);
+  move_set_as_pass(&previous_move);
+  play_chooser_set_previous_move(play_chooser, game_before_move,
+                                 &previous_move);
+  play_chooser_choose_move(play_chooser, game, &our_move, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  play_chooser_benchmark_get(&stats);
+  assert(stats.sim_inferences == 2);
+  assert(stats.sim_calls == 4);
+
+  play_chooser_benchmark_stop();
+  game_destroy(game_before_move);
+  move_list_destroy(move_list);
+  play_chooser_destroy(play_chooser);
+  win_pct_destroy(win_pcts);
   error_stack_destroy(error_stack);
   config_destroy(config);
 }
@@ -1138,6 +1227,7 @@ void test_play_chooser(void) {
   test_game_timer();
   test_play_chooser_clock_budget();
   test_play_chooser_fixed_short_budget();
+  test_sim_inference();
   test_keep_phony_for_triple_triple();
   test_challenge_off_blocks_bingo();
   test_endgame_keep_phony_for_only_q_play();

@@ -38,10 +38,12 @@ typedef struct InferenceArgs {
   // for none. Owned by the caller, and kept from one inference to the next.
   InferenceCarry *carry;
   // Sim steering of a softmax inference of a tile placement (see
-  // inference_steer.h): the number of racks sampled, or 0 for none, and the
-  // rollouts of each of a rack's plays. It needs target_move.
+  // inference_steer.h): the number of racks sampled, or 0 for none, the
+  // rollouts of each of a rack's plays, and the most tiles the bag can hold
+  // before the play for its inference to be steered. It needs target_move.
   int steer_racks;
   int steer_rollouts;
+  int steer_max_bag;
   const Move *target_move;
   Rack *target_played_tiles;
   Rack *target_known_rack;
@@ -73,6 +75,7 @@ infer_args_fill(InferenceArgs *args, int leave_list_capacity, Equity eq_margin,
   args->carry = NULL;
   args->steer_racks = 0;
   args->steer_rollouts = 0;
+  args->steer_max_bag = 0;
   args->target_move = NULL;
   args->target_played_tiles = target_played_tiles;
   args->target_known_rack = target_known_rack;

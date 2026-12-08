@@ -987,6 +987,8 @@ void inference_reset(Inference *inference, const Game *game,
   inference_results_reset(inference->results, inference->leave_list_capacity,
                           inference->ld_size);
 
+  // A caller may make a thread control for each inference.
+  inference->thread_control = args->thread_control;
   complete_inference_setup(inference, args);
 }
 
@@ -1641,7 +1643,8 @@ static uint64_t inference_get_steer_seed(const InferenceArgs *args,
 // Fits the model of the inference the workers are set up for, when it is
 // steered, and points them at it. Only a softmax inference of a tile
 // placement that kept some tiles and drew some is steered, and only when the
-// play itself is known and not just its tiles.
+// play itself is known and not just its tiles, and the bag before it held no
+// more than the args' limit.
 static void inference_ctx_set_loss_model(InferenceCtx *ctx,
                                          const InferenceArgs *args) {
   const Inference *first = ctx->worker_inferences[0];
@@ -1650,7 +1653,8 @@ static void inference_ctx_set_loss_model(InferenceCtx *ctx,
       move_get_type(args->target_move) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
       first->target_number_of_tiles_exchanged == 0 &&
       first->target_tiles_played < (RACK_SIZE) && first->temperature > 0 &&
-      game_get_real_bag_size(ctx->game) > 0) {
+      game_get_real_bag_size(ctx->game) > 0 &&
+      game_get_real_bag_size(ctx->game) <= args->steer_max_bag) {
     if (ctx->loss_model == NULL) {
       ctx->loss_model = malloc_or_die(sizeof(InferenceLossModel));
     }
@@ -1728,6 +1732,7 @@ static uint64_t inference_get_carry_key(const InferenceArgs *args,
   key = carry_key_mix(key, (uint64_t)(int64_t)args->equity_margin);
   key = carry_key_mix(key, (uint64_t)args->steer_racks);
   key = carry_key_mix(key, (uint64_t)args->steer_rollouts);
+  key = carry_key_mix(key, (uint64_t)args->steer_max_bag);
   // The temperatures themselves, as a table of the same name can be loaded
   // again with other values.
   const InferenceTemperatures *temperatures =

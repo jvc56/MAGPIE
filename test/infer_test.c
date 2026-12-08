@@ -1948,7 +1948,7 @@ get_inferred_leaves_string(const Config *config,
 static Config *create_carry_test_config(bool inference_carry) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-numplays 50 -threads 1 -inftemp 2 -ima 20");
+      "-numplays 50 -threads 1 -inftemp 2 -ima 20 -isteer false");
   load_and_exec_config_or_die(config, inference_carry ? "set -icarry true"
                                                       : "set -icarry false");
   load_and_exec_config_or_die(config,
@@ -2221,14 +2221,19 @@ static void test_inference_carry_tables(void) {
 
 // The leaves inferred as get_carry_test_leaves infers them, by a config that
 // steers its inferences with a small sample when inference_steer is set.
-static char *get_steer_test_leaves(bool inference_carry, bool inference_steer,
+// steer_max_bag is the most tiles in the bag for a play to be steered, or 0
+// for no steering.
+static char *get_steer_test_leaves(bool inference_carry, int steer_max_bag,
                                    const int *earlier_events,
                                    int num_events_to_play) {
   Config *config = create_carry_test_config(inference_carry);
-  load_and_exec_config_or_die(
-      config, inference_steer
-                  ? "set -isteer true -isteerracks 60 -isteerrollouts 3"
-                  : "set -isteer false");
+  if (steer_max_bag > 0) {
+    char *steer_command = get_formatted_string(
+        "set -isteer true -isteerracks 60 -isteerrollouts 3 -isteerbag %d",
+        steer_max_bag);
+    load_and_exec_config_or_die(config, steer_command);
+    free(steer_command);
+  }
   InferenceResults *inference_results = inference_results_create(NULL);
   for (int earlier_idx = 0; earlier_events[earlier_idx] >= 0; earlier_idx++) {
     const error_code_t earlier_status = infer_for_test_with_history(
@@ -2377,20 +2382,43 @@ static void test_infer_steer(void) {
   const int events_8_and_10[] = {8, 10, -1};
   // Steering changes the inference of a tile placement, the same way each
   // time.
-  char *lido_static = get_steer_test_leaves(false, false, no_events, 12);
-  char *lido_steered = get_steer_test_leaves(false, true, no_events, 12);
-  char *lido_steered_again = get_steer_test_leaves(false, true, no_events, 12);
+  char *lido_static = get_steer_test_leaves(false, 0, no_events, 12);
+  char *lido_steered =
+      get_steer_test_leaves(false, INFERENCE_STEER_MAX_MAX_BAG, no_events, 12);
+  char *lido_steered_again =
+      get_steer_test_leaves(false, INFERENCE_STEER_MAX_MAX_BAG, no_events, 12);
   assert(!strings_equal(lido_static, lido_steered));
   assert_strings_equal(lido_steered, lido_steered_again);
+  // Only a play made with no more tiles in the bag than the limit is
+  // steered.
+  Config *bag_config = create_carry_test_config(false);
+  Game *bag_game = game_duplicate(config_get_game(bag_config));
+  ErrorStack *bag_error_stack = error_stack_create();
+  game_play_n_events(config_get_game_history(bag_config), bag_game, 11, false,
+                     bag_error_stack);
+  assert(error_stack_is_empty(bag_error_stack));
+  error_stack_destroy(bag_error_stack);
+  const int lido_bag = game_get_real_bag_size(bag_game);
+  game_destroy(bag_game);
+  config_destroy(bag_config);
+  assert(lido_bag > 1);
+  char *lido_at_limit = get_steer_test_leaves(false, lido_bag, no_events, 12);
+  char *lido_over_limit =
+      get_steer_test_leaves(false, lido_bag - 1, no_events, 12);
+  assert_strings_equal(lido_steered, lido_at_limit);
+  assert_strings_equal(lido_static, lido_over_limit);
+  free(lido_at_limit);
+  free(lido_over_limit);
   free(lido_static);
   free(lido_steered);
   free(lido_steered_again);
 
   // With carry-over, the earlier plays are steered too, and the result does
   // not depend on which of them were inferred before.
-  char *lido_carried = get_steer_test_leaves(true, true, no_events, 12);
-  char *lido_carried_stepped =
-      get_steer_test_leaves(true, true, events_8_and_10, 12);
+  char *lido_carried =
+      get_steer_test_leaves(true, INFERENCE_STEER_MAX_MAX_BAG, no_events, 12);
+  char *lido_carried_stepped = get_steer_test_leaves(
+      true, INFERENCE_STEER_MAX_MAX_BAG, events_8_and_10, 12);
   assert_strings_equal(lido_carried, lido_carried_stepped);
   free(lido_carried);
   free(lido_carried_stepped);
@@ -2402,9 +2430,9 @@ static void test_infer_steer(void) {
   assert(exchange_events > 0);
   config_destroy(config);
   char *exchange_static =
-      get_steer_test_leaves(false, false, no_events, exchange_events);
-  char *exchange_steered =
-      get_steer_test_leaves(false, true, no_events, exchange_events);
+      get_steer_test_leaves(false, 0, no_events, exchange_events);
+  char *exchange_steered = get_steer_test_leaves(
+      false, INFERENCE_STEER_MAX_MAX_BAG, no_events, exchange_events);
   assert_strings_equal(exchange_static, exchange_steered);
   free(exchange_static);
   free(exchange_steered);
@@ -2415,7 +2443,8 @@ static void test_infer_steer(void) {
     config = create_carry_test_config(false);
     load_and_exec_config_or_die(
         config, steer_idx == 1 ? "set -inftemp 0 -ima 5 -isteer true "
-                                 "-isteerracks 60 -isteerrollouts 3"
+                                 "-isteerracks 60 -isteerrollouts 3 "
+                                 "-isteerbag 1000"
                                : "set -inftemp 0 -ima 5");
     InferenceResults *inference_results = inference_results_create(NULL);
     const error_code_t status =

@@ -112,6 +112,7 @@ static const HelpOptionRow inference_rows[] = {
     HELP_ROW(INFERENCE_STEER),
     HELP_ROW(INFERENCE_STEER_RACKS),
     HELP_ROW(INFERENCE_STEER_ROLLOUTS),
+    HELP_ROW(INFERENCE_STEER_BAG),
 };
 
 static const HelpOptionRow endgame_rows[] = {

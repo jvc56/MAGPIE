@@ -174,36 +174,56 @@ place of its static loss. Racks whose static loss is above 40 points are left
 out of the fit and keep their static loss, and a simulated loss counts as at
 most 40.
 
-`-isteer true` turns it on; it is off by default. Only a softmax inference of
-a tile placement that keeps some tiles and draws some is steered, and only
-when the play itself is known and not just its tiles: an inference from a
-game history, and autoplay's. An exchange, an inference with a hard margin
-and one given the tiles directly (`infer <player> <tiles> ...`) are inferred
-as without it. When fewer than eight sampled racks can be fitted, the
-inference is not steered. With carry-over, a steered inference writes its
-steered weights to the table, and the earlier plays that a game history's
-inference infers first are steered too. The sample's draws are seeded from
-the position and the play, so the same play is always inferred the same way,
-on any number of threads.
+It is on by default (`-isteer false` turns it off) for a play made with
+`-isteerbag` tiles or fewer in the bag, 20 by default. Only a softmax
+inference of a tile placement that keeps some tiles and draws some is
+steered, and only when the play itself is known and not just its tiles: an
+inference from a game history, autoplay's, and the play chooser's. An
+exchange, an inference with a hard margin and one given the tiles directly
+(`infer <player> <tiles> ...`) are inferred as without it. When fewer than
+eight sampled racks can be fitted, the inference is not steered. With
+carry-over, a steered inference writes its steered weights to the table, and
+the earlier plays that a game history's inference infers first are steered
+too, each by its own bag. The sample's draws are seeded from the position
+and the play, so the same play is always inferred the same way, on any
+number of threads.
 
 Steering adds a fixed time to each steered inference, in proportion to the
-number of racks times the number of rollouts: with the default 500 racks and
-60 rollouts, about 1.5 seconds on the 18 threads of an M5 Max, and several
-seconds on a machine with 8 to 10 threads. A game history's inference that first
-infers earlier plays pays it for each of them. With `-isteer false` the
-results are those of an inference without the option.
+number of racks times the number of rollouts. With the default 500 racks and
+60 rollouts that is about 0.7 seconds on the 18 threads of an M5 Max, about
+2.6 seconds on the 8 threads of an M2, and 10 seconds or more on one thread.
+A game history's inference that first infers earlier plays pays it for each
+of them that is steered: a first inference late in a game took 3 seconds on
+18 threads and 41 seconds on one. A player short of threads or time should
+turn it off or lower `-isteerracks` and `-isteerrollouts`; smaller samples
+have not been evaluated. With `-isteer false` the results are those of an
+inference without the option.
 
-It is off by default because it has not been shown to help. In the decision
-test of carry-over above, the table with carry-over and steering against the
-table with carry-over alone was +0.009 ±0.011 win percentage points per
-decision (equity +0.040 ±0.026 points), and against the table alone given
-four times the simulation iterations, which took about a third longer,
-+0.013 ±0.012. Steering lowered the log-probability given to the tiles really
-kept by 0.07 ±0.04 nats over the 4,281 inferences of one machine's 289
-games: it raised it with 13 or fewer tiles in the bag (+0.16 ±0.05) and
-lowered it with more than 50 (-0.20 ±0.07). The sample is also noisy: the
+The limit of 20 tiles is where steering measurably sharpens the inference.
+Over the 8,011 inferences of 1,499 games on three machines, steered only
+with 30 or fewer tiles in the bag before the play, the log-probability given
+to the tiles really kept rose by 0.10 ±0.02 nats over carry-over alone:
+
+| Bag before the play | Inferences | Nats | Win pp per decision |
+| ------------------- | ---------- | ---- | ------------------- |
+| 1 to 7 | 1,510 | +0.18 ±0.05 | +0.02 ±0.16 |
+| 8 to 13 | 1,815 | +0.16 ±0.04 | +0.09 ±0.11 |
+| 14 to 20 | 2,012 | +0.09 ±0.03 | +0.04 ±0.04 |
+| 21 to 30 | 2,674 | +0.02 ±0.03 | +0.02 ±0.03 |
+
+In an earlier run that steered every play it lowered the log-probability
+with more tiles in the bag: -0.06 ±0.07 nats from 31 to 50 tiles and -0.19
+±0.07 above 50. The last column is the decision test of carry-over above,
+for the decision that follows each inference: the change in win percentage
+points when the play chosen with the steered inference replaces the play
+chosen with carry-over alone. Over all 9,604 decisions of those games it was
++0.035 ±0.036 win percentage points (equity +0.13 ±0.07 points). So the
+inference is better late in the game, and the gain in play that follows from
+it is small and not yet separated from zero. The sample is also noisy: the
 same inference steered with another seed moves the probability of the true
-tiles by 0.22 nats in the median. Those tests ran the research
-implementation (`research/inference-partial-m5`); on 222 positions this one
-gave the same static results and steered results that agree with it on
-average (+0.02 ±0.07 nats), differing position by position as two seeds do.
+tiles by 0.22 nats in the median.
+
+Those tests ran the research implementation
+(`research/inference-partial-m5`); on 222 positions this one gave the same
+static results and steered results that agree with it on average (+0.02
+±0.07 nats), differing position by position as two seeds do.
