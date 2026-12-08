@@ -113,7 +113,6 @@ jobs:
             exe="magpie-$version-windows-$name.exe"
             mv bin/magpie.exe "release/$exe"
             mv bin/magpie_test.exe "release/magpie_test-windows-$name.exe"
-            (cd release && sha256sum "$exe" > "$exe.sha256")
           done
 
       - uses: actions/upload-artifact@v4
@@ -249,17 +248,6 @@ jobs:
           & "$env:RUNNER_TEMP\inno-setup\ISCC.exe" -qp "-DMagpieVersion=$env:version" "-DReleaseDir=$env:GITHUB_WORKSPACE\release" "-O$env:GITHUB_WORKSPACE\installer" windows\magpie.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE" }
 
-      # In the build job's format, `<hash>  <name>`.
-      - name: Checksum the installer
-        shell: bash
-        env:
-          version: ${{ needs.build.outputs.version }}
-        run: |
-          cd installer
-          setup="magpie-$version-windows-setup.exe"
-          printf '%s  %s\n' "$(sha256sum < "$setup" | cut -d' ' -f1)" "$setup" > "$setup.sha256"
-          cat "$setup.sha256"
-
       - uses: actions/upload-artifact@v4
         with:
           name: installer
@@ -380,7 +368,7 @@ jobs:
           assets=()
           for name in x64 arm64 setup; do
             exe="release/magpie-${tag#v}-windows-$name.exe"
-            assets+=("$exe" "$exe.sha256")
+            assets+=("$exe")
           done
           gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create "$tag" -R "$GITHUB_REPOSITORY" --prerelease --title "$tag" \
