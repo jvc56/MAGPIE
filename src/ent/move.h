@@ -730,6 +730,14 @@ static inline void move_list_sort_moves(MoveList *ml) {
   ml->count = number_of_moves;
 }
 
+// Appends `move` after the list's moves without reordering them, for a list
+// kept in an order its caller gives (the opening book's). Assumes the list
+// has room for it.
+static inline void move_list_append_move(MoveList *ml, const Move *move) {
+  move_copy(ml->moves[ml->count], move);
+  ml->count++;
+}
+
 // Assumes the move list is sorted and has enough capacity to accept
 // an additional move
 static inline void move_list_add_move_to_sorted_list(MoveList *ml,

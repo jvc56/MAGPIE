@@ -54,8 +54,9 @@ typedef struct DataFetchChunk {
   const char *sha256;
 } DataFetchChunk;
 
-// The chunks of data-DATA_FETCH_VERSION.tgz, in order. Update with
-// DATA_FETCH_VERSION (sha256sum data-<version>.tgz.*).
+// The chunks of data-DATA_FETCH_VERSION.tgz at MAGPIE-DATA commit
+// DATA_FETCH_COMMIT, in order. Update with either (sha256sum
+// data-<version>.tgz.* at that commit).
 static const DataFetchChunk data_fetch_chunks[] = {
     {"aa", 41943040,
      "2e38a2e8ca09d2a49738bbcc85f6a274d5b2dd5f540421a37f4fd40ef6fab7c1"},

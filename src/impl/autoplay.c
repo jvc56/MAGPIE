@@ -24,12 +24,14 @@
 #include "../ent/game.h"
 #include "../ent/game_timer.h"
 #include "../ent/inference_args.h"
+#include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_temperatures.h"
 #include "../ent/klv.h"
 #include "../ent/klv_csv.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
+#include "../ent/opening_book.h"
 #include "../ent/pat.h"
 #include "../ent/pat_features.h"
 #include "../ent/pat_file.h"
@@ -561,6 +563,9 @@ typedef struct AutoplayWorker {
   // forced pass) runs none, and sim_results still holds the last simulation
   // this worker ran -- another turn's, or another game's.
   bool turn_was_simmed;
+  // Whether the player on turn played the book this turn (-book1, -book2),
+  // which is no analysis: the positions recorder skips the turn.
+  bool turn_was_book;
   // Whether the positions recorder is active for this run. A static player
   // otherwise only ever ranks the one move it plays; this asks it to keep the
   // whole ranked list instead, the same way a simming player already does.
@@ -635,6 +640,7 @@ AutoplayWorker *autoplay_worker_create(const AutoplayArgs *args,
   autoplay_worker->solver_ctx = NULL;
   autoplay_worker->turn_was_solved = false;
   autoplay_worker->turn_was_simmed = false;
+  autoplay_worker->turn_was_book = false;
 
   const bool any_player_sims =
       ap_args->p1_sim_args.num_plies > 0 || ap_args->p2_sim_args.num_plies > 0;
@@ -843,6 +849,10 @@ typedef struct GameRunner {
   // Used for inference args in autoplay with
   // inference
   Game *game_one_move_behind;
+  // The carry-over of this game's inferences, or NULL when no player infers
+  // or carry-over is off. Reset when the game starts, and a player's table
+  // is dropped when a play of theirs goes by that no inference saw.
+  InferenceCarry *inference_carry;
   Move previous_move;
   Move play_chooser_move;
   // PAT training (AUTOPLAY_TYPE_PAT_GEN): observations
@@ -860,6 +870,11 @@ typedef struct GameRunner {
   // and its static equity in points.
   int opening_tiles;
   double opening_equity;
+  // The opening book each player plays from on turn 0, or NULL for a player
+  // without the book; autoplay checked that it was made for this game. The
+  // book play, once chosen, is held in book_move.
+  const OpeningBook *books[2];
+  Move book_move;
 } GameRunner;
 
 static void game_runner_destroy_play_choosers(GameRunner *game_runner) {
@@ -878,13 +893,21 @@ GameRunner *game_runner_create(AutoplayWorker *autoplay_worker) {
       cross_set_cache_create(CROSS_SET_CACHE_INDEX_BITS);
   game_set_cross_set_cache(game_runner->game, game_runner->cross_set_cache);
   game_runner->game_one_move_behind = NULL;
+  game_runner->inference_carry = NULL;
   if (args->p1_sim_args.use_inference || args->p2_sim_args.use_inference) {
     game_runner->game_one_move_behind = game_create(args->game_args);
+    if (args->inference_carry) {
+      game_runner->inference_carry = inference_carry_create();
+    }
   }
   game_runner->pair_game_number =
       0; // Will be set in game_runner_start if using pairs
   game_runner->play_choosers[0] = NULL;
   game_runner->play_choosers[1] = NULL;
+  for (int player_index = 0; player_index < 2; player_index++) {
+    game_runner->books[player_index] =
+        args->use_book[player_index] ? args->opening_book : NULL;
+  }
   game_timer_reset(&game_runner->game_timer, 0.0);
   game_runner->timing = (AutoplayGameTiming){0};
   return game_runner;
@@ -898,6 +921,7 @@ void game_runner_destroy(GameRunner *game_runner) {
   game_destroy(game_runner->game);
   cross_set_cache_destroy(game_runner->cross_set_cache);
   game_destroy(game_runner->game_one_move_behind);
+  inference_carry_destroy(game_runner->inference_carry);
   free(game_runner);
 }
 
@@ -943,6 +967,9 @@ void game_runner_start(AutoplayWorker *autoplay_worker, GameRunner *game_runner,
     game_seed(game_one_move_behind, iter_output->seed);
     game_set_starting_player_index(game_one_move_behind, starting_player_index);
     draw_starting_racks(game_one_move_behind);
+  }
+  if (game_runner->inference_carry) {
+    inference_carry_reset(game_runner->inference_carry);
   }
 
   game_runner->turn_number = 0;
@@ -1036,6 +1063,7 @@ const Move *game_runner_get_top_simming_move(AutoplayWorker *autoplay_worker,
     infer_args->temperature = temperature;
     infer_args->temperatures[0] = temperatures[0];
     infer_args->temperatures[1] = temperatures[1];
+    infer_args->carry = game_runner->inference_carry;
     if (move_get_type(&game_runner->previous_move) ==
         GAME_EVENT_TILE_PLACEMENT_MOVE) {
       infer_args->target_move = &game_runner->previous_move;
@@ -1072,12 +1100,54 @@ const Move *game_runner_get_top_simming_move(AutoplayWorker *autoplay_worker,
   return move;
 }
 
+// The opening book's best play for the rack of the player on turn, with the
+// equity a static player gives it: its score plus the player's leave value.
+// False when the player has no book or the book has no play for the rack.
+static bool game_runner_get_book_move(GameRunner *game_runner,
+                                      int player_index) {
+  const OpeningBook *book = game_runner->books[player_index];
+  if (book == NULL) {
+    return false;
+  }
+  const Game *game = game_runner->game;
+  const Player *player = game_get_player(game, player_index);
+  const Rack *rack = player_get_rack(player);
+  if (board_get_tiles_played(game_get_board(game)) != 0 ||
+      rack_get_total_letters(rack) != RACK_SIZE) {
+    return false;
+  }
+  const OpeningBookRecord *record =
+      opening_book_lookup(book, game_get_ld(game), rack);
+  Move *move = &game_runner->book_move;
+  if (record == NULL ||
+      !opening_book_move_decode(opening_book_record_get_move(record, 0), rack,
+                                move)) {
+    return false;
+  }
+  if (move_get_type(move) != GAME_EVENT_PASS) {
+    Rack leave;
+    get_leave_for_move(move, game, &leave);
+    move_set_equity(move,
+                    move_get_score(move) +
+                        klv_get_leave_value(player_get_klv(player), &leave));
+  }
+  return true;
+}
+
 static const Move *game_runner_choose_best_move(AutoplayWorker *autoplay_worker,
                                                 GameRunner *game_runner) {
   autoplay_worker->turn_was_solved = false;
   autoplay_worker->turn_was_simmed = false;
+  autoplay_worker->turn_was_book = false;
   const int player_on_turn_index =
       game_get_player_on_turn_index(game_runner->game);
+  // The book's play for the opening rack, which the simulations it comes from
+  // measured only on the first turn of a game.
+  if (game_runner->turn_number == 0 &&
+      game_runner_get_book_move(game_runner, player_on_turn_index)) {
+    autoplay_worker->turn_was_book = true;
+    return &game_runner->book_move;
+  }
   // The player's own static play, as with no sim: by its sort type, and
   // recording every play when positions are captured.
   if (autoplay_worker->args.static_until_bag > 0 &&
@@ -1209,8 +1279,13 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
     // Set the rack to the rare leave
     rack_copy(player_rack, &rare_rack_or_move_leave);
 
+    // The forced rack's move is not the one played, so an inference made
+    // for it must leave the carry-over to the inference for the real rack.
+    InferenceCarry *inference_carry = game_runner->inference_carry;
+    game_runner->inference_carry = NULL;
     const Move *forced_move =
         game_runner_get_best_move(autoplay_worker, game_runner);
+    game_runner->inference_carry = inference_carry;
     // A forced rack is under no obligation to have a legal play, and a
     // pass's equity is a sentinel value that can't be recorded, so passes
     // are skipped entirely here. This is more likely than usual when
@@ -1302,6 +1377,14 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
       simmed_this_turn && sim_args_for_player->use_inference &&
       game_runner->turn_number > 0 &&
       move_get_type(&game_runner->previous_move) != GAME_EVENT_PASS;
+  if (game_runner->inference_carry && !inferred_this_turn &&
+      game_runner->turn_number > 0 &&
+      move_get_type(&game_runner->previous_move) != GAME_EVENT_PASS) {
+    // The opponent's play went by without an inference, so their table is
+    // of the play before it and no longer applies.
+    inference_carry_break(game_runner->inference_carry,
+                          1 - game_get_player_on_turn_index(game_runner->game));
+  }
   // The move list holds the candidates this turn; it is reused next turn, so a
   // recorder that keeps them must copy.
   autoplay_results_add_move(
@@ -1310,8 +1393,10 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
       // played; game_runner->previous_move is stale/uninitialized before that.
       game_runner->turn_number > 0 ? &game_runner->previous_move : NULL,
       &rare_rack_or_move_leave,
-      autoplay_worker
-          ->move_lists[game_get_player_on_turn_index(game_runner->game)],
+      autoplay_worker->turn_was_book
+          ? NULL
+          : autoplay_worker
+                ->move_lists[game_get_player_on_turn_index(game_runner->game)],
       simmed_this_turn ? autoplay_worker->sim_results : NULL,
       inferred_this_turn ? autoplay_worker->inference_results : NULL,
       autoplay_worker->turn_was_solved
@@ -1739,6 +1824,44 @@ void valid_autoplay_results_options(const AutoplayResults *autoplay_results,
   }
 }
 
+// A player with the book (-book1, -book2) needs an opening book (-obook) made
+// for this game. Checked once here: the check hashes the lexicon's word graph
+// and the board.
+static void autoplay_check_books(const AutoplayArgs *args,
+                                 ErrorStack *error_stack) {
+  if (!args->use_book[0] && !args->use_book[1]) {
+    return;
+  }
+  if (args->type != AUTOPLAY_TYPE_DEFAULT) {
+    error_stack_push(error_stack, ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS,
+                     string_duplicate("the book (-book) plays only in autoplay "
+                                      "games, not in leave or PAT generation"));
+    return;
+  }
+  if (args->opening_book == NULL) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS,
+        string_duplicate("the book (-book) plays from an opening book, but "
+                         "none is loaded (-obook <name>)"));
+    return;
+  }
+  Game *game = game_create(args->game_args);
+  for (int player_index = 0; player_index < 2; player_index++) {
+    if (args->use_book[player_index] &&
+        !opening_book_matches_game(args->opening_book, game, player_index)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS,
+          get_formatted_string(
+              "player %d plays the book (-book%d), but the opening book %s "
+              "was made for another lexicon, board, bingo bonus or variant",
+              player_index + 1, player_index + 1,
+              opening_book_get_name(args->opening_book)));
+      break;
+    }
+  }
+  game_destroy(game);
+}
+
 int autoplay_solver_num_threads(int total_num_threads,
                                 int num_concurrent_games) {
   if (num_concurrent_games < 1) {
@@ -1751,6 +1874,10 @@ int autoplay_solver_num_threads(int total_num_threads,
 void autoplay(const AutoplayArgs *args, AutoplayResults *autoplay_results,
               ErrorStack *error_stack) {
   valid_autoplay_results_options(autoplay_results, args, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  autoplay_check_books(args, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }

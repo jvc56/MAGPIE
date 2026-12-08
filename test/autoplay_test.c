@@ -564,6 +564,12 @@ void test_autoplay_sim(void) {
   load_and_exec_config_or_die(config,
                               "autoplay games 2 -seed 3 -mtmode igp -np1 3 "
                               "-np2 2 -plies 2 -gp true ");
+  // Softmax inferences, which carry over between a player's turns. The two
+  // games of a pair are played a move at a time in turn, each with its own
+  // carry-over.
+  load_and_exec_config_or_die(
+      config, "autoplay games 1 -seed 4 -mtmode igp -sinfer true -inftemp 2 "
+              "-ima 20 -icarry true -gp true");
   config_destroy(config);
 }
 
