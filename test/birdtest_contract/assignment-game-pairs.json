@@ -55,7 +55,8 @@
       "peg_nested_strides": null,
       "sim_finish": null,
       "lamc": null,
-      "rlamc": null
+      "rlamc": null,
+      "opening_book": null
     },
     "player2": {
       "name": "e2e-wordmap-score",
@@ -96,7 +97,8 @@
       "peg_nested_strides": null,
       "sim_finish": null,
       "lamc": null,
-      "rlamc": null
+      "rlamc": null,
+      "opening_book": null
     }
   },
   "min_magpie_version": "0.1.3",

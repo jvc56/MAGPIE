@@ -373,6 +373,11 @@ static bool role_to_filepath_type(const char *role, data_filepath_t *out) {
     *out = DATA_FILEPATH_TYPE_LD;
   } else if (strings_equal(role, "layout")) {
     *out = DATA_FILEPATH_TYPE_LAYOUT;
+  } else if (strings_equal(role, "book")) {
+    // An opening book (books/<name>.obk), which a games or game_pairs player
+    // may open with. 1.3 GB for CSW24: hashed once per run, like a rack info
+    // table, through the digest cache.
+    *out = DATA_FILEPATH_TYPE_OPENING_BOOK;
   } else {
     return false;
   }
@@ -876,6 +881,13 @@ bool contribute_verify_expected_data(ContributeState *state,
             "  this comes from MAGPIE-DATA data-%s or later; run "
             "./download_data.sh to update\n",
             tarball_date);
+      } else if (strings_equal(role, "book")) {
+        // A book is attached to a MAGPIE-DATA release, not to a tarball, and
+        // too big for the server to send.
+        thread_control_print_formatted_err(
+            thread_control,
+            "  this is an opening book; run ./download_data.sh --book to "
+            "install it\n");
       }
     }
     string_list_add_string(state->data_gaps, gap);
@@ -952,6 +964,27 @@ int contribute_lock_build(const char *output_path, const char *what,
 void contribute_unlock_build(int lock_fd) {
   // Closing releases the lock.
   cfile_lock_close(lock_fd);
+}
+
+bool contribute_expects_file(const ContributeState *state, const char *role,
+                             const char *name) {
+  if (!state || !state->assignment) {
+    return false;
+  }
+  const JsonValue *expected =
+      json_object_get(state->assignment, "expected_data");
+  const JsonValue *files = expected ? json_object_get(expected, "files") : NULL;
+  const int count = json_array_length(files);
+  for (int i = 0; i < count; i++) {
+    const JsonValue *file = json_array_get(files, i);
+    const char *file_role = json_get_string_or_null(file, "role");
+    const char *file_name = json_get_string_or_null(file, "name");
+    if (file_role && file_name && json_get_string_or_null(file, "sha256") &&
+        strings_equal(file_role, role) && strings_equal(file_name, name)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool contribute_find_derived(const ContributeState *state, const char *role,

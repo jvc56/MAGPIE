@@ -80,6 +80,12 @@ bool config_get_sim_rlamc(const Config *config);
 // The RLAMC settings of a sim (-rlamc and the -rlamc* options).
 const RlamcArgs *config_get_rlamc_args(const Config *config);
 int config_get_autoplay_static_bag(const Config *config);
+// Whether the player opens each autoplay game with the opening book (-book1,
+// -book2), the name of the book loaded (-obook), or NULL for none, and
+// whether inferences carry over (-icarry).
+bool config_get_player_use_book(const Config *config, int player_index);
+const char *config_get_opening_book_name(const Config *config);
+bool config_get_inference_carry(const Config *config);
 int config_get_player_num_plays(const Config *config, int player_index);
 uint64_t config_get_player_max_iterations(const Config *config,
                                           int player_index);
@@ -112,6 +118,17 @@ void config_contribute_apply_run_settings(Config *config,
 void config_contribute_apply_autoplay_static_bag(Config *config,
                                                  const JsonValue *request,
                                                  ErrorStack *error_stack);
+
+// Applies a games or game_pairs request's opening books (`opening_book` per
+// player, null or absent for none), loading the book the claim pins in
+// `state`'s expected_data. Refuses two different books, and a book the claim
+// does not pin. Exposed for testing.
+struct ContributeState;
+void config_contribute_apply_opening_books(Config *config,
+                                           const JsonValue *player1,
+                                           const JsonValue *player2,
+                                           const struct ContributeState *state,
+                                           ErrorStack *error_stack);
 
 // Applies a games or game_pairs request's threading_mode: igp when absent,
 // and refuses a value other than "igp" or "pgp". Exposed for testing.

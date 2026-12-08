@@ -107,7 +107,8 @@
       "peg_nested_strides": null,
       "sim_finish": null,
       "lamc": null,
-      "rlamc": null
+      "rlamc": null,
+      "opening_book": null
     }
   }
 }

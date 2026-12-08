@@ -92,6 +92,15 @@ least 0.1.6: an older MAGPIE ignores the keys and would play something else.
 `assignment-games.json` is that job; every other assignment has all of them
 off.
 
+Every player states `opening_book` too, after `rlamc`: the name of the opening
+book it opens each game with (`"CSW24"`), or null. Only a games or pairs
+player may have one; MAGPIE refuses one in an opening-rack or leave request.
+The book's bytes are an `expected_data.files` entry of role `book`, path
+`books/<name>.obk`, `tarball_date` null and no `sources`: a worker without
+them installs it with `./download_data.sh --book`. A job with a book player
+has a floor of at least 0.1.6. No fixture has one, since MAGPIE's tests run
+these fixtures and no test machine holds a book.
+
 A decline's `reason` is one of `missing_data`, `magpie_version`,
 `unknown_job_type`, `derived_mismatch`, `task_failed` and `time_limit`;
 anything else is a `400` listing them.

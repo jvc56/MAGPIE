@@ -1134,7 +1134,12 @@ char *str_api_fatal(Config *config,
 // more can be run; and a simulating player states its rollout finish, LAMC and
 // RLAMC settings (`sim_finish`, `lamc`, `rlamc`), and a games or game_pairs
 // request its static opening (`autoplay_static_bag`), each of which an earlier
-// build forced off -- so a job that turns any of them on needs this build.
+// build forced off -- so a job that turns any of them on needs this build; a
+// games or game_pairs player may open each game with an opening book
+// (`opening_book`, its bytes a `book` file of the claim's expected data),
+// which an earlier build cannot check; and inference carry-over (-icarry),
+// on by default in MAGPIE since it was added, is off in every task, as it was
+// before it existed, until birdtest can state it.
 #define MAGPIE_VERSION "0.1.5"
 
 const char *config_get_magpie_version(void) { return MAGPIE_VERSION; }
@@ -1194,6 +1199,19 @@ bool config_get_sim_rlamc(const Config *config) {
 
 int config_get_autoplay_static_bag(const Config *config) {
   return config->autoplay_static_bag;
+}
+
+bool config_get_player_use_book(const Config *config, int player_index) {
+  return player_index == 0 ? config->p1_use_book : config->p2_use_book;
+}
+
+const char *config_get_opening_book_name(const Config *config) {
+  return config->opening_book ? opening_book_get_name(config->opening_book)
+                              : NULL;
+}
+
+bool config_get_inference_carry(const Config *config) {
+  return config->inference_carry;
 }
 
 int config_get_player_num_plays(const Config *config, int player_index) {
@@ -13281,6 +13299,11 @@ static const char *const contribute_required_simmer_keys[] = {
     CONTRIBUTE_KEY_RLAMC,
 };
 
+// The key only a games or game_pairs player may state.
+static const char *const contribute_no_book_keys[] = {
+    CONTRIBUTE_KEY_OPENING_BOOK,
+};
+
 // Pushes an error naming the first of `keys` that `object` leaves absent or
 // null, and returns false. `what` names the object in the message.
 static bool contribute_require_keys(const JsonValue *object,
@@ -14198,6 +14221,11 @@ void config_contribute_reset_shared_settings(Config *config) {
   config_lamc_args_set_defaults(&config->lamc_args);
   rlamc_args_set_defaults(&config->sim_rlamc);
   config->autoplay_static_bag = 0;
+  // Inference carry-over is on by default in MAGPIE, and no request states
+  // it: every birdtest job so far was played by builds without it, so a build
+  // that carried over would play the same task differently from the rest of
+  // the fleet. Off until birdtest states it.
+  config->inference_carry = false;
 }
 
 // Applies the run-wide settings a task request states, on top of
@@ -14256,6 +14284,67 @@ void config_contribute_apply_autoplay_static_bag(Config *config,
     return;
   }
   config->autoplay_static_bag = static_bag;
+}
+
+// Applies a games or game_pairs request's opening books, after both players'
+// resets, each of which unloads the book and turns its player's off. Each
+// player may state `opening_book`, the book it opens each game with; null or
+// absent is none. The claim must pin the book's bytes (expected_data, role
+// "book"), which were checked before the task started: a book it does not pin
+// is one nothing checked, and the task is refused. MAGPIE loads one book, so
+// two players with a book name the same one. Whether it was made for the
+// task's game, autoplay checks when it starts.
+void config_contribute_apply_opening_books(Config *config,
+                                           const JsonValue *player1,
+                                           const JsonValue *player2,
+                                           const ContributeState *state,
+                                           ErrorStack *error_stack) {
+  const JsonValue *players[2] = {player1, player2};
+  bool use_book[2] = {false, false};
+  const char *name = NULL;
+  for (int player_index = 0; player_index < 2; player_index++) {
+    const JsonValue *value =
+        json_object_get(players[player_index], CONTRIBUTE_KEY_OPENING_BOOK);
+    if (!value || json_is_null(value)) {
+      continue;
+    }
+    const char *book = json_get_string_or_null(players[player_index],
+                                               CONTRIBUTE_KEY_OPENING_BOOK);
+    if (!book || !data_filepaths_is_safe_name(book)) {
+      error_stack_push(error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+                       string_duplicate("server sent an invalid opening_book"));
+      return;
+    }
+    if (name && !strings_equal(name, book)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+          get_formatted_string("server sent players with two opening books, "
+                               "%.40s and %.40s, and MAGPIE plays one",
+                               name, book));
+      return;
+    }
+    if (!contribute_expects_file(state, "book", book)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+          get_formatted_string("server sent the opening book %.40s without "
+                               "pinning its bytes in expected_data",
+                               book));
+      return;
+    }
+    name = book;
+    use_book[player_index] = true;
+  }
+  if (name) {
+    OpeningBook *book =
+        opening_book_create(config->data_paths, name, error_stack);
+    if (!book) {
+      return;
+    }
+    config_unload_opening_book(config);
+    config->opening_book = book;
+  }
+  config->p1_use_book = use_book[0];
+  config->p2_use_book = use_book[1];
 }
 
 // A games or game_pairs task's multi-threading mode, from its request's
@@ -14480,6 +14569,11 @@ static char *config_contribute_games(Config *config, const JsonValue *request,
     return NULL;
   }
   config_contribute_apply_autoplay_static_bag(config, request, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return NULL;
+  }
+  config_contribute_apply_opening_books(config, player1, player2, state,
+                                        error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
   }
@@ -14836,6 +14930,13 @@ static char *config_contribute_opening_rack(Config *config,
   }
 
   const JsonValue *player = json_object_get(request, CONTRIBUTE_KEY_PLAYER);
+  // A book would answer the racks instead of analysing them, and books are
+  // made from these analyses: birdtest refuses a player with one for this job
+  // type, and so does this, before loading anything.
+  if (!contribute_refuse_keys(player, contribute_no_book_keys, 1,
+                              "opening-rack player", error_stack)) {
+    return NULL;
+  }
   const char *p1_lexicon =
       json_get_string_or_null(player, CONTRIBUTE_KEY_PLAYER_LEXICON);
 
@@ -15024,6 +15125,13 @@ static char *config_contribute_leave_gen(Config *config,
   // never loaded: the bot plays with the KLV fetched below, whose values are
   // what the task is measuring.
   const JsonValue *player = json_object_get(request, CONTRIBUTE_KEY_PLAYER);
+  // Nor does a leave bot open with a book, which would put the book's plays
+  // in place of the ones whose leaves are measured: refused before anything
+  // loads, as birdtest refuses it.
+  if (!contribute_refuse_keys(player, contribute_no_book_keys, 1,
+                              "leave_generation player", error_stack)) {
+    return NULL;
+  }
   // The wordmap is used as far as this machine has room.
   ContributeTablePlayer table_player =
       contribute_table_player(player, lexicon, /*rit_allowed=*/false);

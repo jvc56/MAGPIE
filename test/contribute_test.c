@@ -783,6 +783,7 @@ static void test_contract_fixtures_carry_every_key_contribute_reads(void) {
       CONTRIBUTE_KEY_SIM_FINISH,
       CONTRIBUTE_KEY_LAMC,
       CONTRIBUTE_KEY_RLAMC,
+      CONTRIBUTE_KEY_OPENING_BOOK,
   };
   const int num_player_keys = sizeof(player_keys) / sizeof(player_keys[0]);
   assert_fixture_has_keys(json_object_get(request, CONTRIBUTE_KEY_PLAYER1),
@@ -2240,8 +2241,9 @@ static void test_player_settings_do_not_leak_between_tasks(void) {
 static void test_shared_settings_do_not_leak_between_tasks(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -bb 35 -sp true -smargin true -sbagcycle false "
-      "-lamc true -rlamc true -apstaticbag 3");
+      "-lamc true -rlamc true -apstaticbag 3 -icarry true");
   assert(config_get_bingo_bonus(config) == 35);
+  assert(config_get_inference_carry(config));
   assert(config_get_use_small_plays(config));
   assert(config_get_sim_margin_forecast(config));
   assert(!config_get_sim_bag_cycle(config));
@@ -2259,6 +2261,9 @@ static void test_shared_settings_do_not_leak_between_tasks(void) {
   assert(!config_get_sim_lamc(config));
   assert(!config_get_sim_rlamc(config));
   assert(config_get_autoplay_static_bag(config) == 0);
+  // And inference carry-over, which no request states and no job so far was
+  // played with.
+  assert(!config_get_inference_carry(config));
 
   // The bingo bonus is then the request's, not this build's default.
   ErrorStack *error_stack = error_stack_create();
@@ -4977,7 +4982,81 @@ static void test_a_derived_files_size_is_read_from_the_claim(void) {
   (void)remove(settings_path);
 }
 
+// The fixture at `path`, with its player stating the opening book `book`.
+static JsonValue *fixture_with_book(const char *path, const char *book) {
+  char *text = get_string_from_file_or_die(path);
+  const char *null_book = "\"opening_book\": null";
+  const char *at = strstr(text, null_book);
+  assert(at);
+  char *named = get_formatted_string("\"opening_book\": \"%s\"", book);
+  char *with_book = get_formatted_string("%.*s%s%s", (int)(at - text), text,
+                                         named, at + string_length(null_book));
+  ErrorStack *error_stack = error_stack_create();
+  JsonValue *fixture = json_parse(with_book, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  free(with_book);
+  free(named);
+  free(text);
+  return fixture;
+}
+
+// Only a games or game_pairs player opens with a book: an opening-rack or
+// leave_generation task whose player names one is refused before anything
+// loads. A claim may pin a book (role "book"), which this build can check,
+// and contribute_expects_file finds it by role and name.
+static void test_only_a_games_player_opens_with_a_book(void) {
+  const char *const fixtures[][2] = {
+      {BIRDTEST_OPENING_RACK_FIXTURE, "opening_rack"},
+      {BIRDTEST_LEAVE_FIXTURE, "leave_generation"},
+  };
+  for (size_t i = 0; i < sizeof(fixtures) / sizeof(fixtures[0]); i++) {
+    JsonValue *fixture = fixture_with_book(fixtures[i][0], "CSW21");
+    Config *config = config_create_or_die("set -lex CSW21");
+    ErrorStack *error_stack = error_stack_create();
+    char *result = NULL;
+    uint64_t movegens = 0;
+    assert(config_contribute_execute(config, fixtures[i][1],
+                                     json_object_get(fixture, "task_request"),
+                                     1, NULL, &result, &movegens, error_stack));
+    assert(!result);
+    assert(error_stack_top(error_stack) ==
+           ERROR_STATUS_CONTRIBUTE_SERVER_ERROR);
+    error_stack_destroy(error_stack);
+    config_destroy(config);
+    json_destroy(fixture);
+  }
+
+  ErrorStack *error_stack = error_stack_create();
+  JsonValue *assignment = json_parse(
+      "{\"expected_data\": {\"algorithm\": \"sha256\", \"files\": "
+      "[{\"role\": \"book\", \"name\": \"CSW24\", \"path\": "
+      "\"books/CSW24.obk\", \"sha256\": \"ab\", \"tarball_date\": null, "
+      "\"bytes\": 1305489072, \"sources\": []}]}}",
+      error_stack);
+  assert(error_stack_is_empty(error_stack));
+  contribute_check_expected_data(assignment, error_stack);
+  assert(error_stack_is_empty(error_stack));
+
+  const char *settings_path = "contribute_test_book.txt";
+  write_settings_file(settings_path, "server https://birdtest.example\n");
+  ThreadControl *thread_control = thread_control_create();
+  ContributeState *state =
+      contribute_state_create(settings_path, thread_control, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(!contribute_expects_file(state, "book", "CSW24"));
+  contribute_state_set_assignment(state, assignment);
+  assert(contribute_expects_file(state, "book", "CSW24"));
+  assert(!contribute_expects_file(state, "book", "NWL23"));
+  assert(!contribute_expects_file(state, "kwg", "CSW24"));
+  contribute_state_destroy(state);
+  thread_control_destroy(thread_control);
+  error_stack_destroy(error_stack);
+  (void)remove(settings_path);
+}
+
 void test_contribute(void) {
+  test_only_a_games_player_opens_with_a_book();
   test_static_games_are_identical_across_thread_counts();
   test_a_player_states_its_solving();
   test_no_endgame_depth_means_no_pre_endgame();

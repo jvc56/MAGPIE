@@ -156,6 +156,12 @@ enum { CONTRIBUTE_MAX_THREADS = (MAX_THREADS - 1) / 2 };
 #define CONTRIBUTE_KEY_LAMC "lamc"
 #define CONTRIBUTE_KEY_RLAMC "rlamc"
 #define CONTRIBUTE_KEY_ENABLED "enabled"
+// The opening book a games or game_pairs player opens each game with (-book1/
+// -book2 on the book -obook loads), by name, or null for none; absent is none
+// too, since a server that sends no key pins no book. The book's bytes are a
+// file of role "book" in the claim's expected_data. Refused in any other
+// request type (see config_contribute_apply_opening_books).
+#define CONTRIBUTE_KEY_OPENING_BOOK "opening_book"
 // The lamc object's settings: -lamcpool, -lamckeep, -lamcseed, -lamcshallow,
 // -lamcrounds, -lamcstable, -lamcexplore, -lamcuniverse, -lamcevaluated,
 // -lamcmaxbag, -lamcfinal, -lamcfinalstatic, -lamcrefine, -lamctwins,

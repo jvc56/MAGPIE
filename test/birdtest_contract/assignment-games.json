@@ -202,7 +202,8 @@
             "finish": false
           }
         ]
-      }
+      },
+      "opening_book": null
     },
     "player2": {
       "name": "static-NWL23@20260925",
@@ -258,7 +259,8 @@
       ],
       "sim_finish": null,
       "lamc": null,
-      "rlamc": null
+      "rlamc": null,
+      "opening_book": null
     }
   }
 }

@@ -193,6 +193,13 @@ typedef struct ContributeDerived {
   int64_t bytes;
 } ContributeDerived;
 
+// Whether the current claim's expected_data pins an input file of (role,
+// name), whose bytes contribute_verify_expected_data then checked before the
+// task started. A file a request names that the claim does not pin is one
+// nothing checked, and the task is refused rather than run on it.
+bool contribute_expects_file(const ContributeState *state, const char *role,
+                             const char *name);
+
 // The derived file the current claim pins for (role, name), if any.
 //
 // False means the server pinned nothing for it. birdtest pins every derived
