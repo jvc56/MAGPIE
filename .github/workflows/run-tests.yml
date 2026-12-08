@@ -56,6 +56,27 @@ jobs:
           echo "data fetch commit: $fetched_commit, download_data.sh commit: $downloaded_commit"
           test -n "$fetched_commit" && test "$fetched_commit" = "$downloaded_commit"
 
+      - name: Check that data fetch book and download_data.sh --book pin the same books
+        run: |
+          python3 - <<'EOF'
+          import re
+          source = open("src/impl/data_fetch.c").read()
+          table = source[source.index("data_fetch_books[] = {"):]
+          table = table[:table.index("};")]
+          fetched = sorted(re.findall(
+              r'\{\s*"(\w+)",\s*"([^"]+)",\s*\d+,\s*"([0-9a-f]{64})",'
+              r'\s*\d+,\s*"([0-9a-f]{64})"\s*\}', table))
+          script = open("download_data.sh").read()
+          block = script[script.index("OPENING_BOOKS=("):]
+          block = block[:block.index("\n)")]
+          downloaded = sorted(tuple(line.strip().strip('"').split())
+                              for line in block.splitlines()[1:]
+                              if line.strip().startswith('"'))
+          print("data fetch book:", fetched)
+          print("download_data.sh --book:", downloaded)
+          assert fetched and fetched == downloaded
+          EOF
+
       - name: Check formatting
         run: python3 ./format.py
 

@@ -28,7 +28,8 @@ enum {
 // curl being installed. The compat HTTP layer needs neither.
 static char *fetch_url(const char *url, const char *body,
                        const char *const *headers, int num_headers) {
-  ChttpRequest request;
+  // Zeroed: a field added without a line below starts NULL, not garbage.
+  ChttpRequest request = {0};
   request.method = body ? CHTTP_POST : CHTTP_GET;
   request.url = url;
   request.headers = headers;

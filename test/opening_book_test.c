@@ -670,6 +670,16 @@ static void test_rgs_shows_the_book(const OpeningsDir *openings_dir,
   assert(!shows_book(config, "rgs AAAABBB"));
   assert_config_exec_status(config, "set -obook CSW21_none",
                             ERROR_STATUS_FILEPATH_FILE_NOT_FOUND);
+  // A book data fetch can download says how, when it is not installed.
+  ErrorStack *missing = error_stack_create();
+  config_load_command(config, "set -obook CSW24", missing);
+  if (!error_stack_is_empty(missing)) {
+    assert(error_stack_top(missing) == ERROR_STATUS_FILEPATH_FILE_NOT_FOUND);
+    char *message = error_stack_get_string_and_reset(missing);
+    assert(strstr(message, "'data fetch book CSW24' downloads it"));
+    free(message);
+  }
+  error_stack_destroy(missing);
   config_destroy(config);
 }
 

@@ -5,6 +5,7 @@
 #include "../src/ent/board_layout.h"
 #include "../src/ent/data_filepaths.h"
 #include "../src/impl/data_fetch.h"
+#include "../src/util/hash.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "test_platform.h"
@@ -440,6 +441,108 @@ static void test_data_directories(const char *root) {
   free(archive);
 }
 
+// Installs the gzipped book at `download` into `book_path` with these pins;
+// returns the error's code, or ERROR_STATUS_SUCCESS.
+static error_code_t install_book(const char *download, const char *book_path,
+                                 const char *download_sha256,
+                                 const char *book_sha256) {
+  ErrorStack *error_stack = error_stack_create();
+  data_fetch_install_book(download, book_path, download_sha256, book_sha256,
+                          error_stack);
+  const error_code_t code = error_stack_top(error_stack);
+  error_stack_destroy(error_stack);
+  return code;
+}
+
+// A book is installed from its download only when the download and the book
+// are both the pinned bytes. Otherwise -- the wrong download, a corrupt one,
+// or one that unpacks to another book -- the book already there is left as it
+// was.
+static void test_book_install(const char *root) {
+  // A small book's bytes, gzipped as write_tgz gzips a tarball.
+  Tarball book = {.length = 3000};
+  for (size_t byte_idx = 0; byte_idx < book.length; byte_idx++) {
+    book.bytes[byte_idx] = (unsigned char)(byte_idx * 7 + 3);
+  }
+  char *download = get_formatted_string("%s/.TEST.obk.gz.download", root);
+  write_tgz(&book, download);
+  ErrorStack *error_stack = error_stack_create();
+  char *download_sha256 = sha256_hash_file(download, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  char *book_sha256 = sha256_hash_bytes(book.bytes, book.length);
+  const char *other_sha256 =
+      "0000000000000000000000000000000000000000000000000000000000000000";
+
+  char *books_dir = get_formatted_string("%s/books", root);
+  assert(data_fetch_make_directories(books_dir));
+  char *book_path = get_formatted_string("%s/TEST.obk", books_dir);
+  write_string_to_file(book_path, "wb", "old book\n", error_stack);
+  assert(error_stack_is_empty(error_stack));
+
+  assert(install_book(download, book_path, other_sha256, book_sha256) ==
+         ERROR_STATUS_DATA_FETCH_FILE_MISMATCH);
+  assert_file_holds(books_dir, "TEST.obk", "old book\n");
+  assert(install_book(download, book_path, download_sha256, other_sha256) ==
+         ERROR_STATUS_DATA_FETCH_FILE_MISMATCH);
+  assert_file_holds(books_dir, "TEST.obk", "old book\n");
+
+  // A download cut short: its own bytes are what was pinned, but they do not
+  // unpack.
+  char *truncated = get_formatted_string("%s/.TRUNCATED.obk.gz", root);
+  char *contents = NULL;
+  FILE *stream = fopen_safe(download, "rb", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  int64_t download_bytes = 0;
+  assert(cfile_stream_size(stream, &download_bytes));
+  contents = malloc_or_die((size_t)download_bytes);
+  assert(fread(contents, 1, (size_t)download_bytes, stream) ==
+         (size_t)download_bytes);
+  fclose_or_die(stream);
+  stream = fopen_safe(truncated, "wb", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  fwrite_or_die(contents, 1, (size_t)download_bytes / 2, stream, "truncated");
+  fclose_or_die(stream);
+  char *truncated_sha256 =
+      sha256_hash_bytes(contents, (size_t)download_bytes / 2);
+  free(contents);
+  assert(install_book(truncated, book_path, truncated_sha256, book_sha256) ==
+         ERROR_STATUS_DATA_FETCH_FILE_MISMATCH);
+  assert_file_holds(books_dir, "TEST.obk", "old book\n");
+
+  assert(install_book(download, book_path, download_sha256, book_sha256) ==
+         ERROR_STATUS_SUCCESS);
+  char *installed_sha256 = sha256_hash_file(book_path, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(strings_equal(installed_sha256, book_sha256));
+
+  free(installed_sha256);
+  free(truncated_sha256);
+  free(truncated);
+  free(book_path);
+  free(books_dir);
+  free(book_sha256);
+  free(download_sha256);
+  free(download);
+  error_stack_destroy(error_stack);
+}
+
+// The books data fetch knows, and a name it does not: refused before anything
+// is downloaded.
+static void test_known_books(const char *root) {
+  assert(data_fetch_is_known_book("CSW24"));
+  assert(!data_fetch_is_known_book("CSW21"));
+  assert(!data_fetch_is_known_book(NULL));
+  char *known = data_fetch_known_books();
+  assert(strings_equal(known, "CSW24"));
+  free(known);
+  ErrorStack *error_stack = error_stack_create();
+  data_fetch_book("CSW21", NULL, root, NULL, NULL, error_stack);
+  assert(error_stack_top(error_stack) ==
+         ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG);
+  error_stack_destroy(error_stack);
+  assert(!path_exists(root, "books/CSW21.obk"));
+}
+
 void test_data_fetch(void) {
   char *root = test_platform_make_temporary_directory("data_fetch_test");
   test_pax_headers_are_skipped(root);
@@ -448,6 +551,8 @@ void test_data_fetch(void) {
   test_existing_links_are_replaced(root);
   test_data_states(root);
   test_data_directories(root);
+  test_book_install(root);
+  test_known_books(root);
   test_platform_remove_directory_tree(root);
   free(root);
 }

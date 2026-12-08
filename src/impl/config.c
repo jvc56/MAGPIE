@@ -1239,8 +1239,9 @@ static void config_print_data_fetch_progress(void *context,
   thread_control_print_formatted((ThreadControl *)context, "%s\n", message);
 }
 
-// data fetch [<base url>]: downloads the data into the first data path. See
-// src/impl/data_fetch.h.
+// data fetch [<base url>]: downloads the data into the first data path.
+// data fetch book [<name>]: downloads an opening book there, or every one.
+// See src/impl/data_fetch.h.
 void execute_data(Config *config, ErrorStack *error_stack) {
   const char *subcommand = config_get_parg_value(config, ARG_TOKEN_DATA, 0);
   if (!strings_iequal(subcommand, "fetch")) {
@@ -1250,10 +1251,25 @@ void execute_data(Config *config, ErrorStack *error_stack) {
                              subcommand));
     return;
   }
+  const char *what = config_get_parg_value(config, ARG_TOKEN_DATA, 1);
+  const char *book = config_get_parg_value(config, ARG_TOKEN_DATA, 2);
+  const bool fetches_books = what && strings_iequal(what, "book");
+  if (!fetches_books && book) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG,
+        get_formatted_string("unrecognized data fetch argument '%s' (data "
+                             "fetch [<base_url>] or data fetch book [<name>])",
+                             book));
+    return;
+  }
   char *data_dir = cpath_list_first(config->data_paths);
-  data_fetch(config_get_parg_value(config, ARG_TOKEN_DATA, 1), data_dir,
-             config_print_data_fetch_progress, config->thread_control,
-             error_stack);
+  if (fetches_books) {
+    data_fetch_book(book, NULL, data_dir, config_print_data_fetch_progress,
+                    config->thread_control, error_stack);
+  } else {
+    data_fetch(what, data_dir, config_print_data_fetch_progress,
+               config->thread_control, error_stack);
+  }
   free(data_dir);
 }
 
@@ -3871,14 +3887,22 @@ static void help_entry_fill(const Config *config, int token,
       break;
     case ARG_TOKEN_DATA:
       usages[0] = "fetch [<base_url>]";
+      usages[1] = "fetch book [<name>]";
       examples[0] = "fetch";
+      examples[1] = "fetch book CSW24";
       text = "Downloads the data set this version of MAGPIE goes with into the "
              "first data path. It holds lexica, leaves, layouts, letter "
-             "distributions and win percentages, about 195 MB. Like "
+             "distributions and win percentages, about 340 MB. Like "
              "download_data.sh, this checks every part against the SHA-256 "
              "MAGPIE pins for it. Does "
              "nothing if that data version is already there. <base_url> "
-             "fetches the same parts from a mirror.";
+             "fetches the same parts from a mirror. 'fetch book' downloads "
+             "the opening book <name> (a lexicon, such as CSW24), or every "
+             "opening book without one, into books/ in the first data path, "
+             "as download_data.sh --book does: they are too big for the data "
+             "set (CSW24's is a 632 MB download and 1.3 GB on disk). Each is "
+             "checked against the SHA-256 MAGPIE pins for it, and a book that "
+             "is already the pinned one is left alone.";
       break;
     case ARG_TOKEN_BUILDERS:
       usages[0] = "";
@@ -5775,6 +5799,14 @@ static void config_load_opening_book(Config *config, ErrorStack *error_stack) {
   OpeningBook *book =
       opening_book_create(config->data_paths, name, error_stack);
   if (book == NULL) {
+    if (error_stack_top(error_stack) == ERROR_STATUS_FILEPATH_FILE_NOT_FOUND &&
+        data_fetch_is_known_book(name)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_FILEPATH_FILE_NOT_FOUND,
+          get_formatted_string("the %s opening book is not installed; 'data "
+                               "fetch book %s' downloads it",
+                               name, name));
+    }
     return;
   }
   config_unload_opening_book(config);
@@ -18888,7 +18920,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_HELP, "help", 0, 1, help, generic, false);
   cmd(ARG_TOKEN_VERSION, "version", 0, 0, version, generic, false);
   cmd(ARG_TOKEN_BUILDERS, "builders", 0, 0, builders, generic, false);
-  cmd(ARG_TOKEN_DATA, "data", 1, 2, data, generic, false);
+  cmd(ARG_TOKEN_DATA, "data", 1, 3, data, generic, false);
   cmd(ARG_TOKEN_SET, "setoptions", 0, 0, noop, generic, false);
   cmd(ARG_TOKEN_CGP, "cgp", 4, 4, load_cgp, generic, false);
   cmd(ARG_TOKEN_LOAD, "load", 1, 1, load_gcg, generic, false);

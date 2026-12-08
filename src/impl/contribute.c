@@ -886,8 +886,9 @@ bool contribute_verify_expected_data(ContributeState *state,
         // too big for the server to send.
         thread_control_print_formatted_err(
             thread_control,
-            "  this is an opening book; run ./download_data.sh --book to "
-            "install it\n");
+            "  this is an opening book; run 'magpie data fetch book %s' (or "
+            "./download_data.sh --book) to install it\n",
+            name ? name : "<name>");
       }
     }
     string_list_add_string(state->data_gaps, gap);
