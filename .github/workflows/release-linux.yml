@@ -88,7 +88,6 @@ jobs:
           cp bin/magpie "pack/$name/magpie"
           cp LICENSE.md "pack/$name/LICENSE.md"
           tar -czf "release/$name.tar.gz" -C pack "$name"
-          (cd release && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256" && cat "$name.tar.gz.sha256")
           mv bin/magpie_test "release/magpie_test-linux-${{ matrix.name }}"
 
       - uses: actions/upload-artifact@v4
@@ -227,5 +226,5 @@ jobs:
           # replace a published file.
           for name in x64 arm64; do
             tarball="release/magpie-$version-linux-$name.tar.gz"
-            gh release upload "$tag" -R "$GITHUB_REPOSITORY" "$tarball" "$tarball.sha256"
+            gh release upload "$tag" -R "$GITHUB_REPOSITORY" "$tarball"
           done
