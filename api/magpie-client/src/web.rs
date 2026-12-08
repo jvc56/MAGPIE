@@ -5,6 +5,9 @@
 //! Like the desktop's process, a worker that dies (an engine abort, which
 //! wasm can't recover from) is replaced at the next request, which first
 //! gets the startup lines again.
+//!
+//! Nothing is posted to a worker until it says `{"ready":1}`: Chrome can
+//! drop the messages a module worker is sent while its script still loads.
 
 use crate::connection::{Connection, Transport};
 use crate::{web_budget, WebDevice};
@@ -13,14 +16,17 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
-use web_sys::{ErrorEvent, MessageEvent, Worker, WorkerOptions, WorkerType};
+use web_sys::{ErrorEvent, Event, MessageEvent, Worker, WorkerOptions, WorkerType};
 
 /// The worker script, under the web root.
 const WORKER_PATH: &str = "engine/engine-worker.js";
 /// The data directory, under the web root.
 const DATA_PATH: &str = "data/";
 
-/// The worker's one transport-level line, `{"fatal": reason}`: the engine
+/// The line a worker posts once it listens for messages.
+const READY_LINE: &str = "{\"ready\":1}";
+
+/// The worker's other transport-level line, `{"fatal": reason}`: the engine
 /// is gone.
 fn fatal_reason(line: &str) -> Option<String> {
     if !line.starts_with("{\"fatal\"") {
@@ -33,7 +39,7 @@ fn fatal_reason(line: &str) -> Option<String> {
 struct Running {
     worker: Worker,
     _on_message: Closure<dyn FnMut(MessageEvent)>,
-    _on_error: Closure<dyn FnMut(ErrorEvent)>,
+    _on_error: Closure<dyn FnMut(Event)>,
 }
 
 impl Drop for Running {
@@ -46,6 +52,9 @@ impl Drop for Running {
 
 struct Shared {
     running: Option<Running>,
+    /// What waits to be posted until the running worker is ready; `None`
+    /// once it is.
+    pending: Option<Vec<JsValue>>,
     /// Why the last worker died, for diagnostics.
     last_failure: Option<String>,
 }
@@ -120,6 +129,7 @@ impl WebTransport {
             startup_lines,
             shared: Rc::new(RefCell::new(Shared {
                 running: None,
+                pending: None,
                 last_failure: None,
             })),
         };
@@ -142,7 +152,9 @@ impl WebTransport {
             let Some(line) = event.data().as_string() else {
                 return;
             };
-            if let Some(reason) = fatal_reason(&line) {
+            if line == READY_LINE {
+                flush_pending(&shared);
+            } else if let Some(reason) = fatal_reason(&line) {
                 fail(&shared, &connection, reason);
             } else {
                 connection.handle_line(&line);
@@ -150,30 +162,29 @@ impl WebTransport {
         });
         let connection = self.connection.clone();
         let shared = Rc::clone(&self.shared);
-        let on_error = Closure::<dyn FnMut(ErrorEvent)>::new(move |event: ErrorEvent| {
-            let message = event.message();
-            fail(
-                &shared,
-                &connection,
-                if message.is_empty() {
-                    "The engine worker failed to load.".into()
-                } else {
-                    message
-                },
-            );
+        // An ErrorEvent for an exception in the worker, a plain Event when
+        // its script fails to load.
+        let on_error = Closure::<dyn FnMut(Event)>::new(move |event: Event| {
+            let message = event
+                .dyn_ref::<ErrorEvent>()
+                .map(|event| event.message())
+                .filter(|message| !message.is_empty())
+                .unwrap_or_else(|| "The engine worker failed to load.".into());
+            fail(&shared, &connection, message);
         });
         worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
         worker.set_onerror(Some(on_error.as_ref().unchecked_ref()));
         let handshake = js_sys::JSON::parse(&self.handshake)
             .map_err(|_| EngineError::Engine("Bad engine handshake.".into()))?;
-        let mut sent = worker.post_message(&handshake).is_ok();
-        for line in &self.startup_lines {
-            sent = sent && worker.post_message(&JsValue::from_str(line)).is_ok();
-        }
-        if !sent {
-            return Err(EngineError::Disconnected);
-        }
-        self.shared.borrow_mut().running = Some(Running {
+        let mut pending = vec![handshake];
+        pending.extend(
+            self.startup_lines
+                .iter()
+                .map(|line| JsValue::from_str(line)),
+        );
+        let mut shared = self.shared.borrow_mut();
+        shared.pending = Some(pending);
+        shared.running = Some(Running {
             worker,
             _on_message: on_message,
             _on_error: on_error,
@@ -187,12 +198,27 @@ impl WebTransport {
     }
 }
 
+/// The worker is ready: post what waited for it, in order.
+fn flush_pending(shared: &Rc<RefCell<Shared>>) {
+    let mut shared = shared.borrow_mut();
+    let Some(pending) = shared.pending.take() else {
+        return;
+    };
+    if let Some(running) = shared.running.as_ref() {
+        for message in pending {
+            // A failed post leaves the request to time out, as before.
+            let _ = running.worker.post_message(&message);
+        }
+    }
+}
+
 /// The worker is gone: drop it (after this event, since its handler is
 /// running) and fail everything waiting on it.
 fn fail(shared: &Rc<RefCell<Shared>>, connection: &Connection, reason: String) {
     let running = {
         let mut shared = shared.borrow_mut();
         shared.last_failure = Some(reason);
+        shared.pending = None;
         shared.running.take()
     };
     if let Some(running) = running {
@@ -232,12 +258,15 @@ impl Transport for WebTransport {
         if self.shared.borrow().running.is_none() && self.start().is_err() {
             return false;
         }
-        let shared = self.shared.borrow();
-        shared.running.as_ref().is_some_and(|running| {
-            running
-                .worker
-                .post_message(&JsValue::from_str(&line))
-                .is_ok()
-        })
+        let mut shared = self.shared.borrow_mut();
+        let message = JsValue::from_str(&line);
+        if let Some(pending) = shared.pending.as_mut() {
+            pending.push(message);
+            return true;
+        }
+        shared
+            .running
+            .as_ref()
+            .is_some_and(|running| running.worker.post_message(&message).is_ok())
     }
 }

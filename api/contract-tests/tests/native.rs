@@ -1,5 +1,6 @@
 //! The contract suite against the native backend: the C engine in a child
 //! process.
+#![cfg(not(target_arch = "wasm32"))]
 
 use contract_tests::{self as suite, Platform, GAME};
 use futures::executor::block_on;

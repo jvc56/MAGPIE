@@ -18,3 +18,14 @@ async-channel.workspace = true
 [dev-dependencies]
 futures.workspace = true
 serde_json.workspace = true
+
+# The web backend's run of the suite (tests/web.rs), in a browser through
+# wasm-bindgen-test, whose runner must be wasm-bindgen's exact version.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+magpie-client = { path = "../magpie-client", features = ["web"] }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+js-sys = "0.3.107"
+wasm-bindgen-futures = "0.4.80"
+wasm-bindgen-test = "0.3.80"
+web-sys = { version = "0.3.107", features = ["Response", "Window"] }

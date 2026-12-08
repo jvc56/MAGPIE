@@ -110,8 +110,17 @@ impl Engine {
         #[cfg(not(feature = "mock"))]
         {
             let engine = Engine::start(&config)?;
-            engine.hello().await?;
-            Ok(engine)
+            match engine.hello().await {
+                Ok(_) => Ok(engine),
+                // An engine that stopped while starting says why, which is
+                // what the person needs to see.
+                Err(EngineError::Disconnected) => Err(engine
+                    .diagnostics()
+                    .pop()
+                    .map(EngineError::Engine)
+                    .unwrap_or(EngineError::Disconnected)),
+                Err(error) => Err(error),
+            }
         }
     }
 

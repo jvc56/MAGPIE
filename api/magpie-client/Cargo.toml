@@ -33,6 +33,7 @@ js-sys = { version = "0.3", optional = true }
 web-sys = { version = "0.3", optional = true, features = [
     "Document",
     "ErrorEvent",
+    "Event",
     "MessageEvent",
     "Navigator",
     "Url",

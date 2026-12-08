@@ -54,6 +54,19 @@ cd api && cargo test --release --workspace        # API and the contract suite
 Each contract test starts its own engine process, so where memory is short,
 limit how many run at once: `cargo test ... -- --test-threads 1`.
 
+The same suite runs against the web engine in a browser, through
+wasm-bindgen-test-runner (the version `api/Cargo.lock` pins for
+`wasm-bindgen`) and a WebDriver. It needs the engine worker and the packaged
+data in `public/`, as for the web build, and `testdata/`:
+
+```bash
+cd api && CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=$PWD/contract-tests/web-runner.sh \
+  CHROMEDRIVER=$(command -v chromedriver) \
+  cargo test --target wasm32-unknown-unknown -p contract-tests --test web
+```
+
+`GECKODRIVER` in place of `CHROMEDRIVER` runs it in Firefox.
+
 `e2e/` runs Playwright and axe-core on a web build: every view checked
 against WCAG 2.1 AA, and keyboard-only flows, in Chromium and WebKit at
 desktop size and in Galaxy S21 and iPhone profiles. Build the app as above,

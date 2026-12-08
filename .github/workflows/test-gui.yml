@@ -3,8 +3,8 @@ name: Test GUI
 # The Dioxus GUI and its engine API (MAGPIE_GUI_PLAN.md §8, D12), in a
 # workflow of their own: the platform boundary lint, formatting, clippy and
 # unit tests for gui/ and api/, the contract suite against the native engine
-# on Linux, macOS and Windows (cross-built, as the releases are), and
-# Playwright with axe-core on the built web app in Chromium and WebKit, at
+# on Linux, macOS and Windows (cross-built, as the releases are) and
+# against the web engine in Chromium and Firefox, and Playwright with axe-core on the built web app in Chromium and WebKit, at
 # desktop size and in phone profiles. Runs like test-wasm.yml: pushes to
 # main, pull requests into main, and by hand.
 on:
@@ -247,8 +247,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            api/target
             gui/target
-          key: gui-web-cargo-${{ hashFiles('gui/Cargo.lock') }}
+          key: gui-web-cargo-${{ hashFiles('api/Cargo.lock', 'gui/Cargo.lock') }}
           restore-keys: gui-web-cargo-
 
       # The prebuilt dx needs glibc 2.39, which ubuntu-24.04 has.
@@ -257,6 +258,12 @@ jobs:
           curl -L --proto '=https' --tlsv1.2 -sSf \
             https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
           cargo binstall -y --force dioxus-cli@${{ env.DX_VERSION }}
+
+      # The test runner must match the wasm-bindgen that api/ locks.
+      - name: Install wasm-bindgen-test-runner
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }' api/Cargo.lock)
+          cargo binstall -y --force "wasm-bindgen-cli@$version"
 
       - name: Build the engine worker
         run: make -f Makefile-wasm -j4 magpie_gui_worker
@@ -271,6 +278,33 @@ jobs:
 
       - name: Package the web data
         run: python3 gui/scripts/package_web_data.py
+
+      # The contract suite reads testdata/gcgs. Restored only: the other
+      # jobs save this key with converted lexica, which this one skips.
+      - name: Get datafile cache
+        id: cache-datafiles
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-37
+
+      - name: Download data files
+        if: steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh
+
+      # The runner image's browsers and their drivers, which it keeps in step.
+      - name: The contract suite in Chromium and Firefox
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: ${{ github.workspace }}/api/contract-tests/web-runner.sh
+          WASM_BINDGEN_TEST_TIMEOUT: "300"
+        run: |
+          cd api
+          CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" MAGPIE_TEST_CHROME="$(command -v google-chrome)" \
+            cargo test --target wasm32-unknown-unknown -p contract-tests --test web
+          GECKODRIVER="$GECKOWEBDRIVER/geckodriver" \
+            cargo test --target wasm32-unknown-unknown -p contract-tests --test web
 
       - name: Build the web app
         run: cd gui && dx build --platform web --release

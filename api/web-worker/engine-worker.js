@@ -459,17 +459,18 @@ async function start(handshake) {
       "The engine needs a cross-origin isolated page (HTTPS with COOP and " +
         "COEP headers).");
   }
-  dataBase = new URL(handshake.dataBase, self.location.href);
+  dataBase = new URL(handshake.dataBase, import.meta.url);
   threads = Math.max(1, Math.min(MAX_THREADS, handshake.threads || 1));
   const {default: createMagpieEngine} = await import(
-    "./magpie_gui_worker.mjs");
+    "./magpie_gui_worker.js");
   Module = await createMagpieEngine({
     initialThreadPoolSize: threads + SPARE_THREADS,
     wasmMemory: sharedMemory(),
     onAbort: failEngine,
     print: (text) => console.log(text),
     printErr: (text) => console.warn(text),
-    locateFile: (path) => new URL(path, self.location.href).href,
+    // import.meta.url, not self.location: a worker can be given a blob: address.
+    locateFile: (path) => new URL(path, import.meta.url).href,
   });
   const response = await fetch(new URL("manifest.json", dataBase));
   if (!response.ok) {
@@ -500,3 +501,7 @@ onmessage = ({data}) => {
       failEngine(error.message));
   }
 };
+
+// Listening now: the page posts nothing before this (Chrome can drop what
+// a module worker is sent while it loads).
+postLine(JSON.stringify({ready: 1}));

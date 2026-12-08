@@ -64,7 +64,9 @@ magpie_wasm: $(OBJ_SRC) $(OBJ_CMD) | $(BIN_DIR)
 # The GUI's web engine (MAGPIE_GUI_PLAN.md §7.2): the JSON dispatcher of
 # src/impl/engine_dispatch.h, run in a module worker by
 # api/web-worker/engine-worker.js, which is copied next to it. The output
-# goes to the GUI's public directory, which dx serves at the site root.
+# goes to the GUI's public directory, which dx serves at the site root. The
+# module is an ES6 one named .js, not .mjs, so that every server sends it
+# as JavaScript, which a browser requires of a module script.
 GUI_WORKER_DIR ?= gui/public/engine
 GUI_WORKER_EXPORTS := _malloc,_free,_magpie_engine_create,_magpie_engine_destroy,$\
 	_magpie_engine_request,_magpie_engine_poll,_magpie_free_string
@@ -72,7 +74,7 @@ GUI_WORKER_EXPORTS := _malloc,_free,_magpie_engine_create,_magpie_engine_destroy
 magpie_gui_worker: $(OBJ_SRC)
 	mkdir -p $(GUI_WORKER_DIR)
 	emcc $(ldflags.release) $^ $(LDLIBS) --post-js wasmentry/warm-threads.js \
-	-o $(GUI_WORKER_DIR)/magpie_gui_worker.mjs \
+	-o $(GUI_WORKER_DIR)/magpie_gui_worker.js -sEXPORT_ES6=1 \
 	-s EXPORTED_RUNTIME_METHODS=["stringToNewUTF8","UTF8ToString","FS_mkdirTree","FS_writeFile","FS_unlink","FS_readFile","HEAPU8"] \
 	-s EXPORTED_FUNCTIONS=$(GUI_WORKER_EXPORTS) \
 	-sPTHREAD_POOL_SIZE="Module['initialThreadPoolSize'] || (Math.min(navigator.hardwareConcurrency || 2, 4) + 3)" \
