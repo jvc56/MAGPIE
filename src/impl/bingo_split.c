@@ -3,6 +3,7 @@
 #include "../ent/rack_value_table.h"
 #include "../util/io_util.h"
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,7 +21,11 @@ enum {
   BINGO_SPLIT_DEFAULT_WINDOW = 5,
 };
 
+#define BINGO_SPLIT_TREND_CONSTANT 3.5604
+#define BINGO_SPLIT_TREND_BAG 0.04908
+
 static RackValueTable *bingo_split_values = NULL;
+static RackValueTable *bingo_split_slopes[2] = {NULL, NULL};
 static bool bingo_split_lags[2] = {false, false};
 static bool bingo_split_revalues[2] = {false, false};
 static double bingo_split_lambda = 1.0;
@@ -39,13 +44,31 @@ void bingo_split_init(const char *data_paths, ErrorStack *error_stack) {
   }
   bingo_split_loaded = true;
   const char *name = bingo_split_env("MAGPIE_SPLIT_NOB");
-  if (name == NULL) {
+  const char *sens = bingo_split_env("MAGPIE_SPLIT_SENS");
+  if (name == NULL && sens == NULL) {
     return;
   }
-  bingo_split_values =
-      rack_value_table_create(data_paths, name, false, error_stack);
-  if (bingo_split_values == NULL) {
-    return;
+  if (sens != NULL) {
+    char closed_name[256];
+    char open_name[256];
+    snprintf(closed_name, sizeof(closed_name), "%s_sens_closed", sens);
+    snprintf(open_name, sizeof(open_name), "%s_sens_open", sens);
+    bingo_split_slopes[0] =
+        rack_value_table_create(data_paths, closed_name, false, error_stack);
+    if (bingo_split_slopes[0] == NULL) {
+      return;
+    }
+    bingo_split_slopes[1] =
+        rack_value_table_create(data_paths, open_name, false, error_stack);
+    if (bingo_split_slopes[1] == NULL) {
+      return;
+    }
+  } else {
+    bingo_split_values =
+        rack_value_table_create(data_paths, name, false, error_stack);
+    if (bingo_split_values == NULL) {
+      return;
+    }
   }
   const char *lag = bingo_split_env("MAGPIE_SPLIT_LAG");
   const char *post = bingo_split_env("MAGPIE_SPLIT_POST");
@@ -79,6 +102,22 @@ bool bingo_split_player_lags(int player_index) {
 
 bool bingo_split_player_revalues(int player_index) {
   return bingo_split_revalues[player_index];
+}
+
+const RackValueTable *bingo_split_get_slopes(bool open) {
+  return bingo_split_slopes[open ? 1 : 0];
+}
+
+double bingo_split_get_lambda(void) { return bingo_split_lambda; }
+
+double bingo_split_openness_of(double playable_sevens, double playable_eights,
+                               double playable_times_multiplier,
+                               int bag_tiles) {
+  return BINGO_SPLIT_FIT_CONSTANT + BINGO_SPLIT_FIT_SEVENS * playable_sevens +
+         BINGO_SPLIT_FIT_EIGHTS * playable_eights +
+         BINGO_SPLIT_FIT_MULTIPLIER * playable_times_multiplier -
+         (BINGO_SPLIT_TREND_CONSTANT +
+          BINGO_SPLIT_TREND_BAG * (double)bag_tiles);
 }
 
 int bingo_split_get_top_k(void) { return bingo_split_top_k; }

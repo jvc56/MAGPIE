@@ -818,6 +818,41 @@ double eqnet_rerank_split_board_weight(const Game *game) {
   return bingo_split_weight(position.before);
 }
 
+double eqnet_rerank_split_board_openness(const Game *game) {
+  EqRerankPosition position;
+  eqnet_rerank_position_load_set(&position, game, EQNET_RERANK_SHIP_INPUTS, 0);
+  return bingo_split_openness_of(position.before[1], position.before[3],
+                                 position.before[5], position.bag_tiles);
+}
+
+// Leave's exact value by table's full racks for the player on turn.
+static double rerank_split_table_value(const Game *game,
+                                       const PoolShiftTable *table,
+                                       const Rack *leave) {
+  const int mover = game_get_player_on_turn_index(game);
+  const Player *player = game_get_player(game, mover);
+  const Bag *bag = game_get_bag(game);
+  const Equity shift = pool_shift_get_leave_shift(
+      table, player_get_klv(player), POOL_SHIFT_EXACT_WEIGHT_MILLI,
+      game_get_ld(game), bag, player_get_rack(game_get_player(game, 1 - mover)),
+      leave, rack_get_total_letters(player_get_rack(player)),
+      bag_get_letters(bag));
+  return (double)(shift + klv_get_leave_value(player_get_klv(player), leave)) /
+         1000.0;
+}
+
+// The sensitivity form's addition to leave's value at an openness.
+static double rerank_split_slope_term(const Game *game,
+                                      const PoolShiftTable *table,
+                                      double openness, const Rack *leave,
+                                      const Rack *none) {
+  PoolShiftTable slope_table = *table;
+  slope_table.exact_values = bingo_split_get_slopes(openness > 0.0);
+  return bingo_split_get_lambda() * openness *
+         (rerank_split_table_value(game, &slope_table, leave) -
+          rerank_split_table_value(game, &slope_table, none));
+}
+
 // What bingos add to leave's exact value for the player on turn.
 static double rerank_split_added(const Game *game, const PoolShiftTable *table,
                                  const PoolShiftTable *no_bingo_table,
@@ -845,7 +880,8 @@ const Move *eqnet_rerank_split_top_move(Game *game, Equity window,
   const Player *player = game_get_player(game, mover);
   const PoolShiftTable *table = player_get_pool_shift_table(player);
   const RackValueTable *no_bingo_values = bingo_split_get_no_bingo_values();
-  if (table == NULL || no_bingo_values == NULL ||
+  const bool slopes = bingo_split_get_slopes(false) != NULL;
+  if (table == NULL || (no_bingo_values == NULL && !slopes) ||
       player_get_pool_shift_weight(player) != POOL_SHIFT_EXACT_WEIGHT_MILLI) {
     return get_top_equity_move(game, move_list);
   }
@@ -880,8 +916,14 @@ const Move *eqnet_rerank_split_top_move(Game *game, Equity window,
                                      : 1.0;
   Rack leave_rack;
   rack_set_dist_size_and_reset(&leave_rack, ld_get_size(position.ld));
+  Rack none;
+  rack_set_dist_size_and_reset(&none, ld_get_size(position.ld));
+  const double base_openness = bingo_split_openness_of(
+      position.before[1], position.before[3], position.before[5],
+      position.bag_tiles);
   const double empty_added =
-      rerank_split_added(game, table, &no_bingo_table, &leave_rack);
+      slopes ? 0.0
+             : rerank_split_added(game, table, &no_bingo_table, &leave_rack);
   float inputs[EQNET_RERANK_MAX_INPUTS];
   int best_idx = 0;
   double best_value = 0;
@@ -904,11 +946,25 @@ const Move *eqnet_rerank_split_top_move(Game *game, Equity window,
       }
     }
     eqnet_rerank_move_inputs(&position, game, move, undo, inputs);
-    const double weight = bingo_split_weight_of(after[1], after[3], after[5]);
-    const double added =
-        rerank_split_added(game, table, &no_bingo_table, &leave_rack);
-    const double value = (double)move_get_equity(move) / 1000.0 +
-                         (weight - base_weight) * (added - empty_added);
+    double value = (double)move_get_equity(move) / 1000.0;
+    if (slopes) {
+      // The bag as the generation saw it: the openness's trend is the
+      // position's.
+      const double openness = bingo_split_openness_of(
+          after[1], after[3], after[5], position.bag_tiles);
+      value += rerank_split_slope_term(game, table, openness, &leave_rack,
+                                       &none);
+      if (bingo_split_player_lags(mover)) {
+        value -= rerank_split_slope_term(game, table, base_openness,
+                                         &leave_rack, &none);
+      }
+    } else {
+      const double weight =
+          bingo_split_weight_of(after[1], after[3], after[5]);
+      const double added =
+          rerank_split_added(game, table, &no_bingo_table, &leave_rack);
+      value += (weight - base_weight) * (added - empty_added);
+    }
     if (move_idx == 0 || value > best_value) {
       best_value = value;
       best_idx = move_idx;

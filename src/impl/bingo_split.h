@@ -38,4 +38,20 @@ double bingo_split_weight(const double *lane_totals);
 double bingo_split_weight_of(double playable_sevens, double playable_eights,
                              double playable_times_multiplier);
 
+// The sensitivity form. MAGPIE_SPLIT_SENS names a pair of tables,
+// <name>_sens_closed and <name>_sens_open (census_gen.c): the slope of each
+// full rack's value in the board's openness, below and above an average
+// board. A player listed in MAGPIE_SPLIT_LAG or MAGPIE_SPLIT_POST then adds
+// to a leave's value, in place of the blend,
+//
+//   lambda * openness * (slope of the leave - slope of an empty leave)
+//
+// with the slopes read as exact leave values are.
+const RackValueTable *bingo_split_get_slopes(bool open);
+double bingo_split_get_lambda(void);
+// A board's openness: the fitted worth of bingos less its trend in the bag.
+double bingo_split_openness_of(double playable_sevens, double playable_eights,
+                               double playable_times_multiplier,
+                               int bag_tiles);
+
 #endif

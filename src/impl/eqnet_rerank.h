@@ -114,6 +114,8 @@ const Move *eqnet_rerank_top_move(Game *game, const EqNet *eqnet,
 // Research (lab/eqnet), the bingo split (bingo_split.h). The weight of the
 // board as it stands for the player on turn.
 double eqnet_rerank_split_board_weight(const Game *game);
+// The openness of the board as it stands (bingo_split_openness_of).
+double eqnet_rerank_split_board_openness(const Game *game);
 // The move the player on turn plays when the best few moves by static
 // equity, at most as many as candidates holds and within window of the best,
 // are revalued with the weight of the board after each.

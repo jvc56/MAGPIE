@@ -3289,7 +3289,34 @@ gen_load_pool_shift(MoveGen *gen, const Game *game, const Player *player,
     // Research (lab/eqnet): a player set to blend (bingo_split.h) values
     // each leave by the bingo windows of the board as it stands.
     const RackValueTable *no_bingo_values = bingo_split_get_no_bingo_values();
-    if (no_bingo_values != NULL &&
+    if (bingo_split_get_slopes(false) != NULL &&
+        bingo_split_player_lags(player_get_index(player)) &&
+        player_get_pool_shift_weight(player) ==
+            POOL_SHIFT_EXACT_WEIGHT_MILLI) {
+      // The sensitivity form: each leave's slope in the openness of the
+      // board as it stands.
+      const double openness = eqnet_rerank_split_board_openness(game);
+      PoolShiftTable slope_table = *table;
+      slope_table.exact_values = bingo_split_get_slopes(openness > 0.0);
+      PoolShiftRack slope_rack;
+      pool_shift_fill_rack(&slope_table, &gen->ld, game_get_bag(game),
+                           &gen->opponent_rack, POOL_SHIFT_EXACT_WEIGHT_MILLI,
+                           &gen->player_rack, &slope_rack);
+      PoolShiftRack *own = &gen->own_pool_shift;
+      Equity empty_slope = 0;
+      for (int idx = 0; idx < own->count; idx++) {
+        if (own->sizes[idx] == 0) {
+          empty_slope = slope_rack.shifts[idx] + slope_rack.values[idx];
+        }
+      }
+      const double scale = bingo_split_get_lambda() * openness;
+      for (int idx = 0; idx < own->count - 1; idx++) {
+        const Equity leave_slope =
+            slope_rack.shifts[idx] + slope_rack.values[idx];
+        own->shifts[idx] +=
+            (Equity)lround(scale * (double)(leave_slope - empty_slope));
+      }
+    } else if (no_bingo_values != NULL &&
         bingo_split_player_lags(player_get_index(player)) &&
         player_get_pool_shift_weight(player) ==
             POOL_SHIFT_EXACT_WEIGHT_MILLI) {
