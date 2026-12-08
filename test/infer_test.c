@@ -2021,6 +2021,7 @@ static void test_infer_carry(void) {
   }
 
   // A hard margin writes no weights, so it carries nothing over.
+  char *hard_margin_leaves[2] = {NULL, NULL};
   for (int carry_idx = 0; carry_idx < 2; carry_idx++) {
     Config *config = create_carry_test_config(carry_idx == 1);
     load_and_exec_config_or_die(config, "set -inftemp 0 -ima 5");
@@ -2028,17 +2029,14 @@ static void test_infer_carry(void) {
     const error_code_t status =
         infer_for_test_with_history(config, inference_results, 12, NULL);
     assert(status == ERROR_STATUS_SUCCESS);
-    char *leaves = get_inferred_leaves_string(config, inference_results);
+    hard_margin_leaves[carry_idx] =
+        get_inferred_leaves_string(config, inference_results);
     inference_results_destroy(inference_results);
-    if (carry_idx == 0) {
-      lido_without_carry = leaves;
-    } else {
-      assert_strings_equal(lido_without_carry, leaves);
-      free(leaves);
-      free(lido_without_carry);
-    }
     config_destroy(config);
   }
+  assert_strings_equal(hard_margin_leaves[0], hard_margin_leaves[1]);
+  free(hard_margin_leaves[0]);
+  free(hard_margin_leaves[1]);
 }
 
 // The number of events up to and including the first event of the given type
