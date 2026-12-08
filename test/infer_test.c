@@ -2285,6 +2285,20 @@ static void test_inference_loss_model(void) {
   config_destroy(config);
 }
 
+static void assert_loss_models_are_equal(const InferenceLossModel *first,
+                                         const InferenceLossModel *second) {
+  assert(first->intercept == second->intercept);
+  assert(first->slope == second->slope);
+  assert(first->clip == second->clip);
+  for (int first_ml = 0; first_ml < MAX_ALPHABET_SIZE; first_ml++) {
+    assert(first->letter[first_ml] == second->letter[first_ml]);
+    for (int second_ml = 0; second_ml < MAX_ALPHABET_SIZE; second_ml++) {
+      assert(first->pair[first_ml][second_ml] ==
+             second->pair[first_ml][second_ml]);
+    }
+  }
+}
+
 // Fits a model to the play that is the last of the first num_events_to_play
 // events of the config's game. Returns the number of racks it was fitted on.
 static int fit_steer_test_model(const Config *config, int num_events_to_play,
@@ -2349,7 +2363,7 @@ static void test_infer_steer(void) {
     assert(number_of_fitted_racks >= INFERENCE_STEER_MIN_RACKS);
     assert(number_of_fitted_racks <= 60);
   }
-  assert(memcmp(models[0], models[1], sizeof(InferenceLossModel)) == 0);
+  assert_loss_models_are_equal(models[0], models[1]);
   assert(isfinite(models[0]->intercept));
   assert(isfinite(models[0]->slope));
   assert(models[0]->clip == INFERENCE_STEER_LOSS_CLIP);

@@ -18,6 +18,7 @@
 #include "../def/exec_defs.h"
 #include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
+#include "../def/inference_defs.h"
 #include "../def/lamc_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
@@ -283,13 +284,13 @@ struct Config {
   // earlier plays said about the tiles they kept (see inference_carry.h),
   // and the tables of the game history's inferences.
   bool inference_carry;
-  InferenceCarry *inference_carry_tables;
   // -isteer: whether a softmax inference of a tile placement is steered by a
   // simulation of a sample of the racks (see inference_steer.h), with
   // -isteerracks racks and -isteerrollouts rollouts of each play.
   bool inference_steer;
   int inference_steer_racks;
   int inference_steer_rollouts;
+  InferenceCarry *inference_carry_tables;
   EndgameResults *endgame_results;
   PegPoll *peg_poll;
   // Held by status while it draws the game, and by a solve while it updates the
