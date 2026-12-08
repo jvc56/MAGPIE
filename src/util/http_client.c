@@ -187,7 +187,8 @@ static void perform(HttpClient *client, chttp_method_t method, const char *path,
     headers[num_headers++] = "Content-Type: application/json";
   }
 
-  ChttpRequest request;
+  // Zeroed: a field added without a line below starts NULL, not garbage.
+  ChttpRequest request = {0};
   request.method = method;
   request.url = url;
   request.headers = headers;

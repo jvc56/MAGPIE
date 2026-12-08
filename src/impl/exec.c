@@ -501,12 +501,27 @@ static bool is_data_fetch_command(int argc, char *argv[]) {
          strings_iequal(argv[2], "fetch");
 }
 
-// Runs a command-line `data fetch [<base url>] [-path <dir>]` before there is
-// any data to start MAGPIE with, so before the options parser, which needs
-// the data. Returns whether the data was fetched, having said why not.
+// Fetches opening book `name` (every book for NULL) into `data_path`'s
+// books/, reporting progress. Returns false, having printed why, if it failed.
+static bool fetch_book(const char *data_path, const char *name) {
+  ErrorStack *error_stack = error_stack_create();
+  data_fetch_book(name, NULL, data_path, print_data_fetch_progress, NULL,
+                  error_stack);
+  const bool fetched = error_stack_is_empty(error_stack);
+  error_stack_print_and_reset(error_stack);
+  error_stack_destroy(error_stack);
+  return fetched;
+}
+
+// Runs a command-line `data fetch [<base url>] [-path <dir>]`, or `data fetch
+// book [<name>] [-path <dir>]`, before there is any data to start MAGPIE
+// with, so before the options parser, which needs the data. Returns whether
+// what was asked for was fetched, having said why not.
 static bool run_data_fetch_command(const char *data_path, int argc,
                                    char *argv[]) {
-  const char *base_url = NULL;
+  // `book`, a base URL, or nothing; then, after `book`, a book's name.
+  const char *first = NULL;
+  const char *second = NULL;
   for (int arg_idx = 3; arg_idx < argc; arg_idx++) {
     if (strings_equal(argv[arg_idx], "-path")) {
       if (arg_idx + 1 == argc) {
@@ -514,11 +529,15 @@ static bool run_data_fetch_command(const char *data_path, int argc,
         return false;
       }
       arg_idx++;
-    } else if (argv[arg_idx][0] != '-' && !base_url) {
-      base_url = argv[arg_idx];
+    } else if (argv[arg_idx][0] != '-' && !first) {
+      first = argv[arg_idx];
+    } else if (argv[arg_idx][0] != '-' && !second &&
+               strings_iequal(first, "book")) {
+      second = argv[arg_idx];
     } else {
-      write_to_stream_err("data fetch takes a base URL and -path; '%s' can "
-                          "only be used once the data is there\n",
+      write_to_stream_err("data fetch takes a base URL and -path, and data "
+                          "fetch book a book's name and -path; '%s' can only "
+                          "be used once the data is there\n",
                           argv[arg_idx]);
       return false;
     }
@@ -527,7 +546,10 @@ static bool run_data_fetch_command(const char *data_path, int argc,
     write_to_stream_err("data fetch needs a directory to put the data in\n");
     return false;
   }
-  return fetch_data(data_path, base_url);
+  if (first && strings_iequal(first, "book")) {
+    return fetch_book(data_path, second);
+  }
+  return fetch_data(data_path, first);
 }
 
 // With no data where MAGPIE looks, or what an unfinished fetch left, either
@@ -551,7 +573,7 @@ static bool get_missing_data(const char *data_path, data_fetch_state_t state,
     write_to_stream_err("Run 'magpie data fetch' to download them.\n");
     return false;
   }
-  write_to_stream_out("Download them now (about 195 MB)? [Y/n] ");
+  write_to_stream_out("Download them now (about 340 MB)? [Y/n] ");
   char *answer = read_line_from_stream_in();
   if (answer) {
     trim_whitespace(answer);

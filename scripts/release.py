@@ -307,7 +307,7 @@ MAGPIE {version} for Windows, macOS and Linux.
 | macOS, Apple silicon or Intel | `magpie-{version}-macos.pkg` | `magpie-{version}-macos-universal.zip` |
 | Linux x64 or ARM | | `magpie-{version}-linux-x64.tar.gz`, `magpie-{version}-linux-arm64.tar.gz` |
 
-Each file has a `.sha256` beside it. On first run, MAGPIE offers to download its data (about 195 MB).
+Each file has a `.sha256` beside it. On first run, MAGPIE offers to download its data (about 340 MB). Opening books are a separate download: `data fetch book <lexicon>`.
 
 The files are not code-signed, so Windows and macOS ask you to confirm the first run. The README's Windows, macOS and Linux sections have the steps.
 """

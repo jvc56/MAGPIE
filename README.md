@@ -227,12 +227,19 @@ A browser version of MAGPIE runs at
 ### Data on first run
 
 MAGPIE's data (lexica, leaves, board layouts, letter distributions and win
-percentage tables) is a separate, versioned download of about 195 MB. The
+percentage tables) is a separate, versioned download of about 340 MB. The
 released executables offer to download it on first run, and `data fetch`
 downloads or updates it at any time:
 
 ```
 magpie> data fetch
+```
+
+The opening books are too big for it, so each is its own download, which
+`data fetch book` makes (CSW24's is 632 MB, and 1.3 GB unpacked):
+
+```
+magpie> data fetch book CSW24
 ```
 
 The first time you use
@@ -917,8 +924,9 @@ This directory holds the opening books, from birdtest's simulations of every
 full rack on the empty board: `<lexicon>.obk`, the opening book that `-obook`
 loads for `rgs` and autoplay's `-book`, with each rack's top plays and their
 pooled statistics. `data fetch` and `download_data.sh` leave the books out for
-their size; `./download_data.sh --book` downloads them from MAGPIE-DATA's
-releases and checks them. `convert pooled2book <lexicon>` builds a book from
+their size; `data fetch book <lexicon>` (every book without a lexicon) and
+`./download_data.sh --book` download them from MAGPIE-DATA's releases and
+check them. `convert pooled2book <lexicon>` builds a book from
 `<lexicon>.pooled.jsonl`, the pooled simulation results.
 
 ### pegcharts

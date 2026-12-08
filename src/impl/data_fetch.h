@@ -38,6 +38,41 @@
 // Called with a line of progress to show the user.
 typedef void (*data_fetch_report_t)(void *context, const char *message);
 
+// `data fetch book`: the opening books, which are too big for the data
+// tarball. Each is a gzipped .obk attached to a MAGPIE-DATA release, pinned in
+// data_fetch.c by release tag and the size and SHA-256 of both the download
+// and the book, as download_data.sh --book pins them (CI checks the two
+// agree).
+#define DATA_FETCH_DEFAULT_RELEASE_BASE_URL                                    \
+  "https://github.com/jvc56/MAGPIE-DATA/releases/download"
+
+// Whether data_fetch_book knows a book called `name` (a lexicon, "CSW24").
+bool data_fetch_is_known_book(const char *name);
+
+// The names of the books data_fetch_book knows, ", "-separated. The caller
+// frees.
+char *data_fetch_known_books(void);
+
+// Downloads opening book `name`, or every book it knows for NULL, from
+// `base_url` (NULL for DATA_FETCH_DEFAULT_RELEASE_BASE_URL; the book is at
+// <base url>/<release tag>/<name>.obk.gz) into `data_dir`'s books/, unless
+// the book there is already the pinned one. The download is checked, then
+// unpacked and the book checked, before it replaces anything, so a fetch that
+// fails or is cut short leaves what was there. Not retried: run it again.
+// Pushes onto `error_stack` and stops at the first failure. `report` may be
+// NULL.
+void data_fetch_book(const char *name, const char *base_url,
+                     const char *data_dir, data_fetch_report_t report,
+                     void *report_context, ErrorStack *error_stack);
+
+// The second half of data_fetch_book, for a download already on disk:
+// unpacks the gzipped book at `download_path` into `book_path` if the
+// download's SHA-256 is `download_sha256` and the book's is `book_sha256`,
+// and otherwise leaves `book_path` as it was.
+void data_fetch_install_book(const char *download_path, const char *book_path,
+                             const char *download_sha256,
+                             const char *book_sha256, ErrorStack *error_stack);
+
 // Fetches data version DATA_FETCH_VERSION from `base_url` (NULL for
 // DATA_FETCH_DEFAULT_BASE_URL) into `data_dir`, creating it as needed, unless
 // `data_dir` already records that version. Pushes onto `error_stack` and stops
