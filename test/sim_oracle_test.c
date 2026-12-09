@@ -169,6 +169,8 @@ typedef struct SimOracle {
   long kind_iterations[SIM_ORACLE_SIM_KINDS];
   // EQNET_DUMP: every play of each player simulation is written to dump_out
   // as "s position name iterations equity win move".
+  // EQNET_ORACLE_NET: the oracle's static plies are chosen by the net.
+  bool oracle_net;
   FILE *dump_out;
   bool dump_pick_only;
   int dump_position;
@@ -423,7 +425,9 @@ static double sim_oracle_rollout(SimOracle *oracle, const Game *root,
     } else if (!to_end && tail_plies >= SIM_ORACLE_TAIL_PLIES) {
       break;
     } else {
-      next = get_top_equity_move(work, oracle->best);
+      next = oracle->oracle_net
+                 ? get_top_move_for_player_on_turn(work, oracle->best, false)
+                 : get_top_equity_move(work, oracle->best);
       tail_plies++;
     }
     last_leave[game_get_player_on_turn_index(work)] =
@@ -663,6 +667,7 @@ void test_sim_oracle(void) {
       oracle.sim_kind = 0;
       oracle.dump_position = position_idx;
       int pair_picks[2] = {-1, -2};
+      int static_pair_picks[2] = {-1, -2};
       for (int sim_idx = 0; sim_idx < (skip_own ? 0 : sim_seeds); sim_idx++) {
         (void)snprintf(oracle.dump_name, SIM_ORACLE_NAME_LENGTH, "sim%d",
                        sim_idx);
@@ -680,14 +685,18 @@ void test_sim_oracle(void) {
       sim_oracle_set_table(&oracle, game, oracle.table);
       if (with_static) {
         (void)snprintf(names[num_picks], SIM_ORACLE_NAME_LENGTH, "static_t");
-        picks[num_picks++] = sim_oracle_add_move(
+        picks[num_picks] = sim_oracle_add_move(
             moves, &count, get_top_equity_move(game, oracle.best));
+        static_pair_picks[0] = picks[num_picks];
+        num_picks++;
         Player *mover_player = game_get_player(game, mover);
         player_set_eqnet(mover_player, oracle.eqnet, int_to_equity(3), 100);
         (void)snprintf(names[num_picks], SIM_ORACLE_NAME_LENGTH, "static_tn");
-        picks[num_picks++] = sim_oracle_add_move(
+        picks[num_picks] = sim_oracle_add_move(
             moves, &count,
             get_top_move_for_player_on_turn(game, oracle.best, false));
+        static_pair_picks[1] = picks[num_picks];
+        num_picks++;
         player_set_eqnet(mover_player, NULL, 0, 0);
       }
       oracle.sim_kind = 1;
@@ -828,8 +837,25 @@ void test_sim_oracle(void) {
           distinct++;
         }
       }
+      // EQNET_ORACLE_STATIC_PAIR=1: the oracle scores a position only when
+      // static with the table and static with the table and net differ.
+      // EQNET_ORACLE_ALWAYS=1: it scores every position with two or more
+      // oracle moves.
       const bool evaluate =
-          oracle_pair ? pair_picks[0] != pair_picks[1] : distinct > 1;
+          sim_oracle_env_int("EQNET_ORACLE_ALWAYS", 0) != 0
+              ? count > 1
+              : (sim_oracle_env_int("EQNET_ORACLE_STATIC_PAIR", 0) != 0
+                     ? static_pair_picks[0] != static_pair_picks[1]
+                     : (oracle_pair ? pair_picks[0] != pair_picks[1]
+                                    : distinct > 1));
+      if (evaluate && sim_oracle_env_int("EQNET_ORACLE_NET", 0) != 0) {
+        // The referee's static plies are the net's, for both players.
+        oracle.oracle_net = true;
+        for (int player_index = 0; player_index < 2; player_index++) {
+          player_set_eqnet(game_get_player(game, player_index), oracle.eqnet,
+                           int_to_equity(3), 100);
+        }
+      }
       (void)fprintf(out, "P %d %llu %d %d %d %d\n", position_idx,
                     (unsigned long long)game_idx, turn, bag_tiles,
                     sim_oracle_spread(game, mover), evaluate ? count : 1);
@@ -864,6 +890,12 @@ void test_sim_oracle(void) {
           }
         }
         (void)fprintf(out, "\n");
+      }
+      if (oracle.oracle_net) {
+        oracle.oracle_net = false;
+        for (int player_index = 0; player_index < 2; player_index++) {
+          player_set_eqnet(game_get_player(game, player_index), NULL, 0, 0);
+        }
       }
       (void)fflush(out);
       position_idx++;
