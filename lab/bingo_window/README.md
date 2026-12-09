@@ -560,3 +560,26 @@ position between the two seeds, as the endgames' cost varies). Referee 2's
 net was asked at 7,032 plies and chose another move than static's best at
 1,671 (24%); 1,429 of its 3,600 playouts (40%) had such a ply, and the other
 2,171 all had referee 1's values.
+
+### Running the two-referee peg run on a helper machine
+
+Only positions where some pick differs are scored (the second base seed,
+simt1, is the placebo), with 200 playouts under each referee:
+
+```
+MAGPIE_RERANK_K=3 EQNET_OUT=$OUT/f_$K.txt EQNET_POSITIONS=100000 \
+EQNET_SAMPLES=200 EQNET_STRIDE=1 EQNET_SIM_SEEDS=2 EQNET_SEED=$SEED \
+EQNET_MIN_BAG=5 EQNET_MAX_BAG=14 EQNET_END_BAG=100 EQNET_ORACLE_PLIES=0 \
+EQNET_ORACLE_STATIC=0 EQNET_ORACLE_TABLE=1 EQNET_ROLLOUT_NET=0 \
+EQNET_DUMP=1 EQNET_SKIP_OWN=1 EQNET_PLAYER_ITERATIONS=30000 \
+EQNET_TABLE=CSW24_pegadjust EQNET_WEIGHTS=lab/bingo_window/gn_open_x.txt \
+EQNET_PEG_WEIGHTS=lab/bingo_window/gn_peg_W1_all_0_shrink050.txt \
+EQNET_PEG_K=12 EQNET_PEG_SLACK=12 EQNET_PLIES=4 EQNET_ARMS=peg,peg1 \
+EQNET_REF2=1 EQNET_MAX_SECONDS=$SECONDS_LEFT EQNET_SET="-poolshift exact" \
+./bin/magpie_test simoracle > $OUT/f_$K.log 2>&1 &
+```
+
+About 950 MB a process (referee 2 has its own endgame table). Analysis:
+`python3 lab/bingo_window/analyze_arms.py $OUT 5-7,8-11,12-14,5-14`; read
+the referee table under each band (gains under referee 1, referee 2 and the
+worse of the two).
