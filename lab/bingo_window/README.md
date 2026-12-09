@@ -486,3 +486,26 @@ EQNET_ARMS=nofin,mf,peg,peg1,mid EQNET_SET="-poolshift exact" \
 
 About 55 CPU-seconds a position. Analysis:
 `python3 lab/bingo_window/analyze_arms.py $OUT`.
+
+### The end-of-game arms with a deeper referee
+
+eg2 solves endgames 2 plies deep, exactly as the default referee does, so
+score it with a deeper referee endgame (`EQNET_ENDGAME_PLIES=4`, about 7
+times the referee's cost) and only where the picks differ:
+
+```
+MAGPIE_RERANK_K=3 EQNET_OUT=$OUT/f_$K.txt EQNET_POSITIONS=100000 \
+EQNET_SAMPLES=200 EQNET_STRIDE=1 EQNET_SIM_SEEDS=1 EQNET_SEED=$SEED \
+EQNET_MIN_BAG=8 EQNET_MAX_BAG=14 EQNET_END_BAG=100 EQNET_ORACLE_PLIES=0 \
+EQNET_ORACLE_STATIC=0 EQNET_ORACLE_TABLE=1 EQNET_ENDGAME_PLIES=4 \
+EQNET_ROLLOUT_NET=0 EQNET_DUMP=1 EQNET_SKIP_OWN=1 \
+EQNET_PLAYER_ITERATIONS=30000 EQNET_TABLE=CSW24_pegadjust \
+EQNET_WEIGHTS=lab/bingo_window/gn_open_x.txt EQNET_PLIES=4 \
+EQNET_ARMS=eg0@2500,eg2@2500 EQNET_MAX_SECONDS=$SECONDS_LEFT \
+EQNET_SET="-poolshift exact" ./bin/magpie_test simoracle > $OUT/f_$K.log 2>&1 &
+```
+
+Analysis: `ARMS_BASE=eg00 python3 lab/bingo_window/analyze_arms.py $OUT 8-11,12-14,8-14`
+compares eg2 with greedy end-of-game rollouts at the same 2,500 iterations;
+the default base (simt0, 30,000 iterations) shows what the iteration cut
+costs.

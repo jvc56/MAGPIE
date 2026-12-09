@@ -15,8 +15,13 @@ Reports, per arm and bag band, with 95% intervals clustered by game:
             all positions (0 where the picks agree), spread and win points
   accuracy  how well the sim's values track the referee's between a
             position's scored moves: mean over moves of the product of two
-            independent residuals (referee half A minus sim, referee half B
-            minus sim, both centred within the position). Lower is better.
+            residuals (referee half A minus sim, referee half B minus sim, both
+            centred within the position). The referee's noise drops out; the
+            sim's own sampling noise does not, so only moves with at least
+            ARMS_MIN_SAMPLES (300) samples in both this sim and simt0 count.
+            Lower is better. Descriptive only: the referee plays the base's
+            own continuation policy, so arms that change the policy are
+            judged against the base's target.
             "vs simt0" is the paired difference (negative = the arm tracks
             the referee better).
   slope     residual (referee mean minus sim, centred) per tile played; the
@@ -30,13 +35,14 @@ from collections import defaultdict
 run_dir = sys.argv[1]
 BANDS = [tuple(int(x) for x in b.split("-"))
          for b in (sys.argv[2] if len(sys.argv) > 2 else "8-11,12-14,15-20,8-20").split(",")]
-BASE = "simt0"
+BASE = __import__("os").environ.get("ARMS_BASE", "simt0")
 
 
 def tiles_played(move):
     t = move.split()
     if move.startswith("(exch"):
-        return len(t[1].rstrip(")")) if len(t) > 1 else 0
+        # An exchange does not run the bag down.
+        return 0
     if len(t) < 2:
         return 0
     n, inside = 0, False
@@ -85,7 +91,7 @@ def fmt(m, s, digits=3):
 positions = []
 arms = set()
 for path in sorted(glob.glob(f"{run_dir}/f_*.txt")):
-    fid = path.split("f_")[-1].split(".")[0]
+    fid = path.rsplit("/", 1)[-1]
     cur = {}
     for line in open(path, errors="replace"):
         t = line.split()
@@ -95,7 +101,8 @@ for path in sorted(glob.glob(f"{run_dir}/f_*.txt")):
             pos = int(t[1])
         except ValueError:
             continue
-        rec = cur.setdefault(pos, {"P": None, "K": {}, "C": {}, "s": defaultdict(dict)})
+        rec = cur.setdefault(pos, {"P": None, "K": {}, "C": {}, "s": defaultdict(dict),
+                                   "n": defaultdict(dict)})
         try:
             if t[0] == "P" and len(t) >= 7:
                 rec["P"] = dict(game=int(t[2]), bag=int(t[4]), count=int(t[6]))
@@ -103,6 +110,7 @@ for path in sorted(glob.glob(f"{run_dir}/f_*.txt")):
                 rec["K"][t[2]] = int(t[3])
             elif t[0] == "s" and len(t) >= 7:
                 rec["s"][t[2]][" ".join(t[6:])] = float(t[4])
+                rec["n"][t[2]][" ".join(t[6:])] = int(t[3])
             elif t[0] == "C" and "V" in t and "W" in t:
                 v0, w0 = t.index("V"), t.index("W")
                 rec["C"][int(t[2])] = (" ".join(t[5:v0]),
@@ -115,7 +123,7 @@ for path in sorted(glob.glob(f"{run_dir}/f_*.txt")):
             continue
         count = rec["P"]["count"]
         if count > 1:
-            lens = {len(c[1]) for c in rec["C"].values()}
+            lens = {len(c[1]) for c in rec["C"].values()} | {len(c[2]) for c in rec["C"].values()}
             if len(rec["C"]) != count or len(lens) != 1 or min(lens) < 20:
                 continue
         rec["cl"] = (fid, rec["P"]["game"])
@@ -133,6 +141,9 @@ def value(rec, idx, which):
     return sum(v) / len(v) if which == "spread" else 100.0 * sum(w) / len(w)
 
 
+MIN_SAMPLES = int(__import__("os").environ.get("ARMS_MIN_SAMPLES", "300"))
+
+
 def accuracy(rec, arm):
     """Per-position mean of rA*rB over the scored moves, and the per-move
     residuals (full referee mean minus sim, centred) with tiles played."""
@@ -140,7 +151,8 @@ def accuracy(rec, arm):
         return None
     moves = []
     for idx, (move, v, _) in rec["C"].items():
-        if move in rec["s"][arm]:
+        if (move in rec["s"][arm] and rec["n"][arm].get(move, 0) >= MIN_SAMPLES
+                and rec["n"][BASE].get(move, 0) >= MIN_SAMPLES):
             moves.append((move, v))
     if len(moves) < 2:
         return None
@@ -181,7 +193,7 @@ for lo, hi in BANDS:
         md, sd = cluster(dif, rcl)
         mgs, sgs = cluster(gs, rcl)
         mgw, sgw = cluster(gw, rcl)
-        acc, accd, acl, xs, ys, scl = [], [], [], [], [], []
+        acc, accd, acl, dcl, xs, ys, scl = [], [], [], [], [], [], []
         for i, r in rows:
             a = accuracy(r, arm)
             if a is None:
@@ -190,11 +202,12 @@ for lo, hi in BANDS:
             acl.append(r["cl"])
             if i in base_acc:
                 accd.append(a[0] - base_acc[i][0])
+                dcl.append(r["cl"])
             xs.extend(a[2])
             ys.extend(a[1])
             scl.extend([r["cl"]] * len(a[1]))
         ma, sa = cluster(acc, acl)
-        mad, sad = cluster(accd, acl[:len(accd)]) if accd else (float("nan"), float("nan"))
+        mad, sad = cluster(accd, dcl) if accd else (float("nan"), float("nan"))
         b, sb = slope(xs, ys, scl)
         label = arm + (" (noise)" if arm == "simt1" else " (base)" if arm == BASE else "")
         print(f"{label:10s} {100*md:6.1f} ±{196*sd:4.1f}   {fmt(mgs, sgs):>18s} {fmt(mgw, sgw):>18s} {fmt(ma, sa, 2):>16s} {fmt(mad, sad, 2):>18s} {fmt(b, sb, 2):>16s}")
