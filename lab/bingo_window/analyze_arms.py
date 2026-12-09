@@ -26,6 +26,18 @@ Reports, per arm and bag band, with 95% intervals clustered by game:
             the referee better).
   slope     residual (referee mean minus sim, centred) per tile played; the
             base sim undervalues tiles played late, a horizon fix shrinks it
+
+With EQNET_REF2 (R lines: each scored move's playouts again, on the same
+seeds, with every static ply at 1 to 7 tiles in the bag chosen by the low-bag
+net for both players), each band also gets a referee table: the gain columns
+under referee 1 (C lines) and referee 2 (R lines) side by side, and for each
+the worse of the two, the lower mean with its own interval, marked R1 or R2.
+Referee 1 continues with the base's own rollout policy, which favours the
+base over arms that change that policy; referee 2 continues with the net's,
+which favours the net arms. An arm whose worse of the two gains gains under
+both. When a run has R lines, positions without a complete set of them are
+left out of every column (the count is printed), and the N lines give how
+often referee 2's net was asked and how often it changed static's move.
 """
 import glob
 import math
@@ -81,6 +93,9 @@ def slope(xs, ys, clusters):
     for x, y, c in zip(xs, ys, clusters):
         score[c] += x * (y - b * x)
     g = len(score)
+    if g < 2:
+        # One game: no interval (as cluster).
+        return b, float("nan")
     return b, math.sqrt(sum(v * v for v in score.values()) * g / (g - 1)) / sxx
 
 
@@ -95,14 +110,14 @@ for path in sorted(glob.glob(f"{run_dir}/f_*.txt")):
     cur = {}
     for line in open(path, errors="replace"):
         t = line.split()
-        if len(t) < 3 or t[0] not in ("P", "K", "C", "s"):
+        if len(t) < 3 or t[0] not in ("P", "K", "C", "s", "R", "N"):
             continue
         try:
             pos = int(t[1])
         except ValueError:
             continue
         rec = cur.setdefault(pos, {"P": None, "K": {}, "C": {}, "s": defaultdict(dict),
-                                   "n": defaultdict(dict)})
+                                   "n": defaultdict(dict), "R": {}, "N": None})
         try:
             if t[0] == "P" and len(t) >= 7:
                 rec["P"] = dict(game=int(t[2]), bag=int(t[4]), count=int(t[6]))
@@ -116,6 +131,14 @@ for path in sorted(glob.glob(f"{run_dir}/f_*.txt")):
                 rec["C"][int(t[2])] = (" ".join(t[5:v0]),
                                        [float(x) for x in t[v0 + 1:w0]],
                                        [float(x) for x in t[w0 + 1:]])
+            elif t[0] == "R" and "V" in t and "W" in t:
+                # "R position index V values W wins": referee 2.
+                v0, w0 = t.index("V"), t.index("W")
+                rec["R"][int(t[2])] = ([float(x) for x in t[v0 + 1:w0]],
+                                       [float(x) for x in t[w0 + 1:]])
+            elif t[0] == "N" and len(t) >= 5:
+                # "N position asked changed playouts-changed": referee 2's net.
+                rec["N"] = tuple(int(x) for x in t[2:5])
         except ValueError:
             continue
     for pos, rec in cur.items():
@@ -128,16 +151,38 @@ for path in sorted(glob.glob(f"{run_dir}/f_*.txt")):
                 continue
         rec["cl"] = (fid, rec["P"]["game"])
         positions.append(rec)
-        arms.update(k for k in rec["K"] if k not in ("static", "static_t", "static_tn"))
+
+# Referee 2: in a run with R lines, a position counts only with an R line for
+# each scored move, each with as many playouts as the C lines.
+has_ref2 = any(rec["R"] for rec in positions)
+ref2_left_out = 0
+if has_ref2:
+    kept = []
+    for rec in positions:
+        if rec["P"]["count"] > 1:
+            n = len(next(iter(rec["C"].values()))[1])
+            lens = {len(v) for v, _ in rec["R"].values()} | {len(w) for _, w in rec["R"].values()}
+            if set(rec["R"]) != set(rec["C"]) or lens != {n}:
+                ref2_left_out += 1
+                continue
+        kept.append(rec)
+    positions = kept
+for rec in positions:
+    arms.update(k for k in rec["K"] if k not in ("static", "static_t", "static_tn"))
 
 arm_list = sorted(a for a in arms if a != BASE)
 print(f"positions: {len(positions)}; arms: {', '.join(arm_list)}")
+if has_ref2:
+    print(f"referee 2 (R lines): left out {ref2_left_out} positions without a complete set")
 
 
-def value(rec, idx, which):
+def value(rec, idx, which, referee=1):
     if rec["P"]["count"] <= 1:
         return 0.0
-    _, v, w = rec["C"][idx]
+    if referee == 1:
+        _, v, w = rec["C"][idx]
+    else:
+        v, w = rec["R"][idx]
     return sum(v) / len(v) if which == "spread" else 100.0 * sum(w) / len(w)
 
 
@@ -211,3 +256,33 @@ for lo, hi in BANDS:
         b, sb = slope(xs, ys, scl)
         label = arm + (" (noise)" if arm == "simt1" else " (base)" if arm == BASE else "")
         print(f"{label:10s} {100*md:6.1f} ±{196*sd:4.1f}   {fmt(mgs, sgs):>18s} {fmt(mgw, sgw):>18s} {fmt(ma, sa, 2):>16s} {fmt(mad, sad, 2):>18s} {fmt(b, sb, 2):>16s}")
+    if not has_ref2:
+        continue
+    # Referee 2: each gain under both referees, and the worse of the two.
+    net = [r["N"] for r in sel if r["N"] is not None]
+    asked = sum(x[0] for x in net)
+    changed = sum(x[1] for x in net)
+    playouts_changed = sum(x[2] for x in net)
+    playouts = sum(len(v) for r in sel if r["P"]["count"] > 1 for v, _ in r["R"].values())
+    print(f"\nreferee 2 (static plies at 1-7 tiles by the low-bag net): net asked at {asked} plies, "
+          f"chose another move than static's best at {changed} ({100 * changed / max(asked, 1):.1f}%); "
+          f"playouts with such a ply {playouts_changed} of {playouts} "
+          f"({100 * playouts_changed / max(playouts, 1):.1f}%)")
+    print(f"{'arm':10s} {'gain spread R1':>18s} {'gain spread R2':>18s} {'worse of the two':>21s} "
+          f"{'gain win pts R1':>18s} {'gain win pts R2':>18s} {'worse of the two':>21s}")
+    for arm in ["simt1"] + [a for a in arm_list if a != "simt1"] + [BASE]:
+        rows = [r for r in sel if arm in r["K"]]
+        if not rows:
+            continue
+        rcl = [r["cl"] for r in rows]
+        cells = []
+        for which in ("spread", "win"):
+            by_referee = [cluster([value(r, r["K"][arm], which, referee)
+                                   - value(r, r["K"][BASE], which, referee) for r in rows], rcl)
+                          for referee in (1, 2)]
+            # The lower mean; referee 1 on a tie.
+            worse = 2 if by_referee[1][0] < by_referee[0][0] else 1
+            cells += [f"{fmt(*by_referee[0]):>18s}", f"{fmt(*by_referee[1]):>18s}",
+                      f"{fmt(*by_referee[worse - 1]) + f' R{worse}':>21s}"]
+        label = arm + (" (noise)" if arm == "simt1" else " (base)" if arm == BASE else "")
+        print(f"{label:10s} " + " ".join(cells))

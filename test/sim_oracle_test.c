@@ -130,6 +130,29 @@
 // summary on stderr gives, for simt and for each arm: its simulations,
 // iterations, CPU-seconds and iterations per CPU-second, how often its pick is
 // not simt0's, and what its rollouts did (SimRolloutCounts).
+//
+// EQNET_REF2=1 adds a second referee, whose continuation is the low-bag
+// net's. After each scored move's C line comes
+//   R  position, index, then "V" and each playout's spread change for the
+//      mover and "W" and each playout's win, as in the C line
+// from EQNET_SAMPLES playouts with the C line's seeds: the same redraw of the
+// opponent's rack and the same bag order. In them every static ply played
+// with 1 to 7 tiles in the bag is the low-bag net's choice for the player on
+// turn: EQNET_PEG_WEIGHTS, best EQNET_PEG_K (12) moves within EQNET_PEG_SLACK
+// (12) points, chosen as the peg arms' rollouts choose
+// (get_top_move_for_player_on_turn with the net on both players of the work
+// game and the min-bag override at 0, both for that ply only). Static plies
+// with more tiles, nested simulation plies and the endgame solve are referee
+// 1's. Referee 2's solves have their own transposition table, so referee 1's
+// lines are the same with and without EQNET_REF2. After a position's last R
+// line comes
+//   N  position, the plies at which the net was asked, those at which it
+//      chose another move than static's best, and the playouts with such a
+//      ply
+// A playout with no such ply plays referee 1's playout. The summary on
+// stderr gives the totals, referee 2's CPU-seconds, and how many of those
+// playouts still have another value than referee 1's: 0 unless the two
+// transposition tables make a solve differ.
 
 #include "sim_oracle_test.h"
 
@@ -303,6 +326,17 @@ typedef struct SimOracle {
   // as "s position name iterations equity win move".
   // EQNET_ORACLE_NET: the oracle's static plies are chosen by the net.
   bool oracle_net;
+  // EQNET_REF2: the second referee's low-bag net and slack; its own endgame
+  // solver, so that referee 1's transposition table holds referee 1's solves
+  // only; and, for the position being scored, the plies at which its net was
+  // asked and those at which it changed static's move.
+  const EqNet *ref2_net;
+  Equity ref2_slack;
+  EndgameCtx *ref2_endgame_ctx;
+  EndgameResults *ref2_endgame_results;
+  TranspositionTable *ref2_endgame_tt;
+  long ref2_asked;
+  long ref2_changed;
   FILE *dump_out;
   bool dump_pick_only;
   int dump_position;
@@ -526,9 +560,14 @@ static const Move *sim_oracle_sim_move(SimOracle *oracle, Game *game,
 }
 
 // The spread the endgame solver reaches for player_index from game, whose
-// bag is empty.
+// bag is empty. ref2: with referee 2's solver and transposition table.
 static int sim_oracle_solve_endgame(SimOracle *oracle, const Game *game,
-                                    int player_index, uint64_t seed) {
+                                    int player_index, uint64_t seed,
+                                    bool ref2) {
+  EndgameCtx **endgame_ctx =
+      ref2 ? &oracle->ref2_endgame_ctx : &oracle->endgame_ctx;
+  EndgameResults *endgame_results =
+      ref2 ? oracle->ref2_endgame_results : oracle->endgame_results;
   ThreadControl *thread_control = thread_control_create();
   thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
   EndgameArgs endgame_args;
@@ -543,15 +582,15 @@ static int sim_oracle_solve_endgame(SimOracle *oracle, const Game *game,
       /*incremental_movegen=*/true, /*disable_best_reply_shortcuts=*/false,
       /*enable_pv_display=*/false, /*soft_time_limit=*/0.0,
       /*hard_time_limit=*/0.0, seed, /*skip_word_pruning=*/false,
-      oracle->endgame_tt, /*max_workers=*/0, /*first_win=*/false,
+      ref2 ? oracle->ref2_endgame_tt : oracle->endgame_tt,
+      /*max_workers=*/0, /*first_win=*/false,
       /*first_win_fallback_moves=*/0, /*use_initial_window=*/false,
       /*initial_alpha=*/0, /*initial_beta=*/0, /*external_deadline_ns=*/0,
       /*actual_move=*/NULL, &endgame_args);
-  endgame_solve_inline(&oracle->endgame_ctx, &endgame_args,
-                       oracle->endgame_results);
+  endgame_solve_inline(endgame_ctx, &endgame_args, endgame_results);
   thread_control_destroy(thread_control);
-  const int solver_spread = endgame_results_get_spread(
-      oracle->endgame_results, ENDGAME_RESULT_BEST, game);
+  const int solver_spread =
+      endgame_results_get_spread(endgame_results, ENDGAME_RESULT_BEST, game);
   return game_get_player_on_turn_index(game) == player_index ? solver_spread
                                                              : -solver_spread;
 }
@@ -576,12 +615,53 @@ static double sim_oracle_leave_value(const Game *game, const Move *move) {
   return (double)klv_get_leave_value(player_get_klv(player), &leave) / 1000.0;
 }
 
+// EQNET_REF2: the low-bag net's move for the player on turn in work, which
+// has 1 to SIM_ORACLE_PEG_MAX_BAG tiles in the bag, chosen as the peg arms'
+// rollouts choose it: with the net on both players and the min-bag override
+// at 0, for this ply only. Counts the ply in the position's totals, and sets
+// changed when the net chose another move than static's best.
+static const Move *sim_oracle_ref2_move(SimOracle *oracle, Game *work,
+                                        bool *changed) {
+  const EqNet *previous_nets[2];
+  Equity previous_slacks[2];
+  int previous_max_bags[2];
+  for (int player_index = 0; player_index < 2; player_index++) {
+    Player *player = game_get_player(work, player_index);
+    previous_nets[player_index] = player_get_eqnet(player);
+    previous_slacks[player_index] = player_get_eqnet_slack(player);
+    previous_max_bags[player_index] = player_get_eqnet_max_bag(player);
+    player_set_eqnet(player, oracle->ref2_net, oracle->ref2_slack,
+                     SIM_ORACLE_PEG_MAX_BAG);
+  }
+  eqnet_rerank_set_min_bag_override(0);
+  const bool net_acts = eqnet_rerank_acting_net(work) != NULL;
+  const Move *move = get_top_move_for_player_on_turn(work, oracle->best, false);
+  eqnet_rerank_set_min_bag_override(-1);
+  for (int player_index = 0; player_index < 2; player_index++) {
+    player_set_eqnet(game_get_player(work, player_index),
+                     previous_nets[player_index], previous_slacks[player_index],
+                     previous_max_bags[player_index]);
+  }
+  if (net_acts) {
+    oracle->ref2_asked++;
+    // As the simmer counts it: the rerank returns static's best as the
+    // list's first move, and any other from its own candidates.
+    if (move != move_list_get_move(oracle->best, 0)) {
+      oracle->ref2_changed++;
+      *changed = true;
+    }
+  }
+  return move;
+}
+
 // One oracle rollout of move for the player on turn in root: the mover's
 // spread change, with the leave terms where the rollout stops before the end
-// of the game.
+// of the game. ref2: referee 2's rollout (see the top of the file), which
+// sets net_changed when its net changed a ply.
 static double sim_oracle_rollout(SimOracle *oracle, const Game *root,
-                                 const Move *move, uint64_t seed,
-                                 double *win) {
+                                 const Move *move, uint64_t seed, bool ref2,
+                                 double *win, bool *net_changed) {
+  *net_changed = false;
   Game *work = oracle->work;
   const int mover = game_get_player_on_turn_index(root);
   const int root_bag = bag_get_letters(game_get_bag(root));
@@ -600,7 +680,7 @@ static double sim_oracle_rollout(SimOracle *oracle, const Game *root,
   while (!game_over(work)) {
     if (bag_get_letters(game_get_bag(work)) == 0 && oracle->endgame_plies > 0) {
       const int final_spread =
-          sim_oracle_solve_endgame(oracle, work, mover, seed);
+          sim_oracle_solve_endgame(oracle, work, mover, seed, ref2);
       *win = final_spread > 0 ? 1.0 : (final_spread == 0 ? 0.5 : 0.0);
       return (double)(final_spread - spread_before);
     }
@@ -613,9 +693,14 @@ static double sim_oracle_rollout(SimOracle *oracle, const Game *root,
     } else if (!to_end && tail_plies >= SIM_ORACLE_TAIL_PLIES) {
       break;
     } else {
-      next = oracle->oracle_net
-                 ? get_top_move_for_player_on_turn(work, oracle->best, false)
-                 : get_top_equity_move(work, oracle->best);
+      const int bag_tiles = bag_get_letters(game_get_bag(work));
+      if (ref2 && bag_tiles >= 1 && bag_tiles <= SIM_ORACLE_PEG_MAX_BAG) {
+        next = sim_oracle_ref2_move(oracle, work, net_changed);
+      } else {
+        next = oracle->oracle_net
+                   ? get_top_move_for_player_on_turn(work, oracle->best, false)
+                   : get_top_equity_move(work, oracle->best);
+      }
       tail_plies++;
     }
     last_leave[game_get_player_on_turn_index(work)] =
@@ -1222,6 +1307,8 @@ void test_sim_oracle(void) {
       cursor += item_length + (end != NULL ? 1 : 0);
     }
   }
+  // EQNET_REF2: see the top of the file.
+  const bool ref2 = sim_oracle_env_int("EQNET_REF2", 0) != 0;
   const int peg_slack = sim_oracle_env_int("EQNET_PEG_SLACK", 12);
   const int peg_top_k = sim_oracle_env_int("EQNET_PEG_K", 12);
   EqNet *peg_net = NULL;
@@ -1241,10 +1328,11 @@ void test_sim_oracle(void) {
     error_stack_print_and_reset(oracle.errors);
     log_fatal("simoracle: cannot load the net %s", weights_path);
   }
-  if (arms_use_peg) {
+  if (arms_use_peg || ref2) {
     const char *peg_weights_path = getenv("EQNET_PEG_WEIGHTS");
     if (peg_weights_path == NULL || peg_weights_path[0] == '\0') {
-      log_fatal("simoracle: the peg arms need EQNET_PEG_WEIGHTS");
+      log_fatal("simoracle: the peg arms and EQNET_REF2 need "
+                "EQNET_PEG_WEIGHTS");
     }
     peg_net = eqnet_create(peg_weights_path, oracle.errors);
     if (!error_stack_is_empty(oracle.errors)) {
@@ -1273,6 +1361,18 @@ void test_sim_oracle(void) {
                   peg_net != NULL ? eqnet_get_path(peg_net) : "none",
                   peg_net != NULL ? eqnet_get_rerank_top_k(peg_net) : 0,
                   peg_slack, (int)SIM_ORACLE_PEG_MAX_BAG);
+  }
+  if (ref2) {
+    oracle.ref2_net = peg_net;
+    oracle.ref2_slack = int_to_equity(peg_slack);
+    oracle.ref2_endgame_results = endgame_results_create();
+    // The size of referee 1's.
+    oracle.ref2_endgame_tt = transposition_table_create(0.002);
+    (void)fprintf(stderr,
+                  "SIMORACLE referee 2: static plies at 1 to %d tiles by the "
+                  "low-bag net %s, best %d within %d, for both players\n",
+                  (int)SIM_ORACLE_PEG_MAX_BAG, eqnet_get_path(peg_net),
+                  eqnet_get_rerank_top_k(peg_net), peg_slack);
   }
   FILE *out = fopen(out_path, "w");
   if (out == NULL) {
@@ -1303,6 +1403,17 @@ void test_sim_oracle(void) {
   const LetterDistribution *ld = game_get_ld(game);
   double *values = malloc_or_die(sizeof(double) * (size_t)samples);
   double *wins = malloc_or_die(sizeof(double) * (size_t)samples);
+  // EQNET_REF2: referee 2's values and wins for the move, and its totals.
+  double *ref2_values = malloc_or_die(sizeof(double) * (size_t)samples);
+  double *ref2_wins = malloc_or_die(sizeof(double) * (size_t)samples);
+  double ref2_cpu_seconds = 0;
+  long ref2_positions = 0;
+  long ref2_moves = 0;
+  long ref2_playouts = 0;
+  long ref2_playouts_changed = 0;
+  long ref2_unchanged_differing = 0;
+  long ref2_asked = 0;
+  long ref2_changed = 0;
   int position_idx = 0;
   long rollouts = 0;
   double referee_cpu_seconds = 0;
@@ -1635,6 +1746,13 @@ void test_sim_oracle(void) {
                       evaluate ? picks[pick_idx] : 0);
       }
       const clock_t referee_started = clock();
+      // EQNET_REF2: referee 2's CPU-seconds and changed playouts for the
+      // position, kept out of referee 1's figures.
+      const bool with_ref2 = ref2 && evaluate;
+      double position_ref2_seconds = 0;
+      long position_playouts_changed = 0;
+      oracle.ref2_asked = 0;
+      oracle.ref2_changed = 0;
       for (int move_idx = 0; move_idx < (evaluate ? count : 1); move_idx++) {
         const Move *move = evaluate ? &moves[move_idx] : &moves[picks[0]];
         StringBuilder *move_sb = string_builder_create();
@@ -1649,10 +1767,11 @@ void test_sim_oracle(void) {
         if (evaluate) {
           (void)fprintf(out, " V");
           for (int sample = 0; sample < samples; sample++) {
+            bool net_changed;
             values[sample] = sim_oracle_rollout(
                 &oracle, game, move,
-                turn_seed * UINT64_C(1000003) + (uint64_t)sample,
-                &wins[sample]);
+                turn_seed * UINT64_C(1000003) + (uint64_t)sample, false,
+                &wins[sample], &net_changed);
             (void)fprintf(out, " %.3f", values[sample]);
             rollouts++;
           }
@@ -1662,10 +1781,50 @@ void test_sim_oracle(void) {
           }
         }
         (void)fprintf(out, "\n");
+        if (with_ref2) {
+          // The C line's seeds, with referee 2's continuation.
+          const clock_t ref2_started = clock();
+          (void)fprintf(out, "R %d %d V", position_idx, move_idx);
+          for (int sample = 0; sample < samples; sample++) {
+            bool net_changed;
+            ref2_values[sample] = sim_oracle_rollout(
+                &oracle, game, move,
+                turn_seed * UINT64_C(1000003) + (uint64_t)sample, true,
+                &ref2_wins[sample], &net_changed);
+            (void)fprintf(out, " %.3f", ref2_values[sample]);
+            ref2_playouts++;
+            if (net_changed) {
+              position_playouts_changed++;
+            } else if (ref2_values[sample] != values[sample] ||
+                       ref2_wins[sample] != wins[sample]) {
+              // Referee 1's playout, with another value.
+              ref2_unchanged_differing++;
+            }
+          }
+          (void)fprintf(out, " W");
+          for (int sample = 0; sample < samples; sample++) {
+            (void)fprintf(out, " %.4f", ref2_wins[sample]);
+          }
+          (void)fprintf(out, "\n");
+          position_ref2_seconds +=
+              (double)(clock() - ref2_started) / (double)CLOCKS_PER_SEC;
+        }
       }
       referee_cpu_seconds +=
-          (double)(clock() - referee_started) / (double)CLOCKS_PER_SEC;
+          (double)(clock() - referee_started) / (double)CLOCKS_PER_SEC -
+          position_ref2_seconds;
       referee_moves += evaluate ? count : 0;
+      if (with_ref2) {
+        (void)fprintf(out, "N %d %ld %ld %ld\n", position_idx,
+                      oracle.ref2_asked, oracle.ref2_changed,
+                      position_playouts_changed);
+        ref2_cpu_seconds += position_ref2_seconds;
+        ref2_positions++;
+        ref2_moves += count;
+        ref2_playouts_changed += position_playouts_changed;
+        ref2_asked += oracle.ref2_asked;
+        ref2_changed += oracle.ref2_changed;
+      }
       if (oracle_table) {
         sim_oracle_set_table(&oracle, game, NULL);
       }
@@ -1806,6 +1965,25 @@ void test_sim_oracle(void) {
         referee_cpu_seconds * per_position, referee_moves,
         (double)clock() / (double)CLOCKS_PER_SEC);
   }
+  if (ref2) {
+    (void)fprintf(
+        stderr,
+        "SIMORACLE referee 2: positions %ld, moves scored %ld, playouts %ld; "
+        "static plies at 1 to %d tiles: net asked %ld, changed static's move "
+        "%ld (%.2f%%); playouts with a changed ply %ld (%.2f%%); playouts with "
+        "none whose value is not referee 1's %ld; CPU-seconds %.1f (%.2f a "
+        "position scored)\n",
+        ref2_positions, ref2_moves, ref2_playouts, (int)SIM_ORACLE_PEG_MAX_BAG,
+        ref2_asked, ref2_changed,
+        ref2_asked > 0 ? 100.0 * (double)ref2_changed / (double)ref2_asked
+                       : 0.0,
+        ref2_playouts_changed,
+        ref2_playouts > 0
+            ? 100.0 * (double)ref2_playouts_changed / (double)ref2_playouts
+            : 0.0,
+        ref2_unchanged_differing, ref2_cpu_seconds,
+        ref2_positions > 0 ? ref2_cpu_seconds / (double)ref2_positions : 0.0);
+  }
   if (with_rlamc) {
     static const char *const rlamc_names[2] = {"rl", "rlx"};
     for (int variant = 0; variant < 2; variant++) {
@@ -1856,6 +2034,8 @@ void test_sim_oracle(void) {
   }
   free(values);
   free(wins);
+  free(ref2_values);
+  free(ref2_wins);
   sim_oracle_set_table(&oracle, game, NULL);
   eqnet_destroy(oracle.eqnet);
   eqnet_destroy(peg_net);
@@ -1863,6 +2043,9 @@ void test_sim_oracle(void) {
   transposition_table_destroy(oracle.endgame_tt);
   endgame_results_destroy(oracle.endgame_results);
   endgame_ctx_destroy(oracle.endgame_ctx);
+  transposition_table_destroy(oracle.ref2_endgame_tt);
+  endgame_results_destroy(oracle.ref2_endgame_results);
+  endgame_ctx_destroy(oracle.ref2_endgame_ctx);
   sim_ctx_destroy(oracle.sim_ctx);
   sim_ctx_destroy(oracle.nested_ctx);
   sim_results_destroy(oracle.sim_results);

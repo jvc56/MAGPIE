@@ -509,3 +509,54 @@ Analysis: `ARMS_BASE=eg00 python3 lab/bingo_window/analyze_arms.py $OUT 8-11,12-
 compares eg2 with greedy end-of-game rollouts at the same 2,500 iterations;
 the default base (simt0, 30,000 iterations) shows what the iteration cut
 costs.
+
+### A second referee for the net arms (`EQNET_REF2`)
+
+The referee plays on with the base sim's own rollout policy (static plays
+with the table), so an arm that changes that policy, as `peg` and `peg1` do,
+can only tie or lose under it. `EQNET_REF2=1` adds a second referee whose
+continuation is the low-bag net's. After each scored move's `C` line comes
+`R <pos> <idx> V <values> W <wins>`: `EQNET_SAMPLES` more playouts on the C
+line's seeds (the same redraw of the opponent's rack, the same bag order) in
+which every static ply with 1 to 7 tiles in the bag is the low-bag net's
+choice for the player on turn (`EQNET_PEG_WEIGHTS`, best `EQNET_PEG_K` within
+`EQNET_PEG_SLACK`, chosen as in the peg arms' rollouts). Plies with 8 or more
+tiles in the bag and the endgame solve are referee 1's. Referee 2's solves
+have their own transposition table, which adds 256 MiB to a process, so that
+every other line is byte-identical with and without `EQNET_REF2`. After a
+position's last `R` line, `N <pos> <asked> <changed> <playouts changed>`
+counts the plies at which the net was asked, those at which it chose another
+move than static's best, and the playouts with such a ply. The
+`SIMORACLE referee 2` line on stderr gives the totals, referee 2's
+CPU-seconds, and the playouts with no changed ply whose value is not referee
+1's (0 unless the two transposition tables make a solve differ).
+`SIMORACLE CPU-seconds` still gives referee 1's alone.
+
+The helper command above at 5 to 14 tiles with the peg arms:
+
+```
+MAGPIE_RERANK_K=3 EQNET_OUT=$OUT/f_$K.txt EQNET_POSITIONS=100000 \
+EQNET_SAMPLES=100 EQNET_STRIDE=1 EQNET_SIM_SEEDS=2 EQNET_SEED=$SEED \
+EQNET_MIN_BAG=5 EQNET_MAX_BAG=14 EQNET_END_BAG=100 EQNET_ORACLE_PLIES=0 \
+EQNET_ORACLE_STATIC=1 EQNET_ORACLE_ALWAYS=1 EQNET_ORACLE_TABLE=1 \
+EQNET_ROLLOUT_NET=0 EQNET_DUMP=1 EQNET_SKIP_OWN=1 \
+EQNET_PLAYER_ITERATIONS=30000 EQNET_TABLE=CSW24_pegadjust \
+EQNET_WEIGHTS=lab/bingo_window/gn_open_x.txt \
+EQNET_PEG_WEIGHTS=lab/bingo_window/gn_peg_W1_all_0_shrink050.txt \
+EQNET_PEG_K=12 EQNET_PEG_SLACK=12 EQNET_PLIES=4 \
+EQNET_ARMS=peg,peg1 EQNET_REF2=1 EQNET_SET="-poolshift exact" \
+./bin/magpie_test simoracle > $OUT/f_$K.log 2>&1 &
+```
+
+Analysis: `python3 lab/bingo_window/analyze_arms.py $OUT 5-7,8-11,12-14,5-14`
+then also prints, for each band, each arm's gains under referee 1 and
+referee 2 side by side and the worse of the two. `snap_cut.py` does not know
+the `R` and `N` lines.
+
+A pilot of 10 positions (seeds 7801 and 7802, 5 each) took about 41
+CPU-seconds a position: 21 for the player sims, 9.0 for referee 1 and 8.9 for
+referee 2 (25 ms a playout for each referee, but 2.4 against 15.7 seconds a
+position between the two seeds, as the endgames' cost varies). Referee 2's
+net was asked at 7,032 plies and chose another move than static's best at
+1,671 (24%); 1,429 of its 3,600 playouts (40%) had such a ply, and the other
+2,171 all had referee 1's values.
