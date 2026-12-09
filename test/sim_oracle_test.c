@@ -28,6 +28,7 @@
 // A position where every player chose the same move has one C line without
 // values.
 //
+// EQNET_PLIES (2) sets the plies of every simulation the harness runs.
 // Environment: EQNET_OUT, EQNET_POSITIONS (100), EQNET_SEED (1),
 // EQNET_STRIDE (4: every this-many-th turn), EQNET_SAMPLES (128),
 // EQNET_SIM_SEEDS (2), EQNET_ORACLE_PLIES (2), EQNET_END_BAG (14),
@@ -112,6 +113,9 @@
 //   pegfin   peg and fin
 //   peg1fin  peg1 and fin
 //   mid      SimArgs.rerank_rollout with the net EQNET_WEIGHTS, as simn
+// EQNET_PEG_SLACK must be 1 or more: the rerank reads a slack of 0 as no
+// window. EQNET_MAX_SECONDS=<n> starts no position once the run is n seconds
+// old, so that the run ends normally and writes the summary below.
 // An arm leaves every other setting as simt has it: finish_endgame is the
 // config's ("-sfinish", on unless EQNET_SET turns it off) except in the fin
 // and nofin arms. The first line on stderr gives the simt settings. The
@@ -1040,9 +1044,10 @@ void test_sim_oracle(void) {
   }
   char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-pat auto -threads 1 -plies 2 -numplays %d -iterations 1000 "
+      "-pat auto -threads 1 -plies %d -numplays %d -iterations 1000 "
       "-minplayiterations 30 -scondition none -savesettings false "
       "-autosavegcg false %s",
+      sim_oracle_env_int("EQNET_PLIES", 2),
       sim_oracle_env_int("EQNET_NUMPLAYS", 15), extra != NULL ? extra : "");
   SimOracle oracle = {0};
   oracle.config = config_create_or_die(settings);
@@ -1108,10 +1113,11 @@ void test_sim_oracle(void) {
     const char *rlamc_extra = getenv("EQNET_RLAMC_SET");
     char *rlamc_settings = get_formatted_string(
         "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-        "-pat auto -threads 1 -plies 2 -numplays 15 -iterations 1000 "
+        "-pat auto -threads 1 -plies %d -numplays 15 -iterations 1000 "
         "-minplayiterations 30 -scondition none -savesettings false "
         "-autosavegcg false %s -rlamc true %s",
-        extra != NULL ? extra : "", rlamc_extra != NULL ? rlamc_extra : "");
+        sim_oracle_env_int("EQNET_PLIES", 2), extra != NULL ? extra : "",
+        rlamc_extra != NULL ? rlamc_extra : "");
     Config *rlamc_config = config_create_or_die(rlamc_settings);
     free(rlamc_settings);
     config_fill_sim_args(rlamc_config, NULL, NULL, NULL, NULL,
@@ -1206,6 +1212,13 @@ void test_sim_oracle(void) {
       log_fatal("simoracle: EQNET_PEG_K must be 2 or more and "
                 "EQNET_PEG_WEIGHTS a rerank net");
     }
+    // A slack of 0 is no window at all to the rerank (eqnet_rerank_top_move):
+    // the best EQNET_PEG_K moves however far below the best.
+    if (peg_slack < 1) {
+      log_fatal("simoracle: EQNET_PEG_SLACK must be 1 or more; 0 would "
+                "rerank the best %d moves whatever their equity",
+                peg_top_k);
+    }
     // The net's own number of moves, whatever MAGPIE_RERANK_K says.
     eqnet_set_rerank_top_k(peg_net, peg_top_k);
   }
@@ -1252,8 +1265,13 @@ void test_sim_oracle(void) {
   double referee_cpu_seconds = 0;
   long referee_moves = 0;
   bool replay_ended = false;
-  for (uint64_t game_idx = 0; position_idx < positions && !replay_ended;
-       game_idx++) {
+  // EQNET_MAX_SECONDS: no position is started once the run is this old, so
+  // that a run of a set length ends normally and writes its summary.
+  const int max_seconds = sim_oracle_env_int("EQNET_MAX_SECONDS", 0);
+  const time_t run_started = time(NULL);
+  bool time_up = false;
+  for (uint64_t game_idx = 0;
+       position_idx < positions && !replay_ended && !time_up; game_idx++) {
     game_reset(game);
     game_seed(game, seed * UINT64_C(1000003) + game_idx);
     game_set_starting_player_index(game, (int)(game_idx % 2));
@@ -1275,6 +1293,11 @@ void test_sim_oracle(void) {
                                       turn_seed),
                   game, NULL);
         continue;
+      }
+      if (max_seconds > 0 &&
+          difftime(time(NULL), run_started) >= (double)max_seconds) {
+        time_up = true;
+        break;
       }
       if (replay.file != NULL) {
         if (!sim_oracle_replay_position(&oracle, &replay, game, position_idx,

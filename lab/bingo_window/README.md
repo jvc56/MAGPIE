@@ -447,8 +447,9 @@ totals and per position.
 
 ### Running section I on a helper machine
 
-Use the engine's default base (`-sfinish` on, as the timed player runs), so
-the arms are measured against what ships:
+Use a 4-ply base (`EQNET_PLIES=4`) with the engine's default finish
+(`-sfinish` on). 4 plies beat 2 at common time controls, so gains are
+counted over a 4-ply sim:
 
 ```
 MAGPIE_RERANK_K=3 EQNET_OUT=$OUT/f_$K.txt EQNET_POSITIONS=100000 \
@@ -459,10 +460,10 @@ EQNET_ROLLOUT_NET=0 EQNET_DUMP=1 EQNET_SKIP_OWN=1 \
 EQNET_PLAYER_ITERATIONS=30000 EQNET_TABLE=CSW24_pegadjust \
 EQNET_WEIGHTS=lab/bingo_window/gn_open_x.txt \
 EQNET_PEG_WEIGHTS=lab/bingo_window/gn_peg_W1_all_0_shrink050.txt \
-EQNET_PEG_K=12 EQNET_PEG_SLACK=12 EQNET_ARMS=nofin,mf,p4,peg,peg1 \
-EQNET_SET="-poolshift exact" \
+EQNET_PEG_K=12 EQNET_PEG_SLACK=12 EQNET_PLIES=4 \
+EQNET_ARMS=nofin,mf,peg,peg1,mid EQNET_SET="-poolshift exact" \
 ./bin/magpie_test simoracle > $OUT/f_$K.log 2>&1 &
 ```
 
-About 40 CPU-seconds a position. Analysis:
+About 55 CPU-seconds a position. Analysis:
 `python3 lab/bingo_window/analyze_arms.py $OUT`.
