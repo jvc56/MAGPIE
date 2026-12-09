@@ -455,6 +455,12 @@ int eqnet_get_num_inputs(const EqNet *eqnet) { return eqnet->num_inputs; }
 
 int eqnet_get_rerank_top_k(const EqNet *eqnet) { return eqnet->rerank_top_k; }
 
+void eqnet_set_rerank_top_k(EqNet *eqnet, int top_k) {
+  if (top_k >= 2) {
+    eqnet->rerank_top_k = top_k;
+  }
+}
+
 int eqnet_get_num_outputs(const EqNet *eqnet) { return eqnet->num_outputs; }
 
 const float *eqnet_get_power_weights(const EqNet *eqnet, int *count) {

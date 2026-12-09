@@ -121,6 +121,10 @@ const EqNet *eqnet_rerank_acting_net(const Game *game);
 // more than this: RACK_SIZE, or what MAGPIE_RERANK_MIN_BAG1 (player 1) or
 // MAGPIE_RERANK_MIN_BAG2 (player 2) says.
 int eqnet_rerank_min_bag(int player_index);
+// Research (lab/bingo_window): makes eqnet_rerank_min_bag return min_bag for
+// both players, whatever the environment says, until it is set to a negative
+// number. Set between sims, not while one runs.
+void eqnet_rerank_set_min_bag_override(int min_bag);
 // Loads into position what eqnet's corrections of the moves of the player on
 // turn in game read: once for a position, then
 // eqnet_rerank_position_move_correction for each move.

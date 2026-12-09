@@ -23,6 +23,7 @@
 #include "gameplay.h"
 #include "move_gen.h"
 #include <math.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -810,7 +811,20 @@ const Move *eqnet_rerank_top_move(Game *game, const EqNet *eqnet,
   return move_list_get_move(candidates, best_idx);
 }
 
+// Research (lab/bingo_window): when not negative, what eqnet_rerank_min_bag
+// returns for both players.
+static _Atomic int rerank_min_bag_override = -1;
+
+void eqnet_rerank_set_min_bag_override(int min_bag) {
+  atomic_store(&rerank_min_bag_override, min_bag);
+}
+
 int eqnet_rerank_min_bag(int player_index) {
+  const int override_min_bag =
+      atomic_load_explicit(&rerank_min_bag_override, memory_order_relaxed);
+  if (override_min_bag >= 0) {
+    return override_min_bag;
+  }
   const char *text = getenv(player_index == 0 ? "MAGPIE_RERANK_MIN_BAG1"
                                               : "MAGPIE_RERANK_MIN_BAG2");
   return text == NULL || text[0] == '\0' ? (RACK_SIZE)

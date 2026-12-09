@@ -22,6 +22,34 @@ int rv_sim_bag_cycle_rotations(const Game *game);
 
 typedef struct RandomVariables RandomVariables;
 
+// Research (lab/bingo_window): what a sim's rollouts did, by rollout ply
+// (ply 0 is the reply to the simulated play); the last entry also counts
+// every later ply.
+enum { SIM_ROLLOUT_COUNT_PLIES = 4 };
+
+typedef struct SimRolloutCounts {
+  uint64_t rollouts;
+  // Rollouts whose game ended within their plies; those that reached their
+  // horizon, the game not over, with an empty bag; and those of the latter
+  // that played on to the end of the game (SimArgs.finish_endgame).
+  uint64_t ended;
+  uint64_t horizon_empty_bag;
+  uint64_t finishes;
+  // Plies played within the horizon, and by the finishes after it.
+  uint64_t plies;
+  uint64_t finish_plies;
+  // By ply: plies played; those a rerank net chose (SimArgs.rerank_rollout,
+  // the player on turn has a net and the bag is within its gates); and those
+  // of the latter where it chose another move than the best static one.
+  uint64_t ply_played[SIM_ROLLOUT_COUNT_PLIES];
+  uint64_t ply_net[SIM_ROLLOUT_COUNT_PLIES];
+  uint64_t ply_net_changed[SIM_ROLLOUT_COUNT_PLIES];
+} SimRolloutCounts;
+
+// The counts of the rollouts of the last sim of rvs (simmed plays), summed
+// over its workers. Not while the sim runs.
+SimRolloutCounts rv_sim_get_rollout_counts(const RandomVariables *rvs);
+
 // The memory, in bytes, that a sim's random variables hold for the census
 // that steered their last sim: none once a sim goes without the census, which
 // releases it.

@@ -108,6 +108,10 @@ typedef struct SimArgs {
   // has one, in place of the best static move. Not with the census.
   // sim_args_fill clears it.
   bool rerank_rollout;
+  // Research (lab/bingo_window): with rerank_rollout, the net chooses only
+  // the first rollout ply (the reply to the simulated play); the later plies
+  // play the best static move. sim_args_fill clears it.
+  bool rerank_reply_only;
   // Research (lab/eqnet): the static equity RLAMC's LAMC searches read for a
   // play (their surrogate's prior mean, the order of their plays and their
   // first pool's best plays) is static equity plus the correction of the
@@ -193,6 +197,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->use_margin_forecast = use_margin_forecast;
   sim_args->bag_cycle = false;
   sim_args->rerank_rollout = false;
+  sim_args->rerank_reply_only = false;
   sim_args->rerank_prior = false;
   sim_args->use_census_rollout = false;
   lamc_args_set_defaults(&sim_args->lamc_args);

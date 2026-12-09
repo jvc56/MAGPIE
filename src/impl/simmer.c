@@ -31,6 +31,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum {
   // The fewest cycles a bag-cycled sim gives each play (see
@@ -85,6 +86,15 @@ uint64_t sim_ctx_census_rollout_held_bytes(const SimCtx *sim_ctx) {
     return 0;
   }
   return rv_sim_census_rollout_held_bytes(sim_ctx->rvs);
+}
+
+SimRolloutCounts sim_ctx_get_rollout_counts(const SimCtx *sim_ctx) {
+  if (sim_ctx == NULL || sim_ctx->rvs == NULL) {
+    SimRolloutCounts none;
+    memset(&none, 0, sizeof(none));
+    return none;
+  }
+  return rv_sim_get_rollout_counts(sim_ctx->rvs);
 }
 
 // A bag-cycled sample is a whole cycle of rollouts, but the sample limit

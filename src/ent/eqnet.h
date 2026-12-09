@@ -121,6 +121,9 @@ bool eqnet_is_rerank_net(const EqNet *eqnet);
 int eqnet_get_num_inputs(const EqNet *eqnet);
 // How many of static's best moves the net scores.
 int eqnet_get_rerank_top_k(const EqNet *eqnet);
+// Research (lab/bingo_window): sets it for this net alone, whatever
+// MAGPIE_RERANK_K said when the net was loaded. Ignored below 2.
+void eqnet_set_rerank_top_k(EqNet *eqnet, int top_k);
 // The correction, in points, for the net's inputs in the weights file's
 // order, not normalized.
 float eqnet_rerank_eval(const EqNet *eqnet, const float *inputs);

@@ -12,6 +12,9 @@ Research only. This branch is lab/eqnet merged onto main (65b4ad3d), plus:
   the static equity that RLAMC's inner searches read.
 - `MAGPIE_RERANK_MIN_BAG1` / `MAGPIE_RERANK_MIN_BAG2`: the net acts with more
   than this many tiles in the bag (7 when unset).
+- `SimArgs.rerank_reply_only`: with `rerank_rollout`, the net chooses only
+  the reply to the simulated play. `EQNET_ARMS`: late-game variants of the
+  sim (section I), with counts of what their rollouts did.
 - `gn_open_x.txt`: the 43-input net. `analyze.py`, `analyze_order.py`: the
   analyses.
 
@@ -366,3 +369,72 @@ Analysis: `python3 lab/bingo_window/analyze_horizon.py $OUT 8-14,15-20,8-20,21-3
 and `python3 lab/bingo_window/analyze_lambda.py $OUT 8-14,15-20,8-20,21-30`.
 Section G's replay then recomputes the net's inputs for these positions
 (with `EQNET_STRIDE=2 EQNET_MAX_BAG=30`, as the run had).
+
+## I. Late-game sim arms
+
+Variants of the 2-ply sim at 8 to 20 tiles, each run at every sampled
+position with simt0's seed (the same draws), dumped in full and scored by
+section H's referee. `EQNET_ARMS` is a comma-separated list of:
+
+| arm | what it changes in the simt sim |
+| --- | --- |
+| `fin` | `SimArgs.finish_endgame` on: a rollout whose bag is empty at its horizon plays on to the end of the game by static equity |
+| `nofin` | `finish_endgame` off |
+| `mf` | `SimArgs.use_margin_forecast` on |
+| `finmf` | `fin` and `mf` |
+| `p4` | 4 rollout plies instead of 2 |
+| `p4fin` | `p4` and `fin` |
+| `peg` | `SimArgs.rerank_rollout` with the low-bag net `EQNET_PEG_WEIGHTS` on both players: the best `EQNET_PEG_K` (12) moves within `EQNET_PEG_SLACK` (12) points, at 1 to 7 tiles in the bag |
+| `peg1` | `peg` with `SimArgs.rerank_reply_only`: the net chooses only the reply to the simulated play (rollout ply 0); later plies are static |
+| `pegfin` | `peg` and `fin` |
+| `peg1fin` | `peg1` and `fin` |
+| `mid` | `rerank_rollout` with the net `EQNET_WEIGHTS`, as simn (best `MAGPIE_RERANK_K` within 3, above 7 tiles) |
+
+An arm changes nothing else. In particular `finish_endgame` is the config's
+except in the `fin` and `nofin` arms, and **the config's default is on**
+(`-sfinish`): the simt sims of sections A to H finished their empty-bag
+rollouts. So with `EQNET_SET="-poolshift exact"` the arms `fin`, `finmf`,
+`p4fin`, `pegfin` and `peg1fin` repeat simt0, `mf`, `p4`, `peg` and `peg1`
+exactly, and `nofin` is the arm that differs. The command below turns the
+finish off for the base instead (`-sfinish false`), so that simt is the plain
+2-ply sim, `fin0` is the sim of the earlier sections, and every arm is
+distinct. The first `SIMORACLE simt settings` line on stderr says what the
+base ran with.
+
+```
+MAGPIE_RERANK_K=3 EQNET_OUT=$OUT/f_$K.txt EQNET_POSITIONS=100000 \
+EQNET_SAMPLES=400 EQNET_STRIDE=1 EQNET_SIM_SEEDS=2 EQNET_SEED=$SEED \
+EQNET_MIN_BAG=8 EQNET_MAX_BAG=20 EQNET_END_BAG=100 EQNET_ORACLE_PLIES=0 \
+EQNET_ORACLE_STATIC=1 EQNET_ORACLE_ALWAYS=1 EQNET_ORACLE_TABLE=1 \
+EQNET_ROLLOUT_NET=0 EQNET_DUMP=1 EQNET_SKIP_OWN=1 \
+EQNET_PLAYER_ITERATIONS=30000 EQNET_TABLE=CSW24_pegadjust \
+EQNET_WEIGHTS=lab/bingo_window/gn_open_x.txt \
+EQNET_PEG_WEIGHTS=$LOWNET/gn_peg_W1_all_0_shrink050.txt \
+EQNET_PEG_K=12 EQNET_PEG_SLACK=12 \
+EQNET_ARMS=fin,mf,finmf,p4,p4fin,peg,peg1,pegfin,peg1fin \
+EQNET_SET="-poolshift exact -sfinish false" \
+./bin/magpie_test simoracle > $OUT/f_$K.log 2>&1 &
+```
+
+With the base as in the earlier sections, the distinct arms are
+`EQNET_ARMS=nofin,mf,p4,peg,peg1 EQNET_SET="-poolshift exact"`. The unshrunk
+low-bag net `gn_peg_W1_all_0.txt` is meant for `EQNET_PEG_K=3
+EQNET_PEG_SLACK=3`.
+
+Output: each arm writes `s` lines and a `k` line named `<arm>0`, and a `K`
+line for its pick, which the referee scores with the others. simt0 and simt1
+are byte-identical to a run without `EQNET_ARMS`. The low-bag net's number of
+moves is set on the net (`eqnet_set_rerank_top_k`), not by `MAGPIE_RERANK_K`,
+and it acts from 1 tile through `eqnet_rerank_set_min_bag_override`, both for
+the arm's sim only; the players have no net and the override is off again
+before the next sim.
+
+The summary on stderr has one `SIMORACLE arm <name>` line for simt and for
+each arm: sims, iterations, CPU-seconds, how often the pick is not simt0's,
+and what the rollouts did (`SimRolloutCounts`, counted per sim worker):
+rollouts, those whose game ended within the plies, those that reached the
+horizon with an empty bag, those the finish played on, plies played, and for
+each ply how often a net was asked (the player on turn has a net and the bag
+is within its gates) and how often it chose another move than the best
+static one. `SIMORACLE CPU-seconds` gives the player sims' and the referee's
+totals and per position.

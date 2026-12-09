@@ -30,6 +30,7 @@
 #include "../util/io_util.h"
 #include "bai_logger.h"
 #include "census_rollout.h"
+#include "eqnet_rerank.h"
 #include "gameplay.h"
 #include "rlamc.h"
 #include <math.h>
@@ -431,6 +432,9 @@ typedef struct SimmerWorker {
   // The worker's recursive searches (see rlamc.h), made by the first
   // sim whose rollouts use them.
   RlamcWorker *rlamc_worker;
+  // Research (lab/bingo_window): what this worker's rollouts of the current
+  // sim did.
+  SimRolloutCounts rollout_counts;
 } SimmerWorker;
 
 // The most static plies a rollout plays to finish a game whose bag is empty
@@ -489,8 +493,9 @@ typedef struct Simmer {
   // Whether this sim's rollouts are steered by the census, which the first
   // sim that uses it makes (SimArgs.use_census_rollout).
   bool use_census_rollout;
-  // SimArgs.rerank_rollout.
+  // SimArgs.rerank_rollout and SimArgs.rerank_reply_only.
   bool rerank_rollout;
+  bool rerank_reply_only;
   // SimArgs.finish_endgame.
   bool finish_endgame;
 } Simmer;
@@ -582,6 +587,8 @@ SimmerWorker *simmer_create_worker(const SimArgs *sim_args) {
   simmer_worker->prng = prng_create(0);
   simmer_worker->census_rollout_worker = NULL;
   simmer_worker->rlamc_worker = NULL;
+  memset(&simmer_worker->rollout_counts, 0,
+         sizeof(simmer_worker->rollout_counts));
   if (sim_args->rlamc_args.enabled) {
     simmer_worker->rlamc_worker = rlamc_worker_create(
         simmer_worker->game, simmer_worker->cross_set_cache);
@@ -594,6 +601,8 @@ SimmerWorker *simmer_create_worker(const SimArgs *sim_args) {
 
 void simmer_reset_worker(SimmerWorker *simmer_worker, const SimArgs *sim_args) {
   game_copy(simmer_worker->game, sim_args->game);
+  memset(&simmer_worker->rollout_counts, 0,
+         sizeof(simmer_worker->rollout_counts));
   simmer_worker->cross_set_salt += SIMMER_CROSS_SET_SALT_STEP;
   cross_set_cache_set_salt(simmer_worker->cross_set_cache,
                            simmer_worker->cross_set_salt);
@@ -711,6 +720,8 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   }
   sim_results_increment_node_count(sim_results);
   game_set_backup_mode(game, BACKUP_MODE_OFF);
+  SimRolloutCounts *counts = &simmer_worker->rollout_counts;
+  counts->rollouts++;
   // further plies will NOT be backed up.
   for (int ply = 0; ply < plies; ply++) {
     const int player_on_turn_index = game_get_player_on_turn_index(game);
@@ -718,6 +729,10 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
     if (game_over(game)) {
       break;
     }
+    const int count_ply =
+        ply < SIM_ROLLOUT_COUNT_PLIES ? ply : SIM_ROLLOUT_COUNT_PLIES - 1;
+    counts->plies++;
+    counts->ply_played[count_ply]++;
 
     const Move *best_play = NULL;
     if (simmer->rlamc_args.enabled &&
@@ -745,11 +760,21 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
       best_play = census_rollout_get_best_move(
           simmer_worker->census_rollout_worker, simmer->census_rollout, game,
           move_list, ply);
+    } else if (simmer->rerank_rollout &&
+               (ply == 0 || !simmer->rerank_reply_only)) {
+      const bool net_acts = eqnet_rerank_acting_net(game) != NULL;
+      best_play = get_top_move_for_player_on_turn(game, move_list, false);
+      if (net_acts) {
+        counts->ply_net[count_ply]++;
+        // The rerank returns the best static move as the list's first, and
+        // any other from its own candidates.
+        if (best_play != move_list_get_move(move_list, 0)) {
+          counts->ply_net_changed[count_ply]++;
+        }
+      }
     } else {
-      best_play = simmer->rerank_rollout
-                      ? get_top_move_for_player_on_turn(game, move_list, false)
-                      : get_top_equity_move_with_carry(game, move_list,
-                                                       simmer->best_move_carry);
+      best_play = get_top_equity_move_with_carry(game, move_list,
+                                                 simmer->best_move_carry);
     }
     // Each player's last play of the rollout leaves tiles the rollout never
     // plays: their value, read before the play draws from the pool.
@@ -787,9 +812,15 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   // on by static equity to the end of the game, which then scores it.
   bool horizon_plies_odd = plies % 2 == 1;
   bool finish_ran = false;
+  if (game_over(game)) {
+    counts->ended++;
+  } else if (bag_get_letters(game_get_bag(game)) == 0) {
+    counts->horizon_empty_bag++;
+  }
   if (simmer->finish_endgame && !game_over(game) &&
       bag_get_letters(game_get_bag(game)) == 0) {
     finish_ran = true;
+    counts->finishes++;
     int extra_plies = 0;
     // With RLAMC, both players finish by search too (RLAMC_LOW_BAG).
     const bool search_finish = simmer->rlamc_args.enabled;
@@ -810,6 +841,7 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
       sim_results_increment_node_count(sim_results);
       extra_plies++;
     }
+    counts->finish_plies += (uint64_t)extra_plies;
     if (!game_over(game)) {
       horizon_plies_odd =
           game_get_player_on_turn_index(game) == simmer->initial_player;
@@ -1032,6 +1064,29 @@ static int rv_sim_get_best_arm_index(const RandomVariables *rvs) {
 bool rv_sim_are_similar(RandomVariables *rvs, const int i, const int j) {
   const Simmer *simmer = (Simmer *)rvs->data;
   return sim_results_plays_are_similar(simmer->sim_results, i, j);
+}
+
+SimRolloutCounts rv_sim_get_rollout_counts(const RandomVariables *rvs) {
+  const Simmer *simmer = (const Simmer *)rvs->data;
+  SimRolloutCounts total;
+  memset(&total, 0, sizeof(total));
+  for (int thread_index = 0; thread_index < simmer->num_threads;
+       thread_index++) {
+    const SimRolloutCounts *counts =
+        &simmer->workers[thread_index]->rollout_counts;
+    total.rollouts += counts->rollouts;
+    total.ended += counts->ended;
+    total.horizon_empty_bag += counts->horizon_empty_bag;
+    total.finishes += counts->finishes;
+    total.plies += counts->plies;
+    total.finish_plies += counts->finish_plies;
+    for (int ply = 0; ply < SIM_ROLLOUT_COUNT_PLIES; ply++) {
+      total.ply_played[ply] += counts->ply_played[ply];
+      total.ply_net[ply] += counts->ply_net[ply];
+      total.ply_net_changed[ply] += counts->ply_net_changed[ply];
+    }
+  }
+  return total;
 }
 
 void rv_sim_destroy(RandomVariables *rvs) {
@@ -1281,6 +1336,7 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   simmer->use_margin_forecast = sim_args->use_margin_forecast;
   simmer->bag_cycle = sim_args->bag_cycle;
   simmer->rerank_rollout = sim_args->rerank_rollout;
+  simmer->rerank_reply_only = sim_args->rerank_reply_only;
   simmer_set_rlamc(simmer, sim_args);
 
   simmer->thread_control = thread_control;
@@ -1347,6 +1403,7 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args) {
   simmer->use_margin_forecast = sim_args->use_margin_forecast;
   simmer->bag_cycle = sim_args->bag_cycle;
   simmer->rerank_rollout = sim_args->rerank_rollout;
+  simmer->rerank_reply_only = sim_args->rerank_reply_only;
   simmer_set_rlamc(simmer, sim_args);
 
   if (!rv_sim_can_resume(sim_args, simmer->sim_results)) {
