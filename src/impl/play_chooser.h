@@ -3,7 +3,10 @@
 
 #include "../ent/game.h"
 #include "../ent/game_timer.h"
+#include "../ent/inference_args.h"
+#include "../ent/lamc_args.h"
 #include "../ent/move.h"
+#include "../ent/rlamc_args.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
 #include <stdbool.h>
@@ -120,6 +123,25 @@ typedef struct PlayChooserStrategy {
   bool pat_rollout_exact;
   // SimArgs.bag_cycle for the chooser's sims.
   bool sim_bag_cycle;
+  // SimArgs.finish_endgame, lamc_args and rlamc_args for the chooser's sims.
+  // Zero/unset: no finish, LAMC and RLAMC off. With RLAMC on, the chooser's
+  // sims still keep its time budget and minimum iterations.
+  bool sim_finish_endgame;
+  LamcArgs sim_lamc_args;
+  RlamcArgs sim_rlamc_args;
+  // Inference for the sims that choose a play. With sim_use_inference set,
+  // such a sim first infers the tiles the opponent kept from the play given
+  // to play_chooser_set_previous_move, and draws the opponent's racks from
+  // the result. sim_inference_args holds the inference's settings: its
+  // margin, temperatures, cutoff optimization and steering (see
+  // inference_args.h). The chooser fills in the rest. With
+  // sim_inference_carry, the inferences carry over between the opponent's
+  // turns (see inference_carry.h). The time an inference takes comes out of
+  // the sim's budget, and its steering may take a quarter of that budget at
+  // most. Zero/unset: the sims infer nothing.
+  bool sim_use_inference;
+  bool sim_inference_carry;
+  InferenceArgs sim_inference_args;
   uint64_t seed;
 } PlayChooserStrategy;
 
@@ -134,6 +156,8 @@ typedef struct PlayChooserBenchmarkStats {
   uint64_t sim_calls;
   uint64_t sim_iterations;
   uint64_t sim_nodes;
+  // The sims that inferred from the opponent's play first.
+  uint64_t sim_inferences;
   uint64_t peg_calls;
   uint64_t peg_candidate_completions;
   uint64_t peg_candidate_events_dropped;
@@ -212,6 +236,23 @@ void play_chooser_benchmark_stop(void);
 // passed along to the simulation.
 void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
                               Move *out_move, ErrorStack *error_stack);
+
+// Tells the chooser the play the opponent made to reach the position of the
+// next play_chooser_choose_move call: move, which was played on
+// game_before_move. A chooser whose sims infer (see the strategy's
+// sim_use_inference) infers from it in that call. Both are borrowed until
+// that call returns, which forgets them. A call the chooser was not told the
+// opponent's play for infers nothing and ends what the chooser carried over
+// from the opponent's earlier plays, so tell it of passes and exchanges too,
+// but never of a play that was challenged off.
+void play_chooser_set_previous_move(PlayChooser *play_chooser,
+                                    const Game *game_before_move,
+                                    const Move *move);
+
+// Forgets what the chooser carried over from the opponent's plays. A chooser
+// whose sims infer with carry-over must be told when it is used for another
+// game.
+void play_chooser_start_new_game(PlayChooser *play_chooser);
 
 // Returns the current search budget for the player on turn. Zero means there
 // is not enough safely spendable clock for a non-static search.

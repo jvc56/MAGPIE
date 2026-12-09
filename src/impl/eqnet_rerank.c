@@ -810,6 +810,65 @@ const Move *eqnet_rerank_top_move(Game *game, const EqNet *eqnet,
   return move_list_get_move(candidates, best_idx);
 }
 
+int eqnet_rerank_min_bag(int player_index) {
+  const char *text = getenv(player_index == 0 ? "MAGPIE_RERANK_MIN_BAG1"
+                                              : "MAGPIE_RERANK_MIN_BAG2");
+  return text == NULL || text[0] == '\0' ? (RACK_SIZE)
+                                         : (int)strtol(text, NULL, 10);
+}
+
+const EqNet *eqnet_rerank_acting_net(const Game *game) {
+  const Player *player =
+      game_get_player(game, game_get_player_on_turn_index(game));
+  const EqNet *eqnet = player_get_eqnet(player);
+  if (eqnet == NULL || !eqnet_is_rerank_net(eqnet)) {
+    return NULL;
+  }
+  const int bag = bag_get_letters(game_get_bag(game));
+  if (bag <= eqnet_rerank_min_bag(player_get_index(player)) ||
+      bag > player_get_eqnet_max_bag(player)) {
+    return NULL;
+  }
+  return eqnet;
+}
+
+void eqnet_rerank_correction_load(EqRerankPosition *position, const Game *game,
+                                  const EqNet *eqnet) {
+  // As rerank_best_index loads it.
+  eqnet_rerank_position_load_set(position, game, eqnet_get_num_inputs(eqnet),
+                                 eqnet_rerank_window_set(eqnet));
+  int num_power_weights;
+  const float *power_weights =
+      eqnet_get_power_weights(eqnet, &num_power_weights);
+  if (power_weights != NULL) {
+    eqnet_rerank_position_set_power(position, power_weights,
+                                    num_power_weights);
+  }
+}
+
+double eqnet_rerank_position_move_correction(const EqRerankPosition *position,
+                                             Game *game, const EqNet *eqnet,
+                                             const Move *move, MoveUndo *undo) {
+  if (move_get_type(move) == GAME_EVENT_PASS) {
+    return 0.0;
+  }
+  float inputs[EQNET_RERANK_MAX_INPUTS];
+  eqnet_rerank_move_inputs(position, game, move, undo, inputs);
+  float win;
+  return (double)eqnet_rerank_eval_heads(eqnet, inputs, &win);
+}
+
+double eqnet_rerank_move_correction(Game *game, const EqNet *eqnet,
+                                    const Move *move, MoveUndo *undo) {
+  if (eqnet == NULL || eqnet_rerank_acting_net(game) != eqnet) {
+    return 0.0;
+  }
+  EqRerankPosition position;
+  eqnet_rerank_correction_load(&position, game, eqnet);
+  return eqnet_rerank_position_move_correction(&position, game, eqnet, move,
+                                               undo);
+}
+
 // Research (lab/eqnet): the bingo split (bingo_split.h).
 
 double eqnet_rerank_split_board_weight(const Game *game) {

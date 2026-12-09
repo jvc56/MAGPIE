@@ -25,6 +25,12 @@ typedef enum {
   CHTTP_POST,
 } chttp_method_t;
 
+// Receives a response body as it arrives, `length` bytes at a time, in place
+// of ChttpResponse's body. Returns false to stop the transfer, which then
+// fails.
+typedef bool (*chttp_sink_t)(void *context, const unsigned char *bytes,
+                             size_t length);
+
 typedef struct ChttpRequest {
   chttp_method_t method;
   const char *url;
@@ -41,9 +47,17 @@ typedef struct ChttpRequest {
   // minutes to send and is still progressing. CHTTP_MAX_EXCHANGE_SECONDS is
   // the only bound on that.
   int timeout_seconds;
+  // NULL to collect the body in the response. Otherwise the body goes to
+  // `sink` as it arrives, whatever the status, and the response's body stays
+  // empty: for a download too big to hold in memory. Such an exchange has no
+  // overall bound, only the stall bound above, since hundreds of megabytes on
+  // a slow line take hours and are still progressing.
+  chttp_sink_t sink;
+  void *sink_context;
 } ChttpRequest;
 
 enum {
+  // For an exchange without a sink.
   CHTTP_MAX_EXCHANGE_SECONDS = 3600,
 };
 

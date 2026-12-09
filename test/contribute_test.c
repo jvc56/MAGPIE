@@ -1,6 +1,7 @@
 #include "contribute_test.h"
 
 #include "../src/compat/cfile.h"
+#include "../src/compat/cpath.h"
 #include "../src/compat/ctime.h"
 #include "../src/compat/endian_conv.h"
 #include "../src/def/autoplay_defs.h"
@@ -8,8 +9,10 @@
 #include "../src/def/config_defs.h"
 #include "../src/def/contribute_defs.h"
 #include "../src/def/game_history_defs.h"
+#include "../src/def/lamc_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/peg_defs.h"
+#include "../src/def/play_feature_defs.h"
 #include "../src/def/players_data_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
@@ -21,11 +24,13 @@
 #include "../src/ent/data_filepaths.h"
 #include "../src/ent/game.h"
 #include "../src/ent/klv.h"
+#include "../src/ent/lamc_args.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
 #include "../src/ent/players_data.h"
 #include "../src/ent/rack.h"
+#include "../src/ent/rlamc_args.h"
 #include "../src/ent/sim_args.h"
 #include "../src/ent/sim_results.h"
 #include "../src/ent/thread_control.h"
@@ -742,26 +747,43 @@ static void test_contract_fixtures_carry_every_key_contribute_reads(void) {
       CONTRIBUTE_KEY_NUM_GAMES,      CONTRIBUTE_KEY_CAPTURE_POSITIONS,
       CONTRIBUTE_KEY_PLAYER1,        CONTRIBUTE_KEY_PLAYER2,
       CONTRIBUTE_KEY_BINGO_BONUS,    CONTRIBUTE_KEY_SIM_CUTOFF,
-      CONTRIBUTE_KEY_THREADING_MODE,
+      CONTRIBUTE_KEY_THREADING_MODE, CONTRIBUTE_KEY_AUTOPLAY_STATIC_BAG,
   };
   assert_fixture_is_an_assignment(games, "games assignment");
   assert_fixture_has_keys(request, request_keys,
                           sizeof(request_keys) / sizeof(request_keys[0]),
                           "games task_request");
   const char *const player_keys[] = {
-      CONTRIBUTE_KEY_PLAYER_LEXICON,     CONTRIBUTE_KEY_LEAVES,
-      CONTRIBUTE_KEY_RECORDER_TYPE,      CONTRIBUTE_KEY_SORT_STRATEGY,
-      CONTRIBUTE_KEY_MAX_ITERATIONS,     CONTRIBUTE_KEY_NUM_PLIES,
-      CONTRIBUTE_KEY_NUM_PLIES_RECORDED, CONTRIBUTE_KEY_NUM_PLAYS,
-      CONTRIBUTE_KEY_NUM_PLAYS_RECORDED, CONTRIBUTE_KEY_STOPPING_PCT,
-      CONTRIBUTE_KEY_USE_INFERENCE,      CONTRIBUTE_KEY_TIME_LIMIT_SECS,
-      CONTRIBUTE_KEY_USE_WORDMAP,        CONTRIBUTE_KEY_USE_RIT,
-      CONTRIBUTE_KEY_RIT_NAME,           CONTRIBUTE_KEY_MIN_PLAY_ITERATIONS,
-      CONTRIBUTE_KEY_THRESHOLD,          CONTRIBUTE_KEY_SAMPLING_RULE,
-      CONTRIBUTE_KEY_INFERENCE_MARGIN,   CONTRIBUTE_KEY_UTILITY_W_WINPCT,
-      CONTRIBUTE_KEY_UTILITY_W_SPREAD,   CONTRIBUTE_KEY_UTILITY_SPREAD_SCALE,
-      CONTRIBUTE_KEY_WIN_PCT_MODEL,      CONTRIBUTE_KEY_MOVEGEN_MARGIN,
-      CONTRIBUTE_KEY_ENDGAME_PLIES,      CONTRIBUTE_KEY_PEG_MAX_BAG,
+      CONTRIBUTE_KEY_PLAYER_LEXICON,
+      CONTRIBUTE_KEY_LEAVES,
+      CONTRIBUTE_KEY_RECORDER_TYPE,
+      CONTRIBUTE_KEY_SORT_STRATEGY,
+      CONTRIBUTE_KEY_MAX_ITERATIONS,
+      CONTRIBUTE_KEY_NUM_PLIES,
+      CONTRIBUTE_KEY_NUM_PLIES_RECORDED,
+      CONTRIBUTE_KEY_NUM_PLAYS,
+      CONTRIBUTE_KEY_NUM_PLAYS_RECORDED,
+      CONTRIBUTE_KEY_STOPPING_PCT,
+      CONTRIBUTE_KEY_USE_INFERENCE,
+      CONTRIBUTE_KEY_TIME_LIMIT_SECS,
+      CONTRIBUTE_KEY_USE_WORDMAP,
+      CONTRIBUTE_KEY_USE_RIT,
+      CONTRIBUTE_KEY_RIT_NAME,
+      CONTRIBUTE_KEY_MIN_PLAY_ITERATIONS,
+      CONTRIBUTE_KEY_THRESHOLD,
+      CONTRIBUTE_KEY_SAMPLING_RULE,
+      CONTRIBUTE_KEY_INFERENCE_MARGIN,
+      CONTRIBUTE_KEY_UTILITY_W_WINPCT,
+      CONTRIBUTE_KEY_UTILITY_W_SPREAD,
+      CONTRIBUTE_KEY_UTILITY_SPREAD_SCALE,
+      CONTRIBUTE_KEY_WIN_PCT_MODEL,
+      CONTRIBUTE_KEY_MOVEGEN_MARGIN,
+      CONTRIBUTE_KEY_ENDGAME_PLIES,
+      CONTRIBUTE_KEY_PEG_MAX_BAG,
+      CONTRIBUTE_KEY_SIM_FINISH,
+      CONTRIBUTE_KEY_LAMC,
+      CONTRIBUTE_KEY_RLAMC,
+      CONTRIBUTE_KEY_OPENING_BOOK,
   };
   const int num_player_keys = sizeof(player_keys) / sizeof(player_keys[0]);
   assert_fixture_has_keys(json_object_get(request, CONTRIBUTE_KEY_PLAYER1),
@@ -894,8 +916,8 @@ static void test_contract_fixtures_carry_every_key_contribute_reads(void) {
                        "sha256");
   const JsonValue *files = json_object_get(expected, "files");
   assert(json_array_length(files) > 0);
-  const char *const file_keys[] = {"role", "name", "sha256", "path",
-                                   "tarball_date"};
+  const char *const file_keys[] = {"role",         "name",  "sha256", "path",
+                                   "tarball_date", "bytes", "sources"};
   for (int i = 0; i < json_array_length(files); i++) {
     const JsonValue *file = json_array_get(files, i);
     assert_fixture_has_keys(file, file_keys,
@@ -1296,8 +1318,9 @@ static void test_a_task_counts_its_move_generations(void) {
       "\"board_layout\": \"standard15\", \"seed\": \"41\", "
       "\"num_games\": 6, \"capture_positions\": true, "
       "\"capture_first_divergence\": false, \"bingo_bonus\": 50, "
-      "\"sim_cutoff\": 0.005, \"player1\": " STATIC_CSW21_PLAYER
-      ", \"player2\": " STATIC_CSW21_PLAYER "}";
+      "\"sim_cutoff\": 0.005, \"autoplay_static_bag\": 0, "
+      "\"player1\": " STATIC_CSW21_PLAYER ", \"player2\": " STATIC_CSW21_PLAYER
+      "}";
   uint64_t first_movegens = 0;
   const int thread_counts[] = {1, 3};
   for (size_t t = 0; t < sizeof(thread_counts) / sizeof(thread_counts[0]);
@@ -1349,7 +1372,9 @@ static char *simming_csw21_player(bool infer) {
       "\"threshold\": \"gk16\", \"sampling_rule\": \"top_two_ids\", "
       "\"inference_margin\": 5.0, \"utility_w_winpct\": 1.0, "
       "\"utility_w_spread\": 0.5, \"utility_spread_scale\": 100.0, "
-      "\"movegen_margin\": 5.0, \"endgame_plies\": 0, \"peg_max_bag\": 0}",
+      "\"movegen_margin\": 5.0, \"endgame_plies\": 0, \"peg_max_bag\": 0, "
+      "\"sim_finish\": false, \"lamc\": {\"enabled\": false}, "
+      "\"rlamc\": {\"enabled\": false}}",
       infer ? "true" : "false");
 }
 
@@ -1394,7 +1419,8 @@ static char *games_request(const char *job_type, int num_games,
       "\"board_layout\": \"standard15\", \"seed\": \"23\", "
       "\"num_games\": %d, \"capture_positions\": true, "
       "\"capture_first_divergence\": false, \"bingo_bonus\": 50, "
-      "\"sim_cutoff\": 0.005, \"player1\": %s, \"player2\": %s}",
+      "\"sim_cutoff\": 0.005, \"autoplay_static_bag\": 0, "
+      "\"player1\": %s, \"player2\": %s}",
       job_type, mode, num_games, player1, player2);
   free(mode);
   return request;
@@ -2040,7 +2066,8 @@ static void test_each_players_positions_keep_its_own_play_count(void) {
       "\"board_layout\": \"standard15\", \"seed\": \"43\", "
       "\"num_games\": 2, \"capture_positions\": true, "
       "\"capture_first_divergence\": false, \"bingo_bonus\": 50, "
-      "\"sim_cutoff\": 0.005, \"player1\": %s, \"player2\": %s}",
+      "\"sim_cutoff\": 0.005, \"autoplay_static_bag\": 0, "
+      "\"player1\": %s, \"player2\": %s}",
       player1, player2);
   uint64_t movegens = 0;
   char *result = execute_task("games", request, 1, &movegens);
@@ -2137,7 +2164,8 @@ static void test_capturing_positions_does_not_change_the_games(void) {
 // after the contributor's own settings asked for plies -- must not simulate.
 static void test_player_settings_do_not_leak_between_tasks(void) {
   Config *config = config_create_or_die(
-      "set -lex CSW21 -plies 5 -sm1 true -sm2 true -sbagcycle false");
+      "set -lex CSW21 -plies 5 -sm1 true -sm2 true -sbagcycle false -lamc true "
+      "-rlamc true");
   const JsonValue *request = NULL;
   const JsonValue *games =
       load_task_request_fixture(BIRDTEST_GAMES_FIXTURE, &request);
@@ -2151,6 +2179,8 @@ static void test_player_settings_do_not_leak_between_tasks(void) {
   assert(config_get_player_sim_margin_forecast(config, 1));
   assert(!config_get_player_sim_bag_cycle(config, 0));
   assert(!config_get_player_sim_bag_cycle(config, 1));
+  assert(config_get_player_sim_lamc(config, 0));
+  assert(config_get_player_sim_rlamc(config, 1));
   config_contribute_apply_player_settings(config, simmer, 0, error_stack);
   config_contribute_apply_player_settings(config, static_player, 1,
                                           error_stack);
@@ -2168,6 +2198,30 @@ static void test_player_settings_do_not_leak_between_tasks(void) {
   // default rather than the contributor's.
   assert(config_get_player_sim_bag_cycle(config, 0));
   assert(config_get_player_sim_bag_cycle(config, 1));
+  // LAMC, RLAMC and the rollout finish are what the request states, not
+  // this build's -sfinish default nor a contributor's -lamc or -rlamc: on
+  // for the fixture's simmer, off for its static player.
+  assert(config_get_player_sim_finish(config, 0));
+  assert(config_get_player_sim_lamc(config, 0));
+  assert(config_get_player_sim_rlamc(config, 0));
+  assert(!config_get_player_sim_finish(config, 1));
+  assert(!config_get_player_sim_lamc(config, 1));
+  assert(!config_get_player_sim_rlamc(config, 1));
+  // With RLAMC on, the simmer's stated time limit of 0 (none) and per-play
+  // minimum of 500 are its own, and so are its LAMC max_evaluated and
+  // max_rounds: RLAMC's defaults for settings a user has not set do not
+  // apply to a task, which sets all of them.
+  SimArgs sim_args;
+  config_fill_autoplay_player_sim_args(config, 0, &sim_args);
+  assert(sim_args.rlamc_args.enabled && sim_args.rlamc_args.depth == 2);
+  assert(sim_args.rlamc_args.levels[0].lamc_search);
+  assert(!sim_args.rlamc_args.levels[1].lamc_search);
+  assert(sim_args.rlamc_args.levels[1].skip_finish);
+  assert(sim_args.bai_options.time_limit_seconds == 0.0);
+  assert(sim_args.bai_options.sample_minimum == 500);
+  assert(sim_args.lamc_args.max_evaluated == 256);
+  assert(sim_args.lamc_args.max_rounds == 24);
+  assert(sim_args.finish_endgame);
 
   // Nor does the previous task's simulation.
   config_contribute_apply_player_settings(config, static_player, 0,
@@ -2186,8 +2240,10 @@ static void test_player_settings_do_not_leak_between_tasks(void) {
 // would otherwise score every game of every job differently from the fleet.
 static void test_shared_settings_do_not_leak_between_tasks(void) {
   Config *config = config_create_or_die(
-      "set -lex CSW21 -bb 35 -sp true -smargin true -sbagcycle false");
+      "set -lex CSW21 -bb 35 -sp true -smargin true -sbagcycle false "
+      "-lamc true -rlamc true -apstaticbag 3 -icarry true");
   assert(config_get_bingo_bonus(config) == 35);
+  assert(config_get_inference_carry(config));
   assert(config_get_use_small_plays(config));
   assert(config_get_sim_margin_forecast(config));
   assert(!config_get_sim_bag_cycle(config));
@@ -2199,6 +2255,15 @@ static void test_shared_settings_do_not_leak_between_tasks(void) {
   // run-wide margin forecast is reset as each player's is.
   assert(!config_get_sim_margin_forecast(config));
   assert(config_get_sim_bag_cycle(config));
+  // As are LAMC, RLAMC, the rollout finish and the static opening of
+  // autoplay, off until a request states them.
+  assert(!config_get_sim_finish(config));
+  assert(!config_get_sim_lamc(config));
+  assert(!config_get_sim_rlamc(config));
+  assert(config_get_autoplay_static_bag(config) == 0);
+  // And inference carry-over, which no request states and no job so far was
+  // played with.
+  assert(!config_get_inference_carry(config));
 
   // The bingo bonus is then the request's, not this build's default.
   ErrorStack *error_stack = error_stack_create();
@@ -2340,13 +2405,700 @@ static void test_a_player_must_state_every_setting(void) {
   config_destroy(config);
 }
 
+// One member of a JSON object a test builds: its key and its value's JSON.
+typedef struct {
+  const char *key;
+  const char *value;
+} TestJsonMember;
+
+// The JSON object of `members`, but with `key`'s value `value` (or `key`
+// added, if no member has it), and with `key` left out when `value` is NULL.
+// `key` NULL changes nothing.
+static char *test_json_object_with(const TestJsonMember *members,
+                                   int num_members, const char *key,
+                                   const char *value) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(sb, "{");
+  bool first = true;
+  bool found = false;
+  for (int member_idx = 0; member_idx < num_members; member_idx++) {
+    const char *member_value = members[member_idx].value;
+    if (key && strings_equal(members[member_idx].key, key)) {
+      found = true;
+      member_value = value;
+    }
+    if (member_value) {
+      string_builder_add_formatted_string(sb, "%s\"%s\": %s", first ? "" : ", ",
+                                          members[member_idx].key,
+                                          member_value);
+      first = false;
+    }
+  }
+  if (key && !found && value) {
+    string_builder_add_formatted_string(sb, "%s\"%s\": %s", first ? "" : ", ",
+                                        key, value);
+  }
+  string_builder_add_string(sb, "}");
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
+// A lamc object that is on, with every setting stated: LAMC's defaults, but
+// two features.
+static const TestJsonMember test_lamc_on[] = {
+    {CONTRIBUTE_KEY_ENABLED, "true"},
+    {CONTRIBUTE_KEY_LAMC_POOL_SIZE, "16"},
+    {CONTRIBUTE_KEY_LAMC_KEEP, "4"},
+    {CONTRIBUTE_KEY_LAMC_SEED_PLAYS, "12"},
+    {CONTRIBUTE_KEY_LAMC_SHALLOW_SAMPLES, "4"},
+    {CONTRIBUTE_KEY_LAMC_MAX_ROUNDS, "12"},
+    {CONTRIBUTE_KEY_LAMC_STABLE_ROUNDS, "3"},
+    {CONTRIBUTE_KEY_LAMC_EXPLORE_SHARE, "0.3"},
+    {CONTRIBUTE_KEY_LAMC_MAX_UNIVERSE, "100000"},
+    {CONTRIBUTE_KEY_LAMC_MAX_EVALUATED, "128"},
+    {CONTRIBUTE_KEY_LAMC_MAX_BAG, "1000"},
+    {CONTRIBUTE_KEY_LAMC_NUM_FINALISTS, "0"},
+    {CONTRIBUTE_KEY_LAMC_STATIC_FINALISTS, "10"},
+    {CONTRIBUTE_KEY_LAMC_REFINE, "true"},
+    {CONTRIBUTE_KEY_LAMC_SKIP_TWINS, "true"},
+    {CONTRIBUTE_KEY_LAMC_LENGTH_SCALE, "1.5"},
+    {CONTRIBUTE_KEY_LAMC_UCB_BETA, "1.0"},
+    {CONTRIBUTE_KEY_LAMC_FEATURES, "[\"score\", \"leave\"]"},
+};
+
+// One level of an rlamc object, with every setting stated: RLAMC's defaults.
+static const TestJsonMember test_rlamc_level[] = {
+    {CONTRIBUTE_KEY_RLAMC_LAST_PLY, "1"},
+    {CONTRIBUTE_KEY_RLAMC_NUM_CANDIDATES, "6"},
+    {CONTRIBUTE_KEY_RLAMC_NUM_SAMPLES, "4"},
+    {CONTRIBUTE_KEY_RLAMC_HORIZON_PLIES, "5"},
+    {CONTRIBUTE_KEY_RLAMC_MARGIN, "30"},
+    {CONTRIBUTE_KEY_RLAMC_DECISION_CACHE, "true"},
+    {CONTRIBUTE_KEY_RLAMC_SEARCH, "\"lamc\""},
+    {CONTRIBUTE_KEY_RLAMC_POOL_SIZE, "8"},
+    {CONTRIBUTE_KEY_RLAMC_ROUNDS, "3"},
+    {CONTRIBUTE_KEY_RLAMC_FINISH, "true"},
+};
+
+// An rlamc object that is on, at depth 1, its level `level`.
+static char *test_rlamc_on(const char *depth, const char *level) {
+  char *levels = get_formatted_string("[%s]", level);
+  const TestJsonMember members[] = {
+      {CONTRIBUTE_KEY_ENABLED, "true"},
+      {CONTRIBUTE_KEY_RLAMC_DEPTH, depth},
+      {CONTRIBUTE_KEY_RLAMC_PRE_ENDGAME, "true"},
+      {CONTRIBUTE_KEY_RLAMC_LEVELS, levels},
+  };
+  char *rlamc = test_json_object_with(
+      members, sizeof(members) / sizeof(members[0]), NULL, NULL);
+  free(levels);
+  return rlamc;
+}
+
+// A simulating CSW21 player stating a per-play minimum of 11 and a time
+// limit of 7 s, then `rollout`: its sim_finish, lamc and rlamc members (or
+// any part of them), each after a comma.
+static char *test_simmer_with_rollout(const char *rollout) {
+  return get_formatted_string(
+      "{\"lexicon\": \"CSW21\", \"leaves\": \"CSW21\", "
+      "\"recorder_type\": \"best\", \"sort_strategy\": \"equity\", "
+      "\"win_pct_model\": \"winpct_english\", \"max_iterations\": 30, "
+      "\"num_plies\": 2, \"num_plies_recorded\": 2, \"num_plays\": 3, "
+      "\"num_plays_recorded\": 3, \"movegens_per_move\": null, "
+      "\"stopping_pct\": 99.0, \"use_inference\": false, "
+      "\"time_limit_secs\": 7, \"min_play_iterations\": 11, "
+      "\"threshold\": \"gk16\", \"sampling_rule\": \"top_two_ids\", "
+      "\"inference_margin\": 5.0, \"utility_w_winpct\": 1.0, "
+      "\"utility_w_spread\": 0.5, \"utility_spread_scale\": 100.0, "
+      "\"movegen_margin\": 5.0, \"endgame_plies\": 0, \"peg_max_bag\": 0%s}",
+      rollout);
+}
+
+// Whether applying `player_json` as player `player_index` is accepted; a
+// refusal must be a server error, and leaves the stack empty again.
+static bool test_player_is_accepted(Config *config, const char *player_json,
+                                    int player_index) {
+  ErrorStack *error_stack = error_stack_create();
+  const JsonValue *player = json_parse(player_json, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  config_contribute_apply_player_settings(config, player, player_index,
+                                          error_stack);
+  const bool accepted = error_stack_is_empty(error_stack);
+  if (!accepted) {
+    assert(error_stack_top(error_stack) ==
+           ERROR_STATUS_CONTRIBUTE_SERVER_ERROR);
+  }
+  json_destroy(player);
+  error_stack_destroy(error_stack);
+  return accepted;
+}
+
+// A simulating player states its rollout finish, LAMC and RLAMC settings,
+// and each reaches that player's sims alone, whatever the contributor's own
+// -lamc*, -rlamc* and -sfinish say. The cases this pins: two players with
+// different LAMC settings in one game, when MAGPIE had one set of LAMC
+// settings for both; and RLAMC's defaults for a per-play minimum, time
+// limit, max_evaluated and max_rounds the user has not set replacing the
+// ones the request states.
+static void test_a_simmer_states_its_rollout_search(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -lamc true -lamcpool 40 -rlamc true -rlamcdepth 3 "
+      "-sfinish false");
+  char *rlamc_level_1 = test_json_object_with(
+      test_rlamc_level, sizeof(test_rlamc_level) / sizeof(test_rlamc_level[0]),
+      NULL, NULL);
+  // Player 1: everything on, RLAMC two levels deep, the first a top-k search
+  // without the finish.
+  char *rlamc_level_0 = NULL;
+  {
+    const TestJsonMember level[] = {
+        {CONTRIBUTE_KEY_RLAMC_LAST_PLY, "2"},
+        {CONTRIBUTE_KEY_RLAMC_NUM_CANDIDATES, "5"},
+        {CONTRIBUTE_KEY_RLAMC_NUM_SAMPLES, "3"},
+        {CONTRIBUTE_KEY_RLAMC_HORIZON_PLIES, "4"},
+        {CONTRIBUTE_KEY_RLAMC_MARGIN, "20"},
+        {CONTRIBUTE_KEY_RLAMC_DECISION_CACHE, "false"},
+        {CONTRIBUTE_KEY_RLAMC_SEARCH, "\"topk\""},
+        {CONTRIBUTE_KEY_RLAMC_POOL_SIZE, "6"},
+        {CONTRIBUTE_KEY_RLAMC_ROUNDS, "2"},
+        {CONTRIBUTE_KEY_RLAMC_FINISH, "false"},
+    };
+    rlamc_level_0 = test_json_object_with(
+        level, sizeof(level) / sizeof(level[0]), NULL, NULL);
+  }
+  char *p1_lamc = NULL;
+  {
+    const TestJsonMember lamc[] = {
+        {CONTRIBUTE_KEY_ENABLED, "true"},
+        {CONTRIBUTE_KEY_LAMC_POOL_SIZE, "20"},
+        {CONTRIBUTE_KEY_LAMC_KEEP, "5"},
+        {CONTRIBUTE_KEY_LAMC_SEED_PLAYS, "9"},
+        {CONTRIBUTE_KEY_LAMC_SHALLOW_SAMPLES, "3"},
+        {CONTRIBUTE_KEY_LAMC_MAX_ROUNDS, "7"},
+        {CONTRIBUTE_KEY_LAMC_STABLE_ROUNDS, "2"},
+        {CONTRIBUTE_KEY_LAMC_EXPLORE_SHARE, "0.4"},
+        {CONTRIBUTE_KEY_LAMC_MAX_UNIVERSE, "500"},
+        {CONTRIBUTE_KEY_LAMC_MAX_EVALUATED, "64"},
+        {CONTRIBUTE_KEY_LAMC_MAX_BAG, "30"},
+        {CONTRIBUTE_KEY_LAMC_NUM_FINALISTS, "6"},
+        {CONTRIBUTE_KEY_LAMC_STATIC_FINALISTS, "4"},
+        {CONTRIBUTE_KEY_LAMC_REFINE, "false"},
+        {CONTRIBUTE_KEY_LAMC_SKIP_TWINS, "false"},
+        {CONTRIBUTE_KEY_LAMC_LENGTH_SCALE, "2.5"},
+        {CONTRIBUTE_KEY_LAMC_UCB_BETA, "0.5"},
+        // A name in any case, as -lamcfeatures takes it.
+        {CONTRIBUTE_KEY_LAMC_FEATURES, "[\"score\", \"LEAVE\"]"},
+    };
+    p1_lamc =
+        test_json_object_with(lamc, sizeof(lamc) / sizeof(lamc[0]), NULL, NULL);
+  }
+  char *p1_levels =
+      get_formatted_string("[%s, %s]", rlamc_level_0, rlamc_level_1);
+  const TestJsonMember p1_rlamc_members[] = {
+      {CONTRIBUTE_KEY_ENABLED, "true"},
+      {CONTRIBUTE_KEY_RLAMC_DEPTH, "2"},
+      {CONTRIBUTE_KEY_RLAMC_PRE_ENDGAME, "false"},
+      {CONTRIBUTE_KEY_RLAMC_LEVELS, p1_levels},
+  };
+  char *p1_rlamc = test_json_object_with(
+      p1_rlamc_members, sizeof(p1_rlamc_members) / sizeof(p1_rlamc_members[0]),
+      NULL, NULL);
+  char *p1_rollout = get_formatted_string(
+      ", \"sim_finish\": true, \"lamc\": %s, \"rlamc\": %s", p1_lamc, p1_rlamc);
+  char *p1 = test_simmer_with_rollout(p1_rollout);
+  // Player 2: LAMC on with other settings, RLAMC and the finish off.
+  char *p2_lamc = test_json_object_with(
+      test_lamc_on, sizeof(test_lamc_on) / sizeof(test_lamc_on[0]),
+      CONTRIBUTE_KEY_LAMC_POOL_SIZE, "30");
+  char *p2_rollout = get_formatted_string(
+      ", \"sim_finish\": false, \"lamc\": %s, \"rlamc\": {\"enabled\": false}",
+      p2_lamc);
+  char *p2 = test_simmer_with_rollout(p2_rollout);
+
+  assert(test_player_is_accepted(config, p1, 0));
+  assert(test_player_is_accepted(config, p2, 1));
+  assert(config_get_player_sim_finish(config, 0));
+  assert(!config_get_player_sim_finish(config, 1));
+  assert(config_get_player_sim_lamc(config, 0));
+  assert(config_get_player_sim_lamc(config, 1));
+  assert(config_get_player_sim_rlamc(config, 0));
+  assert(!config_get_player_sim_rlamc(config, 1));
+
+  SimArgs sim_args[2];
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    config_fill_autoplay_player_sim_args(config, player_idx,
+                                         &sim_args[player_idx]);
+  }
+  const LamcArgs *lamc = &sim_args[0].lamc_args;
+  assert(lamc->enabled);
+  assert(lamc->pool_size == 20 && lamc->keep == 5 && lamc->seed_plays == 9);
+  assert(lamc->shallow_samples == 3 && lamc->stable_rounds == 2);
+  assert(lamc->explore_share == 0.4 && lamc->max_universe == 500);
+  assert(lamc->max_bag == 30 && lamc->num_finalists == 6);
+  assert(lamc->static_finalists == 4);
+  assert(!lamc->refine && !lamc->skip_twins);
+  assert(lamc->length_scale == 2.5 && lamc->ucb_beta == 0.5);
+  // The request's, with RLAMC on: not RLAMC's 256 and 24.
+  assert(lamc->max_evaluated == 64 && lamc->max_rounds == 7);
+  for (int feature_idx = 0; feature_idx < NUMBER_OF_PLAY_FEATURES;
+       feature_idx++) {
+    assert(lamc->features[feature_idx] ==
+           (feature_idx == PLAY_FEATURE_SCORE ||
+            feature_idx == PLAY_FEATURE_LEAVE_VALUE));
+  }
+  // Player 2's LAMC is its own, not player 1's, nor the contributor's.
+  assert(sim_args[1].lamc_args.enabled);
+  assert(sim_args[1].lamc_args.pool_size == 30);
+  assert(sim_args[1].lamc_args.max_evaluated == 128);
+  assert(sim_args[1].lamc_args.refine);
+
+  const RlamcArgs *rlamc = &sim_args[0].rlamc_args;
+  assert(rlamc->enabled && rlamc->depth == 2);
+  const RlamcSettings *level = &rlamc->levels[0];
+  assert(level->last_ply == 2 && level->num_candidates == 5);
+  assert(level->num_samples == 3 && level->horizon_plies == 4);
+  assert(level->margin == 20 && !level->decision_cache);
+  assert(!level->lamc_search && level->pool_size == 6 && level->rounds == 2);
+  assert(level->skip_finish && !level->pre_endgame);
+  level = &rlamc->levels[1];
+  assert(level->last_ply == 1 && level->num_candidates == 6);
+  assert(level->lamc_search && !level->skip_finish && !level->pre_endgame);
+  assert(!sim_args[1].rlamc_args.enabled);
+
+  assert(sim_args[0].finish_endgame);
+  assert(!sim_args[1].finish_endgame);
+  // The per-play minimum and time limit the request states, with RLAMC on
+  // as well as off: not RLAMC's 50 and 180 s.
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    assert(sim_args[player_idx].bai_options.sample_minimum == 11);
+    assert(sim_args[player_idx].bai_options.time_limit_seconds == 7.0);
+  }
+
+  // A time limit of 0 (none) with RLAMC on stays 0, not RLAMC's 180 s.
+  char *no_limit_rollout = get_formatted_string(
+      ", \"sim_finish\": false, \"lamc\": {\"enabled\": false}, "
+      "\"rlamc\": %s",
+      p1_rlamc);
+  char *no_limit = test_simmer_with_rollout(no_limit_rollout);
+  char *no_limit_player = string_duplicate(no_limit);
+  char *limit = strstr(no_limit_player, "\"time_limit_secs\": 7");
+  assert(limit);
+  limit[strlen("\"time_limit_secs\": ")] = '0';
+  assert(test_player_is_accepted(config, no_limit_player, 0));
+  config_fill_autoplay_player_sim_args(config, 0, &sim_args[0]);
+  assert(sim_args[0].rlamc_args.enabled);
+  assert(sim_args[0].bai_options.time_limit_seconds == 0.0);
+  assert(sim_args[0].bai_options.sample_minimum == 11);
+  free(no_limit_player);
+  free(no_limit);
+  free(no_limit_rollout);
+
+  // RLAMC needs no LAMC.
+  char *rlamc_only_rollout = get_formatted_string(
+      ", \"sim_finish\": false, \"lamc\": {\"enabled\": false}, "
+      "\"rlamc\": %s",
+      p1_rlamc);
+  char *rlamc_only = test_simmer_with_rollout(rlamc_only_rollout);
+  assert(test_player_is_accepted(config, rlamc_only, 1));
+  assert(!config_get_player_sim_lamc(config, 1));
+  assert(config_get_player_sim_rlamc(config, 1));
+
+  // A static player states none of them, and plays with all three off.
+  const JsonValue *request = NULL;
+  const JsonValue *games =
+      load_task_request_fixture(BIRDTEST_GAMES_FIXTURE, &request);
+  ErrorStack *error_stack = error_stack_create();
+  const JsonValue *static_player =
+      json_object_get(request, CONTRIBUTE_KEY_PLAYER2);
+  assert(json_is_null(json_object_get(static_player, CONTRIBUTE_KEY_LAMC)));
+  config_contribute_apply_player_settings(config, static_player, 0,
+                                          error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(!config_get_player_sim_finish(config, 0));
+  assert(!config_get_player_sim_lamc(config, 0));
+  assert(!config_get_player_sim_rlamc(config, 0));
+
+  error_stack_destroy(error_stack);
+  json_destroy(games);
+  free(rlamc_only);
+  free(rlamc_only_rollout);
+  free(p2);
+  free(p2_rollout);
+  free(p2_lamc);
+  free(p1);
+  free(p1_rollout);
+  free(p1_rlamc);
+  free(p1_levels);
+  free(p1_lamc);
+  free(rlamc_level_0);
+  free(rlamc_level_1);
+  config_destroy(config);
+}
+
+// Whether a simmer whose lamc is test_lamc_on with `lamc_key` set to
+// `lamc_value`, and whose rlamc is on at depth `depth` with its one level
+// test_rlamc_level with `level_key` set to `level_value`, is accepted.
+static bool test_rollout_is_accepted(Config *config, const char *lamc_key,
+                                     const char *lamc_value, const char *depth,
+                                     const char *level_key,
+                                     const char *level_value) {
+  char *lamc = test_json_object_with(
+      test_lamc_on, sizeof(test_lamc_on) / sizeof(test_lamc_on[0]), lamc_key,
+      lamc_value);
+  char *level = test_json_object_with(
+      test_rlamc_level, sizeof(test_rlamc_level) / sizeof(test_rlamc_level[0]),
+      level_key, level_value);
+  char *rlamc = test_rlamc_on(depth, level);
+  char *rollout = get_formatted_string(
+      ", \"sim_finish\": true, \"lamc\": %s, \"rlamc\": %s", lamc, rlamc);
+  char *player = test_simmer_with_rollout(rollout);
+  const bool accepted = test_player_is_accepted(config, player, 0);
+  free(player);
+  free(rollout);
+  free(rlamc);
+  free(level);
+  free(lamc);
+  return accepted;
+}
+
+// A simulating player's sim_finish, lamc and rlamc are refused unless each
+// is stated, and stated as the CLI would accept it: every setting in its
+// option's range, a search that is off stating nothing else, and nothing
+// left to this build. Each refusal leaves the player as the reset left it.
+static void test_a_simmers_rollout_search_is_validated(void) {
+  Config *config = config_create_or_die("set -lex CSW21");
+
+  // Every bound the CLI gives a LAMC or RLAMC setting: the bound itself is
+  // accepted, one past it refused.
+  const struct {
+    bool rlamc_level;
+    const char *key;
+    int min;
+    int max;
+  } int_bounds[] = {
+      {false, CONTRIBUTE_KEY_LAMC_POOL_SIZE, 2, LAMC_MAX_POOL_SIZE},
+      {false, CONTRIBUTE_KEY_LAMC_KEEP, 1, LAMC_MAX_KEEP},
+      {false, CONTRIBUTE_KEY_LAMC_SEED_PLAYS, 1, LAMC_MAX_POOL_SIZE},
+      {false, CONTRIBUTE_KEY_LAMC_SHALLOW_SAMPLES, 1, LAMC_MAX_SHALLOW_SAMPLES},
+      {false, CONTRIBUTE_KEY_LAMC_MAX_ROUNDS, 1, LAMC_MAX_ROUNDS},
+      {false, CONTRIBUTE_KEY_LAMC_STABLE_ROUNDS, 1, LAMC_MAX_ROUNDS},
+      {false, CONTRIBUTE_KEY_LAMC_MAX_UNIVERSE, 2, LAMC_MAX_UNIVERSE},
+      {false, CONTRIBUTE_KEY_LAMC_MAX_EVALUATED, 2, LAMC_MAX_EVALUATED},
+      {false, CONTRIBUTE_KEY_LAMC_MAX_BAG, 0, LAMC_MAX_BAG},
+      {false, CONTRIBUTE_KEY_LAMC_NUM_FINALISTS, 0, LAMC_MAX_POOL_SIZE},
+      {false, CONTRIBUTE_KEY_LAMC_STATIC_FINALISTS, 0, LAMC_MAX_POOL_SIZE},
+      {true, CONTRIBUTE_KEY_RLAMC_LAST_PLY, 0, RLAMC_MAX_PLY_INDEX},
+      {true, CONTRIBUTE_KEY_RLAMC_NUM_CANDIDATES, 1, RLAMC_MAX_CANDIDATES},
+      {true, CONTRIBUTE_KEY_RLAMC_NUM_SAMPLES, 1, RLAMC_MAX_SAMPLES},
+      {true, CONTRIBUTE_KEY_RLAMC_HORIZON_PLIES, 0, RLAMC_MAX_PLIES},
+      {true, CONTRIBUTE_KEY_RLAMC_MARGIN, 0, RLAMC_MAX_MARGIN},
+      {true, CONTRIBUTE_KEY_RLAMC_POOL_SIZE, 2, RLAMC_MAX_POOL_SIZE},
+      {true, CONTRIBUTE_KEY_RLAMC_ROUNDS, 1, RLAMC_MAX_ROUNDS},
+  };
+  for (size_t bound_idx = 0;
+       bound_idx < sizeof(int_bounds) / sizeof(int_bounds[0]); bound_idx++) {
+    const int values[] = {int_bounds[bound_idx].min - 1,
+                          int_bounds[bound_idx].min, int_bounds[bound_idx].max,
+                          int_bounds[bound_idx].max + 1};
+    for (int value_idx = 0; value_idx < 4; value_idx++) {
+      char *value = get_formatted_string("%d", values[value_idx]);
+      const bool level = int_bounds[bound_idx].rlamc_level;
+      const bool accepted = test_rollout_is_accepted(
+          config, level ? NULL : int_bounds[bound_idx].key, value, "1",
+          level ? int_bounds[bound_idx].key : NULL, value);
+      if (accepted != (value_idx == 1 || value_idx == 2)) {
+        log_fatal("%s %s: expected %s", int_bounds[bound_idx].key, value,
+                  accepted ? "a refusal" : "it accepted");
+      }
+      free(value);
+    }
+  }
+  // As are the decimal settings' bounds.
+  const struct {
+    const char *key;
+    const char *value;
+    bool accepted;
+  } lamc_cases[] = {
+      {CONTRIBUTE_KEY_LAMC_EXPLORE_SHARE, "0.009", false},
+      {CONTRIBUTE_KEY_LAMC_EXPLORE_SHARE, "0.01", true},
+      {CONTRIBUTE_KEY_LAMC_EXPLORE_SHARE, "0.95", true},
+      {CONTRIBUTE_KEY_LAMC_EXPLORE_SHARE, "0.951", false},
+      {CONTRIBUTE_KEY_LAMC_LENGTH_SCALE, "0.009", false},
+      {CONTRIBUTE_KEY_LAMC_LENGTH_SCALE, "0.01", true},
+      {CONTRIBUTE_KEY_LAMC_LENGTH_SCALE, "100", true},
+      {CONTRIBUTE_KEY_LAMC_LENGTH_SCALE, "100.001", false},
+      {CONTRIBUTE_KEY_LAMC_UCB_BETA, "-0.001", false},
+      {CONTRIBUTE_KEY_LAMC_UCB_BETA, "0", true},
+      {CONTRIBUTE_KEY_LAMC_UCB_BETA, "100", true},
+      {CONTRIBUTE_KEY_LAMC_UCB_BETA, "100.001", false},
+      // A whole number, of the right type.
+      {CONTRIBUTE_KEY_LAMC_POOL_SIZE, "16.5", false},
+      {CONTRIBUTE_KEY_LAMC_POOL_SIZE, "\"16\"", false},
+      {CONTRIBUTE_KEY_LAMC_REFINE, "1", false},
+      {CONTRIBUTE_KEY_LAMC_EXPLORE_SHARE, "\"0.3\"", false},
+      // At least one feature, each known, none twice.
+      {CONTRIBUTE_KEY_LAMC_FEATURES, "[]", false},
+      {CONTRIBUTE_KEY_LAMC_FEATURES, "\"score\"", false},
+      {CONTRIBUTE_KEY_LAMC_FEATURES, "[\"score\", \"nope\"]", false},
+      {CONTRIBUTE_KEY_LAMC_FEATURES, "[\"score\", \"Score\"]", false},
+      {CONTRIBUTE_KEY_LAMC_FEATURES, "[\"score,leave\"]", false},
+      {CONTRIBUTE_KEY_LAMC_FEATURES, "[3]", false},
+      {CONTRIBUTE_KEY_LAMC_FEATURES, "[\"perimeter\"]", true},
+      // Every setting stated, and nothing this build does not know.
+      {CONTRIBUTE_KEY_LAMC_KEEP, NULL, false},
+      {CONTRIBUTE_KEY_LAMC_KEEP, "null", false},
+      {CONTRIBUTE_KEY_LAMC_FEATURES, NULL, false},
+      {CONTRIBUTE_KEY_ENABLED, NULL, false},
+      {CONTRIBUTE_KEY_ENABLED, "\"true\"", false},
+      {"surrogate", "1", false},
+  };
+  for (size_t case_idx = 0;
+       case_idx < sizeof(lamc_cases) / sizeof(lamc_cases[0]); case_idx++) {
+    if (test_rollout_is_accepted(config, lamc_cases[case_idx].key,
+                                 lamc_cases[case_idx].value, "1", NULL,
+                                 NULL) != lamc_cases[case_idx].accepted) {
+      log_fatal("lamc %s %s: expected %s", lamc_cases[case_idx].key,
+                lamc_cases[case_idx].value ? lamc_cases[case_idx].value
+                                           : "(absent)",
+                lamc_cases[case_idx].accepted ? "it accepted" : "a refusal");
+    }
+  }
+  const struct {
+    const char *depth;
+    const char *key;
+    const char *value;
+    bool accepted;
+  } rlamc_cases[] = {
+      {"1", CONTRIBUTE_KEY_RLAMC_SEARCH, "\"topk\"", true},
+      {"1", CONTRIBUTE_KEY_RLAMC_SEARCH, "\"TopK\"", true},
+      {"1", CONTRIBUTE_KEY_RLAMC_SEARCH, "\"both\"", false},
+      {"1", CONTRIBUTE_KEY_RLAMC_SEARCH, "1", false},
+      {"1", CONTRIBUTE_KEY_RLAMC_FINISH, "\"false\"", false},
+      {"1", CONTRIBUTE_KEY_RLAMC_DECISION_CACHE, NULL, false},
+      {"1", CONTRIBUTE_KEY_RLAMC_MARGIN, NULL, false},
+      {"1", "pre_endgame", "true", false},
+      // Exactly depth levels: 1 to RLAMC_MAX_DEPTH of them.
+      {"0", NULL, NULL, false},
+      {"2", NULL, NULL, false},
+      {"5", NULL, NULL, false},
+      {"1.5", NULL, NULL, false},
+  };
+  for (size_t case_idx = 0;
+       case_idx < sizeof(rlamc_cases) / sizeof(rlamc_cases[0]); case_idx++) {
+    if (test_rollout_is_accepted(
+            config, NULL, NULL, rlamc_cases[case_idx].depth,
+            rlamc_cases[case_idx].key,
+            rlamc_cases[case_idx].value) != rlamc_cases[case_idx].accepted) {
+      log_fatal("rlamc depth %s, level %s %s: expected %s",
+                rlamc_cases[case_idx].depth,
+                rlamc_cases[case_idx].key ? rlamc_cases[case_idx].key : "-",
+                rlamc_cases[case_idx].value ? rlamc_cases[case_idx].value
+                                            : "(absent)",
+                rlamc_cases[case_idx].accepted ? "it accepted" : "a refusal");
+    }
+  }
+
+  // The object as a whole: each of the three stated, each the right shape, a
+  // search that is off stating nothing but that, and an rlamc that is on
+  // stating its depth, pre_endgame and levels and nothing else.
+  char *lamc_on = test_json_object_with(
+      test_lamc_on, sizeof(test_lamc_on) / sizeof(test_lamc_on[0]), NULL, NULL);
+  char *level = test_json_object_with(
+      test_rlamc_level, sizeof(test_rlamc_level) / sizeof(test_rlamc_level[0]),
+      NULL, NULL);
+  char *two_levels = get_formatted_string("[%s, %s]", level, level);
+  const TestJsonMember rlamc_on[] = {
+      {CONTRIBUTE_KEY_ENABLED, "true"},
+      {CONTRIBUTE_KEY_RLAMC_DEPTH, "2"},
+      {CONTRIBUTE_KEY_RLAMC_PRE_ENDGAME, "true"},
+      {CONTRIBUTE_KEY_RLAMC_LEVELS, two_levels},
+  };
+  const int num_rlamc_on = sizeof(rlamc_on) / sizeof(rlamc_on[0]);
+  char *rlamc_depth_2 =
+      test_json_object_with(rlamc_on, num_rlamc_on, NULL, NULL);
+  char *rlamc_no_peg = test_json_object_with(
+      rlamc_on, num_rlamc_on, CONTRIBUTE_KEY_RLAMC_PRE_ENDGAME, NULL);
+  char *rlamc_no_levels = test_json_object_with(
+      rlamc_on, num_rlamc_on, CONTRIBUTE_KEY_RLAMC_LEVELS, NULL);
+  char *rlamc_stray =
+      test_json_object_with(rlamc_on, num_rlamc_on, "max_rounds", "3");
+  char *rlamc_level_not_object = test_json_object_with(
+      rlamc_on, num_rlamc_on, CONTRIBUTE_KEY_RLAMC_LEVELS, "[1, 2]");
+  char *lamc_entry = get_formatted_string("\"lamc\": %s", lamc_on);
+  char *rlamc_entry = get_formatted_string("\"rlamc\": %s", rlamc_depth_2);
+  char *rlamc_no_peg_entry =
+      get_formatted_string("\"rlamc\": %s", rlamc_no_peg);
+  char *rlamc_no_levels_entry =
+      get_formatted_string("\"rlamc\": %s", rlamc_no_levels);
+  char *rlamc_stray_entry = get_formatted_string("\"rlamc\": %s", rlamc_stray);
+  char *rlamc_level_entry =
+      get_formatted_string("\"rlamc\": %s", rlamc_level_not_object);
+  const char *off_lamc = "\"lamc\": {\"enabled\": false}";
+  const char *off_rlamc = "\"rlamc\": {\"enabled\": false}";
+  const struct {
+    const char *sim_finish;
+    const char *lamc;
+    const char *rlamc;
+    bool accepted;
+  } object_cases[] = {
+      {"\"sim_finish\": false", off_lamc, off_rlamc, true},
+      {"\"sim_finish\": true", lamc_entry, rlamc_entry, true},
+      // Each required.
+      {NULL, off_lamc, off_rlamc, false},
+      {"\"sim_finish\": null", off_lamc, off_rlamc, false},
+      {"\"sim_finish\": false", NULL, off_rlamc, false},
+      {"\"sim_finish\": false", "\"lamc\": null", off_rlamc, false},
+      {"\"sim_finish\": false", off_lamc, NULL, false},
+      {"\"sim_finish\": false", off_lamc, "\"rlamc\": null", false},
+      // Of the right type.
+      {"\"sim_finish\": \"true\"", off_lamc, off_rlamc, false},
+      {"\"sim_finish\": 1", off_lamc, off_rlamc, false},
+      {"\"sim_finish\": false", "\"lamc\": false", off_rlamc, false},
+      {"\"sim_finish\": false", "\"lamc\": {}", off_rlamc, false},
+      {"\"sim_finish\": false", off_lamc, "\"rlamc\": [true]", false},
+      // A search that is off states nothing else, null included.
+      {"\"sim_finish\": false",
+       "\"lamc\": {\"enabled\": false, \"pool_size\": 16}", off_rlamc, false},
+      {"\"sim_finish\": false",
+       "\"lamc\": {\"enabled\": false, \"pool_size\": null}", off_rlamc, false},
+      {"\"sim_finish\": false", off_lamc,
+       "\"rlamc\": {\"enabled\": false, \"depth\": 1}", false},
+      {"\"sim_finish\": false", off_lamc,
+       "\"rlamc\": {\"enabled\": false, \"levels\": []}", false},
+      // One that is on states its every setting, and nothing else.
+      {"\"sim_finish\": false", off_lamc, rlamc_no_peg_entry, false},
+      {"\"sim_finish\": false", off_lamc, rlamc_no_levels_entry, false},
+      {"\"sim_finish\": false", off_lamc, rlamc_stray_entry, false},
+      {"\"sim_finish\": false", off_lamc, rlamc_level_entry, false},
+  };
+  for (size_t case_idx = 0;
+       case_idx < sizeof(object_cases) / sizeof(object_cases[0]); case_idx++) {
+    StringBuilder *sb = string_builder_create();
+    const char *entries[] = {object_cases[case_idx].sim_finish,
+                             object_cases[case_idx].lamc,
+                             object_cases[case_idx].rlamc};
+    for (int entry_idx = 0; entry_idx < 3; entry_idx++) {
+      if (entries[entry_idx]) {
+        string_builder_add_formatted_string(sb, ", %s", entries[entry_idx]);
+      }
+    }
+    char *rollout = string_builder_dump_and_destroy(sb, NULL);
+    char *player = test_simmer_with_rollout(rollout);
+    const bool accepted = test_player_is_accepted(config, player, 1);
+    if (accepted != object_cases[case_idx].accepted) {
+      log_fatal("case %d: expected %s: %s", (int)case_idx,
+                object_cases[case_idx].accepted ? "it accepted" : "a refusal",
+                player);
+    }
+    if (!accepted) {
+      // Nothing of a refused player is applied: what the reset left.
+      assert(!config_get_player_sim_finish(config, 1));
+      assert(!config_get_player_sim_lamc(config, 1));
+      assert(!config_get_player_sim_rlamc(config, 1));
+    }
+    free(player);
+    free(rollout);
+  }
+
+  free(rlamc_level_entry);
+  free(rlamc_stray_entry);
+  free(rlamc_no_levels_entry);
+  free(rlamc_no_peg_entry);
+  free(rlamc_entry);
+  free(lamc_entry);
+  free(rlamc_level_not_object);
+  free(rlamc_stray);
+  free(rlamc_no_levels);
+  free(rlamc_no_peg);
+  free(rlamc_depth_2);
+  free(two_levels);
+  free(level);
+  free(lamc_on);
+  config_destroy(config);
+}
+
+// A games or game_pairs request states autoplay_static_bag, in the range
+// -apstaticbag takes; and a task without one is refused before it plays.
+static void test_a_games_request_states_its_static_bag(void) {
+  Config *config = config_create_or_die("set -lex CSW21 -apstaticbag 9");
+  ErrorStack *error_stack = error_stack_create();
+  const struct {
+    const char *request;
+    bool accepted;
+    int applied;
+  } cases[] = {
+      {"{\"autoplay_static_bag\": 0}", true, 0},
+      {"{\"autoplay_static_bag\": 7}", true, 7},
+      {"{\"autoplay_static_bag\": 1000}", true, 1000},
+      {"{\"autoplay_static_bag\": 1001}", false, 0},
+      {"{\"autoplay_static_bag\": -1}", false, 0},
+      {"{\"autoplay_static_bag\": 2.5}", false, 0},
+      {"{\"autoplay_static_bag\": \"3\"}", false, 0},
+      {"{\"autoplay_static_bag\": null}", false, 0},
+      {"{}", false, 0},
+  };
+  for (size_t case_idx = 0; case_idx < sizeof(cases) / sizeof(cases[0]);
+       case_idx++) {
+    config_contribute_reset_shared_settings(config);
+    const JsonValue *request = json_parse(cases[case_idx].request, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    config_contribute_apply_autoplay_static_bag(config, request, error_stack);
+    if (error_stack_is_empty(error_stack) != cases[case_idx].accepted) {
+      log_fatal("expected %s: %s",
+                cases[case_idx].accepted ? "it accepted" : "a refusal",
+                cases[case_idx].request);
+    }
+    if (!cases[case_idx].accepted) {
+      assert(error_stack_top(error_stack) ==
+             ERROR_STATUS_CONTRIBUTE_SERVER_ERROR);
+    }
+    assert(config_get_autoplay_static_bag(config) == cases[case_idx].applied);
+    error_stack_reset(error_stack);
+    json_destroy(request);
+  }
+  config_destroy(config);
+
+  // Through the executor, for both job types that play games.
+  Config *parent = config_create_default_test();
+  Config *task_config = config_create_for_contribute(parent, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  for (int pairs = 0; pairs < 2; pairs++) {
+    const char *job_type = pairs ? "game_pairs" : "games";
+    char *text = get_formatted_string(
+        "{\"job_type\": \"%s\", \"variant\": \"classic\", "
+        "\"letter_distribution\": \"english\", "
+        "\"board_layout\": \"standard15\", \"seed\": \"23\", "
+        "\"num_games\": 1, \"capture_positions\": false, "
+        "\"capture_first_divergence\": false, \"bingo_bonus\": 50, "
+        "\"sim_cutoff\": 0.005, \"player1\": " STATIC_CSW21_PLAYER
+        ", \"player2\": " STATIC_CSW21_PLAYER "}",
+        job_type);
+    const JsonValue *request = json_parse(text, error_stack);
+    free(text);
+    assert(error_stack_is_empty(error_stack));
+    char *result = NULL;
+    uint64_t movegens = 0;
+    assert(config_contribute_execute(task_config, job_type, request, 1, NULL,
+                                     &result, &movegens, error_stack));
+    assert(!result);
+    assert(error_stack_top(error_stack) ==
+           ERROR_STATUS_CONTRIBUTE_SERVER_ERROR);
+    assert(movegens == 0);
+    error_stack_reset(error_stack);
+    json_destroy(request);
+  }
+  config_destroy_for_contribute(task_config);
+  config_destroy(parent);
+  error_stack_destroy(error_stack);
+}
+
 // The opening-rack executor analyses through impl_move_gen and impl_sim,
 // which read the run-wide simulation settings rather than a player's. The
 // case this pins: a contributor running -plies 5 analysed every rack of a
 // 4-ply job at 5 plies.
 static void test_opening_rack_analysis_uses_the_players_settings(void) {
   Config *config = config_create_or_die(
-      "set -lex CSW21 -plies 5 -numplays 7 -iterations 99");
+      "set -lex CSW21 -plies 5 -numplays 7 -iterations 99 -lamc true "
+      "-rlamc true -sfinish true");
   const JsonValue *request = NULL;
   const JsonValue *opening_rack =
       load_task_request_fixture(BIRDTEST_OPENING_RACK_FIXTURE, &request);
@@ -2364,6 +3116,44 @@ static void test_opening_rack_analysis_uses_the_players_settings(void) {
   assert(config_get_num_plays(config) == 10);
   assert(config_get_max_iterations(config) == 1000);
   assert(config_get_stop_cond_pct(config) == 99.0);
+  // The rollout finish, LAMC and RLAMC are the player's too: off here, not
+  // the contributor's.
+  assert(!config_get_sim_finish(config));
+  assert(!config_get_sim_lamc(config));
+  assert(!config_get_sim_rlamc(config));
+
+  // And on, with the player's settings, when the player turns them on.
+  char *lamc = test_json_object_with(
+      test_lamc_on, sizeof(test_lamc_on) / sizeof(test_lamc_on[0]),
+      CONTRIBUTE_KEY_LAMC_MAX_EVALUATED, "40");
+  char *level = test_json_object_with(
+      test_rlamc_level, sizeof(test_rlamc_level) / sizeof(test_rlamc_level[0]),
+      CONTRIBUTE_KEY_RLAMC_NUM_SAMPLES, "9");
+  char *rlamc = test_rlamc_on("1", level);
+  char *rollout = get_formatted_string(
+      ", \"sim_finish\": true, \"lamc\": %s, \"rlamc\": %s", lamc, rlamc);
+  char *simmer = test_simmer_with_rollout(rollout);
+  assert(test_player_is_accepted(config, simmer, 0));
+  config_contribute_use_player_settings_for_analysis(config, 0);
+  assert(config_get_sim_finish(config));
+  assert(config_get_sim_lamc(config));
+  assert(config_get_sim_rlamc(config));
+  SimArgs sim_args;
+  config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);
+  assert(sim_args.finish_endgame);
+  assert(sim_args.lamc_args.enabled);
+  assert(sim_args.lamc_args.max_evaluated == 40);
+  assert(sim_args.lamc_args.max_rounds == 12);
+  assert(sim_args.rlamc_args.enabled);
+  assert(sim_args.rlamc_args.levels[0].num_samples == 9);
+  // The player's per-play minimum and time limit, not RLAMC's own.
+  assert(sim_args.bai_options.sample_minimum == 11);
+  assert(sim_args.bai_options.time_limit_seconds == 7.0);
+  free(simmer);
+  free(rollout);
+  free(rlamc);
+  free(level);
+  free(lamc);
 
   error_stack_destroy(error_stack);
   json_destroy(opening_rack);
@@ -2967,6 +3757,234 @@ static void test_the_claim_body_matches_the_claim_fixture(void) {
   (void)remove(path);
 }
 
+// What stands in for the server when a pinned input file is fetched: the
+// bytes it sends for any source, and what it was asked for.
+typedef struct FakeInputServer {
+  const char *body;
+  int requests;
+  char *last_source;
+} FakeInputServer;
+
+static char *fake_input_fetch(void *context, const char *source, size_t *length,
+                              char **why) {
+  FakeInputServer *server = (FakeInputServer *)context;
+  server->requests++;
+  free(server->last_source);
+  server->last_source = string_duplicate(source);
+  if (!server->body) {
+    *why = string_duplicate("the server answered HTTP 404");
+    return NULL;
+  }
+  *length = strlen(server->body);
+  return string_duplicate(server->body);
+}
+
+// An assignment whose one expected file is the letter distribution `english`
+// with the digest of `pinned`, fetchable from `sources_json` (a JSON array).
+static JsonValue *assignment_pinning_english(const char *pinned,
+                                             const char *sources_json,
+                                             const char *more_files) {
+  char *digest = sha256_hash_bytes(pinned, strlen(pinned));
+  char *text = get_formatted_string(
+      "{\"expected_data\":{\"algorithm\":\"sha256\",\"files\":[{\"role\":"
+      "\"letterdist\",\"name\":\"english\",\"path\":\"letterdistributions/"
+      "english.csv\",\"sha256\":\"%s\",\"tarball_date\":\"20260925\","
+      "\"bytes\":%d,\"sources\":%s}%s],\"derived\":[]}}",
+      digest, (int)strlen(pinned), sources_json, more_files);
+  ErrorStack *error_stack = error_stack_create();
+  JsonValue *assignment = json_parse(text, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  free(text);
+  free(digest);
+  return assignment;
+}
+
+static bool verify_and_take_missing(ContributeState *state,
+                                    const char *data_paths,
+                                    ThreadControl *thread_control,
+                                    char **missing_json) {
+  StringBuilder *missing = string_builder_create();
+  const bool ok = contribute_verify_expected_data(state, data_paths,
+                                                  thread_control, missing);
+  *missing_json = string_builder_dump_and_destroy(missing, NULL);
+  return ok;
+}
+
+// A file the job pins that the contributor has with other bytes -- a tarball
+// rebuilt under its old name left every CSW24 job pinning leaves no download
+// installed -- is fetched from the source the assignment names, kept only if
+// it is the pinned bytes, and kept apart from the contributor's own file:
+// the task reads it from a directory put ahead of theirs. A file with no
+// source, or whose download is not what the job pins, is declined as before.
+static void test_a_pinned_file_the_contributor_lacks_is_fetched(void) {
+  const char *settings_path = "contribute_test_fetch_settings.txt";
+  write_settings_file(settings_path, "server https://birdtest.example\n");
+  ErrorStack *error_stack = error_stack_create();
+  ThreadControl *thread_control = thread_control_create();
+  ContributeState *state =
+      contribute_state_create(settings_path, thread_control, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  FakeInputServer server = {0};
+  contribute_set_input_fetch(state, fake_input_fetch, &server);
+
+  char *data_dir = test_platform_make_temporary_directory("contribute_fetch");
+  char *ld_dir = get_formatted_string("%s/letterdistributions", data_dir);
+  assert(cfile_mkdir(ld_dir) == 0);
+  char *own_path = get_formatted_string("%s/english.csv", ld_dir);
+  const char *own = "the contributor's own distribution\n";
+  const char *pinned = "the distribution the job pins\n";
+  write_string_to_file(own_path, "wb", own, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const char *source = "/api/worker/input?sha256=abc123";
+  char *sources = get_formatted_string("[\"%s\"]", source);
+  char *missing = NULL;
+  bool verified = false;
+
+  // Their own copy is the pinned one: nothing is fetched, and the task runs
+  // on their data paths.
+  contribute_state_set_assignment(state,
+                                  assignment_pinning_english(own, sources, ""));
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(verified);
+  assert_strings_equal(missing, "");
+  free(missing);
+  assert(server.requests == 0);
+  assert(!contribute_get_task_data_paths(state));
+
+  // Other bytes, and a server that sends something else again: declined, with
+  // nothing kept.
+  server.body = "not what anybody pinned\n";
+  contribute_state_set_assignment(
+      state, assignment_pinning_english(pinned, sources, ""));
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(!verified);
+  assert(strstr(missing, "\"role\":\"letterdist\""));
+  assert(strstr(missing, "\"actual\""));
+  free(missing);
+  assert(server.requests == 1);
+  assert_strings_equal(server.last_source, source);
+  assert(!contribute_get_task_data_paths(state));
+  char *pinned_digest = sha256_hash_bytes(pinned, strlen(pinned));
+  char *fetched_list =
+      get_formatted_string("letterdist\tenglish\t%s\n", pinned_digest);
+  char *fetched_dir = contribute_input_directory(data_dir, fetched_list);
+  char *fetched_path =
+      get_formatted_string("%s/letterdistributions/english.csv", fetched_dir);
+  assert(!cfile_access(fetched_path, CFILE_ACCESS_EXISTS));
+
+  // The right size and the wrong bytes is no better. (The fake fetch reads
+  // server.body through the context pointer, which cppcheck does not follow.)
+  // cppcheck-suppress redundantAssignment
+  server.body = "the distribution the job pinz\n";
+  assert(strlen(server.body) == strlen(pinned));
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(!verified);
+  free(missing);
+  assert(!cfile_access(fetched_path, CFILE_ACCESS_EXISTS));
+
+  // A server that has it: fetched into a directory of its own inside the
+  // data directory, which the task reads ahead of the contributor's. Their
+  // own file is as it was.
+  server.body = pinned;
+  server.requests = 0;
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(verified);
+  assert_strings_equal(missing, "");
+  free(missing);
+  assert(server.requests == 1);
+  char *kept = get_string_from_file(fetched_path, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert_strings_equal(kept, pinned);
+  free(kept);
+  char *still_own = get_string_from_file(own_path, error_stack);
+  assert_strings_equal(still_own, own);
+  free(still_own);
+  const char *task_paths = contribute_get_task_data_paths(state);
+  assert(task_paths);
+  char **paths = NULL;
+  const int path_count = cpath_split_list(task_paths, &paths);
+  assert(path_count == 2);
+  assert_strings_equal(paths[0], fetched_dir);
+  assert_strings_equal(paths[1], data_dir);
+  cpath_list_destroy(paths, path_count);
+  // Resolved as the task will resolve it, the name is the fetched file.
+  char *resolved = data_filepaths_get_readable_filename(
+      task_paths, "english", DATA_FILEPATH_TYPE_LD, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert_strings_equal(resolved, fetched_path);
+  free(resolved);
+  // And the tables a task builds have somewhere to go.
+  char *lexica_dir = get_formatted_string("%s/lexica", fetched_dir);
+  assert(cfile_is_directory(lexica_dir));
+  free(lexica_dir);
+
+  // The next task of the job finds it there, and asks the server for nothing.
+  contribute_state_set_assignment(
+      state, assignment_pinning_english(pinned, sources, ""));
+  // cppcheck-suppress redundantAssignment
+  server.body = NULL;
+  server.requests = 0;
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(verified);
+  free(missing);
+  assert(server.requests == 0);
+  assert(contribute_get_task_data_paths(state));
+
+  // A file with no source -- an older server, or a file the server does not
+  // hold -- is a gap, as it always was, and nothing is asked for. Nor is a
+  // source this build cannot use: another host, or a path that is not plain.
+  const char *const unusable[] = {
+      "[]", "[\"https://elsewhere.example/english.csv\"]",
+      "[\"/api/worker/../admin\"]", "[\"//elsewhere.example/x\"]",
+      "[\"/api/worker/input?sha256=a b\"]"};
+  const char *other = "bytes nobody has\n";
+  for (size_t i = 0; i < sizeof(unusable) / sizeof(unusable[0]); i++) {
+    contribute_state_set_assignment(
+        state, assignment_pinning_english(other, unusable[i], ""));
+    verified =
+        verify_and_take_missing(state, data_dir, thread_control, &missing);
+    assert(!verified);
+    assert(strstr(missing, "\"name\":\"english\""));
+    free(missing);
+    assert(server.requests == 0);
+    assert(!contribute_get_task_data_paths(state));
+  }
+
+  // With one file the server cannot send among them, the task is declined
+  // whatever else could be fetched: nothing is, and only the file that cannot
+  // be had is reported missing.
+  server.body = pinned;
+  contribute_state_set_assignment(
+      state,
+      assignment_pinning_english(
+          pinned, sources,
+          ",{\"role\":\"layout\",\"name\":\"nowhere15\",\"path\":\"layouts/"
+          "nowhere15.txt\",\"sha256\":\"00\",\"tarball_date\":\"20260925\"}"));
+  verified = verify_and_take_missing(state, data_dir, thread_control, &missing);
+  assert(!verified);
+  assert(strstr(missing, "\"name\":\"nowhere15\""));
+  assert(!strstr(missing, "\"name\":\"english\""));
+  free(missing);
+  assert(server.requests == 0);
+  assert(!contribute_get_task_data_paths(state));
+
+  free(server.last_source);
+  free(fetched_path);
+  free(fetched_dir);
+  free(fetched_list);
+  free(pinned_digest);
+  free(sources);
+  free(own_path);
+  free(ld_dir);
+  test_platform_remove_directory_tree(data_dir);
+  free(data_dir);
+  contribute_state_destroy(state);
+  thread_control_destroy(thread_control);
+  error_stack_destroy(error_stack);
+  (void)remove(settings_path);
+}
+
 // The decline body, against birdtest's decline-missing-data.json, built the
 // way a missing_data decline builds it: one entry per file the fixture names,
 // one not found and one found with other bytes. The same keys at every depth
@@ -3286,6 +4304,11 @@ static void test_rack_candidates_round_trip_every_reported_move(void) {
   assert(candidates_are_refused(config, "AEINRST", "[\"(exch QZ)\"]", true));
   assert(candidates_are_refused(config, "AEINRST",
                                 "[\"8H NITRES\", \"8H NITRES\"]", true));
+  // An exchange listed again in another tile order is the same exchange.
+  assert(candidates_are_refused(config, "AEINRST",
+                                "[\"(exch AE)\", \"(exch EA)\"]", true));
+  assert(candidates_are_refused(config, "AEINRST",
+                                "[\"(exch EA)\", \"(exch AE)\"]", true));
   assert(!candidates_are_refused(
       config, "AEINRST", "[\"8H NITRES\", \"(exch AE)\", \"pass\"]", true));
   assert(move_list_get_count(config_get_move_list(config)) == 3);
@@ -3959,7 +4982,81 @@ static void test_a_derived_files_size_is_read_from_the_claim(void) {
   (void)remove(settings_path);
 }
 
+// The fixture at `path`, with its player stating the opening book `book`.
+static JsonValue *fixture_with_book(const char *path, const char *book) {
+  char *text = get_string_from_file_or_die(path);
+  const char *null_book = "\"opening_book\": null";
+  const char *at = strstr(text, null_book);
+  assert(at);
+  char *named = get_formatted_string("\"opening_book\": \"%s\"", book);
+  char *with_book = get_formatted_string("%.*s%s%s", (int)(at - text), text,
+                                         named, at + string_length(null_book));
+  ErrorStack *error_stack = error_stack_create();
+  JsonValue *fixture = json_parse(with_book, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  free(with_book);
+  free(named);
+  free(text);
+  return fixture;
+}
+
+// Only a games or game_pairs player opens with a book: an opening-rack or
+// leave_generation task whose player names one is refused before anything
+// loads. A claim may pin a book (role "book"), which this build can check,
+// and contribute_expects_file finds it by role and name.
+static void test_only_a_games_player_opens_with_a_book(void) {
+  const char *const fixtures[][2] = {
+      {BIRDTEST_OPENING_RACK_FIXTURE, "opening_rack"},
+      {BIRDTEST_LEAVE_FIXTURE, "leave_generation"},
+  };
+  for (size_t i = 0; i < sizeof(fixtures) / sizeof(fixtures[0]); i++) {
+    const JsonValue *fixture = fixture_with_book(fixtures[i][0], "CSW21");
+    Config *config = config_create_or_die("set -lex CSW21");
+    ErrorStack *error_stack = error_stack_create();
+    char *result = NULL;
+    uint64_t movegens = 0;
+    assert(config_contribute_execute(config, fixtures[i][1],
+                                     json_object_get(fixture, "task_request"),
+                                     1, NULL, &result, &movegens, error_stack));
+    assert(!result);
+    assert(error_stack_top(error_stack) ==
+           ERROR_STATUS_CONTRIBUTE_SERVER_ERROR);
+    error_stack_destroy(error_stack);
+    config_destroy(config);
+    json_destroy(fixture);
+  }
+
+  ErrorStack *error_stack = error_stack_create();
+  JsonValue *assignment = json_parse(
+      "{\"expected_data\": {\"algorithm\": \"sha256\", \"files\": "
+      "[{\"role\": \"book\", \"name\": \"CSW24\", \"path\": "
+      "\"books/CSW24.obk\", \"sha256\": \"ab\", \"tarball_date\": null, "
+      "\"bytes\": 1305489072, \"sources\": []}]}}",
+      error_stack);
+  assert(error_stack_is_empty(error_stack));
+  contribute_check_expected_data(assignment, error_stack);
+  assert(error_stack_is_empty(error_stack));
+
+  const char *settings_path = "contribute_test_book.txt";
+  write_settings_file(settings_path, "server https://birdtest.example\n");
+  ThreadControl *thread_control = thread_control_create();
+  ContributeState *state =
+      contribute_state_create(settings_path, thread_control, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(!contribute_expects_file(state, "book", "CSW24"));
+  contribute_state_set_assignment(state, assignment);
+  assert(contribute_expects_file(state, "book", "CSW24"));
+  assert(!contribute_expects_file(state, "book", "NWL23"));
+  assert(!contribute_expects_file(state, "kwg", "CSW24"));
+  contribute_state_destroy(state);
+  thread_control_destroy(thread_control);
+  error_stack_destroy(error_stack);
+  (void)remove(settings_path);
+}
+
 void test_contribute(void) {
+  test_only_a_games_player_opens_with_a_book();
   test_static_games_are_identical_across_thread_counts();
   test_a_player_states_its_solving();
   test_no_endgame_depth_means_no_pre_endgame();
@@ -3976,6 +5073,9 @@ void test_contribute(void) {
   test_shared_settings_do_not_leak_between_tasks();
   test_a_player_must_state_every_setting();
   test_opening_rack_analysis_uses_the_players_settings();
+  test_a_simmer_states_its_rollout_search();
+  test_a_simmers_rollout_search_is_validated();
+  test_a_games_request_states_its_static_bag();
   test_version_comparison();
   test_json_wrapper();
   test_json_serialization();
@@ -4002,6 +5102,7 @@ void test_contribute(void) {
   test_only_a_data_shutdown_is_waited_out_for_a_set_aside_job();
   test_the_claim_body_matches_the_claim_fixture();
   test_the_decline_body_matches_the_decline_fixture();
+  test_a_pinned_file_the_contributor_lacks_is_fetched();
   test_the_result_body_carries_movegens();
   test_a_task_counts_its_move_generations();
   test_every_job_type_counts_its_move_generations();

@@ -57,6 +57,7 @@
 #include "klv_test.h"
 #include "kwg_alpha_test.h"
 #include "kwg_maker_test.h"
+#include "lamc_test.h"
 #include "leave_map_test.h"
 #include "leaves_test.h"
 #include "letter_distribution_test.h"
@@ -65,6 +66,7 @@
 #include "move_gen_test.h"
 #include "move_test.h"
 #include "movegen_budget_test.h"
+#include "opening_book_test.h"
 #include "pass_inference_test.h"
 #include "pat_eval_test.h"
 #include "pat_features_test.h"
@@ -95,6 +97,7 @@
 #include "rack_test.h"
 #include "rack_value_table_test.h"
 #include "random_variable_test.h"
+#include "rlamc_test.h"
 #include "shadow_test.h"
 #include "sim_benchmark_test.h"
 #include "sim_det_sweep_test.h"
@@ -141,6 +144,7 @@ static TestEntry test_table[] = {
     {"l", test_leaves},
     {"leavemap", test_leave_map},
     {"rit", test_rack_info_table},
+    {"openingbook", test_opening_book},
     {"rvt", test_rack_value_table},
     {"passinfer", test_pass_inference},
     {"kwg", test_kwg_alpha},
@@ -176,6 +180,8 @@ static TestEntry test_table[] = {
     {"gzipreader", test_gzip_reader},
     {"datafetch", test_data_fetch},
     {"bai", test_bai},
+    {"lamc", test_lamc},
+    {"rlamc", test_rlamc},
     {"baiutil", test_bai_utility},
     {"command", test_command},
     {"embedding", test_embedding_lifecycle},
@@ -280,6 +286,11 @@ static TestEntry on_demand_test_table[] = {
     {"infercmp", test_infer_cmp},
     {"infbench", test_infer_bench},
     {"censusrolloutbench", test_census_rollout_bench},
+    {"rlamccr", test_rlamc_cr},
+    {"rlamcpeg", test_rlamc_peg_values},
+    {"rlamcbench", test_rlamc_bench},
+    {"rlamctrace", test_rlamc_trace},
+    {"lamcautoplay", test_lamc_autoplay},
     {"genstuck", test_generate_stuck_cgps},
     {"gennonstuck", test_generate_nonstuck_cgps},
     {"gennonstuck2", test_generate_nonstuck_cgps2},

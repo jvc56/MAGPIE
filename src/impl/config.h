@@ -17,6 +17,7 @@
 #include "../ent/move.h"
 #include "../ent/players_data.h"
 #include "../ent/rack.h"
+#include "../ent/rlamc_args.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
@@ -70,6 +71,21 @@ bool config_get_player_sim_margin_forecast(const Config *config,
 bool config_get_sim_margin_forecast(const Config *config);
 bool config_get_player_sim_bag_cycle(const Config *config, int player_index);
 bool config_get_sim_bag_cycle(const Config *config);
+bool config_get_player_sim_finish(const Config *config, int player_index);
+bool config_get_sim_finish(const Config *config);
+bool config_get_player_sim_lamc(const Config *config, int player_index);
+bool config_get_sim_lamc(const Config *config);
+bool config_get_player_sim_rlamc(const Config *config, int player_index);
+bool config_get_sim_rlamc(const Config *config);
+// The RLAMC settings of a sim (-rlamc and the -rlamc* options).
+const RlamcArgs *config_get_rlamc_args(const Config *config);
+int config_get_autoplay_static_bag(const Config *config);
+// Whether the player opens each autoplay game with the opening book (-book1,
+// -book2), the name of the book loaded (-obook), or NULL for none, and
+// whether inferences carry over (-icarry).
+bool config_get_player_use_book(const Config *config, int player_index);
+const char *config_get_opening_book_name(const Config *config);
+bool config_get_inference_carry(const Config *config);
 int config_get_player_num_plays(const Config *config, int player_index);
 uint64_t config_get_player_max_iterations(const Config *config,
                                           int player_index);
@@ -96,6 +112,23 @@ void config_contribute_apply_run_settings(Config *config,
                                           const JsonValue *request,
                                           bool states_cutoff,
                                           ErrorStack *error_stack);
+
+// Applies a games or game_pairs request's autoplay_static_bag (-apstaticbag),
+// which it must state, 0 to the largest -apstaticbag. Exposed for testing.
+void config_contribute_apply_autoplay_static_bag(Config *config,
+                                                 const JsonValue *request,
+                                                 ErrorStack *error_stack);
+
+// Applies a games or game_pairs request's opening books (`opening_book` per
+// player, null or absent for none), loading the book the claim pins in
+// `state`'s expected_data. Refuses two different books, and a book the claim
+// does not pin. Exposed for testing.
+struct ContributeState;
+void config_contribute_apply_opening_books(Config *config,
+                                           const JsonValue *player1,
+                                           const JsonValue *player2,
+                                           const struct ContributeState *state,
+                                           ErrorStack *error_stack);
 
 // Applies a games or game_pairs request's threading_mode: igp when absent,
 // and refuses a value other than "igp" or "pgp". Exposed for testing.
@@ -156,6 +189,8 @@ void config_destroy(Config *config);
 // list shows of it.
 void config_add_help_summary(const Config *config, arg_token_t arg_token,
                              StringBuilder *sb);
+// The name a command or option is typed by.
+const char *config_get_parg_name(const Config *config, arg_token_t arg_token);
 
 void config_load_command(Config *config, const char *cmd,
                          ErrorStack *error_stack);
@@ -259,6 +294,11 @@ void config_autoplay(const Config *config, AutoplayResults *autoplay_results,
                      int games_before_force_draw_start,
                      const char *const *forced_racks, int num_forced_racks,
                      const char *pat_gen_output_name, ErrorStack *error_stack);
+// The SimArgs autoplay gives player `player_index`'s sims: its LAMC, RLAMC
+// and rollout finish, and its per-play minimum and time limit after RLAMC's
+// own defaults (config_set_sim_args_rlamc). Exposed for testing.
+void config_fill_autoplay_player_sim_args(const Config *config,
+                                          int player_index, SimArgs *sim_args);
 void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
                           Rack *target_played_tiles,
                           Rack *nontarget_known_tiles,

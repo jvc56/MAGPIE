@@ -23,7 +23,9 @@ static const char *const filepath_type_names[] = {"kwg",
                                                   "positional adjustment table",
                                                   "pre-endgame adjustments",
                                                   "inference temperatures",
-                                                  "rack value table"};
+                                                  "rack value table",
+                                                  "pooled openings",
+                                                  "opening book"};
 
 void string_builder_add_directory_for_data_type(StringBuilder *sb,
                                                 const char *data_path,
@@ -54,6 +56,10 @@ void string_builder_add_directory_for_data_type(StringBuilder *sb,
     break;
   case DATA_FILEPATH_TYPE_GCG:
     string_builder_add_formatted_string(sb, "%s/gcgs/", data_path);
+    break;
+  case DATA_FILEPATH_TYPE_POOLED_OPENINGS:
+  case DATA_FILEPATH_TYPE_OPENING_BOOK:
+    string_builder_add_formatted_string(sb, "%s/books/", data_path);
     break;
   }
 }
@@ -101,6 +107,12 @@ char *get_filepath(const char *data_path, const char *data_name,
     break;
   case DATA_FILEPATH_TYPE_LEXICON:
     file_ext = LEXICON_EXTENSION;
+    break;
+  case DATA_FILEPATH_TYPE_POOLED_OPENINGS:
+    file_ext = POOLED_OPENINGS_EXTENSION;
+    break;
+  case DATA_FILEPATH_TYPE_OPENING_BOOK:
+    file_ext = OPENING_BOOK_EXTENSION;
     break;
   }
   string_builder_add_string(filepath_sb, file_ext);

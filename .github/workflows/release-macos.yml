@@ -99,7 +99,6 @@ jobs:
           cp release/magpie "zip/$name/magpie"
           cp LICENSE.md "zip/$name/LICENSE.md"
           (cd zip && ditto -c -k --keepParent "$name" "../release/$name.zip")
-          (cd release && shasum -a 256 "$name.zip" > "$name.zip.sha256" && cat "$name.zip.sha256")
 
       # A component installing the executable in /usr/local/magpie, whose
       # postinstall links it into /usr/local/bin, wrapped in a product with
@@ -121,7 +120,6 @@ jobs:
           installer="magpie-$version-macos.pkg"
           productbuild --distribution pkg/distribution.xml --resources macos/resources \
             --package-path pkg "release/$installer"
-          (cd release && shasum -a 256 "$installer" > "$installer.sha256" && cat "$installer.sha256")
 
       - uses: actions/upload-artifact@v4
         with:
@@ -319,5 +317,4 @@ jobs:
             || gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null
           # No --clobber, as in release-windows.yml: a rerun cannot silently
           # replace a published file.
-          gh release upload "$tag" -R "$GITHUB_REPOSITORY" "$zip" "$zip.sha256" \
-            "$installer" "$installer.sha256"
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" "$zip" "$installer"

@@ -19,6 +19,8 @@
 #include "../ent/game.h"
 #include "../ent/game_history.h"
 #include "../ent/inference_args.h"
+#include "../ent/inference_carry.h"
+#include "../ent/inference_loss_model.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_temperatures.h"
 #include "../ent/klv.h"
@@ -41,6 +43,7 @@
 #include "census_opening.h"
 #include "census_play_scores.h"
 #include "gameplay.h"
+#include "inference_steer.h"
 #include "move_gen.h"
 #include "move_gen_base.h"
 #include "rack_draw.h"
@@ -126,6 +129,18 @@ typedef struct Inference {
   // The KLV's leave values by lattice rank (census_leaves_from_klv), owned by
   // the context, when census_play_scores is set.
   const Equity *census_leave_values;
+  // Carry-over (see inference_carry.h), set for each inference by
+  // inference_ctx_set_carry. carry_in is the target's table from their last
+  // inferred play, which kept carry_in_tiles_kept tiles, or NULL; carry_out is
+  // the table this inference writes, or NULL.
+  const InferenceCarrySlot *carry_in;
+  int carry_in_tiles_kept;
+  double carry_in_floor;
+  InferenceCarrySlot *carry_out;
+  // Sim steering (see inference_steer.h): the model that gives each rack its
+  // loss, owned by the context and set for each inference by
+  // inference_ctx_set_loss_model, or NULL for the static loss.
+  const InferenceLossModel *loss_model;
 } Inference;
 
 struct InferenceCtx {
@@ -148,6 +163,9 @@ struct InferenceCtx {
   const KLV *census_leave_klv;
   uint64_t census_leave_klv_instance_id;
   uint64_t census_leave_klv_mutation_counter;
+  // The model of the inference being run, when it is steered; allocated at
+  // the first steered inference.
+  InferenceLossModel *loss_model;
 };
 
 void inference_destroy(Inference *inference) {
@@ -460,6 +478,88 @@ static Equity get_top_equity_from_census(const Inference *inference,
   }
 }
 
+// The carry-over weight of the rack being evaluated: the target's table from
+// their last inferred play at the tiles kept then, averaged over every way to
+// choose which of this rack's tiles those were, plus the floor.
+static double inference_get_carry_weight(const Inference *inference) {
+  const Rack *rack = inference->current_target_rack;
+  const int number_of_tiles = rack_get_total_letters(rack);
+  const int tiles_kept = inference->carry_in_tiles_kept;
+  if (tiles_kept <= 0 || number_of_tiles > (RACK_SIZE) ||
+      number_of_tiles < tiles_kept ||
+      number_of_tiles >= INFERENCE_CARRY_CHOICE_BITS) {
+    return 1.0;
+  }
+  MachineLetter tiles[RACK_SIZE] = {0};
+  int tile_count = 0;
+  for (int ml = 0; ml < inference->ld_size; ml++) {
+    for (int copy_idx = 0; copy_idx < rack_get_letter(rack, ml); copy_idx++) {
+      tiles[tile_count++] = (MachineLetter)ml;
+    }
+  }
+  Rack kept;
+  double sum = 0;
+  int number_of_choices = 0;
+  // Every choice of tiles_kept of the rack's tiles, as the set bits of
+  // choice, from the lowest such number to the highest (Gosper's hack).
+  const uint32_t choice_limit = (uint32_t)1 << number_of_tiles;
+  uint32_t choice = ((uint32_t)1 << tiles_kept) - 1;
+  while (choice < choice_limit) {
+    rack_set_dist_size_and_reset(&kept, inference->ld_size);
+    for (int tile_idx = 0; tile_idx < number_of_tiles; tile_idx++) {
+      if ((choice >> tile_idx) & 1) {
+        rack_add_letter(&kept, tiles[tile_idx]);
+      }
+    }
+    const uint32_t leave_index = klv_get_word_index(inference->klv, &kept);
+    if (leave_index != KLV_UNFOUND_INDEX) {
+      sum += inference_carry_slot_load(&inference->carry_in[leave_index]);
+    }
+    number_of_choices++;
+    const uint32_t lowest_bit = choice & (~choice + 1);
+    const uint32_t ripple = choice + lowest_bit;
+    choice = (((ripple ^ choice) >> 2) / lowest_bit) | ripple;
+  }
+  return sum / number_of_choices + inference->carry_in_floor;
+}
+
+// The number of ways to draw the tiles kept from the tiles the target's rack
+// was drawn from. bag_as_rack lacks the tiles of the rack being evaluated,
+// which for an exchange include the tiles thrown back, so they are counted
+// back in: the tiles kept were drawn from a pool that held them too.
+static uint64_t inference_get_carry_draws(const Inference *inference,
+                                          const Rack *kept) {
+  uint64_t number_of_draws = 1;
+  for (int ml = 0; ml < inference->ld_size; ml++) {
+    const int number_kept = rack_get_letter(kept, ml);
+    if (number_kept > 0) {
+      number_of_draws *=
+          choose(rack_get_letter(inference->bag_as_rack, ml) +
+                     rack_get_letter(inference->current_target_leave, ml),
+                 number_kept);
+    }
+  }
+  return number_of_draws;
+}
+
+// Adds to the table for the target's next turn what this rack says about the
+// tiles kept: its weight over the ways to draw them.
+static void inference_record_carry(const Inference *inference, const Rack *kept,
+                                   double weight) {
+  if (rack_is_empty(kept) || rack_get_total_letters(kept) >= (RACK_SIZE)) {
+    return;
+  }
+  const uint32_t leave_index = klv_get_word_index(inference->klv, kept);
+  if (leave_index == KLV_UNFOUND_INDEX) {
+    return;
+  }
+  const uint64_t number_of_draws = inference_get_carry_draws(inference, kept);
+  if (number_of_draws > 0) {
+    inference_carry_slot_add(&inference->carry_out[leave_index],
+                             (float)(weight / (double)number_of_draws));
+  }
+}
+
 // A rack is consistent with the target's move when no move beats it by more
 // than the equity margin. For a tile placement the move's equity is its
 // score plus the leave value. For an exchange of N tiles it is the best
@@ -518,9 +618,28 @@ void evaluate_possible_leave(Inference *inference) {
   const uint64_t number_of_draws_for_leave = get_number_of_draws_for_rack(
       inference->bag_as_rack, inference->current_target_leave);
   if (inference->temperature > 0) {
-    const double loss = fmax(0.0, (double)top_equity - observed_equity);
-    const double weight =
+    double loss = fmax(0.0, (double)top_equity - observed_equity);
+    // Only a steered inference has a model, so one that is not pays for this
+    // test alone.
+    if (inference->loss_model != NULL) {
+      loss = inference_loss_model_get_loss(
+                 inference->loss_model, inference->current_target_leave,
+                 inference->ld_size, loss / (double)EQUITY_RESOLUTION) *
+             (double)EQUITY_RESOLUTION;
+    }
+    double weight =
         (double)number_of_draws_for_leave * exp(-loss / inference->temperature);
+    // An inference that carries over always writes a table, so one that
+    // does not pays for this test alone.
+    if (inference->carry_out != NULL) {
+      if (inference->carry_in != NULL) {
+        weight *= inference_get_carry_weight(inference);
+      }
+      inference_record_carry(inference,
+                             is_exchange ? inference->best_exchange_leave
+                                         : inference->current_target_leave,
+                             weight);
+    }
     if (is_exchange) {
       record_valid_leave_weighted(inference->current_target_leave,
                                   inference->results, INFERENCE_TYPE_RACK,
@@ -815,6 +934,11 @@ Inference *inference_create(const Game *game, const InferenceArgs *args,
   inference->census_lattice = NULL;
   inference->census_play_scores = NULL;
   inference->census_leave_values = NULL;
+  inference->carry_in = NULL;
+  inference->carry_in_tiles_kept = 0;
+  inference->carry_in_floor = 0;
+  inference->carry_out = NULL;
+  inference->loss_model = NULL;
   inference->claim_size = 1;
   inference->results =
       inference_results_create(inference_results_get_alias_method(results));
@@ -838,6 +962,9 @@ void inference_reset(Inference *inference, const Game *game,
   clear_equity_adjustments(inference->game);
 
   inference->target_index = args->target_index;
+  // The target may have changed, and the players may value leaves differently.
+  inference->klv =
+      player_get_klv(game_get_player(inference->game, args->target_index));
   inference->target_score = args->target_score;
   inference->target_number_of_tiles_exchanged = args->target_num_exch;
   inference->equity_margin = inference_get_equity_margin(args);
@@ -860,6 +987,8 @@ void inference_reset(Inference *inference, const Game *game,
   inference_results_reset(inference->results, inference->leave_list_capacity,
                           inference->ld_size);
 
+  // A caller may make a thread control for each inference.
+  inference->thread_control = args->thread_control;
   complete_inference_setup(inference, args);
 }
 
@@ -1106,19 +1235,15 @@ void verify_inference_args(const InferenceArgs *args, const Game *game_dup,
   }
 }
 
-void populate_inference_args_with_game_history(InferenceArgs *args,
-                                               Game *game_dup,
-                                               ErrorStack *error_stack) {
+// Sets the args to infer the move of the game history's event at
+// most_recent_move_event_index, and plays game_dup up to that move. With
+// use_game_nontarget_rack, a nontarget known rack that is empty is taken
+// from game_dup as it comes in, which must then be the position the
+// nontarget player moves from next.
+static void populate_inference_args_with_game_event(
+    InferenceArgs *args, Game *game_dup, int most_recent_move_event_index,
+    bool use_game_nontarget_rack, ErrorStack *error_stack) {
   GameHistory *game_history = args->game_history;
-  const int most_recent_move_event_index =
-      game_history_get_most_recent_move_event_index(game_history);
-  if (most_recent_move_event_index < 0) {
-    error_stack_push(
-        error_stack, ERROR_STATUS_INFERENCE_EMPTY_GAME_HISTORY,
-        get_formatted_string(
-            "cannot infer the previous play for an empty game history"));
-    return;
-  }
   const GameEvent *target_move_event =
       game_history_get_event(game_history, most_recent_move_event_index);
   const ValidatedMoves *last_move = game_event_get_vms(target_move_event);
@@ -1152,7 +1277,7 @@ void populate_inference_args_with_game_history(InferenceArgs *args,
   // replayed state), allowing inference to enumerate racks that include tiles
   // already held by the current player — causing fatal draw failures when
   // simulation later tries to draw those tiles from the bag.
-  if (rack_is_empty(args->nontarget_known_rack)) {
+  if (use_game_nontarget_rack && rack_is_empty(args->nontarget_known_rack)) {
     rack_copy(
         args->nontarget_known_rack,
         player_get_rack(game_get_player(game_dup, 1 - args->target_index)));
@@ -1175,6 +1300,22 @@ void populate_inference_args_with_game_history(InferenceArgs *args,
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
+}
+
+void populate_inference_args_with_game_history(InferenceArgs *args,
+                                               Game *game_dup,
+                                               ErrorStack *error_stack) {
+  const int most_recent_move_event_index =
+      game_history_get_most_recent_move_event_index(args->game_history);
+  if (most_recent_move_event_index < 0) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_INFERENCE_EMPTY_GAME_HISTORY,
+        get_formatted_string(
+            "cannot infer the previous play for an empty game history"));
+    return;
+  }
+  populate_inference_args_with_game_event(
+      args, game_dup, most_recent_move_event_index, true, error_stack);
 }
 
 // ***************************
@@ -1386,6 +1527,7 @@ void inference_ctx_destroy(InferenceCtx *ctx) {
   }
   game_destroy(ctx->game);
   inference_ctx_free_census(ctx);
+  free(ctx->loss_model);
   for (int i = 0; i < ctx->num_workers; i++) {
     inference_destroy(ctx->worker_inferences[i]);
   }
@@ -1394,6 +1536,422 @@ void inference_ctx_destroy(InferenceCtx *ctx) {
   free(ctx->exchanged_stats);
   free(ctx->rack_stats);
   free(ctx);
+}
+
+// Points the workers at the carry-over tables of the inference they are set
+// up for: the target's table from their last inferred play, if there is one,
+// and the table to write for their next. An inference with a hard margin
+// writes no weights, and after a play from an empty bag the target draws
+// nothing, so neither carries over.
+static void inference_ctx_set_carry(InferenceCtx *ctx,
+                                    const InferenceArgs *args) {
+  const Inference *first = ctx->worker_inferences[0];
+  const InferenceCarrySlot *carry_in = NULL;
+  int carry_in_tiles_kept = 0;
+  double carry_in_floor = 0;
+  InferenceCarrySlot *carry_out = NULL;
+  if (args->carry != NULL && first->temperature > 0 && first->klv != NULL &&
+      game_get_real_bag_size(ctx->game) > 0) {
+    const uint32_t number_of_leaves = klv_get_number_of_leaves(first->klv);
+    carry_out = inference_carry_start_next_table(
+        args->carry, first->target_index, number_of_leaves);
+    carry_in = inference_carry_get_table(args->carry, first->target_index,
+                                         number_of_leaves, &carry_in_tiles_kept,
+                                         &carry_in_floor);
+  }
+  for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
+    Inference *inference = ctx->worker_inferences[thread_index];
+    inference->carry_in = carry_in;
+    inference->carry_in_tiles_kept = carry_in_tiles_kept;
+    inference->carry_in_floor = carry_in_floor;
+    inference->carry_out = carry_out;
+  }
+}
+
+// Whether the inference the workers just ran was cut short.
+static bool inference_was_stopped(const InferenceArgs *args) {
+  return thread_control_get_status(args->thread_control) ==
+             THREAD_CONTROL_STATUS_USER_INTERRUPT ||
+         gen_movegen_budget_spent();
+}
+
+// Makes the table the workers wrote the target's table, as of the play that
+// carry_key names. An inference that was cut short, or that wrote no table,
+// leaves the target without one.
+static void inference_ctx_finish_carry(const InferenceCtx *ctx,
+                                       const InferenceArgs *args,
+                                       uint64_t carry_key) {
+  if (args->carry == NULL) {
+    return;
+  }
+  const Inference *first = ctx->worker_inferences[0];
+  if (inference_was_stopped(args)) {
+    inference_carry_break(args->carry, first->target_index);
+    return;
+  }
+  if (first->carry_out == NULL) {
+    inference_carry_break_at_key(args->carry, first->target_index, carry_key);
+    return;
+  }
+  const int tiles_used = first->target_number_of_tiles_exchanged > 0
+                             ? first->target_number_of_tiles_exchanged
+                             : first->target_tiles_played;
+  inference_carry_finish_next_table(args->carry, first->target_index,
+                                    (RACK_SIZE)-tiles_used, carry_key);
+}
+
+static uint64_t carry_key_mix(uint64_t key, uint64_t value) {
+  key = (key ^ value) * UINT64_C(0x9E3779B97F4A7C15);
+  return key ^ (key >> 32);
+}
+
+static uint64_t carry_key_mix_string(uint64_t key, const char *string) {
+  if (string == NULL) {
+    return carry_key_mix(key, 0);
+  }
+  for (size_t char_idx = 0; string[char_idx] != '\0'; char_idx++) {
+    key = carry_key_mix(key, (unsigned char)string[char_idx]);
+  }
+  return carry_key_mix(key, 1);
+}
+
+static uint64_t carry_key_mix_rack(uint64_t key, const Rack *rack) {
+  const int dist_size = rack_get_dist_size(rack);
+  key = carry_key_mix(key, (uint64_t)dist_size);
+  for (int ml = 0; ml < dist_size; ml++) {
+    key = carry_key_mix(key, (uint64_t)rack_get_letter(rack, ml));
+  }
+  return key;
+}
+
+// The seed of the steering of the target's play from game, the position
+// before it: the same for a play however its inference is reached, so that
+// the inference is too.
+static uint64_t inference_get_steer_seed(const InferenceArgs *args,
+                                         const Game *game) {
+  uint64_t seed = carry_key_mix(0, (uint64_t)args->target_index);
+  seed = carry_key_mix(seed,
+                       (uint64_t)board_get_tiles_played(game_get_board(game)));
+  for (int player_index = 0; player_index < 2; player_index++) {
+    seed = carry_key_mix(seed, (uint64_t)(int64_t)player_get_score(
+                                   game_get_player(game, player_index)));
+  }
+  seed = carry_key_mix(seed, (uint64_t)(int64_t)args->target_score);
+  return carry_key_mix_rack(seed, args->target_played_tiles);
+}
+
+// Fits the model of the inference the workers are set up for, when it is
+// steered, and points them at it. Only a softmax inference of a tile
+// placement that kept some tiles and drew some is steered, and only when the
+// play itself is known and not just its tiles, and the bag before it held no
+// more than the args' limit.
+static void inference_ctx_set_loss_model(InferenceCtx *ctx,
+                                         const InferenceArgs *args) {
+  const Inference *first = ctx->worker_inferences[0];
+  const InferenceLossModel *loss_model = NULL;
+  if (args->steer_racks > 0 && args->target_move != NULL &&
+      move_get_type(args->target_move) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+      first->target_number_of_tiles_exchanged == 0 &&
+      first->target_tiles_played < (RACK_SIZE) && first->temperature > 0 &&
+      game_get_real_bag_size(ctx->game) > 0 &&
+      game_get_real_bag_size(ctx->game) <= args->steer_max_bag) {
+    if (ctx->loss_model == NULL) {
+      ctx->loss_model = malloc_or_die(sizeof(InferenceLossModel));
+    }
+    const InferenceSteerArgs steer_args = {
+        .game = ctx->game,
+        .target_index = args->target_index,
+        .target_move = args->target_move,
+        .target_played_tiles = args->target_played_tiles,
+        .target_known_rack = args->target_known_rack,
+        .nontarget_known_rack = args->nontarget_known_rack,
+        .num_racks = args->steer_racks,
+        .num_rollouts = args->steer_rollouts,
+        .num_threads = ctx->num_workers,
+        .seed = inference_get_steer_seed(args, ctx->game),
+        .time_limit_seconds = args->steer_time_limit_seconds,
+        .thread_control = args->thread_control,
+    };
+    if (inference_steer_fit(&steer_args, ctx->loss_model) > 0) {
+      loss_model = ctx->loss_model;
+    }
+  }
+  for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
+    ctx->worker_inferences[thread_index]->loss_model = loss_model;
+  }
+}
+
+// Runs the inference the args describe on the context's game, which is the
+// position before the target's move. carry_key names that move for the
+// carry-over, or is 0.
+static void infer_position(const InferenceArgs *args, InferenceCtx *ctx,
+                           InferenceResults *results, uint64_t carry_key) {
+  inference_ctx_set_inferences(ctx, args, results);
+  inference_ctx_set_census_play_scores(ctx, args);
+  inference_ctx_set_carry(ctx, args);
+  inference_ctx_set_loss_model(ctx, args);
+  infer_manager(ctx, results);
+  inference_ctx_finish_carry(ctx, args, carry_key);
+}
+
+// Names the play of the game history's event at event_index for the
+// carry-over: a hash of the game up to and including that event, of the racks
+// its inference takes as known, and of the settings that inference depends
+// on. Two inferences of plays with the same key write the same table. Never
+// 0.
+static uint64_t inference_get_carry_key(const InferenceArgs *args,
+                                        int event_index,
+                                        const Rack *target_known_rack,
+                                        const Rack *nontarget_known_rack) {
+  const GameHistory *game_history = args->game_history;
+  const Game *game = args->game;
+  const int target_index = game_event_get_player_index(
+      game_history_get_event(game_history, event_index));
+  uint64_t key = carry_key_mix(0, (uint64_t)target_index);
+  for (int player_index = 0; player_index < 2; player_index++) {
+    const Player *player = game_get_player(game, player_index);
+    const KLV *klv = player_get_klv(player);
+    if (klv != NULL) {
+      key = carry_key_mix(key, klv_get_instance_id(klv));
+      key = carry_key_mix(key, klv_get_mutation_counter(klv));
+    }
+    const KWG *kwg = player_get_kwg(player);
+    key = carry_key_mix_string(key, kwg == NULL ? NULL : kwg_get_name(kwg));
+  }
+  const LetterDistribution *ld = game_get_ld(game);
+  key = carry_key_mix_string(key, ld_get_name(ld));
+  key = carry_key_mix(key, (uint64_t)game_get_variant(game));
+  key = carry_key_mix(key, (uint64_t)(int64_t)game_get_bingo_bonus(game));
+  const Board *board = game_get_board(game);
+  for (int row = 0; row < BOARD_DIM; row++) {
+    for (int col = 0; col < BOARD_DIM; col++) {
+      key = carry_key_mix(
+          key, (uint64_t)board_get_bonus_square(board, row, col).raw);
+    }
+  }
+  key = carry_key_mix(key, (uint64_t)(int64_t)args->temperature);
+  key = carry_key_mix(key, (uint64_t)(int64_t)args->equity_margin);
+  key = carry_key_mix(key, (uint64_t)args->steer_racks);
+  key = carry_key_mix(key, (uint64_t)args->steer_rollouts);
+  key = carry_key_mix(key, (uint64_t)args->steer_max_bag);
+  // The temperatures themselves, as a table of the same name can be loaded
+  // again with other values.
+  const InferenceTemperatures *temperatures =
+      args->temperatures[1 - target_index];
+  if (temperatures == NULL) {
+    key = carry_key_mix(key, 0);
+  } else {
+    const int total_tiles = ld_get_total_tiles(ld);
+    for (int bag_size = 0; bag_size <= total_tiles; bag_size++) {
+      key = carry_key_mix(key, (uint64_t)(int64_t)inference_temperatures_get(
+                                   temperatures, bag_size, false));
+      key = carry_key_mix(key, (uint64_t)(int64_t)inference_temperatures_get(
+                                   temperatures, bag_size, true));
+    }
+  }
+  key = carry_key_mix_string(key, game_history_get_initial_cgp(game_history));
+  for (int prior_idx = 0; prior_idx <= event_index; prior_idx++) {
+    const GameEvent *event = game_history_get_event(game_history, prior_idx);
+    key = carry_key_mix(key, (uint64_t)game_event_get_type(event));
+    key = carry_key_mix(key, (uint64_t)game_event_get_player_index(event));
+    key = carry_key_mix(
+        key, (uint64_t)(int64_t)game_event_get_cumulative_score(event));
+    key =
+        carry_key_mix(key, (uint64_t)(int64_t)game_event_get_move_score(event));
+    key = carry_key_mix_string(key, game_event_get_cgp_move_string(event));
+    key = carry_key_mix_rack(key, game_event_get_const_rack(event));
+  }
+  key = carry_key_mix_rack(key, target_known_rack);
+  key = carry_key_mix_rack(key, nontarget_known_rack);
+  return key == 0 ? 1 : key;
+}
+
+// What a game event of the target's does to the carry-over.
+typedef enum {
+  // The target's rack is as it was: a pass, a challenge bonus, a time penalty.
+  CARRY_EVENT_KEEPS,
+  // A play that kept some tiles, which an inference can learn from.
+  CARRY_EVENT_INFERS,
+  // Nothing carries past it: a play or an exchange of the whole rack, tiles
+  // taken back after a challenge, the end of the game.
+  CARRY_EVENT_BREAKS,
+} carry_event_t;
+
+static carry_event_t inference_get_carry_event(const GameEvent *event) {
+  switch (game_event_get_type(event)) {
+  case GAME_EVENT_PASS:
+  case GAME_EVENT_CHALLENGE_BONUS:
+  case GAME_EVENT_TIME_PENALTY:
+    return CARRY_EVENT_KEEPS;
+  case GAME_EVENT_EXCHANGE:
+  case GAME_EVENT_TILE_PLACEMENT_MOVE:
+    return move_get_tiles_played(validated_moves_get_move(
+               game_event_get_vms(event), 0)) < (RACK_SIZE)
+               ? CARRY_EVENT_INFERS
+               : CARRY_EVENT_BREAKS;
+  default:
+    return CARRY_EVENT_BREAKS;
+  }
+}
+
+// The racks that the inference of the target's earlier play at event_index
+// takes as known, which are the ones an inference made from the position
+// just after that play would find: the target's from their event before it,
+// and the other player's as the history has it after the play.
+static void inference_get_carry_event_racks(const InferenceArgs *args,
+                                            int event_index,
+                                            Rack *target_known_rack,
+                                            Rack *nontarget_known_rack) {
+  const GameHistory *game_history = args->game_history;
+  const int ld_size = ld_get_size(game_get_ld(args->game));
+  rack_set_dist_size_and_reset(target_known_rack, ld_size);
+  rack_set_dist_size_and_reset(nontarget_known_rack, ld_size);
+  GameEvent *target_event = game_history_get_event(game_history, event_index);
+  const int target_index = game_event_get_player_index(target_event);
+  const Rack *nontarget_rack =
+      game_event_get_after_event_player_on_turn_rack(target_event);
+  if (rack_get_dist_size(nontarget_rack) == ld_size) {
+    rack_copy(nontarget_known_rack, nontarget_rack);
+  }
+  for (int prior_idx = event_index - 1; prior_idx >= 0; prior_idx--) {
+    GameEvent *prior_event = game_history_get_event(game_history, prior_idx);
+    if (game_event_get_player_index(prior_event) == target_index) {
+      const Rack *target_rack =
+          game_event_get_after_event_player_off_turn_rack(prior_event);
+      if (rack_get_dist_size(target_rack) == ld_size) {
+        rack_copy(target_known_rack, target_rack);
+      }
+      break;
+    }
+  }
+}
+
+// Whether the tiles the args take as known are all among the tiles not on
+// the board of game, which verify_inference_args requires of the other
+// player's rack. A game history can pass its own checks and still give two
+// players the same tile.
+static bool inference_known_racks_are_available(const InferenceArgs *args,
+                                                const Game *game) {
+  int letter_counts[MAX_ALPHABET_SIZE];
+  memset(letter_counts, 0, sizeof(letter_counts));
+  bag_increment_unseen_count(game_get_bag(game), letter_counts);
+  const int ld_size = ld_get_size(game_get_ld(game));
+  Rack target_rack;
+  rack_set_dist_size_and_reset(&target_rack, ld_size);
+  rack_union(&target_rack, args->target_played_tiles);
+  rack_union(&target_rack, args->target_known_rack);
+  for (int ml = 0; ml < ld_size; ml++) {
+    for (int player_index = 0; player_index < 2; player_index++) {
+      letter_counts[ml] += rack_get_letter(
+          player_get_rack(game_get_player(game, player_index)), ml);
+    }
+    if (letter_counts[ml] <
+        rack_get_letter(&target_rack, ml) +
+            rack_get_letter(args->nontarget_known_rack, ml)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Infers the target's earlier play at event_index, for the table it leaves
+// the carry-over. Returns false when the inference was cut short.
+static bool infer_event_for_carry(const InferenceArgs *args, InferenceCtx *ctx,
+                                  InferenceResults *results, int event_index) {
+  const int target_index = game_event_get_player_index(
+      game_history_get_event(args->game_history, event_index));
+  Rack target_played_tiles;
+  rack_set_dist_size_and_reset(&target_played_tiles,
+                               ld_get_size(game_get_ld(args->game)));
+  Rack target_known_rack;
+  Rack nontarget_known_rack;
+  inference_get_carry_event_racks(args, event_index, &target_known_rack,
+                                  &nontarget_known_rack);
+  const uint64_t carry_key = inference_get_carry_key(
+      args, event_index, &target_known_rack, &nontarget_known_rack);
+  InferenceArgs event_args = *args;
+  event_args.target_played_tiles = &target_played_tiles;
+  event_args.target_known_rack = &target_known_rack;
+  event_args.nontarget_known_rack = &nontarget_known_rack;
+  event_args.print_interval = 0;
+  ErrorStack *event_error_stack = error_stack_create();
+  inference_ctx_set_game(ctx, args->game);
+  populate_inference_args_with_game_event(&event_args, ctx->game, event_index,
+                                          false, event_error_stack);
+  bool can_infer = error_stack_is_empty(event_error_stack) &&
+                   inference_known_racks_are_available(&event_args, ctx->game);
+  if (can_infer) {
+    verify_inference_args(&event_args, ctx->game, event_error_stack);
+    can_infer = error_stack_is_empty(event_error_stack);
+  }
+  if (can_infer) {
+    infer_position(&event_args, ctx, results, carry_key);
+  } else {
+    // A play that cannot be inferred says nothing about the tiles kept.
+    inference_carry_break_at_key(args->carry, target_index, carry_key);
+  }
+  error_stack_destroy(event_error_stack);
+  return !inference_was_stopped(args);
+}
+
+// Brings the carry-over up to date with the target's plays before the play
+// at target_event_index, which is the one about to be inferred. The table
+// depends on every play of the target's since the last one that nothing
+// carries past. In a game inferred turn by turn, the table is already up to
+// the target's last play; otherwise the plays it is missing are inferred
+// here, oldest first, until one is cut short. They use results as scratch.
+// Returns whether any were inferred.
+static bool inference_ctx_sync_carry(const InferenceArgs *args,
+                                     InferenceCtx *ctx,
+                                     InferenceResults *results,
+                                     int target_event_index) {
+  const GameHistory *game_history = args->game_history;
+  const int target_index = game_event_get_player_index(
+      game_history_get_event(game_history, target_event_index));
+  // The first event whose play the table lacks.
+  int first_event_index = 0;
+  bool table_is_current = false;
+  for (int event_idx = target_event_index - 1; event_idx >= 0; event_idx--) {
+    const GameEvent *event = game_history_get_event(game_history, event_idx);
+    if (game_event_get_player_index(event) != target_index) {
+      continue;
+    }
+    const carry_event_t carry_event = inference_get_carry_event(event);
+    if (carry_event == CARRY_EVENT_BREAKS) {
+      first_event_index = event_idx + 1;
+      break;
+    }
+    if (carry_event == CARRY_EVENT_INFERS) {
+      Rack target_known_rack;
+      Rack nontarget_known_rack;
+      inference_get_carry_event_racks(args, event_idx, &target_known_rack,
+                                      &nontarget_known_rack);
+      if (inference_carry_get_key(args->carry, target_index) ==
+          inference_get_carry_key(args, event_idx, &target_known_rack,
+                                  &nontarget_known_rack)) {
+        first_event_index = event_idx + 1;
+        table_is_current = true;
+        break;
+      }
+    }
+  }
+  if (!table_is_current) {
+    inference_carry_break(args->carry, target_index);
+  }
+  bool inferred_any = false;
+  for (int event_idx = first_event_index; event_idx < target_event_index;
+       event_idx++) {
+    const GameEvent *event = game_history_get_event(game_history, event_idx);
+    if (game_event_get_player_index(event) != target_index ||
+        inference_get_carry_event(event) != CARRY_EVENT_INFERS) {
+      continue;
+    }
+    inferred_any = true;
+    if (!infer_event_for_carry(args, ctx, results, event_idx)) {
+      break;
+    }
+  }
+  return inferred_any;
 }
 
 void infer_with_initialized_ctx(InferenceArgs *args, InferenceCtx *ctx,
@@ -1427,10 +1985,35 @@ void infer_with_initialized_ctx(InferenceArgs *args, InferenceCtx *ctx,
     return;
   }
 
-  inference_ctx_set_inferences(ctx, args, results);
-  inference_ctx_set_census_play_scores(ctx, args);
+  // The carry-over comes after the checks, so that a play that cannot be
+  // inferred, or a pass, costs no inferences of the plays before it.
+  uint64_t carry_key = 0;
+  if (args->use_game_history && args->carry != NULL) {
+    const int target_event_index =
+        game_history_get_most_recent_move_event_index(args->game_history);
+    carry_key = inference_get_carry_key(args, target_event_index,
+                                        args->target_known_rack,
+                                        args->nontarget_known_rack);
+    // If an earlier play's inference was cut short, so will this one be,
+    // and it then leaves the target without a table.
+    if (inference_ctx_sync_carry(args, ctx, results, target_event_index)) {
+      // The earlier plays' inferences left their own position in the
+      // context's game, and their racks in the results' alias method, which
+      // a reset of the results clears only when the results own it.
+      AliasMethod *alias_method = inference_results_get_alias_method(results);
+      if (alias_method != NULL) {
+        alias_method_reset(alias_method);
+      }
+      inference_ctx_set_game(ctx, args->game);
+      game_play_n_events(args->game_history, ctx->game, target_event_index,
+                         false, error_stack);
+      if (!error_stack_is_empty(error_stack)) {
+        return;
+      }
+    }
+  }
 
-  infer_manager(ctx, results);
+  infer_position(args, ctx, results, carry_key);
 
   const Inference *wi = ctx->worker_inferences[0];
   inference_results_set_temperature(results, wi->temperature);

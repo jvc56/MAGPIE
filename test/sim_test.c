@@ -5,6 +5,7 @@
 #include "../src/compat/ctime.h"
 #include "../src/def/bai_defs.h"
 #include "../src/def/game_defs.h"
+#include "../src/def/game_history_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/alias_method.h"
@@ -1095,6 +1096,140 @@ void test_sim_endgame(void) {
   config_destroy(config);
 }
 
+// -sfinish after a rollout's last ply draws the bag's last tile: the finish
+// must move-generate on that ply's cross-sets. With the opponent's rack known
+// and 1 tile in the bag, a 1-ply rollout is one deterministic game: the
+// candidate, then static plays to the end. After the pass, the opponent's
+// reply (the last ply) empties the bag.
+static void test_sim_finish_after_last_ply_empties_bag(void) {
+  Config *config = config_create_or_die(
+      "set -lex NWL20 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1 -plies 1 -numplays 6 -it 12 -minplayiterations 2 "
+      "-scond none -tlim 0 -seed 7 -sinfer false -sfinish true -lamc false "
+      "-rlamc false -savesettings false -hr false");
+  load_and_exec_config_or_die(
+      config, "cgp 15/3Q7U3/3U2TAURINE2/1CHANSONS2W3/2AI6JO3/DIRL1PO3IN3/"
+              "E1D2EF3V4/F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/"
+              "1GRADE1O1NOH3/WE3R1V7/AT5E7/G6D7 ENOSTXY/ACEISUY 356/378 0 "
+              "-lex NWL20");
+  load_and_exec_config_or_die(config, "gen");
+  load_and_exec_config_or_die(config, "addmoves pass");
+  const Game *game = config_get_game(config);
+  const int mover = game_get_player_on_turn_index(game);
+  Rack known_opp_rack;
+  rack_copy(&known_opp_rack, player_get_rack(game_get_player(game, 1 - mover)));
+  SimResults *sim_results = config_get_sim_results(config);
+  thread_control_set_status(config_get_thread_control(config),
+                            THREAD_CONTROL_STATUS_STARTED);
+  ErrorStack *error_stack = error_stack_create();
+  config_simulate(config, NULL, &known_opp_rack, sim_results, NULL, 0,
+                  error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+
+  MoveList *top = move_list_create(1);
+  const int num_plays = sim_results_get_number_of_plays(sim_results);
+  bool found_pass = false;
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const SimmedPlay *simmed_play =
+        sim_results_get_simmed_play(sim_results, play_idx);
+    const Move *move = simmed_play_get_move(simmed_play);
+    if (move_get_type(move) == GAME_EVENT_PASS) {
+      found_pass = true;
+    }
+    Game *playout = game_duplicate(game);
+    const Equity initial_spread =
+        player_get_score(game_get_player(playout, mover)) -
+        player_get_score(game_get_player(playout, 1 - mover));
+    play_move(move, playout, NULL);
+    while (!game_over(playout)) {
+      play_move(get_top_equity_move(playout, top), playout, NULL);
+    }
+    const Equity final_spread =
+        player_get_score(game_get_player(playout, mover)) -
+        player_get_score(game_get_player(playout, 1 - mover));
+    game_destroy(playout);
+    const Stat *equity_stat = simmed_play_get_equity_stat(simmed_play);
+    assert(stat_get_num_samples(equity_stat) >= 2);
+    assert(within_epsilon(stat_get_mean(equity_stat),
+                          equity_to_double(final_spread - initial_spread)));
+    assert(within_epsilon(stat_get_stdev(equity_stat), 0.0));
+  }
+  assert(found_pass);
+  move_list_destroy(top);
+  config_destroy(config);
+}
+
+// -sfinish scores a game that ends within the rollout by its final spread,
+// without leftover leaves, whether the game ends in the finish or on the
+// rollout's last ply. With the opponent's rack known and both plays emptying
+// the bag, each play's rollout is one deterministic game: the opponent's
+// reply, then the mover goes out. With 2 plies the game ends on the last
+// ply, with 3 in the finish; the equity is the final spread's change either
+// way.
+static void test_sim_finish_ended_game_has_no_leftover(const int plies) {
+  StringBuilder *settings = string_builder_create();
+  string_builder_add_formatted_string(
+      settings,
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1 -plies %d -numplays 2 -it 12 -minplayiterations 2 "
+      "-scond none -tlim 0 -seed 42 -sinfer false -sfinish true "
+      "-sbagcycle false -lamc false -rlamc false -savesettings false -hr false",
+      plies);
+  Config *config = config_create_or_die(string_builder_peek(settings));
+  string_builder_destroy(settings);
+  load_and_exec_config_or_die(
+      config, "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+              "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/"
+              "4S8U1/12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 "
+              "-lex CSW24");
+  load_and_exec_config_or_die(config, "addmoves 3F OP.IN,3G P.ION");
+  const Game *game = config_get_game(config);
+  const int mover = game_get_player_on_turn_index(game);
+  Rack known_opp_rack;
+  rack_copy(&known_opp_rack, player_get_rack(game_get_player(game, 1 - mover)));
+  SimResults *sim_results = config_get_sim_results(config);
+  thread_control_set_status(config_get_thread_control(config),
+                            THREAD_CONTROL_STATUS_STARTED);
+  ErrorStack *error_stack = error_stack_create();
+  config_simulate(config, NULL, &known_opp_rack, sim_results, NULL, 0,
+                  error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+
+  MoveList *top = move_list_create(1);
+  const int num_plays = sim_results_get_number_of_plays(sim_results);
+  assert(num_plays == 2);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const SimmedPlay *simmed_play =
+        sim_results_get_simmed_play(sim_results, play_idx);
+    const Move *move = simmed_play_get_move(simmed_play);
+    Game *playout = game_duplicate(game);
+    const Equity initial_spread =
+        player_get_score(game_get_player(playout, mover)) -
+        player_get_score(game_get_player(playout, 1 - mover));
+    play_move(move, playout, NULL);
+    int game_plies = 0;
+    while (!game_over(playout)) {
+      play_move(get_top_equity_move(playout, top), playout, NULL);
+      game_plies++;
+    }
+    // The opponent's reply and the mover's going out.
+    assert(game_plies == 2);
+    const Equity final_spread =
+        player_get_score(game_get_player(playout, mover)) -
+        player_get_score(game_get_player(playout, 1 - mover));
+    game_destroy(playout);
+    const Stat *equity_stat = simmed_play_get_equity_stat(simmed_play);
+    assert(stat_get_num_samples(equity_stat) >= 2);
+    assert(within_epsilon(stat_get_mean(equity_stat),
+                          equity_to_double(final_spread - initial_spread)));
+    assert(within_epsilon(stat_get_stdev(equity_stat), 0.0));
+  }
+  move_list_destroy(top);
+  config_destroy(config);
+}
+
 void test_sim_avoid_prune(void) {
   Config *config = config_create_or_die(
       "set -lex NWL20 -wmp true -s1 score -s2 score -r1 all -r2 all "
@@ -1197,6 +1332,21 @@ void test_sim_avoid_prune_multi(void) {
     assert(ap_count == winner_count);
   }
 
+  config_destroy(config);
+}
+
+// An exchange typed in another tile order than the move generator's is the
+// listed exchange to snoprune too: it used to refuse ex QA, which addmoves
+// had listed as ex AQ, as not among the plays.
+static void test_sim_avoid_prune_exchange_order(void) {
+  Config *config = config_create_or_die(
+      "set -lex NWL20 -wmp true -s1 score -s2 score -r1 all -r2 all "
+      "-numplays 15 -plies 2 -threads 1 -iter 200 -scond none -seed 42");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
+  load_and_exec_config_or_die(config, "rack AEIQRST");
+  load_and_exec_config_or_die(config, "gen");
+  load_and_exec_config_or_die(config, "addmoves ex QA");
+  load_and_exec_config_or_die(config, "snoprune , ex QA");
   config_destroy(config);
 }
 
@@ -1891,12 +2041,16 @@ void test_sim(void) {
     test_sim_leftover_has_pool_shift();
     test_sim_ctx();
     test_sim_endgame();
+    test_sim_finish_after_last_ply_empties_bag();
+    test_sim_finish_ended_game_has_no_leftover(2);
+    test_sim_finish_ended_game_has_no_leftover(3);
     test_sim_best_move_equity_tiebreak();
     test_sim_show_bu();
     test_sim_avoid_prune();
     test_sim_avoid_prune_multi();
     test_sim_avoid_prune_cmd();
     test_sim_avoid_prune_cmd_multi();
+    test_sim_avoid_prune_exchange_order();
     test_snoprune_with_opp_rack_and_mixed_coords();
     test_snoprune_exchange_and_pass();
     test_sim_avoid_prune_errors();

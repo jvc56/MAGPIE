@@ -17,6 +17,9 @@
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_timer.h"
+#include "../ent/inference_args.h"
+#include "../ent/inference_carry.h"
+#include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/player.h"
@@ -29,6 +32,7 @@
 #include "../util/io_util.h"
 #include "endgame.h"
 #include "gameplay.h"
+#include "inference.h"
 #include "move_gen.h"
 #include "move_gen_base.h"
 #include "peg.h"
@@ -54,6 +58,11 @@ enum {
 static const double PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_DEFAULT_CHALLENGE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS = 0.05;
+// What a sim is left of its budget when its inference took the rest: the sim
+// then stops at its minimum iterations.
+static const double PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE = 0.001;
+// The share of a sim's budget that the steering of its inference may take.
+static const double PLAY_CHOOSER_STEER_BUDGET_FRACTION = 0.25;
 static const double PLAY_CHOOSER_MIN_ENDGAME_BUDGET_SECONDS = 0.25;
 // Hold back enough clock for static fallbacks and solver teardown. During
 // overtime, also reserve one percent of the penalty period so normal timing
@@ -79,6 +88,7 @@ typedef struct PlayChooserBenchmarkAtomicStats {
   _Atomic uint64_t sim_calls;
   _Atomic uint64_t sim_iterations;
   _Atomic uint64_t sim_nodes;
+  _Atomic uint64_t sim_inferences;
   _Atomic uint64_t peg_calls;
   _Atomic uint64_t peg_candidate_completions;
   _Atomic uint64_t peg_candidate_events_dropped;
@@ -121,6 +131,7 @@ void play_chooser_benchmark_reset(void) {
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_calls);
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_iterations);
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_nodes);
+  RESET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_inferences);
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_calls);
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_candidate_completions);
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_candidate_events_dropped);
@@ -147,6 +158,7 @@ void play_chooser_benchmark_get(PlayChooserBenchmarkStats *stats) {
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_calls);
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_iterations);
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_nodes);
+  GET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_inferences);
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_calls);
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_candidate_completions);
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_candidate_events_dropped);
@@ -242,6 +254,22 @@ struct PlayChooser {
   EndgameCtx *challenge_endgame_ctx;
   // Lazily created on the first endgame solve; owned.
   TranspositionTable *endgame_tt;
+  // Inference for the sims (see the strategy's sim_use_inference). The
+  // results, the context and the carry-over are created at the first
+  // inference; owned.
+  InferenceResults *inference_results;
+  InferenceCtx *inference_ctx;
+  InferenceCarry *inference_carry;
+  // The opponent's play before the position of the next
+  // play_chooser_choose_move call and the position it was made in, or NULL
+  // when the chooser was not told; borrowed.
+  const Game *game_before_previous_move;
+  const Move *previous_move;
+  // The args of the inference of previous_move, and the racks they point at.
+  InferenceArgs inference_args;
+  Rack target_played_tiles;
+  Rack target_known_rack;
+  Rack nontarget_known_rack;
 };
 
 static int
@@ -291,6 +319,11 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   play_chooser->challenge_endgame_results = endgame_results_create();
   play_chooser->challenge_endgame_ctx = endgame_ctx_create();
   play_chooser->endgame_tt = NULL;
+  play_chooser->inference_results = NULL;
+  play_chooser->inference_ctx = NULL;
+  play_chooser->inference_carry = NULL;
+  play_chooser->game_before_previous_move = NULL;
+  play_chooser->previous_move = NULL;
   return play_chooser;
 }
 
@@ -308,7 +341,110 @@ void play_chooser_destroy(PlayChooser *play_chooser) {
   endgame_results_destroy(play_chooser->challenge_endgame_results);
   endgame_ctx_destroy(play_chooser->challenge_endgame_ctx);
   transposition_table_destroy(play_chooser->endgame_tt);
+  inference_results_destroy(play_chooser->inference_results);
+  inference_ctx_destroy(play_chooser->inference_ctx);
+  inference_carry_destroy(play_chooser->inference_carry);
   free(play_chooser);
+}
+
+void play_chooser_start_new_game(PlayChooser *play_chooser) {
+  if (play_chooser->inference_carry != NULL) {
+    inference_carry_reset(play_chooser->inference_carry);
+  }
+  play_chooser->game_before_previous_move = NULL;
+  play_chooser->previous_move = NULL;
+}
+
+void play_chooser_set_previous_move(PlayChooser *play_chooser,
+                                    const Game *game_before_move,
+                                    const Move *move) {
+  play_chooser->game_before_previous_move = game_before_move;
+  play_chooser->previous_move = move;
+}
+
+// Adds the letters a tile placement move takes from the player's rack
+// (blanked tiles count as the blank).
+static void play_chooser_add_played_letters_to_rack(const Move *move,
+                                                    Rack *rack) {
+  const int tiles_length = move_get_tiles_length(move);
+  for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
+    MachineLetter ml = move_get_tile(move, tile_idx);
+    if (ml == PLAYED_THROUGH_MARKER) {
+      continue;
+    }
+    if (get_is_blanked(ml)) {
+      ml = BLANK_MACHINE_LETTER;
+    }
+    rack_add_letter(rack, ml);
+  }
+}
+
+// Whether the sim that chooses the play in game infers first: the chooser's
+// sims infer, and it was told of a play of the opponent's that is not a pass.
+static bool play_chooser_sim_infers(const PlayChooser *play_chooser) {
+  return play_chooser->strategy.sim_use_inference &&
+         play_chooser->game_before_previous_move != NULL &&
+         play_chooser->previous_move != NULL &&
+         move_get_type(play_chooser->previous_move) != GAME_EVENT_PASS;
+}
+
+// Infers the tiles the opponent of the player on turn in game kept from the
+// play the chooser was told of, into the chooser's inference results.
+static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
+                                             const Game *game, int num_threads,
+                                             double budget_seconds,
+                                             ThreadControl *thread_control,
+                                             ErrorStack *error_stack) {
+  const PlayChooserStrategy *strategy = &play_chooser->strategy;
+  const Move *previous_move = play_chooser->previous_move;
+  const int player_on_turn_index = game_get_player_on_turn_index(game);
+  const int ld_size = ld_get_size(game_get_ld(game));
+  if (play_chooser->inference_results == NULL) {
+    play_chooser->inference_results = inference_results_create(NULL);
+  }
+  if (strategy->sim_inference_carry && play_chooser->inference_carry == NULL) {
+    play_chooser->inference_carry = inference_carry_create();
+  }
+  const bool is_tile_placement =
+      move_get_type(previous_move) == GAME_EVENT_TILE_PLACEMENT_MOVE;
+  rack_set_dist_size_and_reset(&play_chooser->target_played_tiles, ld_size);
+  if (is_tile_placement) {
+    play_chooser_add_played_letters_to_rack(previous_move,
+                                            &play_chooser->target_played_tiles);
+  }
+  rack_set_dist_size_and_reset(&play_chooser->target_known_rack, ld_size);
+  rack_copy(&play_chooser->nontarget_known_rack,
+            player_get_rack(game_get_player(game, player_on_turn_index)));
+  const InferenceArgs *settings = &strategy->sim_inference_args;
+  InferenceArgs *args = &play_chooser->inference_args;
+  infer_args_fill(
+      args, settings->leave_list_capacity, settings->equity_margin,
+      /*game_history=*/NULL, play_chooser->game_before_previous_move,
+      num_threads,
+      /*parent_worker_thread_index=*/0, /*print_interval=*/0, thread_control,
+      /*use_game_history=*/false, settings->use_inference_cutoff_optimization,
+      1 - player_on_turn_index, move_get_score(previous_move),
+      move_get_type(previous_move) == GAME_EVENT_EXCHANGE
+          ? move_get_tiles_played(previous_move)
+          : 0,
+      &play_chooser->target_played_tiles, &play_chooser->target_known_rack,
+      &play_chooser->nontarget_known_rack);
+  args->temperature = settings->temperature;
+  args->temperatures[0] = settings->temperatures[0];
+  args->temperatures[1] = settings->temperatures[1];
+  args->carry = play_chooser->inference_carry;
+  args->steer_racks = settings->steer_racks;
+  args->steer_rollouts = settings->steer_rollouts;
+  args->steer_max_bag = settings->steer_max_bag;
+  if (budget_seconds > 0.0) {
+    args->steer_time_limit_seconds =
+        budget_seconds * PLAY_CHOOSER_STEER_BUDGET_FRACTION;
+  }
+  if (is_tile_placement) {
+    args->target_move = previous_move;
+  }
+  infer(args, &play_chooser->inference_ctx, play_chooser->inference_results,
+        error_stack);
 }
 
 // The chooser's shared transposition table, created on first use. Shared
@@ -445,11 +581,19 @@ play_chooser_util_spread_scale(const PlayChooserStrategy *strategy);
 // out_move. out_simulated (optional) reports whether a sim actually ran: a
 // single-candidate position is short-circuited to that move WITHOUT simming, so
 // sim_results is left untouched and callers that read it must not use it.
+// With infer_previous_move, the sim infers from the opponent's play first
+// (see play_chooser_sim_infers), and out_inferred (optional) reports whether
+// it did.
 static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
-                                 double budget_seconds, Move *out_move,
-                                 bool *out_simulated, ErrorStack *error_stack) {
+                                 double budget_seconds,
+                                 bool infer_previous_move, Move *out_move,
+                                 bool *out_simulated, bool *out_inferred,
+                                 ErrorStack *error_stack) {
   if (out_simulated != NULL) {
     *out_simulated = false;
+  }
+  if (out_inferred != NULL) {
+    *out_inferred = false;
   }
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
   MoveList *move_list = play_chooser->move_list;
@@ -485,29 +629,71 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   const int player_on_turn_index = game_get_player_on_turn_index(game);
   const Player *opponent = game_get_player(game, 1 - player_on_turn_index);
 
+  // The inference is made here and handed to the sim, so that its time comes
+  // out of the sim's budget.
+  // A sim that knows tiles of the opponent's rack does not draw from an
+  // inference (see rv_sim_reset), so none is made for it.
+  const Rack *known_opponent_rack =
+      player_get_known_rack_from_phonies(opponent);
+  const bool sim_with_inference =
+      infer_previous_move && play_chooser_sim_infers(play_chooser) &&
+      (known_opponent_rack == NULL || rack_is_empty(known_opponent_rack));
+  double sim_budget_seconds = budget_seconds;
+  if (sim_with_inference) {
+    Timer inference_timer;
+    ctimer_start(&inference_timer);
+    play_chooser_infer_previous_move(play_chooser, game, num_threads,
+                                     budget_seconds, thread_control,
+                                     error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      thread_control_destroy(thread_control);
+      return false;
+    }
+    if (out_inferred != NULL) {
+      *out_inferred = true;
+    }
+    if (play_chooser_benchmark_is_enabled()) {
+      play_chooser_benchmark_add(&play_chooser_benchmark_stats.sim_inferences,
+                                 1);
+    }
+    if (budget_seconds > 0.0) {
+      sim_budget_seconds =
+          fmax(budget_seconds - ctimer_elapsed_seconds(&inference_timer),
+               PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE);
+    }
+  }
+
   // The utility weights are the chooser's own, so the sim ranks by (and
   // records) the same win%+spread blend used as the branch's value below.
   SimArgs sim_args = {0};
   sim_args_fill(
       sim_plies, move_list, num_candidates,
       player_get_known_rack_from_phonies(opponent), strategy->win_pcts,
-      /*inference_results=*/NULL, thread_control, game,
-      /*sim_with_inference=*/false, /*use_heat_map=*/false, num_threads,
+      play_chooser->inference_results, thread_control, game, sim_with_inference,
+      /*use_heat_map=*/false, num_threads,
       /*print_interval=*/0,
       /*max_num_display_plays=*/num_candidates,
       /*max_num_display_plies=*/sim_plies, strategy->seed,
       /*max_iterations=*/(uint64_t)1e15,
       /*min_play_iterations=*/PLAY_CHOOSER_SIM_MIN_PLAY_ITERATIONS,
       /*scond=*/0.0, BAI_THRESHOLD_NONE,
-      /*time_limit_seconds=*/budget_seconds, BAI_SAMPLING_RULE_TOP_TWO_IDS,
+      /*time_limit_seconds=*/sim_budget_seconds, BAI_SAMPLING_RULE_TOP_TWO_IDS,
       /*cutoff=*/0.0, play_chooser_util_w_winpct(strategy),
       strategy->utility_w_spread, play_chooser_util_spread_scale(strategy),
-      /*use_margin_forecast=*/false, /*inference_args=*/NULL, &sim_args);
+      /*use_margin_forecast=*/false, &play_chooser->inference_args, &sim_args);
+  sim_args.use_precomputed_inference = sim_with_inference;
   sim_args.pat_rollout_disabled = strategy->pat_rollout_disabled;
   sim_args.pat_rollout_disabled_classes_mask =
       strategy->pat_rollout_disabled_classes_mask;
   sim_args.pat_rollout_exact = strategy->pat_rollout_exact;
   sim_args.bag_cycle = strategy->sim_bag_cycle;
+  sim_args.finish_endgame = strategy->sim_finish_endgame;
+  if (strategy->sim_lamc_args.enabled) {
+    sim_args.lamc_args = strategy->sim_lamc_args;
+  }
+  if (strategy->sim_rlamc_args.enabled) {
+    sim_args.rlamc_args = strategy->sim_rlamc_args;
+  }
 
   // The persistent SimCtx recycles the simmer's allocations across calls
   // (samples themselves are reset per simulation by the engine).
@@ -802,8 +988,14 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
   return chose;
 }
 
-void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
-                              Move *out_move, ErrorStack *error_stack) {
+// Chooses the move, setting inferred to whether the opponent's play was
+// inferred from on the way.
+static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
+                                              Game *game, Move *out_move,
+                                              bool *out_inferred,
+                                              ErrorStack *error_stack) {
+  bool inferred = false;
+  *out_inferred = false;
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
   const play_chooser_eval_t eval =
       play_chooser_get_eval_for_phase(strategy, game);
@@ -824,9 +1016,9 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
     play_chooser_benchmark_record_static(/*fallback=*/false);
     break;
   case PLAY_CHOOSER_EVAL_SIM:
-    chose_move =
-        play_chooser_run_sim(play_chooser, game, budget_seconds, out_move,
-                             /*out_simulated=*/NULL, error_stack);
+    chose_move = play_chooser_run_sim(
+        play_chooser, game, budget_seconds, /*infer_previous_move=*/true,
+        out_move, /*out_simulated=*/NULL, &inferred, error_stack);
     break;
   case PLAY_CHOOSER_EVAL_ENDGAME:
     chose_move = play_chooser_run_endgame(
@@ -845,6 +1037,7 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
                                       /*out_value=*/NULL, error_stack);
     break;
   }
+  *out_inferred = inferred;
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -856,21 +1049,23 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
   }
 }
 
-// Adds the letters a tile placement move takes from the player's rack
-// (blanked tiles count as the blank).
-static void play_chooser_add_played_letters_to_rack(const Move *move,
-                                                    Rack *rack) {
-  const int tiles_length = move_get_tiles_length(move);
-  for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
-    MachineLetter ml = move_get_tile(move, tile_idx);
-    if (ml == PLAYED_THROUGH_MARKER) {
-      continue;
-    }
-    if (get_is_blanked(ml)) {
-      ml = BLANK_MACHINE_LETTER;
-    }
-    rack_add_letter(rack, ml);
+void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
+                              Move *out_move, ErrorStack *error_stack) {
+  bool inferred = false;
+  play_chooser_choose_move_for_game(play_chooser, game, out_move, &inferred,
+                                    error_stack);
+  // A play of the opponent's that went by without an inference leaves their
+  // carried-over table a play behind, and so does one the chooser was not
+  // told of, which might be any play. A pass leaves the table as it is.
+  const Move *previous_move = play_chooser->previous_move;
+  if (play_chooser->inference_carry != NULL && !inferred &&
+      (previous_move == NULL ||
+       move_get_type(previous_move) != GAME_EVENT_PASS)) {
+    inference_carry_break(play_chooser->inference_carry,
+                          1 - game_get_player_on_turn_index(game));
   }
+  play_chooser->game_before_previous_move = NULL;
+  play_chooser->previous_move = NULL;
 }
 
 // Spread for the player on turn, in points.
@@ -938,8 +1133,9 @@ play_chooser_evaluate_position(PlayChooser *play_chooser, Game *game,
   case PLAY_CHOOSER_EVAL_SIM: {
     Move best_move;
     bool simulated = false;
-    if (!play_chooser_run_sim(play_chooser, game, budget_seconds, &best_move,
-                              &simulated, error_stack)) {
+    if (!play_chooser_run_sim(play_chooser, game, budget_seconds,
+                              /*infer_previous_move=*/false, &best_move,
+                              &simulated, /*out_inferred=*/NULL, error_stack)) {
       return PLAY_CHOOSER_BRANCH_INVALID;
     }
     if (!simulated) {

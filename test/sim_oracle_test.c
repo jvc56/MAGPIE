@@ -50,6 +50,18 @@
 // Each C line then also has "W" and each rollout's win probability for
 // the mover: the result at the end of the game, or the win-probability
 // table's value where the rollout stops.
+//
+// EQNET_RLAMC=1 adds, at each sampled position, RLAMC simulations that are
+// written in full with EQNET_DUMP (s lines and the k line) and are not among
+// the oracle's picks: rl<k>, a simulation with RLAMC on as "-rlamc true" turns
+// it on (the settings with "-rlamc true" and EQNET_RLAMC_SET appended give its
+// rlamc_args, lamc_args and finish_endgame), and rlx<k>, the same with the
+// rerank net on both players and SimArgs.rerank_prior on (the net's correction
+// in the RLAMC searches' static equity; its rollout plies stay static). k is
+// 0 to EQNET_RLAMC_SEEDS - 1 (2); each runs EQNET_RLAMC_ITERATIONS iterations
+// (required) with the seed turn_seed * 17 + 200 + k, the same for rl<k> and
+// rlx<k>. They are kinds 7 (rl) and 8 (rlx) of the summary on stderr, which
+// then also gives RLAMC's totals for each and the corrections' totals.
 
 #include "sim_oracle_test.h"
 
@@ -72,15 +84,19 @@
 #include "../src/ent/player.h"
 #include "../src/ent/players_data.h"
 #include "../src/ent/rack.h"
+#include "../src/ent/rlamc_args.h"
 #include "../src/ent/sim_args.h"
 #include "../src/ent/sim_results.h"
+#include "../src/ent/stats.h"
 #include "../src/ent/thread_control.h"
 #include "../src/ent/transposition_table.h"
 #include "../src/ent/win_pct.h"
 #include "../src/impl/config.h"
 #include "../src/impl/endgame.h"
+#include "../src/impl/eqnet_rerank.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
+#include "../src/impl/rlamc.h"
 #include "../src/impl/simmer.h"
 #include "../src/str/move_string.h"
 #include "../src/util/io_util.h"
@@ -100,7 +116,11 @@ enum {
   // Static's three best, three static players and four simulations a seed.
   SIM_ORACLE_MAX_MOVES = SIM_ORACLE_STATIC_MOVES + 3 +
                          (4 * SIM_ORACLE_MAX_SIM_SEEDS),
-  SIM_ORACLE_SIM_KINDS = 4,
+  // 0 to 3 the simulations of the picks, 4 to 6 the short ones, then the
+  // RLAMC simulations rl and rlx.
+  SIM_ORACLE_SIM_KINDS = 9,
+  SIM_ORACLE_RLAMC_KIND = 7,
+  SIM_ORACLE_MAX_RLAMC_SEEDS = 8,
   SIM_ORACLE_MAX_TURNS = 80,
   SIM_ORACLE_TAIL_PLIES = 2,
   SIM_ORACLE_NAME_LENGTH = 16,
@@ -139,8 +159,20 @@ typedef struct SimOracle {
   int sim_kind;
   bool sim_rerank_rollout;
   int sim_iterations;
+  // EQNET_RLAMC: whether the next player simulation runs with RLAMC, with
+  // the template's RLAMC settings, and whether its RLAMC searches read the
+  // net's correction (SimArgs.rerank_prior).
+  bool sim_rlamc;
+  bool sim_rerank_prior;
+  SimArgs rlamc_template;
   double kind_cpu_seconds[SIM_ORACLE_SIM_KINDS];
   long kind_iterations[SIM_ORACLE_SIM_KINDS];
+  // EQNET_DUMP: every play of each player simulation is written to dump_out
+  // as "s position name iterations equity win move".
+  FILE *dump_out;
+  bool dump_pick_only;
+  int dump_position;
+  char dump_name[SIM_ORACLE_NAME_LENGTH];
 } SimOracle;
 
 typedef enum {
@@ -203,7 +235,8 @@ static const Move *sim_oracle_sim_move(SimOracle *oracle, Game *game,
   args.num_threads = 1;
   args.bai_options.num_threads = 1;
   const bool budgeted =
-      sim_type == SIM_ORACLE_SIM_PLAYER && oracle->player_iterations > 0;
+      sim_type == SIM_ORACLE_SIM_PLAYER &&
+      (oracle->player_iterations > 0 || oracle->sim_rlamc);
   if (budgeted) {
     // As play_chooser.c runs its simulation, with work in place of time.
     args.bai_options.sample_limit =
@@ -213,6 +246,13 @@ static const Move *sim_oracle_sim_move(SimOracle *oracle, Game *game,
     args.use_census_rollout = false;
     args.census_rollout_auto = false;
     args.rerank_rollout = oracle->sim_rerank_rollout;
+    args.rerank_prior = oracle->sim_rerank_prior;
+    if (oracle->sim_rlamc) {
+      // As "-rlamc true" sets them (config_fill_sim_args).
+      args.rlamc_args = oracle->rlamc_template.rlamc_args;
+      args.lamc_args = oracle->rlamc_template.lamc_args;
+      args.finish_endgame = oracle->rlamc_template.finish_endgame;
+    }
     args.bai_options.sample_minimum = 30;
     args.bai_options.sampling_rule = BAI_SAMPLING_RULE_TOP_TWO_IDS;
     args.bai_options.threshold = BAI_THRESHOLD_NONE;
@@ -237,6 +277,60 @@ static const Move *sim_oracle_sim_move(SimOracle *oracle, Game *game,
     oracle->kind_iterations[oracle->sim_kind] += iterations;
     oracle->kind_cpu_seconds[oracle->sim_kind] +=
         (double)(clock() - started) / (double)CLOCKS_PER_SEC;
+  }
+  if (sim_type == SIM_ORACLE_SIM_PLAYER && simulated &&
+      oracle->dump_out != NULL) {
+    const SimResults *results = oracle->sim_results;
+    const int number_of_plays =
+        oracle->dump_pick_only ? 0 : sim_results_get_number_of_plays(results);
+    StringBuilder *pick_sb = string_builder_create();
+    string_builder_add_move(pick_sb, game_get_board(game), move,
+                            game_get_ld(game), false);
+    (void)fprintf(oracle->dump_out, "k %d %s %s\n", oracle->dump_position,
+                  oracle->dump_name, string_builder_peek(pick_sb));
+    string_builder_destroy(pick_sb);
+    if (!oracle->dump_pick_only && strcmp(oracle->dump_name, "simt0") == 0) {
+      // "e position static-equity net-correction move" for every play: what
+      // an ordering of the candidates by static equity plus the net reads.
+      Player *mover_player =
+          game_get_player(game, game_get_player_on_turn_index(game));
+      const EqNet *previous_net = player_get_eqnet(mover_player);
+      const Equity previous_slack = player_get_eqnet_slack(mover_player);
+      const int previous_max_bag = player_get_eqnet_max_bag(mover_player);
+      player_set_eqnet(mover_player, oracle->eqnet, int_to_equity(3), 100);
+      for (int play_idx = 0; play_idx < number_of_plays; play_idx++) {
+        const SimmedPlay *play = sim_results_get_simmed_play(results, play_idx);
+        const Move *play_move_ptr = simmed_play_get_move(play);
+        const double correction = eqnet_rerank_move_correction(
+            game, oracle->eqnet, play_move_ptr, gen_get_rerank_undo());
+        StringBuilder *move_sb = string_builder_create();
+        string_builder_add_move(move_sb, game_get_board(game), play_move_ptr,
+                                game_get_ld(game), false);
+        (void)fprintf(oracle->dump_out, "e %d %.3f %.4f %s\n",
+                      oracle->dump_position,
+                      (double)move_get_equity(play_move_ptr) / 1000.0,
+                      correction, string_builder_peek(move_sb));
+        string_builder_destroy(move_sb);
+      }
+      player_set_eqnet(mover_player, previous_net, previous_slack,
+                       previous_max_bag);
+    }
+    for (int play_idx = 0; play_idx < number_of_plays; play_idx++) {
+      const SimmedPlay *play = sim_results_get_simmed_play(results, play_idx);
+      StringBuilder *move_sb = string_builder_create();
+      string_builder_add_move(move_sb, game_get_board(game),
+                              simmed_play_get_move(play), game_get_ld(game),
+                              false);
+      (void)fprintf(
+          oracle->dump_out, "s %d %s %llu %.5f %.6f %s\n",
+          oracle->dump_position, oracle->dump_name,
+          (unsigned long long)stat_get_num_samples(
+              simmed_play_get_equity_stat(play)),
+          stat_get_mean(simmed_play_get_equity_stat(play)),
+          stat_get_mean(simmed_play_get_win_pct_stat(play)),
+          string_builder_peek(move_sb));
+      string_builder_destroy(move_sb);
+    }
   }
   return move;
 }
@@ -390,10 +484,10 @@ void test_sim_oracle(void) {
   }
   char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-pat auto -threads 1 -plies 2 -numplays 15 -iterations 1000 "
+      "-pat auto -threads 1 -plies 2 -numplays %d -iterations 1000 "
       "-minplayiterations 30 -scondition none -savesettings false "
       "-autosavegcg false %s",
-      extra != NULL ? extra : "");
+      sim_oracle_env_int("EQNET_NUMPLAYS", 15), extra != NULL ? extra : "");
   SimOracle oracle = {0};
   oracle.config = config_create_or_die(settings);
   free(settings);
@@ -422,6 +516,67 @@ void test_sim_oracle(void) {
   const bool with_static = sim_oracle_env_int("EQNET_ORACLE_STATIC", 1) != 0;
   const bool rollout_net = sim_oracle_env_int("EQNET_ROLLOUT_NET", 0) != 0;
   const int net_iterations = sim_oracle_env_int("EQNET_NET_ITERATIONS", 0);
+  // Research switches for the frames experiment. EQNET_DUMP=1 writes every
+  // play of each player simulation. EQNET_SKIP_OWN=1 leaves out the
+  // simulations with the players' own table (the game then follows simt0).
+  // EQNET_ORACLE_PAIR=1 has the oracle score a position only when simt0 and
+  // simn0 chose different moves.
+  const bool dump = sim_oracle_env_int("EQNET_DUMP", 0) != 0;
+  const bool skip_own = sim_oracle_env_int("EQNET_SKIP_OWN", 0) != 0;
+  const bool oracle_pair = sim_oracle_env_int("EQNET_ORACLE_PAIR", 0) != 0;
+  // EQNET_SHORT_ITERATIONS, when above 0, adds simulations whose picks alone
+  // are written (k lines), EQNET_SHORT_SEEDS of each: sims<k> with static
+  // rollouts at that many iterations, simr<k> the same at
+  // EQNET_SHORT_REDUCED iterations, and simq<k> with the net choosing the
+  // rollout plies at EQNET_SHORT_REDUCED iterations.
+  const int short_iterations = sim_oracle_env_int("EQNET_SHORT_ITERATIONS", 0);
+  const int short_reduced = sim_oracle_env_int("EQNET_SHORT_REDUCED", 0);
+  const int short_seeds = sim_oracle_env_int("EQNET_SHORT_SEEDS", 4);
+  // EQNET_RLAMC: see the top of the file.
+  const bool with_rlamc = sim_oracle_env_int("EQNET_RLAMC", 0) != 0;
+  const int rlamc_seeds = sim_oracle_env_int("EQNET_RLAMC_SEEDS", 2);
+  const int rlamc_iterations = sim_oracle_env_int("EQNET_RLAMC_ITERATIONS", 0);
+  RlamcTotals rlamc_kind_totals[2] = {{0}, {0}};
+  int rlamc_pairs = 0;
+  int rlamc_pairs_differing = 0;
+  if (with_rlamc) {
+    if (rlamc_iterations <= 0) {
+      log_fatal("simoracle: EQNET_RLAMC needs EQNET_RLAMC_ITERATIONS");
+    }
+    if (rlamc_seeds < 1 || rlamc_seeds > SIM_ORACLE_MAX_RLAMC_SEEDS) {
+      log_fatal("simoracle: EQNET_RLAMC_SEEDS must be from 1 to %d",
+                SIM_ORACLE_MAX_RLAMC_SEEDS);
+    }
+    // The RLAMC settings of a sim with "-rlamc true": a config with the same
+    // settings and that, read once.
+    const char *rlamc_extra = getenv("EQNET_RLAMC_SET");
+    char *rlamc_settings = get_formatted_string(
+        "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+        "-pat auto -threads 1 -plies 2 -numplays 15 -iterations 1000 "
+        "-minplayiterations 30 -scondition none -savesettings false "
+        "-autosavegcg false %s -rlamc true %s",
+        extra != NULL ? extra : "", rlamc_extra != NULL ? rlamc_extra : "");
+    Config *rlamc_config = config_create_or_die(rlamc_settings);
+    free(rlamc_settings);
+    config_fill_sim_args(rlamc_config, NULL, NULL, NULL, NULL,
+                         &oracle.rlamc_template);
+    config_destroy(rlamc_config);
+    if (!oracle.rlamc_template.rlamc_args.enabled) {
+      log_fatal("simoracle: the RLAMC settings leave RLAMC off");
+    }
+    const RlamcSettings *level = &oracle.rlamc_template.rlamc_args.levels[0];
+    (void)fprintf(stderr,
+                  "SIMORACLE rlamc template: depth %d plies 0-%d samples %d "
+                  "horizon %d pool %d rounds %d lamc_search %d cache %d peg %d "
+                  "skip_finish %d; finish_endgame %d; lamc enabled %d\n",
+                  oracle.rlamc_template.rlamc_args.depth, level->last_ply,
+                  level->num_samples, level->horizon_plies, level->pool_size,
+                  level->rounds, (int)level->lamc_search,
+                  (int)level->decision_cache, (int)level->pre_endgame,
+                  (int)level->skip_finish,
+                  (int)oracle.rlamc_template.finish_endgame,
+                  (int)oracle.rlamc_template.lamc_args.enabled);
+  }
   PlayersData *players_data = config_get_players_data(oracle.config);
   for (int player_index = 0; player_index < 2; player_index++) {
     oracle.own_tables[player_index] = (PegAdjust *)players_data_get_data(
@@ -441,6 +596,9 @@ void test_sim_oracle(void) {
   FILE *out = fopen(out_path, "w");
   if (out == NULL) {
     log_fatal("simoracle: cannot open %s", out_path);
+  }
+  if (dump) {
+    oracle.dump_out = out;
   }
   Game *game = oracle.game;
   const LetterDistribution *ld = game_get_ld(game);
@@ -503,7 +661,11 @@ void test_sim_oracle(void) {
       }
       Move sim_choice;
       oracle.sim_kind = 0;
-      for (int sim_idx = 0; sim_idx < sim_seeds; sim_idx++) {
+      oracle.dump_position = position_idx;
+      int pair_picks[2] = {-1, -2};
+      for (int sim_idx = 0; sim_idx < (skip_own ? 0 : sim_seeds); sim_idx++) {
+        (void)snprintf(oracle.dump_name, SIM_ORACLE_NAME_LENGTH, "sim%d",
+                       sim_idx);
         const Move *move = sim_oracle_sim_move(
             &oracle, game, SIM_ORACLE_SIM_PLAYER,
             turn_seed * UINT64_C(17) + (uint64_t)sim_idx);
@@ -530,12 +692,21 @@ void test_sim_oracle(void) {
       }
       oracle.sim_kind = 1;
       for (int sim_idx = 0; sim_idx < sim_seeds; sim_idx++) {
+        (void)snprintf(oracle.dump_name, SIM_ORACLE_NAME_LENGTH, "simt%d",
+                       sim_idx);
         const Move *move = sim_oracle_sim_move(
             &oracle, game, SIM_ORACLE_SIM_PLAYER,
             turn_seed * UINT64_C(17) + (uint64_t)sim_idx);
+        if (skip_own && sim_idx == 0) {
+          move_copy(&sim_choice, move);
+        }
         (void)snprintf(names[num_picks], SIM_ORACLE_NAME_LENGTH, "simt%d",
                        sim_idx);
-        picks[num_picks++] = sim_oracle_add_move(moves, &count, move);
+        picks[num_picks] = sim_oracle_add_move(moves, &count, move);
+        if (sim_idx == 0) {
+          pair_picks[0] = picks[num_picks];
+        }
+        num_picks++;
       }
       if (rollout_net) {
         // The net on both players, so that every rollout ply is reranked.
@@ -548,12 +719,18 @@ void test_sim_oracle(void) {
           oracle.sim_kind = kind;
           oracle.sim_iterations = kind == 3 ? net_iterations : 0;
           for (int sim_idx = 0; sim_idx < sim_seeds; sim_idx++) {
+            (void)snprintf(oracle.dump_name, SIM_ORACLE_NAME_LENGTH, "%s%d",
+                           kind == 2 ? "simn" : "simf", sim_idx);
             const Move *move = sim_oracle_sim_move(
                 &oracle, game, SIM_ORACLE_SIM_PLAYER,
                 turn_seed * UINT64_C(17) + (uint64_t)sim_idx);
             (void)snprintf(names[num_picks], SIM_ORACLE_NAME_LENGTH, "%s%d",
                            kind == 2 ? "simn" : "simf", sim_idx);
-            picks[num_picks++] = sim_oracle_add_move(moves, &count, move);
+            picks[num_picks] = sim_oracle_add_move(moves, &count, move);
+            if (kind == 2 && sim_idx == 0) {
+              pair_picks[1] = picks[num_picks];
+            }
+            num_picks++;
           }
         }
         oracle.sim_rerank_rollout = false;
@@ -561,6 +738,84 @@ void test_sim_oracle(void) {
         for (int player_index = 0; player_index < 2; player_index++) {
           player_set_eqnet(game_get_player(game, player_index), NULL, 0, 0);
         }
+      }
+      if (short_iterations > 0 && short_reduced > 0) {
+        static const char *const short_names[3] = {"sims", "simr", "simq"};
+        oracle.dump_pick_only = true;
+        for (int variant = 0; variant < 3; variant++) {
+          const bool with_net = variant == 2;
+          for (int player_index = 0; player_index < 2; player_index++) {
+            player_set_eqnet(game_get_player(game, player_index),
+                             with_net ? oracle.eqnet : NULL,
+                             with_net ? int_to_equity(3) : 0,
+                             with_net ? 100 : 0);
+          }
+          oracle.sim_rerank_rollout = with_net;
+          oracle.sim_kind = 4 + variant;
+          oracle.sim_iterations =
+              variant == 0 ? short_iterations : short_reduced;
+          for (int sim_idx = 0; sim_idx < short_seeds; sim_idx++) {
+            (void)snprintf(oracle.dump_name, SIM_ORACLE_NAME_LENGTH, "%s%d",
+                           short_names[variant], sim_idx);
+            (void)sim_oracle_sim_move(
+                &oracle, game, SIM_ORACLE_SIM_PLAYER,
+                turn_seed * UINT64_C(17) + UINT64_C(100) + (uint64_t)sim_idx);
+          }
+        }
+        for (int player_index = 0; player_index < 2; player_index++) {
+          player_set_eqnet(game_get_player(game, player_index), NULL, 0, 0);
+        }
+        oracle.dump_pick_only = false;
+        oracle.sim_rerank_rollout = false;
+        oracle.sim_iterations = 0;
+      }
+      if (with_rlamc) {
+        static const char *const rlamc_names[2] = {"rl", "rlx"};
+        oracle.sim_rlamc = true;
+        oracle.sim_rerank_rollout = false;
+        oracle.sim_iterations = rlamc_iterations;
+        for (int sim_idx = 0; sim_idx < rlamc_seeds; sim_idx++) {
+          Move rlamc_pick;
+          for (int variant = 0; variant < 2; variant++) {
+            const bool with_net = variant == 1;
+            for (int player_index = 0; player_index < 2; player_index++) {
+              player_set_eqnet(game_get_player(game, player_index),
+                               with_net ? oracle.eqnet : NULL,
+                               with_net ? int_to_equity(3) : 0,
+                               with_net ? 100 : 0);
+            }
+            oracle.sim_rerank_prior = with_net;
+            oracle.sim_kind = SIM_ORACLE_RLAMC_KIND + variant;
+            (void)snprintf(oracle.dump_name, SIM_ORACLE_NAME_LENGTH, "%s%d",
+                           rlamc_names[variant], sim_idx);
+            const RlamcTotals before = rlamc_get_totals();
+            const Move *move = sim_oracle_sim_move(
+                &oracle, game, SIM_ORACLE_SIM_PLAYER,
+                turn_seed * UINT64_C(17) + UINT64_C(200) + (uint64_t)sim_idx);
+            const RlamcTotals after = rlamc_get_totals();
+            RlamcTotals *kind_totals = &rlamc_kind_totals[variant];
+            kind_totals->searches += after.searches - before.searches;
+            kind_totals->samples += after.samples - before.samples;
+            kind_totals->candidates += after.candidates - before.candidates;
+            kind_totals->switched += after.switched - before.switched;
+            kind_totals->decision_hits +=
+                after.decision_hits - before.decision_hits;
+            if (variant == 0) {
+              move_copy(&rlamc_pick, move);
+            } else {
+              rlamc_pairs++;
+              if (!sim_oracle_same_move(&rlamc_pick, move)) {
+                rlamc_pairs_differing++;
+              }
+            }
+          }
+        }
+        for (int player_index = 0; player_index < 2; player_index++) {
+          player_set_eqnet(game_get_player(game, player_index), NULL, 0, 0);
+        }
+        oracle.sim_rlamc = false;
+        oracle.sim_rerank_prior = false;
+        oracle.sim_iterations = 0;
       }
       oracle.sim_kind = 0;
       sim_oracle_set_table(&oracle, game, NULL);
@@ -573,7 +828,8 @@ void test_sim_oracle(void) {
           distinct++;
         }
       }
-      const bool evaluate = distinct > 1;
+      const bool evaluate =
+          oracle_pair ? pair_picks[0] != pair_picks[1] : distinct > 1;
       (void)fprintf(out, "P %d %llu %d %d %d %d\n", position_idx,
                     (unsigned long long)game_idx, turn, bag_tiles,
                     sim_oracle_spread(game, mover), evaluate ? count : 1);
@@ -627,6 +883,54 @@ void test_sim_oracle(void) {
                     (double)oracle.kind_iterations[kind] /
                         oracle.kind_cpu_seconds[kind]);
     }
+  }
+  if (with_rlamc) {
+    static const char *const rlamc_names[2] = {"rl", "rlx"};
+    for (int variant = 0; variant < 2; variant++) {
+      const int kind = SIM_ORACLE_RLAMC_KIND + variant;
+      const RlamcTotals *kind_totals = &rlamc_kind_totals[variant];
+      (void)fprintf(
+          stderr,
+          "SIMORACLE %s iterations %ld CPU-seconds %.2f iterations per "
+          "CPU-second %.1f; searches %llu, not static's best %llu, decision "
+          "cache hits %llu, recursive rollouts %llu, plays evaluated %llu\n",
+          rlamc_names[variant], oracle.kind_iterations[kind],
+          oracle.kind_cpu_seconds[kind],
+          oracle.kind_cpu_seconds[kind] > 0
+              ? (double)oracle.kind_iterations[kind] /
+                    oracle.kind_cpu_seconds[kind]
+              : 0.0,
+          (unsigned long long)kind_totals->searches,
+          (unsigned long long)kind_totals->switched,
+          (unsigned long long)kind_totals->decision_hits,
+          (unsigned long long)kind_totals->samples,
+          (unsigned long long)kind_totals->candidates);
+    }
+    const RlamcPriorTotals prior = rlamc_get_prior_totals();
+    (void)fprintf(
+        stderr,
+        "SIMORACLE rlx prior: searches %llu, corrected %llu, no net on the "
+        "player %llu, left static by the bag gate %llu; plays corrected %llu, "
+        "mean abs correction %.3f; evaluated plays corrected %llu, mean abs "
+        "correction %.3f; best play by corrected equity not static's %llu; "
+        "first pool's best plays changed %llu; choice differs from the static "
+        "prior's on the same rollouts %llu of %llu\n",
+        (unsigned long long)prior.searches,
+        (unsigned long long)prior.corrected_searches,
+        (unsigned long long)prior.no_net_searches,
+        (unsigned long long)prior.gated_searches,
+        (unsigned long long)prior.plays,
+        prior.plays > 0 ? prior.abs_sum / (double)prior.plays : 0.0,
+        (unsigned long long)prior.evaluated_plays,
+        prior.evaluated_plays > 0
+            ? prior.evaluated_abs_sum / (double)prior.evaluated_plays
+            : 0.0,
+        (unsigned long long)prior.top_changed,
+        (unsigned long long)prior.seeds_changed,
+        (unsigned long long)prior.choices_changed,
+        (unsigned long long)prior.choices_compared);
+    (void)fprintf(stderr, "SIMORACLE rl and rlx picks differ in %d of %d\n",
+                  rlamc_pairs_differing, rlamc_pairs);
   }
   free(values);
   free(wins);

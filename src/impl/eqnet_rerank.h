@@ -111,6 +111,33 @@ const Move *eqnet_rerank_top_move(Game *game, const EqNet *eqnet,
                                   Equity window, MoveList *move_list,
                                   MoveList *candidates, MoveUndo *undo);
 
+// Research (lab/eqnet), for searches that read the net's correction of single
+// moves (RLAMC's search prior, SimArgs.rerank_prior). The rerank net of the
+// player on turn in game where the rerank acts: the player has a rerank net,
+// and the bag holds more than RACK_SIZE tiles and at most the player's max
+// bag. Otherwise NULL.
+const EqNet *eqnet_rerank_acting_net(const Game *game);
+// Research: the fewest tiles in the bag at which a player's net acts is one
+// more than this: RACK_SIZE, or what MAGPIE_RERANK_MIN_BAG1 (player 1) or
+// MAGPIE_RERANK_MIN_BAG2 (player 2) says.
+int eqnet_rerank_min_bag(int player_index);
+// Loads into position what eqnet's corrections of the moves of the player on
+// turn in game read: once for a position, then
+// eqnet_rerank_position_move_correction for each move.
+void eqnet_rerank_correction_load(EqRerankPosition *position, const Game *game,
+                                  const EqNet *eqnet);
+// The net's correction of move in points, to add to its static equity: the
+// net's first (spread) output. 0 for a pass. An exchange is scored as the
+// rerank scores one, with the board as it stands. Plays the move on game and
+// takes it back, through undo.
+double eqnet_rerank_position_move_correction(const EqRerankPosition *position,
+                                             Game *game, const EqNet *eqnet,
+                                             const Move *move, MoveUndo *undo);
+// The same for one move, loading the position: 0 where
+// eqnet_rerank_acting_net(game) is not eqnet.
+double eqnet_rerank_move_correction(Game *game, const EqNet *eqnet,
+                                    const Move *move, MoveUndo *undo);
+
 // Research (lab/eqnet), the bingo split (bingo_split.h). The weight of the
 // board as it stands for the player on turn.
 double eqnet_rerank_split_board_weight(const Game *game);

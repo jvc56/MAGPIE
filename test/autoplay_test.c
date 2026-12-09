@@ -16,6 +16,7 @@
 #include "../src/impl/autoplay.h"
 #include "../src/impl/config.h"
 #include "../src/impl/move_gen.h"
+#include "../src/impl/play_chooser.h"
 #include "../src/util/io_util.h"
 #include "../src/util/json.h"
 #include "../src/util/math_util.h"
@@ -560,10 +561,23 @@ void test_autoplay_sim(void) {
   load_and_exec_config_or_die(config,
                               "autoplay games 1 -seed 1 -mtmode pgp -gp true");
   load_and_exec_config_or_die(
-      config, "autoplay games 1 -seed 2 -mtmode igp -sinfer true -gp false");
+      config, "autoplay games 1 -seed 2 -mtmode igp -sinfer true -isteer false "
+              "-gp false");
   load_and_exec_config_or_die(config,
                               "autoplay games 2 -seed 3 -mtmode igp -np1 3 "
                               "-np2 2 -plies 2 -gp true ");
+  // Softmax inferences, which carry over between a player's turns. The two
+  // games of a pair are played a move at a time in turn, each with its own
+  // carry-over.
+  load_and_exec_config_or_die(
+      config, "autoplay games 1 -seed 4 -mtmode igp -sinfer true -inftemp 2 "
+              "-ima 20 -icarry true -isteer false -gp true");
+  // The same, with each inference of a tile placement steered by a small
+  // simulation.
+  load_and_exec_config_or_die(
+      config, "autoplay games 1 -seed 5 -mtmode igp -sinfer true -inftemp 2 "
+              "-ima 20 -isteer true -isteerracks 20 -isteerrollouts 2 "
+              "-isteerbag 100 -gp false");
   config_destroy(config);
 }
 
@@ -657,6 +671,18 @@ void test_autoplay_play_chooser(void) {
                                             true, false);
   assert(has_substring(human_output, "PlayChooser Timing"));
   free(human_output);
+
+  // A chooser whose player infers does so before its sims, with carry-over
+  // and steering.
+  play_chooser_benchmark_reset();
+  load_and_exec_config_or_die(
+      config, "autoplay games 1 -pc1 2000 -pc2 -1 -seed 126 -sinfer true "
+              "-inftemp 2 -ima 20 -icarry true -isteer true -isteerracks 20 "
+              "-isteerrollouts 2 -isteerbag 100");
+  PlayChooserBenchmarkStats stats;
+  play_chooser_benchmark_get(&stats);
+  play_chooser_benchmark_stop();
+  assert(stats.sim_inferences > 0);
 
   config_destroy(config);
 }
