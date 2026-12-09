@@ -29,6 +29,11 @@
 //                   "D <position> <candidate> <v> ...", the mover's spread
 //                   change in each playout. A feature run of the same
 //                   positions needs the same setting, for the same rows.
+//                   The players must have a pre-endgame table (-pegadjust
+//                   CSW24_pegadjust in EQNET_SET; the tests' settings load
+//                   none), which the candidates' static equity and every
+//                   playout ply then use: without one the run stops, unless
+//                   EQNET_NO_TABLE=1 asks for labels without it.
 //   EQNET_ENDGAME_PLIES  the depth of those playouts' endgame solves (default
 //                   2); 0 plays the endgames by static equity instead.
 //   EQNET_EXACT_MAX_BAG  with this many tiles in the bag or fewer (default
@@ -573,6 +578,11 @@ void test_eqnet_data(void) {
     const PegAdjust *peg_adjust = player_get_peg_adjust(first_player);
     if (peg_adjust != player_get_peg_adjust(game_get_player(game, 1))) {
       log_fatal("eqnetdata: the players' pre-endgame tables differ");
+    }
+    if (peg_adjust == NULL && eqnet_env_int("EQNET_NO_TABLE", 0) == 0) {
+      log_fatal("eqnetdata: EQNET_LABEL_SOLVED needs the players' pre-endgame "
+                "table: add -pegadjust CSW24_pegadjust to EQNET_SET, or set "
+                "EQNET_NO_TABLE=1 to label without one");
     }
     fprintf(out,
             " label=solved endgame_plies=%d exact_max_bag=%d pegadjust=%s "
