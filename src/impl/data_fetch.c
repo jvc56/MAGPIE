@@ -3,6 +3,7 @@
 #include "../compat/cfile.h"
 #include "../compat/chttp.h"
 #include "../compat/cpath.h"
+#include "../compat/sha256/sha256.h"
 #include "../ent/board_layout.h"
 #include "../ent/data_filepaths.h"
 #include "../util/gzip_reader.h"
@@ -20,6 +21,13 @@
 #include <string.h>
 
 enum {
+  // A book's download is reported every this many percent of it.
+  DATA_FETCH_BOOK_REPORT_PERCENT = 10,
+  // Room to spare beyond a book's download and the book, while both are on
+  // disk.
+  DATA_FETCH_BOOK_SPARE_BYTES = 64 * 1048576,
+  // How long a book's download may make no progress before it fails.
+  DATA_FETCH_BOOK_STALL_SECONDS = 120,
   // ustar (POSIX.1-1988) headers and records.
   TAR_BLOCK_BYTES = 512,
   TAR_NAME_OFFSET = 0,
@@ -54,8 +62,9 @@ typedef struct DataFetchChunk {
   const char *sha256;
 } DataFetchChunk;
 
-// The chunks of data-DATA_FETCH_VERSION.tgz, in order. Update with
-// DATA_FETCH_VERSION (sha256sum data-<version>.tgz.*).
+// The chunks of data-DATA_FETCH_VERSION.tgz at MAGPIE-DATA commit
+// DATA_FETCH_COMMIT, in order. Update with either (sha256sum
+// data-<version>.tgz.* at that commit).
 static const DataFetchChunk data_fetch_chunks[] = {
     {"aa", 41943040,
      "2e38a2e8ca09d2a49738bbcc85f6a274d5b2dd5f540421a37f4fd40ef6fab7c1"},
@@ -75,6 +84,26 @@ static const DataFetchChunk data_fetch_chunks[] = {
      "20dd7187d6ae706e124c6e13b5383466eb35f7979823345c41096fa27fabcb7b"},
     {"ai", 5876111,
      "6d080e2bf1d3114d00c0beebf36786c621ee26eca5e2097116c650076dab8efc"},
+};
+
+typedef struct DataFetchBook {
+  // The book's name, a lexicon: books/<name>.obk.
+  const char *name;
+  // The MAGPIE-DATA release it is attached to, as <name>.obk.gz.
+  const char *release_tag;
+  int64_t download_bytes;
+  const char *download_sha256;
+  int64_t book_bytes;
+  const char *book_sha256;
+} DataFetchBook;
+
+// The opening books, as download_data.sh's OPENING_BOOKS pins them (CI checks
+// that the two agree). Update with it.
+static const DataFetchBook data_fetch_books[] = {
+    {"CSW24", "book-CSW24-20261206", 663017081,
+     "289b870c0ce57d461f2ce67287db8691a058b3f9608c70eb526f522b1ca5eb6d",
+     1305489072,
+     "009265ae35d60012bf4b49c956391112b1034dd9234d15044a8ee7cd8916f888"},
 };
 
 static void data_fetch_report(data_fetch_report_t report, void *context,
@@ -116,11 +145,9 @@ static bool data_fetch_is_safe_path(const char *path) {
   }
 }
 
-// Creates `directory` and every directory on the way to it, splitting it at
-// either separator on Windows. Works back from the end, so a part that
-// already exists and cannot be made (a drive, "\\server\share") is never
-// made.
-static bool data_fetch_make_directories(const char *directory) {
+// Works back from the end, so a part that already exists and cannot be made
+// (a drive, "\\server\share") is never made.
+bool data_fetch_make_directories(const char *directory) {
   if (!directory[0]) {
     errno = ENOENT;
     return false;
@@ -852,5 +879,321 @@ void data_fetch(const char *base_url, const char *data_dir,
     data_fetch_report(report, report_context,
                       get_formatted_string("data version %s is ready in %s",
                                            DATA_FETCH_VERSION, data_dir));
+  }
+}
+
+// Opening books
+
+static int data_fetch_book_count(void) {
+  return (int)(sizeof(data_fetch_books) / sizeof(data_fetch_books[0]));
+}
+
+static const DataFetchBook *data_fetch_find_book(const char *name) {
+  for (int book_idx = 0; book_idx < data_fetch_book_count(); book_idx++) {
+    if (strings_equal(data_fetch_books[book_idx].name, name)) {
+      return &data_fetch_books[book_idx];
+    }
+  }
+  return NULL;
+}
+
+bool data_fetch_is_known_book(const char *name) {
+  return name && data_fetch_find_book(name) != NULL;
+}
+
+char *data_fetch_known_books(void) {
+  StringBuilder *names = string_builder_create();
+  for (int book_idx = 0; book_idx < data_fetch_book_count(); book_idx++) {
+    string_builder_add_formatted_string(names, "%s%s", book_idx > 0 ? ", " : "",
+                                        data_fetch_books[book_idx].name);
+  }
+  return string_builder_dump_and_destroy(names, NULL);
+}
+
+static char *data_fetch_hex(const uint8_t digest[SHA256_BLOCK_SIZE]) {
+  char *hex = malloc_or_die(2 * SHA256_BLOCK_SIZE + 1);
+  for (int byte_idx = 0; byte_idx < SHA256_BLOCK_SIZE; byte_idx++) {
+    (void)snprintf(hex + (ptrdiff_t)2 * byte_idx, 3, "%02x", digest[byte_idx]);
+  }
+  return hex;
+}
+
+// Where a stream of bytes goes: a file, hashed and counted on the way.
+typedef struct DataFetchWriter {
+  FILE *stream;
+  SHA256_CTX hash;
+  int64_t bytes;
+  // For a download: progress, every DATA_FETCH_BOOK_REPORT_PERCENT of
+  // `expected_bytes`.
+  int64_t expected_bytes;
+  int reported_percent;
+  const char *name;
+  data_fetch_report_t report;
+  void *report_context;
+} DataFetchWriter;
+
+static bool data_fetch_write(void *context, const unsigned char *bytes,
+                             size_t length) {
+  DataFetchWriter *writer = (DataFetchWriter *)context;
+  if (fwrite(bytes, 1, length, writer->stream) != length) {
+    return false;
+  }
+  sha256_update(&writer->hash, bytes, length);
+  writer->bytes += (int64_t)length;
+  if (writer->report && writer->expected_bytes > 0) {
+    const int64_t percent = writer->bytes * 100 / writer->expected_bytes;
+    if (percent >= writer->reported_percent + DATA_FETCH_BOOK_REPORT_PERCENT &&
+        percent < 100) {
+      writer->reported_percent =
+          (int)(percent / DATA_FETCH_BOOK_REPORT_PERCENT *
+                DATA_FETCH_BOOK_REPORT_PERCENT);
+      data_fetch_report(writer->report, writer->report_context,
+                        get_formatted_string("  %d%% of the %s opening book",
+                                             writer->reported_percent,
+                                             writer->name));
+    }
+  }
+  return true;
+}
+
+// The SHA-256 the writer saw. The caller frees.
+static char *data_fetch_writer_digest(DataFetchWriter *writer) {
+  uint8_t digest[SHA256_BLOCK_SIZE];
+  sha256_final(&writer->hash, digest);
+  return data_fetch_hex(digest);
+}
+
+void data_fetch_install_book(const char *download_path, const char *book_path,
+                             const char *download_sha256,
+                             const char *book_sha256, ErrorStack *error_stack) {
+  char *received = sha256_hash_file(download_path, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  const bool download_matches = strings_iequal(received, download_sha256);
+  if (!download_matches) {
+    error_stack_push(error_stack, ERROR_STATUS_DATA_FETCH_FILE_MISMATCH,
+                     get_formatted_string("%s is not the opening book this "
+                                          "MAGPIE expects (SHA-256 %s; "
+                                          "expected %s)",
+                                          download_path, received,
+                                          download_sha256));
+  }
+  free(received);
+  if (!download_matches) {
+    return;
+  }
+  FILE *download = fopen_safe(download_path, "rb", error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  CFileAtomicWrite atomic_write;
+  DataFetchWriter writer = {0};
+  writer.stream = cfile_atomic_replace_begin(&atomic_write, book_path);
+  if (!writer.stream) {
+    error_stack_push(error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+                     get_formatted_string("could not create %s: %s", book_path,
+                                          strerror(errno)));
+    fclose_or_die(download);
+    return;
+  }
+  sha256_init(&writer.hash);
+  const bool unpacked =
+      gzip_reader_decompress(download, data_fetch_write, &writer);
+  fclose_or_die(download);
+  char *book_received = data_fetch_writer_digest(&writer);
+  const bool book_matches =
+      unpacked && strings_iequal(book_received, book_sha256);
+  const bool committed = cfile_atomic_write_end(&atomic_write, book_matches);
+  if (!unpacked) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_DATA_FETCH_FILE_MISMATCH,
+        get_formatted_string("could not unpack %s into %s: it is corrupt, or "
+                             "the disk is full",
+                             download_path, book_path));
+  } else if (!book_matches) {
+    error_stack_push(error_stack, ERROR_STATUS_DATA_FETCH_FILE_MISMATCH,
+                     get_formatted_string("the opening book unpacked from %s "
+                                          "is not the one this MAGPIE "
+                                          "expects (SHA-256 %s; expected %s)",
+                                          download_path, book_received,
+                                          book_sha256));
+  } else if (!committed) {
+    error_stack_push(error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+                     get_formatted_string("could not write %s: %s", book_path,
+                                          strerror(errno)));
+  }
+  free(book_received);
+}
+
+// Whether `book_path` holds `book` already: its size, then its SHA-256.
+static bool data_fetch_book_is_current(const DataFetchBook *book,
+                                       const char *book_path) {
+  if (!cfile_access(book_path, CFILE_ACCESS_READ)) {
+    return false;
+  }
+  ErrorStack *errors = error_stack_create();
+  FILE *stream = fopen_safe(book_path, "rb", errors);
+  int64_t size = -1;
+  if (stream) {
+    (void)cfile_stream_size(stream, &size);
+    fclose_or_die(stream);
+  }
+  bool current = false;
+  if (error_stack_is_empty(errors) && size == book->book_bytes) {
+    char *digest = sha256_hash_file(book_path, errors);
+    current = digest && strings_iequal(digest, book->book_sha256);
+    free(digest);
+  }
+  error_stack_destroy(errors);
+  return current;
+}
+
+// Downloads `book`'s .obk.gz from `url` into `download_path`, checking its
+// size; the SHA-256 is checked as it is installed.
+static void data_fetch_download_book(const DataFetchBook *book, const char *url,
+                                     const char *download_path,
+                                     data_fetch_report_t report,
+                                     void *report_context,
+                                     ErrorStack *error_stack) {
+  DataFetchWriter writer = {0};
+  writer.stream = fopen_safe(download_path, "wb", error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  sha256_init(&writer.hash);
+  writer.expected_bytes = book->download_bytes;
+  writer.name = book->name;
+  writer.report = report;
+  writer.report_context = report_context;
+  ChttpRequest request = {0};
+  request.method = CHTTP_GET;
+  request.url = url;
+  request.timeout_seconds = DATA_FETCH_BOOK_STALL_SECONDS;
+  request.sink = data_fetch_write;
+  request.sink_context = &writer;
+  ChttpResponse response = {0};
+  chttp_request(&request, &response, error_stack);
+  const bool closed = fclose(writer.stream) == 0;
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  if (response.status_code != 200) {
+    error_stack_push(error_stack, ERROR_STATUS_HTTP_REQUEST_FAILED,
+                     get_formatted_string("downloading %s returned HTTP %ld",
+                                          url, response.status_code));
+  } else if (!closed) {
+    error_stack_push(error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+                     get_formatted_string("could not write %s: %s",
+                                          download_path, strerror(errno)));
+  } else if (writer.bytes != book->download_bytes) {
+    error_stack_push(error_stack, ERROR_STATUS_DATA_FETCH_FILE_MISMATCH,
+                     get_formatted_string("%s is not the opening book this "
+                                          "MAGPIE expects (%" PRId64
+                                          " bytes; expected %" PRId64 ")",
+                                          url, writer.bytes,
+                                          book->download_bytes));
+  }
+  chttp_response_destroy(&response);
+}
+
+static void data_fetch_one_book(const DataFetchBook *book, const char *base_url,
+                                const char *data_dir,
+                                data_fetch_report_t report,
+                                void *report_context, ErrorStack *error_stack) {
+  char *book_path =
+      get_filepath(data_dir, book->name, DATA_FILEPATH_TYPE_OPENING_BOOK);
+  if (data_fetch_book_is_current(book, book_path)) {
+    data_fetch_report(report, report_context,
+                      get_formatted_string("the %s opening book in %s is up "
+                                           "to date",
+                                           book->name, book_path));
+    free(book_path);
+    return;
+  }
+  // books/, as get_filepath names it: what comes before the file name.
+  const size_t books_dir_length =
+      (size_t)(cpath_basename(book_path) - book_path);
+  char *books_dir = get_formatted_string(
+      "%.*s", (int)(books_dir_length > 0 ? books_dir_length - 1 : 0),
+      book_path);
+  if (!data_fetch_make_directories(books_dir)) {
+    error_stack_push(error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+                     get_formatted_string("could not create %s: %s", books_dir,
+                                          strerror(errno)));
+  }
+  const int64_t needed_bytes = book->download_bytes + book->book_bytes +
+                               (int64_t)DATA_FETCH_BOOK_SPARE_BYTES;
+  int64_t free_bytes = 0;
+  if (error_stack_is_empty(error_stack) &&
+      cfile_free_bytes(books_dir, &free_bytes) && free_bytes < needed_bytes) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_RW_WRITE_ERROR,
+        get_formatted_string("the %s opening book needs about %" PRId64
+                             " MB free in %s, and there are %" PRId64 " MB",
+                             book->name, needed_bytes / DATA_FETCH_MB,
+                             books_dir, free_bytes / DATA_FETCH_MB));
+  }
+  char *download_path =
+      get_formatted_string("%s/.%s.obk.gz.download", books_dir, book->name);
+  if (error_stack_is_empty(error_stack)) {
+    char *url = get_formatted_string("%s/%s/%s.obk.gz", base_url,
+                                     book->release_tag, book->name);
+    data_fetch_report(
+        report, report_context,
+        get_formatted_string("downloading the %s opening book (%s, %" PRId64
+                             " MB; %" PRId64 " MB unpacked)",
+                             book->name, book->release_tag,
+                             book->download_bytes / DATA_FETCH_MB,
+                             book->book_bytes / DATA_FETCH_MB));
+    data_fetch_download_book(book, url, download_path, report, report_context,
+                             error_stack);
+    free(url);
+  }
+  if (error_stack_is_empty(error_stack)) {
+    data_fetch_report(
+        report, report_context,
+        get_formatted_string("unpacking the %s opening book", book->name));
+    data_fetch_install_book(download_path, book_path, book->download_sha256,
+                            book->book_sha256, error_stack);
+  }
+  (void)remove(download_path);
+  if (error_stack_is_empty(error_stack)) {
+    data_fetch_report(report, report_context,
+                      get_formatted_string("the %s opening book is ready in %s",
+                                           book->name, book_path));
+  }
+  free(download_path);
+  free(books_dir);
+  free(book_path);
+}
+
+void data_fetch_book(const char *name, const char *base_url,
+                     const char *data_dir, data_fetch_report_t report,
+                     void *report_context, ErrorStack *error_stack) {
+  if (name && !data_fetch_is_known_book(name)) {
+    char *known = data_fetch_known_books();
+    error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG,
+                     get_formatted_string("there is no opening book called "
+                                          "'%s' to download (there is: %s)",
+                                          name, known));
+    free(known);
+    return;
+  }
+  if (!chttp_is_available()) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_HTTP_UNAVAILABLE,
+        string_duplicate("this build of MAGPIE cannot download files"));
+    return;
+  }
+  for (int book_idx = 0;
+       book_idx < data_fetch_book_count() && error_stack_is_empty(error_stack);
+       book_idx++) {
+    const DataFetchBook *book = &data_fetch_books[book_idx];
+    if (!name || strings_equal(book->name, name)) {
+      data_fetch_one_book(
+          book, base_url ? base_url : DATA_FETCH_DEFAULT_RELEASE_BASE_URL,
+          data_dir, report, report_context, error_stack);
+    }
   }
 }

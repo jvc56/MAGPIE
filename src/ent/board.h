@@ -7,7 +7,6 @@
 #include "../def/rack_defs.h"
 #include "../def/static_eval_defs.h"
 #include "../util/io_util.h"
-#include "../util/string_util.h"
 #include "board_layout.h"
 #include "letter_distribution.h"
 #include <assert.h>
@@ -44,14 +43,6 @@ typedef struct Board {
   // - One pair for each direction
   // - One pair for each cross index
   Square squares[2 * 2 * BOARD_DIM * BOARD_DIM];
-  // Word info table data parallel to squares[] (kept out of the hot Square so
-  // move generation's per-square scan stays cache-dense). For a square that is
-  // a block's leftmost tile in its direction, wit_block_rows holds that block's
-  // value row (entry i = letters in any length-(wit_block_lens + i) word that
-  // contains the block) and wit_block_lens its length. NULL/0 otherwise.
-  // Computed with cross sets, invalidated through the same tracked update.
-  const uint32_t *wit_block_rows[2 * 2 * BOARD_DIM * BOARD_DIM];
-  uint8_t wit_block_lens[2 * 2 * BOARD_DIM * BOARD_DIM];
   // Stores the penalties to be applied to
   // the opening move for each square in both
   // horizontal and vertical directions if the
@@ -72,9 +63,6 @@ typedef struct Board {
   // The endgame clears it while it defers the anchor and cross-set updates
   // of moves on the board (see play_move_incremental_deferred).
   bool cross_sets_valid;
-  // True if any WIT row may be non-NULL. Empty caches need no clearing in
-  // board_copy or incremental undo, keeping WIT-off copies cheap.
-  bool wit_cache_populated;
 } Board;
 
 // Square: Letter
@@ -470,53 +458,6 @@ board_set_right_extension_set_with_blank(Board *b, int row, int col, int dir,
       right_extension_set_with_blank);
 }
 
-static inline void board_set_wit_block(Board *b, int row, int col, int dir,
-                                       int csi, const uint32_t *row_ptr,
-                                       uint8_t len) {
-  const int index = board_get_square_index(b, row, col, dir, csi);
-  b->wit_block_rows[index] = row_ptr;
-  b->wit_block_lens[index] = len;
-  if (row_ptr != NULL) {
-    b->wit_cache_populated = true;
-  }
-}
-
-static inline bool board_get_wit_cache_populated(const Board *board) {
-  return board->wit_cache_populated;
-}
-
-// WIT rows borrow storage from lexical data and describe the current board.
-// Discard them whenever either changes without corresponding cache updates.
-// NULL rows conservatively disable the optional pruning.
-static inline void board_clear_wit_cache(Board *board) {
-  if (!board->wit_cache_populated) {
-    return;
-  }
-  memset(board->wit_block_rows, 0, sizeof(board->wit_block_rows));
-  memset(board->wit_block_lens, 0, sizeof(board->wit_block_lens));
-  board->wit_cache_populated = false;
-}
-
-// Returns pointers into the WIT parallel arrays for the lane at row_or_col in
-// `dir`/`csi`, mirroring board_get_row_cache: index [i] is the square at
-// position i along the lane (stride 1, transposition handled by
-// get_square_index).
-static inline const uint32_t *const *
-board_get_wit_row_lane(const Board *b, int row_or_col, int dir, int csi) {
-  const int row = (dir == BOARD_HORIZONTAL_DIRECTION) ? row_or_col : 0;
-  const int col = (dir == BOARD_HORIZONTAL_DIRECTION) ? 0 : row_or_col;
-  return &b->wit_block_rows[get_square_index(b->transposed, row, col, dir,
-                                             csi)];
-}
-
-static inline const uint8_t *
-board_get_wit_len_lane(const Board *b, int row_or_col, int dir, int csi) {
-  const int row = (dir == BOARD_HORIZONTAL_DIRECTION) ? row_or_col : 0;
-  const int col = (dir == BOARD_HORIZONTAL_DIRECTION) ? 0 : row_or_col;
-  return &b->wit_block_lens[get_square_index(b->transposed, row, col, dir,
-                                             csi)];
-}
-
 // This bypasses the modification of the number of row anchors and
 // should only be used when resetting the board. Do not use this when
 // updating the board after a play.
@@ -787,6 +728,11 @@ board_are_bonus_squares_symmetric_by_transposition(const Board *board) {
   return true;
 }
 
+// The start square's row (index 0) or column (index 1).
+static inline int board_get_start_coord(const Board *board, int index) {
+  return board->start_coords[index];
+}
+
 static inline bool board_is_vertical_opening_transposable(const Board *board) {
   return board->start_coords[0] == board->start_coords[1] &&
          board_are_bonus_squares_symmetric_by_transposition(board);
@@ -843,14 +789,6 @@ static inline void board_reset(Board *board) {
   // Boards are allocated uninitialized, so a fresh or reused board starts
   // with no recorded tile owners.
   board_clear_square_owners(board);
-
-  // Clear the WIT parallel arrays so that, when no word info table is loaded,
-  // move generation reads NULL block rows (skipping the prune) instead of
-  // stale pointers. With a table loaded these are repopulated by the cross-set
-  // computation as tiles are played.
-  memset(board->wit_block_rows, 0, sizeof(board->wit_block_rows));
-  memset(board->wit_block_lens, 0, sizeof(board->wit_block_lens));
-  board->wit_cache_populated = false;
 }
 
 static inline void update_opening_penalty(Board *board, int dir, int i,
@@ -942,29 +880,11 @@ static inline Board *board_create(const BoardLayout *bl) {
 }
 
 static inline void board_copy(Board *dst, const Board *src) {
-  // The WIT rows are derived from the squares, and dst receives exactly src's
-  // squares, so src's rows describe dst's blocks: copying them is correct and
-  // keeps the cache usable after the copy. Leaving dst's own rows in place is
-  // not -- they describe the board dst used to hold and can suppress legal
-  // moves -- so the region must be copied whenever either side has any row.
-  if (src->wit_cache_populated || dst->wit_cache_populated) {
-    memcpy(dst, src, sizeof(Board));
-    return;
-  }
-  // Both caches are entirely NULL, so the region needs no traffic at all. This
-  // is the WIT-disabled path, where game_copy runs once per sim rollout.
-  memcpy(dst, src, offsetof(Board, wit_block_rows));
-  const size_t after_wit = offsetof(Board, opening_move_word_penalties);
-  memcpy((char *)dst + after_wit, (const char *)src + after_wit,
-         sizeof(Board) - after_wit);
-  dst->wit_cache_populated = false;
+  memcpy(dst, src, sizeof(Board));
 }
 
 static inline Board *board_duplicate(const Board *board) {
   Board *new_board = (Board *)malloc_or_die(sizeof(Board));
-  memset(new_board->wit_block_rows, 0, sizeof(new_board->wit_block_rows));
-  memset(new_board->wit_block_lens, 0, sizeof(new_board->wit_block_lens));
-  new_board->wit_cache_populated = false;
   board_copy(new_board, board);
   return new_board;
 }

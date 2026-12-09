@@ -240,8 +240,8 @@ static uint64_t pat_fresh_cross_set(const KWG *kwg,
 // extension set). 0 when the run is in no word. As on the board, bit 0 is set
 // when any letter fits. Like the board's sets it looks one letter deep, which
 // is what every distance bin reads: MACHERS admits O, the letter before it in
-// STOMACHERS. Which words of which lengths reach the premium exactly is the
-// WordInfoTable's to answer, for existing runs as much as fresh ones.
+// STOMACHERS. Which words of which lengths reach the premium exactly is not
+// answered here, for existing runs as much as fresh ones.
 static uint64_t pat_fresh_run_extension_set(const KWG *kwg,
                                             const MachineLetter *run_letters,
                                             int run_length, int side) {

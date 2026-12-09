@@ -5,6 +5,7 @@
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
+#include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_temperatures.h"
 #include "../ent/move.h"
@@ -33,6 +34,9 @@ typedef struct InferenceArgs {
   // temperature, and an effectively unlimited margin instead of
   // equity_margin.
   const InferenceTemperatures *temperatures[2];
+  // Carry-over between the target's turns (see inference_carry.h), or NULL
+  // for none. Owned by the caller, and kept from one inference to the next.
+  InferenceCarry *carry;
   const Move *target_move;
   Rack *target_played_tiles;
   Rack *target_known_rack;
@@ -61,6 +65,7 @@ infer_args_fill(InferenceArgs *args, int leave_list_capacity, Equity eq_margin,
   args->temperature = 0;
   args->temperatures[0] = NULL;
   args->temperatures[1] = NULL;
+  args->carry = NULL;
   args->target_move = NULL;
   args->target_played_tiles = target_played_tiles;
   args->target_known_rack = target_known_rack;

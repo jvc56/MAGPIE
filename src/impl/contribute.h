@@ -155,13 +155,13 @@ void contribute_read_job_name_and_limit(const JsonValue *assignment,
 // Derived files
 // ---------------------------------------------------------------------------
 
-// A wordmap, rack info table or word info table is derived on the
-// contributor's own machine from files the job pins, and is far too large to
-// ship -- 179 MB and 1.9 GB for CSW24's wordmap and rack info table -- so
-// birdtest cannot send one. What it sends instead is the SHA-256 its own
-// pinned MAGPIE got when it built the same file from the same inputs, under
-// `expected_data.derived`. The worker builds its own and uses it only if the
-// bytes agree; a derived file the claim pins no hash for is not loaded at all.
+// A wordmap or rack info table is derived on the contributor's own machine from
+// files the job pins, and is far too large to ship -- 179 MB and 1.9 GB for
+// CSW24's wordmap and rack info table -- so birdtest cannot send one. What it
+// sends instead is the SHA-256 its own pinned MAGPIE got when it built the same
+// file from the same inputs, under `expected_data.derived`. The worker builds
+// its own and uses it only if the bytes agree; a derived file the claim pins no
+// hash for is not loaded at all.
 //
 // That is a stronger check than recording what a file was built *from*: a
 // CSW24 wordmap built in December 2025 and one built nine months later differ
@@ -169,7 +169,7 @@ void contribute_read_job_name_and_limit(const JsonValue *assignment,
 // because the builder changed underneath them. Comparing the output catches
 // that; comparing the inputs does not.
 typedef struct ContributeDerived {
-  // "wmp", "rit" or "wit".
+  // "wmp" or "rit".
   const char *role;
   // The name the file is loaded under. A wordmap's is its lexicon's, but a
   // rack info table belongs to a (.kwg, .klv2) pair, so the server names it
@@ -192,6 +192,13 @@ typedef struct ContributeDerived {
   // against the space this machine has before it builds anything.
   int64_t bytes;
 } ContributeDerived;
+
+// Whether the current claim's expected_data pins an input file of (role,
+// name), whose bytes contribute_verify_expected_data then checked before the
+// task started. A file a request names that the claim does not pin is one
+// nothing checked, and the task is refused rather than run on it.
+bool contribute_expects_file(const ContributeState *state, const char *role,
+                             const char *name);
 
 // The derived file the current claim pins for (role, name), if any.
 //
@@ -292,6 +299,43 @@ int64_t contribute_get_memory_reserve_bytes(const ContributeState *state);
 // state.
 bool contribute_first_mention(ContributeState *state, const char *key);
 
+// Fetches the pinned input file at `source` -- one of an expected file's
+// `sources` -- and returns its bytes (the caller frees), their count in
+// *length. NULL if it could not be had, with *why saying so (the caller
+// frees).
+typedef char *(*contribute_input_fetch_t)(void *context, const char *source,
+                                          size_t *length, char **why);
+
+// Puts `fetch` in place of the request to the server a pinned input file is
+// fetched with. For tests.
+void contribute_set_input_fetch(ContributeState *state,
+                                contribute_input_fetch_t fetch, void *context);
+
+// Checks every file the claimed task loads against the digest the job pins:
+// in the contributor's own data (`data_paths`) first, and for a file that is
+// not there or has other bytes, by fetching it from one of the sources the
+// assignment names into a directory of its own (contribute_input_directory).
+// Returns whether the task has every file; the ones it does not have and
+// could not fetch are written into `missing`, as the entries of the JSON
+// array a missing_data decline carries. A claim does this; exposed for tests.
+bool contribute_verify_expected_data(ContributeState *state,
+                                     const char *data_paths,
+                                     ThreadControl *thread_control,
+                                     StringBuilder *missing);
+
+// The data paths the claimed task must run with: the directory its fetched
+// input files are in, then the contributor's own -- or NULL when nothing was
+// fetched and the contributor's own are the ones to use. The state's; valid
+// until the claim is released.
+const char *contribute_get_task_data_paths(const ContributeState *state);
+
+// The directory, inside the first of `data_paths`, that the files a task
+// fetched from the server are kept in: laid out as a data directory is, and
+// named for `fetched_files`, a "role\tname\tsha256\n" line per fetched file
+// in the assignment's order. The caller frees it.
+char *contribute_input_directory(const char *data_paths,
+                                 const char *fetched_files);
+
 // Makes `assignment` (owned from here) the claimed task's, as a claim does,
 // for an executor to read its pinned derived files from. Exposed for tests.
 void contribute_state_set_assignment(ContributeState *state,
@@ -300,7 +344,7 @@ void contribute_state_set_assignment(ContributeState *state,
 // The body of POST /api/worker/result: the claim it answers, the task's
 // result (`result_json`, an object, as is), `movegens`, the move generations
 // this machine made computing it -- what the server credits the contributor
-// with -- and `derived_skipped`, the roles ("rit", "wit", "wmp", sorted) of
+// with -- and `derived_skipped`, the roles ("rit", "wmp", sorted) of
 // the tables the task's players asked for that this machine skipped for lack
 // of space, from a set of 1 << contribute_table_role_t: always there, [] for
 // none. The caller frees. Exposed for tests.
@@ -381,7 +425,8 @@ int contribute_defer_job(ContributeState *state, const char *job_id);
 // use an algorithm this build does not know (anything but sha256), or one
 // listing a file without a role, name or digest, or with a role this build
 // does not know: its input data could not be checked, and a task is never run
-// unverified. Exposed for tests.
+// unverified. An entry with the retired role "wit" is passed over. Exposed for
+// tests.
 void contribute_check_expected_data(const JsonValue *assignment,
                                     ErrorStack *error_stack);
 

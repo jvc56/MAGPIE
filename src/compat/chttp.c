@@ -179,6 +179,44 @@ static bool chttp_win32_perform_request(const ChttpRequest *request,
     response->retry_after_seconds = (int)retry_after;
   }
 
+  if (request->sink) {
+    // Into the sink a read at a time; a read that fails, or a sink that says
+    // stop, fails the request rather than ending the body early.
+    enum { SINK_READ_BYTES = 65536 };
+    unsigned char *chunk = (unsigned char *)malloc_or_die(SINK_READ_BYTES);
+    bool delivered = true;
+    for (;;) {
+      DWORD available = 0;
+      if (!WinHttpQueryDataAvailable(resources->handle, &available)) {
+        delivered = false;
+        break;
+      }
+      if (available == 0) {
+        break;
+      }
+      DWORD read = 0;
+      if (!WinHttpReadData(resources->handle, chunk,
+                           available < SINK_READ_BYTES ? available
+                                                       : SINK_READ_BYTES,
+                           &read) ||
+          !request->sink(request->sink_context, chunk, (size_t)read)) {
+        delivered = false;
+        break;
+      }
+    }
+    free(chunk);
+    if (!delivered) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_HTTP_REQUEST_FAILED,
+          get_formatted_string("reading the response from %s failed",
+                               request->url));
+      return false;
+    }
+    response->body = string_duplicate("");
+    response->body_length = 0;
+    return true;
+  }
+
   size_t capacity = 4096;
   size_t length = 0;
   char *body = (char *)malloc_or_die(capacity);
@@ -343,12 +381,22 @@ typedef struct ResponseBuffer {
   char *data;
   size_t length;
   size_t capacity;
+  // The request's, when it has one: the body goes there instead.
+  chttp_sink_t sink;
+  void *sink_context;
 } ResponseBuffer;
 
 static size_t write_callback(void *contents, size_t size, size_t count,
                              void *user_data) {
   ResponseBuffer *buffer = (ResponseBuffer *)user_data;
   const size_t total = size * count;
+  if (buffer->sink) {
+    // Anything but `total` makes libcurl stop with CURLE_WRITE_ERROR.
+    return buffer->sink(buffer->sink_context, (const unsigned char *)contents,
+                        total)
+               ? total
+               : 0;
+  }
   if (buffer->length + total + 1 > buffer->capacity) {
     while (buffer->length + total + 1 > buffer->capacity) {
       buffer->capacity *= 2;
@@ -392,6 +440,8 @@ void chttp_request(const ChttpRequest *request, ChttpResponse *response,
   buffer.length = 0;
   buffer.data = (char *)malloc_or_die(buffer.capacity);
   buffer.data[0] = '\0';
+  buffer.sink = request->sink;
+  buffer.sink_context = request->sink_context;
 
   curl_api.easy_setopt(handle, CURLOPT_URL, request->url);
   curl_api.easy_setopt(handle, CURLOPT_WRITEFUNCTION, write_callback);
@@ -405,8 +455,10 @@ void chttp_request(const ChttpRequest *request, ChttpResponse *response,
   curl_api.easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, 1L);
   curl_api.easy_setopt(handle, CURLOPT_LOW_SPEED_TIME,
                        (long)request->timeout_seconds);
-  curl_api.easy_setopt(handle, CURLOPT_TIMEOUT,
-                       (long)CHTTP_MAX_EXCHANGE_SECONDS);
+  // 0 is no bound: a download to a sink is bounded by its stalls alone.
+  curl_api.easy_setopt(
+      handle, CURLOPT_TIMEOUT,
+      request->sink ? 0L : (long)CHTTP_MAX_EXCHANGE_SECONDS);
   curl_api.easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
   // A redirect keeps a POST a POST. libcurl's default turns it into a GET on
   // a 301 or 302 -- a server URL given as http:// behind a load balancer that

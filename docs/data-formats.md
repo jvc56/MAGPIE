@@ -41,6 +41,27 @@ inside a `leavegen` run — so a file that omits one is refused rather than havi
 its gaps valued at zero. This is what birdtest's server uses to build each
 generation's KLV.
 
+## Opening books
+
+MAGPIE-DATA's `data/opening_book.py` pools a birdtest opening-rack job, which
+simulates every full rack on the empty board several times, into
+`<lexicon>.pooled.jsonl`: every reported play of each rack with its statistics
+pooled over the rack's sims. A play's pooled statistic is the
+iteration-weighted mean over the sims, and the best play has the highest pooled
+blended utility, the criterion the job ranked by. (It also writes
+`<lexicon>.openings.tsv`, a readable list of each rack's best play, which
+MAGPIE does not read.)
+
+`pooled2book` builds the opening book that `-obook` loads,
+`books/<lexicon>.obk`, from the pooled file. Every play is checked on an empty
+board of the lexicon, letter distribution, layout, bingo bonus and variant the
+file names. The book keeps each rack's top ten plays in 408 bytes, indexed by
+the rack's rank among all full racks, so CSW24's book is 1.3 GB:
+
+```
+magpie> convert pooled2book CSW24
+```
+
 ## Lexica from text files
 
 `text2kwg` and `text2wordmap` build a lexicon's KWG and wordmap from

@@ -6,17 +6,26 @@ Crossword game engine in C (C99 with some C11). Move generation, Monte Carlo sim
 
 ```bash
 ./download_data.sh             # downloads data/ and testdata/ from MAGPIE-DATA repo
+./download_data.sh --book      # opening books (data/books/*.obk, 1.3 GB for CSW24), from MAGPIE-DATA releases; `magpie data fetch book` does the same
 ./convert_lexica.sh            # converts .kwg → .txt → .wmp (builds MAGPIE first)
 ```
 
 `data/` and `testdata/` are gitignored. Missing file errors = run these scripts.
+
+**Taking a MAGPIE-DATA rebuild.** MAGPIE-DATA rebuilds `data-<DATA_VERSION>.tgz`
+in place, and MAGPIE downloads it from a pinned MAGPIE-DATA commit. To move to
+a rebuild, set `DATA_FETCH_COMMIT` (`src/impl/data_fetch.h`) and `DATA_COMMIT`
+(`download_data.sh`) to that commit, re-pin the chunk sizes and SHA-256s in
+`src/impl/data_fetch.c`, and bump the CI data cache keys
+(`downloaded-data-files-N`, `windows-data-files-N`,
+`downloaded-data-files-wasm-N`).
 
 ## Build
 
 ```bash
 make magpie                    # dev build (ASAN/UBSAN enabled)
 make release                   # production static-trained PGO build
-make prepare_data              # validate/upgrade CSW24 WIT; create missing RIT
+make prepare_data              # create the CSW24 RIT when it is missing
 make magpie BUILD=no_pgo_release # optimized build without PGO
 make magpie_test               # build test binary
 make magpie_test BUILD=no_pgo_release # optimized test binary
@@ -32,9 +41,8 @@ make clean                     # remove build artifacts
 The local PGO build uses Clang and `llvm-profdata`, found under their plain or
 distro-versioned names (`clang-18`, `llvm-profdata-18`); with no clang on PATH,
 `make release` builds the plain optimized release and says so. It reuses an
-existing production CSW24 RIT (or creates it when missing), validates/upgrades
-the CSW24 WIT with the native C converter before training, discards old
-profile data, and trains the current source on static autoplay. Experimental `pgo`, `pgo_sim`,
+existing production CSW24 RIT (or creates it when missing, with the native C
+converter) before training, discards old profile data, and trains the current source on static autoplay. Experimental `pgo`, `pgo_sim`,
 `pgo_peg`, and `pgo_eg` targets are also available. Each produces a
 `-march=native` binary for the build machine. Rerun the selected target after
 source changes and on each target architecture. Override `PGO_CC`,
@@ -123,7 +131,7 @@ Profile the optimized binary itself (`make release` or `BUILD=no_pgo_release`), 
 
 ### Feature flags must be free when off
 
-A flag-gated optimization (RIT, WMP, WIT, PGO paths, ...) must cost nothing measurable on the path where the flag is off. Do not add struct fields, per-item stores, cache copies, or branches that the disabled path pays for. Put the mechanism's state where only the enabled path touches it — a sentinel value written by that path beats a flag every path must maintain.
+A flag-gated optimization (RIT, WMP, PGO paths, ...) must cost nothing measurable on the path where the flag is off. Do not add struct fields, per-item stores, cache copies, or branches that the disabled path pays for. Put the mechanism's state where only the enabled path touches it — a sentinel value written by that path beats a flag every path must maintain.
 
 Benchmark both states. The flag-off run is the control and must measure ~0; a flag-off regression means the mechanism is in the wrong place, not that the change is a wash. #614's first port gained +0.7% with RIT on and lost −0.7% with RIT off from exactly this, and the fix removed the loss without touching the gain.
 

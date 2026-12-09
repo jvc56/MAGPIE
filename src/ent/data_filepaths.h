@@ -9,13 +9,14 @@
 #define WORDMAP_EXTENSION ".wmp"
 #define KLV_EXTENSION ".klv2"
 #define RACK_INFO_TABLE_EXTENSION ".rit"
-#define WORD_INFO_TABLE_EXTENSION ".wit"
 #define RACK_VALUE_TABLE_EXTENSION ".rvt"
 #define PAT_EXTENSION ".pat"
 #define TXT_EXTENSION ".txt"
 #define CSV_EXTENSION ".csv"
 #define GCG_EXTENSION ".gcg"
 #define LEXICON_EXTENSION ".txt"
+#define POOLED_OPENINGS_EXTENSION ".pooled.jsonl"
+#define OPENING_BOOK_EXTENSION ".obk"
 
 typedef enum {
   DATA_FILEPATH_TYPE_KWG,
@@ -29,11 +30,14 @@ typedef enum {
   DATA_FILEPATH_TYPE_WORDMAP,
   DATA_FILEPATH_TYPE_RACK_INFO_TABLE,
   DATA_FILEPATH_TYPE_DAWG_PACKED,
-  DATA_FILEPATH_TYPE_WORD_INFO_TABLE,
   DATA_FILEPATH_TYPE_PAT,
   DATA_FILEPATH_TYPE_PEG_ADJUST,
   DATA_FILEPATH_TYPE_INFERENCE_TEMPERATURES,
   DATA_FILEPATH_TYPE_RACK_VALUE_TABLE,
+  // Every full rack's pooled sim results, in books/ (opening_book_builder.h).
+  DATA_FILEPATH_TYPE_POOLED_OPENINGS,
+  // The opening book built from them, in books/ (opening_book.h).
+  DATA_FILEPATH_TYPE_OPENING_BOOK,
 } data_filepath_t;
 
 char *get_filepath(const char *data_path, const char *data_name,

@@ -1974,6 +1974,79 @@ static void assert_partly_known_position(const Game *game, int real_bag,
   game_destroy(position);
 }
 
+// A move entered as text gets the equity the move generator gives it when
+// the PAT weights carry the utility correction, which reads the mover's lead
+// and the bag: validation used to leave the correction out, so an exchange
+// typed with addmoves was valued differently and listed twice beside the
+// generated one.
+static void test_pat_validated_moves_get_utility(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
+      "-winpct winpct_english");
+  PATWeights *pat = pat_create_zeroed("validated_utility");
+  for (int feature_index = 0; feature_index < PAT_NUM_FEATURES;
+       feature_index++) {
+    pat_set_weight(pat, feature_index, -40 - 3 * (feature_index % 7));
+  }
+  pat_set_utility_adjust(pat, 2000.0, config_get_win_pcts(config));
+  players_data_set_data(config_get_players_data(config), PLAYERS_DATA_TYPE_PAT,
+                        0, pat);
+  players_data_set_data(config_get_players_data(config), PLAYERS_DATA_TYPE_PAT,
+                        1, pat);
+  players_data_set_is_shared(config_get_players_data(config),
+                             PLAYERS_DATA_TYPE_PAT, true);
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/3NARCEIN5/15/15/15/15/15/15/15 "
+              "AEELLNT/ 120/310 0");
+  const Game *game = config_get_game(config);
+  pat_prepare_hook_flex(pat, player_get_kwg(game_get_player(game, 0)),
+                        game_get_ld(game));
+  for (int player_index = 0; player_index < 2; player_index++) {
+    player_update(config_get_players_data(config),
+                  game_get_player(game, player_index));
+  }
+  MoveList *move_list = move_list_create(PAT_UNKNOWN_RACKS_LIST_CAPACITY);
+  generate_all_moves_sorted(game, move_list);
+  const int count = move_list_get_count(move_list);
+  int exchanges_checked = 0;
+  int utility_nonzero = 0;
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    const Move *move = move_list_get_move(move_list, move_idx);
+    const bool exchange = move_get_type(move) == GAME_EVENT_EXCHANGE;
+    if (move_get_type(move) == GAME_EVENT_PASS ||
+        (!exchange && move_idx % 25 != 0)) {
+      continue;
+    }
+    assert(get_validated_equity(game, move) == move_get_equity(move));
+    exchanges_checked += exchange ? 1 : 0;
+  }
+  // The correction is in play here, or the test checks nothing.
+  PATEvalContext *ctx = malloc_or_die(sizeof(PATEvalContext));
+  pat_eval_context_load(
+      ctx, pat,
+      board_get_readonly_lanes(game_get_board(game),
+                               board_get_cross_set_index(false, 0)),
+      game_get_ld(game), player_get_rack(game_get_player(game, 0)),
+      PAT_CLASS_MASK_ALL, RACK_SIZE);
+  const Equity without = pat_eval_non_placement_penalty(ctx);
+  pat_eval_context_set_utility(ctx, 120 - 310,
+                               bag_get_letters(game_get_bag(game)));
+  utility_nonzero = pat_eval_non_placement_penalty(ctx) != without;
+  free(ctx);
+  assert(exchanges_checked > 50);
+  assert(utility_nonzero);
+
+  // The same play entered again is not listed twice, whatever its equity.
+  load_and_exec_config_or_die(config, "gen -numplays 1000");
+  const MoveList *config_list = config_get_move_list(config);
+  const int before = move_list_get_count(config_list);
+  load_and_exec_config_or_die(config, "addmoves ex EELLT");
+  assert(move_list_get_count(config_list) == before);
+
+  move_list_destroy(move_list);
+  config_destroy(config);
+}
+
 // PAT reads two facts about what the mover cannot see: the size of the
 // opponent's rack, which caps how far a threat reaches, and the tiles in the
 // bag, for its gate and its utility correction. Neither changes with how
@@ -2867,16 +2940,15 @@ enum {
 // mask, and again when it resolves a lazy filter miss. The PAT bound carries
 // the utility correction's largest value, which is positive, so leaving it
 // out of any of those skips subracks that hold plays above the cutoff. This
-// checks WMP recording with the speed tables in `tables` (RIT: lazily
-// resolved subracks and their filter misses; WIT: the forbidden-subrack mask)
-// against exhaustive recording without WMP, on positions from seeded
-// self-play, with a strong utility correction: the best move, a full
-// PAT_WMP_PARITY_TOP-move list (whose skip reads the utility bound), and the
-// within-margin list, which must hold exactly the exhaustive list's moves
-// within the margin. With defense_weights every channel is weighted too;
-// without them the defense term is zero, so the PAT bound is the utility
-// correction's alone and positive, the case where dropping it from a prune
-// changes the moves found. Returns the positions checked.
+// checks WMP recording with the speed table in `tables` (RIT: lazily
+// resolved subracks and their filter misses) against exhaustive recording
+// without WMP, on positions from seeded self-play, with a strong utility
+// correction: the best move, a full PAT_WMP_PARITY_TOP-move list (whose skip
+// reads the utility bound), and the within-margin list, which must hold exactly
+// the exhaustive list's moves within the margin. With defense_weights every
+// channel is weighted too; without them the defense term is zero, so the PAT
+// bound is the utility correction's alone and positive, the case where dropping
+// it from a prune changes the moves found. Returns the positions checked.
 static int pat_wmp_table_parity_run(const char *lexicon, const char *tables,
                                     bool defense_weights) {
   char *base_cmd = get_formatted_string(
@@ -3017,42 +3089,37 @@ static int pat_wmp_table_parity_run(const char *lexicon, const char *tables,
   return positions_checked;
 }
 
-// pat_wmp_table_parity_run for every combination of the speed tables the
-// lexicon has in the data directory. CI builds a RIT only for TWL98, in the
-// ap_rit shard, which runs this as patwmp.
+// pat_wmp_table_parity_run without a rack info table and, when the lexicon
+// has one in the data directory, with it. CI builds a RIT only for TWL98, in
+// the ap_rit shard, which runs this as patwmp.
 static void pat_wmp_table_parity_lexicon(const char *lexicon) {
   char *wmp_path = get_formatted_string("./data/lexica/%s.wmp", lexicon);
   char *rit_path = get_formatted_string("./data/lexica/%s.rit", lexicon);
-  char *wit_path = get_formatted_string("./data/lexica/%s.wit", lexicon);
   const bool have_wmp = cfile_access(wmp_path, CFILE_ACCESS_READ);
   const bool have_rit = cfile_access(rit_path, CFILE_ACCESS_READ);
-  const bool have_wit = cfile_access(wit_path, CFILE_ACCESS_READ);
   free(wmp_path);
   free(rit_path);
-  free(wit_path);
   if (!have_wmp) {
     printf("PAT WMP parity %s: no WMP, skipped\n", lexicon);
     return;
   }
   for (int uses_rit = 0; uses_rit <= 1; uses_rit++) {
-    for (int uses_wit = 0; uses_wit <= 1; uses_wit++) {
-      if ((uses_rit && !have_rit) || (uses_wit && !have_wit)) {
-        continue;
-      }
-      char *tables = get_formatted_string(
-          "-rit %s %s -wit %s", uses_rit ? "true" : "false",
-          uses_rit ? "-ritmmap true" : "", uses_wit ? "true" : "false");
-      for (int defense_weights = 0; defense_weights <= 1; defense_weights++) {
-        const int positions =
-            pat_wmp_table_parity_run(lexicon, tables, defense_weights);
-        printf("PAT WMP parity %s (RIT %s, WIT %s, %s): %d positions\n",
-               lexicon, uses_rit ? "on" : "off", uses_wit ? "on" : "off",
-               defense_weights ? "every channel weighted" : "utility only",
-               positions);
-        assert(positions >= PAT_WMP_PARITY_MIN_POSITIONS);
-      }
-      free(tables);
+    if (uses_rit && !have_rit) {
+      continue;
     }
+    char *tables =
+        get_formatted_string("-rit %s %s", uses_rit ? "true" : "false",
+                             uses_rit ? "-ritmmap true" : "");
+    for (int defense_weights = 0; defense_weights <= 1; defense_weights++) {
+      const int positions =
+          pat_wmp_table_parity_run(lexicon, tables, defense_weights);
+      printf("PAT WMP parity %s (RIT %s, %s): %d positions\n", lexicon,
+             uses_rit ? "on" : "off",
+             defense_weights ? "every channel weighted" : "utility only",
+             positions);
+      assert(positions >= PAT_WMP_PARITY_MIN_POSITIONS);
+    }
+    free(tables);
   }
 }
 
@@ -3092,6 +3159,7 @@ void test_pat(void) {
   test_pat_movegen_integration();
   test_pat_path_parity();
   test_pat_unknown_racks();
+  test_pat_validated_moves_get_utility();
   test_pat_wmp_parity();
   test_pat_usage_options();
   test_pat_default_weights();

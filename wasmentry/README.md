@@ -399,10 +399,9 @@ storage is origin-specific and may be evicted. The checkbox controls new
 writes; existing cached WMPs remain reusable. Cache failures (including quota
 limits) are shown without failing analysis.
 
-The browser uses neither a WIT nor an RIT. With the WMP on, a WIT makes sims
-about 3.5% faster, but it needs another 121 MiB of WASM heap and a build on the
-device. Earlier releases cached a WIT beside each WMP; listing the cache
-deletes those files and keeps the WMPs. Only one lexicon's WMP is resident in
+The browser uses no RIT. Earlier releases cached a word info table (WIT),
+since retired, beside each WMP; listing the cache deletes those files and
+keeps the WMPs. Only one lexicon's WMP is resident in
 the engine at a time. Cached files are checked against their SHA-256 and the
 loaded KWG's SHA-256 before native parsing. A missing or invalid cache is
 rebuilt locally. No word-map manifest or data download is needed.

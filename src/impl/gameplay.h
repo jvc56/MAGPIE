@@ -47,7 +47,15 @@ void draw_leave_from_bag(Bag *bag, int player_draw_index, Rack *rack_to_update,
                          const Rack *rack_to_draw);
 void get_leave_for_move(const Move *move, const Game *game, Rack *leave);
 void return_rack_to_bag(const Game *game, int player_index);
+// The tiles left in the bag once play, not yet played, has drawn: a tile
+// placement draws as many as it places, or all the bag has; an exchange or a
+// pass leaves the count as it is.
+int bag_letters_after_play(const Bag *bag, const Move *play);
 Equity get_leave_value_for_move(const KLV *klv, const Move *move, Rack *rack);
+// The value to the player of the tiles a play of theirs keeps, with its pool
+// shift (see pool_shift.h), for a play not yet played.
+Equity get_leftover_value_for_move(const Game *game, int player_index,
+                                   const Move *move);
 void return_phony_letters(Game *game);
 
 // Cross-set update for move affected squares
@@ -68,8 +76,7 @@ void update_cross_sets_after_unplay(const Move *move, const Game *game);
 // MoveUndo-based cross-set update for the move region (forward, lazy).
 // Saves the previous contents of every square it modifies into the same
 // undo, so unplay_move_incremental's square restore reverts the cross-set
-// updates exactly — no recompute is needed after unplay. This excludes the
-// parallel WIT block caches; unplay invalidates those derived entries.
+// updates exactly — no recompute is needed after unplay.
 void update_cross_set_for_move_from_undo(MoveUndo *undo, const Game *game);
 
 // Updates the anchors and cross-sets around the move recorded in move_undo,

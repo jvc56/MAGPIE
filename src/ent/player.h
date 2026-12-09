@@ -12,7 +12,6 @@
 #include "rack.h"
 #include "rack_info_table.h"
 #include "wmp.h"
-#include "word_info_table.h"
 #include <stdbool.h>
 
 typedef struct Player Player;
@@ -31,7 +30,6 @@ const KWG *player_get_kwg(const Player *player);
 const KLV *player_get_klv(const Player *player);
 const WMP *player_get_wmp(const Player *player);
 const RackInfoTable *player_get_rack_info_table(const Player *player);
-const WordInfoTable *player_get_word_info_table(const Player *player);
 const PATWeights *player_get_pat(const Player *player);
 uint32_t player_get_pat_disabled_classes_mask(const Player *player);
 // Whether this player's move generation leaves PAT out.

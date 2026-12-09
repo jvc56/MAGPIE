@@ -485,17 +485,24 @@ void validated_move_load(ValidatedMove *vm, const Game *game, int player_index,
       PATEvalContext pat_eval_ctx;
       pat_eval_context_disable(&pat_eval_ctx);
       const PATWeights *pat = player_get_pat(player);
-      if (pat && real_bag_size > 0 && !board_get_transposed(board) &&
-          board_get_cross_sets_valid(board)) {
+      if (pat && !player_get_pat_disabled(player) && real_bag_size > 0 &&
+          !board_get_transposed(board) && board_get_cross_sets_valid(board)) {
+        const Player *opponent = game_get_player(game, 1 - player_index);
         pat_eval_context_load(
             &pat_eval_ctx, pat,
             board_get_readonly_lanes(
                 board, board_get_cross_set_index(
                            game_get_data_is_shared(game, PLAYERS_DATA_TYPE_KWG),
                            player_index)),
-            ld, player_get_rack(player), PAT_CLASS_MASK_ALL, RACK_SIZE);
+            ld, player_get_rack(player),
+            PAT_CLASS_MASK_ALL & ~player_get_pat_disabled_classes_mask(player),
+            RACK_SIZE);
         pat_eval_context_set_kwg(&pat_eval_ctx, player_get_kwg(player),
                                  game_get_variant(game));
+        pat_eval_context_set_utility(&pat_eval_ctx,
+                                     equity_to_int(player_get_score(player) -
+                                                   player_get_score(opponent)),
+                                     real_bag_size);
       }
       // The leave's value with its pool shift, as the move generator's is.
       const Rack *opponent_rack =
@@ -654,15 +661,30 @@ const FormedWords *validated_moves_get_formed_words(const ValidatedMoves *vms,
   return vms->moves[i]->formed_words;
 }
 
-// Adds moves in vms to ml that do not already exist in ml
-// Assumes the movelist is sorted
-void validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
-                                             MoveList *ml) {
+void validated_moves_sort_exchange_tiles(ValidatedMoves *vms) {
+  for (int i = 0; i < vms->number_of_moves; i++) {
+    move_sort_exchange_tiles(vms->moves[i]->move);
+  }
+}
+
+int validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
+                                            MoveList *ml, bool *new_moves) {
   Move **moves_to_add =
       (Move **)malloc_or_die(sizeof(Move *) * vms->number_of_moves);
   int number_of_moves_to_add = 0;
   for (int i = 0; i < vms->number_of_moves; i++) {
-    if (!move_list_move_exists(ml, vms->moves[i]->move)) {
+    const Move *move = vms->moves[i]->move;
+    // A move given twice is added once: a sorted list refuses duplicates.
+    bool is_new = !move_list_move_exists(ml, move);
+    for (int added_idx = 0; is_new && added_idx < number_of_moves_to_add;
+         added_idx++) {
+      is_new = compare_moves_without_equity(moves_to_add[added_idx], move,
+                                            true) != -1;
+    }
+    if (new_moves != NULL) {
+      new_moves[i] = is_new;
+    }
+    if (is_new) {
       moves_to_add[number_of_moves_to_add++] = vms->moves[i]->move;
     }
   }
@@ -679,6 +701,7 @@ void validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
   }
 
   free(moves_to_add);
+  return number_of_moves_to_add;
 }
 
 void validated_moves_set_rack_to_played_letters(const ValidatedMoves *vms,

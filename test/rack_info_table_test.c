@@ -437,7 +437,7 @@ static void test_rack_info_table_follows_leaves(void) {
   config_contribute_load_lexicon_and_variant(
       contribute_config, "CSW21", "classic", "english_ab", layout, "CSW21",
       "CSW21", other_leaves_name, other_leaves_name, true, true, other_rit_name,
-      other_rit_name, false, false, error_stack);
+      other_rit_name, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(players_data_get_rack_info_table(
       config_get_players_data(contribute_config), 0));
@@ -447,7 +447,7 @@ static void test_rack_info_table_follows_leaves(void) {
   config_contribute_load_lexicon_and_variant(
       contribute_config, "CSW21", "classic", "english_ab", layout, "CSW21",
       "CSW21", other_leaves_name, other_leaves_name, true, true, other_rit_name,
-      other_rit_name, false, false, error_stack);
+      other_rit_name, error_stack);
   assert(error_stack_top(error_stack) == ERROR_STATUS_RIT_KLV_MISMATCH);
   free(layout);
   config_destroy(contribute_config);
