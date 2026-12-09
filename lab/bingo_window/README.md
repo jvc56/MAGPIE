@@ -583,3 +583,32 @@ About 950 MB a process (referee 2 has its own endgame table). Analysis:
 `python3 lab/bingo_window/analyze_arms.py $OUT 5-7,8-11,12-14,5-14`; read
 the referee table under each band (gains under referee 1, referee 2 and the
 worse of the two).
+
+### The search-based referee run
+
+The two referees above each play a fixed policy late in the game (static, or
+the low-bag net), and each favours the sim whose rollouts play the same way.
+A third referee plays neither: a nested sim chooses every move of a playout
+while tiles remain in the bag (`EQNET_ORACLE_PLIES=8`; the nested sims are
+the config's own, here 4 plies and 1000 iterations over 15 plays), and the
+endgame is then solved. Same arms and positions as the two-referee run, with
+128 playouts a move and no `EQNET_REF2`:
+
+```
+MAGPIE_RERANK_K=3 EQNET_OUT=$OUT/f_$K.txt EQNET_POSITIONS=100000 \
+EQNET_SAMPLES=128 EQNET_STRIDE=1 EQNET_SIM_SEEDS=2 EQNET_SEED=$SEED \
+EQNET_MIN_BAG=5 EQNET_MAX_BAG=14 EQNET_END_BAG=100 EQNET_ORACLE_PLIES=8 \
+EQNET_ORACLE_STATIC=0 EQNET_ORACLE_TABLE=1 EQNET_ROLLOUT_NET=0 \
+EQNET_DUMP=1 EQNET_SKIP_OWN=1 EQNET_PLAYER_ITERATIONS=30000 \
+EQNET_TABLE=CSW24_pegadjust EQNET_WEIGHTS=lab/bingo_window/gn_open_x.txt \
+EQNET_PEG_WEIGHTS=lab/bingo_window/gn_peg_W1_all_0_shrink050.txt \
+EQNET_PEG_K=12 EQNET_PEG_SLACK=12 EQNET_PLIES=4 EQNET_ARMS=peg,peg1 \
+EQNET_MAX_SECONDS=$SECONDS_LEFT EQNET_SET="-poolshift exact" \
+./bin/magpie_test simoracle > $OUT/f_$K.log 2>&1 &
+```
+
+Pilot (18 positions, 10 moves scored): about 20 CPU-seconds a position for
+the sims and 13 for the referee (24 a scored move, 0.2 a playout). Analysis:
+`python3 lab/bingo_window/analyze_arms.py $OUT 5-7,8-11,12-14,5-14`. The
+nested sims' rollouts are static, so if this referee leans at all it leans
+toward the base.
