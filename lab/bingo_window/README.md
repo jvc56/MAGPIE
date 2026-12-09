@@ -416,6 +416,12 @@ EQNET_SET="-poolshift exact -sfinish false" \
 ./bin/magpie_test simoracle > $OUT/f_$K.log 2>&1 &
 ```
 
+`EQNET_PEG_SLACK` must be 1 or more: the rerank reads a slack of 0 as no
+window at all (the best `EQNET_PEG_K` moves whatever their equity), so the
+harness refuses it. The per-arm summary is written only when the run ends
+normally: give a run its length with `EQNET_MAX_SECONDS=<n>` (no position is
+started once the run is n seconds old) rather than killing it.
+
 With the base as in the earlier sections, the distinct arms are
 `EQNET_ARMS=nofin,mf,p4,peg,peg1 EQNET_SET="-poolshift exact"`. The unshrunk
 low-bag net `gn_peg_W1_all_0.txt` is meant for `EQNET_PEG_K=3
@@ -438,3 +444,25 @@ each ply how often a net was asked (the player on turn has a net and the bag
 is within its gates) and how often it chose another move than the best
 static one. `SIMORACLE CPU-seconds` gives the player sims' and the referee's
 totals and per position.
+
+### Running section I on a helper machine
+
+Use the engine's default base (`-sfinish` on, as the timed player runs), so
+the arms are measured against what ships:
+
+```
+MAGPIE_RERANK_K=3 EQNET_OUT=$OUT/f_$K.txt EQNET_POSITIONS=100000 \
+EQNET_SAMPLES=400 EQNET_STRIDE=1 EQNET_SIM_SEEDS=2 EQNET_SEED=$SEED \
+EQNET_MIN_BAG=8 EQNET_MAX_BAG=20 EQNET_END_BAG=100 EQNET_ORACLE_PLIES=0 \
+EQNET_ORACLE_STATIC=1 EQNET_ORACLE_ALWAYS=1 EQNET_ORACLE_TABLE=1 \
+EQNET_ROLLOUT_NET=0 EQNET_DUMP=1 EQNET_SKIP_OWN=1 \
+EQNET_PLAYER_ITERATIONS=30000 EQNET_TABLE=CSW24_pegadjust \
+EQNET_WEIGHTS=lab/bingo_window/gn_open_x.txt \
+EQNET_PEG_WEIGHTS=lab/bingo_window/gn_peg_W1_all_0_shrink050.txt \
+EQNET_PEG_K=12 EQNET_PEG_SLACK=12 EQNET_ARMS=nofin,mf,p4,peg,peg1 \
+EQNET_SET="-poolshift exact" \
+./bin/magpie_test simoracle > $OUT/f_$K.log 2>&1 &
+```
+
+About 40 CPU-seconds a position. Analysis:
+`python3 lab/bingo_window/analyze_arms.py $OUT`.
