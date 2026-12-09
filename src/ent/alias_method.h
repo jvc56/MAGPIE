@@ -375,4 +375,23 @@ static inline bool alias_method_sample_exchange(const AliasMethod *am,
   return true;
 }
 
+// Writes each item's probability of being the one alias_method_sample returns
+// to probabilities, which has room for num_items of them, in the items' order.
+// For tables alias_method_generate_tables has built: an item is returned from
+// its own bin with its probability there, and from every bin it is the alias
+// of with the rest of that bin's.
+static inline void
+alias_method_get_sample_probabilities(const AliasMethod *am,
+                                      double *probabilities) {
+  for (uint32_t item_idx = 0; item_idx < am->num_items; item_idx++) {
+    probabilities[item_idx] = 0.0;
+  }
+  const double bin_probability = 1.0 / (double)am->num_items;
+  for (uint32_t item_idx = 0; item_idx < am->num_items; item_idx++) {
+    const AliasMethodItem *item = &am->items[item_idx];
+    probabilities[item_idx] += item->probability * bin_probability;
+    probabilities[item->alias] += (1.0 - item->probability) * bin_probability;
+  }
+}
+
 #endif

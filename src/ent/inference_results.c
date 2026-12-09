@@ -10,6 +10,7 @@
 #include "leave_rack.h"
 #include "rack.h"
 #include "stats.h"
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -400,6 +401,84 @@ void inference_results_set_stat_for_letter(InferenceResults *inference_results,
           inference_results, inference_stat_type)) -
       stat_get_num_samples(stat);
   stat_push(stat, 0, number_of_draws_without_letter);
+}
+
+// The draws of every rack the target could have held: the sum, over each way
+// to fill the rack's number_of_tiles_to_draw unseen tiles from pool, of the
+// draws inference counts for that rack (get_number_of_draws_for_rack), which
+// for a letter with pool_count unseen, known_count known and drawn_count
+// drawn is choose(pool_count + known_count, known_count + drawn_count). With
+// no known tiles this is the number of ways to draw the tiles from the pool.
+// Summed one letter at a time: draws_by_tiles[tiles] is the sum over the
+// letters so far for racks with that many drawn tiles.
+static double get_draws_of_every_rack(const Rack *pool,
+                                      const Rack *known_unplayed_tiles,
+                                      int number_of_tiles_to_draw) {
+  double draws_by_tiles[(RACK_SIZE) + 1] = {0.0};
+  draws_by_tiles[0] = 1.0;
+  const int dist_size = rack_get_dist_size(pool);
+  for (int ml = 0; ml < dist_size; ml++) {
+    const int pool_count = rack_get_letter(pool, ml);
+    const int known_count = rack_get_letter(known_unplayed_tiles, ml);
+    if (pool_count == 0 && known_count == 0) {
+      continue;
+    }
+    // From the most tiles down, so that each entry read is still the sum
+    // without this letter.
+    for (int tiles = number_of_tiles_to_draw; tiles >= 0; tiles--) {
+      double draws = 0.0;
+      for (int drawn_count = 0;
+           drawn_count <= pool_count && drawn_count <= tiles; drawn_count++) {
+        draws += draws_by_tiles[tiles - drawn_count] *
+                 (double)choose((uint64_t)pool_count + (uint64_t)known_count,
+                                (uint64_t)known_count + (uint64_t)drawn_count);
+      }
+      draws_by_tiles[tiles] = draws;
+    }
+  }
+  return draws_by_tiles[number_of_tiles_to_draw];
+}
+
+double
+inference_results_get_divergence_from_draws(const InferenceResults *results) {
+  const AliasMethod *alias_method = results->alias_method;
+  if (alias_method == NULL || results->interrupted ||
+      alias_method->num_items == 0 || alias_method->total_item_count == 0) {
+    return -1.0;
+  }
+  const int number_of_tiles_to_draw =
+      (RACK_SIZE)-rack_get_total_letters(&results->target_played_tiles) -
+      rack_get_total_letters(&results->target_known_unplayed_tiles);
+  if (number_of_tiles_to_draw < 0) {
+    return -1.0;
+  }
+  const double total_draws = get_draws_of_every_rack(
+      &results->bag_as_rack, &results->target_known_unplayed_tiles,
+      number_of_tiles_to_draw);
+  if (total_draws <= 0.0) {
+    return -1.0;
+  }
+  double divergence = 0.0;
+  if (alias_method->use_weights) {
+    double *probabilities =
+        malloc_or_die(sizeof(double) * alias_method->num_items);
+    alias_method_get_sample_probabilities(alias_method, probabilities);
+    for (uint32_t item_idx = 0; item_idx < alias_method->num_items;
+         item_idx++) {
+      const double probability = probabilities[item_idx];
+      const uint32_t draws = alias_method->items[item_idx].count;
+      if (probability > 0.0 && draws > 0) {
+        divergence +=
+            probability * log(probability * total_draws / (double)draws);
+      }
+    }
+    free(probabilities);
+  } else {
+    // Every admitted rack keeps its share of the draws admitted.
+    divergence = log(total_draws / (double)alias_method->total_item_count);
+  }
+  // Rounding can leave a divergence of 0 slightly below it.
+  return divergence > 0.0 ? divergence : 0.0;
 }
 
 // Gets the probability that the target has at least

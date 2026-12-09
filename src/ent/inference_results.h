@@ -78,6 +78,17 @@ void inference_results_add_subtotals(InferenceResults *result_being_added,
 void inference_results_set_stat_for_letter(InferenceResults *inference_results,
                                            inference_stat_t inference_stat_type,
                                            Stat *stat, MachineLetter letter);
+// How far a finished inference moved from knowing nothing: the
+// Kullback-Leibler divergence, in nats, of its distribution over the racks
+// the target could have held (the one a sim samples from) from the draw
+// prior, in which a rack's probability is its share of the draws of every
+// such rack. The exponential of its negative is the share of those draws the
+// inference is in effect left with; under a hard margin that is exactly the
+// share of the draws it admitted. Returns a negative number when there is
+// none to give: the inference found no racks or was interrupted, or the
+// results have no alias method (a duplicate).
+double
+inference_results_get_divergence_from_draws(const InferenceResults *results);
 double get_probability_for_random_minimum_draw(
     const Rack *bag_as_rack, const Rack *target_rack, MachineLetter this_letter,
     int minimum, int number_of_target_played_tiles);
