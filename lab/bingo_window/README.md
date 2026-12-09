@@ -400,8 +400,12 @@ arms as in simt. With the finish on (the default) and static rollouts, `eg0`
 plays the same plays as simt and writes s and k lines byte-identical to
 simt0's: the finish already plays an empty-bag horizon out by static equity,
 and a game that ends within the plies is already scored by its final spread.
-Only the per-ply statistics differ, which no line prints. `eg2` costs about
-18 ms a solve; at 8 to 20 tiles about 83% of a 4-ply sim's rollouts solve.
+Only the per-ply statistics differ, which no line prints. So `eg0@N` is simt
+at N iterations, the matched control for `eg2@N`. The solve's value is a
+2-ply negamax whose leaves play out greedily to the end of the game, as the
+referee's. `eg2` costs about 8 to 40 ms a solve, depending on the position
+(about 20 ms on average); at 8 to 20 tiles 70 to 85% of a 4-ply sim's
+rollouts solve, which makes an iteration about 90 times simt's.
 
 An arm changes nothing else. In particular `finish_endgame` is the config's
 except in the `fin` and `nofin` arms, and **the config's default is on**
