@@ -389,6 +389,19 @@ section H's referee. `EQNET_ARMS` is a comma-separated list of:
 | `pegfin` | `peg` and `fin` |
 | `peg1fin` | `peg1` and `fin` |
 | `mid` | `rerank_rollout` with the net `EQNET_WEIGHTS`, as simn (best `MAGPIE_RERANK_K` within 3, above 7 tiles) |
+| `eg0` | `SimArgs.endgame_rollout` greedy: as soon as a rollout's bag is empty (after the simulated play or any rollout ply) with the game not over, it stops its plies and plays to the end of the game by both players' best static plays, scored by the final spread (no leftover leaves; a win is a final spread above 0, a tie half) |
+| `eg2` | the same, but by a 2-ply endgame solve from where the bag emptied (the referee's solver and arguments, `endgame_rollout_plies` 2, one thread, its own 1 MiB transposition table emptied for each solve), scored by the solved final spread |
+
+An arm may be written `<name>@<iterations>` (for example `eg2@5000`): its
+simulation runs that many iterations instead of `EQNET_PLAYER_ITERATIONS`,
+and its summary line says so (`sims N at <iterations> iterations`). A rollout
+whose bag does not empty within its plies ends at its horizon in the `eg`
+arms as in simt. With the finish on (the default) and static rollouts, `eg0`
+plays the same plays as simt and writes s and k lines byte-identical to
+simt0's: the finish already plays an empty-bag horizon out by static equity,
+and a game that ends within the plies is already scored by its final spread.
+Only the per-ply statistics differ, which no line prints. `eg2` costs about
+18 ms a solve; at 8 to 20 tiles about 83% of a 4-ply sim's rollouts solve.
 
 An arm changes nothing else. In particular `finish_endgame` is the config's
 except in the `fin` and `nofin` arms, and **the config's default is on**
@@ -442,7 +455,9 @@ rollouts, those whose game ended within the plies, those that reached the
 horizon with an empty bag, those the finish played on, plies played, and for
 each ply how often a net was asked (the player on turn has a net and the bag
 is within its gates) and how often it chose another move than the best
-static one. `SIMORACLE CPU-seconds` gives the player sims' and the referee's
+static one; for the `eg` arms, the end-of-game rollouts, those whose bag
+emptied before the horizon, the greedy plies, and the solves with their CPU
+time. `SIMORACLE CPU-seconds` gives the player sims' and the referee's
 totals and per position.
 
 ### Running section I on a helper machine

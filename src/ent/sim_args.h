@@ -2,6 +2,7 @@
 #define SIM_ARGS_H
 
 #include "../def/bai_defs.h"
+#include "../def/sim_defs.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
@@ -97,6 +98,18 @@ typedef struct SimArgs {
   // finish or within its plies, is scored without leftover leaves.
   // sim_args_fill clears it.
   bool finish_endgame;
+  // Research (lab/bingo_window): the end-of-game rollout, one of
+  // sim_endgame_rollout_t. With it on, a rollout whose bag is empty after the
+  // simulated play or after any of its plies, the game not over, plays no
+  // more of its plies but goes to the end of the game from there: by both
+  // players' best static plays (SIM_ENDGAME_ROLLOUT_GREEDY), or by an endgame
+  // solve endgame_rollout_plies deep (SIM_ENDGAME_ROLLOUT_SOLVE), whose
+  // final spread it takes. Either way it is scored by the final spread
+  // without leftover leaves, as finish_endgame scores a finished game. A
+  // rollout whose bag does not empty within its plies ends at its horizon as
+  // without it. sim_args_fill sets SIM_ENDGAME_ROLLOUT_OFF and 2 plies.
+  int endgame_rollout;
+  int endgame_rollout_plies;
   // Whether use_census_rollout is auto (-scensus auto): simulate sets it for
   // each sim, to whether the census supports the game and fits in this
   // machine's memory while rollout PAT is off (census_rollout_auto_fits), and
@@ -203,6 +216,8 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   lamc_args_set_defaults(&sim_args->lamc_args);
   rlamc_args_set_defaults(&sim_args->rlamc_args);
   sim_args->finish_endgame = false;
+  sim_args->endgame_rollout = SIM_ENDGAME_ROLLOUT_OFF;
+  sim_args->endgame_rollout_plies = 2;
   sim_args->census_rollout_auto = false;
   sim_args->added_play_indices = NULL;
   sim_args->num_added_plays = 0;

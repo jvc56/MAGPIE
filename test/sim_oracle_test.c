@@ -113,6 +113,14 @@
 //   pegfin   peg and fin
 //   peg1fin  peg1 and fin
 //   mid      SimArgs.rerank_rollout with the net EQNET_WEIGHTS, as simn
+//   eg0      SimArgs.endgame_rollout greedy: a rollout whose bag empties,
+//            after the simulated play or any rollout ply, goes to the end of
+//            the game by both players' best static plays, scored by the
+//            final spread
+//   eg2      the same by a 2-ply endgame solve from where the bag emptied,
+//            scored by the solved final spread
+// An arm may be given as <name>@<iterations> (eg2@5000): its simulation then
+// runs that many iterations in place of EQNET_PLAYER_ITERATIONS.
 // EQNET_PEG_SLACK must be 1 or more: the rerank reads a slack of 0 as no
 // window. EQNET_MAX_SECONDS=<n> starts no position once the run is n seconds
 // old, so that the run ends normally and writes the summary below.
@@ -129,6 +137,7 @@
 #include "../src/def/move_defs.h"
 #include "../src/def/players_data_defs.h"
 #include "../src/def/rack_defs.h"
+#include "../src/def/sim_defs.h"
 #include "../src/def/bai_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
@@ -216,20 +225,30 @@ typedef struct SimOracleArm {
   // The net that chooses rollout plies, and whether only the reply.
   sim_oracle_arm_net_t net;
   bool reply_only;
+  // SimArgs.endgame_rollout (sim_endgame_rollout_t) and its solve's plies.
+  int endgame_rollout;
+  int endgame_plies;
 } SimOracleArm;
 
+// The arms' end-of-game rollout (SimArgs.endgame_rollout) and its plies.
+#define SIM_ORACLE_NO_EG SIM_ENDGAME_ROLLOUT_OFF, 0
+
 static const SimOracleArm sim_oracle_arm_table[] = {
-    {"fin", 1, false, 0, SIM_ORACLE_ARM_NET_NONE, false},
-    {"nofin", -1, false, 0, SIM_ORACLE_ARM_NET_NONE, false},
-    {"mf", 0, true, 0, SIM_ORACLE_ARM_NET_NONE, false},
-    {"finmf", 1, true, 0, SIM_ORACLE_ARM_NET_NONE, false},
-    {"p4", 0, false, 4, SIM_ORACLE_ARM_NET_NONE, false},
-    {"p4fin", 1, false, 4, SIM_ORACLE_ARM_NET_NONE, false},
-    {"peg", 0, false, 0, SIM_ORACLE_ARM_NET_PEG, false},
-    {"peg1", 0, false, 0, SIM_ORACLE_ARM_NET_PEG, true},
-    {"pegfin", 1, false, 0, SIM_ORACLE_ARM_NET_PEG, false},
-    {"peg1fin", 1, false, 0, SIM_ORACLE_ARM_NET_PEG, true},
-    {"mid", 0, false, 0, SIM_ORACLE_ARM_NET_MID, false},
+    {"fin", 1, false, 0, SIM_ORACLE_ARM_NET_NONE, false, SIM_ORACLE_NO_EG},
+    {"nofin", -1, false, 0, SIM_ORACLE_ARM_NET_NONE, false, SIM_ORACLE_NO_EG},
+    {"mf", 0, true, 0, SIM_ORACLE_ARM_NET_NONE, false, SIM_ORACLE_NO_EG},
+    {"finmf", 1, true, 0, SIM_ORACLE_ARM_NET_NONE, false, SIM_ORACLE_NO_EG},
+    {"p4", 0, false, 4, SIM_ORACLE_ARM_NET_NONE, false, SIM_ORACLE_NO_EG},
+    {"p4fin", 1, false, 4, SIM_ORACLE_ARM_NET_NONE, false, SIM_ORACLE_NO_EG},
+    {"peg", 0, false, 0, SIM_ORACLE_ARM_NET_PEG, false, SIM_ORACLE_NO_EG},
+    {"peg1", 0, false, 0, SIM_ORACLE_ARM_NET_PEG, true, SIM_ORACLE_NO_EG},
+    {"pegfin", 1, false, 0, SIM_ORACLE_ARM_NET_PEG, false, SIM_ORACLE_NO_EG},
+    {"peg1fin", 1, false, 0, SIM_ORACLE_ARM_NET_PEG, true, SIM_ORACLE_NO_EG},
+    {"mid", 0, false, 0, SIM_ORACLE_ARM_NET_MID, false, SIM_ORACLE_NO_EG},
+    {"eg0", 0, false, 0, SIM_ORACLE_ARM_NET_NONE, false,
+     SIM_ENDGAME_ROLLOUT_GREEDY, 0},
+    {"eg2", 0, false, 0, SIM_ORACLE_ARM_NET_NONE, false,
+     SIM_ENDGAME_ROLLOUT_SOLVE, 2},
 };
 
 typedef struct SimOracle {
@@ -315,6 +334,11 @@ static void sim_oracle_add_counts(SimRolloutCounts *total,
     total->ply_net[ply] += counts->ply_net[ply];
     total->ply_net_changed[ply] += counts->ply_net_changed[ply];
   }
+  total->eg_rollouts += counts->eg_rollouts;
+  total->eg_before_horizon += counts->eg_before_horizon;
+  total->eg_greedy_plies += counts->eg_greedy_plies;
+  total->eg_solves += counts->eg_solves;
+  total->eg_solve_cpu_us += counts->eg_solve_cpu_us;
 }
 
 static bool sim_oracle_same_move(const Move *first, const Move *second) {
@@ -415,6 +439,10 @@ static const Move *sim_oracle_sim_move(SimOracle *oracle, Game *game,
       }
       args.rerank_rollout = arm->net != SIM_ORACLE_ARM_NET_NONE;
       args.rerank_reply_only = arm->reply_only;
+      args.endgame_rollout = arm->endgame_rollout;
+      if (arm->endgame_plies > 0) {
+        args.endgame_rollout_plies = arm->endgame_plies;
+      }
     }
   }
   bool simulated = false;
@@ -1141,6 +1169,8 @@ void test_sim_oracle(void) {
   }
   // EQNET_ARMS: see the top of the file.
   const SimOracleArm *arms[SIM_ORACLE_MAX_ARMS];
+  // Each arm's iterations: EQNET_PLAYER_ITERATIONS unless <name>@<n>.
+  int arm_iterations[SIM_ORACLE_MAX_ARMS] = {0};
   int num_arms = 0;
   bool arms_use_peg = false;
   long arm_positions = 0;
@@ -1155,8 +1185,20 @@ void test_sim_oracle(void) {
     const char *cursor = arms_text;
     while (*cursor != '\0') {
       const char *end = strchr(cursor, ',');
-      const size_t length =
+      const size_t item_length =
           end != NULL ? (size_t)(end - cursor) : strlen(cursor);
+      // <name>@<iterations>: the arm's own iterations.
+      const char *at = memchr(cursor, '@', item_length);
+      const size_t length = at != NULL ? (size_t)(at - cursor) : item_length;
+      int iterations = oracle.player_iterations;
+      if (at != NULL) {
+        iterations = (int)strtol(at + 1, NULL, 10);
+        if (iterations <= 0) {
+          log_fatal("simoracle: EQNET_ARMS has an arm with no iterations "
+                    "after @: %s",
+                    cursor);
+        }
+      }
       const SimOracleArm *found = NULL;
       for (int arm_idx = 0; arm_idx < table_size; arm_idx++) {
         const char *name = sim_oracle_arm_table[arm_idx].name;
@@ -1174,9 +1216,10 @@ void test_sim_oracle(void) {
           log_fatal("simoracle: EQNET_ARMS names %s twice", found->name);
         }
       }
+      arm_iterations[num_arms] = iterations;
       arms[num_arms++] = found;
       arms_use_peg = arms_use_peg || found->net == SIM_ORACLE_ARM_NET_PEG;
-      cursor += length + (end != NULL ? 1 : 0);
+      cursor += item_length + (end != NULL ? 1 : 0);
     }
   }
   const int peg_slack = sim_oracle_env_int("EQNET_PEG_SLACK", 12);
@@ -1524,11 +1567,13 @@ void test_sim_oracle(void) {
         }
         oracle.sim_arm = arm;
         oracle.sim_kind = SIM_ORACLE_ARM_KIND + arm_idx;
+        oracle.sim_iterations = arm_iterations[arm_idx];
         (void)snprintf(oracle.dump_name, SIM_ORACLE_NAME_LENGTH, "%s0",
                        arm->name);
         const Move *move = sim_oracle_sim_move(
             &oracle, game, SIM_ORACLE_SIM_PLAYER, turn_seed * UINT64_C(17));
         oracle.sim_arm = NULL;
+        oracle.sim_iterations = 0;
         if (arm->net != SIM_ORACLE_ARM_NET_NONE) {
           eqnet_rerank_set_min_bag_override(-1);
           for (int player_index = 0; player_index < 2; player_index++) {
@@ -1675,12 +1720,14 @@ void test_sim_oracle(void) {
           counts->rollouts > 0 ? 100.0 / (double)counts->rollouts : 0.0;
       (void)fprintf(
           stderr,
-          "SIMORACLE arm %s: sims %ld iterations %ld CPU-seconds %.2f "
-          "(%.0f iterations per CPU-second); pick not simt0's %ld of %ld; "
+          "SIMORACLE arm %s: sims %ld at %d iterations, iterations %ld "
+          "CPU-seconds %.2f (%.0f iterations per CPU-second); pick not "
+          "simt0's %ld of %ld; "
           "rollouts %llu, game over within the plies %llu (%.2f%%), empty "
           "bag at the horizon %llu (%.2f%%), finish ran %llu (%.2f%%), plies "
           "%llu (%.3f a rollout), finish plies %llu (%.2f a finish);",
           row == 0 ? "simt" : arms[row - 1]->name, oracle.kind_sims[kind],
+          row == 0 ? oracle.player_iterations : arm_iterations[row - 1],
           oracle.kind_iterations[kind], cpu_seconds,
           cpu_seconds > 0 ? (double)oracle.kind_iterations[kind] / cpu_seconds
                           : 0.0,
@@ -1718,6 +1765,29 @@ void test_sim_oracle(void) {
                 ? 100.0 * (double)counts->ply_net_changed[ply] /
                       (double)counts->ply_net[ply]
                 : 0.0);
+      }
+      if (row > 0 &&
+          arms[row - 1]->endgame_rollout != SIM_ENDGAME_ROLLOUT_OFF) {
+        const double solve_seconds = (double)counts->eg_solve_cpu_us / 1e6;
+        (void)fprintf(
+            stderr,
+            " end-of-game rollouts %llu (%.2f%%), bag emptied before the "
+            "horizon %llu (%.2f%%), greedy plies %llu (%.2f a rollout), "
+            "solves %llu, solve CPU-seconds %.2f (%.3f ms a solve, %.1f%% of "
+            "the arm's);",
+            (unsigned long long)counts->eg_rollouts,
+            (double)counts->eg_rollouts * per_rollout,
+            (unsigned long long)counts->eg_before_horizon,
+            (double)counts->eg_before_horizon * per_rollout,
+            (unsigned long long)counts->eg_greedy_plies,
+            counts->eg_rollouts > 0 ? (double)counts->eg_greedy_plies /
+                                          (double)counts->eg_rollouts
+                                    : 0.0,
+            (unsigned long long)counts->eg_solves, solve_seconds,
+            counts->eg_solves > 0
+                ? 1000.0 * solve_seconds / (double)counts->eg_solves
+                : 0.0,
+            cpu_seconds > 0 ? 100.0 * solve_seconds / cpu_seconds : 0.0);
       }
       (void)fprintf(stderr, "\n");
     }

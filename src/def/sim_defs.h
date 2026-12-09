@@ -5,4 +5,12 @@ enum {
   MAX_PLIES = 25,
 };
 
+// Research (lab/bingo_window): SimArgs.endgame_rollout, how a rollout whose
+// bag has emptied plays on to the end of the game.
+typedef enum {
+  SIM_ENDGAME_ROLLOUT_OFF,
+  SIM_ENDGAME_ROLLOUT_GREEDY,
+  SIM_ENDGAME_ROLLOUT_SOLVE,
+} sim_endgame_rollout_t;
+
 #endif

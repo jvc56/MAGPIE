@@ -6,10 +6,13 @@
 #include "../def/bai_defs.h"
 #include "../def/game_defs.h"
 #include "../def/rack_defs.h"
+#include "../def/sim_defs.h"
+#include "../def/thread_control_defs.h"
 #include "../ent/alias_method.h"
 #include "../ent/bag.h"
 #include "../ent/best_move_carry.h"
 #include "../ent/cross_set_cache.h"
+#include "../ent/endgame_results.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/inference_results.h"
@@ -24,12 +27,14 @@
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
+#include "../ent/transposition_table.h"
 #include "../ent/win_pct.h"
 #include "../ent/xoshiro.h"
 #include "../str/sim_string.h"
 #include "../util/io_util.h"
 #include "bai_logger.h"
 #include "census_rollout.h"
+#include "endgame.h"
 #include "eqnet_rerank.h"
 #include "gameplay.h"
 #include "rlamc.h"
@@ -39,6 +44,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define SIMILARITY_EPSILON 1e-6
 
@@ -435,11 +441,25 @@ typedef struct SimmerWorker {
   // Research (lab/bingo_window): what this worker's rollouts of the current
   // sim did.
   SimRolloutCounts rollout_counts;
+  // Research (lab/bingo_window): the endgame solver of the worker's
+  // end-of-game rollouts (SimArgs.endgame_rollout), made by its first solve,
+  // with a transposition table of 2^SIM_ENDGAME_ROLLOUT_TT_SIZE_POWER
+  // entries, emptied for each solve.
+  EndgameCtx *endgame_ctx;
+  EndgameResults *endgame_results;
+  TranspositionTable *endgame_tt;
+  ThreadControl *endgame_thread_control;
 } SimmerWorker;
 
 // The most static plies a rollout plays to finish a game whose bag is empty
 // at its horizon (see SimArgs.finish_endgame); the game ends well before.
 enum { SIM_FINISH_MAX_PLIES = 40 };
+
+// The transposition table of a worker's end-of-game solves
+// (SimArgs.endgame_rollout): 2^16 entries of 16 bytes, 1 MiB, against the
+// engine's usual minimum of 2^24 (256 MiB), which a few-ply solve does not
+// need and every sim worker would hold.
+enum { SIM_ENDGAME_ROLLOUT_TT_SIZE_POWER = 16 };
 
 // The step of a simulation worker's cross set salt: odd, so a worker's
 // salts do not repeat.
@@ -498,6 +518,9 @@ typedef struct Simmer {
   bool rerank_reply_only;
   // SimArgs.finish_endgame.
   bool finish_endgame;
+  // SimArgs.endgame_rollout and SimArgs.endgame_rollout_plies.
+  int endgame_rollout;
+  int endgame_rollout_plies;
 } Simmer;
 
 // A worker's copy of the game plays the sim's rollouts, so both of its
@@ -587,6 +610,10 @@ SimmerWorker *simmer_create_worker(const SimArgs *sim_args) {
   simmer_worker->prng = prng_create(0);
   simmer_worker->census_rollout_worker = NULL;
   simmer_worker->rlamc_worker = NULL;
+  simmer_worker->endgame_ctx = NULL;
+  simmer_worker->endgame_results = NULL;
+  simmer_worker->endgame_tt = NULL;
+  simmer_worker->endgame_thread_control = NULL;
   memset(&simmer_worker->rollout_counts, 0,
          sizeof(simmer_worker->rollout_counts));
   if (sim_args->rlamc_args.enabled) {
@@ -631,7 +658,80 @@ void simmer_worker_destroy(SimmerWorker *simmer_worker) {
   census_rollout_worker_destroy(simmer_worker->census_rollout_worker);
   pat_board_cache_destroy(simmer_worker->pat_board_cache);
   rlamc_worker_destroy(simmer_worker->rlamc_worker);
+  if (simmer_worker->endgame_ctx != NULL) {
+    endgame_ctx_destroy(simmer_worker->endgame_ctx);
+  }
+  if (simmer_worker->endgame_results != NULL) {
+    endgame_results_destroy(simmer_worker->endgame_results);
+  }
+  transposition_table_destroy(simmer_worker->endgame_tt);
+  if (simmer_worker->endgame_thread_control != NULL) {
+    thread_control_destroy(simmer_worker->endgame_thread_control);
+  }
   free(simmer_worker);
+}
+
+// SimArgs.endgame_rollout's solve of the worker's game, whose bag is empty
+// and whose game is not over: the final spread for the simming player that a
+// solve simmer->endgame_rollout_plies deep reaches, as the bingo_window
+// referee solves (sim_oracle_solve_endgame in test/sim_oracle_test.c), but
+// from an emptied transposition table of its own.
+static Equity sim_rollout_solve_endgame(const Simmer *simmer,
+                                        SimmerWorker *simmer_worker,
+                                        const uint64_t seed) {
+  const Game *game = simmer_worker->game;
+  if (simmer_worker->endgame_tt == NULL) {
+    // A fraction of the memory budget that comes to between 2^power and
+    // 2^(power + 1) entries, so the table is not clamped up to the minimum.
+    const double table_fraction =
+        1.5 *
+        (double)((uint64_t)TTENTRY_SIZE_BYTES
+                 << SIM_ENDGAME_ROLLOUT_TT_SIZE_POWER) /
+        (double)get_search_memory_budget_base();
+    simmer_worker->endgame_tt = transposition_table_create_with_minimum(
+        table_fraction, SIM_ENDGAME_ROLLOUT_TT_SIZE_POWER);
+    simmer_worker->endgame_results = endgame_results_create();
+    simmer_worker->endgame_thread_control = thread_control_create();
+    thread_control_set_status(simmer_worker->endgame_thread_control,
+                              THREAD_CONTROL_STATUS_STARTED);
+  } else {
+    transposition_table_reset(simmer_worker->endgame_tt);
+  }
+  // A seed of 0 would have the solver seed itself from the clock.
+  uint64_t solve_seed = seed ^ UINT64_C(0x9E3779B97F4A7C15);
+  if (solve_seed == 0) {
+    solve_seed = 1;
+  }
+  EndgameArgs endgame_args;
+  endgame_args_fill(
+      simmer_worker->endgame_thread_control, game, /*tt_fraction_of_mem=*/0.0,
+      simmer->endgame_rollout_plies, DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE,
+      /*num_threads=*/1, /*use_heuristics=*/true, /*num_top_moves=*/1,
+      /*per_ply_callback=*/NULL, /*per_ply_callback_data=*/NULL,
+      /*before_search_callback=*/NULL, /*before_search_callback_data=*/NULL,
+      /*per_root_move_callback=*/NULL, /*per_root_move_callback_data=*/NULL,
+      DUAL_LEXICON_MODE_IGNORANT, /*forced_pass_bypass=*/true,
+      /*incremental_movegen=*/true, /*disable_best_reply_shortcuts=*/false,
+      /*enable_pv_display=*/false, /*soft_time_limit=*/0.0,
+      /*hard_time_limit=*/0.0, solve_seed, /*skip_word_pruning=*/false,
+      simmer_worker->endgame_tt, /*max_workers=*/0, /*first_win=*/false,
+      /*first_win_fallback_moves=*/0, /*use_initial_window=*/false,
+      /*initial_alpha=*/0, /*initial_beta=*/0, /*external_deadline_ns=*/0,
+      /*actual_move=*/NULL, &endgame_args);
+  const clock_t started = clock();
+  endgame_solve_inline(&simmer_worker->endgame_ctx, &endgame_args,
+                       simmer_worker->endgame_results);
+  const clock_t elapsed = clock() - started;
+  SimRolloutCounts *counts = &simmer_worker->rollout_counts;
+  counts->eg_solves++;
+  counts->eg_solve_cpu_us +=
+      (uint64_t)((double)elapsed * 1e6 / (double)CLOCKS_PER_SEC);
+  const int on_turn_spread = endgame_results_get_spread(
+      simmer_worker->endgame_results, ENDGAME_RESULT_BEST, game);
+  return int_to_equity(game_get_player_on_turn_index(game) ==
+                               simmer->initial_player
+                           ? on_turn_spread
+                           : -on_turn_spread);
 }
 
 // One rollout of simmed_play from seed's shuffled bag, rotated left by
@@ -722,11 +822,18 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   game_set_backup_mode(game, BACKUP_MODE_OFF);
   SimRolloutCounts *counts = &simmer_worker->rollout_counts;
   counts->rollouts++;
+  bool endgame_before_horizon = false;
   // further plies will NOT be backed up.
   for (int ply = 0; ply < plies; ply++) {
     const int player_on_turn_index = game_get_player_on_turn_index(game);
 
     if (game_over(game)) {
+      break;
+    }
+    // SimArgs.endgame_rollout: an emptied bag ends the rollout's plies.
+    if (simmer->endgame_rollout != SIM_ENDGAME_ROLLOUT_OFF &&
+        bag_get_letters(game_get_bag(game)) == 0) {
+      endgame_before_horizon = true;
       break;
     }
     const int count_ply =
@@ -791,7 +898,8 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
     // generate moves after it: the bag it tests is the one this play's draw
     // leaves.
     if (ply == plies - 1 &&
-        !(simmer->finish_endgame &&
+        !((simmer->finish_endgame ||
+           simmer->endgame_rollout != SIM_ENDGAME_ROLLOUT_OFF) &&
           bag_letters_after_play(game_get_bag(game), best_play) == 0)) {
       play_move_no_cross_set_update(best_play, game, NULL);
     } else {
@@ -817,7 +925,39 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   } else if (bag_get_letters(game_get_bag(game)) == 0) {
     counts->horizon_empty_bag++;
   }
-  if (simmer->finish_endgame && !game_over(game) &&
+  // SimArgs.endgame_rollout: a rollout whose bag has emptied, the game not
+  // over, goes to the end of the game from there, in place of the finish.
+  const bool endgame_rollout =
+      simmer->endgame_rollout != SIM_ENDGAME_ROLLOUT_OFF && !game_over(game) &&
+      bag_get_letters(game_get_bag(game)) == 0;
+  bool endgame_solved = false;
+  Equity endgame_solved_spread = 0;
+  if (endgame_rollout) {
+    counts->eg_rollouts++;
+    if (endgame_before_horizon) {
+      counts->eg_before_horizon++;
+    }
+    if (simmer->endgame_rollout == SIM_ENDGAME_ROLLOUT_SOLVE) {
+      endgame_solved_spread =
+          sim_rollout_solve_endgame(simmer, simmer_worker, seed);
+      endgame_solved = true;
+    } else {
+      int extra_plies = 0;
+      while (!game_over(game) && extra_plies < SIM_FINISH_MAX_PLIES) {
+        const Move *play = get_top_equity_move_with_carry(
+            game, move_list, simmer->best_move_carry);
+        play_move(play, game, NULL);
+        sim_results_increment_node_count(sim_results);
+        extra_plies++;
+      }
+      counts->eg_greedy_plies += (uint64_t)extra_plies;
+      if (!game_over(game)) {
+        horizon_plies_odd =
+            game_get_player_on_turn_index(game) == simmer->initial_player;
+      }
+    }
+  }
+  if (!endgame_rollout && simmer->finish_endgame && !game_over(game) &&
       bag_get_letters(game_get_bag(game)) == 0) {
     finish_ran = true;
     counts->finishes++;
@@ -851,20 +991,29 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   // alone, whether it ended in the finish or within the rollout's plies. So
   // is one the finish stopped at SIM_FINISH_MAX_PLIES: the finish has played
   // and scored the tiles whose leave values leftover holds.
-  if (simmer->finish_endgame && (finish_ran || game_over(game))) {
+  // So is any end-of-game rollout (SimArgs.endgame_rollout).
+  if ((simmer->finish_endgame && (finish_ran || game_over(game))) ||
+      endgame_rollout) {
     leftover = 0;
   }
 
+  // A solved end-of-game rollout is scored by the solve's final spread, as a
+  // game that has ended.
   const Equity spread =
-      player_get_score(game_get_player(game, simmer->initial_player)) -
-      player_get_score(game_get_player(game, 1 - simmer->initial_player));
+      endgame_solved
+          ? endgame_solved_spread
+          : player_get_score(game_get_player(game, simmer->initial_player)) -
+                player_get_score(
+                    game_get_player(game, 1 - simmer->initial_player));
   const int horizon_on_turn_index = game_get_player_on_turn_index(game);
   const int bag_tiles = bag_get_letters(game_get_bag(game));
   const int on_turn_rack_tiles = rack_get_total_letters(
       player_get_rack(game_get_player(game, horizon_on_turn_index)));
   const int off_turn_rack_tiles = rack_get_total_letters(
       player_get_rack(game_get_player(game, 1 - horizon_on_turn_index)));
-  const game_end_reason_t game_end_reason = game_get_game_end_reason(game);
+  const game_end_reason_t game_end_reason =
+      endgame_solved ? GAME_END_REASON_STANDARD
+                     : game_get_game_end_reason(game);
   // With the margin forecast, the equity and the utility's spread term use
   // the projected final margin: the horizon spread and leave values plus the
   // expected swing from the horizon's bag and rack sizes, which carries who is
@@ -1085,6 +1234,11 @@ SimRolloutCounts rv_sim_get_rollout_counts(const RandomVariables *rvs) {
       total.ply_net[ply] += counts->ply_net[ply];
       total.ply_net_changed[ply] += counts->ply_net_changed[ply];
     }
+    total.eg_rollouts += counts->eg_rollouts;
+    total.eg_before_horizon += counts->eg_before_horizon;
+    total.eg_greedy_plies += counts->eg_greedy_plies;
+    total.eg_solves += counts->eg_solves;
+    total.eg_solve_cpu_us += counts->eg_solve_cpu_us;
   }
   return total;
 }
@@ -1337,6 +1491,8 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   simmer->bag_cycle = sim_args->bag_cycle;
   simmer->rerank_rollout = sim_args->rerank_rollout;
   simmer->rerank_reply_only = sim_args->rerank_reply_only;
+  simmer->endgame_rollout = sim_args->endgame_rollout;
+  simmer->endgame_rollout_plies = sim_args->endgame_rollout_plies;
   simmer_set_rlamc(simmer, sim_args);
 
   simmer->thread_control = thread_control;
@@ -1404,6 +1560,8 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args) {
   simmer->bag_cycle = sim_args->bag_cycle;
   simmer->rerank_rollout = sim_args->rerank_rollout;
   simmer->rerank_reply_only = sim_args->rerank_reply_only;
+  simmer->endgame_rollout = sim_args->endgame_rollout;
+  simmer->endgame_rollout_plies = sim_args->endgame_rollout_plies;
   simmer_set_rlamc(simmer, sim_args);
 
   if (!rv_sim_can_resume(sim_args, simmer->sim_results)) {

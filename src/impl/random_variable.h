@@ -44,6 +44,16 @@ typedef struct SimRolloutCounts {
   uint64_t ply_played[SIM_ROLLOUT_COUNT_PLIES];
   uint64_t ply_net[SIM_ROLLOUT_COUNT_PLIES];
   uint64_t ply_net_changed[SIM_ROLLOUT_COUNT_PLIES];
+  // SimArgs.endgame_rollout: rollouts that went to the end of the game from
+  // an emptied bag, and of those, the ones whose bag emptied before their
+  // horizon (with plies left to play); the static plies the greedy ones
+  // played; and the endgame solves, with the process CPU time they took in
+  // microseconds (exact for a sim on one thread).
+  uint64_t eg_rollouts;
+  uint64_t eg_before_horizon;
+  uint64_t eg_greedy_plies;
+  uint64_t eg_solves;
+  uint64_t eg_solve_cpu_us;
 } SimRolloutCounts;
 
 // The counts of the rollouts of the last sim of rvs (simmed plays), summed
