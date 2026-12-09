@@ -18,6 +18,7 @@
 #include "../def/exec_defs.h"
 #include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
+#include "../def/inference_defs.h"
 #include "../def/lamc_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
@@ -44,6 +45,7 @@
 #include "../ent/game_history.h"
 #include "../ent/heat_map.h"
 #include "../ent/inference_args.h"
+#include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
 #include "../ent/klv.h"
 #include "../ent/klv_csv.h"
@@ -149,6 +151,8 @@ enum {
   // neither player loads.
   CONFIG_AUTO_TABLE_ROLES = 2,
   CONFIG_AUTO_TABLE_MAX = 6,
+  // The largest -apstaticbag, and autoplay_static_bag a task may state.
+  CONFIG_MAX_AUTOPLAY_STATIC_BAG = 1000,
 };
 
 typedef void (*command_exec_func_t)(Config *, ErrorStack *);
@@ -291,6 +295,19 @@ struct Config {
   int endgame_tt_bingo_bonus;
   SimResults *sim_results;
   InferenceResults *inference_results;
+  // -icarry: whether a softmax inference carries over what the opponent's
+  // earlier plays said about the tiles they kept (see inference_carry.h),
+  // and the tables of the game history's inferences.
+  bool inference_carry;
+  // -isteer: whether a softmax inference of a tile placement is steered by a
+  // simulation of a sample of the racks (see inference_steer.h), with
+  // -isteerracks racks and -isteerrollouts rollouts of each play, when the
+  // bag before the play held -isteerbag tiles or fewer.
+  bool inference_steer;
+  int inference_steer_racks;
+  int inference_steer_rollouts;
+  int inference_steer_max_bag;
+  InferenceCarry *inference_carry_tables;
   EndgameResults *endgame_results;
   PegPoll *peg_poll;
   // Held by status while it draws the game, and by a solve while it updates the
@@ -416,9 +433,13 @@ struct Config {
   bool sim_lamc;
   bool p1_sim_lamc;
   bool p2_sim_lamc;
-  // The LAMC settings both players share; lamc_args.enabled is unused, the
-  // three flags above say who searches.
+  // The LAMC settings: the run-wide ones (-lamc*), and each player's in
+  // autoplay, which the -lamc* settings set too but a contribute task states
+  // per player. Their enabled is unused: the three flags above say who
+  // searches.
   LamcArgs lamc_args;
+  LamcArgs p1_lamc_args;
+  LamcArgs p2_lamc_args;
   // -rlamc, and the per-player -rlamc1 and -rlamc2, which default to it.
   RlamcArgs sim_rlamc;
   RlamcArgs p1_sim_rlamc;
@@ -1136,8 +1157,20 @@ char *str_api_fatal(Config *config,
 // claim's derived files carry their sizes (`bytes`). 0.1.5: an opening-rack
 // request may state each rack's `candidates`, the moves a later pass ranks in
 // place of every play -- birdtest's reanalysis of a rack's first-pass
-// leaders, which only a build that reads them can run.
-#define MAGPIE_VERSION "0.1.5"
+// leaders, which only a build that reads them can run. 0.2.0: a file a job pins
+// that this contributor does not have is fetched from the server (the claim's
+// expected files carry `bytes` and `sources`) rather than declined -- so a job
+// whose pinned files no tarball carries any more can be run; and a simulating
+// player states its rollout finish, LAMC and RLAMC settings (`sim_finish`,
+// `lamc`, `rlamc`), and a games or game_pairs request its static opening
+// (`autoplay_static_bag`), each of which an earlier build forced off -- so a
+// job that turns any of them on needs this build; a games or game_pairs player
+// may open each game with an opening book
+// (`opening_book`, its bytes a `book` file of the claim's expected data),
+// which an earlier build cannot check; and inference carry-over (-icarry),
+// on by default in MAGPIE since it was added, is off in every task, as it was
+// before it existed, until birdtest can state it.
+#define MAGPIE_VERSION "0.2.0"
 
 const char *config_get_magpie_version(void) { return MAGPIE_VERSION; }
 
@@ -1198,6 +1231,19 @@ int config_get_autoplay_static_bag(const Config *config) {
   return config->autoplay_static_bag;
 }
 
+bool config_get_player_use_book(const Config *config, int player_index) {
+  return player_index == 0 ? config->p1_use_book : config->p2_use_book;
+}
+
+const char *config_get_opening_book_name(const Config *config) {
+  return config->opening_book ? opening_book_get_name(config->opening_book)
+                              : NULL;
+}
+
+bool config_get_inference_carry(const Config *config) {
+  return config->inference_carry;
+}
+
 int config_get_player_num_plays(const Config *config, int player_index) {
   return player_index == 0 ? config->p1_num_plays : config->p2_num_plays;
 }
@@ -1223,8 +1269,9 @@ static void config_print_data_fetch_progress(void *context,
   thread_control_print_formatted((ThreadControl *)context, "%s\n", message);
 }
 
-// data fetch [<base url>]: downloads the data into the first data path. See
-// src/impl/data_fetch.h.
+// data fetch [<base url>]: downloads the data into the first data path.
+// data fetch book [<name>]: downloads an opening book there, or every one.
+// See src/impl/data_fetch.h.
 void execute_data(Config *config, ErrorStack *error_stack) {
   const char *subcommand = config_get_parg_value(config, ARG_TOKEN_DATA, 0);
   if (!strings_iequal(subcommand, "fetch")) {
@@ -1234,10 +1281,25 @@ void execute_data(Config *config, ErrorStack *error_stack) {
                              subcommand));
     return;
   }
+  const char *what = config_get_parg_value(config, ARG_TOKEN_DATA, 1);
+  const char *book = config_get_parg_value(config, ARG_TOKEN_DATA, 2);
+  const bool fetches_books = what && strings_iequal(what, "book");
+  if (!fetches_books && book) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG,
+        get_formatted_string("unrecognized data fetch argument '%s' (data "
+                             "fetch [<base_url>] or data fetch book [<name>])",
+                             book));
+    return;
+  }
   char *data_dir = cpath_list_first(config->data_paths);
-  data_fetch(config_get_parg_value(config, ARG_TOKEN_DATA, 1), data_dir,
-             config_print_data_fetch_progress, config->thread_control,
-             error_stack);
+  if (fetches_books) {
+    data_fetch_book(book, NULL, data_dir, config_print_data_fetch_progress,
+                    config->thread_control, error_stack);
+  } else {
+    data_fetch(what, data_dir, config_print_data_fetch_progress,
+               config->thread_control, error_stack);
+  }
   free(data_dir);
 }
 
@@ -1918,6 +1980,62 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
     *text = "Specifies the maximum equity loss for an opponent's play when "
             "running an inference.";
     break;
+  case ARG_TOKEN_INFERENCE_CARRY:
+    usages[0] = "<true_or_false>";
+    examples[0] = "false";
+    *text = "Specifies whether an inference carries over what the opponent's "
+            "earlier plays said. Each play says something about the tiles "
+            "kept from it, which are most of the next rack. The racks of the "
+            "play inferred are then weighed by how likely the play before "
+            "made the tiles kept from it, back to the opponent's last play "
+            "of a whole rack, as well as by the play itself. Only softmax "
+            "inferences carry over ('inftemps' or 'inftemp'). An inference "
+            "from a game history infers the earlier plays it has not yet "
+            "inferred; one given the play directly carries nothing over. On "
+            "by default.";
+    break;
+  case ARG_TOKEN_INFERENCE_STEER:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    *text = "Specifies whether a short simulation steers an inference. A "
+            "softmax inference weighs each rack the opponent might have held "
+            "by how much static equity their play gives up against it. With "
+            "this on, a sample of those racks ('isteerracks') is simulated "
+            "instead: each rack's best static plays and the play made are "
+            "rolled out two plies ('isteerrollouts' times each), and a "
+            "regression of the play's simulated loss on its static loss and "
+            "on the tiles kept then gives every rack its loss. Only softmax "
+            "inferences of a tile placement that keeps some tiles are "
+            "steered, and only when the play itself is known (an inference "
+            "from a game history, or in autoplay) and the bag before it "
+            "held no more than 'isteerbag' tiles. It adds a fixed time to "
+            "each such inference: with the default sample, about a second "
+            "on 18 threads and over ten seconds on one. On by default.";
+    break;
+  case ARG_TOKEN_INFERENCE_STEER_RACKS:
+    usages[0] = "<number_of_racks>";
+    examples[0] = "500";
+    *text = "Specifies how many racks a steered inference samples. See "
+            "'isteer'. More racks fit the tiles kept more closely and take "
+            "proportionally longer.";
+    break;
+  case ARG_TOKEN_INFERENCE_STEER_ROLLOUTS:
+    usages[0] = "<number_of_rollouts>";
+    examples[0] = "60";
+    *text = "Specifies how many times a steered inference rolls out each "
+            "play. See 'isteer'. More rollouts measure each sampled rack's "
+            "loss more precisely and take proportionally longer.";
+    break;
+  case ARG_TOKEN_INFERENCE_STEER_BAG:
+    usages[0] = "<number_of_tiles>";
+    examples[0] = "20";
+    examples[1] = "100";
+    *text = "Specifies the most tiles the bag can hold before a play for "
+            "its inference to be steered. See 'isteer'. Steering measurably "
+            "sharpens the inference only late in the game, so by default "
+            "only plays made with 20 tiles or fewer in the bag are steered. "
+            "A limit no bag reaches steers every play.";
+    break;
   case ARG_TOKEN_P1_INFERENCE_MARGIN:
   case ARG_TOKEN_P2_INFERENCE_MARGIN:
     usages[0] = "<inference_equity_margin>";
@@ -2180,7 +2298,10 @@ static const char *contribute_help(const char **usages, const char **examples) {
          "space beyond diskreserve GB (default 2), deleting those built for "
          "other jobs first, least recently used first, and built and held "
          "only in the memory beyond memreserve GB (default 1); one that does "
-         "not fit is skipped and the task runs without it.";
+         "not fit is skipped and the task runs without it. A data file a job "
+         "requires that the data directory does not have, or has with other "
+         "contents, is fetched from the server into the data directory's "
+         "birdtest folder, never over the data's own files.";
 }
 
 static const char *census_help(const char **usages, const char **examples) {
@@ -3271,6 +3392,11 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_P1_INFERENCE_TEMPERATURES:
     case ARG_TOKEN_P2_INFERENCE_TEMPERATURES:
     case ARG_TOKEN_INFERENCE_MARGIN:
+    case ARG_TOKEN_INFERENCE_CARRY:
+    case ARG_TOKEN_INFERENCE_STEER:
+    case ARG_TOKEN_INFERENCE_STEER_RACKS:
+    case ARG_TOKEN_INFERENCE_STEER_ROLLOUTS:
+    case ARG_TOKEN_INFERENCE_STEER_BAG:
     case ARG_TOKEN_P1_INFERENCE_MARGIN:
     case ARG_TOKEN_P2_INFERENCE_MARGIN:
       add_inference_help_arg(arg_token, usages, examples, &text);
@@ -3846,14 +3972,22 @@ static void help_entry_fill(const Config *config, int token,
       break;
     case ARG_TOKEN_DATA:
       usages[0] = "fetch [<base_url>]";
+      usages[1] = "fetch book [<name>]";
       examples[0] = "fetch";
+      examples[1] = "fetch book CSW24";
       text = "Downloads the data set this version of MAGPIE goes with into the "
              "first data path. It holds lexica, leaves, layouts, letter "
-             "distributions and win percentages, about 195 MB. Like "
+             "distributions and win percentages, about 340 MB. Like "
              "download_data.sh, this checks every part against the SHA-256 "
              "MAGPIE pins for it. Does "
              "nothing if that data version is already there. <base_url> "
-             "fetches the same parts from a mirror.";
+             "fetches the same parts from a mirror. 'fetch book' downloads "
+             "the opening book <name> (a lexicon, such as CSW24), or every "
+             "opening book without one, into books/ in the first data path, "
+             "as download_data.sh --book does: they are too big for the data "
+             "set (CSW24's is a 632 MB download and 1.3 GB on disk). Each is "
+             "checked against the SHA-256 MAGPIE pins for it, and a book that "
+             "is already the pinned one is left alone.";
       break;
     case ARG_TOKEN_BUILDERS:
       usages[0] = "";
@@ -4484,6 +4618,14 @@ void config_fill_infer_args(const Config *config, bool use_game_history,
                   target_known_rack, nontarget_known_rack);
   args->temperature = config->inference_temperature;
   config_set_inference_temperatures(config, args);
+  // The tables follow the game history, so only its inferences use them.
+  args->carry = config->inference_carry && use_game_history
+                    ? config->inference_carry_tables
+                    : NULL;
+  args->steer_racks =
+      config->inference_steer ? config->inference_steer_racks : 0;
+  args->steer_rollouts = config->inference_steer_rollouts;
+  args->steer_max_bag = config->inference_steer_max_bag;
 }
 
 // Use target_index < 0 to infer using the game history
@@ -4754,10 +4896,22 @@ static void config_load_player_pat_usage(Config *config, int player_index,
   }
 }
 
-// The LAMC settings for a player's sim: the shared ones, on or off for them.
-static void config_set_sim_args_lamc(const Config *config, const bool enabled,
-                                     SimArgs *sim_args) {
-  sim_args->lamc_args = config->lamc_args;
+// LAMC's settings at their defaults, its features PLAY_FEATURE_DEFAULT_SET.
+static void config_lamc_args_set_defaults(LamcArgs *lamc_args) {
+  lamc_args_set_defaults(lamc_args);
+  ErrorStack *error_stack = error_stack_create();
+  play_feature_parse_set(PLAY_FEATURE_DEFAULT_SET, lamc_args->features,
+                         error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    log_fatal("the default play feature set does not parse");
+  }
+  error_stack_destroy(error_stack);
+}
+
+// The LAMC settings for a sim: the run-wide ones or a player's, on or off.
+static void config_set_sim_args_lamc(const LamcArgs *lamc_args,
+                                     const bool enabled, SimArgs *sim_args) {
+  sim_args->lamc_args = *lamc_args;
   sim_args->lamc_args.enabled = enabled;
 }
 
@@ -4834,7 +4988,7 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
   sim_args->time_limit_includes_inference =
       config->sim_time_limit_includes_inference;
   sim_args->use_census_rollout = config->sim_census_rollout;
-  config_set_sim_args_lamc(config, config->sim_lamc, sim_args);
+  config_set_sim_args_lamc(&config->lamc_args, config->sim_lamc, sim_args);
   config_set_sim_args_rlamc(config, &config->sim_rlamc,
                             config->min_play_iterations_set,
                             config->time_limit_set, sim_args);
@@ -5736,6 +5890,14 @@ static void config_load_opening_book(Config *config, ErrorStack *error_stack) {
   OpeningBook *book =
       opening_book_create(config->data_paths, name, error_stack);
   if (book == NULL) {
+    if (error_stack_top(error_stack) == ERROR_STATUS_FILEPATH_FILE_NOT_FOUND &&
+        data_fetch_is_known_book(name)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_FILEPATH_FILE_NOT_FOUND,
+          get_formatted_string("the %s opening book is not installed; 'data "
+                               "fetch book %s' downloads it",
+                               name, name));
+    }
     return;
   }
   config_unload_opening_book(config);
@@ -6365,6 +6527,11 @@ void config_fill_autoplay_args(const Config *config,
             : config->max_num_display_plays;
   }
   autoplay_args->use_game_pairs = config_get_use_game_pairs(config);
+  autoplay_args->inference_carry = config->inference_carry;
+  autoplay_args->inference_steer_racks =
+      config->inference_steer ? config->inference_steer_racks : 0;
+  autoplay_args->inference_steer_rollouts = config->inference_steer_rollouts;
+  autoplay_args->inference_steer_max_bag = config->inference_steer_max_bag;
   autoplay_args->human_readable = config_get_human_readable(config);
   autoplay_args->print_boards = config->print_boards;
   autoplay_args->print_results = !config->contribute_task;
@@ -6436,6 +6603,9 @@ void config_fill_autoplay_args(const Config *config,
                     NULL);
     p1_inference_args.temperature = config->p1_inference_temperature;
     config_set_inference_temperatures(config, &p1_inference_args);
+    p1_inference_args.steer_racks = autoplay_args->inference_steer_racks;
+    p1_inference_args.steer_rollouts = autoplay_args->inference_steer_rollouts;
+    p1_inference_args.steer_max_bag = autoplay_args->inference_steer_max_bag;
   }
   InferenceArgs p2_inference_args = {0};
   if (config->p2_sim_with_inference) {
@@ -6445,6 +6615,9 @@ void config_fill_autoplay_args(const Config *config,
                     NULL);
     p2_inference_args.temperature = config->p2_inference_temperature;
     config_set_inference_temperatures(config, &p2_inference_args);
+    p2_inference_args.steer_racks = autoplay_args->inference_steer_racks;
+    p2_inference_args.steer_rollouts = autoplay_args->inference_steer_rollouts;
+    p2_inference_args.steer_max_bag = autoplay_args->inference_steer_max_bag;
   }
 
   // Autoplay with sims must populate the following SimArgs fields that are left
@@ -6472,7 +6645,7 @@ void config_fill_autoplay_args(const Config *config,
       config->p1_utility_spread_scale, config->p1_sim_margin_forecast,
       &p1_inference_args, &autoplay_args->p1_sim_args);
   autoplay_args->p1_sim_args.bag_cycle = config->p1_sim_bag_cycle;
-  config_set_sim_args_lamc(config, config->p1_sim_lamc,
+  config_set_sim_args_lamc(&config->p1_lamc_args, config->p1_sim_lamc,
                            &autoplay_args->p1_sim_args);
   config_set_sim_args_rlamc(
       config, &config->p1_sim_rlamc, config->p1_min_play_iterations_set,
@@ -6493,7 +6666,7 @@ void config_fill_autoplay_args(const Config *config,
       config->p2_utility_spread_scale, config->p2_sim_margin_forecast,
       &p2_inference_args, &autoplay_args->p2_sim_args);
   autoplay_args->p2_sim_args.bag_cycle = config->p2_sim_bag_cycle;
-  config_set_sim_args_lamc(config, config->p2_sim_lamc,
+  config_set_sim_args_lamc(&config->p2_lamc_args, config->p2_sim_lamc,
                            &autoplay_args->p2_sim_args);
   config_set_sim_args_rlamc(
       config, &config->p2_sim_rlamc, config->p2_min_play_iterations_set,
@@ -6537,6 +6710,9 @@ void config_fill_autoplay_args(const Config *config,
             .sim_finish_endgame = player_sim_args->finish_endgame,
             .sim_lamc_args = player_sim_args->lamc_args,
             .sim_rlamc_args = player_sim_args->rlamc_args,
+            .sim_use_inference = player_sim_args->use_inference,
+            .sim_inference_carry = config->inference_carry,
+            .sim_inference_args = player_sim_args->inference_args,
         };
   }
 }
@@ -6555,6 +6731,16 @@ void config_autoplay(const Config *config, AutoplayResults *autoplay_results,
       games_before_force_draw_start, forced_racks, num_forced_racks);
   args.pat_gen_output_name = pat_gen_output_name;
   autoplay(&args, autoplay_results, error_stack);
+}
+
+void config_fill_autoplay_player_sim_args(const Config *config,
+                                          int player_index, SimArgs *sim_args) {
+  AutoplayArgs args;
+  GameArgs game_args;
+  args.game_args = &game_args;
+  config_fill_autoplay_args(config, &args, AUTOPLAY_TYPE_DEFAULT, "1", 0, NULL,
+                            0);
+  *sim_args = player_index == 0 ? args.p1_sim_args : args.p2_sim_args;
 }
 
 void impl_autoplay(Config *config, ErrorStack *error_stack) {
@@ -13156,13 +13342,25 @@ static void config_contribute_reset_player_settings(Config *config,
   // (-sbc1/-sbc2), and it changes how a simulation samples, so a
   // contributor's -sbagcycle false must not govern how this player plays.
   *(p1 ? &config->p1_sim_bag_cycle : &config->p2_sim_bag_cycle) = true;
-  // LAMC, RLAMC and the rollout finish off, as on main's workers: birdtest
-  // has no field for them, and each changes what a simming player plays, so
-  // neither this build's -sfinish default nor a contributor's -lamc or
-  // -rlamc may govern it.
+  // LAMC, RLAMC and the rollout finish off until a simulating player's
+  // sim_finish, lamc and rlamc turn them on
+  // (config_contribute_apply_rollout_search): each changes what a simming
+  // player plays, so neither this build's -sfinish default nor a
+  // contributor's -lamc or -rlamc may govern it, and a static player's are
+  // off.
   *(p1 ? &config->p1_sim_finish : &config->p2_sim_finish) = false;
   *(p1 ? &config->p1_sim_lamc : &config->p2_sim_lamc) = false;
+  config_lamc_args_set_defaults(p1 ? &config->p1_lamc_args
+                                   : &config->p2_lamc_args);
   rlamc_args_set_defaults(p1 ? &config->p1_sim_rlamc : &config->p2_sim_rlamc);
+  // A simulating player states its per-play minimum and time limit, and LAMC
+  // its max_evaluated and max_rounds, so RLAMC's own defaults for the ones
+  // the user has not set (config_set_sim_args_rlamc) never replace them.
+  *(p1 ? &config->p1_min_play_iterations_set
+       : &config->p2_min_play_iterations_set) = true;
+  *(p1 ? &config->p1_time_limit_set : &config->p2_time_limit_set) = true;
+  config->lamc_max_evaluated_set = true;
+  config->lamc_max_rounds_set = true;
   // Solving off: a request turns it on per player, and a contributor's
   // -eplies1 must not.
   autoplay_solver_settings_set_defaults(&config->solver_settings[p1 ? 0 : 1]);
@@ -13224,12 +13422,26 @@ static const char *const contribute_peg_nested_keys[] = {
 // The keys a simulating player must state as well. A static player never
 // reads them, and the server sends them null for one.
 static const char *const contribute_required_simmer_keys[] = {
-    CONTRIBUTE_KEY_MAX_ITERATIONS,       CONTRIBUTE_KEY_STOPPING_PCT,
-    CONTRIBUTE_KEY_USE_INFERENCE,        CONTRIBUTE_KEY_TIME_LIMIT_SECS,
-    CONTRIBUTE_KEY_MIN_PLAY_ITERATIONS,  CONTRIBUTE_KEY_THRESHOLD,
-    CONTRIBUTE_KEY_SAMPLING_RULE,        CONTRIBUTE_KEY_INFERENCE_MARGIN,
-    CONTRIBUTE_KEY_UTILITY_W_WINPCT,     CONTRIBUTE_KEY_UTILITY_W_SPREAD,
-    CONTRIBUTE_KEY_UTILITY_SPREAD_SCALE, CONTRIBUTE_KEY_WIN_PCT_MODEL,
+    CONTRIBUTE_KEY_MAX_ITERATIONS,
+    CONTRIBUTE_KEY_STOPPING_PCT,
+    CONTRIBUTE_KEY_USE_INFERENCE,
+    CONTRIBUTE_KEY_TIME_LIMIT_SECS,
+    CONTRIBUTE_KEY_MIN_PLAY_ITERATIONS,
+    CONTRIBUTE_KEY_THRESHOLD,
+    CONTRIBUTE_KEY_SAMPLING_RULE,
+    CONTRIBUTE_KEY_INFERENCE_MARGIN,
+    CONTRIBUTE_KEY_UTILITY_W_WINPCT,
+    CONTRIBUTE_KEY_UTILITY_W_SPREAD,
+    CONTRIBUTE_KEY_UTILITY_SPREAD_SCALE,
+    CONTRIBUTE_KEY_WIN_PCT_MODEL,
+    CONTRIBUTE_KEY_SIM_FINISH,
+    CONTRIBUTE_KEY_LAMC,
+    CONTRIBUTE_KEY_RLAMC,
+};
+
+// The key only a games or game_pairs player may state.
+static const char *const contribute_no_book_keys[] = {
+    CONTRIBUTE_KEY_OPENING_BOOK,
 };
 
 // Pushes an error naming the first of `keys` that `object` leaves absent or
@@ -13291,6 +13503,419 @@ static int contribute_get_int_array(const JsonValue *object, const char *key,
     out[i] = (int)value;
   }
   return n;
+}
+
+// Pushes "server sent an invalid <what><key>" for a setting of a lamc or
+// rlamc object (`what` names the object, as "lamc." or "rlamc.levels[1].").
+static void contribute_push_invalid(const char *what, const char *key,
+                                    ErrorStack *error_stack) {
+  error_stack_push(
+      error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+      get_formatted_string("server sent an invalid %s%s", what, key));
+}
+
+// Reads `key` of `object`, a JSON bool, into *value; false, with an error
+// pushed, if it is absent or anything but a bool.
+static bool contribute_read_bool(const JsonValue *object, const char *key,
+                                 const char *what, bool *value,
+                                 ErrorStack *error_stack) {
+  const bool as_true = json_get_bool_or(object, key, true);
+  if (as_true != json_get_bool_or(object, key, false)) {
+    contribute_push_invalid(what, key, error_stack);
+    return false;
+  }
+  *value = as_true;
+  return true;
+}
+
+// Reads `key` of `object`, a whole number from min to max, into *value, as
+// the CLI's config_load_int reads the option it stands for; false, with an
+// error pushed, otherwise.
+static bool contribute_read_int(const JsonValue *object, const char *key,
+                                const char *what, int min, int max, int *value,
+                                ErrorStack *error_stack) {
+  double number = 0;
+  if (!json_number(json_object_get(object, key), &number) ||
+      number != floor(number) || number < min || number > max) {
+    contribute_push_invalid(what, key, error_stack);
+    return false;
+  }
+  *value = (int)number;
+  return true;
+}
+
+// Reads `key` of `object`, a finite number from min to max, into *value, as
+// the CLI's config_load_double reads the option it stands for; false, with an
+// error pushed, otherwise.
+static bool contribute_read_double(const JsonValue *object, const char *key,
+                                   const char *what, double min, double max,
+                                   double *value, ErrorStack *error_stack) {
+  double number = 0;
+  if (!json_number(json_object_get(object, key), &number) ||
+      !isfinite(number) || number < min || number > max) {
+    contribute_push_invalid(what, key, error_stack);
+    return false;
+  }
+  *value = number;
+  return true;
+}
+
+// Whether `object` is a JSON object with no key but `keys`, all of them
+// stated (non-null); if not, pushes an error naming the first stray or
+// missing key and returns false. A lamc or rlamc object a server sends with
+// a setting this build does not know asks for a search this build would not
+// run, so it is refused rather than run without it.
+static bool contribute_exact_keys(const JsonValue *object,
+                                  const char *const *keys, int num_keys,
+                                  const char *what, ErrorStack *error_stack) {
+  if (!json_is_object(object)) {
+    error_stack_push(error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+                     get_formatted_string("server sent a %s that is not an "
+                                          "object",
+                                          what));
+    return false;
+  }
+  const int size = json_object_size(object);
+  for (int member_idx = 0; member_idx < size; member_idx++) {
+    const char *key = json_object_key_at(object, member_idx);
+    bool known = false;
+    for (int key_idx = 0; !known && key_idx < num_keys; key_idx++) {
+      known = strings_equal(key, keys[key_idx]);
+    }
+    if (!known) {
+      error_stack_push(error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+                       get_formatted_string(
+                           "server sent a %s with an unknown %s", what, key));
+      return false;
+    }
+  }
+  return contribute_require_keys(object, keys, num_keys, what, error_stack);
+}
+
+// Reads a lamc or rlamc object's enabled; when it is false, the object must
+// state nothing else: a setting stated for a search that is off comes from a
+// server that thinks it runs. Returns false, with an error pushed, on a
+// malformed object.
+static bool contribute_read_enabled(const JsonValue *object, const char *what,
+                                    bool *enabled, ErrorStack *error_stack) {
+  if (!json_is_object(object)) {
+    error_stack_push(error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+                     get_formatted_string("server sent a %s that is not an "
+                                          "object",
+                                          what));
+    return false;
+  }
+  char *prefix = get_formatted_string("%s.", what);
+  const bool ok = contribute_read_bool(object, CONTRIBUTE_KEY_ENABLED, prefix,
+                                       enabled, error_stack);
+  free(prefix);
+  if (!ok) {
+    return false;
+  }
+  if (!*enabled && json_object_size(object) != 1) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+        get_formatted_string("server sent a %s with settings while it is off",
+                             what));
+    return false;
+  }
+  return true;
+}
+
+// Reads a simulating player's lamc object into *enabled and *lamc_args, with
+// exactly the ranges config_load_lamc gives the -lamc* options. Returns false,
+// with an error pushed, on any setting the CLI would refuse.
+static bool contribute_read_lamc(const JsonValue *lamc, bool *enabled,
+                                 LamcArgs *lamc_args, ErrorStack *error_stack) {
+  if (!contribute_read_enabled(lamc, CONTRIBUTE_KEY_LAMC, enabled,
+                               error_stack)) {
+    return false;
+  }
+  if (!*enabled) {
+    return true;
+  }
+  static const char *const lamc_keys[] = {
+      CONTRIBUTE_KEY_ENABLED,
+      CONTRIBUTE_KEY_LAMC_POOL_SIZE,
+      CONTRIBUTE_KEY_LAMC_KEEP,
+      CONTRIBUTE_KEY_LAMC_SEED_PLAYS,
+      CONTRIBUTE_KEY_LAMC_SHALLOW_SAMPLES,
+      CONTRIBUTE_KEY_LAMC_MAX_ROUNDS,
+      CONTRIBUTE_KEY_LAMC_STABLE_ROUNDS,
+      CONTRIBUTE_KEY_LAMC_EXPLORE_SHARE,
+      CONTRIBUTE_KEY_LAMC_MAX_UNIVERSE,
+      CONTRIBUTE_KEY_LAMC_MAX_EVALUATED,
+      CONTRIBUTE_KEY_LAMC_MAX_BAG,
+      CONTRIBUTE_KEY_LAMC_NUM_FINALISTS,
+      CONTRIBUTE_KEY_LAMC_STATIC_FINALISTS,
+      CONTRIBUTE_KEY_LAMC_REFINE,
+      CONTRIBUTE_KEY_LAMC_SKIP_TWINS,
+      CONTRIBUTE_KEY_LAMC_LENGTH_SCALE,
+      CONTRIBUTE_KEY_LAMC_UCB_BETA,
+      CONTRIBUTE_KEY_LAMC_FEATURES,
+  };
+  if (!contribute_exact_keys(lamc, lamc_keys,
+                             sizeof(lamc_keys) / sizeof(lamc_keys[0]),
+                             CONTRIBUTE_KEY_LAMC, error_stack)) {
+    return false;
+  }
+  const char *what = CONTRIBUTE_KEY_LAMC ".";
+  LamcArgs args = *lamc_args;
+  // The ranges config_load_lamc gives the -lamc* options.
+  const struct {
+    const char *key;
+    int min;
+    int max;
+    int *value;
+  } int_settings[] = {
+      {CONTRIBUTE_KEY_LAMC_POOL_SIZE, 2, LAMC_MAX_POOL_SIZE, &args.pool_size},
+      {CONTRIBUTE_KEY_LAMC_KEEP, 1, LAMC_MAX_KEEP, &args.keep},
+      {CONTRIBUTE_KEY_LAMC_SEED_PLAYS, 1, LAMC_MAX_POOL_SIZE, &args.seed_plays},
+      {CONTRIBUTE_KEY_LAMC_SHALLOW_SAMPLES, 1, LAMC_MAX_SHALLOW_SAMPLES,
+       &args.shallow_samples},
+      {CONTRIBUTE_KEY_LAMC_MAX_ROUNDS, 1, LAMC_MAX_ROUNDS, &args.max_rounds},
+      {CONTRIBUTE_KEY_LAMC_STABLE_ROUNDS, 1, LAMC_MAX_ROUNDS,
+       &args.stable_rounds},
+      {CONTRIBUTE_KEY_LAMC_MAX_UNIVERSE, 2, LAMC_MAX_UNIVERSE,
+       &args.max_universe},
+      {CONTRIBUTE_KEY_LAMC_MAX_EVALUATED, 2, LAMC_MAX_EVALUATED,
+       &args.max_evaluated},
+      {CONTRIBUTE_KEY_LAMC_NUM_FINALISTS, 0, LAMC_MAX_POOL_SIZE,
+       &args.num_finalists},
+      {CONTRIBUTE_KEY_LAMC_MAX_BAG, 0, LAMC_MAX_BAG, &args.max_bag},
+      {CONTRIBUTE_KEY_LAMC_STATIC_FINALISTS, 0, LAMC_MAX_POOL_SIZE,
+       &args.static_finalists},
+  };
+  for (size_t setting_idx = 0;
+       setting_idx < sizeof(int_settings) / sizeof(int_settings[0]);
+       setting_idx++) {
+    if (!contribute_read_int(lamc, int_settings[setting_idx].key, what,
+                             int_settings[setting_idx].min,
+                             int_settings[setting_idx].max,
+                             int_settings[setting_idx].value, error_stack)) {
+      return false;
+    }
+  }
+  const struct {
+    const char *key;
+    double min;
+    double max;
+    double *value;
+  } double_settings[] = {
+      {CONTRIBUTE_KEY_LAMC_EXPLORE_SHARE, 0.01, 0.95, &args.explore_share},
+      {CONTRIBUTE_KEY_LAMC_LENGTH_SCALE, 0.01, 100.0, &args.length_scale},
+      {CONTRIBUTE_KEY_LAMC_UCB_BETA, 0.0, 100.0, &args.ucb_beta},
+  };
+  for (size_t setting_idx = 0;
+       setting_idx < sizeof(double_settings) / sizeof(double_settings[0]);
+       setting_idx++) {
+    if (!contribute_read_double(
+            lamc, double_settings[setting_idx].key, what,
+            double_settings[setting_idx].min, double_settings[setting_idx].max,
+            double_settings[setting_idx].value, error_stack)) {
+      return false;
+    }
+  }
+  if (!contribute_read_bool(lamc, CONTRIBUTE_KEY_LAMC_REFINE, what,
+                            &args.refine, error_stack) ||
+      !contribute_read_bool(lamc, CONTRIBUTE_KEY_LAMC_SKIP_TWINS, what,
+                            &args.skip_twins, error_stack)) {
+    return false;
+  }
+  // As play_feature_parse_set reads -lamcfeatures: at least one, each a
+  // feature's name, none twice.
+  const JsonValue *features =
+      json_object_get(lamc, CONTRIBUTE_KEY_LAMC_FEATURES);
+  const int num_features =
+      json_is_array(features) ? json_array_length(features) : 0;
+  if (num_features < 1) {
+    contribute_push_invalid(what, CONTRIBUTE_KEY_LAMC_FEATURES, error_stack);
+    return false;
+  }
+  for (int feature_idx = 0; feature_idx < NUMBER_OF_PLAY_FEATURES;
+       feature_idx++) {
+    args.features[feature_idx] = false;
+  }
+  for (int item_idx = 0; item_idx < num_features; item_idx++) {
+    const char *name = json_array_get_string(features, item_idx);
+    const play_feature_t feature =
+        name ? play_feature_from_name(name) : NUMBER_OF_PLAY_FEATURES;
+    if (feature == NUMBER_OF_PLAY_FEATURES || args.features[feature]) {
+      contribute_push_invalid(what, CONTRIBUTE_KEY_LAMC_FEATURES, error_stack);
+      return false;
+    }
+    args.features[feature] = true;
+  }
+  args.enabled = false;
+  *lamc_args = args;
+  return true;
+}
+
+// Reads one level of a simulating player's rlamc object into *settings, with
+// exactly the ranges config_load_rlamc gives the -rlamc* options. Returns
+// false, with an error pushed, on any setting the CLI would refuse.
+static bool contribute_read_rlamc_level(const JsonValue *level, int level_idx,
+                                        RlamcSettings *settings,
+                                        ErrorStack *error_stack) {
+  static const char *const level_keys[] = {
+      CONTRIBUTE_KEY_RLAMC_LAST_PLY,    CONTRIBUTE_KEY_RLAMC_NUM_CANDIDATES,
+      CONTRIBUTE_KEY_RLAMC_NUM_SAMPLES, CONTRIBUTE_KEY_RLAMC_HORIZON_PLIES,
+      CONTRIBUTE_KEY_RLAMC_MARGIN,      CONTRIBUTE_KEY_RLAMC_DECISION_CACHE,
+      CONTRIBUTE_KEY_RLAMC_SEARCH,      CONTRIBUTE_KEY_RLAMC_POOL_SIZE,
+      CONTRIBUTE_KEY_RLAMC_ROUNDS,      CONTRIBUTE_KEY_RLAMC_FINISH,
+  };
+  char *what = get_formatted_string(
+      CONTRIBUTE_KEY_RLAMC "." CONTRIBUTE_KEY_RLAMC_LEVELS "[%d].", level_idx);
+  char *level_what = get_formatted_string(
+      CONTRIBUTE_KEY_RLAMC "." CONTRIBUTE_KEY_RLAMC_LEVELS "[%d]", level_idx);
+  const bool keys_ok = contribute_exact_keys(
+      level, level_keys, sizeof(level_keys) / sizeof(level_keys[0]), level_what,
+      error_stack);
+  free(level_what);
+  if (!keys_ok) {
+    free(what);
+    return false;
+  }
+  RlamcSettings read = *settings;
+  // The ranges config_load_rlamc gives the -rlamc* options.
+  const struct {
+    const char *key;
+    int min;
+    int max;
+    int *value;
+  } int_settings[] = {
+      {CONTRIBUTE_KEY_RLAMC_LAST_PLY, 0, RLAMC_MAX_PLY_INDEX, &read.last_ply},
+      {CONTRIBUTE_KEY_RLAMC_NUM_SAMPLES, 1, RLAMC_MAX_SAMPLES,
+       &read.num_samples},
+      {CONTRIBUTE_KEY_RLAMC_HORIZON_PLIES, 0, RLAMC_MAX_PLIES,
+       &read.horizon_plies},
+      {CONTRIBUTE_KEY_RLAMC_POOL_SIZE, 2, RLAMC_MAX_POOL_SIZE, &read.pool_size},
+      {CONTRIBUTE_KEY_RLAMC_ROUNDS, 1, RLAMC_MAX_ROUNDS, &read.rounds},
+      {CONTRIBUTE_KEY_RLAMC_NUM_CANDIDATES, 1, RLAMC_MAX_CANDIDATES,
+       &read.num_candidates},
+      {CONTRIBUTE_KEY_RLAMC_MARGIN, 0, RLAMC_MAX_MARGIN, &read.margin},
+  };
+  bool ok = true;
+  for (size_t setting_idx = 0;
+       ok && setting_idx < sizeof(int_settings) / sizeof(int_settings[0]);
+       setting_idx++) {
+    ok = contribute_read_int(level, int_settings[setting_idx].key, what,
+                             int_settings[setting_idx].min,
+                             int_settings[setting_idx].max,
+                             int_settings[setting_idx].value, error_stack);
+  }
+  bool finish = true;
+  ok = ok &&
+       contribute_read_bool(level, CONTRIBUTE_KEY_RLAMC_DECISION_CACHE, what,
+                            &read.decision_cache, error_stack) &&
+       contribute_read_bool(level, CONTRIBUTE_KEY_RLAMC_FINISH, what, &finish,
+                            error_stack);
+  if (ok) {
+    // As rlamc_read_value reads -rlamcsearch.
+    const char *search =
+        json_get_string_or_null(level, CONTRIBUTE_KEY_RLAMC_SEARCH);
+    if (search && strings_iequal(search, CONTRIBUTE_RLAMC_SEARCH_LAMC)) {
+      read.lamc_search = true;
+    } else if (search && strings_iequal(search, CONTRIBUTE_RLAMC_SEARCH_TOPK)) {
+      read.lamc_search = false;
+    } else {
+      contribute_push_invalid(what, CONTRIBUTE_KEY_RLAMC_SEARCH, error_stack);
+      ok = false;
+    }
+  }
+  free(what);
+  if (!ok) {
+    return false;
+  }
+  read.skip_finish = !finish;
+  *settings = read;
+  return true;
+}
+
+// Reads a simulating player's rlamc object into *rlamc_args, with exactly the
+// ranges config_load_rlamc gives the -rlamc* options. Returns false, with an
+// error pushed, on any setting the CLI would refuse.
+static bool contribute_read_rlamc(const JsonValue *rlamc, RlamcArgs *rlamc_args,
+                                  ErrorStack *error_stack) {
+  RlamcArgs args;
+  rlamc_args_set_defaults(&args);
+  if (!contribute_read_enabled(rlamc, CONTRIBUTE_KEY_RLAMC, &args.enabled,
+                               error_stack)) {
+    return false;
+  }
+  if (!args.enabled) {
+    *rlamc_args = args;
+    return true;
+  }
+  static const char *const rlamc_keys[] = {
+      CONTRIBUTE_KEY_ENABLED,
+      CONTRIBUTE_KEY_RLAMC_DEPTH,
+      CONTRIBUTE_KEY_RLAMC_PRE_ENDGAME,
+      CONTRIBUTE_KEY_RLAMC_LEVELS,
+  };
+  const char *what = CONTRIBUTE_KEY_RLAMC ".";
+  bool pre_endgame = true;
+  if (!contribute_exact_keys(rlamc, rlamc_keys,
+                             sizeof(rlamc_keys) / sizeof(rlamc_keys[0]),
+                             CONTRIBUTE_KEY_RLAMC, error_stack) ||
+      !contribute_read_int(rlamc, CONTRIBUTE_KEY_RLAMC_DEPTH, what, 1,
+                           RLAMC_MAX_DEPTH, &args.depth, error_stack) ||
+      !contribute_read_bool(rlamc, CONTRIBUTE_KEY_RLAMC_PRE_ENDGAME, what,
+                            &pre_endgame, error_stack)) {
+    return false;
+  }
+  // One level object per level of search, as the CLI takes at most one value
+  // per level; stated in full here, so exactly depth of them.
+  const JsonValue *levels = json_object_get(rlamc, CONTRIBUTE_KEY_RLAMC_LEVELS);
+  if (!json_is_array(levels) || json_array_length(levels) != args.depth) {
+    contribute_push_invalid(what, CONTRIBUTE_KEY_RLAMC_LEVELS, error_stack);
+    return false;
+  }
+  for (int level_idx = 0; level_idx < args.depth; level_idx++) {
+    if (!contribute_read_rlamc_level(json_array_get(levels, level_idx),
+                                     level_idx, &args.levels[level_idx],
+                                     error_stack)) {
+      return false;
+    }
+  }
+  // As config_load_rlamc_option fills them: each level past the last stated
+  // takes the last's settings (no search reads them), and -rlamcpeg's one
+  // value is every level's, though only the first level reads it.
+  for (int level_idx = args.depth; level_idx < RLAMC_MAX_DEPTH; level_idx++) {
+    args.levels[level_idx] = args.levels[args.depth - 1];
+  }
+  for (int level_idx = 0; level_idx < RLAMC_MAX_DEPTH; level_idx++) {
+    args.levels[level_idx].pre_endgame = pre_endgame;
+  }
+  *rlamc_args = args;
+  return true;
+}
+
+// Applies a simulating player's sim_finish, lamc and rlamc, on top of the
+// reset's "off": all three required (contribute_required_simmer_keys), each
+// value in the range the CLI's option for it accepts. Nothing is applied
+// unless all of them are valid.
+static void config_contribute_apply_rollout_search(Config *config,
+                                                   const JsonValue *player,
+                                                   int player_index,
+                                                   ErrorStack *error_stack) {
+  const bool p1 = player_index == 0;
+  bool sim_finish = false;
+  bool lamc_enabled = false;
+  LamcArgs lamc_args = p1 ? config->p1_lamc_args : config->p2_lamc_args;
+  RlamcArgs rlamc_args;
+  if (!contribute_read_bool(player, CONTRIBUTE_KEY_SIM_FINISH, "", &sim_finish,
+                            error_stack) ||
+      !contribute_read_lamc(json_object_get(player, CONTRIBUTE_KEY_LAMC),
+                            &lamc_enabled, &lamc_args, error_stack) ||
+      !contribute_read_rlamc(json_object_get(player, CONTRIBUTE_KEY_RLAMC),
+                             &rlamc_args, error_stack)) {
+    return;
+  }
+  *(p1 ? &config->p1_sim_finish : &config->p2_sim_finish) = sim_finish;
+  *(p1 ? &config->p1_sim_lamc : &config->p2_sim_lamc) = lamc_enabled;
+  *(p1 ? &config->p1_lamc_args : &config->p2_lamc_args) = lamc_args;
+  *(p1 ? &config->p1_sim_rlamc : &config->p2_sim_rlamc) = rlamc_args;
 }
 
 // Applies a player's endgame and pre-endgame settings, on top of the reset's
@@ -13669,6 +14294,14 @@ void config_contribute_apply_player_settings(Config *config,
         json_get_double_or(player, CONTRIBUTE_KEY_UTILITY_SPREAD_SCALE, 1.0);
   }
 
+  if (*sim_plies > 0) {
+    config_contribute_apply_rollout_search(config, player, player_index,
+                                           error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+  }
+
   config_contribute_apply_solver_settings(config, player, player_index,
                                           error_stack);
 }
@@ -13690,7 +14323,13 @@ void config_contribute_apply_player_settings(Config *config,
 //   rather than one, which changes what a sampled simulation plays (a games
 //   or game_pairs request states its mode, applied after this by
 //   config_contribute_apply_threading_mode);
-// - small plays are the endgame's move list shape, not a ranked list.
+// - small plays are the endgame's move list shape, not a ranked list;
+// - the rollout finish, LAMC and RLAMC change what a simulation plays (the
+//   opening-rack analysis states its player's, copied across by
+//   config_contribute_use_player_settings_for_analysis);
+// - autoplay's static opening changes every game's early moves (a games or
+//   game_pairs request states it, applied after this by
+//   config_contribute_apply_autoplay_static_bag).
 //
 // print_interval and print_boards are cosmetic, but a leftover one prints
 // simulation progress, or every game's boards, into a contributor's terminal.
@@ -13711,12 +14350,22 @@ void config_contribute_reset_shared_settings(Config *config) {
   config->sim_bag_cycle = true;
   config->sim_census_rollout = false;
   config->sim_census_rollout_auto = false;
-  // Off for the reason config_contribute_reset_player_settings gives, as is
-  // autoplay's static opening, which no request states either.
+  // Off for the reason config_contribute_reset_player_settings gives, until
+  // the opening-rack analysis copies its player's across
+  // (config_contribute_use_player_settings_for_analysis); and autoplay's
+  // static opening off until a games or game_pairs request's
+  // autoplay_static_bag says otherwise
+  // (config_contribute_apply_autoplay_static_bag).
   config->sim_finish = false;
   config->sim_lamc = false;
+  config_lamc_args_set_defaults(&config->lamc_args);
   rlamc_args_set_defaults(&config->sim_rlamc);
   config->autoplay_static_bag = 0;
+  // Inference carry-over is on by default in MAGPIE, and no request states
+  // it: every birdtest job so far was played by builds without it, so a build
+  // that carried over would play the same task differently from the rest of
+  // the fleet. Off until birdtest states it.
+  config->inference_carry = false;
 }
 
 // Applies the run-wide settings a task request states, on top of
@@ -13757,6 +14406,85 @@ void config_contribute_apply_run_settings(Config *config,
     return;
   }
   config->cutoff = convert_user_cutoff_to_cutoff(user_cutoff);
+}
+
+// Applies a games or game_pairs request's autoplay_static_bag (-apstaticbag),
+// on top of the 0 config_contribute_reset_shared_settings sets. Required, in
+// the range -apstaticbag accepts.
+void config_contribute_apply_autoplay_static_bag(Config *config,
+                                                 const JsonValue *request,
+                                                 ErrorStack *error_stack) {
+  static const char *const keys[] = {CONTRIBUTE_KEY_AUTOPLAY_STATIC_BAG};
+  int static_bag = 0;
+  if (!contribute_require_keys(request, keys, 1, "games request",
+                               error_stack) ||
+      !contribute_read_int(request, CONTRIBUTE_KEY_AUTOPLAY_STATIC_BAG, "", 0,
+                           CONFIG_MAX_AUTOPLAY_STATIC_BAG, &static_bag,
+                           error_stack)) {
+    return;
+  }
+  config->autoplay_static_bag = static_bag;
+}
+
+// Applies a games or game_pairs request's opening books, after both players'
+// resets, each of which unloads the book and turns its player's off. Each
+// player may state `opening_book`, the book it opens each game with; null or
+// absent is none. The claim must pin the book's bytes (expected_data, role
+// "book"), which were checked before the task started: a book it does not pin
+// is one nothing checked, and the task is refused. MAGPIE loads one book, so
+// two players with a book name the same one. Whether it was made for the
+// task's game, autoplay checks when it starts.
+void config_contribute_apply_opening_books(Config *config,
+                                           const JsonValue *player1,
+                                           const JsonValue *player2,
+                                           const ContributeState *state,
+                                           ErrorStack *error_stack) {
+  const JsonValue *players[2] = {player1, player2};
+  bool use_book[2] = {false, false};
+  const char *name = NULL;
+  for (int player_index = 0; player_index < 2; player_index++) {
+    const JsonValue *value =
+        json_object_get(players[player_index], CONTRIBUTE_KEY_OPENING_BOOK);
+    if (!value || json_is_null(value)) {
+      continue;
+    }
+    const char *book = json_get_string_or_null(players[player_index],
+                                               CONTRIBUTE_KEY_OPENING_BOOK);
+    if (!book || !data_filepaths_is_safe_name(book)) {
+      error_stack_push(error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+                       string_duplicate("server sent an invalid opening_book"));
+      return;
+    }
+    if (name && !strings_equal(name, book)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+          get_formatted_string("server sent players with two opening books, "
+                               "%.40s and %.40s, and MAGPIE plays one",
+                               name, book));
+      return;
+    }
+    if (!contribute_expects_file(state, "book", book)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+          get_formatted_string("server sent the opening book %.40s without "
+                               "pinning its bytes in expected_data",
+                               book));
+      return;
+    }
+    name = book;
+    use_book[player_index] = true;
+  }
+  if (name) {
+    OpeningBook *book =
+        opening_book_create(config->data_paths, name, error_stack);
+    if (!book) {
+      return;
+    }
+    config_unload_opening_book(config);
+    config->opening_book = book;
+  }
+  config->p1_use_book = use_book[0];
+  config->p2_use_book = use_book[1];
 }
 
 // A games or game_pairs task's multi-threading mode, from its request's
@@ -13827,6 +14555,15 @@ void config_contribute_use_player_settings_for_analysis(Config *config,
       p1 ? config->p1_utility_w_spread : config->p2_utility_w_spread;
   config->utility_spread_scale =
       p1 ? config->p1_utility_spread_scale : config->p2_utility_spread_scale;
+  config->sim_finish = p1 ? config->p1_sim_finish : config->p2_sim_finish;
+  config->sim_lamc = p1 ? config->p1_sim_lamc : config->p2_sim_lamc;
+  config->lamc_args = p1 ? config->p1_lamc_args : config->p2_lamc_args;
+  config->sim_rlamc = p1 ? config->p1_sim_rlamc : config->p2_sim_rlamc;
+  // The player states its per-play minimum and time limit, so RLAMC's own
+  // defaults for unset ones do not replace them here either
+  // (config_contribute_reset_player_settings).
+  config->min_play_iterations_set = true;
+  config->time_limit_set = true;
   // An opening rack has no previous play, so there is nothing to infer from.
   // Left on, impl_sim infers from config->game_history -- which is not reset
   // by the executor, and holds whatever game the contributor last loaded.
@@ -13968,6 +14705,15 @@ static char *config_contribute_games(Config *config, const JsonValue *request,
     return NULL;
   }
   config_contribute_apply_threading_mode(config, request, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return NULL;
+  }
+  config_contribute_apply_autoplay_static_bag(config, request, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return NULL;
+  }
+  config_contribute_apply_opening_books(config, player1, player2, state,
+                                        error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
   }
@@ -14324,6 +15070,13 @@ static char *config_contribute_opening_rack(Config *config,
   }
 
   const JsonValue *player = json_object_get(request, CONTRIBUTE_KEY_PLAYER);
+  // A book would answer the racks instead of analysing them, and books are
+  // made from these analyses: birdtest refuses a player with one for this job
+  // type, and so does this, before loading anything.
+  if (!contribute_refuse_keys(player, contribute_no_book_keys, 1,
+                              "opening-rack player", error_stack)) {
+    return NULL;
+  }
   const char *p1_lexicon =
       json_get_string_or_null(player, CONTRIBUTE_KEY_PLAYER_LEXICON);
 
@@ -14512,6 +15265,13 @@ static char *config_contribute_leave_gen(Config *config,
   // never loaded: the bot plays with the KLV fetched below, whose values are
   // what the task is measuring.
   const JsonValue *player = json_object_get(request, CONTRIBUTE_KEY_PLAYER);
+  // Nor does a leave bot open with a book, which would put the book's plays
+  // in place of the ones whose leaves are measured: refused before anything
+  // loads, as birdtest refuses it.
+  if (!contribute_refuse_keys(player, contribute_no_book_keys, 1,
+                              "leave_generation player", error_stack)) {
+    return NULL;
+  }
   // The wordmap is used as far as this machine has room.
   ContributeTablePlayer table_player =
       contribute_table_player(player, lexicon, /*rit_allowed=*/false);
@@ -14788,6 +15548,29 @@ void config_destroy_for_contribute(Config *task_config) {
   config_destroy(task_config);
 }
 
+// Points the task config at the data paths the claimed task runs with: the
+// contributor's own, or -- when a file the job pins was fetched from the
+// server -- the directory it was fetched into and then the contributor's
+// (contribute_verify_expected_data). They change from one job to the next.
+//
+// What is in memory is kept or dropped by the file it would be read from now
+// (config_contribute_evict_changed_data, and the same for the distribution
+// and the layout), so data whose name resolves to another file under the new
+// paths is read again. The win percentage table is the one thing held by
+// name alone, so it is dropped here.
+static void config_contribute_use_data_paths(Config *task_config,
+                                             const char *data_paths) {
+  if (strings_equal(task_config->data_paths, data_paths)) {
+    return;
+  }
+  free(task_config->data_paths);
+  task_config->data_paths = string_duplicate(data_paths);
+  autoplay_results_set_data_paths(task_config->autoplay_results,
+                                  task_config->data_paths);
+  win_pct_destroy(task_config->win_pcts);
+  task_config->win_pcts = NULL;
+}
+
 bool config_contribute_execute(Config *task_config, const char *job_type,
                                const JsonValue *request, int threads,
                                ContributeState *state, char **result_json,
@@ -14869,6 +15652,10 @@ void impl_contribute(Config *config, const char *settings_path,
       continue;
     }
 
+    const char *task_data_paths = contribute_get_task_data_paths(state);
+    config_contribute_use_data_paths(
+        task_config,
+        task_data_paths ? task_data_paths : config_get_data_paths(config));
     char *result_json = NULL;
     uint64_t movegens = 0;
     if (!config_contribute_execute(task_config, job_type, request,
@@ -15134,14 +15921,9 @@ exec_mode_t get_exec_mode_type_from_name(const char *exec_mode_str) {
 // LAMC off and rollout finishes on for both players, with LAMC's other
 // settings at their defaults.
 static void config_set_lamc_defaults(Config *config) {
-  lamc_args_set_defaults(&config->lamc_args);
-  ErrorStack *error_stack = error_stack_create();
-  play_feature_parse_set(PLAY_FEATURE_DEFAULT_SET, config->lamc_args.features,
-                         error_stack);
-  if (!error_stack_is_empty(error_stack)) {
-    log_fatal("the default play feature set does not parse");
-  }
-  error_stack_destroy(error_stack);
+  config_lamc_args_set_defaults(&config->lamc_args);
+  config->p1_lamc_args = config->lamc_args;
+  config->p2_lamc_args = config->lamc_args;
   config->sim_lamc = false;
   config->p1_sim_lamc = false;
   config->p2_sim_lamc = false;
@@ -15358,7 +16140,8 @@ static void config_load_rlamc(Config *config, ErrorStack *error_stack) {
 }
 
 // Loads -lamc, the per-player -lamc1 and -lamc2, which default to it, and the
-// LAMC settings the players share.
+// LAMC settings, which set the run-wide ones and both players' alike, as
+// config_load_rlamc does RLAMC's.
 static void config_load_lamc(Config *config, ErrorStack *error_stack) {
   // Loaded into copies and kept only once every value loads, stopping at
   // the first refused value so that the options after it are not reported
@@ -15457,6 +16240,8 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
   config->p1_sim_lamc = p1_sim_lamc;
   config->p2_sim_lamc = p2_sim_lamc;
   config->lamc_args = args;
+  config->p1_lamc_args = args;
+  config->p2_lamc_args = args;
   // A value the user gives is theirs: RLAMC's own defaults no longer apply.
   if (config_get_parg_value(config, ARG_TOKEN_LAMC_ROUNDS, 0) != NULL) {
     config->lamc_max_rounds_set = true;
@@ -15478,8 +16263,9 @@ static void config_load_rollout_search(Config *config,
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  config_load_int(config, ARG_TOKEN_AUTOPLAY_STATIC_BAG, 0, 1000,
-                  &config->autoplay_static_bag, error_stack);
+  config_load_int(config, ARG_TOKEN_AUTOPLAY_STATIC_BAG, 0,
+                  CONFIG_MAX_AUTOPLAY_STATIC_BAG, &config->autoplay_static_bag,
+                  error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -15898,6 +16684,36 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
       return;
     }
     config->eq_margin_inference = double_to_equity(eq_margin_inference_double);
+  }
+
+  config_load_bool(config, ARG_TOKEN_INFERENCE_CARRY, &config->inference_carry,
+                   error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  config_load_bool(config, ARG_TOKEN_INFERENCE_STEER, &config->inference_steer,
+                   error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_int(config, ARG_TOKEN_INFERENCE_STEER_RACKS,
+                  INFERENCE_STEER_MIN_RACKS, INFERENCE_STEER_MAX_RACKS,
+                  &config->inference_steer_racks, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_int(config, ARG_TOKEN_INFERENCE_STEER_ROLLOUTS, 1,
+                  INFERENCE_STEER_MAX_ROLLOUTS,
+                  &config->inference_steer_rollouts, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_int(config, ARG_TOKEN_INFERENCE_STEER_BAG, 1,
+                  INFERENCE_STEER_MAX_MAX_BAG, &config->inference_steer_max_bag,
+                  error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
   }
 
   const char *new_eq_margin_movegen =
@@ -16802,6 +17618,8 @@ typedef struct ConfigRolloutState {
   bool p1_sim_lamc;
   bool p2_sim_lamc;
   LamcArgs lamc_args;
+  LamcArgs p1_lamc_args;
+  LamcArgs p2_lamc_args;
   bool lamc_max_evaluated_set;
   bool lamc_max_rounds_set;
   RlamcArgs sim_rlamc;
@@ -16831,6 +17649,8 @@ static void config_rollout_state_save(const Config *config,
   state->p1_sim_lamc = config->p1_sim_lamc;
   state->p2_sim_lamc = config->p2_sim_lamc;
   state->lamc_args = config->lamc_args;
+  state->p1_lamc_args = config->p1_lamc_args;
+  state->p2_lamc_args = config->p2_lamc_args;
   state->lamc_max_evaluated_set = config->lamc_max_evaluated_set;
   state->lamc_max_rounds_set = config->lamc_max_rounds_set;
   state->sim_rlamc = config->sim_rlamc;
@@ -16860,6 +17680,8 @@ static void config_rollout_state_restore(Config *config,
   config->p1_sim_lamc = state->p1_sim_lamc;
   config->p2_sim_lamc = state->p2_sim_lamc;
   config->lamc_args = state->lamc_args;
+  config->p1_lamc_args = state->p1_lamc_args;
+  config->p2_lamc_args = state->p2_lamc_args;
   config->lamc_max_evaluated_set = state->lamc_max_evaluated_set;
   config->lamc_max_rounds_set = state->lamc_max_rounds_set;
   config->sim_rlamc = state->sim_rlamc;
@@ -18236,7 +19058,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_HELP, "help", 0, 1, help, generic, false);
   cmd(ARG_TOKEN_VERSION, "version", 0, 0, version, generic, false);
   cmd(ARG_TOKEN_BUILDERS, "builders", 0, 0, builders, generic, false);
-  cmd(ARG_TOKEN_DATA, "data", 1, 2, data, generic, false);
+  cmd(ARG_TOKEN_DATA, "data", 1, 3, data, generic, false);
   cmd(ARG_TOKEN_SET, "setoptions", 0, 0, noop, generic, false);
   cmd(ARG_TOKEN_CGP, "cgp", 4, 4, load_cgp, generic, false);
   cmd(ARG_TOKEN_LOAD, "load", 1, 1, load_gcg, generic, false);
@@ -18373,6 +19195,11 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_P1_INFERENCE_TEMPERATURES, "inftemps1", 1, 1);
   arg(ARG_TOKEN_P2_INFERENCE_TEMPERATURES, "inftemps2", 1, 1);
   arg(ARG_TOKEN_INFERENCE_MARGIN, "imargin", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_CARRY, "icarry", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_STEER, "isteer", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_STEER_RACKS, "isteerracks", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_STEER_ROLLOUTS, "isteerrollouts", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_STEER_BAG, "isteerbag", 1, 1);
   arg(ARG_TOKEN_MOVEGEN_MARGIN, "mmargin", 1, 1);
   arg(ARG_TOKEN_USE_GAME_PAIRS, "gp", 1, 1);
   arg(ARG_TOKEN_USE_SMALL_PLAYS, "sp", 1, 1);
@@ -18582,6 +19409,11 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->p2_inference_temperature =
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
   config->eq_margin_inference = int_to_equity(CONFIG_DEFAULT_INFERENCE_MARGIN);
+  config->inference_carry = true;
+  config->inference_steer = true;
+  config->inference_steer_racks = INFERENCE_STEER_DEFAULT_RACKS;
+  config->inference_steer_rollouts = INFERENCE_STEER_DEFAULT_ROLLOUTS;
+  config->inference_steer_max_bag = INFERENCE_STEER_DEFAULT_MAX_BAG;
   config->eq_margin_movegen = int_to_equity(CONFIG_DEFAULT_EQ_MARGIN);
   config->min_play_iterations = CONFIG_DEFAULT_MIN_PLAY_ITERATIONS;
   config->max_iterations = CONFIG_DEFAULT_MAX_ITERATIONS;
@@ -18727,6 +19559,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->endgame_tt_bingo_bonus = config->bingo_bonus;
   config->sim_results = sim_results_create(config->cutoff);
   config->inference_results = inference_results_create(NULL);
+  config->inference_carry_tables = inference_carry_create();
   config->endgame_results = endgame_results_create();
   config->autoplay_results = autoplay_results_create();
   config->conversion_results = conversion_results_create();
@@ -18765,6 +19598,7 @@ void config_destroy(Config *config) {
   free(config->added_moves_new);
   sim_results_destroy(config->sim_results);
   inference_results_destroy(config->inference_results);
+  inference_carry_destroy(config->inference_carry_tables);
   endgame_results_destroy(config->endgame_results);
   peg_checkpoint_destroy(config->peg_checkpoint);
   board_destroy(config->peg_outcomes_board);
@@ -19477,6 +20311,26 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
             config, sb, arg_token,
             equity_to_double(config->p2_inference_temperature));
       }
+      break;
+    case ARG_TOKEN_INFERENCE_CARRY:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->inference_carry);
+      break;
+    case ARG_TOKEN_INFERENCE_STEER:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->inference_steer);
+      break;
+    case ARG_TOKEN_INFERENCE_STEER_RACKS:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->inference_steer_racks);
+      break;
+    case ARG_TOKEN_INFERENCE_STEER_ROLLOUTS:
+      config_add_int_setting_to_string_builder(
+          config, sb, arg_token, config->inference_steer_rollouts);
+      break;
+    case ARG_TOKEN_INFERENCE_STEER_BAG:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->inference_steer_max_bag);
       break;
     case ARG_TOKEN_INFERENCE_MARGIN:
       if (config->eq_margin_inference !=

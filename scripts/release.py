@@ -67,6 +67,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REMOTE = "origin"
+# Where the release files are published, for the notes' download links.
+GITHUB_REPOSITORY = "jvc56/MAGPIE"
 MAIN = "main"
 VERSION_FILE = "src/impl/config.c"
 VERSION_DEFINE = re.compile(r'^#define MAGPIE_VERSION "(.*)"$', re.MULTILINE)
@@ -160,7 +162,7 @@ def release_files(version: str) -> List[str]:
         f"magpie-{version}-linux-x64.tar.gz",
         f"magpie-{version}-linux-arm64.tar.gz",
     ]
-    return files + [f"{file_name}.sha256" for file_name in files]
+    return files
 
 
 def remote_tags() -> Dict[str, str]:
@@ -298,7 +300,16 @@ def changes_since(previous_tag: str, tag: str, commit: str) -> str:
     return "\n".join(lines)
 
 
+def download_link(version: str, file_name: str, label: str) -> str:
+    """A Markdown link to one of a release's files, as GitHub serves it."""
+    url = f"https://github.com/{GITHUB_REPOSITORY}/releases/download/{tag_of(version)}/{file_name}"
+    return f"[{label}]({url})"
+
+
 def template_notes(version: str, changes: str) -> str:
+    def link(suffix: str, label: str) -> str:
+        return download_link(version, f"magpie-{version}-{suffix}", label)
+
     return f"""\
 MAGPIE {version} for Windows, macOS and Linux.
 
@@ -308,13 +319,21 @@ MAGPIE {version} for Windows, macOS and Linux.
 
 ## Downloads
 
-| System | Installer | Single executable |
-| --- | --- | --- |
-| Windows x64 or ARM | `magpie-{version}-windows-setup.exe` | `magpie-{version}-windows-x64.exe`, `magpie-{version}-windows-arm64.exe` |
-| macOS, Apple silicon or Intel | `magpie-{version}-macos.pkg` | `magpie-{version}-macos-universal.zip` |
-| Linux x64 or ARM | | `magpie-{version}-linux-x64.tar.gz`, `magpie-{version}-linux-arm64.tar.gz` |
+### Windows (x64 or ARM)
 
-Each file has a `.sha256` beside it. On first run, MAGPIE offers to download its data (about 195 MB).
+- Installer: {link("windows-setup.exe", "magpie-" + version + "-windows-setup.exe")}
+- Single executable: {link("windows-x64.exe", "x64")}, {link("windows-arm64.exe", "ARM")}
+
+### macOS (Apple silicon or Intel)
+
+- Installer: {link("macos.pkg", "magpie-" + version + "-macos.pkg")}
+- Single executable: {link("macos-universal.zip", "magpie-" + version + "-macos-universal.zip")}
+
+### Linux
+
+- Single executable: {link("linux-x64.tar.gz", "x64")}, {link("linux-arm64.tar.gz", "ARM")}
+
+On first run, MAGPIE offers to download its data (about 340 MB). Opening books are a separate download: `data fetch book <lexicon>`.
 
 The files are not code-signed, so Windows and macOS ask you to confirm the first run. The README's Windows, macOS and Linux sections have the steps.
 """

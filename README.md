@@ -105,20 +105,6 @@ To run it from a terminal, open PowerShell or Command Prompt in its folder and
 run `.\magpie-<version>-windows-x64.exe`, with commands as arguments if you
 like.
 
-<details>
-<summary>Checking the download (optional)</summary>
-
-Checking the download is optional. Every file is published with a `.sha256`
-file beside it. In PowerShell:
-
-```
-Get-FileHash .\magpie-<version>-windows-x64.exe -Algorithm SHA256
-```
-
-The hash printed must match the one in the `.sha256` file.
-
-</details>
-
 ### macOS
 
 macOS 11 or later, on Apple silicon or Intel, runs MAGPIE as one universal
@@ -151,16 +137,7 @@ run, MAGPIE offers to download its data into `~/.magpie/data`.
    `~/.magpie/data`: answer `y`.
 
 <details>
-<summary>Checking the download (optional), and uninstalling</summary>
-
-Checking the download is optional. Every file is published with a `.sha256`
-file beside it. In Terminal:
-
-```
-shasum -a 256 magpie-<version>-macos-universal.zip
-```
-
-The hash printed must match the one in the `.sha256` file.
+<summary>Uninstalling</summary>
 
 To uninstall the `.pkg`, run `sudo rm -rf /usr/local/magpie /usr/local/bin/magpie`
 and `sudo pkgutil --forget com.github.jvc56.magpie`, plus `rm -rf ~/.magpie` to
@@ -183,18 +160,6 @@ Fedora 36 and newer), runs MAGPIE as one executable without building it.
    into the first: answer `y`. The download uses libcurl (`libcurl.so.4`), which
    most systems have; without it, run `./download_data.sh` from a clone of this
    repository instead.
-
-<details>
-<summary>Checking the download (optional)</summary>
-
-Checking the download is optional. Every file is published with a `.sha256`
-file beside it:
-
-```
-sha256sum -c magpie-<version>-linux-x64.tar.gz.sha256
-```
-
-</details>
 
 ### Compile from source
 
@@ -227,12 +192,19 @@ A browser version of MAGPIE runs at
 ### Data on first run
 
 MAGPIE's data (lexica, leaves, board layouts, letter distributions and win
-percentage tables) is a separate, versioned download of about 195 MB. The
+percentage tables) is a separate, versioned download of about 340 MB. The
 released executables offer to download it on first run, and `data fetch`
 downloads or updates it at any time:
 
 ```
 magpie> data fetch
+```
+
+The opening books are too big for it, so each is its own download, which
+`data fetch book` makes (CSW24's is 632 MB, and 1.3 GB unpacked):
+
+```
+magpie> data fetch book CSW24
 ```
 
 The first time you use
@@ -917,8 +889,9 @@ This directory holds the opening books, from birdtest's simulations of every
 full rack on the empty board: `<lexicon>.obk`, the opening book that `-obook`
 loads for `rgs` and autoplay's `-book`, with each rack's top plays and their
 pooled statistics. `data fetch` and `download_data.sh` leave the books out for
-their size; `./download_data.sh --book` downloads them from MAGPIE-DATA's
-releases and checks them. `convert pooled2book <lexicon>` builds a book from
+their size; `data fetch book <lexicon>` (every book without a lexicon) and
+`./download_data.sh --book` download them from MAGPIE-DATA's releases and
+check them. `convert pooled2book <lexicon>` builds a book from
 `<lexicon>.pooled.jsonl`, the pooled simulation results.
 
 ### pegcharts

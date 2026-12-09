@@ -9,13 +9,27 @@ set -e
 DATA_VERSION="20260925"
 TESTDATA_VERSION="20260101"
 
+# The MAGPIE-DATA commit to download from: data fetch's DATA_FETCH_COMMIT, in
+# src/impl/data_fetch.h, which CI checks it matches. MAGPIE-DATA rebuilds a
+# data version in place, so a commit, unlike its main branch, always gives the
+# data this MAGPIE was pinned to.
+DATA_COMMIT="3b1623500183f37d7b2374a8532ea3c93ae915cf"
+
 # GitHub repository details
 REPO_OWNER="jvc56"
 REPO_NAME="MAGPIE-DATA"
-BRANCH="main"
 
 # Base URL for raw files
-BASE_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}/raw/${BRANCH}/versioned-tarballs"
+BASE_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}/raw/${DATA_COMMIT}/versioned-tarballs"
+
+# Base URL for release assets, such as the opening books
+RELEASE_BASE_URL="${MAGPIE_RELEASE_BASE_URL:-https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download}"
+
+# The opening books, each a gzipped .obk attached to a MAGPIE-DATA release:
+# lexicon, release tag, sha256 of the .obk.gz, sha256 of the .obk.
+OPENING_BOOKS=(
+    "CSW24 book-CSW24-20261206 289b870c0ce57d461f2ce67287db8691a058b3f9608c70eb526f522b1ca5eb6d 009265ae35d60012bf4b49c956391112b1034dd9234d15044a8ee7cd8916f888"
+)
 
 # Base URL for release assets, such as the opening books
 RELEASE_BASE_URL="${MAGPIE_RELEASE_BASE_URL:-https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download}"

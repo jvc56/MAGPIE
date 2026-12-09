@@ -72,6 +72,14 @@ typedef struct AutoplayArgs {
   // PATPendingObservation.
   int pat_label_plies;
   bool use_game_pairs;
+  // Whether the players' inferences carry over between an opponent's turns
+  // (see inference_carry.h).
+  bool inference_carry;
+  // Sim steering of the players' inferences (see inference_steer.h): the
+  // racks sampled, or 0 for none, and the rollouts of each play.
+  int inference_steer_racks;
+  int inference_steer_rollouts;
+  int inference_steer_max_bag;
   bool human_readable;
   bool print_boards;
   // Whether the run ends by printing its results. Off for a contribute task,

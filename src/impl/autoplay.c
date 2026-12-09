@@ -24,6 +24,7 @@
 #include "../ent/game.h"
 #include "../ent/game_timer.h"
 #include "../ent/inference_args.h"
+#include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_temperatures.h"
 #include "../ent/klv.h"
@@ -848,6 +849,10 @@ typedef struct GameRunner {
   // Used for inference args in autoplay with
   // inference
   Game *game_one_move_behind;
+  // The carry-over of this game's inferences, or NULL when no player infers
+  // or carry-over is off. Reset when the game starts, and a player's table
+  // is dropped when a play of theirs goes by that no inference saw.
+  InferenceCarry *inference_carry;
   Move previous_move;
   Move play_chooser_move;
   // PAT training (AUTOPLAY_TYPE_PAT_GEN): observations
@@ -888,8 +893,14 @@ GameRunner *game_runner_create(AutoplayWorker *autoplay_worker) {
       cross_set_cache_create(CROSS_SET_CACHE_INDEX_BITS);
   game_set_cross_set_cache(game_runner->game, game_runner->cross_set_cache);
   game_runner->game_one_move_behind = NULL;
-  if (args->p1_sim_args.use_inference || args->p2_sim_args.use_inference) {
+  game_runner->inference_carry = NULL;
+  if (args->p1_sim_args.use_inference || args->p2_sim_args.use_inference ||
+      args->play_chooser_strategies[0].sim_use_inference ||
+      args->play_chooser_strategies[1].sim_use_inference) {
     game_runner->game_one_move_behind = game_create(args->game_args);
+    if (args->inference_carry) {
+      game_runner->inference_carry = inference_carry_create();
+    }
   }
   game_runner->pair_game_number =
       0; // Will be set in game_runner_start if using pairs
@@ -912,6 +923,7 @@ void game_runner_destroy(GameRunner *game_runner) {
   game_destroy(game_runner->game);
   cross_set_cache_destroy(game_runner->cross_set_cache);
   game_destroy(game_runner->game_one_move_behind);
+  inference_carry_destroy(game_runner->inference_carry);
   free(game_runner);
 }
 
@@ -957,6 +969,9 @@ void game_runner_start(AutoplayWorker *autoplay_worker, GameRunner *game_runner,
     game_seed(game_one_move_behind, iter_output->seed);
     game_set_starting_player_index(game_one_move_behind, starting_player_index);
     draw_starting_racks(game_one_move_behind);
+  }
+  if (game_runner->inference_carry) {
+    inference_carry_reset(game_runner->inference_carry);
   }
 
   game_runner->turn_number = 0;
@@ -1050,6 +1065,10 @@ const Move *game_runner_get_top_simming_move(AutoplayWorker *autoplay_worker,
     infer_args->temperature = temperature;
     infer_args->temperatures[0] = temperatures[0];
     infer_args->temperatures[1] = temperatures[1];
+    infer_args->carry = game_runner->inference_carry;
+    infer_args->steer_racks = autoplay_worker->args.inference_steer_racks;
+    infer_args->steer_rollouts = autoplay_worker->args.inference_steer_rollouts;
+    infer_args->steer_max_bag = autoplay_worker->args.inference_steer_max_bag;
     if (move_get_type(&game_runner->previous_move) ==
         GAME_EVENT_TILE_PLACEMENT_MOVE) {
       infer_args->target_move = &game_runner->previous_move;
@@ -1145,6 +1164,11 @@ static const Move *game_runner_choose_best_move(AutoplayWorker *autoplay_worker,
   }
   PlayChooser *play_chooser = game_runner->play_choosers[player_on_turn_index];
   if (play_chooser != NULL) {
+    if (game_runner->game_one_move_behind && game_runner->turn_number > 0) {
+      play_chooser_set_previous_move(play_chooser,
+                                     game_runner->game_one_move_behind,
+                                     &game_runner->previous_move);
+    }
     game_timer_start_turn(&game_runner->game_timer, player_on_turn_index);
     play_chooser_choose_move(play_chooser, game_runner->game,
                              &game_runner->play_chooser_move,
@@ -1265,8 +1289,13 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
     // Set the rack to the rare leave
     rack_copy(player_rack, &rare_rack_or_move_leave);
 
+    // The forced rack's move is not the one played, so an inference made
+    // for it must leave the carry-over to the inference for the real rack.
+    InferenceCarry *inference_carry = game_runner->inference_carry;
+    game_runner->inference_carry = NULL;
     const Move *forced_move =
         game_runner_get_best_move(autoplay_worker, game_runner);
+    game_runner->inference_carry = inference_carry;
     // A forced rack is under no obligation to have a legal play, and a
     // pass's equity is a sentinel value that can't be recorded, so passes
     // are skipped entirely here. This is more likely than usual when
@@ -1358,6 +1387,14 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
       simmed_this_turn && sim_args_for_player->use_inference &&
       game_runner->turn_number > 0 &&
       move_get_type(&game_runner->previous_move) != GAME_EVENT_PASS;
+  if (game_runner->inference_carry && !inferred_this_turn &&
+      game_runner->turn_number > 0 &&
+      move_get_type(&game_runner->previous_move) != GAME_EVENT_PASS) {
+    // The opponent's play went by without an inference, so their table is
+    // of the play before it and no longer applies.
+    inference_carry_break(game_runner->inference_carry,
+                          1 - game_get_player_on_turn_index(game_runner->game));
+  }
   // The move list holds the candidates this turn; it is reused next turn, so a
   // recorder that keeps them must copy.
   autoplay_results_add_move(

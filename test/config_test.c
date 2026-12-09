@@ -4227,7 +4227,21 @@ static void test_config_inference_temperature(void) {
   config_destroy(config);
 }
 
+// `data fetch` takes a base URL, and `data fetch book` a book's name, which
+// must be one data fetch knows: anything else is refused before any download.
+static void test_config_data_fetch_arguments(void) {
+  Config *config = config_create_or_die("set -lex CSW21");
+  assert_config_exec_status(config, "data fetch book CSW99",
+                            ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG);
+  assert_config_exec_status(config, "data fetch http://127.0.0.1:9 extra",
+                            ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG);
+  assert_config_exec_status(config, "data save",
+                            ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG);
+  config_destroy(config);
+}
+
 void test_config(void) {
+  test_config_data_fetch_arguments();
   test_config_inference_temperature();
   test_game_display();
   test_narrow_glyphs();

@@ -1,9 +1,13 @@
 #include "render_analysis.h"
 
 #include "../src/def/letter_distribution_defs.h"
+#include "../src/def/rack_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/game.h"
+#include "../src/ent/klv.h"
 #include "../src/ent/letter_distribution.h"
+#include "../src/ent/player.h"
+#include "../src/ent/rack.h"
 #include "../src/ent/sim_results.h"
 #include "../src/impl/endgame.h"
 #include "analysis_rows.h"
@@ -14,6 +18,7 @@
 #include "render_view.h"
 #include "theme.h"
 #include "tui_ui_types.h"
+#include "turn_inference.h"
 #include <limits.h>
 #include <notcurses/notcurses.h>
 #include <stdatomic.h>
@@ -44,17 +49,15 @@ enum {
   ADJUSTMENT_GAP_W = 1,
   // Gap between the move text and the leave column.
   LEAVE_GAP_L = 2,
-  // The inference summary's three lines and the rule under them, and
-  // the fewest candidate rows the panel keeps below it.
-  INFERENCE_BLOCK_ROWS = 4,
+  // The fewest candidate rows the panel keeps below the inference summary
+  // and its rule.
   INFERENCE_MIN_LIST_ROWS = 4,
   // At most this many letters listed as over- and as underrepresented.
   INFERENCE_MAX_LETTERS = 5,
+  // Width of the label that leads each group of the inference summary's
+  // rows ("Kept:", "Threw:", "Bag:"), with the space after it.
+  INFERENCE_LABEL_W = 7,
 };
-
-// A letter is over- or underrepresented on the inferred leave when its
-// expected count differs from a random leave's by at least this much.
-static const double INFERENCE_LETTER_DELTA_MIN = 0.1;
 
 // Rendered width of a move: the panel draws moves with hide_parens, so
 // parentheses take no cells.
@@ -1485,123 +1488,249 @@ static bool put_clipped(struct ncplane *plane, int row, int *col, int right,
   return true;
 }
 
-// Lists, after `label`, up to INFERENCE_MAX_LETTERS letters whose
-// inferred count most exceeds a random leave's (`sign` 1) or falls
-// short of it (`sign` -1), as "E+0.8". Returns whether any were listed.
-static bool put_letter_deltas(struct ncplane *plane, const Theme *theme,
-                              const LetterDistribution *ld,
-                              const TuiInferenceSummary *summary, int sign,
-                              const char *label, int row, int *col, int right) {
-  const int ld_size = ld_get_size(ld);
-  bool listed[MAX_ALPHABET_SIZE] = {false};
-  bool any = false;
-  for (int listed_count = 0; listed_count < INFERENCE_MAX_LETTERS;
-       listed_count++) {
-    int best_ml = -1;
-    double best_delta = INFERENCE_LETTER_DELTA_MIN;
-    for (int ml = 0; ml < ld_size; ml++) {
-      const double delta =
-          sign * (summary->letter_mean[ml] - summary->letter_random[ml]);
-      if (!listed[ml] && delta >= best_delta) {
-        best_ml = ml;
-        best_delta = delta;
-      }
-    }
-    if (best_ml < 0) {
-      break;
-    }
-    listed[best_ml] = true;
-    if (!any) {
-      theme_apply_fg(plane, theme->dim_fg);
-      if (!put_clipped(plane, row, col, right, label)) {
-        return false;
-      }
-      any = true;
-    }
-    char *letter = ld_ml_to_hl(ld, (MachineLetter)best_ml);
-    char delta_text[16];
-    (void)snprintf(delta_text, sizeof(delta_text), "%+.1f ", sign * best_delta);
-    theme_apply_fg(plane, theme->fg);
-    ncplane_set_styles(plane, NCSTYLE_BOLD);
-    const bool fit = put_clipped(plane, row, col, right, letter);
-    ncplane_set_styles(plane, 0);
-    free(letter);
-    theme_apply_fg(plane, theme->dim_fg);
-    if (!fit || !put_clipped(plane, row, col, right, delta_text)) {
-      return any;
-    }
+// Writes a chance as a whole percentage, with "<1%" and ">99%" for the
+// chances that would round to a certainty they aren't.
+static void format_chance(double chance, char *out, size_t out_size) {
+  const double percent = chance * 100.0;
+  if (chance > 0.0 && percent < 0.5) {
+    (void)snprintf(out, out_size, "<1%%");
+  } else if (chance < 1.0 && percent >= 99.5) {
+    (void)snprintf(out, out_size, ">99%%");
+  } else {
+    (void)snprintf(out, out_size, "%.0f%%", percent);
   }
-  return any;
 }
 
-// Writes "label value (avg random) " for one of the summary's measures.
+// Lists, after `label`, up to INFERENCE_MAX_LETTERS letters the inference
+// makes more likely (`sign` 1) or less likely (`sign` -1) than a random
+// draw to be among `tiles`, each with its chance of being there, as
+// "E 62%": as many as fit whole before `right`. Returns whether any were
+// written.
+static bool put_letter_chances(struct ncplane *plane, const Theme *theme,
+                               const LetterDistribution *ld,
+                               const TuiInferenceTiles *tiles, int sign,
+                               const char *label, int row, int *col,
+                               int right) {
+  MachineLetter letters[INFERENCE_MAX_LETTERS];
+  const int number_of_letters = tui_inference_tiles_letters(
+      tiles, ld_get_size(ld), sign, INFERENCE_MAX_LETTERS, letters);
+  int letters_written = 0;
+  while (letters_written < number_of_letters) {
+    const MachineLetter ml = letters[letters_written];
+    // The label leads the first letter, and a space each one after it.
+    const char *lead = letters_written == 0 ? label : " ";
+    char *letter = ld_ml_to_hl(ld, ml);
+    char chance[8];
+    format_chance(tiles->letter_chance[ml], chance, sizeof(chance));
+    char chance_text[16];
+    (void)snprintf(chance_text, sizeof(chance_text), " %s", chance);
+    const int lead_width = ncstrwidth(lead, NULL, NULL);
+    const int letter_width = ncstrwidth(letter, NULL, NULL);
+    const int chance_width = ncstrwidth(chance_text, NULL, NULL);
+    const bool fits =
+        lead_width >= 0 && letter_width >= 0 && chance_width >= 0 &&
+        *col + lead_width + letter_width + chance_width - 1 <= right;
+    if (fits) {
+      theme_apply_fg(plane, theme->dim_fg);
+      (void)put_clipped(plane, row, col, right, lead);
+      theme_apply_fg(plane, theme->fg);
+      ncplane_set_styles(plane, NCSTYLE_BOLD);
+      (void)put_clipped(plane, row, col, right, letter);
+      ncplane_set_styles(plane, 0);
+      theme_apply_fg(plane, theme->dim_fg);
+      (void)put_clipped(plane, row, col, right, chance_text);
+    }
+    free(letter);
+    if (!fits) {
+      break;
+    }
+    letters_written++;
+  }
+  return letters_written > 0;
+}
+
+// Writes "label value (avg random)" for one of the summary's measures, both
+// numbers in `format`, after a gap when it isn't the first on a row that
+// starts at `row_start`. Without room for it all, writes it without the
+// random value, or not at all.
 static void put_measure(struct ncplane *plane, const Theme *theme, int row,
-                        int *col, int right, const char *label,
+                        int row_start, int *col, int right, const char *label,
                         const char *format, double value, double random) {
+  char label_text[32];
+  (void)snprintf(label_text, sizeof(label_text), "%s%s",
+                 *col > row_start ? "  " : "", label);
   char value_text[24];
-  char random_text[32];
   (void)snprintf(value_text, sizeof(value_text), format, value);
   char random_value[24];
   (void)snprintf(random_value, sizeof(random_value), format, random);
-  (void)snprintf(random_text, sizeof(random_text), " (avg %s)  ", random_value);
+  char random_text[32];
+  (void)snprintf(random_text, sizeof(random_text), " (avg %s)", random_value);
+  const int label_width = ncstrwidth(label_text, NULL, NULL);
+  const int value_width = ncstrwidth(value_text, NULL, NULL);
+  if (label_width < 0 || value_width < 0 ||
+      *col + label_width + value_width - 1 > right) {
+    return;
+  }
   theme_apply_fg(plane, theme->dim_fg);
-  if (!put_clipped(plane, row, col, right, label)) {
-    return;
-  }
+  (void)put_clipped(plane, row, col, right, label_text);
   theme_apply_fg(plane, theme->fg);
-  if (!put_clipped(plane, row, col, right, value_text)) {
-    return;
-  }
+  (void)put_clipped(plane, row, col, right, value_text);
   theme_apply_fg(plane, theme->dim_fg);
   (void)put_clipped(plane, row, col, right, random_text);
 }
 
-// Draws the inference summary on rows top..top+2, between columns
-// left and right, with a rule on row top+3: what the opponent kept,
-// the letters over- and underrepresented on it, and how its leave
-// value, face value, and vowels compare with a random leave's.
-static void render_inference_block(struct ncplane *plane, const Theme *theme,
-                                   const TuiGameState *state,
-                                   const TuiInferenceSummary *summary, int top,
-                                   int left, int right) {
-  theme_apply_bg(plane, theme->bg);
+// Writes the label of a group of the inference summary's rows at `left`,
+// and returns the column the row's text starts at.
+static int put_inference_label(struct ncplane *plane, const Theme *theme,
+                               int row, int left, int right,
+                               const char *label) {
   int col = left;
-  char racks[16];
-  format_count_compact(summary->racks, racks, sizeof(racks));
-  char header[128];
-  (void)snprintf(header, sizeof(header),
-                 "Inferred: kept %d after %s \xc2\xb7 %s racks", summary->kept,
-                 summary->after_move, racks);
-  theme_apply_fg(plane, summary->target_player_idx == 1 ? theme->on_turn_fg_p2
-                                                        : theme->on_turn_fg);
-  (void)put_clipped(plane, top, &col, right, header);
+  theme_apply_fg(plane, theme->fg);
+  (void)put_clipped(plane, row, &col, right, label);
+  return left + INFERENCE_LABEL_W;
+}
 
-  col = left;
-  if (put_letter_deltas(plane, theme, state->ld, summary, 1, "more ", top + 1,
-                        &col, right)) {
-    (void)put_clipped(plane, top + 1, &col, right, " ");
-  }
-  if (!put_letter_deltas(plane, theme, state->ld, summary, -1, "fewer ",
-                         top + 1, &col, right) &&
-      col == left) {
+// Writes the letters the inference makes more and less likely to be among
+// `tiles`, from `col`.
+static void put_letters_row(struct ncplane *plane, const Theme *theme,
+                            const LetterDistribution *ld,
+                            const TuiInferenceTiles *tiles, int row, int col,
+                            int right) {
+  const bool any_more =
+      put_letter_chances(plane, theme, ld, tiles, 1, "more ", row, &col, right);
+  const bool any_less =
+      put_letter_chances(plane, theme, ld, tiles, -1,
+                         any_more ? "  less " : "less ", row, &col, right);
+  if (!any_more && !any_less) {
     theme_apply_fg(plane, theme->dim_fg);
-    (void)put_clipped(plane, top + 1, &col, right,
-                      "letters as drawn at random");
+    (void)put_clipped(plane, row, &col, right, "letters as drawn at random");
   }
+}
 
-  col = left;
-  put_measure(plane, theme, top + 2, &col, right, "leave ", "%+.1f",
-              summary->leave_value, summary->leave_value_random);
-  put_measure(plane, theme, top + 2, &col, right, "tiles ", "%.1f",
-              summary->face_value, summary->face_value_random);
-  put_measure(plane, theme, top + 2, &col, right, "vowels ", "%.1f",
-              summary->vowels, summary->vowels_random);
+// Writes how `tiles` compare with as many random tiles in their value as a
+// leave, where they have one, their face value, and their vowels, from
+// `col`.
+static void put_tiles_measures_row(struct ncplane *plane, const Theme *theme,
+                                   const TuiInferenceTiles *tiles, int row,
+                                   int col, int right) {
+  const int row_start = col;
+  if (tiles->has_leave_value) {
+    put_measure(plane, theme, row, row_start, &col, right, "leave ", "%+.1f",
+                tiles->leave_value, tiles->leave_value_random);
+  }
+  put_measure(plane, theme, row, row_start, &col, right, "tiles ", "%.1f",
+              tiles->face_value, tiles->face_value_random);
+  put_measure(plane, theme, row, row_start, &col, right, "vowels ", "%.1f",
+              tiles->vowels, tiles->vowels_random);
+}
+
+// Draws the rows of `shown` (see tui_inference_summary_rows) from row `top`
+// down, between columns left and right, with a rule under them, and returns
+// the row of the rule. In order:
+// - what the opponent kept or threw back, how much the move told the
+//   inference, and how it weighed their racks;
+// - for the tiles kept, the letters it makes more and less likely to be
+//   among them, and how their value as a leave, face value, and vowels
+//   compare with a random leave's;
+// - the same for the tiles an exchange threw back;
+// - how a tile of `bag`, the bag the player on turn draws from, compares
+//   with one of `full_bag`.
+// `summary` is the turn's inference, NULL on a turn without one: only the
+// last row does without it. `bag` may be NULL when that row isn't shown.
+static int
+render_inference_block(struct ncplane *plane, const Theme *theme,
+                       const TuiGameState *state,
+                       const TuiInferenceSummary *summary,
+                       const TuiBagSummary *bag, const TuiBagSummary *full_bag,
+                       const bool shown[TUI_NUMBER_OF_INFERENCE_ROWS], int top,
+                       int left, int right) {
+  theme_apply_bg(plane, theme->bg);
+  int row = top;
+  if (summary != NULL && shown[TUI_INFERENCE_ROW_HEADER]) {
+    int col = left;
+    // The header's parts, each written only if it and those before it fit.
+    // " · " is U+00B7 MIDDLE DOT.
+    char header[128];
+    if (summary->kept.count > 0) {
+      (void)snprintf(header, sizeof(header), "Inferred: kept %d after %s",
+                     summary->kept.count, summary->after_move);
+    } else {
+      (void)snprintf(header, sizeof(header), "Inferred: threw %d after %s",
+                     summary->thrown.count, summary->after_move);
+    }
+    theme_apply_fg(plane, summary->target_player_idx == 1 ? theme->on_turn_fg_p2
+                                                          : theme->on_turn_fg);
+    bool header_fits = put_clipped(plane, row, &col, right, header);
+    if (header_fits && summary->telegraphed_bits >= 0.0) {
+      char telegraphed_text[48];
+      (void)snprintf(telegraphed_text, sizeof(telegraphed_text),
+                     " \xc2\xb7 tele %.1f bits", summary->telegraphed_bits);
+      header_fits = put_clipped(plane, row, &col, right, telegraphed_text);
+    }
+    if (header_fits) {
+      char weighing_text[48];
+      if (summary->temperature > 0.0) {
+        (void)snprintf(weighing_text, sizeof(weighing_text),
+                       " \xc2\xb7 temp %.1f", summary->temperature);
+      } else {
+        (void)snprintf(weighing_text, sizeof(weighing_text),
+                       " \xc2\xb7 margin %g", summary->equity_margin);
+      }
+      theme_apply_fg(plane, theme->dim_fg);
+      (void)put_clipped(plane, row, &col, right, weighing_text);
+    }
+    row++;
+  }
+  // A group's label is on its first row shown.
+  const char *kept_label = "Kept:";
+  if (summary != NULL && shown[TUI_INFERENCE_ROW_KEPT_LETTERS]) {
+    put_letters_row(
+        plane, theme, state->ld, &summary->kept, row,
+        put_inference_label(plane, theme, row, left, right, kept_label), right);
+    kept_label = "";
+    row++;
+  }
+  if (summary != NULL && shown[TUI_INFERENCE_ROW_KEPT_MEASURES]) {
+    put_tiles_measures_row(
+        plane, theme, &summary->kept, row,
+        put_inference_label(plane, theme, row, left, right, kept_label), right);
+    row++;
+  }
+  const char *thrown_label = "Threw:";
+  if (summary != NULL && shown[TUI_INFERENCE_ROW_THROWN_LETTERS]) {
+    put_letters_row(
+        plane, theme, state->ld, &summary->thrown, row,
+        put_inference_label(plane, theme, row, left, right, thrown_label),
+        right);
+    thrown_label = "";
+    row++;
+  }
+  if (summary != NULL && shown[TUI_INFERENCE_ROW_THROWN_MEASURES]) {
+    put_tiles_measures_row(
+        plane, theme, &summary->thrown, row,
+        put_inference_label(plane, theme, row, left, right, thrown_label),
+        right);
+    row++;
+  }
+  if (bag != NULL && shown[TUI_INFERENCE_ROW_BAG]) {
+    const int row_start =
+        put_inference_label(plane, theme, row, left, right, "Bag:");
+    int col = row_start;
+    put_measure(plane, theme, row, row_start, &col, right, "value ", "%+.2f",
+                bag->tile_value, full_bag->tile_value);
+    put_measure(plane, theme, row, row_start, &col, right, "vowels ", "%.0f%%",
+                bag->vowel_share * 100.0, full_bag->vowel_share * 100.0);
+    put_measure(plane, theme, row, row_start, &col, right, "points ", "%.2f",
+                bag->tile_face_value, full_bag->tile_face_value);
+    row++;
+  }
 
   theme_apply_fg(plane, theme->dim_fg);
   for (int rule_col = left; rule_col <= right; rule_col++) {
     // ─ (U+2500 BOX DRAWINGS LIGHT HORIZONTAL)
-    ncplane_putstr_yx(plane, top + 3, rule_col, "\xe2\x94\x80");
+    ncplane_putstr_yx(plane, row, rule_col, "\xe2\x94\x80");
   }
+  return row;
 }
 
 void render_analysis_panel(struct ncplane *plane, const Theme *theme,
@@ -1826,15 +1955,41 @@ void render_analysis_panel(struct ncplane *plane, const Theme *theme,
                       (title_width > 0 ? title_width : (int)strlen(title)) + 3;
   // The inference summary goes above the candidates when there's room
   // for both. Its rule then stands in for the top border: the list's
-  // layout starts there, and the header strip can sit on it.
+  // layout starts there, and the header strip can sit on it. With
+  // Inference on, its last row is there on every turn: the bag the player
+  // on turn draws from is the turn's inference's, or, on a turn without
+  // one, a random part of the tiles unseen to them, less the opponent's
+  // rack.
   Layout list_layout = *L;
-  if (inference_entry != NULL &&
-      interior_bottom - interior_top + 1 >=
-          INFERENCE_BLOCK_ROWS + INFERENCE_MIN_LIST_ROWS) {
-    render_inference_block(plane, theme, state,
-                           &inference_entry->inference_summary, interior_top,
-                           interior_left, interior_right);
-    list_layout.analysis_top = interior_top + INFERENCE_BLOCK_ROWS - 1;
+  const TuiInferenceSummary *inference_summary =
+      inference_entry != NULL ? &inference_entry->inference_summary : NULL;
+  TuiBagSummary unseen_bag;
+  const TuiBagSummary *bag = NULL;
+  TuiBagSummary full_bag = {0};
+  if (state->infer && state->game != NULL) {
+    const KLV *klv = player_get_klv(game_get_player(state->game, 0));
+    tui_bag_summary_fill_full(state->ld, klv, &full_bag);
+    if (inference_summary != NULL) {
+      bag = &inference_summary->bag;
+    } else {
+      Rack unseen;
+      const int unseen_tiles = pick_render_unseen(state, &unseen);
+      tui_bag_summary_fill_from_pool(&unseen, unseen_tiles - (RACK_SIZE),
+                                     state->ld, klv, &unseen_bag);
+      bag = &unseen_bag;
+    }
+  }
+  const bool has_bag = bag != NULL && bag->tiles > 0;
+  bool inference_rows_shown[TUI_NUMBER_OF_INFERENCE_ROWS];
+  // Room for the summary's rows: the interior less the rule under them and
+  // the fewest candidate rows.
+  if (tui_inference_summary_rows(inference_summary, has_bag,
+                                 interior_bottom - interior_top -
+                                     INFERENCE_MIN_LIST_ROWS,
+                                 inference_rows_shown) > 0) {
+    list_layout.analysis_top = render_inference_block(
+        plane, theme, state, inference_summary, bag, &full_bag,
+        inference_rows_shown, interior_top, interior_left, interior_right);
     interior_top = list_layout.analysis_top + 1;
     title_end_col = L->analysis_left;
   }

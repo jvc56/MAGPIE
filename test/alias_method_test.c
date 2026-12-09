@@ -18,6 +18,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+enum {
+  // Items in test_alias_method_sample_probabilities.
+  SAMPLE_PROBABILITY_TEST_ITEMS = 8,
+};
+
 typedef struct AliasMethodTestDistEntry {
   const char *rack_str;
   int count;
@@ -339,6 +344,55 @@ static void test_alias_method_exchange_growth(const Config *config) {
   alias_method_destroy(backward);
 }
 
+// The probabilities read back from the tables are the items' shares of the
+// weight, or of the counts without weights. The items here have different
+// counts, which tell them apart once the tables have sorted them.
+static void test_alias_method_sample_probabilities(const Config *config) {
+  const LetterDistribution *ld = config_get_ld(config);
+  const char *rack_strs[SAMPLE_PROBABILITY_TEST_ITEMS] = {
+      "AE", "S", "?Q", "ER", "T", "DEIR", "Z", "QU"};
+  const int counts[SAMPLE_PROBABILITY_TEST_ITEMS] = {3, 5, 1, 2, 4, 7, 9, 6};
+  const double weights[SAMPLE_PROBABILITY_TEST_ITEMS] = {
+      0.25, 40.0, 1e-9, 3.5, 0.0, 12.0, 1.0, 0.004};
+  Rack rack;
+  rack_set_dist_size_and_reset(&rack, ld_get_size(ld));
+  for (int weighted = 0; weighted < 2; weighted++) {
+    AliasMethod *am = alias_method_create();
+    double total = 0.0;
+    for (int item_idx = 0; item_idx < SAMPLE_PROBABILITY_TEST_ITEMS;
+         item_idx++) {
+      rack_set_to_string(ld, &rack, rack_strs[item_idx]);
+      if (weighted) {
+        alias_method_add_weighted_rack(am, &rack, counts[item_idx],
+                                       weights[item_idx]);
+        total += weights[item_idx];
+      } else {
+        alias_method_add_rack(am, &rack, counts[item_idx]);
+        total += counts[item_idx];
+      }
+    }
+    const bool generated = alias_method_generate_tables(am);
+    assert(generated);
+    assert(am->num_items == SAMPLE_PROBABILITY_TEST_ITEMS);
+    double probabilities[SAMPLE_PROBABILITY_TEST_ITEMS];
+    alias_method_get_sample_probabilities(am, probabilities);
+    double probability_sum = 0.0;
+    for (int table_idx = 0; table_idx < SAMPLE_PROBABILITY_TEST_ITEMS;
+         table_idx++) {
+      int item_idx = 0;
+      while (counts[item_idx] != (int)am->items[table_idx].count) {
+        item_idx++;
+      }
+      const double share =
+          (weighted ? weights[item_idx] : (double)counts[item_idx]) / total;
+      assert(fabs(probabilities[table_idx] - share) < 1e-14);
+      probability_sum += probabilities[table_idx];
+    }
+    assert(fabs(probability_sum - 1.0) < 1e-14);
+    alias_method_destroy(am);
+  }
+}
+
 void test_alias_method(void) {
   Config *config =
       config_create_or_die("set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 "
@@ -419,5 +473,6 @@ void test_alias_method(void) {
   test_alias_method_exchange_order_independent(config, false);
   test_alias_method_exchange_order_independent(config, true);
   test_alias_method_exchange_growth(config);
+  test_alias_method_sample_probabilities(config);
   config_destroy(config);
 }
