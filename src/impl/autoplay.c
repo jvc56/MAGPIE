@@ -894,7 +894,9 @@ GameRunner *game_runner_create(AutoplayWorker *autoplay_worker) {
   game_set_cross_set_cache(game_runner->game, game_runner->cross_set_cache);
   game_runner->game_one_move_behind = NULL;
   game_runner->inference_carry = NULL;
-  if (args->p1_sim_args.use_inference || args->p2_sim_args.use_inference) {
+  if (args->p1_sim_args.use_inference || args->p2_sim_args.use_inference ||
+      args->play_chooser_strategies[0].sim_use_inference ||
+      args->play_chooser_strategies[1].sim_use_inference) {
     game_runner->game_one_move_behind = game_create(args->game_args);
     if (args->inference_carry) {
       game_runner->inference_carry = inference_carry_create();
@@ -1064,6 +1066,9 @@ const Move *game_runner_get_top_simming_move(AutoplayWorker *autoplay_worker,
     infer_args->temperatures[0] = temperatures[0];
     infer_args->temperatures[1] = temperatures[1];
     infer_args->carry = game_runner->inference_carry;
+    infer_args->steer_racks = autoplay_worker->args.inference_steer_racks;
+    infer_args->steer_rollouts = autoplay_worker->args.inference_steer_rollouts;
+    infer_args->steer_max_bag = autoplay_worker->args.inference_steer_max_bag;
     if (move_get_type(&game_runner->previous_move) ==
         GAME_EVENT_TILE_PLACEMENT_MOVE) {
       infer_args->target_move = &game_runner->previous_move;
@@ -1159,6 +1164,11 @@ static const Move *game_runner_choose_best_move(AutoplayWorker *autoplay_worker,
   }
   PlayChooser *play_chooser = game_runner->play_choosers[player_on_turn_index];
   if (play_chooser != NULL) {
+    if (game_runner->game_one_move_behind && game_runner->turn_number > 0) {
+      play_chooser_set_previous_move(play_chooser,
+                                     game_runner->game_one_move_behind,
+                                     &game_runner->previous_move);
+    }
     game_timer_start_turn(&game_runner->game_timer, player_on_turn_index);
     play_chooser_choose_move(play_chooser, game_runner->game,
                              &game_runner->play_chooser_move,

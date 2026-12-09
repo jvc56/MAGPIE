@@ -20,6 +20,7 @@
 #include "../ent/game_history.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
+#include "../ent/inference_loss_model.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_temperatures.h"
 #include "../ent/klv.h"
@@ -42,6 +43,7 @@
 #include "census_opening.h"
 #include "census_play_scores.h"
 #include "gameplay.h"
+#include "inference_steer.h"
 #include "move_gen.h"
 #include "move_gen_base.h"
 #include "rack_draw.h"
@@ -135,6 +137,10 @@ typedef struct Inference {
   int carry_in_tiles_kept;
   double carry_in_floor;
   InferenceCarrySlot *carry_out;
+  // Sim steering (see inference_steer.h): the model that gives each rack its
+  // loss, owned by the context and set for each inference by
+  // inference_ctx_set_loss_model, or NULL for the static loss.
+  const InferenceLossModel *loss_model;
 } Inference;
 
 struct InferenceCtx {
@@ -157,6 +163,9 @@ struct InferenceCtx {
   const KLV *census_leave_klv;
   uint64_t census_leave_klv_instance_id;
   uint64_t census_leave_klv_mutation_counter;
+  // The model of the inference being run, when it is steered; allocated at
+  // the first steered inference.
+  InferenceLossModel *loss_model;
 };
 
 void inference_destroy(Inference *inference) {
@@ -609,7 +618,15 @@ void evaluate_possible_leave(Inference *inference) {
   const uint64_t number_of_draws_for_leave = get_number_of_draws_for_rack(
       inference->bag_as_rack, inference->current_target_leave);
   if (inference->temperature > 0) {
-    const double loss = fmax(0.0, (double)top_equity - observed_equity);
+    double loss = fmax(0.0, (double)top_equity - observed_equity);
+    // Only a steered inference has a model, so one that is not pays for this
+    // test alone.
+    if (inference->loss_model != NULL) {
+      loss = inference_loss_model_get_loss(
+                 inference->loss_model, inference->current_target_leave,
+                 inference->ld_size, loss / (double)EQUITY_RESOLUTION) *
+             (double)EQUITY_RESOLUTION;
+    }
     double weight =
         (double)number_of_draws_for_leave * exp(-loss / inference->temperature);
     // An inference that carries over always writes a table, so one that
@@ -921,6 +938,7 @@ Inference *inference_create(const Game *game, const InferenceArgs *args,
   inference->carry_in_tiles_kept = 0;
   inference->carry_in_floor = 0;
   inference->carry_out = NULL;
+  inference->loss_model = NULL;
   inference->claim_size = 1;
   inference->results =
       inference_results_create(inference_results_get_alias_method(results));
@@ -969,6 +987,8 @@ void inference_reset(Inference *inference, const Game *game,
   inference_results_reset(inference->results, inference->leave_list_capacity,
                           inference->ld_size);
 
+  // A caller may make a thread control for each inference.
+  inference->thread_control = args->thread_control;
   complete_inference_setup(inference, args);
 }
 
@@ -1507,6 +1527,7 @@ void inference_ctx_destroy(InferenceCtx *ctx) {
   }
   game_destroy(ctx->game);
   inference_ctx_free_census(ctx);
+  free(ctx->loss_model);
   for (int i = 0; i < ctx->num_workers; i++) {
     inference_destroy(ctx->worker_inferences[i]);
   }
@@ -1579,18 +1600,6 @@ static void inference_ctx_finish_carry(const InferenceCtx *ctx,
                                     (RACK_SIZE)-tiles_used, carry_key);
 }
 
-// Runs the inference the args describe on the context's game, which is the
-// position before the target's move. carry_key names that move for the
-// carry-over, or is 0.
-static void infer_position(const InferenceArgs *args, InferenceCtx *ctx,
-                           InferenceResults *results, uint64_t carry_key) {
-  inference_ctx_set_inferences(ctx, args, results);
-  inference_ctx_set_census_play_scores(ctx, args);
-  inference_ctx_set_carry(ctx, args);
-  infer_manager(ctx, results);
-  inference_ctx_finish_carry(ctx, args, carry_key);
-}
-
 static uint64_t carry_key_mix(uint64_t key, uint64_t value) {
   key = (key ^ value) * UINT64_C(0x9E3779B97F4A7C15);
   return key ^ (key >> 32);
@@ -1613,6 +1622,76 @@ static uint64_t carry_key_mix_rack(uint64_t key, const Rack *rack) {
     key = carry_key_mix(key, (uint64_t)rack_get_letter(rack, ml));
   }
   return key;
+}
+
+// The seed of the steering of the target's play from game, the position
+// before it: the same for a play however its inference is reached, so that
+// the inference is too.
+static uint64_t inference_get_steer_seed(const InferenceArgs *args,
+                                         const Game *game) {
+  uint64_t seed = carry_key_mix(0, (uint64_t)args->target_index);
+  seed = carry_key_mix(seed,
+                       (uint64_t)board_get_tiles_played(game_get_board(game)));
+  for (int player_index = 0; player_index < 2; player_index++) {
+    seed = carry_key_mix(seed, (uint64_t)(int64_t)player_get_score(
+                                   game_get_player(game, player_index)));
+  }
+  seed = carry_key_mix(seed, (uint64_t)(int64_t)args->target_score);
+  return carry_key_mix_rack(seed, args->target_played_tiles);
+}
+
+// Fits the model of the inference the workers are set up for, when it is
+// steered, and points them at it. Only a softmax inference of a tile
+// placement that kept some tiles and drew some is steered, and only when the
+// play itself is known and not just its tiles, and the bag before it held no
+// more than the args' limit.
+static void inference_ctx_set_loss_model(InferenceCtx *ctx,
+                                         const InferenceArgs *args) {
+  const Inference *first = ctx->worker_inferences[0];
+  const InferenceLossModel *loss_model = NULL;
+  if (args->steer_racks > 0 && args->target_move != NULL &&
+      move_get_type(args->target_move) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+      first->target_number_of_tiles_exchanged == 0 &&
+      first->target_tiles_played < (RACK_SIZE) && first->temperature > 0 &&
+      game_get_real_bag_size(ctx->game) > 0 &&
+      game_get_real_bag_size(ctx->game) <= args->steer_max_bag) {
+    if (ctx->loss_model == NULL) {
+      ctx->loss_model = malloc_or_die(sizeof(InferenceLossModel));
+    }
+    const InferenceSteerArgs steer_args = {
+        .game = ctx->game,
+        .target_index = args->target_index,
+        .target_move = args->target_move,
+        .target_played_tiles = args->target_played_tiles,
+        .target_known_rack = args->target_known_rack,
+        .nontarget_known_rack = args->nontarget_known_rack,
+        .num_racks = args->steer_racks,
+        .num_rollouts = args->steer_rollouts,
+        .num_threads = ctx->num_workers,
+        .seed = inference_get_steer_seed(args, ctx->game),
+        .time_limit_seconds = args->steer_time_limit_seconds,
+        .thread_control = args->thread_control,
+    };
+    if (inference_steer_fit(&steer_args, ctx->loss_model) > 0) {
+      loss_model = ctx->loss_model;
+    }
+  }
+  for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
+    ctx->worker_inferences[thread_index]->loss_model = loss_model;
+  }
+}
+
+// Runs the inference the args describe on the context's game, which is the
+// position before the target's move. carry_key names that move for the
+// carry-over, or is 0.
+static void infer_position(const InferenceArgs *args, InferenceCtx *ctx,
+                           InferenceResults *results, uint64_t carry_key) {
+  inference_ctx_set_inferences(ctx, args, results);
+  inference_ctx_set_census_play_scores(ctx, args);
+  inference_ctx_set_carry(ctx, args);
+  inference_ctx_set_loss_model(ctx, args);
+  infer_manager(ctx, results);
+  inference_ctx_finish_carry(ctx, args, carry_key);
 }
 
 // Names the play of the game history's event at event_index for the
@@ -1652,6 +1731,9 @@ static uint64_t inference_get_carry_key(const InferenceArgs *args,
   }
   key = carry_key_mix(key, (uint64_t)(int64_t)args->temperature);
   key = carry_key_mix(key, (uint64_t)(int64_t)args->equity_margin);
+  key = carry_key_mix(key, (uint64_t)args->steer_racks);
+  key = carry_key_mix(key, (uint64_t)args->steer_rollouts);
+  key = carry_key_mix(key, (uint64_t)args->steer_max_bag);
   // The temperatures themselves, as a table of the same name can be loaded
   // again with other values.
   const InferenceTemperatures *temperatures =

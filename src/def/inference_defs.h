@@ -45,6 +45,42 @@
 // tiles or more gets no carry-over weight.
 #define INFERENCE_CARRY_CHOICE_BITS 32
 
+// Sim steering of a softmax inference (see inference_steer.h).
+enum {
+  // The racks sampled and the rollouts of each of a rack's plays by default,
+  // and the most of each.
+  INFERENCE_STEER_DEFAULT_RACKS = 500,
+  INFERENCE_STEER_DEFAULT_ROLLOUTS = 60,
+  INFERENCE_STEER_MAX_RACKS = 4000,
+  INFERENCE_STEER_MAX_ROLLOUTS = 10000,
+  // The most tiles in the bag before a play for its inference to be steered
+  // by default, and the most the limit can be set to, which no bag reaches.
+  INFERENCE_STEER_DEFAULT_MAX_BAG = 20,
+  INFERENCE_STEER_MAX_MAX_BAG = 1000,
+  // A rack's plays that are rolled out: its best by static equity, and the
+  // play made when it is not among them.
+  INFERENCE_STEER_TOP_PLAYS = 10,
+  INFERENCE_STEER_MAX_PLAYS = INFERENCE_STEER_TOP_PLAYS + 1,
+  // The plies played after each play, each the best static play.
+  INFERENCE_STEER_PLIES = 2,
+  // The plays of a rack that are ranked to find the play made.
+  INFERENCE_STEER_MOVE_LIST_CAPACITY = 2000,
+  // The fewest racks a model is fitted on.
+  INFERENCE_STEER_MIN_RACKS = 8,
+  // A pair of tiles gets its own term when this many sampled racks kept it.
+  INFERENCE_STEER_MIN_PAIR_RACKS = 2,
+};
+// Losses above this many points are not modeled: a rack whose static loss is
+// above it is left out of the fit and keeps its static loss, and a simulated
+// loss above it counts as this.
+#define INFERENCE_STEER_LOSS_CLIP 40.0
+// The ridge penalties of the fit's intercept, static loss, tile and pair
+// terms.
+#define INFERENCE_STEER_INTERCEPT_PENALTY 1e-6
+#define INFERENCE_STEER_SLOPE_PENALTY 1e-3
+#define INFERENCE_STEER_LETTER_PENALTY 10.0
+#define INFERENCE_STEER_PAIR_PENALTY 30.0
+
 typedef enum {
   INFERENCE_TYPE_LEAVE,
   INFERENCE_TYPE_EXCHANGED,
