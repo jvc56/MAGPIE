@@ -102,3 +102,120 @@ EQNET_WEIGHTS=lab/bingo_window/gn_open_x.txt EQNET_SET="-poolshift exact" \
 ```
 
 Analysis: `python3 lab/bingo_window/analyze_horizon.py $OUT`
+
+## F. Pre-endgame labels with solved endgames
+
+Labels for the net at 1 to 7 tiles in the bag: `./bin/magpie_test eqnetdata`
+with `EQNET_LABEL_SOLVED=1` (`test/eqnet_data_test.c`). The candidates are
+static's best 12 plays, static with the pre-endgame table, and one more where
+it is not among them: the best play that leaves a tile in the bag, or the
+best that empties it. Each candidate is played out on the same 32 deals of
+the unseen tiles: the opponent redraws, both players play their top static
+play (table on) while the bag holds tiles, and the endgame is then solved 2
+plies deep. With 1 or 2 tiles in the bag every deal is played instead (8 and
+72). The label is the mover's mean change in spread.
+
+A position takes about 5 CPU-seconds on average (some take 45) and a process
+holds about 0.65 GB. A process takes about 20 s to start.
+
+Setup on a helper machine: this commit, `make magpie_test
+BUILD=no_pgo_release`, and `data/` as for main with CSW24, its `.wmp` and
+the pre-endgame table. The table must be the shipped one:
+`shasum -a 256 data/strategy/CSW24_pegadjust.csv` gives
+`114f1f0a5978a9afcc4db64ced77ebdb99c88082f3e77b9069f747f1fd7b2c30`.
+
+Run everything from the repository root and from bash (zsh does not split a
+variable that holds several words). `$OUT` is an existing directory for the
+output.
+
+Seeds: every process on every machine has its own `EQNET_SEED`, never 0.
+9201 to 9210 are in use on the M5. The M4 uses 9301 + k and the M2 uses
+9401 + k, with k = 0, 1, 2, ... for its processes, one process per core.
+
+### Check the machine first (about a minute)
+
+The first 10 positions of seed 9201 must come out as on the M5:
+
+```
+EQNET_OUT=$OUT/ref.txt EQNET_POSITIONS=10 EQNET_SAMPLES=32 EQNET_NUMPLAYS=12 \
+EQNET_SEED=9201 EQNET_MIN_BAG=1 EQNET_MAX_BAG=7 EQNET_STRIDE=1 \
+EQNET_LABEL_SOLVED=1 \
+EQNET_SET="-poolshift exact -pegadjust CSW24_pegadjust -threads 1 -path ./data" \
+./bin/magpie_test eqnetdata > $OUT/ref.log 2>&1
+grep "^[PC] " $OUT/ref.txt | cut -d" " -f1-9 \
+  | diff - lab/bingo_window/solved_ref_s9201.txt && echo same
+```
+
+If they differ, the build or the data is not the same as on the M5: find out
+why before starting the run.
+
+### Labels
+
+One process on one core, with its `$SEED`:
+
+```
+EQNET_OUT=$OUT/low_s$SEED.txt EQNET_POSITIONS=100000 EQNET_SAMPLES=32 \
+EQNET_NUMPLAYS=12 EQNET_SEED=$SEED EQNET_MIN_BAG=1 EQNET_MAX_BAG=7 \
+EQNET_STRIDE=1 EQNET_LABEL_SOLVED=1 \
+EQNET_SET="-poolshift exact -pegadjust CSW24_pegadjust -threads 1 -path ./data" \
+nice -n 3 ./bin/magpie_test eqnetdata > $OUT/low_s$SEED.log 2>&1 &
+```
+
+The first line of `$OUT/low_s$SEED.txt` must say `numplays=12`, the seed, and
+`label=solved endgame_plies=2 exact_max_bag=2 pegadjust=CSW24_pegadjust
+eqnet=0`. A run without `-pegadjust CSW24_pegadjust` stops at once. The log
+gets one `eqnetdata: position` line per finished position. Stop a process
+with `kill`; it never finishes by itself.
+
+`solved_labels.sh` starts these for a run of seeds and kills them at a
+deadline (local time), for example 10 processes on the M4 and 8 on the M2:
+
+```
+nohup bash lab/bingo_window/solved_labels.sh $OUT 9301 10 "2026-12-09 07:00" > /dev/null 2>&1 &
+nohup bash lab/bingo_window/solved_labels.sh $OUT 9401 8 "2026-12-09 07:00" > /dev/null 2>&1 &
+```
+
+To stop earlier: `touch $OUT/STOP`. Progress:
+`grep -c "eqnetdata: position" $OUT/low_s*.log`.
+
+### Features, after the label processes have stopped
+
+A stopped process leaves a file that ends in the middle of a position.
+`solved_trim.py` cuts it back to the positions its log says were written in
+full and prints the seed and that count, `$COUNT`. The feature pass replays
+the same games on the same machine and writes the same rows:
+
+```
+python3 lab/bingo_window/solved_trim.py $OUT $SEED
+EQNET_OUT=$OUT/low_s${SEED}_f2.txt EQNET_POSITIONS=$COUNT EQNET_SAMPLES=32 \
+EQNET_NUMPLAYS=12 EQNET_SEED=$SEED EQNET_MIN_BAG=1 EQNET_MAX_BAG=7 \
+EQNET_STRIDE=1 EQNET_LABEL_SOLVED=1 EQNET_FEATURES_ONLY=1 \
+EQNET_SET="-poolshift exact -pegadjust CSW24_pegadjust -threads 1 -path ./data" \
+./bin/magpie_test eqnetdata > $OUT/low_s${SEED}_f2.log 2>&1
+python3 lab/bingo_window/solved_check.py $OUT $SEED
+```
+
+It takes about 2 s per 100 positions. `EQNET_LABEL_SOLVED=1`, `EQNET_NUMPLAYS`
+and `EQNET_SET` must be those of the label run, or the rows do not match.
+`solved_check.py` compares the two files row by row and must end with
+`problems 0`.
+
+All of a directory's seeds at once (trim, features, check):
+
+```
+bash lab/bingo_window/solved_features.sh $OUT
+```
+
+Send back `low_s<seed>.txt` and `low_s<seed>_f2.txt` for every seed.
+
+### The files
+
+`low_s<seed>.txt` has the rows of the sim labels (`P` for a position, `C`
+for a candidate). Counting the `C` as field 1, these fields of a `C` row
+differ from a sim label's: 3 is static's rank of the play (12 = the added
+play that leaves a tile in the bag, 13 = the added play that empties it), 4
+the label, 5 its standard error (0 where every deal was played), 6 the share
+of deals won, a tie counting half, and 7 static equity with the table (a pass
+has the sentinel -2147483.646). After each `C` row comes `D <position>
+<rank>` and one number per deal: the mover's change in spread in that deal,
+the same deals in the same order for every candidate of a position.
