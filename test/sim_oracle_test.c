@@ -62,6 +62,35 @@
 // (required) with the seed turn_seed * 17 + 200 + k, the same for rl<k> and
 // rlx<k>. They are kinds 7 (rl) and 8 (rlx) of the summary on stderr, which
 // then also gives RLAMC's totals for each and the corrections' totals.
+//
+// EQNET_REPLAY=<file> replays the games of an earlier run from its output
+// (written with EQNET_DUMP=1; the same EQNET_SEED, EQNET_STRIDE,
+// EQNET_MIN_BAG, EQNET_MAX_BAG, EQNET_SET, EQNET_TABLE, EQNET_WEIGHTS,
+// EQNET_SKIP_OWN and EQNET_NUMPLAYS as that run) to recompute what the rerank
+// net read there. The turns that are not sampled are played as in that run.
+// At a sampled position no player simulation and no oracle runs: the
+// position's lines are read from the file, the moves are generated with the
+// table EQNET_TABLE as the simulations generated them, the moves of the e
+// lines and of the C lines are found among them by their text, and the move
+// the run played (the k line of simt0, or of sim0 without EQNET_SKIP_OWN) is
+// played. The replay stops at the end of the file, at a position that is not
+// complete, or at the first position whose game, turn, bag or margin is not
+// the P line's. Lines written to EQNET_OUT, with the mover given the net as
+// for the e lines:
+//   h  "inputs" and the number of the net's inputs, "lanes" and the number
+//      of lane totals, "pick" and the simulation followed, "weights" and
+//      the net's file
+//   q  position, bag, mover's margin, tiles on the board, unseen tiles (the
+//      bag and the opponent's rack), then the twelve bingo-window totals
+//      over the board's lanes before the move (EqRerankPosition.before)
+//   x  for each e line, in their order: position, whether the move is one
+//      the oracle scored (a C line with values), score, tiles played, static
+//      equity (three decimals, as the e line), the net's correction (four
+//      decimals, as the e line), the net's inputs in the weights file's
+//      order (eqnet_rerank_move_inputs), "|", the move
+//   y  the same for a scored move that has no e line
+// The summary on stderr counts the e lines whose static equity or correction
+// the replay did not reproduce.
 
 #include "sim_oracle_test.h"
 
@@ -80,6 +109,7 @@
 #include "../src/ent/klv.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
+#include "../src/ent/move_undo.h"
 #include "../src/ent/peg_adjust.h"
 #include "../src/ent/player.h"
 #include "../src/ent/players_data.h"
@@ -124,6 +154,12 @@ enum {
   SIM_ORACLE_MAX_TURNS = 80,
   SIM_ORACLE_TAIL_PLIES = 2,
   SIM_ORACLE_NAME_LENGTH = 16,
+  // EQNET_REPLAY: the longest move text, number text and start of a line
+  // kept, and the size of the list that holds every move of a position.
+  SIM_ORACLE_REPLAY_MOVE_LENGTH = 64,
+  SIM_ORACLE_REPLAY_NUMBER_LENGTH = 24,
+  SIM_ORACLE_REPLAY_LINE_LENGTH = 512,
+  SIM_ORACLE_REPLAY_ALL_MOVES = 100000,
 };
 
 typedef struct SimOracle {
@@ -469,6 +505,402 @@ static int sim_oracle_add_move(Move *moves, int *count, const Move *move) {
   return (*count)++;
 }
 
+// EQNET_REPLAY: a move of the earlier run's position, and where the replay
+// found it among the generated moves.
+typedef struct SimOracleReplayMove {
+  char text[SIM_ORACLE_REPLAY_MOVE_LENGTH];
+  // An e line's static equity and net correction, as written.
+  char equity[SIM_ORACLE_REPLAY_NUMBER_LENGTH];
+  char correction[SIM_ORACLE_REPLAY_NUMBER_LENGTH];
+  // Whether a C line has playout values.
+  bool has_values;
+  const Move *move;
+  int matches;
+} SimOracleReplayMove;
+
+typedef struct SimOracleReplay {
+  FILE *file;
+  // The simulation whose pick the earlier run played.
+  const char *pick_name;
+  // Every move of the position.
+  MoveList *moves;
+  // The position read last: its P line, the pick, the e lines' moves and
+  // the C lines' moves.
+  int position;
+  uint64_t game;
+  int turn;
+  int bag;
+  int margin;
+  int count;
+  bool has_pick;
+  SimOracleReplayMove pick;
+  SimOracleReplayMove *candidates;
+  int max_candidates;
+  int num_candidates;
+  SimOracleReplayMove scored[SIM_ORACLE_MAX_MOVES];
+  int num_scored;
+  bool diverged;
+  // For the summary.
+  long positions;
+  long candidate_moves;
+  long candidates_unmatched;
+  long equity_mismatches;
+  long correction_mismatches;
+  long input_mismatches;
+  long ambiguous_moves;
+  long scored_moves;
+  long scored_unmatched;
+  long scored_extra;
+} SimOracleReplay;
+
+// Reads the next line of file into line, of which it keeps the first
+// size - 1 characters. Returns false at the end of the file and for a last
+// line without its newline (one that was still being written).
+static bool sim_oracle_replay_line(FILE *file, char *line, size_t size) {
+  size_t length = 0;
+  int next_char = fgetc(file);
+  while (next_char != EOF && next_char != '\n') {
+    if (length + 1 < size) {
+      line[length++] = (char)next_char;
+    }
+    next_char = fgetc(file);
+  }
+  line[length] = '\0';
+  return next_char == '\n';
+}
+
+// The text of line after its first fields fields, which single spaces
+// separate, or NULL if the line has no more.
+static const char *sim_oracle_replay_after(const char *line, int fields) {
+  const char *cursor = line;
+  for (int field_idx = 0; field_idx < fields && cursor != NULL; field_idx++) {
+    cursor = strchr(cursor, ' ');
+    if (cursor != NULL) {
+      cursor++;
+    }
+  }
+  return cursor;
+}
+
+// Copies text up to end (to its own end when end is NULL) into destination,
+// which holds size characters.
+static void sim_oracle_replay_copy(char *destination, size_t size,
+                                   const char *text, const char *end) {
+  const size_t length = end != NULL ? (size_t)(end - text) : strlen(text);
+  if (length + 1 > size) {
+    log_fatal("simoracle: replay: text too long in '%s'", text);
+  }
+  memcpy(destination, text, length);
+  destination[length] = '\0';
+}
+
+// Reads the earlier run's next position. Returns false when the file has no
+// further complete position.
+static bool sim_oracle_replay_read(SimOracleReplay *replay) {
+  replay->has_pick = false;
+  replay->num_candidates = 0;
+  replay->num_scored = 0;
+  replay->count = -1;
+  char line[SIM_ORACLE_REPLAY_LINE_LENGTH];
+  while (sim_oracle_replay_line(replay->file, line, sizeof(line))) {
+    if (line[0] == 'k') {
+      // "k position name move"
+      const char *name = sim_oracle_replay_after(line, 2);
+      const char *move_text = sim_oracle_replay_after(line, 3);
+      if (move_text == NULL) {
+        log_fatal("simoracle: replay: cannot read '%s'", line);
+      }
+      const size_t name_length = strlen(replay->pick_name);
+      if (strncmp(name, replay->pick_name, name_length) == 0 &&
+          name[name_length] == ' ') {
+        sim_oracle_replay_copy(replay->pick.text, sizeof(replay->pick.text),
+                               move_text, NULL);
+        replay->has_pick = true;
+      }
+    } else if (line[0] == 'e') {
+      // "e position static-equity net-correction move"
+      const char *equity = sim_oracle_replay_after(line, 2);
+      const char *correction = sim_oracle_replay_after(line, 3);
+      const char *move_text = sim_oracle_replay_after(line, 4);
+      if (move_text == NULL) {
+        log_fatal("simoracle: replay: cannot read '%s'", line);
+      }
+      if (replay->num_candidates == replay->max_candidates) {
+        log_fatal("simoracle: replay: more than %d e lines for a position; "
+                  "set EQNET_NUMPLAYS as the run had it",
+                  replay->max_candidates);
+      }
+      SimOracleReplayMove *candidate =
+          &replay->candidates[replay->num_candidates++];
+      sim_oracle_replay_copy(candidate->equity, sizeof(candidate->equity),
+                             equity, correction - 1);
+      sim_oracle_replay_copy(candidate->correction,
+                             sizeof(candidate->correction), correction,
+                             move_text - 1);
+      sim_oracle_replay_copy(candidate->text, sizeof(candidate->text),
+                             move_text, NULL);
+    } else if (line[0] == 'P') {
+      // "P position game turn bag margin count"
+      const char *cursor = line + 1;
+      long long fields[6];
+      for (int field_idx = 0; field_idx < 6; field_idx++) {
+        char *end = NULL;
+        fields[field_idx] = strtoll(cursor, &end, 10);
+        if (end == cursor) {
+          log_fatal("simoracle: replay: cannot read '%s'", line);
+        }
+        cursor = end;
+      }
+      replay->position = (int)fields[0];
+      replay->game = (uint64_t)fields[1];
+      replay->turn = (int)fields[2];
+      replay->bag = (int)fields[3];
+      replay->margin = (int)fields[4];
+      replay->count = (int)fields[5];
+      if (replay->count < 1 || replay->count > SIM_ORACLE_MAX_MOVES) {
+        log_fatal("simoracle: replay: cannot read '%s'", line);
+      }
+    } else if (line[0] == 'C') {
+      // "C position index score static-equity move", then " V values W
+      // wins" for a scored move. No move's text has a field "V".
+      const char *move_text = sim_oracle_replay_after(line, 5);
+      if (move_text == NULL || replay->count < 0) {
+        log_fatal("simoracle: replay: cannot read '%s'", line);
+      }
+      const char *values = strstr(move_text, " V");
+      while (values != NULL && values[2] != ' ' && values[2] != '\0') {
+        values = strstr(values + 1, " V");
+      }
+      SimOracleReplayMove *scored = &replay->scored[replay->num_scored++];
+      sim_oracle_replay_copy(scored->text, sizeof(scored->text), move_text,
+                             values);
+      scored->has_values = values != NULL;
+      if (replay->num_scored == replay->count) {
+        return true;
+      }
+    }
+    // The s and K lines are not needed.
+  }
+  return false;
+}
+
+static void sim_oracle_replay_match(SimOracleReplayMove *wanted,
+                                    const char *text, const Move *move) {
+  if (strcmp(wanted->text, text) != 0) {
+    return;
+  }
+  if (wanted->matches == 0) {
+    wanted->move = move;
+  }
+  wanted->matches++;
+}
+
+// Writes the x or y line of wanted, a move the replay found. An x line is
+// compared with the e line it is for.
+static void sim_oracle_replay_write_move(const SimOracle *oracle,
+                                         SimOracleReplay *replay,
+                                         const EqRerankPosition *position,
+                                         Game *game, int position_idx,
+                                         const SimOracleReplayMove *wanted,
+                                         bool for_candidate, bool scored,
+                                         FILE *out) {
+  const Move *move = wanted->move;
+  MoveUndo *undo = gen_get_rerank_undo();
+  float inputs[EQNET_RERANK_MAX_INPUTS];
+  eqnet_rerank_move_inputs(position, game, move, undo, inputs);
+  // The call that wrote the e line.
+  const double correction =
+      eqnet_rerank_move_correction(game, oracle->eqnet, move, undo);
+  if (move_get_type(move) != GAME_EVENT_PASS) {
+    // The inputs written are the ones behind that correction.
+    float win;
+    if ((double)eqnet_rerank_eval_heads(oracle->eqnet, inputs, &win) !=
+        correction) {
+      replay->input_mismatches++;
+    }
+  }
+  char equity_text[SIM_ORACLE_REPLAY_NUMBER_LENGTH];
+  char correction_text[SIM_ORACLE_REPLAY_NUMBER_LENGTH];
+  (void)snprintf(equity_text, sizeof(equity_text), "%.3f",
+                 (double)move_get_equity(move) / 1000.0);
+  (void)snprintf(correction_text, sizeof(correction_text), "%.4f", correction);
+  if (for_candidate) {
+    replay->candidate_moves++;
+    if (strcmp(equity_text, wanted->equity) != 0) {
+      replay->equity_mismatches++;
+    }
+    if (strcmp(correction_text, wanted->correction) != 0) {
+      replay->correction_mismatches++;
+    }
+  }
+  (void)fprintf(out, "%s %d %d %d %d %s %s", for_candidate ? "x" : "y",
+                position_idx, scored ? 1 : 0,
+                equity_to_int(move_get_score(move)),
+                move_get_tiles_played(move), equity_text, correction_text);
+  const int num_inputs = eqnet_get_num_inputs(oracle->eqnet);
+  for (int input_idx = 0; input_idx < num_inputs; input_idx++) {
+    // A zero without its sign.
+    (void)fprintf(out, " %.9g",
+                  inputs[input_idx] == 0 ? 0.0 : (double)inputs[input_idx]);
+  }
+  (void)fprintf(out, " | %s\n", wanted->text);
+}
+
+// EQNET_REPLAY, at a sampled position, in place of the simulations and the
+// oracle: reads the position's lines, writes its q, x and y lines and plays
+// the move the earlier run played. Returns false when the file has no
+// further complete position and when the game is not the earlier run's.
+static bool sim_oracle_replay_position(SimOracle *oracle,
+                                       SimOracleReplay *replay, Game *game,
+                                       int position_idx, uint64_t game_idx,
+                                       int turn, FILE *out) {
+  if (!sim_oracle_replay_read(replay)) {
+    return false;
+  }
+  const int mover = game_get_player_on_turn_index(game);
+  Player *mover_player = game_get_player(game, mover);
+  const int bag_tiles = bag_get_letters(game_get_bag(game));
+  const int margin = sim_oracle_spread(game, mover);
+  if (replay->position != position_idx || replay->game != game_idx ||
+      replay->turn != turn || replay->bag != bag_tiles ||
+      replay->margin != margin) {
+    (void)fprintf(stderr,
+                  "SIMORACLE replay diverged: the file has position %d game "
+                  "%llu turn %d bag %d margin %d, the replay position %d "
+                  "game %llu turn %d bag %d margin %d\n",
+                  replay->position, (unsigned long long)replay->game,
+                  replay->turn, replay->bag, replay->margin, position_idx,
+                  (unsigned long long)game_idx, turn, bag_tiles, margin);
+    replay->diverged = true;
+    return false;
+  }
+  // The moves as the earlier run's simulations generated them
+  // (get_top_simming_move), with the table. Every move is kept: static's
+  // best with its own table need not be among a simulation's candidates.
+  sim_oracle_set_table(oracle, game, oracle->table);
+  const MoveGenArgs gen_args = {
+      .game = game,
+      .move_list = replay->moves,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = player_get_move_sort_type(mover_player),
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&gen_args);
+  replay->pick.move = NULL;
+  replay->pick.matches = 0;
+  for (int idx = 0; idx < replay->num_candidates; idx++) {
+    replay->candidates[idx].move = NULL;
+    replay->candidates[idx].matches = 0;
+  }
+  for (int idx = 0; idx < replay->num_scored; idx++) {
+    replay->scored[idx].move = NULL;
+    replay->scored[idx].matches = 0;
+  }
+  const int num_moves = move_list_get_count(replay->moves);
+  StringBuilder *move_sb = string_builder_create();
+  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+    const Move *move = move_list_get_move(replay->moves, move_idx);
+    string_builder_clear(move_sb);
+    string_builder_add_move(move_sb, game_get_board(game), move,
+                            game_get_ld(game), false);
+    const char *text = string_builder_peek(move_sb);
+    sim_oracle_replay_match(&replay->pick, text, move);
+    for (int idx = 0; idx < replay->num_candidates; idx++) {
+      sim_oracle_replay_match(&replay->candidates[idx], text, move);
+    }
+    for (int idx = 0; idx < replay->num_scored; idx++) {
+      sim_oracle_replay_match(&replay->scored[idx], text, move);
+    }
+  }
+  string_builder_destroy(move_sb);
+  // A position with one legal move was not simulated and has no k line.
+  const Move *pick_move = replay->pick.move;
+  if (!replay->has_pick && num_moves == 1) {
+    pick_move = move_list_get_move(replay->moves, 0);
+  }
+  if (pick_move == NULL) {
+    (void)fprintf(stderr,
+                  "SIMORACLE replay diverged: position %d (game %llu turn "
+                  "%d) has no move '%s' among its %d\n",
+                  position_idx, (unsigned long long)game_idx, turn,
+                  replay->has_pick ? replay->pick.text : "(no k line)",
+                  num_moves);
+    replay->diverged = true;
+    sim_oracle_set_table(oracle, game, NULL);
+    return false;
+  }
+  // The mover has the net as for the e lines.
+  const EqNet *previous_net = player_get_eqnet(mover_player);
+  const Equity previous_slack = player_get_eqnet_slack(mover_player);
+  const int previous_max_bag = player_get_eqnet_max_bag(mover_player);
+  player_set_eqnet(mover_player, oracle->eqnet, int_to_equity(3), 100);
+  // What eqnet_rerank_move_correction loads for the position.
+  EqRerankPosition position;
+  eqnet_rerank_correction_load(&position, game, oracle->eqnet);
+  (void)fprintf(out, "q %d %d %d %d %d", position_idx, position.bag_tiles,
+                margin, position.board_tiles, position.unseen_total);
+  for (int idx = 0; idx < EQNET_RERANK_LANE_FEATURES; idx++) {
+    (void)fprintf(out, " %.9g", position.before[idx]);
+  }
+  (void)fprintf(out, "\n");
+  replay->positions++;
+  for (int idx = 0; idx < replay->num_candidates; idx++) {
+    const SimOracleReplayMove *candidate = &replay->candidates[idx];
+    if (candidate->move == NULL) {
+      replay->candidates_unmatched++;
+      continue;
+    }
+    if (candidate->matches > 1) {
+      replay->ambiguous_moves++;
+    }
+    bool scored = false;
+    for (int scored_idx = 0; scored_idx < replay->num_scored; scored_idx++) {
+      if (replay->scored[scored_idx].has_values &&
+          strcmp(replay->scored[scored_idx].text, candidate->text) == 0) {
+        scored = true;
+      }
+    }
+    sim_oracle_replay_write_move(oracle, replay, &position, game, position_idx,
+                                 candidate, true, scored, out);
+  }
+  for (int idx = 0; idx < replay->num_scored; idx++) {
+    const SimOracleReplayMove *scored = &replay->scored[idx];
+    if (!scored->has_values) {
+      continue;
+    }
+    replay->scored_moves++;
+    if (scored->move == NULL) {
+      replay->scored_unmatched++;
+      continue;
+    }
+    bool is_candidate = false;
+    for (int candidate_idx = 0; candidate_idx < replay->num_candidates;
+         candidate_idx++) {
+      if (strcmp(replay->candidates[candidate_idx].text, scored->text) == 0) {
+        is_candidate = true;
+      }
+    }
+    if (!is_candidate) {
+      replay->scored_extra++;
+      if (scored->matches > 1) {
+        replay->ambiguous_moves++;
+      }
+      sim_oracle_replay_write_move(oracle, replay, &position, game,
+                                   position_idx, scored, false, true, out);
+    }
+  }
+  player_set_eqnet(mover_player, previous_net, previous_slack,
+                   previous_max_bag);
+  sim_oracle_set_table(oracle, game, NULL);
+  (void)fflush(out);
+  Move pick;
+  move_copy(&pick, pick_move);
+  play_move(&pick, game, NULL);
+  return true;
+}
+
 void test_sim_oracle(void) {
   const char *out_path = getenv("EQNET_OUT");
   const char *table_name = getenv("EQNET_TABLE");
@@ -604,13 +1036,33 @@ void test_sim_oracle(void) {
   if (dump) {
     oracle.dump_out = out;
   }
+  // EQNET_REPLAY: see the top of the file.
+  const char *replay_path = getenv("EQNET_REPLAY");
+  SimOracleReplay replay = {0};
+  if (replay_path != NULL && replay_path[0] != '\0') {
+    replay.file = fopen(replay_path, "r");
+    if (replay.file == NULL) {
+      log_fatal("simoracle: cannot open %s", replay_path);
+    }
+    replay.pick_name = skip_own ? "simt0" : "sim0";
+    replay.moves = move_list_create(SIM_ORACLE_REPLAY_ALL_MOVES);
+    replay.max_candidates = num_plays;
+    replay.candidates =
+        malloc_or_die(sizeof(SimOracleReplayMove) * (size_t)num_plays);
+    (void)fprintf(out, "h inputs %d lanes %d pick %s weights %s\n",
+                  eqnet_get_num_inputs(oracle.eqnet),
+                  (int)EQNET_RERANK_LANE_FEATURES, replay.pick_name,
+                  weights_path);
+  }
   Game *game = oracle.game;
   const LetterDistribution *ld = game_get_ld(game);
   double *values = malloc_or_die(sizeof(double) * (size_t)samples);
   double *wins = malloc_or_die(sizeof(double) * (size_t)samples);
   int position_idx = 0;
   long rollouts = 0;
-  for (uint64_t game_idx = 0; position_idx < positions; game_idx++) {
+  bool replay_ended = false;
+  for (uint64_t game_idx = 0; position_idx < positions && !replay_ended;
+       game_idx++) {
     game_reset(game);
     game_seed(game, seed * UINT64_C(1000003) + game_idx);
     game_set_starting_player_index(game, (int)(game_idx % 2));
@@ -631,6 +1083,15 @@ void test_sim_oracle(void) {
         play_move(sim_oracle_sim_move(&oracle, game, SIM_ORACLE_SIM_GAME,
                                       turn_seed),
                   game, NULL);
+        continue;
+      }
+      if (replay.file != NULL) {
+        if (!sim_oracle_replay_position(&oracle, &replay, game, position_idx,
+                                        game_idx, turn, out)) {
+          replay_ended = true;
+          break;
+        }
+        position_idx++;
         continue;
       }
       Move moves[SIM_ORACLE_MAX_MOVES];
@@ -828,6 +1289,12 @@ void test_sim_oracle(void) {
       }
       oracle.sim_kind = 0;
       sim_oracle_set_table(&oracle, game, NULL);
+      // EQNET_ORACLE_TABLE=1: the oracle's rollouts play with EQNET_TABLE, as
+      // the player simulations do; otherwise with the players' own table.
+      const bool oracle_table = sim_oracle_env_int("EQNET_ORACLE_TABLE", 0) != 0;
+      if (oracle_table) {
+        sim_oracle_set_table(&oracle, game, oracle.table);
+      }
       // The oracle moves: every move chosen, and static's own best three.
       bool chosen[SIM_ORACLE_MAX_MOVES] = {false};
       int distinct = 0;
@@ -891,6 +1358,9 @@ void test_sim_oracle(void) {
         }
         (void)fprintf(out, "\n");
       }
+      if (oracle_table) {
+        sim_oracle_set_table(&oracle, game, NULL);
+      }
       if (oracle.oracle_net) {
         oracle.oracle_net = false;
         for (int player_index = 0; player_index < 2; player_index++) {
@@ -908,6 +1378,22 @@ void test_sim_oracle(void) {
                 "iterations %ld\n",
                 position_idx, rollouts, oracle.player_sims_run,
                 oracle.player_sim_iterations_run);
+  if (replay.file != NULL) {
+    (void)fprintf(
+        stderr,
+        "SIMORACLE replay %s: positions %ld; e-line moves written %ld, static "
+        "equity differs %ld, net correction differs %ld, not found %ld; "
+        "scored moves %ld, not found %ld, without an e line (y lines) %ld; "
+        "moves found more than once %ld; inputs not the correction's %ld\n",
+        replay.diverged ? "DIVERGED" : "complete", replay.positions,
+        replay.candidate_moves, replay.equity_mismatches,
+        replay.correction_mismatches, replay.candidates_unmatched,
+        replay.scored_moves, replay.scored_unmatched, replay.scored_extra,
+        replay.ambiguous_moves, replay.input_mismatches);
+    (void)fclose(replay.file);
+    move_list_destroy(replay.moves);
+    free(replay.candidates);
+  }
   for (int kind = 0; kind < SIM_ORACLE_SIM_KINDS; kind++) {
     if (oracle.kind_cpu_seconds[kind] > 0) {
       (void)fprintf(stderr, "SIMORACLE kind %d iterations per CPU-second %.0f\n",

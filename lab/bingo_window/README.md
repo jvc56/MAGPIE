@@ -219,3 +219,150 @@ of deals won, a tie counting half, and 7 static equity with the table (a pass
 has the sentinel -2147483.646). After each `C` row comes `D <position>
 <rank>` and one number per deal: the mover's change in spread in that deal,
 the same deals in the same order for every candidate of a position.
+
+## G. Recomputing the net's inputs for scored positions
+
+The section E files hold the net's correction for each of a sim's candidates
+(`e` lines), not the inputs behind it. `EQNET_REPLAY` replays the same games
+from a section E file and writes the inputs: it plays the turns that were not
+sampled as the run did (the same sim, the same seed), and at each sampled
+position runs no long sim and no playouts but reads the position's lines from
+the file, finds its moves among the generated moves by their text, writes
+feature lines and plays the move the run played (simt0's pick, its `k` line).
+About 0.26 CPU-seconds a position (one core a file), so minutes for a night
+of section E output. It needs this commit's `test/sim_oracle_test.c`; build
+with `make magpie_test BUILD=no_pgo_release`.
+
+1. Snapshot the dumps, cut back to complete positions (safe while the section
+   E run is still writing; it only reads `$OUT`):
+
+```
+python3 lab/bingo_window/snap_cut.py $OUT $SNAP
+```
+
+2. Replay each file. `$SEED` is the `EQNET_SEED` of the run that wrote
+   `f_$K.txt`; every other setting is section E's, with `EQNET_REPLAY` added
+   and `EQNET_OUT` pointing at the new file. A wrong seed or setting is
+   caught at once: the replay stops with "SIMORACLE replay diverged".
+
+```
+mkdir -p $FEAT
+MAGPIE_RERANK_K=3 EQNET_REPLAY=$SNAP/f_$K.txt EQNET_OUT=$FEAT/f_$K.txt \
+EQNET_POSITIONS=100000 \
+EQNET_SAMPLES=400 EQNET_STRIDE=3 EQNET_SIM_SEEDS=2 EQNET_SEED=$SEED \
+EQNET_MIN_BAG=8 EQNET_MAX_BAG=86 EQNET_END_BAG=100 EQNET_ORACLE_PLIES=0 \
+EQNET_ORACLE_STATIC=1 EQNET_ORACLE_ALWAYS=1 EQNET_ROLLOUT_NET=0 \
+EQNET_DUMP=1 EQNET_SKIP_OWN=1 EQNET_PLAYER_ITERATIONS=100000 \
+EQNET_TABLE=CSW24_pegadjust \
+EQNET_WEIGHTS=lab/bingo_window/gn_open_x.txt EQNET_SET="-poolshift exact" \
+./bin/magpie_test simoracle > $FEAT/f_$K.log 2>&1 &
+```
+
+   The last line of `$FEAT/f_$K.log` must read "SIMORACLE replay complete"
+   with every "differs" and "not found" count 0.
+
+3. Verify against the snapshot, from the files alone (bag and margin against
+   the `P` line; each `x` line's move, static equity to three decimals and
+   correction to four against its `e` line; with `--weights`, the net
+   evaluated in Python on the written inputs against the correction):
+
+```
+python3 lab/bingo_window/verify_replay.py $SNAP $FEAT \
+  --weights lab/bingo_window/gn_open_x.txt
+```
+
+   It must end with "ALL VERIFIED". A third directory argument writes the
+   feature files with only the positions that verify.
+
+Send back `$SNAP` and `$FEAT` together: position numbers restart in each
+file, and a feature file's positions are its snapshot file's.
+
+### Lines of a feature file
+
+Position numbers are the snapshot file's. Fields are separated by one space.
+
+- `h inputs <N> lanes 12 pick simt0 weights <file>`: once, first.
+- `q <pos> <bag> <margin> <tiles on board> <unseen total> <12 lane totals>`:
+  one a position. Bag and the mover's margin are the `P` line's; unseen is
+  the bag plus the opponent's rack. The lane totals are the board's
+  bingo-window features before the move (`EqRerankPosition.before`), summed
+  over the 30 lanes:
+  0 seven-tile windows; 1 their playability by share; 2 eight-letter windows;
+  3 their playability by share; 4 lanes with a window; 5 playability by share
+  times the window's word multiplier, both lengths; 6 fillable seven-tile
+  windows; 7 fillable eight-letter windows; 8 lanes with a fillable window;
+  9 seven-tile playability by rack; 10 eight-letter playability by rack;
+  11 playability by rack times the word multiplier, both lengths.
+  A seven-tile window is seven empty squares in a lane, at least one beside a
+  tile of a neighbouring lane, with no tile just before or after; an
+  eight-letter window is eight squares with exactly one tile, likewise.
+  Playability by share is the product over the window's empty squares of the
+  share of the unseen tiles its cross set admits; by rack, the product over
+  its constrained squares of the chance that seven tiles drawn from the
+  unseen hold one the square admits. Fillable: seven or more tiles unseen,
+  playability above 0, and distinct unseen tiles fit its constrained squares.
+- `x <pos> <is_scored> <score> <tiles played> <static equity> <net correction> <N inputs> | <move>`:
+  one for each `e` line, in the `e` lines' order (the sim's 15 candidates).
+  `is_scored` is 1 when the move has a `C` line with playouts. Static equity
+  (with the table `EQNET_TABLE`) and the correction are printed as the `e`
+  line prints them. The move is everything after `| `.
+- `y ...`: the same columns, for a scored move that is not among the sim's
+  candidates and so has no `e` line (2 of 7,329 scored moves here); its
+  static equity and correction have nothing in the dump to be checked
+  against.
+
+The inputs are the net's own, in the weights file's order, before the net
+normalizes them. `gn_open_x.txt` is stored in the 44-input layout with a
+`power` row of zeros, which makes input 25 always 0: the "43 inputs" are the
+other 43. By index:
+
+- 0 score; 1 tiles played (tiles exchanged, for an exchange); 2 leave value;
+  3 the rest of the static equity (equity less score and leave value); 4 bag;
+  5 bag less tiles played; 6 margin plus score; 7 tiles on the board plus
+  tiles played; 8 leave size; 9 leave vowels; 10 leave blanks; 11 unseen
+  tiles; 12 share of vowels among the unseen. (5 and 7 count an exchange's
+  tiles too: that is how the net was trained.)
+- 13-18 the change the move makes to six lane totals, and 19-24 the same six
+  totals after the move, in this order: fillable seven-tile windows (`q`
+  total 6), seven-tile playability by rack (9), fillable eight-letter windows
+  (7), eight-letter playability by rack (10), lanes with a fillable window
+  (8), playability by rack times word multiplier (11). An exchange or a pass
+  has changes of 0 and the `q` line's totals.
+- 25 the strong-tiles input: 0 with this file.
+- 26-43 the hook inputs, each `log(1 + sum)` over the empty squares whose
+  cross set the move changed (all 0 for an exchange): 26 such squares; 27
+  unseen tiles the squares admitted before; 28 unseen tiles they admit after;
+  29 points of the unseen tiles admitted after; 30 unseen admitted after
+  times (letter multiplier - 1); 31 unseen admitted after on word-multiplier
+  squares; 32 squares opened (none admitted before, some after); 33 squares
+  closed; 34 leave tiles admitted after; 35 leave tiles admitted on premium
+  squares; 36 squares only the leave can use; 37 squares only the unseen
+  can use; 38 unseen points times word multiplier on premium squares; 39 the
+  sum over squares of the best one-tile score an unseen tile makes there; 40
+  the sum over unseen tiles of the score each makes on each square; 41 the
+  largest such score of an unseen tile on any square; 42 the same for a tile
+  of the leave; 43 the sum for the leave's tiles (as 40).
+
+## H. Leaf headroom with the referee on the pre-endgame table
+
+Section E's referee played its full-game playouts with the players' own
+table (none in this harness) while the sims used `EQNET_TABLE`. That
+mismatch made up about 40% of the gap at 8-20 tiles. `EQNET_ORACLE_TABLE=1`
+has the referee play with `EQNET_TABLE` too. Section E's command with that
+added, at 8 to 30 tiles:
+
+```
+MAGPIE_RERANK_K=3 EQNET_OUT=$OUT/f_$K.txt EQNET_POSITIONS=100000 \
+EQNET_SAMPLES=400 EQNET_STRIDE=2 EQNET_SIM_SEEDS=2 EQNET_SEED=$SEED \
+EQNET_MIN_BAG=8 EQNET_MAX_BAG=30 EQNET_END_BAG=100 EQNET_ORACLE_PLIES=0 \
+EQNET_ORACLE_STATIC=1 EQNET_ORACLE_ALWAYS=1 EQNET_ORACLE_TABLE=1 \
+EQNET_ROLLOUT_NET=0 EQNET_DUMP=1 EQNET_SKIP_OWN=1 \
+EQNET_PLAYER_ITERATIONS=100000 EQNET_TABLE=CSW24_pegadjust \
+EQNET_WEIGHTS=lab/bingo_window/gn_open_x.txt EQNET_SET="-poolshift exact" \
+./bin/magpie_test simoracle > $OUT/f_$K.log 2>&1 &
+```
+
+Analysis: `python3 lab/bingo_window/analyze_horizon.py $OUT 8-14,15-20,8-20,21-30`
+and `python3 lab/bingo_window/analyze_lambda.py $OUT 8-14,15-20,8-20,21-30`.
+Section G's replay then recomputes the net's inputs for these positions
+(with `EQNET_STRIDE=2 EQNET_MAX_BAG=30`, as the run had).
