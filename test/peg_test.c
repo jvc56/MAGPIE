@@ -10,7 +10,6 @@
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/board.h"
-#include "../src/ent/equity.h"
 #include "../src/ent/game.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
@@ -419,21 +418,23 @@ enum {
   PEG_STOPPED_SEED_SCORED = 5,
 };
 
+// user_data for peg_test_stop_seed_after.
 typedef struct PegStoppedSeedContext {
   MovegenBudget *budget;
   int stop_after;
   int num_scored;
+  // The candidates scored, in the order they were scored: room for stop_after.
+  Move *scored_moves;
 } PegStoppedSeedContext;
 
-// Spends the solve's movegen budget once the greedy seed has scored
-// stop_after candidates.
+// Notes the candidate the greedy seed has just scored, and spends the solve's
+// movegen budget once it has scored stop_after of them.
 static void peg_test_stop_seed_after(int stage_idx, int cand_rank,
                                      const Move *cand, double win_pct,
                                      double mean_spread, int scen_done,
                                      int64_t completed_ns, bool reordered,
                                      void *user_data) {
   (void)cand_rank;
-  (void)cand;
   (void)win_pct;
   (void)mean_spread;
   (void)scen_done;
@@ -441,22 +442,42 @@ static void peg_test_stop_seed_after(int stage_idx, int cand_rank,
   (void)reordered;
   assert(stage_idx == 0);
   PegStoppedSeedContext *context = user_data;
+  assert(context->num_scored < context->stop_after);
+  move_copy(&context->scored_moves[context->num_scored], cand);
   context->num_scored++;
   if (context->num_scored == context->stop_after) {
     atomic_store(&context->budget->spent, context->budget->limit);
   }
 }
 
-// Runs the greedy seed alone on `game`, on one thread, and stops it once it
-// has scored stop_after candidates. What stops it is the calling thread's
-// movegen budget, which a solve checks wherever it checks its deadline, and
-// which the callback spends at that count of candidates, whatever generations
-// they took: the seed stops at the same candidate on any machine, in any build.
+// The top candidate of `result` that is the play `move`, or NULL when it has
+// none.
+static const PegRankedCand *peg_find_top_cand(const PegResult *result,
+                                              const Move *move) {
+  for (int cand_idx = 0; cand_idx < result->n_top_cands; cand_idx++) {
+    const PegRankedCand *cand = &result->top_cands[cand_idx];
+    if (compare_moves_without_equity(&cand->move, move, true) == -1) {
+      return cand;
+    }
+  }
+  return NULL;
+}
+
+// Runs the greedy seed alone on `game`, on one thread, protecting
+// protected_move unless it is NULL, and stops it once it has scored stop_after
+// candidates, which it copies to scored_moves in the order it scored them.
+// What stops it is the calling thread's movegen budget, which a solve checks
+// wherever it checks its deadline, and which the callback spends at that count
+// of candidates, whatever generations they took: the seed stops at the same
+// candidate on any machine, in any build. Asserts that a seed that has scored
+// candidates keeps those, with their results, and no others.
 static void peg_solve_stopped_seed(const Game *game,
                                    ThreadControl *thread_control,
-                                   int stop_after, PegResult *result) {
+                                   const Move *protected_move, int stop_after,
+                                   Move *scored_moves, PegResult *result) {
   MovegenBudget budget;
-  // More than the seed can generate: only the count of candidates spends it.
+  // A limit the seed's generations cannot reach: the budget is spent by the
+  // callback, or here, for a seed that is to score no candidate.
   movegen_budget_init(&budget, UINT32_MAX);
   if (stop_after == 0) {
     atomic_store(&budget.spent, budget.limit);
@@ -465,13 +486,19 @@ static void peg_solve_stopped_seed(const Game *game,
       .budget = &budget,
       .stop_after = stop_after,
       .num_scored = 0,
+      .scored_moves = scored_moves,
   };
+  const Move *protect_moves[1] = {protected_move};
   PegArgs args;
   memset(&args, 0, sizeof(args));
   args.game = game;
   args.thread_control = thread_control;
   args.num_threads = 1;
   args.greedy_seed_only = true;
+  if (protected_move != NULL) {
+    args.protect_moves = protect_moves;
+    args.n_protect_moves = 1;
+  }
   args.on_cand_done = peg_test_stop_seed_after;
   args.user_data = &context;
 
@@ -483,17 +510,34 @@ static void peg_solve_stopped_seed(const Game *game,
   assert(error_stack_is_empty(error_stack));
   assert(context.num_scored == stop_after);
   assert(result->last_completed_stage == 0);
+  if (stop_after > 0) {
+    assert(result->n_top_cands == stop_after);
+  }
+  for (int scored_idx = 0; scored_idx < stop_after; scored_idx++) {
+    const PegRankedCand *kept =
+        peg_find_top_cand(result, &scored_moves[scored_idx]);
+    assert(kept != NULL);
+    assert(kept->win_pct >= 0.0 && kept->win_pct <= 1.0);
+    assert(kept->n_scenarios > 0);
+  }
   error_stack_destroy(error_stack);
 }
 
-// The greedy seed scores its candidates in descending order of static equity,
-// so one stopped early, which keeps only the candidates it has scored, keeps
-// the highest-equity plays. (Generated moves come as a min-heap, the lowest
-// equity first: scored in that order, a seed short of time would choose among
-// the worst plays, here the pass first of all.) On this candidate-rich
-// 1-in-bag board, a seed stopped after a few candidates must keep exactly the
-// plays of highest equity, and one stopped before any must list the
-// highest-equity plays unscored, best first.
+// The greedy seed scores any protected candidates first and the others in
+// descending order of static equity, so one stopped early, which keeps only
+// the candidates it has scored, keeps the highest-equity plays. (Generated
+// moves come as a min-heap. That is not ascending order, but its first entry
+// is the lowest-equity move, here the pass, and a high-equity move never
+// rises toward the front, so a seed that scored the heap as it came and ran
+// short of time would choose among mostly weak plays.) Three seeds on this
+// candidate-rich 1-in-bag board:
+// - stopped after a few candidates, it must have scored the plays of highest
+//   equity, best first;
+// - stopped before any, it must list the highest-equity plays unscored, best
+//   first;
+// - stopped after as many with the pass protected, it must have scored the
+//   pass and then the plays of highest equity, best first: bringing a
+//   protected candidate to the front must leave the others in their order.
 static void test_peg_stopped_seed_keeps_top_equity(void) {
   Config *config = config_create_or_die("set -threads 1 -s1 score -s2 score");
   load_and_exec_config_or_die(
@@ -520,26 +564,26 @@ static void test_peg_stopped_seed_keeps_top_equity(void) {
   peg_generate_all_moves(&gen_args);
   move_list_sort_moves(sorted_moves);
   const int num_moves = move_list_get_count(sorted_moves);
+  // The order shows only if some play is left unscored. The pass, which has
+  // the lowest equity there is, comes last.
   assert(num_moves > PEG_STOPPED_SEED_SCORED);
-  const Equity lowest_scored_equity = move_get_equity(
-      move_list_get_move(sorted_moves, PEG_STOPPED_SEED_SCORED - 1));
-  // The order is only visible when the plays left unscored have less equity.
-  assert(move_get_equity(move_list_get_move(sorted_moves, num_moves - 1)) <
-         lowest_scored_equity);
+  const Move *pass = move_list_get_move(sorted_moves, num_moves - 1);
+  assert(move_get_type(pass) == GAME_EVENT_PASS);
 
+  // Stopped after a few candidates.
+  Move scored_moves[PEG_STOPPED_SEED_SCORED];
   PegResult scored;
-  peg_solve_stopped_seed(game, thread_control, PEG_STOPPED_SEED_SCORED,
-                         &scored);
-  assert(scored.n_top_cands == PEG_STOPPED_SEED_SCORED);
-  for (int cand_idx = 0; cand_idx < scored.n_top_cands; cand_idx++) {
-    const PegRankedCand *cand = &scored.top_cands[cand_idx];
-    assert(cand->win_pct >= 0.0 && cand->win_pct <= 1.0);
-    assert(cand->n_scenarios > 0);
-    assert(move_get_equity(&cand->move) >= lowest_scored_equity);
+  peg_solve_stopped_seed(game, thread_control, /*protected_move=*/NULL,
+                         PEG_STOPPED_SEED_SCORED, scored_moves, &scored);
+  for (int scored_idx = 0; scored_idx < PEG_STOPPED_SEED_SCORED; scored_idx++) {
+    assert_moves_are_equal(&scored_moves[scored_idx],
+                           move_list_get_move(sorted_moves, scored_idx));
   }
 
+  // Stopped before any.
   PegResult unscored;
-  peg_solve_stopped_seed(game, thread_control, /*stop_after=*/0, &unscored);
+  peg_solve_stopped_seed(game, thread_control, /*protected_move=*/NULL,
+                         /*stop_after=*/0, /*scored_moves=*/NULL, &unscored);
   assert(unscored.n_top_cands >= 1 && unscored.n_top_cands <= num_moves);
   for (int cand_idx = 0; cand_idx < unscored.n_top_cands; cand_idx++) {
     const PegRankedCand *cand = &unscored.top_cands[cand_idx];
@@ -548,9 +592,22 @@ static void test_peg_stopped_seed_keeps_top_equity(void) {
     assert(move_get_equity(&cand->move) == move_get_equity(expected));
     assert_moves_are_equal(&cand->move, expected);
   }
-  printf("[peg_stopped_seed] moves=%d scored=%d unscored=%d\n", num_moves,
-         scored.n_top_cands, unscored.n_top_cands);
 
+  // Stopped after as many, with the pass protected.
+  PegResult pass_protected;
+  peg_solve_stopped_seed(game, thread_control, pass, PEG_STOPPED_SEED_SCORED,
+                         scored_moves, &pass_protected);
+  assert_moves_are_equal(&scored_moves[0], pass);
+  for (int scored_idx = 1; scored_idx < PEG_STOPPED_SEED_SCORED; scored_idx++) {
+    assert_moves_are_equal(&scored_moves[scored_idx],
+                           move_list_get_move(sorted_moves, scored_idx - 1));
+  }
+  printf(
+      "[peg_stopped_seed] moves=%d scored=%d unscored=%d pass_protected=%d\n",
+      num_moves, scored.n_top_cands, unscored.n_top_cands,
+      pass_protected.n_top_cands);
+
+  peg_result_destroy(&pass_protected);
   peg_result_destroy(&unscored);
   peg_result_destroy(&scored);
   move_list_destroy(sorted_moves);

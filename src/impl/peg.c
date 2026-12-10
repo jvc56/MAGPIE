@@ -3534,7 +3534,11 @@ static void peg_force_protected_to_front(PegRankedCand *ranked, int count,
 }
 
 // Same idea as peg_force_protected_to_front, but for stage 0's plain Move
-// pointer array (built before any PegRankedCand results exist).
+// pointer array (built before any PegRankedCand results exist). Each protected
+// candidate is rotated forward past the others rather than swapped with one of
+// them, so the others keep their order, which for a generated list is
+// descending static equity: a stage 0 cut short has scored the protected
+// candidates and then the highest-equity ones.
 static void
 peg_force_protected_move_ptrs_to_front(const Move **moves, int count,
                                        const Move *const *protect_moves,
@@ -3546,9 +3550,10 @@ peg_force_protected_move_ptrs_to_front(const Move **moves, int count,
   for (int idx = 0; idx < count; idx++) {
     if (peg_move_protected(moves[idx], protect_moves, n_protect)) {
       if (idx != write_idx) {
-        const Move *tmp = moves[write_idx];
-        moves[write_idx] = moves[idx];
-        moves[idx] = tmp;
+        const Move *protected_move = moves[idx];
+        memmove(&moves[write_idx + 1], &moves[write_idx],
+                (size_t)(idx - write_idx) * sizeof(Move *));
+        moves[write_idx] = protected_move;
       }
       write_idx++;
     }
@@ -5172,11 +5177,12 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   // or the generated move list in descending order of static equity, cut to
   // the moves that leave at most max_tiles_left tiles when limit_tiles_left is
   // set. Protected moves join it wherever it left them out. Stage 0 scores the
-  // candidates in this order and ranks them by win%, so the order does not
-  // matter to a stage 0 that finishes. One cut short (by the deadline, a spent
-  // movegen budget or an interrupt) keeps the candidates it has scored and
-  // drops the rest, or keeps the first of them when it has scored none, so the
-  // highest-equity candidates have to come first.
+  // protected candidates first and the others in this order, then ranks them
+  // all by win% and, at equal win%, by mean spread, so in a stage 0 that
+  // finishes the order only breaks exact ties. One cut short (by the deadline,
+  // a spent movegen budget or an interrupt) keeps only the candidates it has
+  // scored, or the leading ones, unscored, when it has scored none: behind the
+  // protected candidates, the highest-equity ones have to come first.
   MoveList *cand_ml = NULL;
   int n_listed = args->n_only_moves;
   if (args->n_only_moves == 0) {
@@ -5260,7 +5266,8 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
     // See peg_force_protected_to_front: give protected candidates the best
     // chance of finishing within the time budget by having a free worker
     // pick them up first, rather than leaving their queue position to
-    // whatever movegen's equity sort happened to produce.
+    // whatever movegen's equity sort happened to produce. The other
+    // candidates follow in the order they had.
     peg_force_protected_move_ptrs_to_front(moves, n_cands, protect_moves,
                                            n_protect);
     peg_poll_set_protected(args->poll, protect_moves, n_protect);
