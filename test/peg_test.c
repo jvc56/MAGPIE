@@ -1029,6 +1029,54 @@ static void peg_test_note_stage_order(int stage_idx, int cand_rank,
   context->num_scored++;
 }
 
+// A solve whose movegen budget is spent before it has scored a candidate has
+// no result to refine: it must report the greedy seed as its last stage and
+// list its candidates unscored, best static equity first, as a seed-only
+// solve does. (The halving stages used to run anyway, score nothing, and pass
+// for complete, so the solve reported its deepest stage with every candidate
+// at a 0% win rate over no scenarios.)
+static void test_peg_spent_budget_reports_unscored(void) {
+  Config *config = config_create_or_die("set -threads 1 -s1 score -s2 score");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 15/3Q7U3/3U2TAURINE2/1CHANSONS2W3/2AI6JO3/DIRL1PO3IN3/E1D2EF3V4/"
+      "F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/1GRADE1O1NOH3/"
+      "WE3R1V7/AT5E7/G6D7 ENOSTXY/ACEISUY 356/378 0 -lex NWL20");
+  const Game *game = config_get_game(config);
+  ErrorStack *error_stack = error_stack_create();
+
+  MovegenBudget budget;
+  movegen_budget_init(&budget, UINT32_MAX);
+  atomic_store(&budget.spent, budget.limit);
+  PegArgs args;
+  memset(&args, 0, sizeof(args));
+  args.game = game;
+  args.thread_control = config_get_thread_control(config);
+  args.num_threads = 1;
+  PegResult result;
+  memset(&result, 0, sizeof(result));
+  MovegenBudget *previous = gen_set_movegen_budget(&budget);
+  peg_solve(&args, &result, error_stack);
+  (void)gen_set_movegen_budget(previous);
+  assert(error_stack_is_empty(error_stack));
+
+  assert(result.last_completed_stage == 0);
+  assert(result.n_top_cands >= 1);
+  for (int cand_idx = 0; cand_idx < result.n_top_cands; cand_idx++) {
+    const PegRankedCand *cand = &result.top_cands[cand_idx];
+    assert(cand->win_pct < 0.0);
+    assert(cand->n_scenarios == 0);
+    if (cand_idx > 0) {
+      assert(move_get_equity(&cand->move) <=
+             move_get_equity(&result.top_cands[cand_idx - 1].move));
+    }
+  }
+
+  peg_result_destroy(&result);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
 // A halving stage scores its candidates in the order the stage before ranked
 // them, and one cut short keeps only those it scored. A protected candidate
 // that the cut would have dropped is scored first, and bringing it to the
@@ -3075,6 +3123,7 @@ void test_peg(void) {
   test_peg_short_budget_interrupts();
   test_peg_stopped_seed_keeps_top_equity();
   test_peg_protected_keeps_stage_order();
+  test_peg_spent_budget_reports_unscored();
   test_peg_main_opp_models();
   test_peg_main_pnoprune();
   test_peg_main_progress_detail();
