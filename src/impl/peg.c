@@ -5385,6 +5385,13 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
       if (deadline_ns != 0 && ctimer_monotonic_ns() >= deadline_ns) {
         break;
       }
+      // A spent movegen budget ends the solve as its deadline would. A stage
+      // started without one scores nothing, and after a seed that scored
+      // nothing it would pass for a complete stage: no candidate has a full
+      // weight to fall short of.
+      if (gen_movegen_budget_spent()) {
+        break;
+      }
       if (thread_control_search_checkpoint(args->thread_control) ==
           THREAD_CONTROL_STATUS_USER_INTERRUPT) {
         break;
