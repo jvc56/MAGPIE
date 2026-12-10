@@ -48,12 +48,18 @@ typedef struct SimRolloutCounts {
   // an emptied bag, and of those, the ones whose bag emptied before their
   // horizon (with plies left to play); the static plies the greedy ones
   // played; and the endgame solves, with the process CPU time they took in
-  // microseconds (exact for a sim on one thread).
+  // microseconds (exact for a sim on one thread). A top-K search
+  // (SIM_ENDGAME_ROLLOUT_TOPK) counts as a solve, with its CPU time, and the
+  // moves it played as greedy plies: with a width of 1 those are the greedy
+  // rollout's own. eg_topk_playouts are the greedy playouts of the searches,
+  // and eg_topk_generations their generations of a node's best moves.
   uint64_t eg_rollouts;
   uint64_t eg_before_horizon;
   uint64_t eg_greedy_plies;
   uint64_t eg_solves;
   uint64_t eg_solve_cpu_us;
+  uint64_t eg_topk_playouts;
+  uint64_t eg_topk_generations;
 } SimRolloutCounts;
 
 // The counts of the rollouts of the last sim of rvs (simmed plays), summed

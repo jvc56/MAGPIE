@@ -42,6 +42,7 @@
 #include "peg_memory.h"
 #include "peg_move_gen.h"
 #include "peg_pool.h"
+#include "topk_search.h"
 #include "word_prune.h"
 #include <assert.h>
 #include <limits.h>
@@ -118,6 +119,12 @@ typedef struct PegSharedPly {
   bool known;
   // The generation found no move, so the playout stops here.
   bool none;
+  // Research (MAGPIE_PEG_TOPK, see peg_greedy_playout): the playouts that
+  // share this ply found its bag empty and searched: `value` is the search's
+  // value for the mover, which is each of those playouts' value. Used for the
+  // mover's answer only, which every split starts from zeroes.
+  bool has_value;
+  int32_t value;
   Move move;
 } PegSharedPly;
 
@@ -178,6 +185,9 @@ typedef struct PegChoiceCache {
 // main thread when it helps drain the queue).
 typedef struct PegWorker {
   MoveList *playout_ml;
+  // Research (lab/bingo_window): the worker's top-K greedy search when the
+  // solve runs with MAGPIE_PEG_TOPK (see peg_greedy_playout), else NULL.
+  TopkSearch *topk_search;
   EndgameCtx *eg_ctx;
   EndgameResults *eg_results;
   // Per-candidate template: the post-cand board with cross-sets generated once
@@ -1275,11 +1285,26 @@ static bool peg_should_stop(int64_t deadline_ns,
 // once the bag is empty (the opponent's rack fixes the mover's draw), and an
 // opponent's reply that empties the bag draws every tile left, whatever their
 // order.
+//
+// Research (lab/bingo_window): with topk_search non-NULL (the solve runs with
+// MAGPIE_PEG_TOPK), the playout stops at the first ply whose bag is empty,
+// the game not over, and returns the value of a top-K greedy search of that
+// position (see topk_search.h) in place of the greedy plies to the end: a
+// width of 1 is those plies. The plies before it, with tiles in the bag, are
+// greedy as ever. A shared ply holds a greedy move, so a searched ply neither
+// reads nor writes one, and no playout plays a move where another searched:
+// the playouts that share a ply reach it with the same number of tiles in the
+// bag (those of one candidate at the opponent's reply, and those of one split
+// at the mover's answer, after the same reply). The orderings of one split
+// that reach the mover's answer with an empty bag do so after a reply that
+// drew every tile left, whatever their order, to the same position: they
+// share the search's value there.
 static int32_t peg_greedy_playout(Game *game, int mover_idx,
                                   MoveList *playout_ml, int64_t deadline_ns,
                                   ThreadControl *thread_control,
                                   bool *interrupted,
-                                  PegSharedPly *const *shared_plies) {
+                                  PegSharedPly *const *shared_plies,
+                                  TopkSearch *topk_search) {
   const LetterDistribution *ld = game_get_ld(game);
   for (int ply = 0; ply < PEG_PLAYOUT_MAX_PLIES; ply++) {
     if (peg_should_stop(deadline_ns, thread_control)) {
@@ -1295,6 +1320,29 @@ static int32_t peg_greedy_playout(Game *game, int mover_idx,
         shared_plies != NULL && ply < PEG_SHARED_PLAYOUT_PLIES
             ? shared_plies[ply]
             : NULL;
+    if (topk_search != NULL && bag_get_letters(game_get_bag(game)) == 0) {
+      PegSharedPly *shared_value =
+          ply == PEG_SHARED_PLAYOUT_PLIES - 1 ? shared : NULL;
+      if (shared_value != NULL && shared_value->has_value) {
+        return shared_value->value;
+      }
+      const int on_turn_idx = game_get_player_on_turn_index(game);
+      const int32_t on_turn_value =
+          equity_to_int(topk_search_value(topk_search, game, NULL));
+      const int32_t value =
+          on_turn_idx == mover_idx ? on_turn_value : -on_turn_value;
+      // The search ran to its end, so its value stands; a stop during it is
+      // reported as one during a greedy ply would be.
+      if (peg_should_stop(deadline_ns, thread_control)) {
+        if (interrupted != NULL) {
+          *interrupted = true;
+        }
+      } else if (shared_value != NULL) {
+        shared_value->value = value;
+        shared_value->has_value = true;
+      }
+      return value;
+    }
     if (shared != NULL && shared->known) {
       if (shared->none) {
         break;
@@ -1398,7 +1446,8 @@ static int32_t peg_pessimistic_playout(Game *game, int mover_idx,
                                        MoveList *playout_ml, int inner_top_k,
                                        int64_t deadline_ns,
                                        ThreadControl *thread_control,
-                                       bool *interrupted) {
+                                       bool *interrupted,
+                                       TopkSearch *topk_search) {
   const LetterDistribution *ld = game_get_ld(game);
   Game *branch = NULL;         // lazily created scratch for opp-reply trials
   MoveList *opp_ml = NULL;     // opponent's candidate replies
@@ -1490,7 +1539,7 @@ static int32_t peg_pessimistic_playout(Game *game, int mover_idx,
       const int32_t mover_net =
           peg_greedy_playout(branch, mover_idx, rollout_ml, deadline_ns,
                              thread_control, interrupted,
-                             /*shared_plies=*/NULL);
+                             /*shared_plies=*/NULL, topk_search);
       if (interrupted != NULL && *interrupted) {
         break;
       }
@@ -1948,7 +1997,7 @@ static int32_t peg_nested_floor(PegWorker *worker, const Game *game,
   const int32_t value = peg_greedy_playout(
       frame->game, on_turn, worker->playout_ml, stop->deadline_ns,
       worker->thread_control, /*interrupted=*/NULL,
-      /*shared_plies=*/NULL);
+      /*shared_plies=*/NULL, worker->topk_search);
   peg_nest_release(worker, frame);
   return value;
 }
@@ -2001,7 +2050,8 @@ static int32_t peg_nested_endgame_value(PegWorker *worker, Game *game,
   if (endgame_results_get_depth(worker->eg_results, ENDGAME_RESULT_BEST) < 0) {
     return peg_greedy_playout(game, on_turn, worker->playout_ml,
                               stop->deadline_ns, worker->thread_control,
-                              /*interrupted=*/NULL, /*shared_plies=*/NULL);
+                              /*interrupted=*/NULL, /*shared_plies=*/NULL,
+                              worker->topk_search);
   }
   const int32_t eg_val =
       endgame_results_get_value(worker->eg_results, ENDGAME_RESULT_BEST);
@@ -2891,11 +2941,13 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
     if (ctx->opp_model == PEG_OPP_PESSIMISTIC) {
       return peg_pessimistic_playout(
           game, ctx->mover_idx, ctx->worker->playout_ml, ctx->inner_top_k,
-          ctx->deadline_ns, ctx->thread_control, &ctx->interrupted);
+          ctx->deadline_ns, ctx->thread_control, &ctx->interrupted,
+          ctx->worker->topk_search);
     }
     return peg_greedy_playout(game, ctx->mover_idx, ctx->worker->playout_ml,
                               ctx->deadline_ns, ctx->thread_control,
-                              &ctx->interrupted, ctx->shared_plies);
+                              &ctx->interrupted, ctx->shared_plies,
+                              ctx->worker->topk_search);
   }
   // Exact endgame leaf. After the mover plays and draws it is the opponent's
   // turn, so the solved value is from the on-turn player's perspective; fold
@@ -2955,7 +3007,8 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
       0) {
     return peg_greedy_playout(game, ctx->mover_idx, ctx->worker->playout_ml,
                               ctx->deadline_ns, ctx->thread_control,
-                              &ctx->interrupted, /*shared_plies=*/NULL);
+                              &ctx->interrupted, /*shared_plies=*/NULL,
+                              ctx->worker->topk_search);
   }
   if (ctx->capture != NULL) {
     const PVLine *pv =
@@ -4050,7 +4103,7 @@ static void peg_order_jobs_losses_first(PegScenarioJobList *list,
     job->greedy_value =
         peg_greedy_playout(game, mover_idx, worker->playout_ml, deadline_ns,
                            thread_control, /*interrupted=*/NULL,
-                           /*shared_plies=*/NULL);
+                           /*shared_plies=*/NULL, worker->topk_search);
   }
   stable_sort(list->jobs, (size_t)list->count, sizeof(PegScenarioJob),
               peg_scenario_job_greedy_cmp);
@@ -5098,9 +5151,22 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   atomic_init(&n_lends, 0);
   atomic_int n_shared_nested_choices;
   atomic_init(&n_shared_nested_choices, 0);
+  // Research (lab/bingo_window): MAGPIE_PEG_TOPK="K,D", read here once for
+  // the solve, gives every worker a top-K greedy search of width K and depth
+  // D, with which its greedy playouts value a position whose bag is empty
+  // (see peg_greedy_playout). Unset or empty, no worker has one and the
+  // playouts are greedy to the end.
+  int topk_width = 0;
+  int topk_depth = 0;
+  const bool use_topk_search = topk_search_parse_settings(
+      getenv("MAGPIE_PEG_TOPK"), &topk_width, &topk_depth);
   PegWorker *workers = malloc_or_die((size_t)n_scratch * sizeof(PegWorker));
   for (int worker_idx = 0; worker_idx < n_scratch; worker_idx++) {
     workers[worker_idx].playout_ml = move_list_create(1);
+    workers[worker_idx].topk_search =
+        use_topk_search ? topk_search_create(topk_width, topk_depth,
+                                             /*alpha_beta=*/true)
+                        : NULL;
     workers[worker_idx].eg_results = endgame_results_create();
     // Pre-created so the injection monitor reads a stable, non-NULL ctx pointer
     // (no race with lazy creation inside endgame_solve_inline).
@@ -5189,6 +5255,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
         .initial_tiles_bv = 0,
     };
     peg_generate_all_moves(&gen_args);
+    move_list_sort_moves(cand_ml);
     n_listed = move_list_get_count(cand_ml);
   }
   const Move **cand_moves = malloc_or_die(
@@ -5757,6 +5824,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   }
   for (int worker_idx = 0; worker_idx < n_scratch; worker_idx++) {
     move_list_destroy(workers[worker_idx].playout_ml);
+    topk_search_destroy(workers[worker_idx].topk_search);
     free(workers[worker_idx].reply_cache);
     endgame_ctx_destroy(workers[worker_idx].eg_ctx);
     endgame_results_destroy(workers[worker_idx].eg_results);

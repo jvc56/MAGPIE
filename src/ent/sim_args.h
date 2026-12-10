@@ -104,12 +104,17 @@ typedef struct SimArgs {
   // more of its plies but goes to the end of the game from there: by both
   // players' best static plays (SIM_ENDGAME_ROLLOUT_GREEDY), or by an endgame
   // solve endgame_rollout_plies deep (SIM_ENDGAME_ROLLOUT_SOLVE), whose
-  // final spread it takes. Either way it is scored by the final spread
-  // without leftover leaves, as finish_endgame scores a finished game. A
-  // rollout whose bag does not empty within its plies ends at its horizon as
-  // without it. sim_args_fill sets SIM_ENDGAME_ROLLOUT_OFF and 2 plies.
+  // final spread it takes, or by a top-K greedy search (see topk_search.h)
+  // of the endgame_rollout_width best static moves at each of the first
+  // endgame_rollout_plies plies (SIM_ENDGAME_ROLLOUT_TOPK), whose value it
+  // takes; with a width of 1 that is the greedy rollout. Either way it is
+  // scored by the final spread without leftover leaves, as finish_endgame
+  // scores a finished game. A rollout whose bag does not empty within its
+  // plies ends at its horizon as without it. sim_args_fill sets
+  // SIM_ENDGAME_ROLLOUT_OFF, 2 plies and a width of 2.
   int endgame_rollout;
   int endgame_rollout_plies;
+  int endgame_rollout_width;
   // Whether use_census_rollout is auto (-scensus auto): simulate sets it for
   // each sim, to whether the census supports the game and fits in this
   // machine's memory while rollout PAT is off (census_rollout_auto_fits), and
@@ -218,6 +223,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->finish_endgame = false;
   sim_args->endgame_rollout = SIM_ENDGAME_ROLLOUT_OFF;
   sim_args->endgame_rollout_plies = 2;
+  sim_args->endgame_rollout_width = 2;
   sim_args->census_rollout_auto = false;
   sim_args->added_play_indices = NULL;
   sim_args->num_added_plays = 0;

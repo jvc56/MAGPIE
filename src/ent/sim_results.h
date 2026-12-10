@@ -112,6 +112,7 @@ int sim_results_get_number_of_plays(const SimResults *sim_results);
 int sim_results_get_num_plies(const SimResults *sim_results);
 uint64_t sim_results_get_node_count(const SimResults *sim_results);
 void sim_results_increment_node_count(SimResults *sim_results);
+void sim_results_add_to_node_count(SimResults *sim_results, uint64_t nodes);
 uint64_t sim_results_get_iteration_count(const SimResults *sim_results);
 void sim_results_increment_iteration_count(SimResults *sim_results);
 void sim_results_add_iteration_count(SimResults *sim_results, uint64_t count);

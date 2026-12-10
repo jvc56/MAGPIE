@@ -119,6 +119,12 @@
 //            final spread
 //   eg2      the same by a 2-ply endgame solve from where the bag emptied,
 //            scored by the solved final spread
+//   egk<K><D>  the same by a top-K greedy search from where the bag emptied
+//            (SIM_ENDGAME_ROLLOUT_TOPK, src/impl/topk_search.h): each side's
+//            K best static moves at each of the first D plies, greedy below,
+//            scored by the search's final spread. K and D are one digit each
+//            (K from 1 to 9, D from 0 to 8): egk22, egk32, egk24, egk31.
+//            egk1<D> plays eg0's rollouts and writes eg0's lines.
 // An arm may be given as <name>@<iterations> (eg2@5000): its simulation then
 // runs that many iterations in place of EQNET_PLAYER_ITERATIONS.
 // EQNET_PEG_SLACK must be 1 or more: the rerank reads a slack of 0 as no
@@ -191,6 +197,7 @@
 #include "../src/impl/move_gen.h"
 #include "../src/impl/rlamc.h"
 #include "../src/impl/simmer.h"
+#include "../src/impl/topk_search.h"
 #include "../src/str/move_string.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
@@ -248,9 +255,11 @@ typedef struct SimOracleArm {
   // The net that chooses rollout plies, and whether only the reply.
   sim_oracle_arm_net_t net;
   bool reply_only;
-  // SimArgs.endgame_rollout (sim_endgame_rollout_t) and its solve's plies.
+  // SimArgs.endgame_rollout (sim_endgame_rollout_t), its solve's or search's
+  // plies, and its search's width (0 for the other kinds).
   int endgame_rollout;
   int endgame_plies;
+  int endgame_width;
 } SimOracleArm;
 
 // The arms' end-of-game rollout (SimArgs.endgame_rollout) and its plies.
@@ -373,6 +382,30 @@ static void sim_oracle_add_counts(SimRolloutCounts *total,
   total->eg_greedy_plies += counts->eg_greedy_plies;
   total->eg_solves += counts->eg_solves;
   total->eg_solve_cpu_us += counts->eg_solve_cpu_us;
+  total->eg_topk_playouts += counts->eg_topk_playouts;
+  total->eg_topk_generations += counts->eg_topk_generations;
+}
+
+// EQNET_ARMS: reads an arm named egk<K><D>, of length characters, into arm,
+// whose name is kept in name_storage. Returns false for any other name.
+static bool sim_oracle_parse_topk_arm(const char *name, size_t length,
+                                      SimOracleArm *arm, char *name_storage) {
+  if (length != 5 || strncmp(name, "egk", 3) != 0 || name[3] < '1' ||
+      name[3] > '9' || name[4] < '0' || name[4] > '0' + TOPK_SEARCH_MAX_DEPTH) {
+    return false;
+  }
+  memcpy(name_storage, name, length);
+  name_storage[length] = '\0';
+  *arm = (SimOracleArm){.name = name_storage,
+                        .finish = 0,
+                        .margin_forecast = false,
+                        .plies = 0,
+                        .net = SIM_ORACLE_ARM_NET_NONE,
+                        .reply_only = false,
+                        .endgame_rollout = SIM_ENDGAME_ROLLOUT_TOPK,
+                        .endgame_plies = name[4] - '0',
+                        .endgame_width = name[3] - '0'};
+  return true;
 }
 
 static bool sim_oracle_same_move(const Move *first, const Move *second) {
@@ -474,8 +507,12 @@ static const Move *sim_oracle_sim_move(SimOracle *oracle, Game *game,
       args.rerank_rollout = arm->net != SIM_ORACLE_ARM_NET_NONE;
       args.rerank_reply_only = arm->reply_only;
       args.endgame_rollout = arm->endgame_rollout;
-      if (arm->endgame_plies > 0) {
+      if (arm->endgame_plies > 0 ||
+          arm->endgame_rollout == SIM_ENDGAME_ROLLOUT_TOPK) {
         args.endgame_rollout_plies = arm->endgame_plies;
+      }
+      if (arm->endgame_width > 0) {
+        args.endgame_rollout_width = arm->endgame_width;
       }
     }
   }
@@ -1252,8 +1289,11 @@ void test_sim_oracle(void) {
                   (int)oracle.rlamc_template.finish_endgame,
                   (int)oracle.rlamc_template.lamc_args.enabled);
   }
-  // EQNET_ARMS: see the top of the file.
+  // EQNET_ARMS: see the top of the file. The egk arms are made from their
+  // names.
   const SimOracleArm *arms[SIM_ORACLE_MAX_ARMS];
+  SimOracleArm topk_arms[SIM_ORACLE_MAX_ARMS];
+  char topk_arm_names[SIM_ORACLE_MAX_ARMS][SIM_ORACLE_NAME_LENGTH];
   // Each arm's iterations: EQNET_PLAYER_ITERATIONS unless <name>@<n>.
   int arm_iterations[SIM_ORACLE_MAX_ARMS] = {0};
   int num_arms = 0;
@@ -1291,13 +1331,18 @@ void test_sim_oracle(void) {
           found = &sim_oracle_arm_table[arm_idx];
         }
       }
+      if (found == NULL && num_arms < SIM_ORACLE_MAX_ARMS &&
+          sim_oracle_parse_topk_arm(cursor, length, &topk_arms[num_arms],
+                                    topk_arm_names[num_arms])) {
+        found = &topk_arms[num_arms];
+      }
       if (found == NULL || num_arms == SIM_ORACLE_MAX_ARMS) {
         log_fatal("simoracle: EQNET_ARMS has an unknown arm or more than %d "
                   "arms: %s",
                   SIM_ORACLE_MAX_ARMS, cursor);
       }
       for (int arm_idx = 0; arm_idx < num_arms; arm_idx++) {
-        if (arms[arm_idx] == found) {
+        if (strcmp(arms[arm_idx]->name, found->name) == 0) {
           log_fatal("simoracle: EQNET_ARMS names %s twice", found->name);
         }
       }
@@ -1947,6 +1992,25 @@ void test_sim_oracle(void) {
                 ? 1000.0 * solve_seconds / (double)counts->eg_solves
                 : 0.0,
             cpu_seconds > 0 ? 100.0 * solve_seconds / cpu_seconds : 0.0);
+      }
+      if (row > 0 &&
+          arms[row - 1]->endgame_rollout == SIM_ENDGAME_ROLLOUT_TOPK) {
+        // The solves above are the top-K searches, and the greedy plies the
+        // moves they played.
+        (void)fprintf(
+            stderr,
+            " top-K searches of width %d and depth %d: playouts %llu (%.2f a "
+            "search), generations of a node's best moves %llu (%.2f a "
+            "search);",
+            arms[row - 1]->endgame_width, arms[row - 1]->endgame_plies,
+            (unsigned long long)counts->eg_topk_playouts,
+            counts->eg_solves > 0
+                ? (double)counts->eg_topk_playouts / (double)counts->eg_solves
+                : 0.0,
+            (unsigned long long)counts->eg_topk_generations,
+            counts->eg_solves > 0 ? (double)counts->eg_topk_generations /
+                                        (double)counts->eg_solves
+                                  : 0.0);
       }
       (void)fprintf(stderr, "\n");
     }

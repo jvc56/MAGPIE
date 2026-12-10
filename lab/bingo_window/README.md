@@ -391,6 +391,7 @@ section H's referee. `EQNET_ARMS` is a comma-separated list of:
 | `mid` | `rerank_rollout` with the net `EQNET_WEIGHTS`, as simn (best `MAGPIE_RERANK_K` within 3, above 7 tiles) |
 | `eg0` | `SimArgs.endgame_rollout` greedy: as soon as a rollout's bag is empty (after the simulated play or any rollout ply) with the game not over, it stops its plies and plays to the end of the game by both players' best static plays, scored by the final spread (no leftover leaves; a win is a final spread above 0, a tie half) |
 | `eg2` | the same, but by a 2-ply endgame solve from where the bag emptied (the referee's solver and arguments, `endgame_rollout_plies` 2, one thread, its own 1 MiB transposition table emptied for each solve), scored by the solved final spread |
+| `egk<K><D>` | the same, but by a top-K greedy search from where the bag emptied (section J): `endgame_rollout` TOPK, `endgame_rollout_width` K, `endgame_rollout_plies` D, one digit each (`egk31`, `egk81`, `egk82`), scored by the search's final spread. `egk1<D>` is `eg0` |
 
 An arm may be written `<name>@<iterations>` (for example `eg2@5000`): its
 simulation runs that many iterations instead of `EQNET_PLAYER_ITERATIONS`,
@@ -612,3 +613,200 @@ the sims and 13 for the referee (24 a scored move, 0.2 a playout). Analysis:
 `python3 lab/bingo_window/analyze_arms.py $OUT 5-7,8-11,12-14,5-14`. The
 nested sims' rollouts are static, so if this referee leans at all it leans
 toward the base.
+
+## J. Top-K greedy search at the end of the game
+
+`src/impl/topk_search.{h,c}`: an evaluator of a position whose bag is empty,
+between the greedy playout and an endgame solve. At each of the first D plies
+the side to move tries its K best moves by static equity (the pass is one of
+them when the side has fewer than K tile placements), below that both sides
+play their best static move to the end of the game, and the value is the
+negamax of the final spreads. K = 1 is the greedy playout. A node's K moves
+are one generation into a list of K moves, sorted; the greedy plies use the
+best-move generation of the engine's greedy playouts. The search plays on the
+caller's game and takes every move back (the endgame solver's
+`play_move_incremental` and `unplay_move_incremental`), so the game ends by
+the game's own rules: after two scoreless turns in the pre-endgame solver's
+games, six elsewhere. Alpha-beta is on; it changes neither value nor first
+move. A search object holds its move lists and undo records and belongs to
+one worker thread.
+
+Where it runs:
+
+- Sim rollouts: `SimArgs.endgame_rollout = SIM_ENDGAME_ROLLOUT_TOPK` with
+  `endgame_rollout_width` (K) and `endgame_rollout_plies` (D). Harness arms
+  `egk<K><D>` (section I), with eg0's counters: the summary's "solves" are
+  the searches and "greedy plies" the moves they played.
+- Pre-endgame solver: `MAGPIE_PEG_TOPK="K,D"`, read once a solve. Every
+  greedy playout then stops at its first ply with an empty bag and takes the
+  search's value from there. The plies before it stay greedy and shared as
+  before; the orderings of one split that reach the mover's answer with an
+  empty bag share the search's value. Unset, nothing changes.
+- `src/impl/play_chooser.c` here has `PLAY_CHOOSER_ENDGAME_TT_FRACTION` at
+  0.006 (main: 0.2), a 256 MiB endgame table a chooser, so that several timed
+  autoplay games fit in memory. Research only.
+
+### Checks
+
+```
+TOPK_OUT=$OUT/check.txt TOPK_POSITIONS=1000 TOPK_SEED=$SEED TOPK_SOLVES=0 \
+./bin/magpie_test topkeval
+```
+
+At every position (static self-play, the first position of a game with an
+empty bag), for the game as it is and as a game that ends after two scoreless
+turns: a search of width 1 returns the value and first move of the greedy
+playout that `get_top_equity_move` and `play_move` play; a search of depth 1
+is never below it; alpha-beta returns plain negamax's value and first move;
+the game is as it was after every search; and at the position and every
+position of its greedy playout, a generation into a list of K moves gives the
+best K of a generation of every move, in order (K of 2, 3, 4 and 8), the
+first of them the best-move generation's move. It ends with "TOPKEVAL all
+checks passed" or dies. Passed at 3,180 positions (seeds 101 to 106), 15 or
+16 searches each with and without alpha-beta; at 1,200 more (seed 201) with
+the lists compared at 6,250 positions along the playouts; and at 150 under
+the address and undefined-behaviour sanitizers.
+
+In the sims, `egk1<D>` writes eg0's lines byte for byte (and eg0 simt0's):
+`EQNET_ARMS=eg0,egk11,egk14,egk18,egk10` at 1 to 14 tiles, 60 positions at
+2,500 iterations, 146,710 end-of-game rollouts an arm.
+
+In the pre-endgame solver:
+
+```
+TOPK_OUT=$OUT/dump_unset.txt TOPK_POSITIONS=28 TOPK_SEED=7 \
+./bin/magpie_test pegtopkdump
+MAGPIE_PEG_TOPK=1,1 TOPK_OUT=$OUT/dump_11.txt TOPK_POSITIONS=28 TOPK_SEED=7 \
+./bin/magpie_test pegtopkdump
+grep -v "^U" $OUT/dump_unset.txt | shasum; grep -v "^U" $OUT/dump_11.txt | shasum
+```
+
+writes, at positions with 1 to 4 tiles in the bag, every candidate's win
+share, spread and counts from three solves (greedy seed, pessimistic seed,
+two cascade stages): the same with `1,1` and `1,4` as unset (1,456 candidate
+lines), different with `2,2`. `MAGPIE_PEG_TOPK=2,2 ./bin/magpie_test
+pegshared` runs the main suite's check that scenarios have the same values
+with and without their shared plies, which covers the shared search value.
+`./bin/magpie_test peg` passes with the switch unset and at `1,1`, with the
+results of the build before.
+
+### Accuracy and cost
+
+```
+TOPK_OUT=$OUT/acc_s$SEED.txt TOPK_POSITIONS=600 TOPK_SEED=$SEED \
+TOPK_REF_BUDGET=4000000 ./bin/magpie_test topkeval > $OUT/acc_s$SEED.log 2>&1 &
+python3 lab/bingo_window/analyze_topk.py $OUT/acc_s*.txt
+```
+
+About 2.2 CPU-seconds a position, nearly all of it the solves. 2,494
+positions where the bag has just emptied (static self-play, CSW24, seeds 101
+to 106), value for the player on turn in final spread. Reference: an endgame
+solve to the end of the game within 4,000,000 move generations (1.8 s a
+position), proven exact at 2,075 positions (83%); at the others the deepest
+depth it finished (5 to 11 plies at 240, 4 plies at 154), or the complete
+4-ply solve where it finished fewer than 4 (25). Sign: the share of the 2,485
+positions the reference calls a win or a loss where the evaluator's value has
+that sign. CPU microseconds are one evaluation straight after the game's
+static plays, as a rollout arrives at the position. Standard errors follow
+the +-.
+
+| evaluator | mean abs error | mean error | sign right % | CPU us | x greedy |
+| --- | --- | --- | --- | --- | --- |
+| greedy (K=1) | 7.92 +-0.25 | -6.38 | 96.78 +-0.35 | 58.8 +-1.0 | 1 |
+| K=2 D=1 | 5.87 +-0.21 | -3.75 | 97.87 +-0.29 | 88.9 +-1.3 | 1.5 |
+| K=3 D=1 | 5.06 +-0.19 | -2.63 | 98.27 +-0.26 | 114.4 +-1.6 | 1.9 |
+| K=4 D=1 | 4.68 +-0.18 | -1.92 | 98.31 +-0.26 | 140.1 +-1.9 | 2.4 |
+| K=6 D=1 | 4.17 +-0.17 | -0.91 | 98.35 +-0.26 | 193.0 +-2.7 | 3.3 |
+| K=8 D=1 | 3.92 +-0.16 | -0.26 | 98.39 +-0.25 | 241.8 +-3.4 | 4.1 |
+| K=2 D=2 | 5.80 +-0.21 | -4.44 | 97.99 +-0.28 | 101.3 +-1.5 | 1.7 |
+| K=3 D=2 | 4.89 +-0.19 | -3.62 | 98.43 +-0.25 | 149.5 +-2.2 | 2.5 |
+| K=4 D=2 | 4.36 +-0.18 | -3.19 | 98.51 +-0.24 | 200.7 +-2.9 | 3.4 |
+| K=8 D=2 | 3.15 +-0.15 | -2.20 | 98.67 +-0.23 | 437.0 +-6.6 | 7.4 |
+| K=2 D=4 | 5.71 +-0.21 | -4.28 | 98.11 +-0.27 | 109.4 +-1.7 | 1.9 |
+| K=3 D=4 | 4.78 +-0.19 | -3.45 | 98.47 +-0.25 | 178.1 +-2.8 | 3.0 |
+| K=4 D=4 | 4.26 +-0.18 | -2.99 | 98.55 +-0.24 | 266.2 +-4.5 | 4.5 |
+| K=8 D=4 | 2.97 +-0.14 | -1.96 | 98.79 +-0.22 | 841.8 +-17.4 | 14 |
+| 2-ply solve (the sim's SOLVE mode) | 1.73 +-0.07 | -1.66 | 99.36 +-0.16 | 24,130 +-837 | 410 |
+| 4-ply solve (the same, 4 plies) | 0.11 +-0.02 | -0.08 | 99.96 +-0.04 | 280,318 +-27,003 | 4,766 |
+
+Width is what buys accuracy; depth buys almost none at a width (K=2: 5.87,
+5.80, 5.71 at D of 1, 2, 4). Greedy undervalues the player on turn by 6.4
+points on average; depth 1 searches only that player's first move, which
+takes the error out of the mean (K=8: -0.26) but not out of the positions.
+The widest searches here close about 60% of greedy's error at 7 to 14 times
+its cost; the 2-ply solve closes 78% at 410 times. On the positions proven
+exact alone the rows are the same within their errors (greedy 7.87, K=8 D=2
+3.07, 2-ply solve 1.67, 4-ply solve 0.08).
+
+The machine was under other load throughout (load average 12 to 38 on 18
+cores), so the microseconds are high; their ratios are the measurement.
+Seed 102 stops at 114 positions: its next (a stuck tile opposite a blank)
+had no 4-ply solve after 30 minutes. `TOPK_SOLVE_SECONDS` (60) now stops such
+a solve and the analysis leaves it out; none of the later 780 positions
+reached it.
+
+### Speeds
+
+Sims, the helper command below at 10 positions (seed 6001, 8 to 14 tiles, 98%
+of rollouts go to the end of the game), iterations per CPU-second: eg0 9,570;
+egk21 8,160; egk31 7,170; egk22 7,700; egk24 7,480; egk41 6,500; egk32 6,470;
+egk34 5,910; egk42 5,470; egk61 5,450; egk81 4,750; egk82 3,300; egk84 2,120;
+eg2 92.
+
+Pre-endgame solver, greedy seed (every scenario) of static's best 30 moves
+and the pass at 11 positions with 2 to 4 tiles in the bag, process CPU:
+unset 29.9 us a scenario, `2,2` 39.9 (1.33 times), `3,2` 55.9 (1.87), `8,1`
+96.8 (3.24). The peg command with `-pegtlim 5 -threads 1` at three positions
+(unknown opponent rack), candidates the seed scored in the 5 seconds: 2 in the
+bag 6,600 unset, 3,570 at `2,2`, 2,280 at `3,2`, 1,400 at `8,1`; 3 in the
+bag 672, 459, 334, 188; 4 in the bag all 173 in 3.1 s unset, 167, 102 and 64
+of them in 5 s.
+
+### Launch commands
+
+The sim arms, as "The end-of-game arms with a deeper referee" with eg0 at
+the same iterations as the control:
+
+```
+MAGPIE_RERANK_K=3 EQNET_OUT=$OUT/f_$K.txt EQNET_POSITIONS=100000 \
+EQNET_SAMPLES=200 EQNET_STRIDE=1 EQNET_SIM_SEEDS=1 EQNET_SEED=$SEED \
+EQNET_MIN_BAG=8 EQNET_MAX_BAG=14 EQNET_END_BAG=100 EQNET_ORACLE_PLIES=0 \
+EQNET_ORACLE_STATIC=0 EQNET_ORACLE_TABLE=1 EQNET_ENDGAME_PLIES=4 \
+EQNET_ROLLOUT_NET=0 EQNET_DUMP=1 EQNET_SKIP_OWN=1 \
+EQNET_PLAYER_ITERATIONS=30000 EQNET_TABLE=CSW24_pegadjust \
+EQNET_WEIGHTS=lab/bingo_window/gn_open_x.txt EQNET_PLIES=4 \
+EQNET_ARMS=eg0@2500,egk31@2500,egk81@2500,egk82@2500 \
+EQNET_MAX_SECONDS=$SECONDS_LEFT \
+EQNET_SET="-poolshift exact" ./bin/magpie_test simoracle > $OUT/f_$K.log 2>&1 &
+```
+
+Analysis: `ARMS_BASE=eg00 python3 lab/bingo_window/analyze_arms.py $OUT
+8-11,12-14,8-14`. The arms are compared at equal iterations; at equal time
+egk31, egk81 and egk82 get 0.75, 0.50 and 0.34 of eg0's.
+
+Timed pre-endgame pairs: the timed player against static equity from 4 tiles
+in the bag, the same seeds in every arm. Run them as
+`lab/bingo_window/TIMED_PAIRS.md` runs its two builds (that file and
+`paired.py` came one commit after the one this section is cut from,
+9eace631): the arms started together, at normal priority, 4 threads each, so
+that they meet the same machine. Here the arms are one build and differ only
+in the environment:
+
+```
+RUN='set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 best -r2 best -numplays 1 -threads 4 -savesettings false
+autoplay games 200 -gp true -seed 42 -hr true -apstaticbag 4 -pc1 13600 -pc2 -1 -otpenalty 0 -otperiod 1 -pfrequency 1'
+echo "$RUN" | /usr/bin/time -l ./bin/magpie \
+  > $OUT/ev_unset_13600.out 2> $OUT/ev_unset_13600.err &
+echo "$RUN" | MAGPIE_PEG_TOPK=2,2 /usr/bin/time -l ./bin/magpie \
+  > $OUT/ev_k22_13600.out 2> $OUT/ev_k22_13600.err &
+echo "$RUN" | MAGPIE_PEG_TOPK=4,1 /usr/bin/time -l ./bin/magpie \
+  > $OUT/ev_k41_13600.out 2> $OUT/ev_k41_13600.err &
+wait
+python3 lab/bingo_window/paired.py $OUT \
+  "2,2 against unset, clock 13600 ms" ev_unset_13600 ev_k22_13600 \
+  "4,1 against unset, clock 13600 ms" ev_unset_13600 ev_k41_13600
+```
+
+Three arms are 12 threads. A 3-pair check of the first two peaked at 6.5 GB
+an arm (TIMED_PAIRS.md measured 10.2 GB over 400 pairs); both finished with
+no overtime, at 5.0 and 5.5 s of the 13.6 s clock a game.

@@ -376,6 +376,13 @@ static void test_peg_greedy_shared_plies_match(void) {
                                 /*tiles_played=*/1, /*max_pinned=*/100);
 }
 
+// On demand ("pegshared"): the check above alone, to run it with
+// MAGPIE_PEG_TOPK set, where the greedy playouts search once the bag is empty
+// and the orderings of a split share that search's value.
+void test_peg_greedy_shared_plies(void) {
+  test_peg_greedy_shared_plies_match();
+}
+
 // A short clock must bound the whole PEG solve, including worker setup and an
 // in-flight stage-0 scenario. This 4-in-bag position has enough candidates and
 // bag orderings to run well past the budget without the inner cancellation

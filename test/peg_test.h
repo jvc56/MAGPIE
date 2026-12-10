@@ -28,4 +28,9 @@ void test_peg_4bag_pond_pessimistic(void);
 
 void test_peg_interrupted_candidate_outcomes(void);
 
+// Research (lab/bingo_window), on demand (test.c key pegshared): the main
+// suite's check that a candidate's scenarios have the same values with and
+// without their shared playout plies, alone, to run with MAGPIE_PEG_TOPK set.
+void test_peg_greedy_shared_plies(void);
+
 #endif

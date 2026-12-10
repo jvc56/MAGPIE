@@ -601,6 +601,10 @@ void sim_results_increment_node_count(SimResults *sim_results) {
   atomic_fetch_add(&sim_results->node_count, 1);
 }
 
+void sim_results_add_to_node_count(SimResults *sim_results, uint64_t nodes) {
+  atomic_fetch_add(&sim_results->node_count, nodes);
+}
+
 uint64_t sim_results_get_iteration_count(const SimResults *sim_results) {
   return atomic_load(&sim_results->iteration_count);
 }

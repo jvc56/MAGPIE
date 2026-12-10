@@ -109,6 +109,7 @@
 #include "string_util_test.h"
 #include "table_bench_test.h"
 #include "threats_test.h"
+#include "topk_search_test.h"
 #include "transposition_table_test.h"
 #include "validated_move_test.h"
 #include "win_pct_test.h"
@@ -257,6 +258,9 @@ static TestEntry on_demand_test_table[] = {
     {"leavedump", test_leave_dump},
     {"bingolift", test_bingo_lift},
     {"simoracle", test_sim_oracle},
+    {"topkeval", test_topk_eval},
+    {"pegtopkdump", test_topk_peg_dump},
+    {"pegshared", test_peg_greedy_shared_plies},
     {"bingoattrib", test_bingo_attrib},
     {"xsdata", test_xs_data},
     {"pathmovelists", test_path_move_lists},

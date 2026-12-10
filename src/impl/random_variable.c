@@ -38,6 +38,7 @@
 #include "eqnet_rerank.h"
 #include "gameplay.h"
 #include "rlamc.h"
+#include "topk_search.h"
 #include <math.h>
 #include <stdatomic.h>
 #include <stddef.h>
@@ -449,6 +450,10 @@ typedef struct SimmerWorker {
   EndgameResults *endgame_results;
   TranspositionTable *endgame_tt;
   ThreadControl *endgame_thread_control;
+  // Research (lab/bingo_window): the top-K search of the worker's
+  // end-of-game rollouts (SIM_ENDGAME_ROLLOUT_TOPK), made by its first search
+  // and again when a sim asks for another width or depth.
+  TopkSearch *topk_search;
 } SimmerWorker;
 
 // The most static plies a rollout plays to finish a game whose bag is empty
@@ -518,9 +523,11 @@ typedef struct Simmer {
   bool rerank_reply_only;
   // SimArgs.finish_endgame.
   bool finish_endgame;
-  // SimArgs.endgame_rollout and SimArgs.endgame_rollout_plies.
+  // SimArgs.endgame_rollout, SimArgs.endgame_rollout_plies and
+  // SimArgs.endgame_rollout_width.
   int endgame_rollout;
   int endgame_rollout_plies;
+  int endgame_rollout_width;
 } Simmer;
 
 // A worker's copy of the game plays the sim's rollouts, so both of its
@@ -614,6 +621,7 @@ SimmerWorker *simmer_create_worker(const SimArgs *sim_args) {
   simmer_worker->endgame_results = NULL;
   simmer_worker->endgame_tt = NULL;
   simmer_worker->endgame_thread_control = NULL;
+  simmer_worker->topk_search = NULL;
   memset(&simmer_worker->rollout_counts, 0,
          sizeof(simmer_worker->rollout_counts));
   if (sim_args->rlamc_args.enabled) {
@@ -668,6 +676,7 @@ void simmer_worker_destroy(SimmerWorker *simmer_worker) {
   if (simmer_worker->endgame_thread_control != NULL) {
     thread_control_destroy(simmer_worker->endgame_thread_control);
   }
+  topk_search_destroy(simmer_worker->topk_search);
   free(simmer_worker);
 }
 
@@ -732,6 +741,44 @@ static Equity sim_rollout_solve_endgame(const Simmer *simmer,
                                simmer->initial_player
                            ? on_turn_spread
                            : -on_turn_spread);
+}
+
+// SimArgs.endgame_rollout's top-K search of the worker's game, whose bag is
+// empty and whose game is not over: the final spread for the simming player
+// that a search of the simmer's width and plies reaches (see topk_search.h).
+// The game is left as it was.
+static Equity sim_rollout_topk_search(const Simmer *simmer,
+                                      SimmerWorker *simmer_worker) {
+  Game *game = simmer_worker->game;
+  if (simmer_worker->topk_search == NULL ||
+      topk_search_get_width(simmer_worker->topk_search) !=
+          simmer->endgame_rollout_width ||
+      topk_search_get_depth(simmer_worker->topk_search) !=
+          simmer->endgame_rollout_plies) {
+    topk_search_destroy(simmer_worker->topk_search);
+    simmer_worker->topk_search =
+        topk_search_create(simmer->endgame_rollout_width,
+                           simmer->endgame_rollout_plies, /*alpha_beta=*/true);
+  }
+  TopkSearch *search = simmer_worker->topk_search;
+  const TopkSearchCounts before = *topk_search_get_counts(search);
+  const clock_t started = clock();
+  const Equity on_turn_spread = topk_search_value(search, game, NULL);
+  const clock_t elapsed = clock() - started;
+  const TopkSearchCounts *after = topk_search_get_counts(search);
+  const uint64_t moves_played = after->moves_played - before.moves_played;
+  SimRolloutCounts *counts = &simmer_worker->rollout_counts;
+  counts->eg_solves++;
+  counts->eg_solve_cpu_us +=
+      (uint64_t)((double)elapsed * 1e6 / (double)CLOCKS_PER_SEC);
+  counts->eg_greedy_plies += moves_played;
+  counts->eg_topk_playouts += after->playouts - before.playouts;
+  counts->eg_topk_generations +=
+      after->node_generations - before.node_generations;
+  sim_results_add_to_node_count(simmer->sim_results, moves_played);
+  return game_get_player_on_turn_index(game) == simmer->initial_player
+             ? on_turn_spread
+             : -on_turn_spread;
 }
 
 // One rollout of simmed_play from seed's shuffled bag, rotated left by
@@ -940,6 +987,10 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
     if (simmer->endgame_rollout == SIM_ENDGAME_ROLLOUT_SOLVE) {
       endgame_solved_spread =
           sim_rollout_solve_endgame(simmer, simmer_worker, seed);
+      endgame_solved = true;
+    } else if (simmer->endgame_rollout == SIM_ENDGAME_ROLLOUT_TOPK) {
+      // The search's value stands for the finished game, as a solve's does.
+      endgame_solved_spread = sim_rollout_topk_search(simmer, simmer_worker);
       endgame_solved = true;
     } else {
       int extra_plies = 0;
@@ -1239,6 +1290,8 @@ SimRolloutCounts rv_sim_get_rollout_counts(const RandomVariables *rvs) {
     total.eg_greedy_plies += counts->eg_greedy_plies;
     total.eg_solves += counts->eg_solves;
     total.eg_solve_cpu_us += counts->eg_solve_cpu_us;
+    total.eg_topk_playouts += counts->eg_topk_playouts;
+    total.eg_topk_generations += counts->eg_topk_generations;
   }
   return total;
 }
@@ -1493,6 +1546,7 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   simmer->rerank_reply_only = sim_args->rerank_reply_only;
   simmer->endgame_rollout = sim_args->endgame_rollout;
   simmer->endgame_rollout_plies = sim_args->endgame_rollout_plies;
+  simmer->endgame_rollout_width = sim_args->endgame_rollout_width;
   simmer_set_rlamc(simmer, sim_args);
 
   simmer->thread_control = thread_control;
@@ -1562,6 +1616,7 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args) {
   simmer->rerank_reply_only = sim_args->rerank_reply_only;
   simmer->endgame_rollout = sim_args->endgame_rollout;
   simmer->endgame_rollout_plies = sim_args->endgame_rollout_plies;
+  simmer->endgame_rollout_width = sim_args->endgame_rollout_width;
   simmer_set_rlamc(simmer, sim_args);
 
   if (!rv_sim_can_resume(sim_args, simmer->sim_results)) {

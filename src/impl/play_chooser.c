@@ -80,7 +80,10 @@ static const double PLAY_CHOOSER_MIN_RESOLVE_SECONDS = 0.25;
 // move-choosing solve — share this one table, so search done while
 // deciding whether to challenge seeds the search for the move itself.
 // Two choosers (one per player) stay within the 50% total cap.
-static const double PLAY_CHOOSER_ENDGAME_TT_FRACTION = 0.2;
+// Research (lab/bingo_window): 0.006 in place of main's 0.2, which comes to
+// the smallest table (2^24 entries, 256 MiB), so that the choosers of several
+// autoplay games at once fit in memory. Not for main.
+static const double PLAY_CHOOSER_ENDGAME_TT_FRACTION = 0.006;
 
 typedef struct PlayChooserBenchmarkAtomicStats {
   _Atomic uint64_t static_moves;
