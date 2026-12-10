@@ -5169,10 +5169,14 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   peg_poll_attach_workers(args->poll, workers, n_scratch);
 
   // Candidate set: either the caller-supplied "only solve" list (used as-is),
-  // or the generated, equity-sorted move list, cut to the moves that leave at
-  // most max_tiles_left tiles when limit_tiles_left is set. Protected moves
-  // join it wherever it left them out. Stage 0 re-ranks by win% regardless, so
-  // the input order does not matter.
+  // or the generated move list in descending order of static equity, cut to
+  // the moves that leave at most max_tiles_left tiles when limit_tiles_left is
+  // set. Protected moves join it wherever it left them out. Stage 0 scores the
+  // candidates in this order and ranks them by win%, so the order does not
+  // matter to a stage 0 that finishes. One cut short (by the deadline, a spent
+  // movegen budget or an interrupt) keeps the candidates it has scored and
+  // drops the rest, or keeps the first of them when it has scored none, so the
+  // highest-equity candidates have to come first.
   MoveList *cand_ml = NULL;
   int n_listed = args->n_only_moves;
   if (args->n_only_moves == 0) {
@@ -5189,6 +5193,9 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
         .initial_tiles_bv = 0,
     };
     peg_generate_all_moves(&gen_args);
+    // MOVE_RECORD_ALL fills the list as a min-heap, whose first move is its
+    // worst.
+    move_list_sort_moves(cand_ml);
     n_listed = move_list_get_count(cand_ml);
   }
   const Move **cand_moves = malloc_or_die(
