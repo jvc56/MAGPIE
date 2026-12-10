@@ -1442,6 +1442,15 @@ static PegSharedPly *peg_reply_cache_slot(PegReplyCache *cache,
 // (rational) playout only in the opponent's replies and its mover spread is
 // <= the rational playout's. Returns the signed mover spread with the same
 // rack-leave adjustment as peg_greedy_playout.
+//
+// Research (lab/bingo_window): with topk_search non-NULL (the solve runs with
+// MAGPIE_PEG_TOPK), only the trials search. Each reply is scored by
+// peg_greedy_playout, which then stops at its first ply with an empty bag and
+// returns the top-K search's value. The line played here stays as it was, the
+// mover's best static move and the opponent's worst reply for it to the end of
+// the game, after the bag empties too, and its final spread is what is
+// returned. The rational playout's value is then a search's, so with a width
+// above 1 this playout's spread is no longer bound to be <= it.
 static int32_t peg_pessimistic_playout(Game *game, int mover_idx,
                                        MoveList *playout_ml, int inner_top_k,
                                        int64_t deadline_ns,

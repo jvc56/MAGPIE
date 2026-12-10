@@ -41,6 +41,7 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 enum {
@@ -892,6 +893,34 @@ static double play_chooser_peg_decided_utility(const PlayChooserStrategy *s,
   return play_chooser_peg_utility(s, win_pct, final_spread);
 }
 
+// Research (lab/bingo_window): MAGPIE_PEG_STAGE_LOG=<path> appends one line to
+// that file for each pre-endgame solve a chooser runs, written after the
+// solve: the tiles in the bag, whether the solve was asked for the greedy seed
+// alone, the deepest stage its result comes from (0 is the greedy seed,
+// PegResult.last_completed_stage), whether the budget cut that stage short
+// (PegResult.last_stage_partial, which only a stage after the seed sets), the
+// candidates of the result, and the solve's budget and the time it took, in
+// seconds. It shows how far the solves of each arm of a timed comparison get
+// (README section J). The variable is read once a solve, after it; unset or
+// empty, nothing is written.
+static void play_chooser_log_peg_stage(const PegResult *peg_result,
+                                       int bag_letters, bool greedy_only,
+                                       double budget_seconds) {
+  const char *log_path = getenv("MAGPIE_PEG_STAGE_LOG");
+  if (log_path == NULL || log_path[0] == '\0') {
+    return;
+  }
+  FILE *log_file = fopen(log_path, "a");
+  if (log_file == NULL) {
+    return;
+  }
+  (void)fprintf(log_file, "%d %d %d %d %d %.3f %.3f\n", bag_letters,
+                greedy_only ? 1 : 0, peg_result->last_completed_stage,
+                peg_result->last_stage_partial ? 1 : 0, peg_result->n_top_cands,
+                budget_seconds, ctimer_elapsed_seconds(&peg_result->timer));
+  (void)fclose(log_file);
+}
+
 // Solve the pre-endgame for the player on turn within the time budget,
 // reporting their best move and the score+win utility of the resulting
 // position. Requires the bag size to be in [PEG_MIN_BAG, PEG_MAX_BAG];
@@ -949,6 +978,8 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
                 /*resume=*/false, &peg_args);
   PegResult peg_result = {0};
   peg_solve(&peg_args, &peg_result, error_stack);
+  play_chooser_log_peg_stage(&peg_result, bag_letters, greedy_only,
+                             budget_seconds);
   if (benchmarking) {
     uint64_t final_scenarios = 0;
     for (int cand_idx = 0; cand_idx < peg_result.n_top_cands; cand_idx++) {

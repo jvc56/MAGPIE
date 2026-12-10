@@ -621,15 +621,18 @@ between the greedy playout and an endgame solve. At each of the first D plies
 the side to move tries its K best moves by static equity (the pass is one of
 them when the side has fewer than K tile placements), below that both sides
 play their best static move to the end of the game, and the value is the
-negamax of the final spreads. K = 1 is the greedy playout. A node's K moves
-are one generation into a list of K moves, sorted; the greedy plies use the
-best-move generation of the engine's greedy playouts. The search plays on the
-caller's game and takes every move back (the endgame solver's
-`play_move_incremental` and `unplay_move_incremental`), so the game ends by
-the game's own rules: after two scoreless turns in the pre-endgame solver's
-games, six elsewhere. Alpha-beta is on; it changes neither value nor first
-move. A search object holds its move lists and undo records and belongs to
-one worker thread.
+negamax of the final spreads. K = 1 is the greedy playout. A side with K or
+more placements never tries a pass in the searched plies, as a greedy side
+never passes with a placement to play. A separate check of 2,071 exact solves
+of positions of at most 8 tiles found a pass best at 82, every one with no
+placement to play, so the rule lost nothing there. A node's K moves are one
+generation into a list of K moves, sorted; the greedy plies use the best-move
+generation of the engine's greedy playouts. The search plays on the caller's
+game and takes every move back (the endgame solver's `play_move_incremental`
+and `unplay_move_incremental`), so the game ends by the game's own rules:
+after two scoreless turns in the pre-endgame solver's games, six elsewhere.
+Alpha-beta is on; it changes neither value nor first move. A search object
+holds its move lists and undo records and belongs to one worker thread.
 
 Where it runs:
 
@@ -637,14 +640,35 @@ Where it runs:
   `endgame_rollout_width` (K) and `endgame_rollout_plies` (D). Harness arms
   `egk<K><D>` (section I), with eg0's counters: the summary's "solves" are
   the searches and "greedy plies" the moves they played.
-- Pre-endgame solver: `MAGPIE_PEG_TOPK="K,D"`, read once a solve. Every
-  greedy playout then stops at its first ply with an empty bag and takes the
-  search's value from there. The plies before it stay greedy and shared as
-  before; the orderings of one split that reach the mover's answer with an
-  empty bag share the search's value. Unset, nothing changes.
+- Pre-endgame solver: `MAGPIE_PEG_TOPK="K,D"` (K from 1 to 16, D from 0 to
+  8), read once a solve. Every greedy playout then stops at its first ply
+  with an empty bag and takes the search's value from there. The plies before
+  it stay greedy and shared as before; the orderings of one split that reach
+  the mover's answer with an empty bag share the search's value. Unset,
+  nothing changes. Three limits:
+  - The shared value needs a candidate that leaves 2 or more tiles in the
+    bag. The `peg` command's default candidates leave at most 1 and never
+    reuse a value; the play chooser's and `peg all`'s do.
+  - Under the pessimistic opponent model only the trial rollouts search. The
+    line the playout itself plays stays the mover's best static move against
+    the opponent's worst reply, after the bag empties too, so its value is no
+    longer bound to be at most the rational playout's when K is above 1. The
+    play chooser uses the rational model.
+  - A search runs to its end: a stop or a deadline is seen before and after
+    it. That is under a millisecond at the widths measured here; a separate
+    check timed one search of a long endgame at 27 ms with `16,8`.
 - `src/impl/play_chooser.c` here has `PLAY_CHOOSER_ENDGAME_TT_FRACTION` at
   0.006 (main: 0.2), a 256 MiB endgame table a chooser, so that several timed
-  autoplay games fit in memory. Research only.
+  autoplay games fit in memory. Research only. Every arm of the timed pairs
+  below has it, so they compare like with like, but their results are not
+  comparable with a build at 0.2.
+- `MAGPIE_PEG_STAGE_LOG=<file>` (also `play_chooser.c`, research only)
+  appends one line to the file for each pre-endgame solve a chooser runs:
+  tiles in the bag, whether it was asked for the greedy seed alone, the
+  deepest stage its result comes from (0 is the seed), whether the budget cut
+  that stage short, the candidates of the result, the budget and the time
+  taken in seconds. `lab/bingo_window/peg_stages.py` sums a run's file by
+  tiles in the bag. Unset, nothing is written.
 
 ### Checks
 
@@ -684,11 +708,14 @@ grep -v "^U" $OUT/dump_unset.txt | shasum; grep -v "^U" $OUT/dump_11.txt | shasu
 writes, at positions with 1 to 4 tiles in the bag, every candidate's win
 share, spread and counts from three solves (greedy seed, pessimistic seed,
 two cascade stages): the same with `1,1` and `1,4` as unset (1,456 candidate
-lines), different with `2,2`. `MAGPIE_PEG_TOPK=2,2 ./bin/magpie_test
-pegshared` runs the main suite's check that scenarios have the same values
-with and without their shared plies, which covers the shared search value.
-`./bin/magpie_test peg` passes with the switch unset and at `1,1`, with the
-results of the build before.
+lines in the first run), different with `2,2`. A later run of 14 positions
+of seed 7 gave the same 728 candidate lines with the switch unset, with
+`1,1`, and from the build before with this test added (37125627 and the
+candidate sort); `2,2` changed 600 of them and `4,1` 615.
+`MAGPIE_PEG_TOPK=2,2 ./bin/magpie_test pegshared` runs the main suite's check
+that scenarios have the same values with and without their shared plies,
+which covers the shared search value. `./bin/magpie_test peg` passes with the
+switch unset and at `1,1`, with the results of the build before.
 
 ### Accuracy and cost
 
@@ -702,9 +729,13 @@ About 2.2 CPU-seconds a position, nearly all of it the solves. 2,494
 positions where the bag has just emptied (static self-play, CSW24, seeds 101
 to 106), value for the player on turn in final spread. Reference: an endgame
 solve to the end of the game within 4,000,000 move generations (1.8 s a
-position), proven exact at 2,075 positions (83%); at the others the deepest
-depth it finished (5 to 11 plies at 240, 4 plies at 154), or the complete
-4-ply solve where it finished fewer than 4 (25). Sign: the share of the 2,485
+position), proven exact at 2,075 positions (83%); at the others the value
+the solver held when the budget stopped it, reported at the deepest depth it
+finished (5 to 11 plies at 240, 4 plies at 154), or the complete 4-ply solve
+where it finished fewer than 4 (25). The held value is that depth's, or that
+of a root move the depth the budget cut had already proved better
+(`adopt_unfinished_depth_best` in `endgame.c`): at 5 of the 154 it is 2 to 6
+points above the complete 4-ply solve's. Sign: the share of the 2,485
 positions the reference calls a win or a loss where the evaluator's value has
 that sign. CPU microseconds are one evaluation straight after the game's
 static plays, as a rollout arrives at the position. Standard errors follow
@@ -729,14 +760,19 @@ the +-.
 | 2-ply solve (the sim's SOLVE mode) | 1.73 +-0.07 | -1.66 | 99.36 +-0.16 | 24,130 +-837 | 410 |
 | 4-ply solve (the same, 4 plies) | 0.11 +-0.02 | -0.08 | 99.96 +-0.04 | 280,318 +-27,003 | 4,766 |
 
-Width is what buys accuracy; depth buys almost none at a width (K=2: 5.87,
-5.80, 5.71 at D of 1, 2, 4). Greedy undervalues the player on turn by 6.4
-points on average; depth 1 searches only that player's first move, which
-takes the error out of the mean (K=8: -0.26) but not out of the positions.
-The widest searches here close about 60% of greedy's error at 7 to 14 times
-its cost; the 2-ply solve closes 78% at 410 times. On the positions proven
-exact alone the rows are the same within their errors (greedy 7.87, K=8 D=2
-3.07, 2-ply solve 1.67, 4-ply solve 0.08).
+Width is what buys accuracy, and depth buys more the wider the search. In
+paired differences of absolute error, a second move at depth 1 takes off 2.05
++-0.14 points. A second ply takes off 0.07 +-0.05 at K=2, 0.17 +-0.06 at
+K=3, 0.32 +-0.07 at K=4 and 0.77 +-0.09 at K=8, and plies 3 and 4 another
+0.09 to 0.18 (+-0.03). Going from 1 ply to 4 thus removes 3%, 6% and 9% of
+the depth-1 error at K of 2, 3 and 4, and 24% at K=8 (3.92, 3.15, 2.97 at D
+of 1, 2, 4). Greedy undervalues the player on turn by 6.4 points on average;
+depth 1 searches only that player's first move, which takes the error out of
+the mean (K=8: -0.26) but not out of the positions. The widest searches here
+close about 60% of greedy's error at 7 to 14 times its cost; the 2-ply solve
+closes 78% at 410 times. On the positions proven exact alone the rows are the
+same within their errors (greedy 7.87, K=8 D=2 3.07, 2-ply solve 1.67, 4-ply
+solve 0.08).
 
 The machine was under other load throughout (load average 12 to 38 on 18
 cores), so the microseconds are high; their ratios are the measurement.
@@ -762,6 +798,20 @@ bag 6,600 unset, 3,570 at `2,2`, 2,280 at `3,2`, 1,400 at `8,1`; 3 in the
 bag 672, 459, 334, 188; 4 in the bag all 173 in 3.1 s unset, 167, 102 and 64
 of them in 5 s.
 
+Both were run again with `4,1`, the settings side by side. The greedy seed at
+the same 11 positions: unset 28.0 us a scenario, `2,2` 37.5 (1.34 times),
+`4,1` 50.0 (1.79). And `1,1`, whose values are unset's, 25.8 against unset's
+30.3 in a run of the two (0.85 times; 0.83 at 4 tiles in the bag). The timed
+peg command, the median of three repetitions: 2 in the bag 7,444 unset, 3,721
+at `2,2`, 3,046 at `4,1`; 3 in the bag 764, 492, 347; 4 in the bag all 173 in
+3.0 s unset and in 4.7 s at `2,2`, 108 of them in 5 s at `4,1`. By
+candidates scored a second `4,1` gets 0.35 to 0.54 of unset's and `2,2` 0.49
+to 0.71, a steeper cost than the 1.79 and 1.34 times of the seed over
+static's best 30 moves. A separate check with every candidate, as the play
+chooser solves (`peg all`), and a 3-second limit agrees: 3 in the bag 358
+unset, 248 at `2,2`, 198 at `4,1`; 4 in the bag 209, 160, 115. So of the
+three settings of the timed pairs below, `4,1` is the dearest in the solver.
+
 ### Launch commands
 
 The sim arms, as "The end-of-game arms with a deeper referee" with eg0 at
@@ -782,31 +832,102 @@ EQNET_SET="-poolshift exact" ./bin/magpie_test simoracle > $OUT/f_$K.log 2>&1 &
 
 Analysis: `ARMS_BASE=eg00 python3 lab/bingo_window/analyze_arms.py $OUT
 8-11,12-14,8-14`. The arms are compared at equal iterations; at equal time
-egk31, egk81 and egk82 get 0.75, 0.50 and 0.34 of eg0's.
+egk31, egk81 and egk82 get 0.75, 0.50 and 0.34 of eg0's (0.77, 0.51 and 0.35
+over the 34 positions of the pilot below).
+
+Size the run by the referee and its tail, not by the sims. A pilot of this
+command (4 processes, seeds 6401 to 6404, `EQNET_MAX_SECONDS=600`, load
+average 25 to 32 on 18 cores) started 54 positions and completed 52. The
+referee scores only the positions where the picks differ, 16 of the 54. In
+the two processes that ended by themselves (34 positions) the sims took 7.9
+CPU-seconds a position and the referee 25: 10 in one and 66 in the other, 39
+a scored move. The other two were each 19 minutes into the 200 playouts of
+one move when they were stopped, 13 minutes after the limit. All four used
+3,500 CPU-seconds, 67 a completed position, and made 44 positions a
+process-hour.
+
+The tail is the referee's endgames: it solves them 4 plies deep with no
+deadline, and a few moves take most of its time. The earlier run of this
+referee with the arms eg0 and eg2 (section I's command: 18 processes for 5.3
+hours on the same machine) took 32 to 179 CPU-seconds a position for the
+referee in the 11 processes that ended by themselves (77 overall, 101 a
+scored move). Six of the other seven had written nothing for between 18
+minutes and 3.3 hours when those 11 ended: each was still on one position,
+and none had failed. That run made 18 positions a process-hour with sims of
+48 CPU-seconds a position; with this command's 8 that would be about 26.
+
+`EQNET_MAX_SECONDS` only keeps a process from starting a position: the one
+under way is finished, however long it takes. So give it less than the time
+there is, and stop the processes that are still running when the time is up.
+They write no summary line, but `analyze_arms.py` reads the complete
+positions of their files (all 52 here). Do not size a run from a few
+positions: 2 gave 3.3 CPU-seconds a position for the sims and 8.8 for the
+referee. CPU-seconds also rise with the machine's load: the base sim made
+6,000 iterations a CPU-second in the pilot and 15,000 on a quieter machine.
 
 Timed pre-endgame pairs: the timed player against static equity from 4 tiles
 in the bag, the same seeds in every arm. Run them as
-`lab/bingo_window/TIMED_PAIRS.md` runs its two builds (that file and
-`paired.py` came one commit after the one this section is cut from,
-9eace631): the arms started together, at normal priority, 4 threads each, so
-that they meet the same machine. Here the arms are one build and differ only
-in the environment:
+`lab/bingo_window/TIMED_PAIRS.md` runs its two builds: the arms started
+together, at normal priority, so that they meet the same machine. That file
+and `paired.py` are in the research branch from 9eace631 on, which this
+section's tree (cut from 37125627) lacks: until the two are one branch, set
+`PAIRED` to that commit's copy. Here the arms are one build and differ only
+in the environment. There are four: the switch unset, unset a second time,
+`2,2` and `4,1`. The second unset arm is the noise floor. The solves are
+limited by the clock, so two runs of one arm on the same seeds differ (in a
+2-pair check two unset runs differed in 1 game of 4), and a difference
+between arms is read against the difference between those two.
 
 ```
-RUN='set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 best -r2 best -numplays 1 -threads 4 -savesettings false
+PAIRED=lab/bingo_window/paired.py
+RUN='set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 best -r2 best -numplays 1 -threads 2 -savesettings false
 autoplay games 200 -gp true -seed 42 -hr true -apstaticbag 4 -pc1 13600 -pc2 -1 -otpenalty 0 -otperiod 1 -pfrequency 1'
-echo "$RUN" | /usr/bin/time -l ./bin/magpie \
+rm -f $OUT/ev_*_13600.stages
+echo "$RUN" | MAGPIE_PEG_STAGE_LOG=$OUT/ev_unset_13600.stages \
+  /usr/bin/time -l ./bin/magpie \
   > $OUT/ev_unset_13600.out 2> $OUT/ev_unset_13600.err &
-echo "$RUN" | MAGPIE_PEG_TOPK=2,2 /usr/bin/time -l ./bin/magpie \
+echo "$RUN" | MAGPIE_PEG_STAGE_LOG=$OUT/ev_unset2_13600.stages \
+  /usr/bin/time -l ./bin/magpie \
+  > $OUT/ev_unset2_13600.out 2> $OUT/ev_unset2_13600.err &
+echo "$RUN" | MAGPIE_PEG_TOPK=2,2 MAGPIE_PEG_STAGE_LOG=$OUT/ev_k22_13600.stages \
+  /usr/bin/time -l ./bin/magpie \
   > $OUT/ev_k22_13600.out 2> $OUT/ev_k22_13600.err &
-echo "$RUN" | MAGPIE_PEG_TOPK=4,1 /usr/bin/time -l ./bin/magpie \
+echo "$RUN" | MAGPIE_PEG_TOPK=4,1 MAGPIE_PEG_STAGE_LOG=$OUT/ev_k41_13600.stages \
+  /usr/bin/time -l ./bin/magpie \
   > $OUT/ev_k41_13600.out 2> $OUT/ev_k41_13600.err &
 wait
-python3 lab/bingo_window/paired.py $OUT \
+python3 $PAIRED $OUT \
+  "unset again against unset (noise floor), clock 13600 ms" ev_unset_13600 ev_unset2_13600 \
   "2,2 against unset, clock 13600 ms" ev_unset_13600 ev_k22_13600 \
   "4,1 against unset, clock 13600 ms" ev_unset_13600 ev_k41_13600
+python3 lab/bingo_window/peg_stages.py $OUT \
+  ev_unset_13600 ev_unset2_13600 ev_k22_13600 ev_k41_13600
 ```
 
-Three arms are 12 threads. A 3-pair check of the first two peaked at 6.5 GB
-an arm (TIMED_PAIRS.md measured 10.2 GB over 400 pairs); both finished with
-no overtime, at 5.0 and 5.5 s of the 13.6 s clock a game.
+The stage files are appended to, hence the `rm`. Four arms at 2 threads are
+8 threads, the load of TIMED_PAIRS.md's two arms at 4. The games are bound by
+the clock: 4 pairs took 25 seconds an arm in a check, so 200 take 20 to 35
+minutes. An arm at 2 threads holds 3.1 to 3.3 GB, and 2.1 GB more for each
+solve that is past its seed at once (the solver's own endgame table, 2^27
+entries on a 48 GB machine): at most 7.5 GB an arm and 30 GB for the four.
+
+Read the stage lines before the pairs. A solve whose result is the seed's
+chose its move by greedy or top-K values alone, from as many candidates as
+its budget reached. One that got past the seed chose among the seed's
+survivors by solved endgames, and there the switch decides only which
+candidates survive and how the plays that leave tiles in the bag are valued.
+The seed costs more a candidate with the switch set (see Speeds), so fewer
+solves may get past it. The pairs therefore measure the switch's whole effect
+at this clock, values and cost together, not the effect of better values
+alone. A longer clock (TIMED_PAIRS.md's 68000 or 339000) gives the seed more
+room.
+
+The command was checked at 4 pairs, niced on a busy machine, two arms at a
+time: no overtime, 5.4 to 5.8 s of the 13.6 s clock used a game, 5.2 GB an
+arm. All 4 pairs were identical between the two unset arms, 3 between `2,2`
+and unset, 2 between `4,1` and unset. Each stage file had 7 solves, with
+budgets of 4.5 s at 3 tiles in the bag and 6.8 s at 2 and 1, all used in
+full. The 4 solves at 1 tile got past the seed in every arm and the one at 2
+tiles in none; of the 2 at 3 tiles, one did in both unset arms and at `2,2`
+and neither at `4,1`. That is too few to read, and a niced solve gets less
+done than one at normal priority.
