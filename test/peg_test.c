@@ -995,6 +995,107 @@ static bool peg_graded_tiers_are_ranked(const PegResult *result) {
   return true;
 }
 
+enum {
+  // How many candidates the stage after the greedy seed keeps.
+  PEG_STAGE_ORDER_TOP_K = 4,
+};
+
+// user_data for peg_test_note_stage_order.
+typedef struct PegStageOrderContext {
+  int num_scored;
+  // The candidates the first halving stage scored, in the order it scored
+  // them: the kept ones and one protected.
+  Move scored_moves[PEG_STAGE_ORDER_TOP_K + 1];
+} PegStageOrderContext;
+
+// Notes each candidate the first halving stage has scored.
+static void peg_test_note_stage_order(int stage_idx, int cand_rank,
+                                      const Move *cand, double win_pct,
+                                      double mean_spread, int scen_done,
+                                      int64_t completed_ns, bool reordered,
+                                      void *user_data) {
+  (void)cand_rank;
+  (void)win_pct;
+  (void)mean_spread;
+  (void)scen_done;
+  (void)completed_ns;
+  (void)reordered;
+  if (stage_idx != 1) {
+    return;
+  }
+  PegStageOrderContext *context = user_data;
+  assert(context->num_scored < PEG_STAGE_ORDER_TOP_K + 1);
+  move_copy(&context->scored_moves[context->num_scored], cand);
+  context->num_scored++;
+}
+
+// A halving stage scores its candidates in the order the stage before ranked
+// them, and one cut short keeps only those it scored. A protected candidate
+// that the cut would have dropped is scored first, and bringing it to the
+// front must leave the others in their ranking: were it swapped with the
+// leader, the leader would be scored last and a stage cut short would drop it
+// first. On this candidate-rich 1-in-bag board, on one thread, the stage
+// after the greedy seed must score the pass, protected, and then the kept
+// candidates in the order an unprotected solve scores them.
+static void test_peg_protected_keeps_stage_order(void) {
+  Config *config = config_create_or_die("set -threads 1 -s1 score -s2 score");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 15/3Q7U3/3U2TAURINE2/1CHANSONS2W3/2AI6JO3/DIRL1PO3IN3/E1D2EF3V4/"
+      "F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/1GRADE1O1NOH3/"
+      "WE3R1V7/AT5E7/G6D7 ENOSTXY/ACEISUY 356/378 0 -lex NWL20");
+  const Game *game = config_get_game(config);
+  ErrorStack *error_stack = error_stack_create();
+
+  static const int stage_top_k[] = {PEG_STAGE_ORDER_TOP_K};
+  PegStageOrderContext plain_context = {.num_scored = 0};
+  PegArgs args;
+  memset(&args, 0, sizeof(args));
+  args.game = game;
+  args.thread_control = config_get_thread_control(config);
+  args.num_threads = 1;
+  args.stage_top_k = stage_top_k;
+  args.num_stages = 1;
+  args.on_cand_done = peg_test_note_stage_order;
+  args.user_data = &plain_context;
+
+  PegResult plain;
+  memset(&plain, 0, sizeof(plain));
+  peg_solve(&args, &plain, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(plain_context.num_scored == PEG_STAGE_ORDER_TOP_K);
+
+  // The pass does not survive the cut on this board, so protecting it adds a
+  // candidate to the stage.
+  Move pass;
+  move_set_as_pass(&pass);
+  for (int scored_idx = 0; scored_idx < PEG_STAGE_ORDER_TOP_K; scored_idx++) {
+    assert(move_get_type(&plain_context.scored_moves[scored_idx]) !=
+           GAME_EVENT_PASS);
+  }
+
+  const Move *protect_moves[1] = {&pass};
+  PegStageOrderContext protected_context = {.num_scored = 0};
+  args.protect_moves = protect_moves;
+  args.n_protect_moves = 1;
+  args.user_data = &protected_context;
+  PegResult pass_protected;
+  memset(&pass_protected, 0, sizeof(pass_protected));
+  peg_solve(&args, &pass_protected, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(protected_context.num_scored == PEG_STAGE_ORDER_TOP_K + 1);
+  assert(move_get_type(&protected_context.scored_moves[0]) == GAME_EVENT_PASS);
+  for (int scored_idx = 0; scored_idx < PEG_STAGE_ORDER_TOP_K; scored_idx++) {
+    assert_moves_are_equal(&protected_context.scored_moves[scored_idx + 1],
+                           &plain_context.scored_moves[scored_idx]);
+  }
+
+  peg_result_destroy(&pass_protected);
+  peg_result_destroy(&plain);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
 // Exercises PegArgs.protect_moves ("pnoprune", like the simmer's snoprune): a
 // candidate the cascade's top-K cut would normally drop is force-carried into
 // the final ranking when listed as protected. Runs the same short {2}-cascade
@@ -2973,6 +3074,7 @@ void test_peg(void) {
   test_peg_greedy_shared_plies_match();
   test_peg_short_budget_interrupts();
   test_peg_stopped_seed_keeps_top_equity();
+  test_peg_protected_keeps_stage_order();
   test_peg_main_opp_models();
   test_peg_main_pnoprune();
   test_peg_main_progress_detail();
