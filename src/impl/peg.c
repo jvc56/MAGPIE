@@ -3513,7 +3513,10 @@ static int peg_select_survivors(PegRankedCand *ranked, int live_count, int keep,
 // top-K cut is evaluated last and is the first thing dropped under a tight
 // time budget. Moving it to the front instead guarantees it gets scored
 // before the deadline can cut the stage short, mirroring how the endgame
-// solver pins its protected actual move to root index 0.
+// solver pins its protected actual move to root index 0. Each protected
+// candidate is rotated forward past the others rather than swapped with one of
+// them, so the others keep their ranking: a swap would send the stage's leader
+// to the straggler's slot at the end, where a stage cut short drops it first.
 static void peg_force_protected_to_front(PegRankedCand *ranked, int count,
                                          const Move *const *protect_moves,
                                          int n_protect) {
@@ -3524,9 +3527,10 @@ static void peg_force_protected_to_front(PegRankedCand *ranked, int count,
   for (int idx = 0; idx < count; idx++) {
     if (peg_move_protected(&ranked[idx].move, protect_moves, n_protect)) {
       if (idx != write_idx) {
-        const PegRankedCand tmp = ranked[write_idx];
-        ranked[write_idx] = ranked[idx];
-        ranked[idx] = tmp;
+        const PegRankedCand protected_cand = ranked[idx];
+        memmove(&ranked[write_idx + 1], &ranked[write_idx],
+                (size_t)(idx - write_idx) * sizeof(PegRankedCand));
+        ranked[write_idx] = protected_cand;
       }
       write_idx++;
     }
