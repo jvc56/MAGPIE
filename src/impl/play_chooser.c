@@ -583,7 +583,8 @@ play_chooser_util_spread_scale(const PlayChooserStrategy *strategy);
 // sim_results is left untouched and callers that read it must not use it.
 // With infer_previous_move, the sim infers from the opponent's play first
 // (see play_chooser_sim_infers), and out_inferred (optional) reports whether
-// it did.
+// it did. A sim stopped before every candidate had a sample chooses nothing,
+// and out_move is then the top static candidate.
 static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
                                  double budget_seconds,
                                  bool infer_previous_move, Move *out_move,
@@ -610,6 +611,12 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
       .initial_tiles_bv = 0,
   };
   generate_moves(&gen_args);
+  // Recording every play leaves the list a min-heap, whose first play is the
+  // worst one kept. The list is put best first: its first play is then the
+  // top static candidate, which stands in below for a sim that could not
+  // choose, and the sim gives its candidates their first samples from the
+  // best static candidate down.
+  move_list_sort_moves(move_list);
   const int num_candidates = move_list_get_count(move_list);
   if (num_candidates == 0) {
     return false;
@@ -713,10 +720,16 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
     return false;
   }
 
-  const Move *best_move = sim_results_get_best_move(play_chooser->sim_results);
+  // A sim that its time budget or the move's movegen budget stopped before
+  // every candidate had a sample has not chosen among them (see
+  // sim_results_all_plays_sampled).
+  const Move *best_move = NULL;
+  if (sim_results_all_plays_sampled(play_chooser->sim_results)) {
+    best_move = sim_results_get_best_move(play_chooser->sim_results);
+  }
   if (best_move == NULL) {
     // The sim could not pick a winner; fall back to the top equity move
-    // from the candidates already generated.
+    // from the candidates already generated, which are best first.
     best_move = move_list_get_move(move_list, 0);
   }
   if (out_simulated != NULL) {

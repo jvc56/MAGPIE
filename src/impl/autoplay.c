@@ -1088,7 +1088,8 @@ const Move *game_runner_get_top_simming_move(AutoplayWorker *autoplay_worker,
   }
   // In benchmark mode the sim still runs (above) but we play the top-equity
   // static move to pin the game trajectory so different variants compare
-  // like-for-like positions.
+  // like-for-like positions. It is the list's first move:
+  // get_top_simming_move leaves the list best first.
   if (autoplay_get_bench_static_move() && move_list_get_count(move_list) > 0) {
     move = move_list_get_move(move_list, 0);
   }

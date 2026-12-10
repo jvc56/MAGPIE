@@ -1,9 +1,11 @@
 #include "play_chooser_test.h"
 
 #include "../src/compat/ctime.h"
+#include "../src/def/equity_defs.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/inference_defs.h"
+#include "../src/def/move_defs.h"
 #include "../src/def/peg_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
@@ -22,16 +24,32 @@
 #include "../src/impl/config.h"
 #include "../src/impl/endgame.h"
 #include "../src/impl/gameplay.h"
+#include "../src/impl/move_gen.h"
+#include "../src/impl/move_gen_base.h"
 #include "../src/impl/play_chooser.h"
+#include "../src/impl/random_variable.h"
 #include "../src/util/io_util.h"
 #include "test_util.h"
 #include <assert.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+enum {
+  // The candidates of the sims a movegen budget cuts short, the seeds of
+  // those that sample several candidates, and the threads of the one that
+  // runs on several (see test_starved_sim_plays_top_static_candidate).
+  STARVED_SIM_NUM_CANDIDATES = 15,
+  STARVED_SIM_NUM_SEEDS = 8,
+  STARVED_SIM_NUM_THREADS = 4,
+  // A movegen budget for the move that lets a sim of two plies sample every
+  // one of those candidates several times.
+  SAMPLED_SIM_MOVEGEN_BUDGET = 200,
+};
 
 static void test_game_timer(void) {
   GameTimer game_timer;
@@ -525,6 +543,188 @@ static void test_sim_inference(void) {
   play_chooser_destroy(play_chooser);
   win_pct_destroy(win_pcts);
   error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+// Has a simming chooser choose the play of the player on turn under a movegen
+// budget for the move of `limit` generations, of which `spent` are gone
+// before it starts, stores the play in chosen and returns the number of
+// samples its sim took. What stops the sim is the budget, which each of its
+// threads checks after every sample, and never the chooser's clock: on one
+// thread it stops at the same sample on any machine, in any build.
+static int choose_move_within_budget(const PlayChooserStrategy *strategy,
+                                     Game *game, uint64_t limit, uint64_t spent,
+                                     Move *chosen) {
+  PlayChooser *play_chooser = play_chooser_create(strategy);
+  ErrorStack *error_stack = error_stack_create();
+  MovegenBudget budget;
+  movegen_budget_init(&budget, limit);
+  atomic_store(&budget.spent, spent);
+  play_chooser_benchmark_reset();
+  MovegenBudget *previous = gen_set_movegen_budget(&budget);
+  play_chooser_choose_move(play_chooser, game, chosen, error_stack);
+  (void)gen_set_movegen_budget(previous);
+  PlayChooserBenchmarkStats stats;
+  play_chooser_benchmark_get(&stats);
+  play_chooser_benchmark_stop();
+  assert(error_stack_is_empty(error_stack));
+  // The chooser ran its sim: the play is not that of a chooser with no time
+  // to simulate, which generates its top static play anew.
+  assert(stats.sim_calls == 1);
+  assert(stats.static_moves == 0);
+  const uint64_t rollouts_per_sample =
+      strategy->sim_bag_cycle ? (uint64_t)rv_sim_bag_cycle_rotations(game) : 1;
+  assert(stats.sim_iterations % rollouts_per_sample == 0);
+  error_stack_destroy(error_stack);
+  play_chooser_destroy(play_chooser);
+  return (int)(stats.sim_iterations / rollouts_per_sample);
+}
+
+// Checks that a simming chooser whose movegen budget stops its sim before
+// every candidate has a sample (see choose_move_within_budget) plays the
+// first of sorted_candidates, its candidates in descending order of static
+// equity. Returns the number of candidates the sim sampled.
+static int assert_starved_sim_plays_top_static_candidate(
+    const PlayChooserStrategy *strategy, Game *game,
+    const MoveList *sorted_candidates, uint64_t limit, uint64_t spent) {
+  Move chosen;
+  // A sim's first samples are one to a candidate, so it has sampled as many
+  // candidates as it took samples.
+  const int num_sampled =
+      choose_move_within_budget(strategy, game, limit, spent, &chosen);
+  assert(num_sampled < move_list_get_count(sorted_candidates));
+  assert(compare_moves_without_equity(
+             &chosen, move_list_get_move(sorted_candidates, 0), true) == -1);
+  return num_sampled;
+}
+
+// A chooser whose movegen budget for the move stops its sim before every
+// candidate has a sample plays the best static candidate: the sim has not
+// chosen among its candidates, and the first play of the chooser's move list
+// stands in for its choice.
+//
+// Such a chooser used to play poorly, for two reasons. Generated moves come
+// as a min-heap, the worst candidate kept first, and the sim gives its
+// candidates their first samples in the order of the list: simmed in that
+// order, the chooser chose among its worst candidates, and played the very
+// worst when it had no sample at all. And with the list best first, it still
+// chose among the few candidates it had sampled, which on several threads
+// need not be the best static ones.
+//
+// The chooser's list and its sim's results are its own, so all this test sees
+// of the list's order is its first play, which is all that the play of a sim
+// cut short depends on. test_sim_starved_plays_top_static_play (sim_test.c)
+// checks the whole list of autoplay's simulating player and which of its
+// plays a sim samples, and says why the numbers of candidates sampled are
+// asserted only as relations.
+static void test_starved_sim_plays_top_static_candidate(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/7FOLD4/15/15/15/15/15/15/15 "
+              "DEGUUVW/AEINRST 0/0 0 -lex CSW21;");
+  Game *game = config_get_game(config);
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+
+  // The chooser's candidates in descending order of static equity.
+  MoveList *sorted_candidates = move_list_create(STARVED_SIM_NUM_CANDIDATES);
+  const MoveGenArgs gen_args = {
+      .game = game,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+      .move_list = sorted_candidates,
+      .tiles_played_bv = NULL,
+      .initial_tiles_bv = 0,
+  };
+  generate_moves(&gen_args);
+  move_list_sort_moves(sorted_candidates);
+  assert(move_list_get_count(sorted_candidates) == STARVED_SIM_NUM_CANDIDATES);
+  // The order is only visible when the best candidate is not also the worst.
+  assert(move_get_equity(move_list_get_move(sorted_candidates, 0)) >
+         move_get_equity(move_list_get_move(sorted_candidates,
+                                            STARVED_SIM_NUM_CANDIDATES - 1)));
+
+  PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_SIM,
+      .endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+      .sim_plies = 2,
+      .sim_max_candidates = STARVED_SIM_NUM_CANDIDATES,
+      // Far longer than the sims below take: their budgets stop them.
+      .fixed_seconds_per_move = 3600.0,
+      .win_pcts = win_pcts,
+      .num_threads = 1,
+      .sim_bag_cycle = true,
+      .seed = 42,
+  };
+
+  // A budget already spent, as when the chooser's inference took all of it:
+  // the sim samples nothing.
+  const int num_sampled_spent = assert_starved_sim_plays_top_static_candidate(
+      &strategy, game, sorted_candidates, 1, 1);
+  assert(num_sampled_spent == 0);
+
+  // A budget the first bag-cycled sample spends.
+  const int num_sampled_cycled = assert_starved_sim_plays_top_static_candidate(
+      &strategy, game, sorted_candidates, 1, 0);
+  assert(num_sampled_cycled > 0);
+
+  // The same budget with single-rollout samples, which gets through several
+  // candidates. The play is the best static candidate whatever their samples
+  // say, here under several seeds, so that under some of them the samples
+  // favor another candidate.
+  strategy.sim_bag_cycle = false;
+  int num_sampled_plain = 0;
+  for (int seed_idx = 0; seed_idx < STARVED_SIM_NUM_SEEDS; seed_idx++) {
+    strategy.seed = 42 + (uint64_t)seed_idx;
+    num_sampled_plain = assert_starved_sim_plays_top_static_candidate(
+        &strategy, game, sorted_candidates, 1, 0);
+    assert(num_sampled_plain > 1);
+  }
+
+  // A budget that lets the sim sample every candidate several times: the sim
+  // chooses, and under at least one of the seeds its play is not the best
+  // static candidate. The first play of the list stands in only for a sim
+  // that could not choose.
+  bool sim_chose_another_candidate = false;
+  for (int seed_idx = 0; seed_idx < STARVED_SIM_NUM_SEEDS; seed_idx++) {
+    strategy.seed = 42 + (uint64_t)seed_idx;
+    Move chosen;
+    const int num_samples = choose_move_within_budget(
+        &strategy, game, SAMPLED_SIM_MOVEGEN_BUDGET, 0, &chosen);
+    // On one thread a sim samples its candidates in turn.
+    assert(num_samples >= STARVED_SIM_NUM_CANDIDATES);
+    if (compare_moves_without_equity(
+            &chosen, move_list_get_move(sorted_candidates, 0), true) != -1) {
+      sim_chose_another_candidate = true;
+    }
+  }
+  assert(sim_chose_another_candidate);
+
+  // On several threads: each thread takes a run of candidates of its own and
+  // stops after its first bag-cycled sample, and the samples of the first
+  // thread to stop are the only ones kept. They may be of any thread's
+  // candidates, or there may be none. The play is the best static candidate
+  // all the same.
+  strategy.sim_bag_cycle = true;
+  strategy.seed = 42;
+  strategy.num_threads = STARVED_SIM_NUM_THREADS;
+  const int num_sampled_threaded =
+      assert_starved_sim_plays_top_static_candidate(&strategy, game,
+                                                    sorted_candidates, 1, 0);
+  printf("[playchooser_starved_sim] candidates=%d sampled: %d with a spent "
+         "budget, %d bag-cycled, %d not, %d bag-cycled on %d threads\n",
+         STARVED_SIM_NUM_CANDIDATES, num_sampled_spent, num_sampled_cycled,
+         num_sampled_plain, num_sampled_threaded, STARVED_SIM_NUM_THREADS);
+
+  move_list_destroy(sorted_candidates);
+  win_pct_destroy(win_pcts);
   config_destroy(config);
 }
 
@@ -1252,6 +1452,7 @@ void test_play_chooser(void) {
   test_play_chooser_clock_budget();
   test_play_chooser_fixed_short_budget();
   test_sim_inference();
+  test_starved_sim_plays_top_static_candidate();
   test_keep_phony_for_triple_triple();
   test_challenge_off_blocks_bingo();
   test_endgame_keep_phony_for_only_q_play();

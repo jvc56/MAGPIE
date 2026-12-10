@@ -426,6 +426,10 @@ void simulate_without_ctx(SimArgs *sim_args, SimResults *sim_results,
 // Sets *simulated to whether a simulation ran. A position with one legal play
 // (a forced pass) is not simulated, and sim_results then still holds whatever
 // the last simulation left in it, which describes another position.
+//
+// Leaves move_list best first by the player's sort type. Its first play, the
+// top static play, is the play returned when no simulation ran, and when one
+// was stopped before every play had a sample.
 const Move *get_top_simming_move(Game *game, MoveList *move_list,
                                  SimArgs *sim_args, SimCtx **sim_ctx,
                                  SimResults *sim_results, bool *simulated,
@@ -445,6 +449,12 @@ const Move *get_top_simming_move(Game *game, MoveList *move_list,
       .target_equity = EQUITY_MAX_VALUE,
   };
   generate_moves(&gen_args);
+  // Recording every play leaves the list a min-heap, whose first play is the
+  // worst one kept. The list is put best first: its first play is then the
+  // top static play, which stands in below for a simulation that could not
+  // choose, and the simulation gives its plays their first samples from the
+  // best static play down.
+  move_list_sort_moves(move_list);
 
   if (move_list_get_count(move_list) == 1) {
     return move_list_get_move(move_list, 0);
@@ -460,12 +470,19 @@ const Move *get_top_simming_move(Game *game, MoveList *move_list,
   // their best play may not even be on this rack. Playing it corrupted the
   // game (rack counts below zero); the caller is abandoning the run anyway,
   // so the top static play stands in, as for a turn with nothing to simulate.
+  // The list is already best first, and no longer the heap a sort expects.
   if (thread_control_get_status(sim_args->thread_control) ==
       THREAD_CONTROL_STATUS_USER_INTERRUPT) {
-    move_list_sort_moves(move_list);
     return move_list_get_move(move_list, 0);
   }
   *simulated = true;
 
+  // A simulation that its time limit or the player's movegen budget stopped
+  // before every play had a sample has not chosen among its plays (see
+  // sim_results_all_plays_sampled), so the top static play stands in for it
+  // too.
+  if (!sim_results_all_plays_sampled(sim_results)) {
+    return move_list_get_move(move_list, 0);
+  }
   return sim_results_get_best_move(sim_results);
 }

@@ -1042,6 +1042,27 @@ int sim_results_get_best_move_index(const SimResults *sim_results) {
   return best_play_idx;
 }
 
+// Whether every play has a sample. A sim gives each of its plays a sample
+// before it ranks any of them, so one that leaves a play without a sample was
+// stopped first -- by its time limit, a movegen budget or the user -- and has
+// no best play to report: sim_results_get_best_move_index ranks a play the
+// sim did not reach as if its mean were zero. Nor are the plays it did reach
+// the first ones when it ran on several threads. Each thread takes a run of
+// plays of its own and hands its samples in a run at a time, and once a
+// thread has seen the stop and handed in its run, the runs the other threads
+// are still on are dropped.
+// Not thread safe, assumes the sim is finished.
+bool sim_results_all_plays_sampled(const SimResults *sim_results) {
+  const int num_simmed_plays = sim_results_get_number_of_plays(sim_results);
+  for (int play_idx = 0; play_idx < num_simmed_plays; play_idx++) {
+    if (simmed_play_get_num_rollouts(
+            sim_results_get_simmed_play(sim_results, play_idx)) == 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Not thread safe, assumes the sim is finished.
 const Move *sim_results_get_best_move(const SimResults *sim_results) {
   const int best_play_idx = sim_results_get_best_move_index(sim_results);
