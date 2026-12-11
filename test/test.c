@@ -95,6 +95,7 @@
 #include "rack_value_table_test.h"
 #include "random_variable_test.h"
 #include "rerank_net_test.h"
+#include "rerank_test.h"
 #include "rlamc_test.h"
 #include "shadow_test.h"
 #include "sim_benchmark_test.h"
@@ -216,6 +217,7 @@ static TestEntry test_table[] = {
     {"patwmp", test_pat_wmp_parity},
     {"patfile", test_pat_file},
     {"reranknet", test_rerank_net},
+    {"rerank", test_rerank},
     {"patlexicon", test_pat_lexicon},
     {"patutility", test_pat_utility},
     {"patfeatures", test_pat_features},
