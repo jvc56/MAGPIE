@@ -1109,23 +1109,26 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   const ValidatedMoves *vms = game_event_get_vms(event);
   const GenMovesResult gmr =
       analyze_gen_moves_with_actual(ctx, vms, vertical_opening_is_transposable);
-  int actual_move_heap_idx = gmr.heap_idx;
+  // The sim samples its plays in list order, and one stopped early has
+  // sampled only the first of them, so they go in best static equity first.
+  // (Generated moves come as a min-heap, whose first entry is the worst play
+  // kept.)
+  move_list_sort_moves(ctx->move_list);
 
-  // Resolve heap index for BAI arm_avoid_prune when the move was inserted.
-  const int heap_count = move_list_get_count(ctx->move_list);
-  if (actual_move_heap_idx < 0) {
-    for (int move_idx = 0; move_idx < heap_count; move_idx++) {
-      if (compare_moves_without_equity(
-              move_list_get_move(ctx->move_list, move_idx),
-              &gmr.actual_move_or_pass_if_phony, true) == -1) {
-        actual_move_heap_idx = move_idx;
-        break;
-      }
+  // The actual move's place in the sorted list, for BAI's arm_avoid_prune.
+  const int move_count = move_list_get_count(ctx->move_list);
+  int actual_move_idx = -1;
+  for (int move_idx = 0; move_idx < move_count; move_idx++) {
+    if (compare_moves_without_equity(
+            move_list_get_move(ctx->move_list, move_idx),
+            &gmr.actual_move_or_pass_if_phony, true) == -1) {
+      actual_move_idx = move_idx;
+      break;
     }
-    if (actual_move_heap_idx < 0) {
-      log_fatal(
-          "failed to find actual move in heap after generation and insertion");
-    }
+  }
+  if (actual_move_idx < 0) {
+    log_fatal(
+        "failed to find actual move in list after generation and insertion");
   }
 
   const int player_on_turn_index = game_get_player_on_turn_index(ctx->game);
@@ -1190,7 +1193,7 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
 
   // Designate the player's actual move as not prunable so BAI always fully
   // simulates it.
-  args->sim_args.bai_options.arm_avoid_prune = &actual_move_heap_idx;
+  args->sim_args.bai_options.arm_avoid_prune = &actual_move_idx;
   args->sim_args.bai_options.num_arm_avoid_prune = 1;
 
   simulate(&args->sim_args, &ctx->sim_ctx, ctx->sim_results, error_stack);

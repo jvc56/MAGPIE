@@ -513,8 +513,8 @@ static void sim_args_set_pat_rollout(const TuiGameState *state,
 }
 
 // Generate up to N top candidates by equity into a fresh capacity-N
-// MoveList. Returns the list (caller must destroy via
-// move_list_destroy) or NULL when no moves exist.
+// MoveList, best equity first. Returns the list (caller must destroy
+// via move_list_destroy) or NULL when no moves exist.
 //
 // We call generate_moves() directly rather than
 // generate_moves_for_game(): the latter overrides move_record_type
@@ -538,6 +538,10 @@ static MoveList *generate_top_candidates(const Game *game, int n) {
     move_list_destroy(list);
     return NULL;
   }
+  // Generated moves come as a min-heap, whose first entry is the worst
+  // play kept. A sim samples its plays in list order, and callers take
+  // entry 0 for the top equity play.
+  move_list_sort_moves(list);
   return list;
 }
 
@@ -834,7 +838,12 @@ static bool run_sim(TuiGameState *state, double budget_sec, Move *out_move) {
   }
 
   bool got_move = false;
-  const Move *best = sim_results_get_best_move(results);
+  // A sim stopped before it sampled every candidate has not chosen
+  // among them: it ranks a sampled play above the unsampled ones
+  // whatever its equity.
+  const Move *best = sim_results_all_plays_sampled(results)
+                         ? sim_results_get_best_move(results)
+                         : NULL;
   if (best != NULL) {
     move_copy(out_move, best);
     got_move = true;
@@ -1649,7 +1658,6 @@ static MoveList *sim_candidates_with_played(const Game *position,
   if (candidates == NULL || played == NULL) {
     return candidates;
   }
-  move_list_sort_moves(candidates);
   const int count = move_list_get_count(candidates);
   for (int move_idx = 0; move_idx < count; move_idx++) {
     if (compare_moves_without_equity(move_list_get_move(candidates, move_idx),
@@ -2087,7 +2095,6 @@ bool tui_analysis_kibitz(TuiGameState *state, int turn_idx) {
     tui_game_state_notice(state, "kibitz failed: no moves for this position");
     return false;
   }
-  move_list_sort_moves(moves);
 
   TuiAnalysisSnapshot *snap = &entry->analysis_snapshot;
   memset(snap, 0, sizeof(*snap));
