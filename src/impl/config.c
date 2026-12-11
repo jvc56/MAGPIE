@@ -175,10 +175,6 @@ typedef struct ParsedArg {
 
 struct Config {
   char *data_paths;
-  // See ConfigArgs.
-  bool build_missing_wordmaps;
-  // See ConfigArgs.
-  bool auto_tables;
   // Per table type and player: set to auto. A wordmap or rack info table
   // (-wmp, -rit auto) is then used when this machine has room for it, and the
   // PAT weights (-pat auto) and the pre-endgame adjustments (-pegadjust auto)
@@ -250,6 +246,10 @@ struct Config {
   bool use_book;
   bool p1_use_book;
   bool p2_use_book;
+  // See ConfigArgs.
+  bool build_missing_wordmaps;
+  // See ConfigArgs.
+  bool auto_tables;
   // The opening book -obook loaded, or NULL. A sim of the game's first move
   // shows its record instead of simulating.
   OpeningBook *opening_book;
@@ -1951,6 +1951,35 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
             "player uses them when it infers its opponent's rack. See "
             "'inftemps' for auto and none.";
     break;
+  case ARG_TOKEN_RERANK_NET:
+    usages[0] = "<net_auto_or_none>";
+    examples[0] = "CSW24_rerank";
+    examples[1] = "none";
+    *text = "Specifies the rerank net for both players. The 'rerank1' and "
+            "'rerank2' options override it. The net, read from "
+            "<data path>/strategy/<net>.txt, corrects the static equity of a "
+            "move from the board the move leaves. In a player's simulations, "
+            "with 1 to 7 tiles in the bag, both sides' plies in the rollouts "
+            "play the move the net ranks first of the 12 best moves by "
+            "static equity within 12 points of the best. The net is not "
+            "used when the players' lexica differ, or for plies the census "
+            "or RLAMC chooses. none (the default) plays the rollouts by "
+            "static equity alone. auto gives a player its lexicon's own net, "
+            "<lexicon>_rerank, where the data has one, and none otherwise. "
+            "A name or none stays as given when the lexicon changes, and "
+            "the settings file keeps it, until auto returns the choice to "
+            "the lexicon.";
+    break;
+  case ARG_TOKEN_P1_RERANK_NET:
+  case ARG_TOKEN_P2_RERANK_NET:
+    usages[0] = "<net_auto_or_none>";
+    examples[0] = "CSW24_rerank";
+    examples[1] = "none";
+    *text = "Specifies the rerank net for the given player. In the player's "
+            "simulations, both sides' plies in the rollouts use it. This can "
+            "be used with the autoplay command to compare a net with none. "
+            "See 'rerank' for auto and none.";
+    break;
   case ARG_TOKEN_INFERENCE_MARGIN:
     usages[0] = "<inference_equity_margin>";
     examples[0] = "1";
@@ -3370,6 +3399,9 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_INFERENCE_TEMPERATURES:
     case ARG_TOKEN_P1_INFERENCE_TEMPERATURES:
     case ARG_TOKEN_P2_INFERENCE_TEMPERATURES:
+    case ARG_TOKEN_RERANK_NET:
+    case ARG_TOKEN_P1_RERANK_NET:
+    case ARG_TOKEN_P2_RERANK_NET:
     case ARG_TOKEN_INFERENCE_MARGIN:
     case ARG_TOKEN_INFERENCE_CARRY:
     case ARG_TOKEN_INFERENCE_STEER:
@@ -4803,6 +4835,9 @@ static bool config_arg_value_is_auto(const char *value) {
 // the tables are (see ConfigArgs).
 static bool config_lexicon_data_starts_auto(const Config *config,
                                             players_data_t type) {
+  if (type == PLAYERS_DATA_TYPE_RERANK_NET) {
+    return false;
+  }
   return type == PLAYERS_DATA_TYPE_PAT || config->auto_tables;
 }
 
@@ -9690,6 +9725,10 @@ static ConfigTableKind config_table_kind(players_data_t type) {
     return (ConfigTableKind){DATA_FILEPATH_TYPE_INFERENCE_TEMPERATURES,
                              NUMBER_OF_CONTRIBUTE_TABLE_ROLES, NULL,
                              "inference temperatures"};
+  case PLAYERS_DATA_TYPE_RERANK_NET:
+    return (ConfigTableKind){DATA_FILEPATH_TYPE_RERANK_NET,
+                             NUMBER_OF_CONTRIBUTE_TABLE_ROLES, NULL,
+                             "rerank net"};
   default:
     return (ConfigTableKind){DATA_FILEPATH_TYPE_RACK_INFO_TABLE,
                              CONTRIBUTE_TABLE_RIT,
@@ -11074,8 +11113,9 @@ static void config_load_lexicon_dependent_data_internal(
 // override "pegadjust", and an unset option keeps the player's setting. A
 // named table that cannot be loaded is an error, which leaves the settings
 // and the tables as they were.
-// The inference temperature options (inftemps, inftemps1 and inftemps2) work
-// the same way, by this function's general form.
+// The inference temperature options (inftemps, inftemps1 and inftemps2) and
+// the rerank net options (rerank, rerank1 and rerank2) work the same way, by
+// this function's general form.
 static void config_load_named_table_options(Config *config, players_data_t type,
                                             arg_token_t token,
                                             arg_token_t p1_token,
@@ -11125,6 +11165,21 @@ static void config_load_peg_adjust_options(Config *config,
       config, PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES,
       ARG_TOKEN_INFERENCE_TEMPERATURES, ARG_TOKEN_P1_INFERENCE_TEMPERATURES,
       ARG_TOKEN_P2_INFERENCE_TEMPERATURES, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_named_table_options(config, PLAYERS_DATA_TYPE_RERANK_NET,
+                                  ARG_TOKEN_RERANK_NET, ARG_TOKEN_P1_RERANK_NET,
+                                  ARG_TOKEN_P2_RERANK_NET, error_stack);
+  // The live game's players are given the nets here, since one they had may
+  // just have been freed.
+  if (config->game) {
+    for (int player_idx = 0; player_idx < 2; player_idx++) {
+      player_set_rerank_net(
+          game_get_player(config->game, player_idx),
+          players_data_get_rerank_net(config->players_data, player_idx));
+    }
+  }
 }
 
 // ----- Pool shift (-poolshift) -----
@@ -11285,7 +11340,8 @@ static void config_update_pool_shift(Config *config, ErrorStack *error_stack) {
 //
 // The inference temperatures work the same way, by this function's general
 // form, but follow the player's leaves (named by owner_type) rather than its
-// lexicon, and no command plays without them.
+// lexicon, and no command plays without them. So does the rerank net, which
+// follows the lexicon.
 static void config_load_auto_named_table(Config *config, players_data_t type,
                                          players_data_t owner_type,
                                          const char *suffix, bool plays_without,
@@ -11442,6 +11498,12 @@ void config_load_lexicon_dependent_data(
         config, PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES, PLAYERS_DATA_TYPE_KLV,
         LEAVES_INFERENCE_TEMPERATURES_SUFFIX,
         /*plays_without=*/false, error_stack);
+  }
+  if (error_stack_is_empty(error_stack)) {
+    config_load_auto_named_table(config, PLAYERS_DATA_TYPE_RERANK_NET,
+                                 PLAYERS_DATA_TYPE_KWG,
+                                 LEXICON_RERANK_NET_SUFFIX,
+                                 /*plays_without=*/false, error_stack);
   }
   if (error_stack_is_empty(error_stack)) {
     config_update_pool_shift(config, error_stack);
@@ -19152,6 +19214,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_INFERENCE_TEMPERATURES, "inftemps", 1, 1);
   arg(ARG_TOKEN_P1_INFERENCE_TEMPERATURES, "inftemps1", 1, 1);
   arg(ARG_TOKEN_P2_INFERENCE_TEMPERATURES, "inftemps2", 1, 1);
+  arg(ARG_TOKEN_RERANK_NET, "rerank", 1, 1);
+  arg(ARG_TOKEN_P1_RERANK_NET, "rerank1", 1, 1);
+  arg(ARG_TOKEN_P2_RERANK_NET, "rerank2", 1, 1);
   arg(ARG_TOKEN_INFERENCE_MARGIN, "imargin", 1, 1);
   arg(ARG_TOKEN_INFERENCE_CARRY, "icarry", 1, 1);
   arg(ARG_TOKEN_INFERENCE_STEER, "isteer", 1, 1);
@@ -19484,6 +19549,8 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
     config->table_auto[PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES][player_idx] =
         config_lexicon_data_starts_auto(
             config, PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES);
+    config->table_auto[PLAYERS_DATA_TYPE_RERANK_NET][player_idx] =
+        config_lexicon_data_starts_auto(config, PLAYERS_DATA_TYPE_RERANK_NET);
     if (auto_tables) {
       players_data_set_use_when_available(
           config->players_data, PLAYERS_DATA_TYPE_WMP, player_idx, true);
@@ -19728,6 +19795,9 @@ static const arg_token_t config_saved_settings[] = {
     ARG_TOKEN_INFERENCE_TEMPERATURES,
     ARG_TOKEN_P1_INFERENCE_TEMPERATURES,
     ARG_TOKEN_P2_INFERENCE_TEMPERATURES,
+    ARG_TOKEN_RERANK_NET,
+    ARG_TOKEN_P1_RERANK_NET,
+    ARG_TOKEN_P2_RERANK_NET,
     ARG_TOKEN_P1_POOL_SHIFT,
     ARG_TOKEN_P2_POOL_SHIFT,
     ARG_TOKEN_WIN_PCT,
@@ -19924,6 +19994,7 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_PAT_ROLLOUT_FAST:
     case ARG_TOKEN_PEG_ADJUST:
     case ARG_TOKEN_INFERENCE_TEMPERATURES:
+    case ARG_TOKEN_RERANK_NET:
     case ARG_TOKEN_POOL_SHIFT:
       // Set these values on a per-player basis
       break;
@@ -19963,6 +20034,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
       config_add_lexicon_data_setting_to_string_builder(
           config, sb, arg_token, PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES, 0,
           saved_only);
+      break;
+    case ARG_TOKEN_P1_RERANK_NET:
+      config_add_lexicon_data_setting_to_string_builder(
+          config, sb, arg_token, PLAYERS_DATA_TYPE_RERANK_NET, 0, saved_only);
       break;
     case ARG_TOKEN_P1_POOL_SHIFT:
       config_add_pool_shift_setting_to_string_builder(config, sb, arg_token, 0);
@@ -20049,6 +20124,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
       config_add_lexicon_data_setting_to_string_builder(
           config, sb, arg_token, PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES, 1,
           saved_only);
+      break;
+    case ARG_TOKEN_P2_RERANK_NET:
+      config_add_lexicon_data_setting_to_string_builder(
+          config, sb, arg_token, PLAYERS_DATA_TYPE_RERANK_NET, 1, saved_only);
       break;
     case ARG_TOKEN_P2_POOL_SHIFT:
       config_add_pool_shift_setting_to_string_builder(config, sb, arg_token, 1);
@@ -20810,6 +20889,9 @@ static const arg_token_t config_lexicon_settings[] = {
     ARG_TOKEN_INFERENCE_TEMPERATURES,
     ARG_TOKEN_P1_INFERENCE_TEMPERATURES,
     ARG_TOKEN_P2_INFERENCE_TEMPERATURES,
+    ARG_TOKEN_RERANK_NET,
+    ARG_TOKEN_P1_RERANK_NET,
+    ARG_TOKEN_P2_RERANK_NET,
 };
 
 static bool config_setting_is_lexicon_setting(arg_token_t arg_token) {

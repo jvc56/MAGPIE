@@ -8,7 +8,9 @@
 #include "../ent/inference_args.h"
 #include "../ent/inference_results.h"
 #include "../ent/lamc_args.h"
+#include "../ent/player.h"
 #include "../ent/rack.h"
+#include "../ent/rerank_net.h"
 #include "../ent/rlamc_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
@@ -113,7 +115,25 @@ typedef struct SimArgs {
   // the sim would simulate the rest of the list without them, so a LAMC
   // search hands on that many plays. sim_args_fill clears it.
   int num_new_added_plays;
+  // A net that chooses the rollouts' moves late in the game: with 1 to 7
+  // tiles in the bag, a ply's move is the one the net ranks first of the
+  // best moves by static equity (see rerank_top_move), for both players. It
+  // must be a net rerank_net_is_supported accepts. The net is not used when
+  // the players' lexica differ, and plies chosen by the census or by
+  // rlamc_args are not the net's. NULL, as sim_args_fill leaves it, is the
+  // net of the game's player on turn (see the rerank option), which may have
+  // none: sim_args_get_rerank_net gives the net the sim uses.
+  const RerankNet *rerank_net;
 } SimArgs;
+
+static inline const RerankNet *
+sim_args_get_rerank_net(const SimArgs *sim_args) {
+  if (sim_args->rerank_net != NULL) {
+    return sim_args->rerank_net;
+  }
+  return player_get_rerank_net(game_get_player(
+      sim_args->game, game_get_player_on_turn_index(sim_args->game)));
+}
 
 // Unlike endgame_args_fill and peg_args_fill, this does NOT take a parameter
 // for every SimArgs field: bai_options.arm_avoid_prune and
@@ -188,6 +208,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->added_play_indices = NULL;
   sim_args->num_added_plays = 0;
   sim_args->num_new_added_plays = 0;
+  sim_args->rerank_net = NULL;
   // Start fresh, not resuming a prior SimResults. Only the TUI's analysis-
   // resume path sets this true; every other caller fills SimArgs through
   // here, so leaving it uninitialized let stack garbage spuriously trigger

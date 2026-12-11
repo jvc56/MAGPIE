@@ -25,7 +25,8 @@ static const char *const filepath_type_names[] = {"kwg",
                                                   "inference temperatures",
                                                   "rack value table",
                                                   "pooled openings",
-                                                  "opening book"};
+                                                  "opening book",
+                                                  "rerank net"};
 
 void string_builder_add_directory_for_data_type(StringBuilder *sb,
                                                 const char *data_path,
@@ -48,6 +49,7 @@ void string_builder_add_directory_for_data_type(StringBuilder *sb,
   case DATA_FILEPATH_TYPE_PAT:
   case DATA_FILEPATH_TYPE_PEG_ADJUST:
   case DATA_FILEPATH_TYPE_INFERENCE_TEMPERATURES:
+  case DATA_FILEPATH_TYPE_RERANK_NET:
     string_builder_add_formatted_string(sb, "%s/strategy/", data_path);
     break;
   case DATA_FILEPATH_TYPE_LD:
@@ -93,6 +95,7 @@ char *get_filepath(const char *data_path, const char *data_name,
     file_ext = RACK_VALUE_TABLE_EXTENSION;
     break;
   case DATA_FILEPATH_TYPE_LAYOUT:
+  case DATA_FILEPATH_TYPE_RERANK_NET:
     file_ext = TXT_EXTENSION;
     break;
   case DATA_FILEPATH_TYPE_WIN_PCT:

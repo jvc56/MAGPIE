@@ -5,6 +5,7 @@
 #include "../compat/memory_info.h"
 #include "../def/bai_defs.h"
 #include "../def/game_defs.h"
+#include "../def/players_data_defs.h"
 #include "../def/rack_defs.h"
 #include "../ent/alias_method.h"
 #include "../ent/bag.h"
@@ -15,11 +16,13 @@
 #include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
+#include "../ent/move_undo.h"
 #include "../ent/pat_board_cache.h"
 #include "../ent/peg_adjust.h"
 #include "../ent/player.h"
 #include "../ent/pool_shift.h"
 #include "../ent/rack.h"
+#include "../ent/rerank_net.h"
 #include "../ent/rlamc_args.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
@@ -31,6 +34,7 @@
 #include "bai_logger.h"
 #include "census_rollout.h"
 #include "gameplay.h"
+#include "rerank.h"
 #include "rlamc.h"
 #include <math.h>
 #include <stdatomic.h>
@@ -431,11 +435,26 @@ typedef struct SimmerWorker {
   // The worker's recursive searches (see rlamc.h), made by the first
   // sim whose rollouts use them.
   RlamcWorker *rlamc_worker;
+  // The moves the rerank net chooses among and the record of the one it is
+  // trying on the board (see rerank.h), made by the first sim whose rollouts
+  // use the net.
+  MoveList *rerank_candidates;
+  MoveUndo *rerank_undo;
 } SimmerWorker;
 
 // The most static plies a rollout plays to finish a game whose bag is empty
 // at its horizon (see SimArgs.finish_endgame); the game ends well before.
 enum { SIM_FINISH_MAX_PLIES = 40 };
+
+// Where SimArgs.rerank_net chooses a rollout's move: with 1 to
+// SIM_RERANK_MAX_BAG tiles in the bag, among the SIM_RERANK_MAX_MOVES best
+// moves by static equity that are within SIM_RERANK_WINDOW_POINTS of the
+// best.
+enum {
+  SIM_RERANK_MAX_BAG = 7,
+  SIM_RERANK_MAX_MOVES = 12,
+  SIM_RERANK_WINDOW_POINTS = 12,
+};
 
 // The step of a simulation worker's cross set salt: odd, so a worker's
 // salts do not repeat.
@@ -491,7 +510,33 @@ typedef struct Simmer {
   bool use_census_rollout;
   // SimArgs.finish_endgame.
   bool finish_endgame;
+  // The net this sim's rollouts choose moves with (see simmer_rerank_net),
+  // or NULL.
+  const RerankNet *rerank_net;
 } Simmer;
+
+// The net the rollouts of sim_args choose moves with: the sim's net (see
+// sim_args_get_rerank_net) when the players share a lexicon, as its inputs
+// need (see rerank.h), and NULL otherwise.
+static const RerankNet *simmer_rerank_net(const SimArgs *sim_args) {
+  if (!game_get_data_is_shared(sim_args->game, PLAYERS_DATA_TYPE_KWG)) {
+    return NULL;
+  }
+  return sim_args_get_rerank_net(sim_args);
+}
+
+// Gives the worker what its rollouts need to choose moves with the net, if
+// the sim uses one and the worker has not got it yet.
+static void simmer_worker_prepare_rerank(SimmerWorker *simmer_worker,
+                                         const SimArgs *sim_args) {
+  if (simmer_rerank_net(sim_args) == NULL ||
+      simmer_worker->rerank_candidates != NULL) {
+    return;
+  }
+  simmer_worker->rerank_candidates =
+      move_list_create(RERANK_CANDIDATES_CAPACITY);
+  simmer_worker->rerank_undo = malloc_or_die(sizeof(MoveUndo));
+}
 
 // A worker's copy of the game plays the sim's rollouts, so both of its
 // players take the simming player's rollout PAT settings. Unless those ask
@@ -580,6 +625,9 @@ SimmerWorker *simmer_create_worker(const SimArgs *sim_args) {
   simmer_worker->prng = prng_create(0);
   simmer_worker->census_rollout_worker = NULL;
   simmer_worker->rlamc_worker = NULL;
+  simmer_worker->rerank_candidates = NULL;
+  simmer_worker->rerank_undo = NULL;
+  simmer_worker_prepare_rerank(simmer_worker, sim_args);
   if (sim_args->rlamc_args.enabled) {
     simmer_worker->rlamc_worker = rlamc_worker_create(
         simmer_worker->game, simmer_worker->cross_set_cache);
@@ -603,6 +651,7 @@ void simmer_reset_worker(SimmerWorker *simmer_worker, const SimArgs *sim_args) {
   if (simmer_worker->rlamc_worker != NULL) {
     rlamc_worker_reset(simmer_worker->rlamc_worker, sim_args->seed);
   }
+  simmer_worker_prepare_rerank(simmer_worker, sim_args);
 }
 
 void simmer_worker_destroy(SimmerWorker *simmer_worker) {
@@ -616,7 +665,15 @@ void simmer_worker_destroy(SimmerWorker *simmer_worker) {
   census_rollout_worker_destroy(simmer_worker->census_rollout_worker);
   pat_board_cache_destroy(simmer_worker->pat_board_cache);
   rlamc_worker_destroy(simmer_worker->rlamc_worker);
+  move_list_destroy(simmer_worker->rerank_candidates);
+  free(simmer_worker->rerank_undo);
   free(simmer_worker);
+}
+
+// Whether a rollout's move is the rerank net's to choose with this bag.
+static inline bool sim_rerank_applies(const Bag *bag) {
+  const int bag_tiles = bag_get_letters(bag);
+  return bag_tiles >= 1 && bag_tiles <= SIM_RERANK_MAX_BAG;
 }
 
 // One rollout of simmed_play from seed's shuffled bag, rotated left by
@@ -739,6 +796,12 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
       best_play = census_rollout_get_best_move(
           simmer_worker->census_rollout_worker, simmer->census_rollout, game,
           move_list, ply);
+    } else if (simmer->rerank_net != NULL &&
+               sim_rerank_applies(game_get_bag(game))) {
+      best_play = rerank_top_move(
+          game, simmer->rerank_net, int_to_equity(SIM_RERANK_WINDOW_POINTS),
+          SIM_RERANK_MAX_MOVES, simmer_worker->rerank_candidates,
+          simmer_worker->rerank_undo);
     } else {
       best_play = get_top_equity_move_with_carry(game, move_list,
                                                  simmer->best_move_carry);
@@ -1272,6 +1335,7 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   simmer->utility_spread_scale = sim_args->utility_spread_scale;
   simmer->use_margin_forecast = sim_args->use_margin_forecast;
   simmer->bag_cycle = sim_args->bag_cycle;
+  simmer->rerank_net = simmer_rerank_net(sim_args);
   simmer_set_rlamc(simmer, sim_args);
 
   simmer->thread_control = thread_control;
@@ -1337,6 +1401,7 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args) {
   simmer->utility_spread_scale = sim_args->utility_spread_scale;
   simmer->use_margin_forecast = sim_args->use_margin_forecast;
   simmer->bag_cycle = sim_args->bag_cycle;
+  simmer->rerank_net = simmer_rerank_net(sim_args);
   simmer_set_rlamc(simmer, sim_args);
 
   if (!rv_sim_can_resume(sim_args, simmer->sim_results)) {
