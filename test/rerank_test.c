@@ -6,6 +6,7 @@
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/def/rack_defs.h"
+#include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/board.h"
 #include "../src/ent/bonus_square.h"
@@ -18,11 +19,16 @@
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
 #include "../src/ent/rerank_net.h"
+#include "../src/ent/sim_args.h"
+#include "../src/ent/sim_results.h"
+#include "../src/ent/stats.h"
+#include "../src/ent/thread_control.h"
 #include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/rerank.h"
+#include "../src/impl/simmer.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "test_platform.h"
@@ -45,6 +51,12 @@ enum {
   RERANK_TEST_WINDOW_INPUTS = RERANK_TEST_POWER_INPUT + 1,
   RERANK_TEST_HIDDEN = 2,
   RERANK_TEST_POWER_WEIGHTS = 27,
+  RERANK_TEST_SIM_GAMES = 3,
+  RERANK_TEST_SIM_PLAYS = 5,
+  // A bag the sims of test_rerank_rollouts start from: a few tiles more than
+  // the net's 7, so that most candidates leave the net a rollout to act in.
+  RERANK_TEST_SIM_MAX_BAG = 11,
+  RERANK_TEST_FULL_BAG = 200,
 };
 
 // What the reference below knows of a position: the unseen tiles and the
@@ -602,6 +614,177 @@ static void check_position_choice(Game *game, const RerankNet *rerank_net,
   }
 }
 
+// Loads into config the first position, in a game of best static moves from
+// seed, that has no more than max_bag tiles in the bag, and generates its
+// moves. Returns how many tiles its bag has.
+static int load_position_by_bag(Config *config, uint64_t seed, int max_bag) {
+  Game *game = config_game_create(config);
+  MoveList *move_list = move_list_create(1);
+  game_seed(game, seed);
+  draw_starting_racks(game);
+  while (bag_get_letters(game_get_bag(game)) > max_bag) {
+    play_move(get_top_equity_move(game, move_list), game, NULL);
+  }
+  assert(!game_over(game));
+  const int bag_tiles = bag_get_letters(game_get_bag(game));
+  char *cgp = game_get_cgp(game, true);
+  char *command = get_formatted_string("cgp %s", cgp);
+  load_and_exec_config_or_die(config, command);
+  load_and_exec_config_or_die(config, "gen");
+  free(command);
+  free(cgp);
+  move_list_destroy(move_list);
+  game_destroy(game);
+  return bag_tiles;
+}
+
+// What a sim found for each of its plays.
+typedef struct RerankTestSim {
+  int num_plays;
+  uint64_t num_samples[RERANK_TEST_SIM_PLAYS];
+  double equity_mean[RERANK_TEST_SIM_PLAYS];
+  double equity_variance[RERANK_TEST_SIM_PLAYS];
+  double win_pct_mean[RERANK_TEST_SIM_PLAYS];
+} RerankTestSim;
+
+// Sims config's position with its rollouts choosing moves by rerank_net, or
+// by static equity alone if it is NULL. A sim context keeps the results of
+// its first sim, so every sim of one context takes the same sim_results.
+static RerankTestSim simulate_with_rerank_net(const Config *config,
+                                              const RerankNet *rerank_net,
+                                              SimCtx **sim_ctx,
+                                              SimResults *sim_results) {
+  const int ld_size = ld_get_size(config_get_ld(config));
+  Rack target_played_tiles;
+  rack_set_dist_size_and_reset(&target_played_tiles, ld_size);
+  Rack nontarget_known_tiles;
+  rack_set_dist_size_and_reset(&nontarget_known_tiles, ld_size);
+  Rack target_known_inference_tiles;
+  rack_set_dist_size_and_reset(&target_known_inference_tiles, ld_size);
+  SimArgs sim_args;
+  config_fill_sim_args(config, NULL, &target_played_tiles,
+                       &nontarget_known_tiles, &target_known_inference_tiles,
+                       &sim_args);
+  assert(sim_args.rerank_net == NULL);
+  sim_args.use_inference = false;
+  sim_args.rerank_net = rerank_net;
+  thread_control_set_status(config_get_thread_control(config),
+                            THREAD_CONTROL_STATUS_STARTED);
+  ErrorStack *error_stack = error_stack_create();
+  simulate(&sim_args, sim_ctx, sim_results, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+
+  RerankTestSim sim;
+  sim.num_plays = sim_results_get_number_of_plays(sim_results);
+  assert(sim.num_plays > 1 && sim.num_plays <= RERANK_TEST_SIM_PLAYS);
+  for (int play_idx = 0; play_idx < sim.num_plays; play_idx++) {
+    const SimmedPlay *simmed_play =
+        sim_results_get_simmed_play(sim_results, play_idx);
+    const Stat *equity_stat = simmed_play_get_equity_stat(simmed_play);
+    sim.num_samples[play_idx] = stat_get_num_samples(equity_stat);
+    assert(sim.num_samples[play_idx] > 0);
+    sim.equity_mean[play_idx] = stat_get_mean(equity_stat);
+    sim.equity_variance[play_idx] = stat_get_variance(equity_stat);
+    sim.win_pct_mean[play_idx] =
+        stat_get_mean(simmed_play_get_win_pct_stat(simmed_play));
+  }
+  return sim;
+}
+
+// Whether two sims of a position gave every play the same rollouts.
+static bool sims_are_identical(const RerankTestSim *sim_a,
+                               const RerankTestSim *sim_b) {
+  assert(sim_a->num_plays == sim_b->num_plays);
+  for (int play_idx = 0; play_idx < sim_a->num_plays; play_idx++) {
+    assert(sim_a->num_samples[play_idx] == sim_b->num_samples[play_idx]);
+    if (sim_a->equity_mean[play_idx] != sim_b->equity_mean[play_idx] ||
+        sim_a->equity_variance[play_idx] != sim_b->equity_variance[play_idx] ||
+        sim_a->win_pct_mean[play_idx] != sim_b->win_pct_mean[play_idx]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Sims config's position without a net, with zero_net and with
+// few_tiles_net, in one sim context and then in a new one. A net whose
+// correction is always 0 chooses the best static move, so its sim is the sim
+// without a net. few_tiles_net chooses other moves, so its sim is another
+// one if net_acts, which says whether the net has a say in this position's
+// rollouts.
+static void check_rerank_rollouts(const Config *config,
+                                  const RerankNet *zero_net,
+                                  const RerankNet *few_tiles_net,
+                                  bool net_acts) {
+  SimResults *sim_results = sim_results_create(0);
+  SimCtx *sim_ctx = NULL;
+  const RerankTestSim without_net =
+      simulate_with_rerank_net(config, NULL, &sim_ctx, sim_results);
+  const RerankTestSim with_zero_net =
+      simulate_with_rerank_net(config, zero_net, &sim_ctx, sim_results);
+  assert(sims_are_identical(&without_net, &with_zero_net));
+  const RerankTestSim with_net =
+      simulate_with_rerank_net(config, few_tiles_net, &sim_ctx, sim_results);
+  assert(sims_are_identical(&without_net, &with_net) == !net_acts);
+  // The net of one sim is not the next one's.
+  const RerankTestSim without_net_again =
+      simulate_with_rerank_net(config, NULL, &sim_ctx, sim_results);
+  assert(sims_are_identical(&without_net, &without_net_again));
+  sim_ctx_destroy(sim_ctx);
+  sim_results_destroy(sim_results);
+  // A sim context whose first sim has the net.
+  sim_results = sim_results_create(0);
+  sim_ctx = NULL;
+  const RerankTestSim with_net_first =
+      simulate_with_rerank_net(config, few_tiles_net, &sim_ctx, sim_results);
+  assert(sims_are_identical(&with_net, &with_net_first));
+  sim_ctx_destroy(sim_ctx);
+  sim_results_destroy(sim_results);
+}
+
+// SimArgs.rerank_net: the net chooses the moves of a sim's rollouts with 1 to
+// 7 tiles in the bag, when both players have one lexicon.
+static void test_rerank_rollouts(const RerankNet *zero_net,
+                                 const RerankNet *few_tiles_net) {
+  const char *sim_settings =
+      "-wmp true -s1 equity -s2 equity -r1 all -r2 all -numplays 5 -plies 4 "
+      "-threads 1 -iter 60 -scond none -sinfer false -scensus false "
+      "-lamc false -rlamc false -seed 11 -hr false -savesettings false";
+  char *settings = get_formatted_string("set -lex CSW24 %s", sim_settings);
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  // Each seed's game comes to a position whose rollouts pass through 1 to 7
+  // tiles in the bag.
+  for (uint64_t seed = 1; seed <= RERANK_TEST_SIM_GAMES; seed++) {
+    const int bag_tiles =
+        load_position_by_bag(config, seed, RERANK_TEST_SIM_MAX_BAG);
+    assert(bag_tiles > 1);
+    check_rerank_rollouts(config, zero_net, few_tiles_net, true);
+  }
+  // The rollouts of the opening position's sim have a full bag, and those
+  // of an endgame an empty one.
+  load_position_by_bag(config, 1, RERANK_TEST_FULL_BAG);
+  check_rerank_rollouts(config, zero_net, few_tiles_net, false);
+  assert(load_position_by_bag(config, 1, 0) == 0);
+  check_rerank_rollouts(config, zero_net, few_tiles_net, false);
+  config_destroy(config);
+
+  // With two lexica the net has no say.
+  settings = get_formatted_string("set -l1 CSW21 -l2 NWL20 %s", sim_settings);
+  config = config_create_or_die(settings);
+  free(settings);
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  load_position_by_bag(config, 1, RERANK_TEST_SIM_MAX_BAG);
+  check_rerank_rollouts(config, zero_net, few_tiles_net, false);
+  config_destroy(config);
+  error_stack_destroy(error_stack);
+}
+
 void test_rerank(void) {
   Config *config = config_create_or_die(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
@@ -652,6 +835,8 @@ void test_rerank(void) {
   assert(counts.moves_with_window_change > 100);
   assert(counts.moves_with_hooks > 500);
   assert(counts.choices_not_static > 100);
+
+  test_rerank_rollouts(zero_net, few_tiles_net);
 
   rerank_net_destroy(zero_net);
   rerank_net_destroy(few_tiles_net);

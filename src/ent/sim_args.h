@@ -9,6 +9,7 @@
 #include "../ent/inference_results.h"
 #include "../ent/lamc_args.h"
 #include "../ent/rack.h"
+#include "../ent/rerank_net.h"
 #include "../ent/rlamc_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
@@ -113,6 +114,13 @@ typedef struct SimArgs {
   // the sim would simulate the rest of the list without them, so a LAMC
   // search hands on that many plays. sim_args_fill clears it.
   int num_new_added_plays;
+  // A net that chooses the rollouts' moves late in the game, or NULL: with 1
+  // to 7 tiles in the bag, a ply's move is the one the net ranks first of the
+  // best moves by static equity (see rerank_top_move), for both players. It
+  // must be a net rerank_net_is_supported accepts. The net is not used when
+  // the players' lexica differ, and plies chosen by the census or by
+  // rlamc_args are not the net's. sim_args_fill clears it.
+  const RerankNet *rerank_net;
 } SimArgs;
 
 // Unlike endgame_args_fill and peg_args_fill, this does NOT take a parameter
@@ -188,6 +196,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->added_play_indices = NULL;
   sim_args->num_added_plays = 0;
   sim_args->num_new_added_plays = 0;
+  sim_args->rerank_net = NULL;
   // Start fresh, not resuming a prior SimResults. Only the TUI's analysis-
   // resume path sets this true; every other caller fills SimArgs through
   // here, so leaving it uninitialized let stack garbage spuriously trigger
