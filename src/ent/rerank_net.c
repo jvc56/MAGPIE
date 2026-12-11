@@ -1,6 +1,8 @@
 #include "rerank_net.h"
 
 #include "../util/io_util.h"
+#include "../util/string_util.h"
+#include "data_filepaths.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -13,6 +15,7 @@ enum {
 };
 
 struct RerankNet {
+  char *name;
   int num_inputs;
   int num_hidden1;
   int num_hidden2;
@@ -168,7 +171,8 @@ static bool rerank_net_read_layers(RerankNet *rerank_net, const char **cursor,
   return true;
 }
 
-RerankNet *rerank_net_create(const char *path, ErrorStack *error_stack) {
+RerankNet *rerank_net_create_from_file(const char *path,
+                                       ErrorStack *error_stack) {
   char *text = get_string_from_file(path, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     free(text);
@@ -196,7 +200,33 @@ RerankNet *rerank_net_create(const char *path, ErrorStack *error_stack) {
   return rerank_net;
 }
 
-void rerank_net_destroy(RerankNet *rerank_net) { free(rerank_net); }
+RerankNet *rerank_net_create(const char *data_paths, const char *name,
+                             ErrorStack *error_stack) {
+  char *path = data_filepaths_get_readable_filename(
+      data_paths, name, DATA_FILEPATH_TYPE_RERANK_NET, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    free(path);
+    return NULL;
+  }
+  RerankNet *rerank_net = rerank_net_create_from_file(path, error_stack);
+  free(path);
+  if (rerank_net != NULL) {
+    rerank_net->name = string_duplicate(name);
+  }
+  return rerank_net;
+}
+
+void rerank_net_destroy(RerankNet *rerank_net) {
+  if (rerank_net == NULL) {
+    return;
+  }
+  free(rerank_net->name);
+  free(rerank_net);
+}
+
+const char *rerank_net_get_name(const RerankNet *rerank_net) {
+  return rerank_net->name;
+}
 
 int rerank_net_get_num_inputs(const RerankNet *rerank_net) {
   return rerank_net->num_inputs;

@@ -13,6 +13,7 @@
 #include "pool_shift.h"
 #include "rack.h"
 #include "rack_info_table.h"
+#include "rerank_net.h"
 #include "wmp.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -41,6 +42,7 @@ struct Player {
   // Not owned; see player_set_pat_board_cache.
   PATBoardCache *pat_board_cache;
   const PegAdjust *peg_adjust;
+  const RerankNet *rerank_net;
   // The pool shift (see pool_shift.h): NULL and 0 for none.
   const PoolShiftTable *pool_shift_table;
   int pool_shift_weight;
@@ -69,6 +71,7 @@ void player_update(const PlayersData *players_data, Player *player) {
       players_data_get_pat_disabled_classes_mask(players_data, player->index);
   player->pat_board_cache = NULL;
   player->peg_adjust = players_data_get_peg_adjust(players_data, player->index);
+  player->rerank_net = players_data_get_rerank_net(players_data, player->index);
   player->pool_shift_table =
       players_data_get_pool_shift_table(players_data, player->index);
   player->pool_shift_weight =
@@ -105,6 +108,7 @@ Player *player_duplicate(const Player *player) {
   new_player->pat_disabled_classes_mask = player->pat_disabled_classes_mask;
   new_player->pat_board_cache = player->pat_board_cache;
   new_player->peg_adjust = player->peg_adjust;
+  new_player->rerank_net = player->rerank_net;
   new_player->pool_shift_table = player->pool_shift_table;
   new_player->pool_shift_weight = player->pool_shift_weight;
   return new_player;
@@ -126,6 +130,7 @@ void player_copy(Player *dst, const Player *src) {
   dst->pat_disabled_classes_mask = src->pat_disabled_classes_mask;
   dst->pat_board_cache = src->pat_board_cache;
   dst->peg_adjust = src->peg_adjust;
+  dst->rerank_net = src->rerank_net;
   dst->pool_shift_table = src->pool_shift_table;
   dst->pool_shift_weight = src->pool_shift_weight;
 }
@@ -168,6 +173,14 @@ const RackInfoTable *player_get_rack_info_table(const Player *player) {
 }
 
 const PATWeights *player_get_pat(const Player *player) { return player->pat; }
+
+const RerankNet *player_get_rerank_net(const Player *player) {
+  return player->rerank_net;
+}
+
+void player_set_rerank_net(Player *player, const RerankNet *rerank_net) {
+  player->rerank_net = rerank_net;
+}
 
 const PegAdjust *player_get_peg_adjust(const Player *player) {
   return player->peg_adjust;

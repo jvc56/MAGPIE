@@ -38,10 +38,18 @@ enum {
 
 typedef struct RerankNet RerankNet;
 
-// Reads a weights file. Returns NULL with an error on the stack if the file
-// cannot be read or is not a weights file as described above.
-RerankNet *rerank_net_create(const char *path, ErrorStack *error_stack);
+// Reads the weights file <data path>/strategy/<name>.txt. Returns NULL with
+// an error on the stack if the file cannot be read or is not a weights file
+// as described above.
+RerankNet *rerank_net_create(const char *data_paths, const char *name,
+                             ErrorStack *error_stack);
+// The same for the weights file at path, whose net has no name.
+RerankNet *rerank_net_create_from_file(const char *path,
+                                       ErrorStack *error_stack);
 void rerank_net_destroy(RerankNet *rerank_net);
+
+// The name the net was created by, or NULL if it was created from a file.
+const char *rerank_net_get_name(const RerankNet *rerank_net);
 
 int rerank_net_get_num_inputs(const RerankNet *rerank_net);
 

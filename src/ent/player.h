@@ -11,6 +11,7 @@
 #include "pool_shift.h"
 #include "rack.h"
 #include "rack_info_table.h"
+#include "rerank_net.h"
 #include "wmp.h"
 #include <stdbool.h>
 
@@ -36,6 +37,10 @@ uint32_t player_get_pat_disabled_classes_mask(const Player *player);
 bool player_get_pat_disabled(const Player *player);
 // The player's pre-endgame adjustments, or NULL for none.
 const PegAdjust *player_get_peg_adjust(const Player *player);
+// The player's rerank net (see the rerank option), or NULL: the net the
+// rollouts of the player's sims choose moves with late in the game.
+const RerankNet *player_get_rerank_net(const Player *player);
+void player_set_rerank_net(Player *player, const RerankNet *rerank_net);
 // Overrides the adjustments players_data gave the player until the next
 // player_update. A sim sets the simming player's on both players of its
 // rollout copies of the game (see rv_sim_create), so its rollouts model the

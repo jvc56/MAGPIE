@@ -1,5 +1,6 @@
 #include "rerank_test.h"
 
+#include "../src/compat/cfile.h"
 #include "../src/def/board_defs.h"
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_history_defs.h"
@@ -7,6 +8,7 @@
 #include "../src/def/move_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
+#include "../src/ent/autoplay_results.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/board.h"
 #include "../src/ent/bonus_square.h"
@@ -17,6 +19,7 @@
 #include "../src/ent/move.h"
 #include "../src/ent/move_undo.h"
 #include "../src/ent/player.h"
+#include "../src/ent/players_data.h"
 #include "../src/ent/rack.h"
 #include "../src/ent/rerank_net.h"
 #include "../src/ent/sim_args.h"
@@ -57,6 +60,7 @@ enum {
   // the net's 7, so that most candidates leave the net a rollout to act in.
   RERANK_TEST_SIM_MAX_BAG = 11,
   RERANK_TEST_FULL_BAG = 200,
+  RERANK_TEST_AUTOPLAY_GAMES = 2,
 };
 
 // What the reference below knows of a position: the unseen tiles and the
@@ -525,7 +529,7 @@ static RerankNet *create_test_net(const char *path, int input_idx,
   ErrorStack *error_stack = error_stack_create();
   write_string_to_file(path, "w", string_builder_peek(contents), error_stack);
   assert(error_stack_is_empty(error_stack));
-  RerankNet *rerank_net = rerank_net_create(path, error_stack);
+  RerankNet *rerank_net = rerank_net_create_from_file(path, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(rerank_net != NULL);
   assert(rerank_net_is_supported(rerank_net));
@@ -647,6 +651,25 @@ typedef struct RerankTestSim {
   double win_pct_mean[RERANK_TEST_SIM_PLAYS];
 } RerankTestSim;
 
+// What sim_results holds of a sim.
+static RerankTestSim get_sim_found(const SimResults *sim_results) {
+  RerankTestSim sim;
+  sim.num_plays = sim_results_get_number_of_plays(sim_results);
+  assert(sim.num_plays > 1 && sim.num_plays <= RERANK_TEST_SIM_PLAYS);
+  for (int play_idx = 0; play_idx < sim.num_plays; play_idx++) {
+    const SimmedPlay *simmed_play =
+        sim_results_get_simmed_play(sim_results, play_idx);
+    const Stat *equity_stat = simmed_play_get_equity_stat(simmed_play);
+    sim.num_samples[play_idx] = stat_get_num_samples(equity_stat);
+    assert(sim.num_samples[play_idx] > 0);
+    sim.equity_mean[play_idx] = stat_get_mean(equity_stat);
+    sim.equity_variance[play_idx] = stat_get_variance(equity_stat);
+    sim.win_pct_mean[play_idx] =
+        stat_get_mean(simmed_play_get_win_pct_stat(simmed_play));
+  }
+  return sim;
+}
+
 // Sims config's position with its rollouts choosing moves by rerank_net, or
 // by static equity alone if it is NULL. A sim context keeps the results of
 // its first sim, so every sim of one context takes the same sim_results.
@@ -674,22 +697,7 @@ static RerankTestSim simulate_with_rerank_net(const Config *config,
   simulate(&sim_args, sim_ctx, sim_results, error_stack);
   assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
-
-  RerankTestSim sim;
-  sim.num_plays = sim_results_get_number_of_plays(sim_results);
-  assert(sim.num_plays > 1 && sim.num_plays <= RERANK_TEST_SIM_PLAYS);
-  for (int play_idx = 0; play_idx < sim.num_plays; play_idx++) {
-    const SimmedPlay *simmed_play =
-        sim_results_get_simmed_play(sim_results, play_idx);
-    const Stat *equity_stat = simmed_play_get_equity_stat(simmed_play);
-    sim.num_samples[play_idx] = stat_get_num_samples(equity_stat);
-    assert(sim.num_samples[play_idx] > 0);
-    sim.equity_mean[play_idx] = stat_get_mean(equity_stat);
-    sim.equity_variance[play_idx] = stat_get_variance(equity_stat);
-    sim.win_pct_mean[play_idx] =
-        stat_get_mean(simmed_play_get_win_pct_stat(simmed_play));
-  }
-  return sim;
+  return get_sim_found(sim_results);
 }
 
 // Whether two sims of a position gave every play the same rollouts.
@@ -785,6 +793,224 @@ static void test_rerank_rollouts(const RerankNet *zero_net,
   error_stack_destroy(error_stack);
 }
 
+// Writes contents to <dir>/strategy/<name>.txt.
+static void write_net_file(const char *dir, const char *name,
+                           const char *contents) {
+  char *strategy_dir = get_formatted_string("%s/strategy", dir);
+  (void)cfile_mkdir(strategy_dir);
+  char *path = get_formatted_string("%s/%s.txt", strategy_dir, name);
+  ErrorStack *error_stack = error_stack_create();
+  write_string_to_file(path, "w", contents, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  free(path);
+  free(strategy_dir);
+}
+
+// Writes the net of a file made by create_test_net to
+// <dir>/strategy/<name>.txt.
+static void copy_net_file(const char *dir, const char *name,
+                          const char *source_path) {
+  ErrorStack *error_stack = error_stack_create();
+  char *contents = get_string_from_file(source_path, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  write_net_file(dir, name, contents);
+  free(contents);
+}
+
+static void assert_rerank_net_names(const Config *config, const char *first,
+                                    const char *second) {
+  const PlayersData *players_data = config_get_players_data(config);
+  const char *expected[2] = {first, second};
+  for (int player_index = 0; player_index < 2; player_index++) {
+    const RerankNet *rerank_net =
+        players_data_get_rerank_net(players_data, player_index);
+    if (expected[player_index] == NULL) {
+      assert(rerank_net == NULL);
+    } else {
+      assert(rerank_net != NULL);
+      assert_strings_equal(rerank_net_get_name(rerank_net),
+                           expected[player_index]);
+    }
+    // The live game's players have the nets the players' data holds.
+    const Game *game = config_get_game(config);
+    if (game != NULL) {
+      assert(player_get_rerank_net(game_get_player(game, player_index)) ==
+             rerank_net);
+    }
+  }
+}
+
+// Whether a settings file keeps setting for the config.
+static bool settings_file_keeps(const Config *config, const char *setting) {
+  StringBuilder *saved = string_builder_create();
+  config_add_saved_settings_to_string_builder(config, saved);
+  const bool keeps = has_substring(string_builder_peek(saved), setting);
+  string_builder_destroy(saved);
+  return keeps;
+}
+
+// Sims the config's position as the sim command does, from one seed: the
+// config takes a new one with every command.
+static RerankTestSim simulate_by_config(Config *config) {
+  load_and_exec_config_or_die(config, "set -seed 11");
+  SimResults *sim_results = config_get_sim_results(config);
+  assert(config_simulate_and_return_status(config, NULL, NULL, sim_results) ==
+         ERROR_STATUS_SUCCESS);
+  return get_sim_found(sim_results);
+}
+
+// Plays the config's autoplay games and returns their results as text. The
+// caller frees.
+static char *autoplay_by_config(Config *config, const char *options) {
+  char *command = get_formatted_string("autoplay games %d -seed 5 %s",
+                                       RERANK_TEST_AUTOPLAY_GAMES, options);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  return autoplay_results_to_string(config_get_autoplay_results(config), false,
+                                    false);
+}
+
+// The rerank, rerank1 and rerank2 options: a player's net by name, none, or
+// auto for its lexicon's own, which the player's sims choose their rollouts'
+// moves with.
+static void test_rerank_option(const char *zero_net_path,
+                               const char *few_tiles_net_path) {
+  char *dir = test_platform_make_temporary_directory("magpie_rerank_option_");
+  copy_net_file(dir, "zero", zero_net_path);
+  copy_net_file(dir, "few_tiles", few_tiles_net_path);
+  copy_net_file(dir, "CSW24_rerank", few_tiles_net_path);
+  write_net_file(dir, "broken", "sizes 44 2\n");
+  // A net, but not of the inputs the rerank computes.
+  write_net_file(dir, "two_inputs",
+                 "sizes 2 1 1 1\nmu 0 0\nsd 1 1\nw 1 1\nb 0\nw 1\nb 0\n"
+                 "w 1\nb 0\n");
+  char *settings = get_formatted_string(
+      "set -lex CSW24 -path %s:%s -wmp true -s1 equity -s2 equity -r1 all "
+      "-r2 all -numplays 5 -plies 4 -threads 1 -iter 60 -scond none "
+      "-sinfer false -scensus false -lamc false -rlamc false -seed 11 "
+      "-hr false -savesettings false",
+      dir, DEFAULT_TEST_DATA_PATH);
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  load_position_by_bag(config, 1, RERANK_TEST_SIM_MAX_BAG);
+  const int mover = game_get_player_on_turn_index(config_get_game(config)) + 1;
+
+  // No net until one is asked for, and a settings file says nothing of it.
+  assert_rerank_net_names(config, NULL, NULL);
+  assert(!settings_file_keeps(config, "rerank"));
+  const RerankTestSim without_net = simulate_by_config(config);
+
+  // A net for both players is one net, and a sim with it chooses its
+  // rollouts' moves by it.
+  load_and_exec_config_or_die(config, "set -rerank zero");
+  assert_rerank_net_names(config, "zero", "zero");
+  assert(players_data_get_rerank_net(config_get_players_data(config), 0) ==
+         players_data_get_rerank_net(config_get_players_data(config), 1));
+  assert(settings_file_keeps(config, "-rerank1 zero"));
+  assert(settings_file_keeps(config, "-rerank2 zero"));
+  RerankTestSim with_net = simulate_by_config(config);
+  assert(sims_are_identical(&without_net, &with_net));
+  load_and_exec_config_or_die(config, "set -rerank few_tiles");
+  with_net = simulate_by_config(config);
+  assert(!sims_are_identical(&without_net, &with_net));
+
+  // A sim's net is that of its player on turn, for both players' plies.
+  char *command =
+      get_formatted_string("set -rerank none -rerank%d few_tiles", mover);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  assert_rerank_net_names(config, mover == 1 ? "few_tiles" : NULL,
+                          mover == 2 ? "few_tiles" : NULL);
+  const RerankTestSim with_movers_net = simulate_by_config(config);
+  assert(sims_are_identical(&with_net, &with_movers_net));
+  command = get_formatted_string("set -rerank few_tiles -rerank%d NONE", mover);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  const RerankTestSim with_opponents_net = simulate_by_config(config);
+  assert(sims_are_identical(&without_net, &with_opponents_net));
+
+  // A net that is missing or does not load is an error that changes nothing.
+  load_and_exec_config_or_die(config, "set -rerank1 zero -rerank2 few_tiles");
+  assert_config_exec_status(config, "set -rerank1 broken",
+                            ERROR_STATUS_RERANK_NET_INVALID_FILE);
+  assert_config_exec_status(config, "set -rerank2 missing",
+                            ERROR_STATUS_FILEPATH_FILE_NOT_FOUND);
+  assert_rerank_net_names(config, "zero", "few_tiles");
+
+  // The settings name the nets, and loading them back restores them.
+  settings = get_formatted_string(
+      "set -lex CSW24 -path %s:%s -rerank1 zero -rerank2 few_tiles", dir,
+      DEFAULT_TEST_DATA_PATH);
+  Config *named = config_create_or_die(settings);
+  free(settings);
+  StringBuilder *saved = string_builder_create();
+  config_add_settings_to_string_builder(named, saved);
+  Config *restored = config_create_or_die(string_builder_peek(saved));
+  assert_rerank_net_names(restored, "zero", "few_tiles");
+  config_destroy(restored);
+  string_builder_destroy(saved);
+  config_destroy(named);
+
+  // auto is the lexicon's own net where the data has one.
+  load_and_exec_config_or_die(config, "set -rerank auto");
+  assert_rerank_net_names(config, "CSW24_rerank", "CSW24_rerank");
+  assert(settings_file_keeps(config, "-rerank1 auto"));
+  load_and_exec_config_or_die(config, "set -lex CSW21");
+  assert_rerank_net_names(config, NULL, NULL);
+  load_and_exec_config_or_die(config, "set -lex CSW24");
+  assert_rerank_net_names(config, "CSW24_rerank", "CSW24_rerank");
+  load_and_exec_config_or_die(config, "set -rerank none");
+  assert_rerank_net_names(config, NULL, NULL);
+
+  // Autoplay's simming players choose their rollouts' moves by their nets.
+  char *games_without_net = autoplay_by_config(config, "-rerank none");
+  char *games_with_zero_net = autoplay_by_config(config, "-rerank zero");
+  char *games_with_net = autoplay_by_config(config, "-rerank1 few_tiles");
+  assert_strings_equal(games_without_net, games_with_zero_net);
+  assert(!strings_equal(games_without_net, games_with_net));
+  free(games_with_net);
+  free(games_with_zero_net);
+  free(games_without_net);
+
+  // A net of other inputs loads, and a sim with it is an error.
+  load_position_by_bag(config, 1, RERANK_TEST_SIM_MAX_BAG);
+  load_and_exec_config_or_die(config, "set -rerank two_inputs");
+  assert(config_simulate_and_return_status(config, NULL, NULL,
+                                           config_get_sim_results(config)) ==
+         ERROR_STATUS_SIM_RERANK_NET_UNSUPPORTED);
+
+  config_destroy(config);
+
+  // The command line program, which takes each lexicon's own tables where
+  // the data has them, leaves the lexicon's net out until it is asked for.
+  char *data_paths = get_formatted_string("%s:%s", dir, DEFAULT_TEST_DATA_PATH);
+  const ConfigArgs args = {.data_paths = data_paths,
+                           .settings_filename = DEFAULT_TEST_SETTINGS_FILENAME,
+                           .use_wmp = true,
+                           .auto_tables = true};
+  error_stack = error_stack_create();
+  config = config_create(&args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  load_and_exec_config_or_die(
+      config, "set -lex CSW24 -threads 1 -savesettings false -hr false");
+  assert_rerank_net_names(config, NULL, NULL);
+  assert(!settings_file_keeps(config, "rerank"));
+  load_and_exec_config_or_die(config, "set -rerank auto");
+  assert_rerank_net_names(config, "CSW24_rerank", "CSW24_rerank");
+  config_destroy(config);
+  free(data_paths);
+
+  test_platform_remove_directory_tree(dir);
+  free(dir);
+}
+
 void test_rerank(void) {
   Config *config = config_create_or_die(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
@@ -799,8 +1025,12 @@ void test_rerank(void) {
   // A net whose correction is always 0, one that takes 30 points off a move
   // for each tile it plays (input 1, up to 8 tiles), and one that adds 40
   // points for each tile left in the bag after it (input 5).
-  RerankNet *zero_net = create_test_net(path, 1, 0.125, 0);
-  RerankNet *few_tiles_net = create_test_net(path, 1, 0.125, -240);
+  char *zero_net_path = get_formatted_string("%s/zero_net.txt", directory);
+  char *few_tiles_net_path =
+      get_formatted_string("%s/few_tiles_net.txt", directory);
+  RerankNet *zero_net = create_test_net(zero_net_path, 1, 0.125, 0);
+  RerankNet *few_tiles_net =
+      create_test_net(few_tiles_net_path, 1, 0.125, -240);
   RerankNet *bag_net = create_test_net(path, 5, 0.01, 4000);
   const Equity wide_window = int_to_equity(12);
   const Equity narrow_window = int_to_equity(3);
@@ -837,11 +1067,14 @@ void test_rerank(void) {
   assert(counts.choices_not_static > 100);
 
   test_rerank_rollouts(zero_net, few_tiles_net);
+  test_rerank_option(zero_net_path, few_tiles_net_path);
 
   rerank_net_destroy(zero_net);
   rerank_net_destroy(few_tiles_net);
   rerank_net_destroy(bag_net);
   free(path);
+  free(few_tiles_net_path);
+  free(zero_net_path);
   test_platform_remove_directory_tree(directory);
   free(directory);
   free(undo);

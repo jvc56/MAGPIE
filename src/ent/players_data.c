@@ -21,6 +21,7 @@
 #include "rack.h"
 #include "rack_info_table.h"
 #include "rack_value_table.h"
+#include "rerank_net.h"
 #include "wmp.h"
 #include <assert.h>
 #include <stdint.h>
@@ -33,7 +34,8 @@ static const char *const players_data_type_names[] = {
     "rack info table",
     "positional adjustment table",
     "pre-endgame adjustments",
-    "inference temperatures"};
+    "inference temperatures",
+    "rerank net"};
 
 static_assert(sizeof(players_data_type_names) /
                       sizeof(players_data_type_names[0]) ==
@@ -315,6 +317,12 @@ players_data_get_inference_temperatures(const PlayersData *players_data,
       players_data, PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES, player_index);
 }
 
+RerankNet *players_data_get_rerank_net(const PlayersData *players_data,
+                                       int player_index) {
+  return (RerankNet *)players_data_get_data(
+      players_data, PLAYERS_DATA_TYPE_RERANK_NET, player_index);
+}
+
 PegAdjust *players_data_get_peg_adjust(const PlayersData *players_data,
                                        int player_index) {
   return (PegAdjust *)players_data_get_data(
@@ -364,6 +372,9 @@ void *players_data_create_data(players_data_t players_data_type,
   case PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES:
     data = inference_temperatures_create(data_paths, data_name, error_stack);
     break;
+  case PLAYERS_DATA_TYPE_RERANK_NET:
+    data = rerank_net_create(data_paths, data_name, error_stack);
+    break;
   case NUMBER_OF_DATA:
     log_fatal("cannot create invalid players data type");
     break;
@@ -398,6 +409,9 @@ void players_data_destroy_data(PlayersData *players_data,
       break;
     case PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES:
       inference_temperatures_destroy(players_data->data[data_index]);
+      break;
+    case PLAYERS_DATA_TYPE_RERANK_NET:
+      rerank_net_destroy(players_data->data[data_index]);
       break;
     case NUMBER_OF_DATA:
       log_fatal("cannot destroy invalid players data type");
@@ -453,6 +467,9 @@ const char *players_data_get_data_name(const PlayersData *players_data,
       data_name =
           inference_temperatures_get_name(players_data->data[data_index]);
       break;
+    case PLAYERS_DATA_TYPE_RERANK_NET:
+      data_name = rerank_net_get_name(players_data->data[data_index]);
+      break;
     case NUMBER_OF_DATA:
       log_fatal("cannot destroy invalid players data type");
       break;
@@ -475,7 +492,8 @@ PlayersData *players_data_create(bool use_wmp) {
       } else if (data_index == PLAYERS_DATA_TYPE_RIT ||
                  data_index == PLAYERS_DATA_TYPE_PAT ||
                  data_index == PLAYERS_DATA_TYPE_PEG_ADJUST ||
-                 data_index == PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES) {
+                 data_index == PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES ||
+                 data_index == PLAYERS_DATA_TYPE_RERANK_NET) {
         // RIT files are opt-in: callers must explicitly enable them with -rit
         // (or the per-player variants) since they are built by a convert
         // command and may not exist for every lexicon. PAT weights
@@ -527,7 +545,8 @@ bool players_data_type_is_nullable(players_data_t players_data_type) {
          players_data_type == PLAYERS_DATA_TYPE_RIT ||
          players_data_type == PLAYERS_DATA_TYPE_PAT ||
          players_data_type == PLAYERS_DATA_TYPE_PEG_ADJUST ||
-         players_data_type == PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES;
+         players_data_type == PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES ||
+         players_data_type == PLAYERS_DATA_TYPE_RERANK_NET;
 }
 
 void players_data_set(PlayersData *players_data,

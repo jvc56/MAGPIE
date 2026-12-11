@@ -32,7 +32,7 @@ static RerankNet *load_rerank_net_contents(const char *path,
   ErrorStack *error_stack = error_stack_create();
   write_string_to_file(path, "w", contents, error_stack);
   assert(error_stack_is_empty(error_stack));
-  RerankNet *rerank_net = rerank_net_create(path, error_stack);
+  RerankNet *rerank_net = rerank_net_create_from_file(path, error_stack);
   *status = error_stack_top(error_stack);
   assert((rerank_net == NULL) == !error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
@@ -160,7 +160,7 @@ static void test_rerank_net_rejections(const char *path) {
 static void test_rerank_net_missing_file(const char *directory) {
   char *path = get_formatted_string("%s/no_such_net.txt", directory);
   ErrorStack *error_stack = error_stack_create();
-  const RerankNet *rerank_net = rerank_net_create(path, error_stack);
+  const RerankNet *rerank_net = rerank_net_create_from_file(path, error_stack);
   assert(rerank_net == NULL);
   assert(!error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);

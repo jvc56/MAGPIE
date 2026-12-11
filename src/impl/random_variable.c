@@ -515,15 +515,14 @@ typedef struct Simmer {
   const RerankNet *rerank_net;
 } Simmer;
 
-// The net the rollouts of sim_args choose moves with: SimArgs.rerank_net
-// when the players share a lexicon, as its inputs need (see rerank.h), and
-// NULL otherwise.
+// The net the rollouts of sim_args choose moves with: the sim's net (see
+// sim_args_get_rerank_net) when the players share a lexicon, as its inputs
+// need (see rerank.h), and NULL otherwise.
 static const RerankNet *simmer_rerank_net(const SimArgs *sim_args) {
-  if (sim_args->rerank_net == NULL ||
-      !game_get_data_is_shared(sim_args->game, PLAYERS_DATA_TYPE_KWG)) {
+  if (!game_get_data_is_shared(sim_args->game, PLAYERS_DATA_TYPE_KWG)) {
     return NULL;
   }
-  return sim_args->rerank_net;
+  return sim_args_get_rerank_net(sim_args);
 }
 
 // Gives the worker what its rollouts need to choose moves with the net, if

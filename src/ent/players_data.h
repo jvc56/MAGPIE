@@ -13,6 +13,7 @@
 #include "pool_shift.h"
 #include "rack_info_table.h"
 #include "rack_value_table.h"
+#include "rerank_net.h"
 #include "wmp.h"
 #include <stdbool.h>
 
@@ -39,6 +40,8 @@ InferenceTemperatures *
 players_data_get_inference_temperatures(const PlayersData *players_data,
                                         int player_index);
 PegAdjust *players_data_get_peg_adjust(const PlayersData *players_data,
+                                       int player_index);
+RerankNet *players_data_get_rerank_net(const PlayersData *players_data,
                                        int player_index);
 uint32_t
 players_data_get_pat_disabled_classes_mask(const PlayersData *players_data,

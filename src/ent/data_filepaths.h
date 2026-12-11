@@ -38,6 +38,8 @@ typedef enum {
   DATA_FILEPATH_TYPE_POOLED_OPENINGS,
   // The opening book built from them, in books/ (opening_book.h).
   DATA_FILEPATH_TYPE_OPENING_BOOK,
+  // A rerank net's weights, in strategy/ (rerank_net.h).
+  DATA_FILEPATH_TYPE_RERANK_NET,
 } data_filepath_t;
 
 char *get_filepath(const char *data_path, const char *data_name,
