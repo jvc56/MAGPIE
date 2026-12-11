@@ -1,7 +1,6 @@
 #include "rerank_net.h"
 
 #include "../util/io_util.h"
-#include "../util/string_util.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>

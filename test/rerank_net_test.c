@@ -2,7 +2,6 @@
 
 #include "../src/ent/rerank_net.h"
 #include "../src/util/io_util.h"
-#include "../src/util/string_util.h"
 #include "test_platform.h"
 #include <assert.h>
 #include <math.h>
