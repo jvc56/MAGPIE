@@ -355,6 +355,9 @@ typedef enum {
   ERROR_STATUS_INFERENCE_TEMPERATURES_INVALID_ROW,
   // inftempfit's self-play gave no tile placements to fit to.
   ERROR_STATUS_INFERENCE_TEMPERATURE_FIT_NO_PLAYS,
+  // A rerank net's weights file has a missing or malformed row, sizes the
+  // net has no room for, or text after its last row.
+  ERROR_STATUS_RERANK_NET_INVALID_FILE,
 } error_code_t;
 
 typedef enum {
