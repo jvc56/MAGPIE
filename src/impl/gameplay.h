@@ -70,6 +70,14 @@ void play_move_incremental(const Move *move, Game *game, MoveUndo *undo);
 void play_move_incremental_deferred(const Move *move, Game *game,
                                     MoveUndo *undo);
 void unplay_move_incremental(Game *game, const MoveUndo *undo);
+// Puts a tile placement's tiles on the board and brings the cross sets
+// around them up to date, saving every square written into undo. The
+// anchors, the racks' draws, the scores and the turn are left alone, so the
+// game is not in a state to generate moves from: this is for reading the
+// board after a move, and only unplay_move_tiles_and_cross_sets may follow.
+void play_move_tiles_and_cross_sets(const Move *move, const Game *game,
+                                    MoveUndo *undo);
+void unplay_move_tiles_and_cross_sets(const Game *game, const MoveUndo *undo);
 void play_move_endgame_outplay(const Move *move, Game *game, MoveUndo *undo);
 void update_cross_sets_after_unplay(const Move *move, const Game *game);
 

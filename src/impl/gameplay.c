@@ -854,6 +854,26 @@ void play_move_incremental_deferred(const Move *move, Game *game,
   game_start_next_player_turn(game);
 }
 
+void play_move_tiles_and_cross_sets(const Move *move, const Game *game,
+                                    MoveUndo *undo) {
+  move_undo_reset(undo);
+  const Board *board = game_get_board(game);
+  undo->old_tiles_played = board_get_tiles_played(board);
+  rack_copy(&undo->old_rack, player_get_rack(game_get_player(
+                                 game, game_get_player_on_turn_index(game))));
+  record_move_on_board(move, game, undo, false);
+  update_cross_sets_into_undo(undo, undo, game);
+}
+
+void unplay_move_tiles_and_cross_sets(const Game *game, const MoveUndo *undo) {
+  Board *board = game_get_board(game);
+  move_undo_restore_squares(undo, board);
+  board_set_tiles_played(board, undo->old_tiles_played);
+  rack_copy(player_get_rack(
+                game_get_player(game, game_get_player_on_turn_index(game))),
+            &undo->old_rack);
+}
+
 void play_move_incremental(const Move *move, Game *game, MoveUndo *undo) {
   play_move_incremental_deferred(move, game, undo);
   // Update the anchors and cross-sets now, tracked into this move's undo so
