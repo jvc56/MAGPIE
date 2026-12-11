@@ -175,10 +175,6 @@ typedef struct ParsedArg {
 
 struct Config {
   char *data_paths;
-  // See ConfigArgs.
-  bool build_missing_wordmaps;
-  // See ConfigArgs.
-  bool auto_tables;
   // Per table type and player: set to auto. A wordmap or rack info table
   // (-wmp, -rit auto) is then used when this machine has room for it, and the
   // PAT weights (-pat auto) and the pre-endgame adjustments (-pegadjust auto)
@@ -250,6 +246,10 @@ struct Config {
   bool use_book;
   bool p1_use_book;
   bool p2_use_book;
+  // See ConfigArgs.
+  bool build_missing_wordmaps;
+  // See ConfigArgs.
+  bool auto_tables;
   // The opening book -obook loaded, or NULL. A sim of the game's first move
   // shows its record instead of simulating.
   OpeningBook *opening_book;
