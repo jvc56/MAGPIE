@@ -1048,8 +1048,8 @@ static void test_best_play_pass_path(int empty_side) {
   config_destroy(config);
 }
 
-// anchor_span_reach from the lane's `empty` bits, a rack tile at a time.
-static uint32_t anchor_span_reach_by_steps(uint32_t empty, uint32_t blocked,
+// Reference walk from the lane's empty bits, a rack tile at a time.
+static uint32_t reachable_squares_by_steps(uint32_t empty, uint32_t blocked,
                                            int col, int limit, int spare) {
   const uint32_t right_of_col = ~(((uint32_t)2 << col) - 1);
   const uint32_t left_of_col = ((uint32_t)1 << col) - 1;
@@ -1073,46 +1073,44 @@ static uint32_t anchor_span_reach_by_steps(uint32_t empty, uint32_t blocked,
 }
 
 enum {
-  SPAN_REACH_NUM_LANES = 5000,
-  SPAN_REACH_DENSE_BLOCKS_ONE_IN = 4,
+  ANCHOR_REACH_NUM_LANES = 5000,
+  ANCHOR_REACH_DENSE_BLOCKS_ONE_IN = 4,
 };
 
-// anchor_span_reach reads where a play must stop from the list of the lane's
-// empty columns. Over random lanes, and every anchor column, leftward limit
-// and rack size, that is where taking the rack's tiles off the lane's empty
-// squares one at a time stops.
-static void test_anchor_span_reach(void) {
+// Compare the nearest-hit check with the full span of the reference
+// walk over random lanes and every anchor, left limit and rack size.
+static void test_anchor_reaches_hit(void) {
   uint64_t rng = 0xD1B54A32D192ED03ULL;
   const uint32_t lane_squares = ((uint32_t)1 << BOARD_DIM) - 1;
-  for (int lane_idx = 0; lane_idx < SPAN_REACH_NUM_LANES; lane_idx++) {
+  for (int lane_idx = 0; lane_idx < ANCHOR_REACH_NUM_LANES; lane_idx++) {
     const uint32_t empty = (uint32_t)next_random(&rng) & lane_squares;
     // Usually a quarter of the empty squares take no rack tile, sometimes
     // half.
     uint32_t blocked = empty & (uint32_t)next_random(&rng);
-    if (lane_idx % SPAN_REACH_DENSE_BLOCKS_ONE_IN != 0) {
+    if (lane_idx % ANCHOR_REACH_DENSE_BLOCKS_ONE_IN != 0) {
       blocked &= (uint32_t)next_random(&rng);
     }
-    int8_t empty_cols[LANE_SPAN_PAD + BOARD_DIM + LANE_SPAN_PAD];
-    int empties_left_of[BOARD_DIM];
-    memset(empty_cols, -1, LANE_SPAN_PAD);
-    int lane_empties = 0;
-    for (int col = 0; col < BOARD_DIM; col++) {
-      empties_left_of[col] = lane_empties;
-      if (((empty >> col) & 1) != 0) {
-        empty_cols[LANE_SPAN_PAD + lane_empties] = (int8_t)col;
-        lane_empties++;
-      }
-    }
-    memset(&empty_cols[LANE_SPAN_PAD + lane_empties], BOARD_DIM, LANE_SPAN_PAD);
+    const uint32_t hit = (uint32_t)next_random(&rng) & lane_squares;
     for (int col = 0; col < BOARD_DIM; col++) {
       const int anchor_is_empty = (int)((empty >> col) & 1);
       for (int limit = -1; limit <= col; limit++) {
         for (int rack_tiles = 1; rack_tiles <= RACK_SIZE; rack_tiles++) {
           const int spare = rack_tiles - anchor_is_empty;
-          assert(anchor_span_reach(empty_cols, empties_left_of[col],
-                                   anchor_is_empty, blocked, col, limit,
-                                   spare) ==
-                 anchor_span_reach_by_steps(empty, blocked, col, limit, spare));
+          const uint32_t anchor_bit = UINT32_C(1) << col;
+          const uint32_t reach =
+              reachable_squares_by_steps(empty, blocked, col, limit, spare);
+          const uint32_t reachable =
+              (blocked & anchor_bit) == 0 ? reach | anchor_bit : 0;
+          assert(anchor_reaches_hit(empty, blocked, hit, anchor_bit, limit,
+                                    rack_tiles) == ((reachable & hit) != 0));
+          // A nearby hit in a dense mask can hide an off-by-one at either
+          // edge. Also check every possible destination in isolation.
+          for (int target = 0; target < BOARD_DIM; target++) {
+            const uint32_t single_hit = UINT32_C(1) << target;
+            assert(anchor_reaches_hit(empty, blocked, single_hit, anchor_bit,
+                                      limit, rack_tiles) ==
+                   ((reachable & single_hit) != 0));
+          }
         }
       }
     }
@@ -1128,5 +1126,5 @@ void test_path_move_lists(void) {
   test_best_play_pass_path(0);
   test_best_play_random_paths();
   test_tiles_played_in_lanes_random_paths();
-  test_anchor_span_reach();
+  test_anchor_reaches_hit();
 }

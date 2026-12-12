@@ -293,6 +293,8 @@ static inline const KWG *get_kwg_for_cross_set(const Game *game,
   return player_get_kwg(game_get_player(game, cross_set_index));
 }
 
+// game_gen_cross_set_tracked saves only this square in the cross direction.
+// Update its undo saves if WordSmog starts writing other squares.
 static inline void game_gen_alpha_cross_set(const Game *game, int row, int col,
                                             int dir, int cross_set_index) {
   if (!board_is_position_in_bounds(row, col)) {
@@ -345,6 +347,8 @@ static inline void game_gen_alpha_cross_set(const Game *game, int row, int col,
 // with the tiles beside the square. Woadwage move generation reads no
 // extension sets, so the square's own are left trivial for the shadow, which
 // does read them, in case classic ones were computed for this board.
+// game_gen_cross_set_tracked saves both directions at this square. Keep
+// its undo saves in sync with any new writes here.
 static inline void game_gen_woadwage_cross_set(const Game *game, int row,
                                                int col, int dir,
                                                int cross_set_index) {
@@ -515,9 +519,12 @@ static uint64_t game_cross_set_cache_key(const CrossSetCache *cache,
   return key | 1;
 }
 
+// game_gen_cross_set_tracked saves the cross-set square. Save any other
+// square here before writing it when undo is non-NULL.
 static inline void game_gen_classic_cross_set(const Game *game, int row,
                                               int col, int dir,
-                                              int cross_set_index) {
+                                              int cross_set_index,
+                                              MoveUndo *undo) {
   if (!board_is_position_in_bounds(row, col)) {
     return;
   }
@@ -578,7 +585,13 @@ static inline void game_gen_classic_cross_set(const Game *game, int row,
                                    right_col, &values);
   }
 
+  // Save each extension square before writing it, reusing the word edges
+  // found for the cross set. The caller saves the cross set itself.
   if (left_col < col) {
+    if (undo) {
+      move_undo_save_square_at(undo, board, row, col - 1, through_dir,
+                               cross_set_index);
+    }
     board_set_left_extension_set_with_blank(board, row, col - 1, through_dir,
                                             cross_set_index,
                                             values.leftside_leftx_set);
@@ -589,12 +602,22 @@ static inline void game_gen_classic_cross_set(const Game *game, int row,
     // set for this sequence of tiles. Move generation can use this to avoid
     // trying to play through tiles we can prove to be dead ends.
     if (left_col > 0) {
+      if (undo) {
+        move_undo_save_square_at(undo, board, row, left_col - 1, through_dir,
+                                 cross_set_index);
+      }
       board_set_left_extension_set_with_blank(board, row, left_col - 1,
                                               through_dir, cross_set_index,
                                               values.leftside_leftx_set);
     }
   }
   if (right_col > col) {
+    if (undo) {
+      move_undo_save_square_at(undo, board, row, right_col, through_dir,
+                               cross_set_index);
+      move_undo_save_square_at(undo, board, row, col, through_dir,
+                               cross_set_index);
+    }
     board_set_left_extension_set_with_blank(board, row, right_col, through_dir,
                                             cross_set_index,
                                             values.rightside_leftx_set);
@@ -615,11 +638,31 @@ void game_gen_cross_set(const Game *game, int row, int col, int dir,
                         int cross_set_index) {
   const game_variant_t variant = game_get_variant(game);
   if (variant == GAME_VARIANT_CLASSIC) {
-    game_gen_classic_cross_set(game, row, col, dir, cross_set_index);
+    game_gen_classic_cross_set(game, row, col, dir, cross_set_index, NULL);
   } else if (variant == GAME_VARIANT_WOADWAGE) {
     game_gen_woadwage_cross_set(game, row, col, dir, cross_set_index);
   } else {
     game_gen_alpha_cross_set(game, row, col, dir, cross_set_index);
+  }
+}
+
+void game_gen_cross_set_tracked(const Game *game, int row, int col, int dir,
+                                int cross_set_index, MoveUndo *undo) {
+  if (!board_is_position_in_bounds(row, col)) {
+    return;
+  }
+  Board *board = game_get_board(game);
+  move_undo_save_square_at(undo, board, row, col, dir, cross_set_index);
+  if (game_get_variant(game) == GAME_VARIANT_CLASSIC) {
+    game_gen_classic_cross_set(game, row, col, dir, cross_set_index, undo);
+  } else {
+    // Woadwage resets the square's own extension sets. WordSmog writes
+    // only its cross set and score.
+    if (game_get_variant(game) == GAME_VARIANT_WOADWAGE) {
+      move_undo_save_square_at(undo, board, row, col, board_toggle_dir(dir),
+                               cross_set_index);
+    }
+    game_gen_cross_set(game, row, col, dir, cross_set_index);
   }
 }
 

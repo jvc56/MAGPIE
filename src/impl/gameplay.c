@@ -257,45 +257,6 @@ void update_cross_sets_after_unplay(const Move *move, const Game *game) {
 // --- MoveUndo-based cross-set update functions ---
 // These use the tiles_placed_mask instead of the Move's tiles array
 
-// Save the previous contents of every square game_gen_cross_set may write
-// for (row, col, dir, ci) into the undo, then regenerate the cross set.
-// The saved squares are the cross-set square itself plus the extension-set
-// squares in the through direction (the word edges adjacent to this square).
-// With these saves, unplay_move_incremental's square restore reverts the
-// Square-backed lazy cross-set updates exactly and no recompute is needed after
-// unplay.
-static void game_gen_cross_set_tracked(const Game *game, int row, int col,
-                                       int csd, int cross_set_index,
-                                       MoveUndo *undo) {
-  if (board_is_position_in_bounds(row, col)) {
-    Board *board = game_get_board(game);
-    move_undo_save_square_at(undo, board, row, col, csd, cross_set_index);
-    const int through_dir = board_toggle_dir(csd);
-    move_undo_save_square_at(undo, board, row, col, through_dir,
-                             cross_set_index);
-    if (!board_is_nonempty_or_bricked(board, row, col) &&
-        !board_are_left_and_right_empty(board, row, col)) {
-      const int left_col =
-          board_get_word_edge(board, row, col - 1, WORD_DIRECTION_LEFT);
-      const int right_col =
-          board_get_word_edge(board, row, col + 1, WORD_DIRECTION_RIGHT);
-      if (left_col < col) {
-        move_undo_save_square_at(undo, board, row, col - 1, through_dir,
-                                 cross_set_index);
-        if (left_col > 0) {
-          move_undo_save_square_at(undo, board, row, left_col - 1, through_dir,
-                                   cross_set_index);
-        }
-      }
-      if (right_col > col) {
-        move_undo_save_square_at(undo, board, row, right_col, through_dir,
-                                 cross_set_index);
-      }
-    }
-  }
-  game_gen_cross_set(game, row, col, csd, cross_set_index);
-}
-
 // calc_for_across using MoveUndo (for forward update when tiles are on board)
 static void calc_for_across_from_undo(const MoveUndo *move_undo,
                                       MoveUndo *save_undo, const Game *game,
