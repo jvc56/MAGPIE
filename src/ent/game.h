@@ -85,6 +85,10 @@ void game_gen_all_cross_sets(const Game *game);
 void game_gen_cross_set(const Game *game, int row, int col, int dir,
                         int cross_set_index);
 
+// Also save the squares the cross set and its extensions write for unplay.
+void game_gen_cross_set_tracked(const Game *game, int row, int col, int dir,
+                                int cross_set_index, MoveUndo *undo);
+
 // Override KWGs for cross-set generation (e.g., word-pruned KWGs in endgame).
 // kwg0/kwg1 are not owned by Game. In IGNORANT mode, kwg0 is used for both
 // cross-set indices. In INFORMED mode, kwg0/kwg1 are used for indices 0/1.
