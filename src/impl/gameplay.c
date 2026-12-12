@@ -326,8 +326,9 @@ static void update_anchors_into_undo(const MoveUndo *move_undo,
   for (int col = col_start; col < end_col; col++) {
     const uint32_t tile_bit = UINT32_C(1) << (col - col_start);
     if ((placed & tile_bit) == 0) {
-      // An existing tile can only lose its across anchor, and only when
-      // this move fills the square to its right.
+      // This move can only remove an existing tile's across anchor by
+      // filling the square to its right. A deferred move that fills the
+      // square below handles the down anchor in its own update.
       if ((placed & (tile_bit << 1)) != 0) {
         board_set_anchor_tracked(board, row_start, col,
                                  BOARD_HORIZONTAL_DIRECTION, false,

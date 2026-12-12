@@ -7,6 +7,7 @@
 #include "board.h"
 #include "rack.h"
 #include <assert.h>
+#include <limits.h>
 #include <stdint.h>
 
 // Maximum squares that can be modified by a single move, including the lazy
@@ -73,6 +74,10 @@ typedef struct MoveUndo {
   // Only newly placed tiles have their bits set.
   uint32_t tiles_placed_mask;
 } MoveUndo;
+
+// The anchor update also tests the bit just past a played-through tile.
+static_assert(BOARD_DIM < sizeof(((MoveUndo *)0)->tiles_placed_mask) * CHAR_BIT,
+              "placement mask needs a bit per square and one spare bit");
 
 static inline void move_undo_reset(MoveUndo *undo) {
   undo->num_square_changes = 0;

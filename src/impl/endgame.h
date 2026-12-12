@@ -2,7 +2,7 @@
 #define ENDGAME_H
 
 // SmallMove encodes up to seven tiles and five bits per coordinate.
-// MoveUndo and the lane masks also require BOARD_DIM <= 32.
+// MoveUndo and the lane masks require BOARD_DIM < 32.
 
 #include "../def/game_defs.h"
 #include "../ent/endgame_results.h"
