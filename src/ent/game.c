@@ -651,7 +651,7 @@ void game_gen_cross_set_tracked(const Game *game, int row, int col, int dir,
   if (!board_is_position_in_bounds(row, col)) {
     return;
   }
-  Board *board = game_get_board(game);
+  const Board *board = game_get_board(game);
   move_undo_save_square_at(undo, board, row, col, dir, cross_set_index);
   if (game_get_variant(game) == GAME_VARIANT_CLASSIC) {
     game_gen_classic_cross_set(game, row, col, dir, cross_set_index, undo);

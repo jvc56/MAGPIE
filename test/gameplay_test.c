@@ -890,15 +890,41 @@ void test_moves_are_similar(void) {
   "5DREKS1F3/8YELL3/4ABASER1U3/4GYM3ZO3/WAITE5OR2J/10OI2A/3QUOIT1PINNER/"      \
   "4RENEGADE2P CDIOST?/AIINOOU 450/392 0"
 
-// The board's cross-sets and cross scores must equal a full recompute.
-static void assert_cross_sets_match_full_recompute(const Game *game) {
+// Check anchors and lane counts independently of the incremental path,
+// including when several deferred moves were applied together.
+static void assert_board_sets_match_full_recompute(const Game *game) {
   const Board *board = game_get_board(game);
   Game *fresh = game_duplicate(game);
   game_gen_all_cross_sets(fresh);
-  const Board *fresh_board = game_get_board(fresh);
+  Board *fresh_board = game_get_board(fresh);
+  for (int row = 0; row < BOARD_DIM; row++) {
+    for (int col = 0; col < BOARD_DIM; col++) {
+      board_reset_anchor(fresh_board, row, col, BOARD_HORIZONTAL_DIRECTION);
+      board_reset_anchor(fresh_board, row, col, BOARD_VERTICAL_DIRECTION);
+    }
+  }
+  board_reset_number_of_anchor_rows(fresh_board);
+  board_update_all_anchors(fresh_board);
+  assert(memcmp(board->number_of_row_anchors,
+                fresh_board->number_of_row_anchors,
+                sizeof(board->number_of_row_anchors)) == 0);
   for (int r = 0; r < BOARD_DIM; r++) {
     for (int c = 0; c < BOARD_DIM; c++) {
+      // A duplicate also copies the cross-word flags. Check them against
+      // the actual neighbors, independently of both letter setters.
+      const bool has_vertical_neighbor =
+          (r > 0 && !board_is_empty(board, r - 1, c)) ||
+          (r + 1 < BOARD_DIM && !board_is_empty(board, r + 1, c));
+      const bool has_horizontal_neighbor =
+          (c > 0 && !board_is_empty(board, r, c - 1)) ||
+          (c + 1 < BOARD_DIM && !board_is_empty(board, r, c + 1));
+      assert(board_get_is_cross_word(board, r, c, BOARD_HORIZONTAL_DIRECTION) ==
+             has_vertical_neighbor);
+      assert(board_get_is_cross_word(board, r, c, BOARD_VERTICAL_DIRECTION) ==
+             has_horizontal_neighbor);
       for (int d = 0; d < 2; d++) {
+        assert(board_get_anchor(board, r, c, d) ==
+               board_get_anchor(fresh_board, r, c, d));
         assert(board_get_cross_set(board, r, c, d, 0) ==
                board_get_cross_set(fresh_board, r, c, d, 0));
         assert(board_get_cross_set(board, r, c, d, 1) ==
@@ -953,7 +979,7 @@ static void assert_incremental_play_roundtrip(Game *game,
     // with NO subsequent lazy update. The old deferred behavior left them
     // invalid/stale, which let the endgame playout generate invalid words.
     assert(board_get_cross_sets_valid(board));
-    assert_cross_sets_match_full_recompute(game);
+    assert_board_sets_match_full_recompute(game);
     // Mirror the endgame solver's descendant node: bring cross-sets up to
     // date from the parent's undo before (hypothetical) move generation.
     if (undo.move_tiles_length > 0) {
@@ -1122,7 +1148,7 @@ static void assert_deferred_play_matches_eager(Game *game) {
     first_deferred = step + 1;
     board_set_cross_sets_valid(board, true);
 
-    assert_cross_sets_match_full_recompute(game);
+    assert_board_sets_match_full_recompute(game);
     for (int row = 0; row < BOARD_DIM; row++) {
       for (int col = 0; col < BOARD_DIM; col++) {
         for (int dir = 0; dir < 2; dir++) {
