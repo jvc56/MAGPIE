@@ -935,6 +935,19 @@ static inline int highest_set_bit_index(uint32_t bitset) {
 #endif
 }
 
+static inline int lane_bit_count(uint32_t squares) {
+#if defined(__has_builtin) && __has_builtin(__builtin_popcount)
+  return __builtin_popcount(squares);
+#else
+  int count = 0;
+  while (squares != 0) {
+    squares &= squares - 1;
+    count++;
+  }
+  return count;
+#endif
+}
+
 // Does any play from this anchor have enough rack tiles to reach a hit?
 // Only the nearest hit on each side matters. Every farther hit needs at
 // least the same empty squares and must cross the same blocked squares.
@@ -953,7 +966,7 @@ static inline bool anchor_reaches_hit(uint32_t empty, uint32_t blocked,
   if (right_hits != 0) {
     // All bits up through the lowest set bit, starting at the anchor.
     const uint32_t span = (right_hits ^ (right_hits - 1)) & ~left_of_anchor;
-    if ((span & blocked) == 0 && kwg_bit_count_64(span & empty) <= rack_tiles) {
+    if ((span & blocked) == 0 && lane_bit_count(span & empty) <= rack_tiles) {
       return true;
     }
   }
@@ -962,7 +975,7 @@ static inline bool anchor_reaches_hit(uint32_t empty, uint32_t blocked,
     const int nearest = highest_set_bit_index(left_hits);
     const uint32_t span = (anchor_bit << 1) - (UINT32_C(1) << nearest);
     return nearest > limit && (span & blocked) == 0 &&
-           kwg_bit_count_64(span & empty) <= rack_tiles;
+           lane_bit_count(span & empty) <= rack_tiles;
   }
   return false;
 }

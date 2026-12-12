@@ -2881,6 +2881,18 @@ static void gen_add_pat_bounds_to_wmp_anchors(MoveGen *gen) {
   }
 }
 
+static inline bool gen_uses_unordered_moves(const MoveGen *gen) {
+  return gen->move_record_type == MOVE_RECORD_ALL_SMALL ||
+         gen->move_record_type == MOVE_RECORD_TILES_PLAYED;
+}
+
+// gen_load_position skips sorting for unordered moves, so the scores
+// may still be from the previous position.
+static inline const Equity *gen_sorted_rack_scores(const MoveGen *gen) {
+  assert(!gen_uses_unordered_moves(gen));
+  return gen->full_rack_descending_tile_scores;
+}
+
 void shadow_play_for_anchor(MoveGen *gen, int col) {
   // Shadow playing is designed to find the best plays first. When we find plays
   // for endgame using MOVE_RECORD_ALL_SMALL, we need to find all of the plays,
@@ -2913,7 +2925,7 @@ void shadow_play_for_anchor(MoveGen *gen, int col) {
   gen->last_word_multiplier = 1;
 
   // Reset available tile scores
-  memcpy(gen->descending_tile_scores, gen->full_rack_descending_tile_scores,
+  memcpy(gen->descending_tile_scores, gen_sorted_rack_scores(gen),
          sizeof(gen->descending_tile_scores));
   // Reset score totals
   gen->shadow_mainword_restricted_score = 0;
@@ -2982,7 +2994,7 @@ void shadow_play_for_anchor_small(MoveGen *gen, int col) {
          sizeof(gen->descending_effective_letter_multipliers));
   gen->last_word_multiplier = 1;
 
-  memcpy(gen->descending_tile_scores, gen->full_rack_descending_tile_scores,
+  memcpy(gen->descending_tile_scores, gen_sorted_rack_scores(gen),
          sizeof(gen->descending_tile_scores));
   gen->shadow_mainword_restricted_score = 0;
   gen->shadow_perpendicular_additional_score = 0;
@@ -3169,8 +3181,7 @@ static inline void gen_set_best_small_ranking(MoveGen *gen,
     for (int tiles = 1; tiles <= rack_tiles; tiles++) {
       gen->best_small_bound_bonuses[tiles] =
           gen->best_small_bound_bonuses[tiles - 1] +
-          gen->best_small_face_weight *
-              gen->full_rack_descending_tile_scores[tiles - 1];
+          gen->best_small_face_weight * gen_sorted_rack_scores(gen)[tiles - 1];
     }
   }
   gen->best_small_bound_bonuses[rack_tiles] += gen->best_small_out_bonus;
@@ -3457,8 +3468,7 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   gen->rack_cross_set = rack_cross_set;
 
   // Unordered small-move generation does not compute shadow bounds.
-  if (gen->move_record_type != MOVE_RECORD_ALL_SMALL &&
-      gen->move_record_type != MOVE_RECORD_TILES_PLAYED) {
+  if (!gen_uses_unordered_moves(gen)) {
     set_descending_tile_scores(gen);
   }
 
@@ -3779,7 +3789,7 @@ static void gen_set_shadow_equities(MoveGen *gen) {
     gen->shadow_equity_by_tiles_played[tiles_played] =
         static_eval_get_shadow_equity(
             &gen->ld, &gen->opponent_rack, gen->best_leaves,
-            gen->full_rack_descending_tile_scores, gen->number_of_tiles_in_bag,
+            gen_sorted_rack_scores(gen), gen->number_of_tiles_in_bag,
             number_of_letters_on_rack, tiles_played,
             gen->peg_adjust_by_tiles_played[tiles_played]);
   }
@@ -3794,7 +3804,7 @@ static void gen_set_shadow_equities(MoveGen *gen) {
     gen->shadow_nonplaythrough_equity_by_tiles_played[tiles_played] =
         static_eval_get_shadow_equity(
             &gen->ld, &gen->opponent_rack, nonplaythrough_best_leaves,
-            gen->full_rack_descending_tile_scores, gen->number_of_tiles_in_bag,
+            gen_sorted_rack_scores(gen), gen->number_of_tiles_in_bag,
             number_of_letters_on_rack, tiles_played,
             gen->peg_adjust_by_tiles_played[tiles_played]);
   }
@@ -3804,7 +3814,7 @@ void gen_shadow(MoveGen *gen) {
   gen_set_shadow_equities(gen);
   gen->rack_tile_score_sum = 0;
   for (int i = 0; i < RACK_SIZE; i++) {
-    gen->rack_tile_score_sum += gen->full_rack_descending_tile_scores[i];
+    gen->rack_tile_score_sum += gen_sorted_rack_scores(gen)[i];
   }
   // Set the leave_map index to 2^number_of_letters - 1, which represents
   // using (playing) zero tiles and keeping
@@ -5085,8 +5095,7 @@ void generate_moves(const MoveGenArgs *args) {
   MoveGen *gen = get_movegen();
   gen_count_movegen(gen);
   gen_load_position(gen, args);
-  if (gen->move_record_type == MOVE_RECORD_ALL_SMALL ||
-      gen->move_record_type == MOVE_RECORD_TILES_PLAYED) {
+  if (gen_uses_unordered_moves(gen)) {
     if (gen->move_record_type == MOVE_RECORD_TILES_PLAYED) {
       gen_init_tiles_played(gen, args);
     }

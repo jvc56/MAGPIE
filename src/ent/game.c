@@ -293,6 +293,8 @@ static inline const KWG *get_kwg_for_cross_set(const Game *game,
   return player_get_kwg(game_get_player(game, cross_set_index));
 }
 
+// game_gen_cross_set_tracked saves only this square in the cross direction.
+// Update its undo saves if WordSmog starts writing other squares.
 static inline void game_gen_alpha_cross_set(const Game *game, int row, int col,
                                             int dir, int cross_set_index) {
   if (!board_is_position_in_bounds(row, col)) {
@@ -345,6 +347,8 @@ static inline void game_gen_alpha_cross_set(const Game *game, int row, int col,
 // with the tiles beside the square. Woadwage move generation reads no
 // extension sets, so the square's own are left trivial for the shadow, which
 // does read them, in case classic ones were computed for this board.
+// game_gen_cross_set_tracked saves both directions at this square. Keep
+// its undo saves in sync with any new writes here.
 static inline void game_gen_woadwage_cross_set(const Game *game, int row,
                                                int col, int dir,
                                                int cross_set_index) {
@@ -515,6 +519,8 @@ static uint64_t game_cross_set_cache_key(const CrossSetCache *cache,
   return key | 1;
 }
 
+// game_gen_cross_set_tracked saves the cross-set square. Save any other
+// square here before writing it when undo is non-NULL.
 static inline void game_gen_classic_cross_set(const Game *game, int row,
                                               int col, int dir,
                                               int cross_set_index,
