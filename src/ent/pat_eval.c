@@ -320,17 +320,19 @@ static bool pat_tier_is_weighted(const PATWeights *weights, int tier,
 
 // A rollout worker can reuse the geometry across positions. Other callers
 // enumerate just the uncovered premiums directly into a temporary layout.
-static void pat_load_units(PATEvalContext *ctx, PATBoardLayout *cached,
-                           bool drop_unweighted_units,
+// Pruning skips unweighted units and windows with a covered endpoint.
+static void pat_load_units(PATEvalContext *pat_eval_ctx,
+                           PATBoardLayout *cached_layout,
+                           bool prune_inactive_units,
                            uint32_t enabled_classes_mask) {
-  PATBoardLayout local;
-  PATBoardLayout *layout = cached ? cached : &local;
-  if (!cached || !layout->ready) {
+  PATBoardLayout temporary_layout;
+  PATBoardLayout *layout = cached_layout ? cached_layout : &temporary_layout;
+  if (!cached_layout || !layout->ready) {
     layout->num_premium = pat_find_premium_squares(
-        ctx->lanes, cached != NULL, layout->premium_rows, layout->premium_cols,
-        layout->premium_classes);
+        pat_eval_ctx->lanes, cached_layout != NULL, layout->premium_rows,
+        layout->premium_cols, layout->premium_classes);
     layout->num_dd =
-        pat_find_dd(ctx->lanes, layout->dd_dirs, layout->dd_lanes,
+        pat_find_dd(pat_eval_ctx->lanes, layout->dd_dirs, layout->dd_lanes,
                     layout->dd_los, layout->dd_his, layout->dd_tiers);
     layout->ready = true;
   }
@@ -340,9 +342,9 @@ static void pat_load_units(PATEvalContext *ctx, PATBoardLayout *cached,
   for (int premium_idx = 0; premium_idx < layout->num_premium; premium_idx++) {
     const int row = layout->premium_rows[premium_idx];
     const int col = layout->premium_cols[premium_idx];
-    if (cached) {
-      const Square *lane =
-          board_get_row_cache(ctx->lanes, row, BOARD_HORIZONTAL_DIRECTION);
+    if (cached_layout) {
+      const Square *lane = board_get_row_cache(pat_eval_ctx->lanes, row,
+                                               BOARD_HORIZONTAL_DIRECTION);
       if (square_get_letter(&lane[col]) != ALPHABET_EMPTY_SQUARE_MARKER) {
         continue;
       }
@@ -353,22 +355,22 @@ static void pat_load_units(PATEvalContext *ctx, PATBoardLayout *cached,
       uncovered++;
     }
     const uint8_t premium_class = layout->premium_classes[premium_idx];
-    if (drop_unweighted_units &&
-        !(ctx->active_classes_mask & (1U << premium_class))) {
+    if (prune_inactive_units &&
+        !(pat_eval_ctx->active_classes_mask & (1U << premium_class))) {
       continue;
     }
-    ctx->premium_rows[kept] = (uint8_t)row;
-    ctx->premium_cols[kept] = (uint8_t)col;
-    ctx->premium_classes[kept] = premium_class;
+    pat_eval_ctx->premium_rows[kept] = (uint8_t)row;
+    pat_eval_ctx->premium_cols[kept] = (uint8_t)col;
+    pat_eval_ctx->premium_classes[kept] = premium_class;
     kept++;
   }
-  ctx->num_premium = kept;
+  pat_eval_ctx->num_premium = kept;
 
   bool tier_weighted[PAT_WINDOW_TIER_COUNT];
   for (int tier = 0; tier < PAT_WINDOW_TIER_COUNT; tier++) {
     tier_weighted[tier] =
-        !drop_unweighted_units ||
-        pat_tier_is_weighted(ctx->weights, tier, enabled_classes_mask);
+        !prune_inactive_units ||
+        pat_tier_is_weighted(pat_eval_ctx->weights, tier, enabled_classes_mask);
   }
   kept = 0;
   for (int dd_idx = 0; dd_idx < layout->num_dd; dd_idx++) {
@@ -377,28 +379,29 @@ static void pat_load_units(PATEvalContext *ctx, PATBoardLayout *cached,
     }
     // No overlay can uncover an endpoint. Such windows always score zero.
     const Square *lane = board_get_row_cache(
-        ctx->lanes, layout->dd_lanes[dd_idx], layout->dd_dirs[dd_idx]);
-    const int lo = layout->dd_los[dd_idx];
-    const int hi = layout->dd_his[dd_idx];
-    if (drop_unweighted_units &&
-        (square_get_letter(&lane[lo]) != ALPHABET_EMPTY_SQUARE_MARKER ||
-         square_get_letter(&lane[hi]) != ALPHABET_EMPTY_SQUARE_MARKER)) {
+        pat_eval_ctx->lanes, layout->dd_lanes[dd_idx], layout->dd_dirs[dd_idx]);
+    const uint8_t window_start = layout->dd_los[dd_idx];
+    const uint8_t window_end = layout->dd_his[dd_idx];
+    if (prune_inactive_units && (square_get_letter(&lane[window_start]) !=
+                                     ALPHABET_EMPTY_SQUARE_MARKER ||
+                                 square_get_letter(&lane[window_end]) !=
+                                     ALPHABET_EMPTY_SQUARE_MARKER)) {
       continue;
     }
-    ctx->dd_dirs[kept] = layout->dd_dirs[dd_idx];
-    ctx->dd_lanes[kept] = layout->dd_lanes[dd_idx];
-    ctx->dd_los[kept] = layout->dd_los[dd_idx];
-    ctx->dd_his[kept] = layout->dd_his[dd_idx];
-    ctx->dd_tiers[kept] = layout->dd_tiers[dd_idx];
+    pat_eval_ctx->dd_dirs[kept] = layout->dd_dirs[dd_idx];
+    pat_eval_ctx->dd_lanes[kept] = layout->dd_lanes[dd_idx];
+    pat_eval_ctx->dd_los[kept] = window_start;
+    pat_eval_ctx->dd_his[kept] = window_end;
+    pat_eval_ctx->dd_tiers[kept] = layout->dd_tiers[dd_idx];
     kept++;
   }
-  ctx->num_dd = kept;
+  pat_eval_ctx->num_dd = kept;
 }
 
 static void pat_eval_context_load_units(
     PATEvalContext *pat_eval_ctx, const PATWeights *weights,
     const Square *lanes, const LetterDistribution *ld, const Rack *player_rack,
-    bool drop_unweighted_units, uint32_t enabled_classes_mask,
+    bool prune_inactive_units, uint32_t enabled_classes_mask,
     int opponent_rack_size, PATBoardLayout *layout) {
   pat_eval_ctx->weights = weights;
   // Inert until pat_eval_context_set_utility says otherwise.
@@ -431,7 +434,7 @@ static void pat_eval_context_load_units(
   pat_eval_ctx->lanes = lanes;
   pat_compute_unseen_counts(lanes, ld, player_rack,
                             pat_eval_ctx->unseen_counts);
-  pat_load_units(pat_eval_ctx, layout, drop_unweighted_units,
+  pat_load_units(pat_eval_ctx, layout, prune_inactive_units,
                  enabled_classes_mask);
   pat_eval_ctx->num_units =
       pat_eval_ctx->num_premium * 2 + pat_eval_ctx->num_dd;
@@ -466,7 +469,7 @@ static void pat_eval_context_load_units(
     pat_eval_ctx->term_scale =
         weights->stage_scale[pat_stage_for_bag(bag_count)];
   }
-  pat_eval_ctx->score_channels = !drop_unweighted_units;
+  pat_eval_ctx->score_channels = !prune_inactive_units;
   for (int bin_idx = 0; bin_idx < PAT_HOOK_BIN_COUNT; bin_idx++) {
     if (weights->weights[PAT_FEATURE_HOOK_SCORE_START + bin_idx] != 0) {
       pat_eval_ctx->score_channels = true;

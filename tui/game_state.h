@@ -635,9 +635,7 @@ typedef struct {
   int sim_plies;
   int sim_candidates;
   // Whether sims steer their rollouts with a census of the position (see
-  // SimArgs.use_census_rollout). The rollouts' PAT is the board-only kind
-  // (see sim_args_set_pat_rollout in bot_worker.c), which the census can
-  // steer.
+  // SimArgs.use_census_rollout). The census supports board-only PAT.
   bool sim_census;
   // Whether to infer the opponent's leave after each play or exchange
   // that isn't a bingo or the opening play, and show it in Analysis;

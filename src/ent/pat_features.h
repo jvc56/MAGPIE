@@ -59,11 +59,14 @@ typedef struct PATMoveOverlay {
 void pat_compute_unseen_counts(const Square *lanes,
                                const LetterDistribution *ld,
                                const Rack *player_rack, uint8_t *unseen_counts);
-// With include_covered the output arrays must hold BOARD_DIM * BOARD_DIM
-// entries. Otherwise list up to PAT_MAX_PREMIUM empty premiums.
+// Lists premium squares and returns their count. With include_covered the
+// arrays must hold BOARD_DIM * BOARD_DIM entries. Otherwise the list is
+// limited to PAT_MAX_PREMIUM empty premiums.
 int pat_find_premium_squares(const Square *lanes, bool include_covered,
                              uint8_t *premium_rows, uint8_t *premium_cols,
                              uint8_t *premium_classes);
+// Lists up to PAT_MAX_DD windows between consecutive word multipliers
+// within PAT_DD_MAX_SPAN squares of each other and returns their count.
 int pat_find_dd(const Square *lanes, uint8_t *dd_dirs, uint8_t *dd_lanes,
                 uint8_t *dd_los, uint8_t *dd_his, uint8_t *dd_tiers);
 // The first hook and floater-value features of a premium class's channels.

@@ -1380,8 +1380,8 @@ static void test_pat_cached_layout(void) {
   pat_set_weight(pat, PAT_FEATURE_TT_FLOATER, -100);
   pat_set_weight(pat, PAT_FEATURE_TT_HOOK_ONLY, -50);
   PATBoardCache *cache = pat_board_cache_create();
-  PATEvalContext cached;
-  PATEvalContext reference;
+  PATEvalContext cached_context;
+  PATEvalContext reference_context;
   for (int pass = 0; pass < 2; pass++) {
     if (pass == 1) {
       load_and_exec_config_or_die(
@@ -1391,13 +1391,13 @@ static void test_pat_cached_layout(void) {
     const Board *board = game_get_board(game);
     const Square *lanes = board_get_readonly_lanes(board, 0);
     const LetterDistribution *ld = game_get_ld(game);
-    pat_eval_context_load_board(&cached, &cache->layout, pat, lanes, ld,
+    pat_eval_context_load_board(&cached_context, &cache->layout, pat, lanes, ld,
                                 PAT_CLASS_MASK_ALL, RACK_SIZE);
-    pat_eval_context_load_all_units(&reference, pat, lanes, ld, NULL,
+    pat_eval_context_load_all_units(&reference_context, pat, lanes, ld, NULL,
                                     RACK_SIZE);
     assert(cache->layout.ready);
-    assert(cached.num_premium == 7 + pass);
-    assert(cached.pre_penalty == reference.pre_penalty);
+    assert(cached_context.num_premium == 7 + pass);
+    assert(cached_context.pre_penalty == reference_context.pre_penalty);
     const MachineLetter tile = ld_hl_to_ml(ld, "I");
     for (int row = 0; row < BOARD_DIM; row++) {
       for (int col = 0; col < BOARD_DIM; col++) {
@@ -1406,10 +1406,10 @@ static void test_pat_cached_layout(void) {
         }
         Move move;
         set_single_tile_move(&move, tile, row, col);
-        assert(pat_eval_move_penalty(&cached, &move, NULL) ==
-               pat_eval_move_penalty(&reference, &move, NULL));
-        assert(pat_eval_move_penalty_bound(&cached, &move, NULL) ==
-               pat_eval_move_penalty_bound(&reference, &move, NULL));
+        assert(pat_eval_move_penalty(&cached_context, &move, NULL) ==
+               pat_eval_move_penalty(&reference_context, &move, NULL));
+        assert(pat_eval_move_penalty_bound(&cached_context, &move, NULL) ==
+               pat_eval_move_penalty_bound(&reference_context, &move, NULL));
       }
     }
   }
@@ -1431,12 +1431,13 @@ static void test_pat_cached_layout(void) {
       }
     }
   }
-  pat_eval_context_load_board(&cached, &cache->layout, pat,
+  pat_eval_context_load_board(&cached_context, &cache->layout, pat,
                               board_get_readonly_lanes(dense, 0),
                               game_get_ld(game), PAT_CLASS_MASK_ALL, RACK_SIZE);
-  assert(cached.num_premium == PAT_MAX_PREMIUM - 1);
-  const int last = cached.num_premium - 1;
-  assert(cached.premium_rows[last] * BOARD_DIM + cached.premium_cols[last] ==
+  assert(cached_context.num_premium == PAT_MAX_PREMIUM - 1);
+  const int last = cached_context.num_premium - 1;
+  assert(cached_context.premium_rows[last] * BOARD_DIM +
+             cached_context.premium_cols[last] ==
          PAT_MAX_PREMIUM);
   board_destroy(dense);
   pat_board_cache_destroy(cache);
@@ -2339,11 +2340,12 @@ static void test_pat_default_weights(void) {
 static void test_pat_usage_options(void) {
   // Both players default to board-only PAT with all classes enabled.
   Config *default_config = config_create_or_die("set -lex CSW21");
+  const PlayersData *defaults = config_get_players_data(default_config);
   for (int player_index = 0; player_index < 2; player_index++) {
+    assert(!players_data_get_pat_rollout_disabled(defaults, player_index));
     assert(players_data_get_pat_rollout_disabled_classes_mask(
-               config_get_players_data(default_config), player_index) == 0);
-    assert(!players_data_get_pat_rollout_exact(
-        config_get_players_data(default_config), player_index));
+               defaults, player_index) == 0);
+    assert(!players_data_get_pat_rollout_exact(defaults, player_index));
   }
   config_destroy(default_config);
   Config *config = config_create_or_die(
