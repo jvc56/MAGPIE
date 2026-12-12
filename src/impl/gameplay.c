@@ -267,7 +267,7 @@ static void calc_for_across_from_undo(const MoveUndo *move_undo,
 
   for (int i = 0; i < move_undo->move_tiles_length; i++) {
     // Check tiles_placed_mask: bit i is set if position i had an actual tile
-    if ((move_undo->tiles_placed_mask & (1 << i)) == 0) {
+    if ((move_undo->tiles_placed_mask & (UINT32_C(1) << i)) == 0) {
       continue; // This was a played-through position, skip it
     }
 
@@ -310,15 +310,43 @@ static void update_anchors_into_undo(const MoveUndo *move_undo,
   int row_start = move_undo->move_row_start;
   int col_start = move_undo->move_col_start;
   const int tiles_length = move_undo->move_tiles_length;
+  if (tiles_length == 0) {
+    return;
+  }
   const bool board_was_transposed = board_is_dir_vertical(move_undo->move_dir);
   if (board_was_transposed) {
     board_transpose(board);
     row_start = move_undo->move_col_start;
     col_start = move_undo->move_row_start;
   }
-  for (int col = col_start; col < tiles_length + col_start; col++) {
-    board_update_anchors_tracked(board, row_start, col, cross_indices,
-                                 save_undo);
+  // In this orientation the move runs across. Only a newly placed tile
+  // can change the anchors immediately above or below the word.
+  const uint32_t placed = move_undo->tiles_placed_mask;
+  const int end_col = col_start + tiles_length;
+  for (int col = col_start; col < end_col; col++) {
+    const uint32_t tile_bit = UINT32_C(1) << (col - col_start);
+    if ((placed & tile_bit) == 0) {
+      // An existing tile can only lose its across anchor, and only when
+      // this move fills the square to its right.
+      if ((placed & (tile_bit << 1)) != 0) {
+        board_set_anchor_tracked(board, row_start, col,
+                                 BOARD_HORIZONTAL_DIRECTION, false,
+                                 cross_indices, save_undo);
+      }
+      continue;
+    }
+
+    // Occupied squares anchor a run at its end. A later deferred move
+    // may already have extended this word, so check beyond its last tile.
+    const bool horizontal_anchor =
+        col == end_col - 1 &&
+        (end_col == BOARD_DIM || board_is_empty(board, row_start, end_col));
+    const bool vertical_anchor =
+        row_start == BOARD_DIM - 1 || board_is_empty(board, row_start + 1, col);
+    board_set_anchor_tracked(board, row_start, col, BOARD_HORIZONTAL_DIRECTION,
+                             horizontal_anchor, cross_indices, save_undo);
+    board_set_anchor_tracked(board, row_start, col, BOARD_VERTICAL_DIRECTION,
+                             vertical_anchor, cross_indices, save_undo);
     if (row_start > 0) {
       board_update_anchors_tracked(board, row_start - 1, col, cross_indices,
                                    save_undo);
@@ -328,13 +356,14 @@ static void update_anchors_into_undo(const MoveUndo *move_undo,
                                    save_undo);
     }
   }
-  if (col_start - 1 >= 0) {
+  if (col_start > 0 && (placed & 1U) != 0) {
     board_update_anchors_tracked(board, row_start, col_start - 1, cross_indices,
                                  save_undo);
   }
-  if (tiles_length + col_start < BOARD_DIM) {
-    board_update_anchors_tracked(board, row_start, tiles_length + col_start,
-                                 cross_indices, save_undo);
+  if (end_col < BOARD_DIM &&
+      (placed & (UINT32_C(1) << (tiles_length - 1))) != 0) {
+    board_update_anchors_tracked(board, row_start, end_col, cross_indices,
+                                 save_undo);
   }
   if (board_was_transposed) {
     board_transpose(board);
@@ -625,10 +654,10 @@ static void record_move_on_board(const Move *move, const Game *game,
   undo->move_col_start = (uint8_t)move_get_col_start(move);
   undo->move_tiles_length = (uint8_t)move_get_tiles_length(move);
   undo->move_dir = (uint8_t)move_get_dir(move);
-  uint16_t tiles_placed_mask = 0;
+  uint32_t tiles_placed_mask = 0;
   for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
     if (move_get_tile(move, tile_idx) != PLAYED_THROUGH_MARKER) {
-      tiles_placed_mask |= (uint16_t)(1 << tile_idx);
+      tiles_placed_mask |= UINT32_C(1) << tile_idx;
     }
   }
   undo->tiles_placed_mask = tiles_placed_mask;
@@ -762,23 +791,7 @@ void play_move_incremental_deferred(const Move *move, Game *game,
          sizeof(undo->old_number_of_row_anchors));
 
   if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
-    // Save move info for lazy cross-set updates
-    undo->move_row_start = (uint8_t)move_get_row_start(move);
-    undo->move_col_start = (uint8_t)move_get_col_start(move);
-    undo->move_tiles_length = (uint8_t)move_get_tiles_length(move);
-    undo->move_dir = (uint8_t)move_get_dir(move);
-
-    // Build tiles_placed_mask: bit i set if position i had an actual tile
-    // placed
-    uint16_t tiles_placed_mask = 0;
-    for (int i = 0; i < move_get_tiles_length(move); i++) {
-      if (move_get_tile(move, i) != PLAYED_THROUGH_MARKER) {
-        tiles_placed_mask |= (uint16_t)(1 << i);
-      }
-    }
-    undo->tiles_placed_mask = tiles_placed_mask;
-
-    play_move_on_board_tracked(move, game, undo);
+    record_move_on_board(move, game, undo, false);
     board_set_cross_sets_valid(board, false);
     game_set_consecutive_scoreless_turns(game, 0);
 

@@ -1,5 +1,8 @@
 #include "board_layout_super_test.h"
 
+#include "../src/def/board_defs.h"
+#include "../src/def/game_defs.h"
+#include "../src/ent/board.h"
 #include "../src/ent/game.h"
 #include "../src/impl/config.h"
 #include "../src/util/io_util.h"
@@ -29,9 +32,30 @@ void test_board_layout_correctness_super(void) {
   assert_validated_and_generated_moves(game, "PIZZA??", "11J", "PIZzAZz", 120,
                                        false);
 
+  // The last S is 20 positions past the start of the word. Rollout
+  // updates must see it even though only seven tiles are placed.
   load_cgp_or_die(game, ANTHROPOMORPHISATIONS_CGP);
+  game_enable_rollout_board_undo(game);
+  game_set_backup_mode(game, BACKUP_MODE_SIMULATION);
+  const Board *board = game_get_board(game);
+  const int row = BOARD_DIM / 2;
+  const int last_col = BOARD_DIM - 1;
+  assert(
+      board_get_anchor(board, row, last_col - 1, BOARD_HORIZONTAL_DIRECTION));
   assert_validated_and_generated_moves(game, "ANTHROS", "11A",
                                        "ANTHRO(POMORPHISATION)S", 155, true);
+
+  assert(
+      !board_get_anchor(board, row, last_col - 1, BOARD_HORIZONTAL_DIRECTION));
+  assert(board_get_anchor(board, row, last_col, BOARD_HORIZONTAL_DIRECTION));
+  assert(
+      board_get_anchor(board, row - 1, last_col, BOARD_HORIZONTAL_DIRECTION));
+  game_unplay_last_move(game);
+  assert(
+      board_get_anchor(board, row, last_col - 1, BOARD_HORIZONTAL_DIRECTION));
+  assert(!board_get_anchor(board, row, last_col, BOARD_HORIZONTAL_DIRECTION));
+  assert(
+      !board_get_anchor(board, row - 1, last_col, BOARD_HORIZONTAL_DIRECTION));
 
   load_and_exec_config_or_die(
       config, "autoplay games 100 -gp false -threads 11 -seed 100");

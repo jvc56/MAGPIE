@@ -7,6 +7,7 @@
 #include "board.h"
 #include "rack.h"
 #include <assert.h>
+#include <stdint.h>
 
 // Maximum squares that can be modified by a single move, including the lazy
 // cross-set updates saved into the same undo so unplay can restore them.
@@ -68,10 +69,9 @@ typedef struct MoveUndo {
   uint8_t move_col_start;
   uint8_t move_tiles_length;
   uint8_t move_dir;
-  // Bitmask: bit i is set if position i had an actual tile placed (not
-  // played-through) Max tiles_length is BOARD_DIM (15), so 16 bits is
-  // sufficient
-  uint16_t tiles_placed_mask;
+  // One bit per position in the word, including on the 21x21 board.
+  // Only newly placed tiles have their bits set.
+  uint32_t tiles_placed_mask;
 } MoveUndo;
 
 static inline void move_undo_reset(MoveUndo *undo) {
