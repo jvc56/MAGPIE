@@ -5,10 +5,12 @@
 // page Dioxus owns: its classes go on body, the ghost and the caret.
 //
 // Sources: a rack tile ([data-rack-index]) or a tile being placed
-// (.square.draft). Targets: an empty square, or the rack.
+// (.square.draft). Targets: an empty square, the rack (for a placed tile),
+// or a place between rack tiles (for a rack tile, which moves there).
 // installTileDrag(onDrop) calls onDrop({source, target}) with
 //   source: {rack: index} or {square: [row, col]}
-//   target: {square: [row, col]} or {rack: true}
+//   target: {square: [row, col]}, {rack: true} or {rackSlot: index}, the
+//     index the tile goes before, counting the tiles before the drag
 function installTileDrag(onDrop) {
   let drag = null, suppressClick = false, scrollFrame = 0, target = null;
   const caret = document.createElement("div");
@@ -45,7 +47,21 @@ function installTileDrag(onDrop) {
     }
     const rack = element.closest(".rack-bar");
     if (rack && source.value.square) return {element: document.querySelector(".rack") || rack, value: {rack: true}};
+    if (rack && source.value.rack !== undefined) return slotFor(x, source.value.rack);
     return null;
+  }
+  // The gap nearest the pointer, between the rack's tiles; none where the
+  // tile already is.
+  function slotFor(x, from) {
+    const tiles = [...document.querySelectorAll(".rack [data-rack-index]")];
+    if (!tiles.length) return null;
+    const rects = tiles.map((tile) => tile.getBoundingClientRect());
+    let slot = rects.filter((rect) => rect.left + rect.width / 2 < x).length;
+    if (slot === from || slot === from + 1) return null;
+    const gap = rects.length > 1 ? rects[1].left - rects[0].right : 4;
+    const edge = slot === 0 ? rects[0].left - gap / 2 : rects[slot - 1].right + gap / 2;
+    const anchor = rects[Math.min(slot, rects.length - 1)];
+    return {caret: {left: edge - 1.5, top: anchor.top, height: anchor.height}, value: {rackSlot: slot}};
   }
   function clearTarget() {
     highlight.hidden = true;
@@ -76,7 +92,11 @@ function installTileDrag(onDrop) {
     ghost.style.top = `${y - offsetY - (touch ? 36 : 0)}px`;
     clearTarget();
     target = targetFor(x, y, source);
-    if (target) {
+    if (target?.caret) {
+      const {left, top, height} = target.caret;
+      Object.assign(caret.style, {left: `${left}px`, top: `${top}px`, height: `${height}px`});
+      caret.hidden = false;
+    } else if (target) {
       const rect = target.element.getBoundingClientRect();
       Object.assign(highlight.style, {left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`});
       highlight.hidden = false;

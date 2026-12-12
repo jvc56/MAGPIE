@@ -3033,12 +3033,17 @@ name = "magpie-dioxus"
 version = "0.1.0"
 dependencies = [
  "dioxus",
+ "flate2",
  "futures",
+ "image",
  "js-sys",
  "magpie-client",
+ "native-tls",
+ "regex",
  "rfd",
  "serde",
  "serde_json",
+ "tungstenite 0.28.0",
  "web-sys",
 ]
 

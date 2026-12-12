@@ -49,7 +49,8 @@ pub struct Autosave {
 /// read. Fields a newer or older version doesn't know keep their defaults.
 pub fn load_settings() -> Settings {
     platform::load_text(SETTINGS)
-        .and_then(|text| serde_json::from_str(&text).ok())
+        .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
+        .map(Settings::upgraded)
         .unwrap_or_default()
 }
 
@@ -89,6 +90,8 @@ pub async fn load_analyses() -> HashMap<String, SavedAnalysis> {
         .into_iter()
         .filter_map(|text| serde_json::from_str::<StoredAnalysis>(&text).ok())
         .filter(|stored| stored.version == ANALYSIS_VERSION)
+        // An analysis whose plays were all removed is forgotten.
+        .filter(|stored| !stored.analysis.choices.is_empty() || stored.analysis.inference.is_some())
         .map(|stored| (stored.key, stored.analysis))
         .collect()
 }

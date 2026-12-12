@@ -21,6 +21,41 @@ struct Square {
     label: String,
     /// The typing cursor's arrow, on its square.
     arrow: Option<&'static str>,
+    /// The candidate move's score, on one of its tiles.
+    badge: Option<i32>,
+}
+
+/// Where a candidate move's score badge goes: the word's first square, top
+/// left, counting the tiles already on the board (`occupied`) that the new
+/// ones join. A lone tile's word runs across unless it only joins tiles
+/// above or below it.
+fn badge_square(
+    tiles: &[(usize, usize)],
+    occupied: impl Fn(usize, usize) -> bool,
+) -> Option<(usize, usize)> {
+    let first = *tiles.iter().min()?;
+    let filled = |row: usize, col: usize| tiles.contains(&(row, col)) || occupied(row, col);
+    let across = if tiles.iter().any(|(row, _)| *row != first.0) {
+        false
+    } else if tiles.iter().any(|(_, col)| *col != first.1) {
+        true
+    } else {
+        let (row, col) = first;
+        let beside = (col > 0 && filled(row, col - 1)) || filled(row, col + 1);
+        let above_below = (row > 0 && filled(row - 1, col)) || filled(row + 1, col);
+        beside || !above_below
+    };
+    let (mut row, mut col) = first;
+    if across {
+        while col > 0 && filled(row, col - 1) {
+            col -= 1;
+        }
+    } else {
+        while row > 0 && filled(row - 1, col) {
+            row -= 1;
+        }
+    }
+    Some((row, col))
 }
 
 /// The squares the move to `position` covered (newly filled).
@@ -43,18 +78,9 @@ fn last_move_squares(before: Option<&Position>, after: &Position) -> Vec<(usize,
 pub fn Board() -> Element {
     let state = use_context::<AppState>();
     let layout = BoardLayout::standard();
-    // Editing shows the position being edited, with its cursor, and
-    // nothing of the game's.
-    let editing = state.editing.read().clone();
-    let position = match &editing {
-        Some(edit) => Some(edit.position.clone()),
-        None => state.position(),
-    };
-    let edit_cursor = editing.as_ref().and_then(|edit| edit.cursor);
+    let position = state.position();
     let cursor = *state.cursor.read();
-    let previous = if editing.is_some() {
-        None
-    } else if cursor > 0 {
+    let previous = if cursor > 0 {
         state
             .record
             .read()
@@ -65,56 +91,39 @@ pub fn Board() -> Element {
     };
     let distribution = state.distribution.read().clone();
     let premium_labels = state.settings.read().premium_labels;
+    let tile_owner = state.settings.read().tile_owner.attribute();
     // Who played each tile: 0, 1, or -1 when unknown (a game that starts
     // from a position).
-    let owners = match &editing {
-        Some(edit) => edit.position.owners(),
-        None => state
-            .record
-            .read()
-            .as_ref()
-            .and_then(|record| record.positions.get(cursor))
-            .map(|snapshot| snapshot.owners.clone())
-            .unwrap_or_default(),
-    };
+    let owners = state
+        .record
+        .read()
+        .as_ref()
+        .and_then(|record| record.positions.get(cursor))
+        .map(|snapshot| snapshot.owners.clone())
+        .unwrap_or_default();
     let players = state
         .record
         .read()
         .as_ref()
         .map(|record| record.players.clone())
         .unwrap_or_default();
-    let draft = if editing.is_some() {
-        Vec::new()
-    } else {
-        state.draft.read().clone()
-    };
-    let typing = match edit_cursor {
-        Some((row, col, direction)) => Some(crate::entry::TypingCursor {
-            row,
-            col,
-            direction,
-        }),
-        None if editing.is_some() => None,
-        None => *state.typing.read(),
-    };
-    let preview = if editing.is_some() {
-        None
-    } else {
-        state.selected_choice()
-    };
+    let draft = state.draft.read().clone();
+    let typing = *state.typing.read();
+    let preview = state.selected_choice();
+    let threats_shown = *state.analysis_tab.read() == crate::tabs::EngineTab::Threats;
     // The selected play, or an endgame line through the moves chosen:
     // each tile with who plays it and at which move of the line.
     let line_preview = state.line_preview.read().clone();
-    let preview_tiles: Vec<PreviewTile> =
-        preview
-            .as_ref()
-            .map(|choice| {
-                let through = line_preview
-                    .as_ref()
-                    .filter(|(first, _)| *first == choice.mv.ucgi)
-                    .map(|(_, steps)| *steps);
-                match (choice.endgame.as_ref(), through) {
-                    (Some(endgame), Some(steps)) if !endgame.line.is_empty() => endgame
+    let preview_tiles: Vec<PreviewTile> = preview
+        .as_ref()
+        .map(|choice| {
+            let through = line_preview
+                .as_ref()
+                .filter(|(first, _)| *first == choice.mv.ucgi)
+                .map(|(_, steps)| *steps);
+            match (choice.endgame.as_ref(), through) {
+                (Some(endgame), Some(steps)) if !endgame.line.is_empty() => {
+                    endgame
                         .line
                         .iter()
                         .take(steps)
@@ -130,8 +139,23 @@ pub fn Board() -> Element {
                                 },
                             )
                         })
-                        .collect(),
-                    _ => choice
+                        .collect()
+                }
+                _ => {
+                    // An endgame or pre-endgame move is shown in its
+                    // player's color, as its line's moves are.
+                    let player = match (&choice.endgame, &choice.peg) {
+                        (Some(endgame), _) => endgame
+                            .line
+                            .first()
+                            .map(|step| step.player)
+                            .or(position.as_ref().map(|at| at.on_turn)),
+                        (None, Some(_)) => position.as_ref().map(|at| at.on_turn),
+                        // A threat is the opponent's.
+                        (None, None) if threats_shown => position.as_ref().map(|at| 1 - at.on_turn),
+                        (None, None) => None,
+                    };
+                    choice
                         .mv
                         .placed_tiles()
                         .into_iter()
@@ -139,13 +163,79 @@ pub fn Board() -> Element {
                             row,
                             col,
                             letter: letter.to_string(),
-                            player: None,
+                            player,
                             step: None,
                         })
-                        .collect(),
+                        .collect()
                 }
-            })
+            }
+        })
+        .unwrap_or_default();
+    // The candidate's score: the selected choice's, or for tiles put down,
+    // the score of that move among the choices.
+    let occupied = |row: usize, col: usize| {
+        position
+            .as_ref()
+            .is_some_and(|at| at.tile(row, col).is_some())
+    };
+    // An endgame line's moves each have theirs, on the word's first
+    // square counting the line's earlier moves' tiles; a later move's
+    // badge covers an earlier one's on the same square.
+    let badges: Vec<((usize, usize), i32)> = if !draft.is_empty() {
+        let tiles: Vec<(usize, usize)> = draft.iter().map(|tile| (tile.row, tile.col)).collect();
+        state
+            .known_score(&state.move_text.read())
+            .and_then(|score| badge_square(&tiles, occupied).map(|at| (at, score)))
+            .into_iter()
+            .collect()
+    } else if preview_tiles.iter().all(|tile| tile.step.is_none()) {
+        let tiles: Vec<(usize, usize)> = preview_tiles
+            .iter()
+            .map(|tile| (tile.row, tile.col))
+            .collect();
+        preview
+            .as_ref()
+            .and_then(|choice| badge_square(&tiles, occupied).map(|at| (at, choice.mv.score)))
+            .into_iter()
+            .collect()
+    } else {
+        let steps = preview_tiles
+            .iter()
+            .filter_map(|tile| tile.step)
+            .max()
+            .unwrap_or(0);
+        let line = preview
+            .as_ref()
+            .and_then(|choice| choice.endgame.as_ref())
+            .map(|endgame| endgame.line.clone())
             .unwrap_or_default();
+        line.iter()
+            .take(steps)
+            .enumerate()
+            .filter_map(|(step, line_move)| {
+                let tiles: Vec<(usize, usize)> = preview_tiles
+                    .iter()
+                    .filter(|tile| tile.step == Some(step + 1))
+                    .map(|tile| (tile.row, tile.col))
+                    .collect();
+                let earlier = |row: usize, col: usize| {
+                    occupied(row, col)
+                        || preview_tiles.iter().any(|tile| {
+                            tile.step.is_some_and(|at| at <= step)
+                                && (tile.row, tile.col) == (row, col)
+                        })
+                };
+                badge_square(&tiles, earlier).map(|at| (at, line_move.mv.score))
+            })
+            .collect()
+    };
+    let badge_at = |row: usize, col: usize| {
+        badges
+            .iter()
+            .rev()
+            .find(|(at, _)| *at == (row, col))
+            .map(|(_, score)| *score)
+    };
     let dim = position.as_ref().map_or(layout.dim(), Position::dim);
     let last = position
         .as_ref()
@@ -159,6 +249,39 @@ pub fn Board() -> Element {
             .map(|score| score.to_string())
             .unwrap_or_default()
     };
+
+    // The selected sim play's heat map, when shown: each square's tint
+    // and share of the rollouts.
+    let heat_view = state.settings.read().heat_view();
+    let heat: Vec<Option<(String, f64)>> = state
+        .heat_map
+        .read()
+        .as_ref()
+        .filter(|(play, map)| {
+            map.dim == dim
+                && state.settings.read().show_heat_map
+                && preview
+                    .as_ref()
+                    .is_some_and(|choice| choice.mv.ucgi == *play)
+        })
+        .and_then(|(_, map)| {
+            let ply = heat_view.ply.min(map.plies.len().saturating_sub(1));
+            crate::heat_map::heat_levels(map, crate::heat_map::HeatView { ply, ..heat_view })
+        })
+        .map(|levels| {
+            levels
+                .into_iter()
+                .map(|heat| {
+                    (heat.level > 0.0).then(|| {
+                        (
+                            crate::heat_map::heat_color(heat.level, heat_view.bingo),
+                            heat.share,
+                        )
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
 
     let mut squares: Vec<Square> = Vec::with_capacity(dim * dim);
     for row in 0..dim {
@@ -194,37 +317,46 @@ pub fn Board() -> Element {
                 if let Some(owner) = owner {
                     class.push_str(&format!(" owner-{owner}"));
                 }
-                if edit_cursor.is_some_and(|(at_row, at_col, _)| (at_row, at_col) == (row, col)) {
-                    class.push_str(" edit-cursor");
-                }
                 let played_by = owner
                     .and_then(|owner| players.get(owner))
                     .map(|player| format!(", played by {player}"))
                     .unwrap_or_default();
+                // A move's word can start on a tile already down, which
+                // then carries its score.
+                let badge = badge_at(row, col);
+                let scores = badge
+                    .map(|score| format!(", a move from here scores {score}"))
+                    .unwrap_or_default();
                 Square {
-                    letter: tile.letter.clone(),
+                    letter: shown_letter(&tile.letter, tile.blank),
                     value: score_of(&tile.letter, tile.blank),
                     class,
                     label: format!(
-                        "{name}: {}{}{played_by}",
+                        "{name}: {}{}{played_by}{scores}",
                         tile.letter,
                         if tile.blank { " (blank)" } else { "" }
                     ),
                     arrow: None,
+                    badge,
                 }
             } else if let Some(tile) = drafted {
                 let blank = tile.is_blank();
                 let upper = tile.letter.to_uppercase();
+                let badge = badge_at(row, col);
+                let scores = badge
+                    .map(|score| format!(", the move scores {score}"))
+                    .unwrap_or_default();
                 Square {
                     value: score_of(&upper, blank),
-                    label: format!("{name}: {upper}, being placed; tap to take back"),
-                    letter: upper,
+                    label: format!("{name}: {upper}, being placed; tap to take back{scores}"),
+                    letter: shown_letter(&upper, blank),
                     class: if blank {
                         "square tile draft blank".into()
                     } else {
                         "square tile draft".into()
                     },
                     arrow: None,
+                    badge,
                 }
             } else if let Some(tile) = previewed {
                 let blank = tile.letter.chars().any(char::is_lowercase);
@@ -239,14 +371,25 @@ pub fn Board() -> Element {
                         let who = players.get(player).cloned().unwrap_or_default();
                         format!("{name}: {upper}, move {step} of the line, by {who}")
                     }
+                    (None, Some(player)) => {
+                        class.push_str(&format!(" line owner-{player}"));
+                        let who = players.get(player).cloned().unwrap_or_default();
+                        format!("{name}: {upper}, proposed for {who}")
+                    }
                     _ => format!("{name}: {upper}, proposed"),
+                };
+                let badge = badge_at(row, col);
+                let label = match badge {
+                    Some(score) => format!("{label}, the move scores {score}"),
+                    None => label,
                 };
                 Square {
                     value: score_of(&upper, blank),
                     label,
-                    letter: upper,
+                    letter: shown_letter(&upper, blank),
                     class,
                     arrow: None,
+                    badge,
                 }
             } else {
                 let (text, class, spoken) = if dim == layout.dim() {
@@ -263,7 +406,7 @@ pub fn Board() -> Element {
                 } else {
                     ("", "square", "")
                 };
-                // Without labels the colour says it, and the label still does.
+                // Without labels the color says it, and the label still does.
                 let shown = if premium_labels || text == "★" {
                     text
                 } else {
@@ -283,8 +426,17 @@ pub fn Board() -> Element {
                         None => format!("{name}{spoken}"),
                     },
                     arrow,
+                    badge: None,
                 }
             };
+            let mut square = square;
+            if let Some(Some((_, share))) = heat.get(row * dim + col) {
+                let what = if heat_view.bingo { "bingos" } else { "moves" };
+                square.label.push_str(&format!(
+                    ", {what} put a tile here in {:.0}% of the rollouts",
+                    share * 100.0
+                ));
+            }
             squares.push(square);
         }
     }
@@ -299,48 +451,39 @@ pub fn Board() -> Element {
                 if event.modifiers().ctrl() || event.modifiers().meta() || event.modifiers().alt() {
                     return;
                 }
-                if state.editing.read().is_some() {
-                    let key = match event.key() {
-                        Key::Character(text) => text,
-                        Key::Backspace => "Backspace".into(),
-                        Key::Delete => "Delete".into(),
-                        Key::ArrowLeft => "ArrowLeft".into(),
-                        Key::ArrowRight => "ArrowRight".into(),
-                        Key::ArrowUp => "ArrowUp".into(),
-                        Key::ArrowDown => "ArrowDown".into(),
-                        _ => return,
-                    };
-                    if state.edit_key(&key) {
-                        event.prevent_default();
-                    }
-                    return;
-                }
                 let key = match event.key() {
                     Key::Character(text) => text,
                     Key::Escape => "Escape".into(),
                     Key::Backspace => "Backspace".into(),
-                    Key::Enter => "Enter".into(),
+                    // Shift+Enter commits (assets/shortcuts.js).
+                    Key::Enter if !event.modifiers().shift() => "Enter".into(),
                     _ => return,
                 };
                 if state.type_key(&key) {
                     event.prevent_default();
                 }
             },
-            div { class: "board", style: "{style}", role: "grid", "aria-label": "Board",
+            crate::heat_map::HeatMapFetcher {}
+            div { class: "board owners-{tile_owner}", style: "{style}", role: "grid", "aria-label": "Board",
                 // Rows for assistive technology; display: contents leaves the
                 // squares in the board's own grid.
                 div { class: "board-row", role: "row",
                     div { class: "coord corner", role: "columnheader", "aria-label": "Rows and columns" }
                     for col in 0..dim {
-                        div { class: "coord", key: "c{col}", role: "columnheader", "{&COLUMNS[col..=col]}" }
+                        div { class: "coord col-label", key: "c{col}", role: "columnheader", "{&COLUMNS[col..=col]}" }
                     }
                 }
                 for row in 0..dim {
                     div { class: "board-row", key: "row{row}", role: "row",
-                        div { class: "coord", role: "rowheader", "{row + 1}" }
+                        div { class: "coord row-label", role: "rowheader", "{row + 1}" }
                         for col in 0..dim {
                             {
                                 let square = &squares[row * dim + col];
+                                let tint = heat
+                                    .get(row * dim + col)
+                                    .cloned()
+                                    .flatten()
+                                    .map(|(color, _)| color);
                                 rsx! {
                                     div {
                                         key: "{row}-{col}",
@@ -348,16 +491,13 @@ pub fn Board() -> Element {
                                         role: "gridcell",
                                         "data-row": "{row}",
                                         "data-col": "{col}",
-                                        onclick: move |_| {
-                                            if state.editing.read().is_some() {
-                                                state.edit_tap(row, col);
-                                            } else {
-                                                state.tap_square(row, col);
-                                            }
-                                        },
+                                        onclick: move |_| state.tap_square(row, col),
                                         // Named by its label, said in words; what
                                         // it shows (TW, a tile's value) is hidden.
                                         span { class: "visually-hidden", "{square.label}" }
+                                        if let Some(tint) = tint {
+                                            span { class: "heat", "aria-hidden": "true", style: "background: {tint};" }
+                                        }
                                         if let Some(arrow) = square.arrow {
                                             span { class: "arrow", "aria-hidden": "true", "{arrow}" }
                                         } else {
@@ -365,6 +505,9 @@ pub fn Board() -> Element {
                                         }
                                         if !square.value.is_empty() {
                                             span { class: "value", "aria-hidden": "true", "{square.value}" }
+                                        }
+                                        if let Some(score) = square.badge {
+                                            span { class: "score-badge", "aria-hidden": "true", "{score}" }
                                         }
                                     }
                                 }
@@ -374,5 +517,37 @@ pub fn Board() -> Element {
                 }
             }
         }
+    }
+}
+
+/// A tile's letter as the board shows it: a blank's in lower case, as the
+/// moves write it.
+fn shown_letter(letter: &str, blank: bool) -> String {
+    if blank {
+        letter.to_lowercase()
+    } else {
+        letter.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::badge_square;
+
+    #[test]
+    fn the_badge_goes_on_the_words_first_square() {
+        let empty = |_: usize, _: usize| false;
+        // Across and down, on the first new tile.
+        assert_eq!(badge_square(&[(7, 9), (7, 7), (7, 8)], empty), Some((7, 7)));
+        assert_eq!(badge_square(&[(9, 4), (8, 4)], empty), Some((8, 4)));
+        // Joining tiles on the board before it.
+        let board = |row: usize, col: usize| (row, col) == (7, 5) || (row, col) == (7, 6);
+        assert_eq!(badge_square(&[(7, 7), (7, 8)], board), Some((7, 5)));
+        // A lone tile below a word down the board.
+        let column = |row: usize, col: usize| col == 3 && (4..7).contains(&row);
+        assert_eq!(badge_square(&[(7, 3)], column), Some((4, 3)));
+        // A lone tile after a word across.
+        assert_eq!(badge_square(&[(7, 7)], board), Some((7, 5)));
+        assert_eq!(badge_square(&[], empty), None);
     }
 }

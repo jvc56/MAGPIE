@@ -1,11 +1,26 @@
-//! Carrying a sim on (D18): Continue sim simulates the choices shown again,
-//! Continue selected just the one picked, and Add to sim a move of your
-//! own. Each new run's statistics are pooled with the ones shown, as the
-//! plan's "prior results to continue (pooled)" asks.
+//! Carrying a sim on (D18): the plays picked in a sim simmed to a number of
+//! iterations each (selection.rs).
+//! Each new run's statistics are pooled with the ones shown, as the plan's
+//! "prior results to continue (pooled)" asks.
 
-use crate::state::{normalize_typed_move, AnalysisKind, AppState, Choice};
+use crate::state::{AnalysisKind, AppState, Choice};
+use crate::tabs::EngineTab;
 use dioxus::prelude::*;
-use magpie_client::types::{engine_move_text, AnalysisRequest, SimParams};
+use magpie_client::types::{AnalysisRequest, PlyStat, SimParams};
+
+/// The most rounds a sim to a number of iterations a play runs: each
+/// round brings one play or more to the number, unless the engine falls a
+/// little short.
+const MOST_TARGET_ROUNDS: u32 = 12;
+
+/// A sim of plays to a number of iterations each: the plays, the number,
+/// and the rounds run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SimTarget {
+    pub plays: Vec<String>,
+    pub iterations: u64,
+    pub rounds: u32,
+}
 
 /// The sim a continuation adds to: its choices and how long it ran.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -35,6 +50,24 @@ pub fn pool(base: &[Choice], fresh: Vec<Choice>) -> Vec<Choice> {
                     };
                 old.win_pct = weigh(old.win_pct, row.win_pct);
                 old.sim_equity = weigh(old.sim_equity, row.sim_equity);
+                // Each ply's statistics pooled alike, when both sims went
+                // as deep; else the fresh sim's.
+                old.plies = if old.plies.len() == row.plies.len() && old.rollouts > 0 {
+                    old.plies
+                        .iter()
+                        .zip(&row.plies)
+                        .map(|(old_ply, new_ply)| PlyStat {
+                            score: (old_ply.score * old.rollouts as f64
+                                + new_ply.score * row.rollouts as f64)
+                                / total as f64,
+                            bingo: (old_ply.bingo * old.rollouts as f64
+                                + new_ply.bingo * row.rollouts as f64)
+                                / total as f64,
+                        })
+                        .collect()
+                } else {
+                    row.plies
+                };
                 old.rollouts = total;
             }
             Some(_) => {}
@@ -66,62 +99,79 @@ impl AppState {
                 .any(|choice| choice.win_pct.is_some())
     }
 
-    /// Simulates the choices shown again (or only the one selected), and
-    /// pools the new iterations with theirs.
-    pub fn continue_sim(self, selected_only: bool) {
-        if !self.can_continue_sim() {
+    /// Sims the plays picked in a sim until each has `iterations`
+    /// iterations, pooled with what they have: by rounds, each giving every
+    /// play still short the least any of them lacks, by round robin with no
+    /// pruning, so none goes past by more than the threads' last few.
+    pub fn sim_picked_to(mut self, iterations: u64) {
+        if !self.can_continue_sim() || iterations == 0 {
             return;
         }
-        let choices = self.choices.read().clone();
-        let moves: Vec<String> = if selected_only {
-            match self.selected_choice() {
-                Some(choice) => vec![choice.mv.ucgi],
-                None => return,
+        let plays: Vec<String> = self
+            .picked_choices()
+            .into_iter()
+            .map(|choice| choice.mv.ucgi)
+            .collect();
+        if plays.is_empty() {
+            return;
+        }
+        self.sim_target.set(Some(SimTarget {
+            plays,
+            iterations,
+            rounds: 0,
+        }));
+        self.next_target_round();
+    }
+
+    /// The next round of a sim to a number of iterations a play, if any
+    /// play is still short (and the rounds haven't run out); else it ends.
+    pub(crate) fn next_target_round(mut self) {
+        let Some(mut target) = self.sim_target.peek().clone() else {
+            return;
+        };
+        self.sim_target.set(None);
+        if target.rounds >= MOST_TARGET_ROUNDS {
+            return;
+        }
+        self.in_tab(EngineTab::Sim, || {
+            if !self.can_continue_sim() {
+                return;
             }
-        } else {
-            choices
+            let choices = self.choices.read().clone();
+            let short: Vec<(String, u64)> = choices
                 .iter()
-                .map(|choice| choice.mv.ucgi.clone())
-                .collect()
-        };
-        // One move alone is simulated to the end; a whole list prunes as a
-        // sim does.
-        let keep = if selected_only {
-            moves.clone()
-        } else {
-            Vec::new()
-        };
-        self.continue_with(choices, moves, keep);
+                .filter(|choice| target.plays.contains(&choice.mv.ucgi))
+                .filter(|choice| choice.rollouts < target.iterations)
+                .map(|choice| (choice.mv.ucgi.clone(), target.iterations - choice.rollouts))
+                .collect();
+            let Some(least) = short.iter().map(|(_, lacking)| *lacking).min() else {
+                return;
+            };
+            let moves: Vec<String> = short.into_iter().map(|(ucgi, _)| ucgi).collect();
+            let mut options = self.settings.read().engine_options(AnalysisKind::Sim);
+            options.insert("sr".into(), "rr".into());
+            options.insert("scondition".into(), "none".into());
+            // Else each play gets its least iterations first, past the round.
+            options.insert("minplayiterations".into(), "1".into());
+            let params = SimParams {
+                iterations: least * moves.len() as u64,
+                seconds: 0,
+                options,
+                ..self.continuation_params(moves.clone(), moves)
+            };
+            if self.continue_run(choices, params) {
+                target.rounds += 1;
+                self.sim_target.set(Some(target));
+            }
+        });
     }
 
-    /// Adds the move typed or put on the board to the sim shown: simulates
-    /// it alone and pools it in.
-    pub fn add_to_sim(self) {
-        if !self.can_continue_sim() {
-            return;
-        }
-        let typed = normalize_typed_move(self.move_text.read().trim());
-        let Some(position) = self.position() else {
-            return;
-        };
-        let text = if typed == "pass" || typed.starts_with("ex ") {
-            Some(typed)
-        } else {
-            engine_move_text(&position, &typed)
-        };
-        let Some(text) = text else {
-            self.report("Type a move, or put one on the board, to add it to the sim.");
-            return;
-        };
-        let choices = self.choices.read().clone();
-        self.continue_with(choices, vec![text.clone()], vec![text]);
-    }
-
-    fn continue_with(mut self, choices: Vec<Choice>, moves: Vec<String>, keep: Vec<String>) {
+    /// A continuation's sim of `moves`, with `keep` never pruned, under
+    /// the sim's settings.
+    fn continuation_params(&self, moves: Vec<String>, keep: Vec<String>) -> SimParams {
         let rack = self.rack.read().clone();
         let settings = self.settings.read().clone();
-        let status = self.sim.read().clone();
-        let params = SimParams {
+        SimParams {
             plies: settings.plies,
             seconds: settings.sim_seconds,
             num_plays: settings.num_plays,
@@ -130,19 +180,31 @@ impl AppState {
             played: self.played().map(|played| played.text),
             moves,
             keep,
+            inference: Some(settings.sim_infer),
+            heat_map: settings.sim_heat_map,
+            options: settings.engine_options(AnalysisKind::Sim),
             ..SimParams::default()
-        };
+        }
+    }
+
+    /// Runs a continuation, its results pooled with `choices`; whether it
+    /// started.
+    fn continue_run(mut self, choices: Vec<Choice>, params: SimParams) -> bool {
+        let status = self.sim.read().clone();
         let base = SimBase {
             choices,
             iterations: status.iterations,
             seconds: status.seconds,
         };
-        if let Some(handle) = self.start_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params)) {
-            self.sim_base.set(Some(base));
-            dioxus::core::spawn_forever(async move {
-                self.follow_analysis(handle).await;
-            });
-        }
+        let Some(handle) = self.start_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params))
+        else {
+            return false;
+        };
+        self.sim_base.set(Some(base));
+        dioxus::core::spawn_forever(async move {
+            self.follow_analysis(handle).await;
+        });
+        true
     }
 }
 
@@ -169,6 +231,10 @@ mod tests {
             win_pct: Some(win),
             sim_equity: Some(win / 10.0),
             rollouts,
+            plies: vec![PlyStat {
+                score: win / 2.0,
+                bingo: 10.0,
+            }],
             endgame: None,
             peg: None,
         }
@@ -197,5 +263,7 @@ mod tests {
                 ("C", 55.0, 50, Some(3))
             ]
         );
+        // A ply's mean score pooled by rollouts too: (25 × 100 + 40 × 300) / 400.
+        assert_eq!(pooled[0].plies[0].score, 36.25);
     }
 }

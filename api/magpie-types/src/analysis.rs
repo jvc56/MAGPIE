@@ -1,5 +1,13 @@
 use crate::moves::Move;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// More MAGPIE settings for an analysis, by name without the dash (`"sw"`
+/// for `-sw`), each set before it runs. The engine takes only the settings
+/// it allows for the analysis's kind, with plain values, and refuses the
+/// request otherwise. MAGPIE keeps settings between commands, so a client
+/// that sends one should send it with every analysis of that kind.
+pub type EngineOptions = BTreeMap<String, String>;
 
 /// Simulation settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -33,6 +41,12 @@ pub struct SimParams {
     /// gets what is left, and at least a moment (D42, D47).
     #[serde(default)]
     pub time_limit_includes_inference: bool,
+    /// Whether to keep each play's heat maps, which `Engine::heat_map`
+    /// reads; they cost the sim about 2% of its speed.
+    #[serde(default)]
+    pub heat_map: bool,
+    #[serde(default)]
+    pub options: EngineOptions,
 }
 
 impl Default for SimParams {
@@ -49,6 +63,8 @@ impl Default for SimParams {
             moves: Vec::new(),
             keep: Vec::new(),
             time_limit_includes_inference: false,
+            heat_map: false,
+            options: EngineOptions::new(),
         }
     }
 }
@@ -68,6 +84,11 @@ pub struct EndgameParams {
     /// The move played here, in review: the solve values it too.
     #[serde(default)]
     pub played: Option<String>,
+    /// The only moves to rank, when not empty (`played` is then ignored).
+    #[serde(default)]
+    pub moves: Vec<String>,
+    #[serde(default)]
+    pub options: EngineOptions,
 }
 
 impl Default for EndgameParams {
@@ -78,6 +99,8 @@ impl Default for EndgameParams {
             seconds: 0,
             rack: None,
             played: None,
+            moves: Vec::new(),
+            options: EngineOptions::new(),
         }
     }
 }
@@ -95,6 +118,9 @@ pub struct PegParams {
     /// The move played here, in review: kept through every stage.
     #[serde(default)]
     pub played: Option<String>,
+    /// The only moves to solve, when not empty (`played` is then ignored).
+    #[serde(default)]
+    pub moves: Vec<String>,
     /// Whether to keep each move's draw outcomes, and the checkpoint a
     /// resumed solve needs; `None` keeps them. MAGPIE's own moves don't.
     #[serde(default)]
@@ -103,6 +129,28 @@ pub struct PegParams {
     /// same position).
     #[serde(default)]
     pub resume: bool,
+    #[serde(default)]
+    pub options: EngineOptions,
+}
+
+/// A sim play's heat maps: for each ply of its rollouts (the reply, then
+/// the next turn, ...), how often its moves put a tile on each square.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HeatMap {
+    /// The board's size: each list holds `dim * dim` counts, row by row.
+    pub dim: usize,
+    pub rollouts: u64,
+    pub plies: Vec<HeatMapPly>,
+}
+
+/// One ply's counts: the moves it counted (passes, exchanges and plays;
+/// fewer than the rollouts, which don't all count their plies), and the
+/// squares all of them, and its bingos, put tiles on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HeatMapPly {
+    pub moves: u64,
+    pub all: Vec<u64>,
+    pub bingo: Vec<u64>,
 }
 
 /// A move's outcomes over the orders the bag can be drawn in, from a
@@ -131,7 +179,10 @@ pub struct PegOutcome {
 /// from the play they made.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct InferParams {}
+pub struct InferParams {
+    #[serde(default)]
+    pub options: EngineOptions,
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AnalysisRequest {
@@ -252,6 +303,14 @@ pub struct EndgameLine {
     /// How many of the moves the exact search found; the rest are a greedy
     /// playout past its depth.
     pub exact: usize,
+    /// The depth of the search that valued it: the last depth completed
+    /// while it is provisional, and the depth the solve reached once not.
+    #[serde(default)]
+    pub depth: i32,
+    /// While the search may still change it: a line of the ranking at the
+    /// last depth searched, not yet solved.
+    #[serde(default)]
+    pub provisional: bool,
     pub moves: Vec<EndgameMove>,
 }
 
@@ -263,7 +322,14 @@ pub struct EndgameStatus {
     pub depth: i32,
     /// "running", "finished" (searched to the end) or "interrupted".
     pub status: String,
-    /// While it runs, the best line so far; once done, the best lines.
+    /// How long the analysis has run, in seconds: the search's own time, in
+    /// the snapshot's `seconds`, stops when it has searched to the end, and
+    /// this goes on while the lines after the best are solved.
+    #[serde(default)]
+    pub elapsed: f64,
+    /// While it runs, the best line so far and the rest of the ranking at
+    /// the last depth searched, provisional; once searched, the best lines,
+    /// each as it is solved, then the provisional rest until it finishes.
     pub lines: Vec<EndgameLine>,
     /// The played move's line, once the solve has valued it (review).
     #[serde(default)]
@@ -283,6 +349,18 @@ pub struct SimPlay {
     pub sim_equity: f64,
     pub sim_equity_error: f64,
     pub rollouts: u64,
+    /// Each ply of its rollouts, from the reply to it on.
+    #[serde(default)]
+    pub plies: Vec<PlyStat>,
+}
+
+/// One ply of a simulated move's rollouts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlyStat {
+    /// The mean score of the play made at this ply.
+    pub score: f64,
+    /// How often that play is a bingo, in percent.
+    pub bingo: f64,
 }
 
 /// The current ranking of a running analysis, best first: a sim's plays,

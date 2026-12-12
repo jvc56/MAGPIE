@@ -1,15 +1,53 @@
-use crate::state::{next_seed, AppState};
+use crate::components::toolbar::NavButtons;
+use crate::state::AppState;
 use dioxus::prelude::*;
 
+/// The rack, between Return tiles and Shuffle, between Start and Back and
+/// Forward and End. The rack is typed in its place (RackBar).
 #[component]
-pub fn RackBar() -> Element {
+pub fn RackPanel() -> Element {
+    rsx! {
+        div { class: "rack-panel",
+            div { class: "rack-row",
+                NavButtons { forward: false }
+                RackBar {}
+                NavButtons { forward: true }
+            }
+        }
+    }
+}
+
+/// Focuses the rack tile shown at `index`, once it is drawn.
+fn focus_rack_tile(index: usize) {
+    document::eval(&format!(
+        "requestAnimationFrame(() => document.querySelector('.rack [data-rack-index=\"{index}\"]')?.focus());"
+    ));
+}
+
+/// Whether the game is over at the turn shown: its end takes no move;
+/// earlier turns still can.
+fn game_over_here(state: &AppState) -> bool {
+    state
+        .record
+        .read()
+        .as_ref()
+        .is_some_and(|record| record.ended && *state.cursor.read() >= record.event_count())
+}
+
+/// The rack's tiles, or, while it is typed (and while it is empty), the
+/// box it is typed in: Enter generates the moves for it, Escape or leaving
+/// the box shows the tiles again.
+#[component]
+fn RackBar() -> Element {
     let state = use_context::<AppState>();
-    let mut editing = use_signal(|| false);
-    let mut draft = use_signal(String::new);
-    let mut rack = state.rack;
+    let mut typing = state.rack_typing;
+    let rack = state.rack.read().clone();
+    let ended = game_over_here(&state);
+    let show_input = !ended && (*typing.read() || rack.is_empty());
     let letters = state.remaining_rack();
     let held = state.held.read().clone();
     let distribution = state.distribution.read().clone();
+    let placed = !state.draft.read().is_empty();
     let on_turn_name = {
         let record = state.record.read();
         let position = state.position();
@@ -24,42 +62,93 @@ pub fn RackBar() -> Element {
             _ => String::new(),
         }
     };
-    // A finished game takes no move at its end; earlier turns still can.
-    let ended = state
-        .record
-        .read()
-        .as_ref()
-        .is_some_and(|record| record.ended && *state.cursor.read() >= record.event_count());
     rsx! {
-        div { class: "rack-bar", "aria-label": "{on_turn_name}'s rack",
-            if *editing.read() {
+        div {
+            class: "rack-bar",
+            role: "group",
+            "aria-label": "{on_turn_name}'s rack",
+            button {
+                class: "icon-button",
+                title: "Return the tiles to the rack",
+                "aria-label": "Return the tiles to the rack",
+                disabled: !placed,
+                onclick: move |_| state.return_tiles(),
+                svg {
+                    view_box: "0 0 24 24",
+                    width: "22",
+                    height: "22",
+                    "aria-hidden": "true",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    path { d: "M12 3v12" }
+                    path { d: "M7 10l5 5 5-5" }
+                    path { d: "M4 17v3h16v-3" }
+                }
+            }
+            if show_input {
                 form {
-                    class: "rack-form",
+                    class: "rack rack-typing",
                     onsubmit: move |event| {
                         event.prevent_default();
-                        let text: String = draft.read().split_whitespace().collect::<String>().to_uppercase();
-                        rack.set(text);
-                        editing.set(false);
-                        state.generate();
+                        typing.set(false);
+                        if state.can_act() && !state.engine_busy() {
+                            state.generate();
+                        }
                     },
                     input {
+                        id: "rack-input",
                         class: "mono",
+                        "aria-label": "Rack",
                         autocomplete: "off",
                         spellcheck: "false",
-                        "aria-label": "Rack",
-                        placeholder: "AEINRST or ?",
-                        value: "{draft}",
-                        autofocus: true,
-                        oninput: move |event| draft.set(event.value()),
+                        title: "The rack: letters, ? for a blank. Enter generates its moves.",
+                        value: "{rack}",
+                        onmounted: move |element| async move {
+                            // Opened to type in: the box takes the keys.
+                            if *typing.peek() {
+                                let _ = element.data().set_focus(true).await;
+                            }
+                        },
+                        onfocus: move |_| typing.set(true),
+                        onblur: move |_| typing.set(false),
+                        // Left and right go to the event before and the next.
+                        onkeydown: move |event| {
+                            match event.key() {
+                                Key::Escape => typing.set(false),
+                                Key::ArrowLeft | Key::ArrowRight
+                                    if !event.modifiers().shift() && !event.modifiers().ctrl() && !event.modifiers().alt() =>
+                                {
+                                    event.prevent_default();
+                                    state.step_event(event.key() == Key::ArrowRight);
+                                }
+                                _ => {}
+                            }
+                        },
+                        // A rack holds seven tiles: more are cut, in the box too.
+                        oninput: move |event| {
+                            let (text, cut) = crate::entry::limit_rack(&event.value());
+                            state.edit_rack(&text);
+                            if cut {
+                                let shown = state.rack.peek().clone();
+                                document::eval(&format!(
+                                    "const box = document.getElementById('rack-input'); if (box) {{ box.value = {}; }}",
+                                    serde_json::to_string(&shown).unwrap_or_default()
+                                ));
+                                state.note(format!("A rack holds {} tiles.", crate::entry::RACK_TILES));
+                            }
+                        },
                     }
-                    button { class: "primary", r#type: "submit", "Set" }
-                    button { r#type: "button", onclick: move |_| editing.set(false), "Cancel" }
                 }
             } else {
-                div { class: "rack", "aria-label": "Rack",
-                    if rack.read().is_empty() {
-                        span { class: "muted small", "Unknown — set it to analyse" }
-                    }
+                div {
+                    class: "rack",
+                    role: "group",
+                    "aria-label": "Rack tiles",
+                    title: "Double-click to type the rack",
+                    ondoubleclick: move |_| typing.set(true),
                     for (index, letter) in letters.iter().enumerate() {
                         {
                             let blank = letter == "?";
@@ -87,33 +176,168 @@ pub fn RackBar() -> Element {
                                     "aria-pressed": is_held,
                                     "data-rack-index": "{index}",
                                     onclick: move |_| state.tap_rack_tile(tapped.clone()),
+                                    // Alt+Left and Alt+Right move the tile.
+                                    onkeydown: move |event| {
+                                        let step = match event.key() {
+                                            Key::ArrowLeft if event.modifiers().alt() => index.checked_sub(1),
+                                            Key::ArrowRight if event.modifiers().alt() => Some(index + 2),
+                                            _ => return,
+                                        };
+                                        event.prevent_default();
+                                        if let Some(to) = step.and_then(|slot| state.move_rack_tile(index, slot)) {
+                                            focus_rack_tile(to);
+                                        }
+                                    },
                                     // Named in words; the tile's face is hidden.
                                     span { class: "visually-hidden",
-                                        if blank { "Blank" } else { "{letter}, {value} points" }
+                                        if blank {
+                                            "Blank"
+                                        } else {
+                                            "{letter}, {value} points"
+                                        }
                                     }
-                                    span { class: "letter", "aria-hidden": "true", "{letter}" }
+                                    // A blank tile shows blank, as it is.
+                                    span { class: "letter", "aria-hidden": "true",
+                                        if !blank { "{letter}" }
+                                    }
                                     span { class: "value", "aria-hidden": "true", "{value}" }
                                 }
                             }
                         }
                     }
                 }
-                span { class: "spacer" }
-                button {
-                    disabled: ended,
-                    onclick: move |_| {
-                        draft.set(rack.read().clone());
-                        editing.set(true);
-                    },
-                    "Set rack"
+            }
+            button {
+                class: "icon-button",
+                title: "Shuffle (Ctrl+J); Ctrl+K sorts",
+                "aria-label": "Shuffle",
+                disabled: letters.len() < 2,
+                onclick: move |_| state.shuffle_rack(),
+                svg {
+                    view_box: "0 0 24 24",
+                    width: "22",
+                    height: "22",
+                    "aria-hidden": "true",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    path { d: "M16 3h5v5" }
+                    path { d: "M4 20L21 3" }
+                    path { d: "M21 16v5h-5" }
+                    path { d: "M15 15l6 6" }
+                    path { d: "M4 4l5 5" }
                 }
-                button {
-                    disabled: letters.len() < 2,
-                    onclick: move |_| {
-                        next_seed(state.shuffle_seed);
-                    },
-                    "Shuffle"
+            }
+            button {
+                class: "icon-button",
+                title: "Draw a random rack (Ctrl+R)",
+                "aria-label": "Draw a random rack",
+                disabled: !state.can_draw_rack(),
+                onclick: move |_| state.draw_random_rack(),
+                svg {
+                    view_box: "0 0 24 24",
+                    width: "22",
+                    height: "22",
+                    "aria-hidden": "true",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    rect {
+                        x: "3.5",
+                        y: "3.5",
+                        width: "17",
+                        height: "17",
+                        rx: "3.5",
+                    }
+                    circle {
+                        cx: "8.5",
+                        cy: "8.5",
+                        r: "1.2",
+                        fill: "currentColor",
+                    }
+                    circle {
+                        cx: "12",
+                        cy: "12",
+                        r: "1.2",
+                        fill: "currentColor",
+                    }
+                    circle {
+                        cx: "15.5",
+                        cy: "15.5",
+                        r: "1.2",
+                        fill: "currentColor",
+                    }
                 }
+            }
+            button {
+                class: "icon-button",
+                title: "Type the rack",
+                "aria-label": "Type the rack",
+                "aria-pressed": show_input,
+                disabled: ended,
+                onclick: move |_| {
+                    let open = *typing.read();
+                    typing.set(!open);
+                },
+                svg {
+                    view_box: "0 0 24 24",
+                    width: "20",
+                    height: "20",
+                    "aria-hidden": "true",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    path { d: "M4 20h4L19 9l-4-4L4 16v4z" }
+                    path { d: "M13.5 6.5l4 4" }
+                }
+            }
+        }
+    }
+}
+
+/// The move typed, and Add Move: at the foot of the Moves tab.
+#[component]
+pub fn MoveBox() -> Element {
+    let state = use_context::<AppState>();
+    let mut move_text = state.move_text;
+    let ended = game_over_here(&state);
+    let typed = !move_text.read().trim().is_empty();
+    rsx! {
+        form {
+            class: "entry-row",
+            // Enter, or Add Move, puts the move in the move list; Ctrl+Enter
+            // commits it (assets/shortcuts.js).
+            onsubmit: move |event| {
+                event.prevent_default();
+                state.add_typed_move();
+            },
+            input {
+                id: "move",
+                class: "mono",
+                "aria-label": "Move",
+                autocomplete: "off",
+                spellcheck: "false",
+                title: "A move: position and word (8D RETAINS), \"exch\" and tiles, or \"pass\". Enter adds it to the list; Ctrl+Enter commits it.",
+                value: "{move_text}",
+                disabled: ended,
+                oninput: move |event| {
+                    // Typing the move replaces one put on the board.
+                    state.clear_draft();
+                    move_text.set(event.value());
+                },
+            }
+            button {
+                class: "primary commit",
+                r#type: "submit",
+                disabled: ended || !typed || state.engine_busy(),
+                title: "Add this move to the list (Enter); Ctrl+Enter commits it",
+                "Add Move"
             }
         }
     }

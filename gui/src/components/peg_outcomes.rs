@@ -1,5 +1,5 @@
 //! A pre-endgame play's draw outcomes (D18): for each order the bag can be
-//! drawn in, the mover's final margin, how many of the possible draws go
+//! drawn in, the mover's final spread, how many of the possible draws go
 //! that way, and the line. Draws that only differ in order within a block
 //! are grouped, as the current web UI groups them.
 
@@ -8,8 +8,8 @@ use dioxus::prelude::*;
 use magpie_client::types::{PegOutcome, PegOutcomes};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Rows per page.
-const PAGE_ROWS: usize = 8;
+/// The draws shown before Show all.
+const FIRST_ROWS: usize = 8;
 
 /// Outcomes grouped: the draw sequence in blocks (`/` between them;
 /// letters within a block in any order), the margin, how many draws, and
@@ -132,24 +132,40 @@ fn factor(sequences: &[String]) -> Vec<Form> {
 
 /// Groups draws with the same tiles drawn, margin and line.
 pub fn group_outcomes(rows: &[PegOutcome]) -> Vec<GroupedOutcome> {
-    // (drawn, remaining multiset, margin, line) -> weight by remaining order
-    let mut groups: BTreeMap<(String, String, i32, String), BTreeMap<String, i64>> =
-        BTreeMap::new();
-    for row in rows {
-        let key = (
-            sorted_letters(&row.drawn),
-            sorted_letters(&row.remaining),
-            row.margin,
-            row.pv.clone(),
-        );
+    group_draws(rows.iter().map(|row| {
+        (
+            row.drawn.as_str(),
+            row.remaining.as_str(),
+            row.weight,
+            (row.margin, row.pv.clone()),
+        )
+    }))
+    .into_iter()
+    .map(|(sequence, weight, (margin, pv))| GroupedOutcome {
+        sequence,
+        margin,
+        weight,
+        pv,
+    })
+    .collect()
+}
+
+/// Groups draws with the same tiles drawn and the same `key`, writing each
+/// group's draw orders as blocks: (sequence, weight, key).
+fn group_draws<'a, K: Ord + Clone>(
+    rows: impl Iterator<Item = (&'a str, &'a str, i64, K)>,
+) -> Vec<(String, i64, K)> {
+    // (drawn, remaining multiset, key) -> weight by remaining order
+    let mut groups: BTreeMap<(String, String, K), BTreeMap<String, i64>> = BTreeMap::new();
+    for (drawn, remaining, weight, key) in rows {
         *groups
-            .entry(key)
+            .entry((sorted_letters(drawn), sorted_letters(remaining), key))
             .or_default()
-            .entry(row.remaining.clone())
-            .or_default() += row.weight;
+            .entry(remaining.to_string())
+            .or_default() += weight;
     }
     let mut grouped = Vec::new();
-    for ((drawn, _, margin, pv), weights) in groups {
+    for ((drawn, _, key), weights) in groups {
         let orders: Vec<String> = weights.keys().cloned().collect();
         for form in factor(&orders) {
             let mut blocks = vec![drawn.clone()];
@@ -164,52 +180,42 @@ pub fn group_outcomes(rows: &[PegOutcome]) -> Vec<GroupedOutcome> {
                 .iter()
                 .map(|sequence| weights.get(sequence).copied().unwrap_or(0))
                 .sum();
-            grouped.push(GroupedOutcome {
-                sequence,
-                margin,
-                weight,
-                pv: pv.clone(),
-            });
+            grouped.push((sequence, weight, key.clone()));
         }
     }
     grouped
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Sort {
-    BestFirst,
-    WorstFirst,
-    MostFrequent,
-    LeastFrequent,
-}
-
-fn sort_outcomes(rows: &mut [GroupedOutcome], sort: Sort) {
+/// Sorts the draws best first for the player to move: by spread, then
+/// the likelier first, then by their draws.
+fn sort_outcomes(rows: &mut [GroupedOutcome]) {
     rows.sort_by(|first, second| {
-        let by_result = second
+        second
             .margin
             .cmp(&first.margin)
-            .then(second.weight.cmp(&first.weight));
-        let by_weight = second
-            .weight
-            .cmp(&first.weight)
-            .then(second.margin.cmp(&first.margin));
-        let order = match sort {
-            Sort::BestFirst => by_result,
-            Sort::WorstFirst => by_result.reverse(),
-            Sort::MostFrequent => by_weight,
-            Sort::LeastFrequent => by_weight.reverse(),
-        };
-        order.then_with(|| first.sequence.cmp(&second.sequence))
+            .then(second.weight.cmp(&first.weight))
+            .then_with(|| first.sequence.cmp(&second.sequence))
     });
 }
 
-/// The draw outcomes of the pre-endgame play selected, from the last solve
-/// (an earlier run's saved results have none).
+/// A draw's line, a move a cell.
+fn line_moves(pv: &str) -> Vec<String> {
+    pv.split(" → ")
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The draw outcomes of a pre-endgame play, from the last solve (an
+/// earlier run's saved results have none, nor has a play `cut` short):
+/// each draw's tiles, the spread it ends with, how many of the possible
+/// draws go that way, and its line, the moves in columns across the draws.
+/// The best draws show first, and the rest on Show all.
 #[component]
-pub fn PegOutcomesView(move_text: String) -> Element {
+pub fn PegOutcomesView(move_text: String, cut: bool) -> Element {
     let state = use_context::<AppState>();
-    let mut sort = use_signal(|| Sort::BestFirst);
-    let mut page = use_signal(|| 0usize);
+    let mut show_all = use_signal(|| false);
     // Fetched again as the solve deepens or ends.
     let progress = use_memo(move || {
         let sim = state.sim.read();
@@ -223,106 +229,76 @@ pub fn PegOutcomesView(move_text: String) -> Element {
         let engine = state.engine.peek().clone();
         async move { engine?.peg_outcomes(&query).await.ok().flatten() }
     });
-    let Some(Some(outcomes)) = outcomes.read().clone() else {
-        return rsx! {};
+    let fetched = outcomes.read().clone();
+    let Some(fetched) = fetched else {
+        return rsx! {
+            div { class: "peg-outcomes muted small", role: "status", "Finding the draws…" }
+        };
     };
-    let PegOutcomes { depth, rows } = outcomes;
+    let rows = fetched
+        .map(|PegOutcomes { rows, .. }| rows)
+        .unwrap_or_default();
+    if rows.is_empty() {
+        let why = if cut {
+            "No draws for this play: the solve cut it short before counting them."
+        } else if state.sim.read().running {
+            "No draws for this play yet: the solve hasn't reached it."
+        } else {
+            "No draws for this play: these results are from an earlier solve. Run again to count them."
+        };
+        return rsx! {
+            div { class: "peg-outcomes muted small", role: "status", "{why}" }
+        };
+    }
     let total: i64 = rows.iter().map(|row| row.weight).sum::<i64>().max(1);
     let mut grouped = group_outcomes(&rows);
-    sort_outcomes(&mut grouped, sort());
-    let pages = grouped.len().div_ceil(PAGE_ROWS).max(1);
-    let current = page().min(pages - 1);
-    let shown: Vec<GroupedOutcome> = grouped
+    sort_outcomes(&mut grouped);
+    let hidden = grouped.len().saturating_sub(FIRST_ROWS);
+    let shown: Vec<(GroupedOutcome, Vec<String>)> = grouped
         .into_iter()
-        .skip(current * PAGE_ROWS)
-        .take(PAGE_ROWS)
+        .take(if show_all() { usize::MAX } else { FIRST_ROWS })
+        .map(|row| {
+            let moves = line_moves(&row.pv);
+            (row, moves)
+        })
         .collect();
-    let has_lines = shown.iter().any(|row| !row.pv.is_empty());
-    let depth_text = if depth > 0 {
-        format!("{depth} moves deep")
-    } else {
-        "a quick first pass".to_string()
-    };
+    let line_cols = shown
+        .iter()
+        .map(|(_, moves)| moves.len())
+        .max()
+        .unwrap_or(0);
     rsx! {
         div { class: "peg-outcomes",
-            div { class: "peg-outcomes-bar",
-                strong { "Draws for {move_text} · {depth_text}" }
-                select {
-                    "aria-label": "Sort draw outcomes",
-                    onchange: move |event| {
-                        sort.set(match event.value().as_str() {
-                            "worst" => Sort::WorstFirst,
-                            "most" => Sort::MostFrequent,
-                            "least" => Sort::LeastFrequent,
-                            _ => Sort::BestFirst,
-                        });
-                        page.set(0);
-                    },
-                    option { value: "best", "Result: best first" }
-                    option { value: "worst", "Result: worst first" }
-                    option { value: "most", "Most frequent first" }
-                    option { value: "least", "Least frequent first" }
-                }
-            }
-            table {
-                thead {
-                    tr {
-                        th { "Draws" }
-                        th { "Result" }
-                        th { class: "num", "Weight" }
-                        if has_lines {
-                            th { "Line" }
-                        }
-                    }
-                }
+            table { "aria-label": "Draws",
                 tbody {
-                    for (index, row) in shown.into_iter().enumerate() {
+                    for (index, (row, moves)) in shown.into_iter().enumerate() {
                         tr { key: "{index}-{row.sequence}",
-                            td { class: "mono", if row.sequence.is_empty() { "—" } else { "{row.sequence}" } }
+                            td { class: "mono", title: "The tiles drawn, in order: / separates the draws, and letters together are drawn in any order",
+                                if row.sequence.is_empty() { "—" } else { "{row.sequence}" }
+                            }
                             td {
-                                class: if row.margin > 0 { "winning" } else if row.margin < 0 { "losing" } else { "" },
-                                if row.margin > 0 {
-                                    "Win {row.margin}"
-                                } else if row.margin < 0 {
-                                    "Loss {-row.margin}"
-                                } else {
-                                    "Tie"
-                                }
+                                class: if row.margin > 0 { "num winning" } else if row.margin < 0 { "num losing" } else { "num" },
+                                title: "The final spread for the player to move",
+                                if row.margin > 0 { "+{row.margin}" } else { "{row.margin}" }
                             }
-                            td { class: "num",
-                                "{row.weight} ({100.0 * row.weight as f64 / total as f64:.1}%)"
+                            td { class: "num", title: "How many of the possible draws go this way",
+                                "{row.weight} / {total} ({100.0 * row.weight as f64 / total as f64:.1}%)"
                             }
-                            if has_lines {
-                                td { class: "mono small",
-                                    if row.pv.is_empty() {
-                                        "—"
-                                    } else {
-                                        details {
-                                            summary { "Show" }
-                                            div { "{row.pv}" }
-                                        }
-                                    }
+                            for column in 0..line_cols {
+                                td { key: "m{column}", class: "mono small line-move",
+                                    "{moves.get(column).cloned().unwrap_or_default()}"
                                 }
                             }
                         }
                     }
                 }
             }
-            div { class: "peg-outcomes-bar muted small",
-                span { "Letters within a block are drawn in any order; / separates the draws. Weight counts the possible draws." }
-                span { class: "pager",
+            if hidden > 0 {
+                div { class: "peg-outcomes-bar",
                     button {
-                        "aria-label": "Previous outcomes",
-                        disabled: current == 0,
-                        onclick: move |_| page.set(current.saturating_sub(1)),
-                        "←"
-                    }
-                    " {current + 1} / {pages} "
-                    button {
-                        "aria-label": "Next outcomes",
-                        disabled: current + 1 >= pages,
-                        onclick: move |_| page.set(current + 1),
-                        "→"
+                        class: "quiet",
+                        onclick: move |_| show_all.toggle(),
+                        if show_all() { "Show fewer" } else { "Show all" }
                     }
                 }
             }
@@ -353,7 +329,7 @@ mod tests {
             outcome("I", "AB", -3),
         ];
         let mut grouped = group_outcomes(&rows);
-        sort_outcomes(&mut grouped, Sort::BestFirst);
+        sort_outcomes(&mut grouped);
         assert_eq!(
             grouped,
             [
@@ -370,6 +346,10 @@ mod tests {
                     pv: String::new()
                 },
             ]
+        );
+        assert_eq!(
+            line_moves("8D WORD → 9E (pass) → "),
+            ["8D WORD", "9E (pass)"]
         );
     }
 }

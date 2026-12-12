@@ -80,6 +80,19 @@ pub struct DownloadStatus {
     pub download_error: Option<String>,
 }
 
+/// Where a command line run in the background (`Engine::start_command`)
+/// stands: its status message while it runs, as the command line's
+/// `status` prints it, and its output once it is done.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandStatus {
+    pub running: bool,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub output: Option<String>,
+}
+
 /// How the engine's word map build is going. Its stages are the engine's
 /// (`wmp_build_stage_t`): the word list, words, blanks, double blanks and
 /// indexes, each counted in word-length groups.

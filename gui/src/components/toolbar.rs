@@ -1,86 +1,295 @@
-use crate::state::{AppState, Dialog};
+use crate::state::{AppState, Dialog, SettingsSection};
 use dioxus::prelude::*;
 
-#[component]
-pub fn MenuBar() -> Element {
-    let state = use_context::<AppState>();
-    let mut dialog = state.dialog;
-    rsx! {
-        nav { class: "menubar", "aria-label": "Menu",
-            button { onclick: move |_| dialog.set(Some(Dialog::NewGame)), "New game…" }
-            button { onclick: move |_| dialog.set(Some(Dialog::OpenGcg)), "Open GCG…" }
-            button { onclick: move |_| dialog.set(Some(Dialog::ExportGcg)), "Export GCG…" }
-            button { onclick: move |_| dialog.set(Some(Dialog::Share)), "Share…" }
-            button {
-                disabled: state.editing.read().is_some() || state.play.read().is_some(),
-                title: "Edit the board, racks and scores, and start from there",
-                onclick: move |_| state.start_edit(),
-                "Edit position"
-            }
-            button { onclick: move |_| state.challenge(), "Challenge last move" }
-            button { onclick: move |_| dialog.set(Some(Dialog::Lexicons)), "Lexicons…" }
-            span { class: "spacer" }
-            button { onclick: move |_| dialog.set(Some(Dialog::About)), "About" }
-        }
-    }
+/// A menu's item: its label, the shortcut shown beside it, whether it is
+/// available, and what it does.
+struct Item {
+    label: String,
+    keys: &'static str,
+    enabled: bool,
+    action: Callback<()>,
 }
 
+/// The menu that opens the Settings window, rather than a list.
+const SETTINGS_MENU: &str = "Settings";
+
+/// One row of menus: Game, Settings and Help, then the box a game is
+/// imported from. Moves are made in the Moves tab, and the arrows by the
+/// rack go through the game.
 #[component]
-pub fn Toolbar() -> Element {
+pub fn TopBar() -> Element {
     let state = use_context::<AppState>();
+    let mut open = use_signal(|| None::<&'static str>);
     let mut dialog = state.dialog;
-    // While MAGPIE thinks, its search has the engine (D16).
-    let busy = *state.busy.read() || *state.thinking.read() || state.review.read().is_some();
-    let ready = state.record.read().is_some();
-    let running = state.sim.read().running;
-    let endgame = state.bag_is_empty();
-    let pre_endgame = state.in_pre_endgame();
+    let ready = state.can_act();
     let cursor = *state.cursor.read();
-    let count = state
-        .record
-        .read()
-        .as_ref()
-        .map_or(0, |record| record.event_count());
+    let has_game = state.record.read().is_some();
+    let show = move |opened: Dialog| Callback::new(move |()| dialog.set(Some(opened.clone())));
+    let item = |label: &str, keys: &'static str, enabled: bool, action: Callback<()>| Item {
+        label: label.to_string(),
+        keys,
+        enabled,
+        action,
+    };
+    let mut game_items = vec![
+        item("New game…", "Ctrl+N", true, show(Dialog::NewGame)),
+        item("Open GCG…", "Ctrl+O", true, show(Dialog::OpenGcg)),
+        item(
+            "Save GCG…",
+            "Ctrl+S",
+            has_game,
+            Callback::new(move |()| state.save_gcg()),
+        ),
+        item(
+            "Copy GCG",
+            "",
+            has_game,
+            Callback::new(move |()| state.copy_gcg()),
+        ),
+        item("Share…", "", true, show(Dialog::Share)),
+        item(
+            "Challenge last move",
+            "",
+            ready && cursor > 0,
+            Callback::new(move |()| state.challenge()),
+        ),
+        item("Lexicons…", "", true, show(Dialog::Lexicons)),
+    ];
+    if crate::platform::FOLLOW_WOOGLES {
+        game_items.push(item(
+            "Follow Woogles game…",
+            "",
+            true,
+            show(Dialog::FollowWoogles),
+        ));
+    }
+    if crate::platform::ANNOTATION {
+        game_items.push(item(
+            "Annotation mode…",
+            "",
+            true,
+            show(Dialog::Settings(SettingsSection::Annotation)),
+        ));
+    }
+    if !crate::platform::WEB {
+        game_items.push(item(
+            "Quit",
+            "Ctrl+Q",
+            true,
+            Callback::new(|()| crate::platform::quit()),
+        ));
+    }
+    let help_items = vec![
+        item("Keyboard shortcuts", "", true, show(Dialog::Shortcuts)),
+        item("About MAGPIE", "", true, show(Dialog::About)),
+    ];
+    let menus: Vec<(&'static str, Vec<Item>)> = vec![
+        ("Game", game_items),
+        // The Settings window, rather than items (SETTINGS_MENU).
+        (SETTINGS_MENU, Vec::new()),
+        ("Help", help_items),
+    ];
+    let current = *open.read();
+    let watching = state.annotation.read().watching;
     rsx! {
-        div { class: "toolbar",
-            button { class: "new-game", onclick: move |_| dialog.set(Some(Dialog::NewGame)), "New game" }
-            button { disabled: !ready || busy, onclick: move |_| state.generate(), "Generate choices" }
-            if running {
-                button { class: "primary", onclick: move |_| state.stop(),
-                    if state.review.read().is_some() { "Stop review" } else { "Stop" }
-                }
-            } else {
-                if endgame {
+        nav { class: "topbar", "aria-label": "Menu",
+            if current.is_some() {
+                div { class: "menu-scrim", onclick: move |_| open.set(None) }
+            }
+            for (name, items) in menus {
+                div {
+                    key: "{name}",
+                    class: "menu",
+                    onkeydown: move |event| {
+                        if event.key() == Key::Escape {
+                            event.stop_propagation();
+                            open.set(None);
+                        }
+                    },
                     button {
-                        class: "primary",
-                        disabled: !ready || busy,
-                        title: "The bag is empty: search the endgame exactly",
-                        onclick: move |_| state.solve_endgame(),
-                        "Solve endgame"
+                        class: if current == Some(name) { "menu-button open" } else { "menu-button" },
+                        "aria-haspopup": if name == SETTINGS_MENU { "dialog" } else { "menu" },
+                        "aria-expanded": current == Some(name),
+                        onclick: move |_| {
+                            if name == SETTINGS_MENU {
+                                open.set(None);
+                                dialog.set(Some(Dialog::Settings(SettingsSection::default())));
+                                return;
+                            }
+                            let was = *open.read();
+                            open.set(if was == Some(name) { None } else { Some(name) });
+                        },
+                        // With a menu open, pointing at another opens it, as
+                        // in a desktop menu bar.
+                        onmouseenter: move |_| {
+                            let was = *open.read();
+                            if was.is_some() && was != Some(name) && name != SETTINGS_MENU {
+                                open.set(Some(name));
+                            }
+                        },
+                        "{name}"
                     }
-                } else {
-                    button { class: "primary", disabled: !ready || busy, onclick: move |_| state.simulate(), "Simulate" }
-                    button {
-                        disabled: !ready || busy || cursor == 0,
-                        title: "Infer what the player who just moved kept, from their play",
-                        onclick: move |_| state.infer(),
-                        "Infer"
-                    }
-                    if pre_endgame {
-                        button {
-                            disabled: !ready || busy,
-                            title: "1 to 4 tiles in the bag: solve every order they can be drawn in",
-                            onclick: move |_| state.solve_pre_endgame(),
-                            "Solve pre-endgame"
+                    if current == Some(name) {
+                        div {
+                            class: "menu-list",
+                            role: "menu",
+                            "aria-label": "{name}",
+                            // Focus goes into the menu as it opens, so Tab
+                            // reaches its items and Escape closes it.
+                            tabindex: "-1",
+                            onmounted: move |element| async move {
+                                let _ = element.data().set_focus(true).await;
+                            },
+                            for item in items {
+                                button {
+                                    key: "{item.label}",
+                                    role: "menuitem",
+                                    "aria-label": "{item.label}",
+                                    "aria-keyshortcuts": (!item.keys.is_empty()).then(|| item.keys.replace("Ctrl", "Control")),
+                                    disabled: !item.enabled,
+                                    onclick: move |_| {
+                                        open.set(None);
+                                        item.action.call(());
+                                    },
+                                    span { "{item.label}" }
+                                    span { class: "menu-keys", "aria-hidden": "true", "{item.keys}" }
+                                }
+                            }
                         }
                     }
                 }
             }
-            span { class: "spacer" }
-            button { disabled: busy || cursor == 0, title: "Start", "aria-label": "Start", onclick: move |_| state.visit(0), "«" span { class: "nav-label", " Start" } }
-            button { disabled: busy || cursor == 0, title: "Back", "aria-label": "Back", onclick: move |_| state.visit(cursor.saturating_sub(1)), "◀" span { class: "nav-label", " Back" } }
-            button { disabled: busy || cursor >= count, title: "Forward", "aria-label": "Forward", onclick: move |_| state.visit(cursor + 1), span { class: "nav-label", "Forward " } "▶" }
-            button { disabled: busy || cursor >= count, title: "End", "aria-label": "End", onclick: move |_| state.visit(count), span { class: "nav-label", "End " } "»" }
+            if !crate::platform::WEB {
+                span { class: "topbar-divider", "aria-hidden": "true" }
+                ImportBox {}
+            }
+            crate::live::LiveChip {}
+            // Annotation mode's watch, while it runs.
+            if watching {
+                button {
+                    class: "annotation-chip",
+                    title: "Annotation mode is writing WatchGCG's files as the GCG changes. Open its settings.",
+                    onclick: move |_| dialog.set(Some(Dialog::Settings(SettingsSection::Annotation))),
+                    span { class: "annotation-dot", "aria-hidden": "true" }
+                    "Annotating"
+                }
+            }
+        }
+    }
+}
+
+/// A cross-tables or Woogles game, or a GCG file's link, imported as it is
+/// entered. A failure shows under the box until the text changes.
+#[component]
+fn ImportBox() -> Element {
+    let state = use_context::<AppState>();
+    let mut gcg_error = state.gcg_error;
+    let mut source = use_signal(String::new);
+    let mut sent = use_signal(|| None::<String>);
+    let busy = *state.busy.read();
+    let record = state.record;
+    // The box empties once the game it imported opens.
+    use_effect(move || {
+        let _ = record.read();
+        if sent.peek().is_some() && gcg_error.peek().is_none() && !*state.busy.peek() {
+            sent.set(None);
+            source.set(String::new());
+        }
+    });
+    let failed = sent
+        .read()
+        .is_some()
+        .then(|| gcg_error.read().clone())
+        .flatten();
+    let importing = busy && sent.read().is_some();
+    rsx! {
+        form {
+            class: "import-box",
+            role: "search",
+            "aria-label": "Import a game",
+            onsubmit: move |event| {
+                event.prevent_default();
+                let text = source.read().trim().to_string();
+                if text.is_empty() || *state.busy.peek() {
+                    return;
+                }
+                sent.set(Some(text.clone()));
+                state.import_game(text);
+            },
+            input {
+                r#type: "text",
+                autocomplete: "off",
+                spellcheck: "false",
+                "aria-label": "Game to import",
+                title: "A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. Enter imports it.",
+                placeholder: "Enter a game ID, URL, or CGP",
+                value: "{source}",
+                oninput: move |event| {
+                    source.set(event.value());
+                    if sent.peek().is_some() {
+                        sent.set(None);
+                        gcg_error.set(None);
+                    }
+                },
+            }
+            button {
+                r#type: "submit",
+                disabled: source.read().trim().is_empty() || busy,
+                if importing { "Importing…" } else { "Import" }
+            }
+            if let Some(error) = failed {
+                p { class: "import-error error", role: "alert", "{error}" }
+            }
+        }
+    }
+}
+
+/// Start and Back, left of the rack, or Forward and End, right of it.
+#[component]
+pub fn NavButtons(forward: bool) -> Element {
+    let state = use_context::<AppState>();
+    // Analyze game leaves the turns free to visit (navigate).
+    let blocked = *state.busy.read() || *state.thinking.read();
+    let cursor = *state.cursor.read();
+    let last = state.last_turn();
+    rsx! {
+        if forward {
+            div { class: "nav-bar nav-forward", role: "group", "aria-label": "Later positions",
+                button { disabled: blocked || cursor >= last, title: "Forward (Ctrl+F)", "aria-label": "Forward", onclick: move |_| state.navigate(cursor + 1),
+                    NavIcon { path: "M9 5l7 7-7 7" }
+                }
+                button { disabled: blocked || cursor >= last, title: "Last position (Ctrl+End)", "aria-label": "End", onclick: move |_| state.navigate(last),
+                    NavIcon { path: "M6 5l7 7-7 7M18 5v14" }
+                }
+            }
+        } else {
+            div { class: "nav-bar nav-back", role: "group", "aria-label": "Earlier positions",
+                button { disabled: blocked || cursor == 0, title: "First position (Ctrl+Home)", "aria-label": "Start", onclick: move |_| state.navigate(0),
+                    NavIcon { path: "M18 5l-7 7 7 7M6 5v14" }
+                }
+                button { disabled: blocked || cursor == 0, title: "Back (Ctrl+B)", "aria-label": "Back", onclick: move |_| state.navigate(cursor.saturating_sub(1)),
+                    NavIcon { path: "M15 5l-7 7 7 7" }
+                }
+            }
+        }
+    }
+}
+
+/// A navigation arrow, the same size and weight for each.
+#[component]
+fn NavIcon(path: &'static str) -> Element {
+    rsx! {
+        svg {
+            view_box: "0 0 24 24",
+            width: "18",
+            height: "18",
+            "aria-hidden": "true",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2.4",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: path }
         }
     }
 }

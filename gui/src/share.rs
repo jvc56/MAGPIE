@@ -128,10 +128,10 @@ impl AppState {
                 Ok(record) => {
                     self.play.set(None);
                     self.show_new_record(record, 0);
-                    self.message.set(Some(match link.kind {
-                        ShareKind::Position => "Shared position opened.".into(),
-                        ShareKind::Game => "Shared game opened.".into(),
-                    }));
+                    self.note(match link.kind {
+                        ShareKind::Position => "Shared position opened.",
+                        ShareKind::Game => "Shared game opened.",
+                    });
                 }
                 Err(error) => {
                     self.report(format!("Couldn't open the shared link: {error}"));
@@ -160,5 +160,98 @@ mod tests {
             "15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 EFG/CD 0/0 0 lex CSW24;"
         );
         assert_eq!(with_rack(cgp, ""), cgp);
+    }
+}
+
+impl AppState {
+    /// Saves the game shown as a GCG file: a save dialog on desktop (in the
+    /// folder used last), a download on the web.
+    pub fn save_gcg(self) {
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        let name = gcg_file_name(&record.players, crate::platform::now_ms());
+        spawn_forever(async move {
+            match crate::platform::save_text_file(&name, "gcg", record.gcg).await {
+                Ok(true) => self.note("Saved the game."),
+                Ok(false) => {}
+                Err(error) => self.report(error),
+            }
+        });
+    }
+
+    /// Copies the game shown, as GCG text.
+    pub fn copy_gcg(self) {
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        spawn_forever(async move {
+            if crate::platform::copy_text(record.gcg).await {
+                self.note("Copied the game as GCG.");
+            } else {
+                self.report("Couldn't copy the game.");
+            }
+        });
+    }
+}
+
+/// A GCG file's name: the players' names and the date, as
+/// `Alice-vs-Bob-2026-12-11.gcg`.
+pub fn gcg_file_name(players: &[String], now_ms: f64) -> String {
+    let names: Vec<String> = players
+        .iter()
+        .map(|player| {
+            player
+                .chars()
+                .map(|c| if c.is_alphanumeric() { c } else { '-' })
+                .collect::<String>()
+                .trim_matches('-')
+                .to_string()
+        })
+        .filter(|name| !name.is_empty())
+        .collect();
+    let (year, month, day) = civil_date((now_ms / 86_400_000.0).floor() as i64);
+    let date = format!("{year:04}-{month:02}-{day:02}");
+    if names.is_empty() {
+        format!("game-{date}.gcg")
+    } else {
+        format!("{}-{date}.gcg", names.join("-vs-"))
+    }
+}
+
+/// The year, month and day of a day counted from 1970-01-01 (Howard
+/// Hinnant's civil_from_days).
+fn civil_date(days: i64) -> (i64, u32, u32) {
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * month_index + 2) / 5 + 1) as u32;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    } as u32;
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
+#[cfg(test)]
+mod file_name_tests {
+    use super::*;
+
+    #[test]
+    fn names_carry_the_players_and_the_date() {
+        // 2026-12-11 00:00 UTC.
+        let now = 1_796_947_200_000.0;
+        assert_eq!(civil_date(0), (1970, 1, 1));
+        assert_eq!(
+            gcg_file_name(&["Alice B".into(), "Bob".into()], now),
+            "Alice-B-vs-Bob-2026-12-11.gcg"
+        );
+        assert_eq!(gcg_file_name(&[], now), "game-2026-12-11.gcg");
     }
 }

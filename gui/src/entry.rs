@@ -5,8 +5,53 @@
 
 use crate::state::{AppState, Dialog};
 use dioxus::prelude::*;
-use magpie_client::types::{placement_text, split_letters, Direction};
+use magpie_client::types::{join_letters, placement_text, split_letters, Direction};
 use serde::Deserialize;
+
+/// The tiles a rack holds.
+pub const RACK_TILES: usize = 7;
+
+/// A rack typed as `text`, cut to the tiles a rack holds: a letter, a `?`
+/// or a bracketed multi-character letter is one tile, and spaces are none.
+/// Whether it was cut, too.
+pub fn limit_rack(text: &str) -> (String, bool) {
+    let mut tiles = 0;
+    let mut inside = false;
+    for (at, letter) in text.char_indices() {
+        if letter.is_whitespace() && !inside {
+            continue;
+        }
+        if inside {
+            inside = letter != ']';
+            continue;
+        }
+        if tiles == RACK_TILES {
+            return (text[..at].trim_end().to_string(), true);
+        }
+        tiles += 1;
+        inside = letter == '[';
+    }
+    (text.to_string(), false)
+}
+
+/// `count` different indices below `len` (all of them, when there are
+/// fewer), drawn from `seed`, in increasing order.
+fn random_picks(len: usize, count: usize, seed: u64) -> Vec<usize> {
+    let mut indices: Vec<usize> = (0..len).collect();
+    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let take = count.min(len);
+    for slot in 0..take {
+        // xorshift64
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let pick = slot + (state % (len - slot) as u64) as usize;
+        indices.swap(slot, pick);
+    }
+    let mut picked = indices[..take].to_vec();
+    picked.sort_unstable();
+    picked
+}
 
 /// One end of a drag, as assets/tile-drag.js reports it: a rack tile by
 /// its shown index (or the rack itself, as a target), or a square.
@@ -16,6 +61,9 @@ pub struct DragEnd {
     rack: Option<serde_json::Value>,
     #[serde(default)]
     square: Option<[usize; 2]>,
+    /// A place between rack tiles, as the index of the tile it is before.
+    #[serde(default, rename = "rackSlot")]
+    rack_slot: Option<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -53,7 +101,7 @@ impl DraftTile {
     }
 
     /// The rack tile it came from.
-    fn rack_letter(&self) -> String {
+    pub fn rack_letter(&self) -> String {
         if self.is_blank() {
             "?".into()
         } else {
@@ -128,6 +176,7 @@ impl AppState {
         };
         self.move_text.set(text);
         self.selected.set(None);
+        self.picked.set(Vec::new());
     }
 
     /// Clears the draft, returning its tiles to the rack.
@@ -136,6 +185,81 @@ impl AppState {
         self.held.set(None);
         self.typing.set(None);
         self.blank_pending.set(None);
+    }
+
+    /// Takes every tile put down back to the rack, and empties the move
+    /// box they filled.
+    pub fn return_tiles(self) {
+        self.clear_draft();
+        self.show_draft();
+    }
+
+    /// Types `text` as the rack of the player on turn: a different rack
+    /// ends the analysis of the old one, and takes back any tiles put down.
+    pub fn edit_rack(mut self, text: &str) {
+        let rack: String = text.split_whitespace().collect::<String>().to_uppercase();
+        if *self.rack.read() == rack {
+            return;
+        }
+        self.stop_analysis();
+        self.clear_draft();
+        self.move_text.set(String::new());
+        // A turn with no rack recorded keeps the one typed, for coming back.
+        if self.recorded_rack().is_empty() {
+            if let Some(key) = self.position_key() {
+                if rack.is_empty() {
+                    self.typed_racks.write().remove(&key);
+                } else {
+                    self.typed_racks.write().insert(key, rack.clone());
+                }
+            }
+        }
+        self.rack.set(rack);
+        self.clear_tabs();
+        // Its analysis kept from before, if any.
+        self.restore_saved();
+    }
+
+    /// Whether Draw a random rack can draw: a game not against MAGPIE (whose
+    /// racks come from its own bag), at a turn that takes a move, with its
+    /// tiles known.
+    pub fn can_draw_rack(&self) -> bool {
+        let over = self
+            .record
+            .read()
+            .as_ref()
+            .is_some_and(|record| record.ended && *self.cursor.read() >= record.event_count());
+        self.can_act()
+            && !self.engine_busy()
+            && !over
+            && self.session().is_none()
+            && self.distribution.read().is_some()
+    }
+
+    /// Draws a random rack from the tiles not on the board (the bag and the
+    /// other rack), in alphabetical order; the shown tab then analyzes it.
+    pub fn draw_random_rack(mut self) {
+        if !self.can_draw_rack() {
+            return;
+        }
+        let Some(position) = self.position() else {
+            return;
+        };
+        let Some(distribution) = self.distribution.read().clone() else {
+            return;
+        };
+        let pool: Vec<String> = distribution
+            .unseen(&position, &[])
+            .into_iter()
+            .flat_map(|(letter, count)| std::iter::repeat_n(letter, count as usize))
+            .collect();
+        let seed = u64::from(crate::platform::random_seed());
+        let tiles: Vec<String> = random_picks(pool.len(), RACK_TILES, seed)
+            .into_iter()
+            .map(|index| pool[index].clone())
+            .collect();
+        self.rack_typing.set(false);
+        self.edit_rack(&join_letters(&tiles));
     }
 
     /// Puts down `letter` (a blank's in lower case) on an open square.
@@ -216,9 +340,22 @@ impl AppState {
     }
 
     /// A tile was dragged: from the rack to a square, from square to square,
-    /// or from a square back to the rack.
+    /// from a square back to the rack, or to another place in the rack.
     fn drop_tile(mut self, drop: TileDrop) {
         match (drop.source, drop.target) {
+            (
+                DragEnd {
+                    rack: Some(index), ..
+                },
+                DragEnd {
+                    rack_slot: Some(slot),
+                    ..
+                },
+            ) => {
+                if let Some(index) = index.as_u64() {
+                    self.move_rack_tile(index as usize, slot);
+                }
+            }
             (
                 DragEnd {
                     rack: Some(index), ..
@@ -344,8 +481,10 @@ impl AppState {
                 }
                 true
             }
+            // Enter lists the move put down in Moves; Ctrl+Enter commits
+            // it (assets/shortcuts.js).
             "Enter" => {
-                self.commit();
+                self.add_typed_move();
                 true
             }
             _ => self.type_letter(key),
@@ -411,5 +550,37 @@ impl AppState {
                     .collect()
             })
             .unwrap_or_else(|| split_letters("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_rack_holds_seven_tiles() {
+        assert_eq!(limit_rack("AEINRST"), ("AEINRST".to_string(), false));
+        assert_eq!(limit_rack("AEINRSTU"), ("AEINRST".to_string(), true));
+        assert_eq!(
+            limit_rack("A B C D E F ? G"),
+            ("A B C D E F ?".to_string(), true)
+        );
+        assert_eq!(limit_rack("[CH]ABCDEF"), ("[CH]ABCDEF".to_string(), false));
+        assert_eq!(limit_rack("[CH]ABCDEFG"), ("[CH]ABCDEF".to_string(), true));
+    }
+
+    use super::{limit_rack, random_picks};
+
+    #[test]
+    fn random_picks_are_distinct_sorted_and_in_range() {
+        for seed in 0..200 {
+            let picks = random_picks(20, 7, seed);
+            assert_eq!(picks.len(), 7);
+            assert!(picks.windows(2).all(|pair| pair[0] < pair[1]));
+            assert!(picks.iter().all(|&index| index < 20));
+        }
+        // Fewer tiles than a rack: all of them.
+        assert_eq!(random_picks(3, 7, 5), vec![0, 1, 2]);
+        assert!(random_picks(0, 7, 5).is_empty());
+        // Different seeds, different racks.
+        assert_ne!(random_picks(100, 7, 1), random_picks(100, 7, 2));
     }
 }

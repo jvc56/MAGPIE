@@ -111,6 +111,10 @@ impl MockTransport {
                 play["simEquity"] = json!(18.0 - rank as f64 * 3.0);
                 play["simEquityError"] = json!(1.5);
                 play["rollouts"] = json!(iterations / 4);
+                play["plies"] = json!([
+                    {"score": 34.0 - rank as f64, "bingo": 12.0},
+                    {"score": 30.0 + rank as f64, "bingo": 9.0 + rank as f64}
+                ]);
                 play
             })
             .collect();
@@ -156,11 +160,15 @@ impl MockTransport {
             "hello" => json!({"protocol": magpie_types::PROTOCOL_VERSION, "version": "mock"}),
             "configure" | "pause" => json!({}),
             "pegOutcomes" => json!({"outcomes": null}),
+            "heatMap" => json!({"heatMap": null}),
             "download" => json!({"started": true}),
             "downloadStatus" => {
                 json!({"filesDone": 0, "files": 0, "bytesDone": 0, "bytes": 0, "finished": true})
             }
-            "cancelDownload" | "cancelWordmap" => json!({}),
+            "cancelDownload" | "cancelWordmap" | "commandStop" => json!({}),
+            "command" if request["background"].as_bool() == Some(true) => json!({"started": true}),
+            "command" => json!({"output": ""}),
+            "commandStatus" => json!({"running": false, "status": "", "output": ""}),
             "buildWordmap" | "checkReleases" => json!({"started": true}),
             "releaseCheckStatus" => json!({"finished": true, "releases": []}),
             "wordmapStatus" => {
@@ -172,11 +180,21 @@ impl MockTransport {
                 {"name": "NWL23", "distribution": "english", "hasWordmap": false, "wordmapSupported": true},
             ]}),
             "distribution" => json!({"name": "english", "letters": english_letters()}),
+            "fetchGcg" => json!({"gcg": MOCK_GCG}),
             "gcgHeader" => json!({"lexicon": "CSW24", "lexiconFromHeader": true, "players": [
                 {"nickname": "alice", "name": "Alice"}, {"nickname": "bob", "name": "Bob"}]}),
             "game" => json!({"result": {"index": 2, "warning": "", "score": 0, "gcg": MOCK_GCG,
                 "players": ["Alice", "Bob"], "ended": false, "positions": mock_positions()}}),
-            "generate" => json!({"rack": "EGLNORT", "moves": mock_moves()}),
+            "generate" => match request["move"].as_str() {
+                // The typed move is taken to be the best one, and no phony.
+                Some(_) => {
+                    let mut typed = mock_moves()[0].clone();
+                    typed["phonies"] = json!([]);
+                    json!({"rack": "EGLNORT", "moves": mock_moves(), "typed": typed})
+                }
+                None => json!({"rack": "EGLNORT", "moves": mock_moves()}),
+            },
+            "threats" => json!({"moves": mock_moves()}),
             "analyze" => {
                 self.start_sim(id, request["iterations"].as_u64().unwrap_or(0));
                 json!({"started": true})

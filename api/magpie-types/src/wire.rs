@@ -65,8 +65,28 @@ pub enum Request {
         gcg: String,
         fallback_lexicon: String,
     },
+    /// A game's GCG from where the command line's `load` takes one: a
+    /// cross-tables or woogles.io game id or URL, a GCG's URL, or a file.
+    /// Desktop only: the web engine makes no downloads.
+    FetchGcg {
+        source: String,
+    },
     #[serde(rename_all = "camelCase")]
     Generate {
+        gcg: String,
+        lexicon: String,
+        event_index: usize,
+        rack: String,
+        count: u32,
+        /// A typed move, phony or not, to reply about as `typed`, or
+        /// `typedError` when it isn't one.
+        #[serde(rename = "move", default, skip_serializing_if = "Option::is_none")]
+        typed: Option<String>,
+    },
+    /// The opponent's highest-scoring plays from the tiles the player on
+    /// turn can't see.
+    #[serde(rename_all = "camelCase")]
+    Threats {
         gcg: String,
         lexicon: String,
         event_index: usize,
@@ -93,6 +113,9 @@ pub enum Request {
         /// A sim's: whether `seconds` counts the inference before it.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         time_limit_includes_inference: bool,
+        /// A sim's: whether to keep its plays' heat maps.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        heat_map: bool,
         /// The move played here, in review.
         #[serde(skip_serializing_if = "Option::is_none")]
         played: Option<String>,
@@ -106,6 +129,14 @@ pub enum Request {
         outcomes: Option<bool>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         resume: bool,
+        /// More MAGPIE settings (`EngineOptions`).
+        #[serde(skip_serializing_if = "crate::EngineOptions::is_empty")]
+        options: crate::EngineOptions,
+    },
+    /// A sim play's heat maps, by the play's `ucgi`.
+    HeatMap {
+        #[serde(rename = "move")]
+        mv: String,
     },
     /// One move's draw outcomes in the last pre-endgame solve.
     PegOutcomes {
@@ -145,6 +176,15 @@ pub enum Request {
         text: String,
         profile: u32,
     },
+    /// Runs a command line as the command line program runs it, on an
+    /// engine handle of its own; in the background with `background`.
+    Command {
+        line: String,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        background: bool,
+    },
+    CommandStatus,
+    CommandStop,
     Stop,
     Pause {
         paused: bool,
@@ -239,6 +279,8 @@ pub struct WireEvent {
     #[serde(default)]
     pub status: String,
     #[serde(default)]
+    pub elapsed: f64,
+    #[serde(default)]
     pub lines: Vec<EndgameLine>,
     #[serde(default)]
     pub played: Option<EndgameLine>,
@@ -262,6 +304,7 @@ impl WireEvent {
         let endgame = (self.kind == "endgame").then_some(EndgameStatus {
             depth: self.depth,
             status: self.status,
+            elapsed: self.elapsed,
             lines: self.lines,
             played: self.played,
         });
@@ -337,6 +380,8 @@ struct WireGameResult {
     players: Vec<String>,
     #[serde(default)]
     ended: bool,
+    #[serde(default, rename = "playedOut")]
+    played_out: bool,
     #[serde(default)]
     positions: Vec<PositionSnapshot>,
 }
@@ -356,6 +401,7 @@ pub fn game_update(body: &Value, lexicon: &str) -> Result<GameUpdate, EngineErro
             players.next().unwrap_or_default(),
         ],
         ended: result.ended,
+        played_out: result.played_out,
         positions: result.positions,
     };
     Ok(GameUpdate {

@@ -46,9 +46,9 @@ pub fn run(mut state: AppState) {
                 PageEvent::Visible => state.resume_after_hidden_tab(),
                 PageEvent::Resumed => {
                     if crate::platform::WEB {
-                        state.message.set(Some(
-                            "The browser paused this tab while it was hidden. Analysis carries on from where it was.".into(),
-                        ));
+                        state.note(
+                            "The browser paused this tab while it was hidden. Analysis carries on from where it was.",
+                        );
                     }
                 }
             }
@@ -79,7 +79,7 @@ while (true) {
 pub fn keep_awake(state: AppState) {
     let eval = use_hook(|| document::eval(WAKE_LOCK));
     use_effect(move || {
-        let running = state.sim.read().running && !state.sim.read().paused;
+        let running = state.running_status().is_some_and(|sim| !sim.paused);
         let _ = eval.send(running);
     });
 }

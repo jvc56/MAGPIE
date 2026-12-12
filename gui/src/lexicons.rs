@@ -141,7 +141,18 @@ impl AppState {
         if crate::platform::WEB && self.settings.read().web_wordmaps {
             config.budget.wordmap = magpie_client::types::TablePolicy::Auto;
         }
+        let threads = self.settings.read().threads;
+        if threads > 0 {
+            config.budget.threads = threads;
+        }
         config
+    }
+
+    /// Sets how many threads the engine uses (0: the device's budget), in
+    /// the running engine too.
+    pub fn set_threads(mut self, threads: u32) {
+        self.settings.write().threads = threads;
+        self.reconfigure();
     }
 
     /// Turns the browser's word maps on or off (D3), in the running engine
@@ -299,7 +310,7 @@ impl AppState {
                     if let Some(first) = ready.get_mut(0..1) {
                         first.make_ascii_uppercase();
                     }
-                    self.report(format!("{ready} is ready."));
+                    self.note(format!("{ready} is ready."));
                 }
                 Err(error) => self.report(format!("Couldn't download {name}: {error}")),
             }
@@ -371,7 +382,7 @@ impl AppState {
                         }
                     }
                     self.refresh_lexica().await;
-                    self.report(format!("The {name} {what} is ready."));
+                    self.note(format!("The {name} {what} is ready."));
                 }
                 Err(error) => self.report(format!("Couldn't build the {name} {what}: {error}")),
             }
@@ -390,6 +401,56 @@ impl AppState {
         spawn_forever(async move {
             let _ = engine.cancel_download().await;
         });
+    }
+
+    /// Imports an opening book from a file the user chooses, a `.obk` or
+    /// `.obk.gz`, for a lexicon MAGPIE has (desktop; PLAN.md Phase 6).
+    pub fn import_book(mut self) {
+        spawn_forever(async move {
+            let Some(path) = crate::platform::annotate::pick_path(false, &["obk", "gz"]).await
+            else {
+                return;
+            };
+            let known: Vec<String> = self
+                .lexica
+                .peek()
+                .iter()
+                .map(|lexicon| lexicon.name.clone())
+                .collect();
+            self.book_import.set(true);
+            let result = crate::platform::books::import_book(path, move |header| {
+                if known.contains(&header.lexicon) {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "This opening book is for {0}. Download {0} first.",
+                        header.lexicon
+                    ))
+                }
+            })
+            .await;
+            self.book_import.set(false);
+            match result {
+                Ok(header) => {
+                    self.refresh_lexica().await;
+                    self.note(format!("Imported the {} opening book.", header.lexicon));
+                }
+                Err(error) => self.report(error),
+            }
+        });
+    }
+
+    /// Removes a lexicon's opening book from the user data folder.
+    pub fn remove_book(self, lexicon: String) {
+        match crate::platform::books::remove_book(&lexicon) {
+            Ok(()) => {
+                spawn_forever(async move {
+                    self.refresh_lexica().await;
+                    self.note(format!("Removed the {lexicon} opening book."));
+                });
+            }
+            Err(error) => self.report(error),
+        }
     }
 
     /// Lists the lexica the engine has data for again, and starts a game if

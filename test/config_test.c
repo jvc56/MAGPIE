@@ -2548,6 +2548,17 @@ void test_config_export(void) {
   assert_config_exec_status(config, "ex", ERROR_STATUS_EXPORT_NO_GAME_EVENTS);
   assert_config_exec_status(config, "p1 Alice A", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "p2 Bob B", ERROR_STATUS_SUCCESS);
+  // A GCG can't hold two players with the same name or nickname.
+  assert_config_exec_status(config, "p2 Alice A",
+                            ERROR_STATUS_DUPLICATE_PLAYER_NAMES);
+  assert_config_exec_status(config, "p1 Bob_B",
+                            ERROR_STATUS_DUPLICATE_PLAYER_NAMES);
+  assert_strings_equal(
+      game_history_player_get_name(config_get_game_history(config), 0),
+      "Alice A");
+  assert_strings_equal(
+      game_history_player_get_name(config_get_game_history(config), 1),
+      "Bob B");
   assert_config_exec_status(config, "ex", ERROR_STATUS_EXPORT_NO_GAME_EVENTS);
 
   assert_config_exec_status(config, "rack ABCDEFG", ERROR_STATUS_SUCCESS);

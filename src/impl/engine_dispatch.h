@@ -29,7 +29,14 @@
 //              cgp, seed, player, challengeRule -> result (the game's record,
 //              positions and players, as the wasm page's game actions return)
 //   gcgHeader  gcg, fallbackLexicon -> lexicon, lexiconFromHeader, players
-//   generate   gcg, lexicon, eventIndex, rack, count -> moves, rack
+//   fetchGcg   source (as `load` takes: a cross-tables or woogles.io id or
+//              URL, a GCG's URL, or a file) -> gcg
+//   generate   gcg, lexicon, eventIndex, rack, count, move (optional: a typed
+//              move, phony or not) -> moves, rack, and with move: typed
+//              (the move's fields and the phonies it forms) or typedError
+//   threats    gcg, lexicon, eventIndex, rack, count -> moves: the opponent's
+//              highest-scoring plays from the tiles the player on turn
+//              can't see, as the command line's threats finds them
 //   analyze    kind "sim": gcg, lexicon, eventIndex, rack, plies, iterations,
 //              numPlays, seconds, seed (0 iterations or seconds: no limit),
 //              inference (whether to infer first; configure's setting when
@@ -45,10 +52,13 @@
 //              before it; needs no rack);
 //              a sim, endgame or peg also takes played ("8D RETAINS", "ex
 //              ABC" or "pass", played-through tiles written as letters): the
-//              move played there, kept a candidate to the end
+//              move played there, kept a candidate to the end; an endgame
+//              or peg also takes moves (the only root moves it ranks,
+//              instead of every move; played is then ignored)
 //              A sim's "timeLimitIncludesInference": true makes "seconds"
 //              count the inference before it (-tliminfer); its snapshots
-//              give "inferenceSeconds".
+//              give "inferenceSeconds". A sim's "heatMap": true keeps
+//              its plays' heat maps (-useheatmap), which heatMap reads.
 //              -> started, or queued when an
 //              analysis is running: that one is stopped, and this one starts
 //              once it finishes (replacing any request already queued)
@@ -56,6 +66,12 @@
 //   pegOutcomes move (as a play's "move" field) -> outcomes: that move's
 //              draw outcomes in the last pre-endgame solve, {depth, rows:
 //              [drawn, remaining, weight, margin, pv]}, or null
+//   heatMap    move (as a play's "ucgi" field) -> heatMap: the sim's heat
+//              maps for that play, {dim, rollouts, plies: [{moves, all,
+//              bingo}]}: the moves the ply counted (fewer than the
+//              rollouts), and dim * dim counts row by row of the squares
+//              those moves (all, or bingos) put tiles on; null when the sim
+//              kept none. Reads a running sim, as poll does.
 //   xs         operation (encodePosition, decodePosition, encodeGame or
 //              decodeGame), text (a CGP, GCG or link token), profile (1 ranks
 //              by CSW24, 2 by NWL23, 0 needs no files but makes longer
@@ -85,6 +101,16 @@
 //              API) on its own thread, for the app's update check (D37)
 //   releaseCheckStatus -> finished, releases? (the list as it came),
 //              checkError? (nothing when there has been no check)
+//   command    line, background -> output, error?: runs a command line as
+//              the command line program runs it, its output formatted for
+//              display, on a handle of its own (made on first use) that never
+//              touches the game or analysis above. With background true, it
+//              starts the command and replies started, and commandStatus
+//              follows it. One at a time.
+//   commandStatus -> running, status (its status message, as the command
+//              line's status prints it), and once it is done, output and
+//              error?
+//   commandStop -> {}: the command running stops
 //   pause      paused -> paused (false when nothing runs). A sim, endgame,
 //              pre-endgame solve or inference pauses in place: its workers
 //              stop at their next checkpoint and keep their results; a stop or
@@ -97,10 +123,16 @@
 //   {event: "finished", id, kind, stopped, valid, error?, ...results}
 //   A sim's results: iterations, seconds, plays: [move fields, winPct,
 //   winPctError, simEquity, simEquityError, rollouts]. An endgame's: depth,
-//   seconds, status, lines: [{value, exact, moves: [move fields, player,
-//   opponentRack and rackPoints on the move that ends the game]}], its best
-//   line so far while it runs, its best lines once done, and played: the
-//   played move's line, once the solve has valued it. A pre-endgame
+//   seconds (the search's), elapsed (the analysis's, which goes on while the
+//   lines after the best are solved), status, lines: [{value, exact, depth
+//   (the search depth that valued it), provisional (true while the search
+//   may change it), moves: [move fields,
+//   player, opponentRack and rackPoints on the move that ends the game]}]:
+//   while it runs, its best line so far and, with -etopk above 1, the rest
+//   of the ranking at the last depth it completed; once searched, its best
+//   lines, each as it is solved, then the ranking's provisional rest until
+//   the finished event; and played: the played move's line, once the solve
+//   has valued it. A pre-endgame
 //   solve's: seconds, stage, depth, completed, total, done, plays: [move
 //   fields, winPct, spread (null when unknown), wins, ties, losses (wins null
 //   when cut short), depth, cut], the current stage's then the last stage's.

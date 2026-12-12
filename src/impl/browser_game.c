@@ -239,8 +239,12 @@ static void write_game_result(const Config *config, Game *live_game,
   const bool ended = end_reason != GAME_END_REASON_NONE &&
                      (end_reason != GAME_END_REASON_STANDARD ||
                       final_points_recorded || !any_tile_placement);
-  string_builder_add_formatted_string(result, "],\"ended\":%s,\"positions\":[",
-                                      ended ? "true" : "false");
+  // The last play went out, its rack points not yet recorded: the game is
+  // over unless the play is challenged off.
+  const bool played_out = end_reason == GAME_END_REASON_STANDARD && !ended;
+  string_builder_add_formatted_string(
+      result, "],\"ended\":%s,\"playedOut\":%s,\"positions\":[",
+      ended ? "true" : "false", played_out ? "true" : "false");
   SnapshotWriter writer = {.result = result, .live_game = live_game};
   game_replay_history(game_history, game, write_snapshot, &writer, error_stack);
   string_builder_add_string(result, "]}");
@@ -392,6 +396,12 @@ static Game *live_challenge(Config *config, const char *cgp, int on_turn,
     play_move(&pass, live, NULL);
     char *warning = config_commit_move(config, "pass", NULL, errors);
     free(warning);
+    // The turn lost to the challenge is a pass, marked as Macondo marks it
+    // in a GCG.
+    if (error_stack_is_empty(errors)) {
+      game_history_set_note_for_most_recent_event(
+          config_get_game_history(config), "#unsuccessful-challenge");
+    }
   }
   if (phony) {
     game_destroy(live);
@@ -407,6 +417,25 @@ static Game *live_challenge(Config *config, const char *cgp, int on_turn,
 }
 
 // Each edit is transactional: adopt only after validation/confirmation.
+// The challenge command, with `points` as its bonus when given: at most
+// four digits. NULL, with an error pushed, for anything else.
+static char *challenge_command(const char *points, ErrorStack *error_stack) {
+  const size_t length = strlen(points);
+  bool digits = length <= 4;
+  for (size_t char_idx = 0; char_idx < length && digits; char_idx++) {
+    digits = points[char_idx] >= '0' && points[char_idx] <= '9';
+  }
+  if (!digits) {
+    error_stack_push(
+        error_stack,
+        ERROR_STATUS_CGP_PARSE_MALFORMED_CGP_OPCODE_CHALLENGE_BONUS,
+        string_duplicate("The challenge bonus must be a number of points."));
+    return NULL;
+  }
+  return length > 0 ? get_formatted_string("challenge %s", points)
+                    : string_duplicate("challenge");
+}
+
 char *browser_game_context_action(
     BrowserGameContext *context, const char *text, const char *lexicon,
     const int event_index, const char *rack, const char *move, const char *note,
@@ -621,7 +650,13 @@ char *browser_game_context_action(
         run_game_command(config, error_stack, "commit pass", NULL);
       }
     } else if (action == BROWSER_GAME_CHALLENGE) {
-      run_game_command(config, error_stack, "challenge", warnings);
+      // The move field carries the bonus points, when given: a valid play
+      // challenged earns them instead of the configured bonus.
+      char *challenge = challenge_command(move, error_stack);
+      if (challenge) {
+        run_game_command(config, error_stack, challenge, warnings);
+        free(challenge);
+      }
     } else if (action == BROWSER_GAME_LIVE_CHALLENGE &&
                error_stack_is_empty(error_stack)) {
       live_game = live_challenge(config, current_cgp, current_player,

@@ -258,6 +258,16 @@ typedef struct EndgameArgs {
   // every IDS depth so it always gets an unnarrowed [alpha, beta] window,
   // the same guarantee the root's first move always gets.
   const Move *actual_move;
+  // If num_only_moves > 0, the solve ranks only the root moves among these
+  // (matched as actual_move is), as though they were the player's only
+  // choices; the moves after them are all searched. With none of them among
+  // the root moves, every root move is searched. Read only during the call.
+  // The transposition table's entry for the root then holds a value over only
+  // these moves, so a caller keeping the table for later solves of the same
+  // position clears it after such a solve (see impl_endgame). endgame_args_fill
+  // leaves the list empty.
+  const Move *const *only_moves;
+  int num_only_moves;
 } EndgameArgs;
 
 // Fills every EndgameArgs field from an explicit argument, so that adding a
@@ -322,6 +332,8 @@ static inline void endgame_args_fill(
   endgame_args->stop_fn = NULL;
   endgame_args->stop_data = NULL;
   endgame_args->actual_move = actual_move;
+  endgame_args->only_moves = NULL;
+  endgame_args->num_only_moves = 0;
 }
 
 void pvline_extend_from_tt(PVLine *pv_line, Game *game_copy,

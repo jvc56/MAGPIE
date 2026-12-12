@@ -1,106 +1,180 @@
+use crate::bonus::{
+    answering_pass, challenge_bonus, is_lost_turn, note_text, takes_bonus, BonusChip, LostTurnChip,
+};
+use crate::game_analysis::TurnStatus;
 use crate::state::AppState;
 use dioxus::prelude::*;
+use magpie_client::types::{display_move_text, ChallengeRule, EventSummary};
 
 #[component]
 pub fn HistoryPanel() -> Element {
     let state = use_context::<AppState>();
-    let mut settings = state.settings;
+    let settings = state.settings;
     let record = state.record.read().clone();
     let cursor = *state.cursor.read();
     let Some(record) = record else {
         return rsx! { div { class: "empty", "No game." } };
     };
     let events = record.events();
+    // A position loaded from a CGP has no moves before it; its history
+    // starts with the first move made from it.
+    if events.is_empty() {
+        let from_position = record.gcg.lines().any(|line| line.starts_with("#cgp "));
+        return rsx! {
+            div { class: "empty",
+                if from_position {
+                    "A CGP position is loaded, so there is no history yet: the moves made from it will show here."
+                } else {
+                    "No moves yet."
+                }
+            }
+        };
+    }
     let hidden = settings.read().hide_spoilers;
     let review = *state.review.read();
     let playing = state.session().is_some();
     let busy = *state.busy.read() || *state.thinking.read();
+    // The chip on a play adds or takes off its challenge bonus.
+    let can_edit = !playing && !busy && review.is_none();
+    let bonus_points = state.challenge_bonus_points();
+    // Under double challenge a play's chip marks the turn after it lost.
+    let double = state.challenge_rule() == ChallengeRule::Double;
+    let last_event = events.len().checked_sub(1);
+    let ended = record.ended;
     rsx! {
-        div { class: "review-bar",
-            if let Some(progress) = review {
-                button { onclick: move |_| state.stop_review(), "Stop review" }
-                span { class: "muted small", role: "status",
-                    "Analyzing: {progress.done} of {progress.total} turns"
-                }
-            } else {
-                button {
-                    disabled: playing || busy || events.is_empty(),
-                    title: "Analyze each turn that has no analysis kept, and rank the move played",
-                    onclick: move |_| state.analyze_game(),
-                    "Analyze game"
-                }
-            }
-            button {
-                disabled: busy || !state.can_undo_game_change(),
-                title: "Restore the game as it was before the last move committed or challenge",
-                onclick: move |_| state.undo_game_change(),
-                "Undo game change"
-            }
-            span { class: "spacer" }
-            label { class: "check small",
-                input {
-                    r#type: "checkbox",
-                    checked: hidden,
-                    onchange: move |event| {
-                        settings.write().hide_spoilers = event.checked();
-                        // The turn's analysis is kept apart with spoilers hidden.
-                        let at = *state.cursor.read();
-                        state.go_to(at);
-                    },
-                }
-                "Hide upcoming moves"
-            }
-        }
         div { class: "table-scroll",
-            table { class: "history",
+            table {
+                class: "history",
+                // Down or right goes to the next event, up or left to the
+                // one before, and the current event's cell takes the focus.
+                onkeydown: move |event| {
+                    let forward = match event.key() {
+                        Key::ArrowDown | Key::ArrowRight => true,
+                        Key::ArrowUp | Key::ArrowLeft => false,
+                        _ => return,
+                    };
+                    if event.modifiers().ctrl() || event.modifiers().alt() || event.modifiers().meta() {
+                        return;
+                    }
+                    event.prevent_default();
+                    state.step_event(forward);
+                    document::eval(
+                        "requestAnimationFrame(() => { const cell = document.querySelector('table.history td[aria-current=\"step\"]'); if (cell) { cell.focus(); cell.scrollIntoView({block: 'nearest'}); } });",
+                    );
+                },
                 thead {
                     tr {
-                        th { "#" }
-                        th { "Player" }
-                        th { "Rack" }
-                        th { "Move" }
-                        th { class: "num", "Score" }
-                        th { class: "num", "Total" }
+                        th { class: "turn", "#" }
+                        th { "{record.players[0]}" }
+                        th { "{record.players[1]}" }
                     }
                 }
                 tbody {
-                    tr {
-                        class: if cursor == 0 { "selected" } else { "" },
-                        onclick: move |_| state.visit(0),
-                        td { class: "muted", "" }
-                        td { colspan: "5", class: "muted", "Start of the game" }
-                    }
-                    for (index, event) in events.into_iter().enumerate() {
-                        {
-                            // Spoilers hidden: the move to come is hidden, and
-                            // after it, the racks too.
-                            let upcoming = hidden && index >= cursor;
-                            let rack = if hidden && index > cursor { "•••".to_string() } else { event.rack.clone() };
-                            rsx! {
-                                tr {
-                                    key: "{index}",
-                                    class: if cursor == index + 1 { "selected" } else { "" },
-                                    tabindex: "0",
-                                    "aria-current": if cursor == index + 1 { "step" } else { "false" },
-                                    onclick: move |_| state.visit(index + 1),
-                                    onkeydown: move |event| {
-                                        if crate::components::activates(&event) {
-                                            event.prevent_default();
-                                            state.visit(index + 1);
+                    for (row_idx, row) in history_rows(&events).into_iter().enumerate() {
+                        tr { key: "{row_idx}",
+                            td { class: "muted turn", "{row_idx + 1}" }
+                            for (seat, cell) in row.into_iter().enumerate() {
+                                if let Some(index) = cell {
+                                    {
+                                        let event = &events[index];
+                                        // Tiles played through, as their letters in parentheses.
+                                        // A turn lost to a challenge reads as one.
+                                        let lost_here = event.description == "-" && is_lost_turn(record.note(index));
+                                        let description = if lost_here {
+                                            "lost turn".to_string()
+                                        } else {
+                                            record
+                                                .position(index)
+                                                .map(|position| display_move_text(&position, &event.description))
+                                                .unwrap_or_else(|_| event.description.clone())
+                                        };
+                                        // Spoilers hidden: the move to come is hidden,
+                                        // and after it, the racks too.
+                                        let upcoming = hidden && index >= cursor;
+                                        let rack = if hidden && index > cursor { "•••".to_string() } else { event.rack.clone() };
+                                        // A cell goes to the position the move was
+                                        // played from, and is current there (and,
+                                        // for a play with a challenge bonus, between
+                                        // the two).
+                                        let bonus = challenge_bonus(&events, index);
+                                        let current = cursor == index || (bonus.is_some() && cursor == index + 1);
+                                        let bonus_score = bonus.map(|bonus| bonus.score);
+                                        // The play's score with its bonus, as it counted.
+                                        let counted = event.score + bonus_score.unwrap_or(0);
+                                        let score = if counted < 0 { counted.to_string() } else { format!("+{counted}") };
+                                        let score_title = match bonus_score {
+                                            Some(points) => format!("{} for the play, and {points} challenge bonus", event.score),
+                                            None => String::new(),
+                                        };
+                                        let total = bonus.map_or(event.total, |bonus| bonus.total);
+                                        // A note on the play, or on its challenge bonus.
+                                        let note = if upcoming {
+                                            String::new()
+                                        } else {
+                                            let own = note_text(record.note(index));
+                                            let on_bonus = if bonus.is_some() { note_text(record.note(index + 1)) } else { String::new() };
+                                            if own.is_empty() { on_bonus } else { own }
+                                        };
+                                        let who = record.players.get(event.player).cloned().unwrap_or_default();
+                                        let can_add = can_edit && takes_bonus(&events, index);
+                                        // The turn after the play: lost to challenging it, or can be.
+                                        let pass = answering_pass(&events, index);
+                                        let lost = pass.is_some_and(|pass| is_lost_turn(record.note(pass)));
+                                        let can_lose = takes_bonus(&events, index)
+                                            && (pass.is_some() || (Some(index) == last_event && !ended));
+                                        rsx! {
+                                            td {
+                                                key: "{seat}",
+                                                class: if current { "move-cell selected" } else { "move-cell" },
+                                                tabindex: "0",
+                                                "aria-current": if current { "step" } else { "false" },
+                                                onclick: move |_| state.visit(index),
+                                                onkeydown: move |event| {
+                                                    if crate::components::activates(&event) {
+                                                        event.prevent_default();
+                                                        state.visit(index);
+                                                    }
+                                                },
+                                                div { class: "move-line",
+                                                    if upcoming {
+                                                        span { class: "mono muted", "•••" }
+                                                    } else {
+                                                        span { class: if lost_here { "mono lost-turn-text" } else { "mono" }, "{description}" }
+                                                        if !note.is_empty() {
+                                                            NoteMark { seat, who: who.clone(), description: description.clone(), note: note.clone() }
+                                                        }
+                                                        if double && (lost || (can_edit && can_lose)) {
+                                                            LostTurnChip {
+                                                                lost,
+                                                                shown: current,
+                                                                disabled: !can_edit,
+                                                                onchange: move |lose: bool| state.set_lost_turn(index, lose),
+                                                            }
+                                                        }
+                                                        if bonus_points > 0 && (bonus_score.is_some() || can_add) {
+                                                            BonusChip {
+                                                                total: bonus_score.unwrap_or(0).max(0) as u32,
+                                                                step: bonus_points,
+                                                                shown: current,
+                                                                disabled: !can_edit,
+                                                                onchange: move |points: u32| {
+                                                                    state.set_challenge_bonus(index, Some(points));
+                                                                },
+                                                            }
+                                                        }
+                                                        if let Some(status) = state.turn_status(index) {
+                                                            TurnMark { status }
+                                                        }
+                                                        span { class: "num muted move-score", title: "{score_title}", "{score}" }
+                                                        span { class: "num strong", "{total}" }
+                                                    }
+                                                }
+                                                div { class: "mono muted small", "{rack}" }
+                                            }
                                         }
-                                    },
-                                    td { class: "muted", "{index + 1}" }
-                                    td { "{record.players[event.player]}" }
-                                    td { class: "mono", "{rack}" }
-                                    if upcoming {
-                                        td { class: "mono muted", "•••" }
-                                        td { class: "num muted", "" }
-                                        td { class: "num muted", "" }
-                                    } else {
-                                        td { class: "mono", "{event.description}" }
-                                        td { class: "num", "{event.score}" }
-                                        td { class: "num strong", "{event.total}" }
                                     }
+                                } else {
+                                    td { key: "{seat}", class: "move-cell empty-cell" }
                                 }
                             }
                         }
@@ -108,5 +182,134 @@ pub fn HistoryPanel() -> Element {
                 }
             }
         }
+        crate::notes::NoteBox {}
+        crate::components::settings::HistorySettings {}
+    }
+}
+
+/// The history's rows: each event, by index, in its player's column. A
+/// row holds the first player's turn and then the second's; an event that
+/// can't follow in its row (a player moving twice, as when a challenged
+/// play comes off) starts the next. A challenge bonus has no cell: it shows
+/// with its play.
+pub fn history_rows(events: &[EventSummary]) -> Vec<[Option<usize>; 2]> {
+    let mut rows: Vec<[Option<usize>; 2]> = Vec::new();
+    for (index, event) in events.iter().enumerate() {
+        if index > 0
+            && challenge_bonus(events, index - 1).is_some_and(|bonus| std::ptr::eq(bonus, event))
+        {
+            continue;
+        }
+        let seat = event.player.min(1);
+        let fits = rows
+            .last()
+            .is_some_and(|row| row[seat].is_none() && (seat == 1 || row[1].is_none()));
+        if !fits {
+            rows.push([None, None]);
+        }
+        if let Some(row) = rows.last_mut() {
+            row[seat] = Some(index);
+        }
+    }
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bonus::CHALLENGE;
+
+    fn by(players: &[usize]) -> Vec<EventSummary> {
+        players
+            .iter()
+            .map(|&player| EventSummary {
+                player,
+                rack: String::new(),
+                description: String::new(),
+                score: 0,
+                total: 0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn turns_pair_up_and_a_repeated_player_starts_a_row() {
+        assert_eq!(
+            history_rows(&by(&[0, 1, 0, 1, 0])),
+            vec![[Some(0), Some(1)], [Some(2), Some(3)], [Some(4), None]]
+        );
+        // A challenged-off play, then the same player's withdrawal.
+        assert_eq!(
+            history_rows(&by(&[0, 1, 1, 0])),
+            vec![[Some(0), Some(1)], [None, Some(2)], [Some(3), None]]
+        );
+        // The second player starting.
+        assert_eq!(
+            history_rows(&by(&[1, 0, 1])),
+            vec![[None, Some(0)], [Some(1), Some(2)]]
+        );
+    }
+
+    #[test]
+    fn a_challenge_bonus_shows_with_its_play() {
+        let mut events = by(&[0, 0, 1, 0]);
+        events[1].description = CHALLENGE.to_string();
+        assert_eq!(
+            history_rows(&events),
+            vec![[Some(0), Some(2)], [Some(3), None]]
+        );
+    }
+}
+
+/// The bubble on a move with a note; pointing at it, or focusing it, shows
+/// the note.
+#[component]
+fn NoteMark(seat: usize, who: String, description: String, note: String) -> Element {
+    rsx! {
+        span {
+            class: "note-mark owner-{seat}",
+            tabindex: "0",
+            "aria-label": "Note: {note}",
+            onclick: move |event| event.stop_propagation(),
+            svg {
+                view_box: "0 0 16 16",
+                width: "12",
+                height: "12",
+                "aria-hidden": "true",
+                path {
+                    d: "M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5V11.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z",
+                    fill: "currentColor",
+                }
+            }
+            span { class: "note-card", role: "tooltip",
+                span { class: "muted small note-card-who", "{who}, on {description}" }
+                "{note}"
+            }
+        }
+    }
+}
+
+/// Beside a move: Analyze game's mark for it. Queued, analyzing, couldn't
+/// be analyzed, or its grade, which says on hover what it lost.
+#[component]
+fn TurnMark(status: TurnStatus) -> Element {
+    match status {
+        TurnStatus::Queued => rsx! {
+            span { class: "turn-mark queued", title: "Waiting to be analyzed", "aria-label": "Waiting to be analyzed", "○" }
+        },
+        TurnStatus::Running => rsx! {
+            span { class: "turn-mark running", title: "Being analyzed", "aria-label": "Being analyzed" }
+        },
+        TurnStatus::Failed => rsx! {
+            span { class: "turn-mark failed", title: "Couldn't be analyzed", "aria-label": "Couldn't be analyzed", "⚠" }
+        },
+        TurnStatus::Graded(grade) => rsx! {
+            span {
+                class: "turn-mark grade-mark {grade.grade.class()}",
+                title: "{grade.summary()}",
+                "aria-label": "{grade.summary()}",
+                "{grade.grade.icon()}"
+            }
+        },
     }
 }

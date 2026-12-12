@@ -1,7 +1,8 @@
+pub mod analysis;
 pub mod board;
 pub mod choices;
 pub mod dialogs;
-pub mod edit_panel;
+pub mod game_analysis;
 pub mod history;
 pub mod lexicons;
 pub mod peg_outcomes;
@@ -28,7 +29,6 @@ pub fn StatusBar() -> Element {
     let state = use_context::<AppState>();
     let record = state.record.read();
     let cursor = *state.cursor.read();
-    let sim = state.sim.read().clone();
     let mut parts: Vec<String> = Vec::new();
     if let Some(record) = record.as_ref() {
         parts.push(record.lexicon.clone());
@@ -54,20 +54,33 @@ pub fn StatusBar() -> Element {
     } else if state.human_to_move() {
         parts.push("Your move".into());
     }
-    if sim.running {
-        parts.push(format!(
-            "Simulating {} plays · {} iterations",
-            state.choices.read().len(),
-            sim.iterations
-        ));
-    } else if let Some(ended) = sim.ended {
-        parts.push(ended);
+    if let Some(running) = state.running_status() {
+        parts.push(match running.kind {
+            crate::state::AnalysisKind::Sim => format!(
+                "Simulating · {} iterations · {:.0} s",
+                running.iterations, running.seconds
+            ),
+            // An endgame's search time stops once it has searched to the
+            // end, while the lines after the best are solved.
+            kind => format!(
+                "{}: running · {:.0} s",
+                kind.name(),
+                // The analysis's own clock, its pauses left out.
+                if running.elapsed > 0.0 {
+                    running.elapsed
+                } else {
+                    running.seconds
+                }
+            ),
+        });
     }
     if crate::platform::MOCK_ENGINE {
         parts.push("Mock engine".into());
     }
     let text = parts.join(" · ");
     rsx! {
-        footer { class: "status", "{text}" }
+        footer { class: "status",
+            span { class: "status-text", "{text}" }
+        }
     }
 }

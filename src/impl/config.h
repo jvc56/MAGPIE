@@ -218,6 +218,8 @@ int config_get_plies(const Config *config);
 int config_get_shplies(const Config *config);
 bool config_get_show_bu(const Config *config);
 int config_get_endgame_plies(const Config *config);
+// How many lines an endgame solve finds (-etopk).
+int config_get_endgame_top_k(const Config *config);
 uint64_t config_get_max_iterations(const Config *config);
 // Each command's movegen budget (-movegenlimit); 0 is none.
 uint64_t config_get_movegen_limit(const Config *config);

@@ -1,11 +1,9 @@
 //! Games to come back to (D18): the recent games, which are the games the
-//! app showed before another replaced them, and examples to try the
-//! analyses on. The Open dialog lists both.
+//! app showed before another replaced them. The Open dialog lists them.
 
 use crate::state::AppState;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use magpie_client::types::GameRecord;
 use serde::{Deserialize, Serialize};
 
 /// Where the recent games are kept, beside the settings (D45).
@@ -47,41 +45,6 @@ impl RecentGame {
         )
     }
 }
-
-/// A position to try, as a CGP (the player on turn's rack and score first).
-pub struct Example {
-    pub title: &'static str,
-    pub detail: &'static str,
-    pub lexicon: &'static str,
-    pub cgp: &'static str,
-}
-
-pub const EXAMPLES: [Example; 4] = [
-    Example {
-        title: "An opening rack",
-        detail: "Empty board: Generate, then Simulate to see where the static ranking goes wrong.",
-        lexicon: "CSW24",
-        cgp: "15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 ADEIOQT/ 0/0 0",
-    },
-    Example {
-        title: "A mid-game bingo rack",
-        detail: "Behind by 69 with AEILPST: which bingo, if any, keeps the board right?",
-        lexicon: "CSW24",
-        cgp: "15/8U6/8N6/8I1DOGGY/4DAINTIER3/8I1C4/2DEFO2E1R4/3WAITES1INION/2GEE5a4/2U7L4/2R7S4/2U12/15/15/15 AEILPST/ 140/209 0",
-    },
-    Example {
-        title: "A pre-endgame",
-        detail: "One tile in the bag: Solve pre-endgame checks every draw.",
-        lexicon: "CSW24",
-        cgp: "9A4D/8UH4A/4R3NA4V/3VOLK1I1DOGGY/4DAINTIER1O1/8I1C2X1/2DEFO2E1R1Q2/B2WAITES1INION/O1GEE2P2a4/AYU2ZEIN1L4/BUR1JOWL2S4/1MU4A7/7T7/7E7/ExPIATES7 EMNORST/ 433/393 0",
-    },
-    Example {
-        title: "An endgame",
-        detail: "The bag is empty and the opponent holds F: Solve endgame finds the best sequence.",
-        lexicon: "CSW24",
-        cgp: "9A4D/8UH4A/4R3NA4V/3VOLK1I1DOGGY/4DAINTIER1O1/8I1C2X1/2DEFO2E1R1Q2/B2WAITES1INION/O1GEE2P2a4/AYU2ZEIN1L4/BUR1JOWL2S4/1MU4A7/7TORMENTS/7E7/ExPIATES7 ACEHLRT/F 393/505 0",
-    },
-];
 
 pub fn load_recent() -> Vec<RecentGame> {
     crate::platform::load_text(RECENT)
@@ -145,30 +108,6 @@ impl AppState {
             self.busy.set(false);
         });
     }
-
-    /// Opens an example as a game that starts there.
-    pub fn open_example(mut self, example: &'static Example) {
-        let Some(engine) = self.engine() else { return };
-        let players = self.settings.read().players.clone();
-        self.stop_analysis();
-        self.busy.set(true);
-        spawn_forever(async move {
-            let gcg = GameRecord::gcg_from_position(
-                example.cgp,
-                example.lexicon,
-                [players[0].as_str(), players[1].as_str()],
-            );
-            match engine.import_gcg(&gcg, example.lexicon, None).await {
-                Ok(record) => {
-                    self.play.set(None);
-                    self.show_new_record(record, 0);
-                    self.dialog.set(None);
-                }
-                Err(error) => self.gcg_error.set(Some(error.to_string())),
-            }
-            self.busy.set(false);
-        });
-    }
 }
 
 #[cfg(test)]
@@ -198,14 +137,5 @@ mod tests {
         assert_eq!(recent[0].gcg, "game 5");
         assert_eq!(recent[1].gcg, "game 11");
         assert_eq!(recent.iter().filter(|kept| kept.gcg == "game 5").count(), 1);
-    }
-
-    #[test]
-    fn examples_fill_the_board_and_both_racks_fields() {
-        for example in &EXAMPLES {
-            let fields: Vec<&str> = example.cgp.split_whitespace().collect();
-            assert_eq!(fields.len(), 4, "{}", example.title);
-            assert_eq!(fields[0].split('/').count(), 15, "{}", example.title);
-        }
     }
 }

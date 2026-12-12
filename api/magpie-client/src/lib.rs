@@ -26,10 +26,10 @@ use connection::{Connection, Transport};
 use magpie_types::wire::{game_update, reply_field, Request};
 use magpie_types::{share_profile, valid_share_token};
 use magpie_types::{
-    AnalysisEvent, AnalysisRequest, BookDownload, ChallengeRule, DataFile, Distribution,
-    DownloadStatus, EngineConfig, EngineError, GameAction, GameRecord, GameUpdate, GcgHeader,
-    GenOpts, LexiconInfo, Move, PegOutcomes, ShareKind, SharedLink, WordmapStatus,
-    PROTOCOL_VERSION,
+    AnalysisEvent, AnalysisRequest, BookDownload, ChallengeRule, CommandStatus, DataFile,
+    Distribution, DownloadStatus, EngineConfig, EngineError, GameAction, GameRecord, GameUpdate,
+    GcgHeader, GenOpts, HeatMap, LexiconInfo, Move, PegOutcomes, ShareKind, SharedLink, TypedMove,
+    WordmapStatus, PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -281,6 +281,17 @@ impl Engine {
         serde_json::from_value(reply).map_err(|error| EngineError::Protocol(error.to_string()))
     }
 
+    /// A game's GCG from a cross-tables or woogles.io game id or URL, a
+    /// GCG's URL, or a file, as the command line's `load` takes it.
+    pub async fn fetch_gcg(&self, source: &str) -> Result<String, EngineError> {
+        let reply = self
+            .call(Request::FetchGcg {
+                source: source.into(),
+            })
+            .await?;
+        reply_field(&reply, "gcg")
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn game(
         &self,
@@ -369,8 +380,10 @@ impl Engine {
                 self.game("note", &game.gcg, &game.lexicon, *at, "", "", note)
                     .await
             }
-            GameAction::Challenge { at } => {
-                self.game("challenge", &game.gcg, &game.lexicon, *at, "", "", "")
+            GameAction::Challenge { at, bonus } => {
+                // The move field carries a challenge's bonus points.
+                let points = bonus.map(|points| points.to_string()).unwrap_or_default();
+                self.game("challenge", &game.gcg, &game.lexicon, *at, "", &points, "")
                     .await
             }
             GameAction::Deal { first, seed } => {
@@ -443,9 +456,71 @@ impl Engine {
                 event_index: at,
                 rack: opts.rack.clone().unwrap_or_default(),
                 count: opts.count,
+                typed: None,
             })
             .await?;
         reply_field(&reply, "moves")
+    }
+
+    /// The opponent's highest-scoring plays at `at`, as many as
+    /// `opts.count`, from the tiles the player on turn can't see: the
+    /// unseen tiles, less `opts.rack` when it is the on-turn player's.
+    pub async fn threats(
+        &self,
+        game: &GameRecord,
+        at: usize,
+        opts: &GenOpts,
+    ) -> Result<Vec<Move>, EngineError> {
+        let reply = self
+            .call(Request::Threats {
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: at,
+                rack: opts.rack.clone().unwrap_or_default(),
+                count: opts.count,
+            })
+            .await?;
+        reply_field(&reply, "moves")
+    }
+
+    /// The moves `generate` gives, and the move typed as `typed`, phony or
+    /// not, with the phonies it forms: `Err` with the engine's reason when
+    /// it isn't a move the rack can make.
+    pub async fn generate_typed(
+        &self,
+        game: &GameRecord,
+        at: usize,
+        opts: &GenOpts,
+        typed: &str,
+    ) -> Result<(Vec<Move>, Result<TypedMove, String>), EngineError> {
+        let reply = self
+            .call(Request::Generate {
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: at,
+                rack: opts.rack.clone().unwrap_or_default(),
+                count: opts.count,
+                typed: Some(typed.to_string()),
+            })
+            .await?;
+        let moves = reply_field(&reply, "moves")?;
+        let typed = match reply.get("typedError") {
+            Some(error) => Err(error.as_str().unwrap_or_default().to_string()),
+            None => Ok(reply_field(&reply, "typed")?),
+        };
+        Ok((moves, typed))
+    }
+
+    /// A sim play's heat maps, by the play's `ucgi`; `None` when the sim
+    /// keeps none (`SimParams::heat_map` off) or has no such play. It reads
+    /// a running sim.
+    pub async fn heat_map(&self, ucgi: &str) -> Result<Option<HeatMap>, EngineError> {
+        let reply = self
+            .call(Request::HeatMap {
+                mv: ucgi.to_string(),
+            })
+            .await?;
+        reply_field(&reply, "heatMap")
     }
 
     /// A move's draw outcomes in the last pre-endgame solve, by the move's
@@ -565,6 +640,44 @@ impl Engine {
         self.call(request).await.map(|_| ())
     }
 
+    /// Runs a command line as the command line program runs it, and
+    /// returns its output as that program prints it. It runs on an engine
+    /// handle of its own, which never touches the game or analysis here.
+    pub async fn run_command(&self, line: &str) -> Result<String, EngineError> {
+        let reply = self
+            .call(Request::Command {
+                line: line.into(),
+                background: false,
+            })
+            .await?;
+        reply_field(&reply, "output")
+    }
+
+    /// Starts a command line in the background; `command_status` follows
+    /// it and `stop_command` stops it.
+    pub async fn start_command(&self, line: &str) -> Result<(), EngineError> {
+        let reply = self
+            .call(Request::Command {
+                line: line.into(),
+                background: true,
+            })
+            .await?;
+        if reply_field::<bool>(&reply, "started")? {
+            Ok(())
+        } else {
+            Err(EngineError::Engine("The command did not start.".into()))
+        }
+    }
+
+    pub async fn command_status(&self) -> Result<CommandStatus, EngineError> {
+        let reply = self.call(Request::CommandStatus).await?;
+        serde_json::from_value(reply).map_err(|error| EngineError::Protocol(error.to_string()))
+    }
+
+    pub async fn stop_command(&self) -> Result<(), EngineError> {
+        self.call(Request::CommandStop).await.map(|_| ())
+    }
+
     /// How the last word map build is going; `None` when there was none.
     pub async fn wordmap_status(&self) -> Result<Option<WordmapStatus>, EngineError> {
         let reply = self.call(Request::WordmapStatus).await?;
@@ -653,11 +766,13 @@ impl Engine {
                 seed: params.seed,
                 inference: params.inference,
                 time_limit_includes_inference: params.time_limit_includes_inference,
+                heat_map: params.heat_map,
                 played: params.played.clone(),
                 moves: params.moves.clone(),
                 keep: params.keep.clone(),
                 outcomes: None,
                 resume: false,
+                options: params.options.clone(),
             },
             AnalysisRequest::Endgame(params) => Request::Analyze {
                 kind: "endgame".into(),
@@ -673,13 +788,15 @@ impl Engine {
                 seed: 0,
                 inference: None,
                 time_limit_includes_inference: false,
+                heat_map: false,
                 played: params.played.clone(),
-                moves: Vec::new(),
+                moves: params.moves.clone(),
                 keep: Vec::new(),
                 outcomes: None,
                 resume: false,
+                options: params.options.clone(),
             },
-            AnalysisRequest::Infer(_) => Request::Analyze {
+            AnalysisRequest::Infer(params) => Request::Analyze {
                 kind: "infer".into(),
                 gcg: game.gcg.clone(),
                 lexicon: game.lexicon.clone(),
@@ -693,11 +810,13 @@ impl Engine {
                 seed: 0,
                 inference: None,
                 time_limit_includes_inference: false,
+                heat_map: false,
                 played: None,
                 moves: Vec::new(),
                 keep: Vec::new(),
                 outcomes: None,
                 resume: false,
+                options: params.options.clone(),
             },
             AnalysisRequest::Peg(params) => Request::Analyze {
                 kind: "peg".into(),
@@ -713,11 +832,13 @@ impl Engine {
                 seed: 0,
                 inference: None,
                 time_limit_includes_inference: false,
+                heat_map: false,
                 played: params.played.clone(),
-                moves: Vec::new(),
+                moves: params.moves.clone(),
                 keep: Vec::new(),
                 outcomes: params.outcomes,
                 resume: params.resume,
+                options: params.options.clone(),
             },
         };
         let (id, events) = self

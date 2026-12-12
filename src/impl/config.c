@@ -636,6 +636,10 @@ int config_get_endgame_plies(const Config *config) {
   return config->endgame_plies;
 }
 
+int config_get_endgame_top_k(const Config *config) {
+  return config->endgame_top_k;
+}
+
 uint64_t config_get_player_movegen_budget(const Config *config,
                                           int player_index) {
   return player_index == 0 ? config->p1_movegen_budget
@@ -5598,6 +5602,64 @@ void config_fill_endgame_args(Config *config, EndgameArgs *endgame_args) {
       /*external_deadline_ns=*/0, /*actual_move=*/NULL, endgame_args);
 }
 
+// Keeps a solve of several lines' ranking at each depth its main worker
+// completes, so a status reader can show every line while the solve runs.
+static void keep_endgame_ranking(int depth, int32_t value,
+                                 const PVLine *pv_line, const Game *game,
+                                 const PVLine *ranked_pvs, int num_ranked_pvs,
+                                 void *user_data) {
+  (void)value;
+  (void)pv_line;
+  (void)game;
+  endgame_results_set_ranked_pvlines((EndgameResults *)user_data, ranked_pvs,
+                                     num_ranked_pvs, depth);
+}
+
+// Parses a space-free UCGI PEG move list (coordinate.tiles, comma-separated)
+// into a ValidatedMoves plus a borrowed Move-pointer array. The shared move
+// validator splits between moves on commas and within a move on whitespace, so
+// the in-move period separators are translated to spaces first. On success
+// returns the ValidatedMoves (caller frees with validated_moves_destroy),
+// writes the move-pointer array (caller free()s it) to *moves_out and the count
+// to *n_out. On parse error pushes onto error_stack and returns NULL.
+static ValidatedMoves *config_parse_peg_move_list(const Config *config,
+                                                  const char *move_str,
+                                                  const Move ***moves_out,
+                                                  int *n_out,
+                                                  ErrorStack *error_stack) {
+  char *whitespace_form = string_duplicate(move_str);
+  for (char *cursor = whitespace_form; *cursor; cursor++) {
+    if (*cursor == '.') {
+      *cursor = ' ';
+    }
+  }
+  const int mover_idx = game_get_player_on_turn_index(config->game);
+  ValidatedMoves *vms = validated_moves_create(
+      config->game, mover_idx, whitespace_form, true, true, error_stack);
+  free(whitespace_form);
+  if (!error_stack_is_empty(error_stack)) {
+    validated_moves_destroy(vms);
+    return NULL;
+  }
+  validated_moves_sort_exchange_tiles(vms);
+  // Exchange validation (is_exchange_allowed) checks the *raw* bag (>=
+  // RACK_SIZE tiles), not the PEG-effective bag_size computed here and in
+  // peg_solve: with an unknown opponent rack the raw bag is effective + 7, so
+  // an exchange can validate at any effective bag size, including the normal
+  // 1..PEG_MAX_BAG range. peg_solve does not filter only_moves by move type
+  // outside its bag-emptying-guarantee exception, so a parsed exchange flows
+  // through to the candidate set unchecked even though it never empties the
+  // bag; that predates this PR's relaxed-bag change.
+  const int num_moves = validated_moves_get_number_of_moves(vms);
+  const Move **moves = malloc_or_die((size_t)num_moves * sizeof(Move *));
+  for (int i = 0; i < num_moves; i++) {
+    moves[i] = validated_moves_get_move(vms, i);
+  }
+  *moves_out = moves;
+  *n_out = num_moves;
+  return vms;
+}
+
 static void impl_endgame_with_pos_args(Config *config, const char *move_text,
                                        const char *tiles,
                                        ErrorStack *error_stack) {
@@ -5620,8 +5682,29 @@ static void impl_endgame_with_pos_args(Config *config, const char *move_text,
   }
   EndgameArgs args;
   config_fill_endgame_args(config, &args);
+  // A solve of one line shows its best line as it goes, and needs no ranking.
+  if (args.num_top_moves > 1) {
+    args.per_ply_callback = keep_endgame_ranking;
+    args.per_ply_callback_data = config->endgame_results;
+  }
+  // "endgame only 8D.WORD,11J.MEH" ranks only those moves: the moves after
+  // them are all searched.
+  const bool only = move_text && tiles && strings_iequal(move_text, "only");
+  ValidatedMoves *only_vms = NULL;
+  const Move **only_moves = NULL;
+  if (only) {
+    only_vms = config_parse_peg_move_list(config, tiles, &only_moves,
+                                          &args.num_only_moves, error_stack);
+    if (!only_vms) {
+      return;
+    }
+    args.only_moves = only_moves;
+    // The table's root entry would hold a value over these moves alone, and
+    // one from an earlier solve a value over moves outside them.
+    config_clear_endgame_tt(config);
+  }
   ValidatedMoves *actual = NULL;
-  if (move_text && !is_string_empty_or_whitespace(move_text)) {
+  if (!only && move_text && !is_string_empty_or_whitespace(move_text)) {
     char *full_move = tiles ? get_formatted_string("%s %s", move_text, tiles)
                             : string_duplicate(move_text);
     actual = validated_moves_create(config->game,
@@ -5652,8 +5735,10 @@ static void impl_endgame_with_pos_args(Config *config, const char *move_text,
             "played move was not evaluated by the endgame search"));
   }
   validated_moves_destroy(actual);
-  if (!error_stack_is_empty(error_stack)) {
-    return;
+  if (only) {
+    config_clear_endgame_tt(config);
+    free(only_moves);
+    validated_moves_destroy(only_vms);
   }
 }
 
@@ -6197,51 +6282,6 @@ void config_fill_peg_args(Config *config, PegArgs *peg_args) {
   // A solve that keeps every candidate in one stage, the complete one or
   // -pegtopk all, searches its endgames -pegplies deep.
   peg_args->exhaustive_plies = config->peg_plies;
-}
-
-// Parses a space-free UCGI PEG move list (coordinate.tiles, comma-separated)
-// into a ValidatedMoves plus a borrowed Move-pointer array. The shared move
-// validator splits between moves on commas and within a move on whitespace, so
-// the in-move period separators are translated to spaces first. On success
-// returns the ValidatedMoves (caller frees with validated_moves_destroy),
-// writes the move-pointer array (caller free()s it) to *moves_out and the count
-// to *n_out. On parse error pushes onto error_stack and returns NULL.
-static ValidatedMoves *config_parse_peg_move_list(const Config *config,
-                                                  const char *move_str,
-                                                  const Move ***moves_out,
-                                                  int *n_out,
-                                                  ErrorStack *error_stack) {
-  char *whitespace_form = string_duplicate(move_str);
-  for (char *cursor = whitespace_form; *cursor; cursor++) {
-    if (*cursor == '.') {
-      *cursor = ' ';
-    }
-  }
-  const int mover_idx = game_get_player_on_turn_index(config->game);
-  ValidatedMoves *vms = validated_moves_create(
-      config->game, mover_idx, whitespace_form, true, true, error_stack);
-  free(whitespace_form);
-  if (!error_stack_is_empty(error_stack)) {
-    validated_moves_destroy(vms);
-    return NULL;
-  }
-  validated_moves_sort_exchange_tiles(vms);
-  // Exchange validation (is_exchange_allowed) checks the *raw* bag (>=
-  // RACK_SIZE tiles), not the PEG-effective bag_size computed here and in
-  // peg_solve: with an unknown opponent rack the raw bag is effective + 7, so
-  // an exchange can validate at any effective bag size, including the normal
-  // 1..PEG_MAX_BAG range. peg_solve does not filter only_moves by move type
-  // outside its bag-emptying-guarantee exception, so a parsed exchange flows
-  // through to the candidate set unchecked even though it never empties the
-  // bag; that predates this PR's relaxed-bag change.
-  const int num_moves = validated_moves_get_number_of_moves(vms);
-  const Move **moves = malloc_or_die((size_t)num_moves * sizeof(Move *));
-  for (int i = 0; i < num_moves; i++) {
-    moves[i] = validated_moves_get_move(vms, i);
-  }
-  *moves_out = moves;
-  *n_out = num_moves;
-  return vms;
 }
 
 // Parses the leaves<N> candidate set (and "empty", which is leaves0): the
@@ -9544,6 +9584,26 @@ char *impl_set_player_name(Config *config, ErrorStack *error_stack,
     log_fatal("encountered unexpected arg token when setting player name");
     break;
   }
+  // The name and nickname are made as game_history_player_reset_names makes
+  // them; a GCG can't hold two players with the same name or nickname.
+  const int other_index = 1 - player_index;
+  char *trimmed_name = string_duplicate(new_player_name);
+  trim_whitespace(trimmed_name);
+  char *nickname = replace_whitespace_with_underscore(trimmed_name);
+  const bool duplicate =
+      strings_equal(trimmed_name, game_history_player_get_name(
+                                      config->game_history, other_index)) ||
+      strings_equal(nickname, game_history_player_get_nickname(
+                                  config->game_history, other_index));
+  free(nickname);
+  if (duplicate) {
+    error_stack_push(error_stack, ERROR_STATUS_DUPLICATE_PLAYER_NAMES,
+                     get_formatted_string("player %d already has the name '%s'",
+                                          other_index + 1, trimmed_name));
+    free(trimmed_name);
+    return empty_string();
+  }
+  free(trimmed_name);
   game_history_player_reset_names(config->game_history, player_index,
                                   new_player_name, NULL);
   impl_export_if_autosave(config, error_stack);

@@ -17,12 +17,14 @@ pub mod wire;
 
 pub use analysis::{
     AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameMove,
-    EndgameParams, EndgameStatus, InferParams, Inference, InferredLeave, LetterOdds, PegOutcome,
-    PegOutcomes, PegParams, PegPlay, PegStatus, SimParams, SimPlay,
+    EndgameParams, EndgameStatus, EngineOptions, HeatMap, HeatMapPly, InferParams, Inference,
+    InferredLeave, LetterOdds, PegOutcome, PegOutcomes, PegParams, PegPlay, PegStatus, PlyStat,
+    SimParams, SimPlay,
 };
 pub use config::{EngineBudget, EngineConfig, TablePolicy};
 pub use data::{
-    BookDownload, DataFile, DataManifest, DownloadStatus, ManifestLexicon, WordmapStatus,
+    BookDownload, CommandStatus, DataFile, DataManifest, DownloadStatus, ManifestLexicon,
+    WordmapStatus,
 };
 pub use error::EngineError;
 pub use game::{
@@ -32,8 +34,8 @@ pub use game::{
 pub use letters::{display_letter, join_letters, split_letters};
 pub use lexicon::{Distribution, DistributionLetter, LexiconInfo};
 pub use moves::{
-    engine_move_text, move_key, placement_text, typed_placement_tiles, Direction, GenOpts, Move,
-    MoveKey, MoveKind,
+    display_move_text, engine_move_text, move_key, placement_text, typed_placement_tiles,
+    Direction, GenOpts, Move, MoveKey, MoveKind, TypedMove,
 };
 pub use position::{BoardLayout, Bonus, Position, PositionError, Tile};
 pub use share::{

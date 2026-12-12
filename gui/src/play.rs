@@ -2,7 +2,7 @@
 //! in live, and MAGPIE answers within a seconds-per-move budget, simming
 //! without inference (D47), or solving the pre-endgame or endgame.
 
-use crate::state::AppState;
+use crate::state::{AnalysisKind, AppState};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
@@ -76,6 +76,10 @@ impl AppState {
         } else {
             settings.players[0].trim().to_string()
         };
+        if crate::state::same_player_names(&human_name, "MAGPIE") {
+            self.report("MAGPIE is the computer's name: pick another for yourself.");
+            return;
+        }
         let mut names = [human_name.as_str(), "MAGPIE"];
         if human == 1 {
             names.swap(0, 1);
@@ -83,7 +87,7 @@ impl AppState {
         let names = [names[0].to_string(), names[1].to_string()];
         let session = PlaySession {
             human,
-            rule: settings.challenge_rule,
+            rule: settings.rule_for(&settings.lexicon),
         };
         self.stop_analysis();
         self.busy.set(true);
@@ -159,7 +163,7 @@ impl AppState {
                     let end = update.record.event_count();
                     self.set_record(update.record, end);
                     if !warning.is_empty() {
-                        self.report(warning);
+                        self.warn(warning);
                     }
                     self.busy.set(false);
                     self.after_live_turn();
@@ -199,7 +203,7 @@ impl AppState {
                     let end = update.record.event_count();
                     self.set_record(update.record, end);
                     if !warning.is_empty() {
-                        self.report(warning);
+                        self.warn(warning);
                     }
                     self.busy.set(false);
                     self.after_live_turn();
@@ -236,7 +240,7 @@ impl AppState {
             } else {
                 "A tie"
             };
-            self.report(format!("Game over. {outcome}, {first}–{second}."));
+            self.note(format!("Game over. {outcome}, {first}–{second}."));
             return;
         }
         if position.on_turn == session.computer() {
@@ -261,17 +265,22 @@ impl AppState {
                 .sum();
             unseen.saturating_sub(7)
         });
+        // MAGPIE keeps settings between analyses: its own moves set the
+        // defaults again, whatever the analysis tabs' settings are.
+        let defaults = crate::state::Settings::default();
         let request = match bag {
             Some(0) => AnalysisRequest::Endgame(EndgameParams {
                 seconds: budget,
                 rack: Some(rack.clone()),
                 lines: 1,
+                options: defaults.engine_options(AnalysisKind::Endgame),
                 ..EndgameParams::default()
             }),
             Some(1..=4) => AnalysisRequest::Peg(PegParams {
                 seconds: budget,
                 rack: Some(rack.clone()),
                 outcomes: Some(false),
+                options: defaults.engine_options(AnalysisKind::Peg),
                 ..PegParams::default()
             }),
             _ => AnalysisRequest::Sim(SimParams {
@@ -281,10 +290,12 @@ impl AppState {
                 seed: crate::platform::random_seed() as u64,
                 rack: Some(rack.clone()),
                 inference: Some(false),
+                options: defaults.engine_options(AnalysisKind::Sim),
                 ..SimParams::default()
             }),
         };
         self.thinking.set(true);
+        self.heat_source.set(None);
         spawn_forever(async move {
             let handle = engine.analyze(&record, at, &request);
             let events = handle.events();

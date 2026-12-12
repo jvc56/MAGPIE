@@ -1,4 +1,4 @@
-/* MAGPIE's one stylesheet for every target (§6.1). Colours are custom
+/* MAGPIE's one stylesheet for every target (§6.1). Colors are custom
    properties keyed off data-theme; dark is the default (D39). */
 
 :root,
@@ -13,33 +13,47 @@
   --border-strong: #353b49;
   --text: #e6e8ee;
   --muted: #a3a9b7;
-  --accent: #f0a24b;
-  --accent-text: #1a1206;
+  --accent: #4f8fea;
+  --accent-text: #08111f;
   --selected: #2a3040;
   --danger: #e5484d;
   --win: #5fc27a;
   --loss: #f07178;
+  /* The players' colors (Settings ▸ Appearance ▸ Colors); their tiles'
+     fills are tints of them. */
   --owner-0: #5b9bd5;
-  --owner-1: #d9822b;
+  --owner-1: #3fa96b;
   --square: #262a34;
   --tile: #efe3c8;
-  --tile-text: #1d1a14;
-  --tile-value: #5a4a2c;
+  --tile-text: #14110c;
+  --tile-value: #4d3f24;
   --tile-last: #f5c96a;
   --tile-preview: #9fd3a8;
   --blank-text: #b4441a;
-  --tw: #9b2c2c;
-  --tw-text: #fbe3e3;
-  --dw: #7d3650;
-  --dw-text: #f8dce6;
-  --tl: #24508f;
-  --tl-text: #dde9fb;
-  --dl: #2b5b73;
-  --dl-text: #d8edf6;
+  /* Bonus squares: quiet fills with colored labels, so the tiles lead. */
+  --tw: #4a2a2f;
+  --tw-text: #ff9e9e;
+  --dw: #43283b;
+  --dw-text: #f0a6c6;
+  --tl: #22344f;
+  --tl-text: #93bbf5;
+  --dl: #213e4b;
+  --dl-text: #8ad0ea;
+  /* A player's tiles (a line's, a threat's, or Who played each tile's
+     tile color): a light tint of their color. */
+  --tile-owner-0: color-mix(in srgb, var(--owner-0) 40%, #ffffff);
+  --tile-owner-1: color-mix(in srgb, var(--owner-1) 40%, #ffffff);
   --coord: #8d94a3;
-  --board-size: min(600px, 100%);
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* The tiles' own faces (app.rs bundles them), so they look alike
+     everywhere. */
+  --tile-font: "MAGPIE Tiles", Inter, system-ui, sans-serif;
+  --value-font: "MAGPIE Values", Inter, system-ui, sans-serif;
+  --label-font: "MAGPIE Labels", Inter, system-ui, sans-serif;
+  /* A raised tile: a light top edge, a darker foot, a shadow under it. */
+  --tile-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.05) 100%);
+  --tile-relief: inset 0 -3px 0 rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 :root[data-theme="light"] {
@@ -53,10 +67,18 @@
   --border-strong: #c3c8d2;
   --text: #1b1e24;
   --muted: #5b6270;
-  --accent: #a65a0a;
+  --accent: #1f5fbf;
   --accent-text: #ffffff;
-  --selected: #fde9cf;
+  --selected: #dbe7fa;
   --square: #e3e6ec;
+  --tw: #f6d9d9;
+  --tw-text: #8f2424;
+  --dw: #f2dbe5;
+  --dw-text: #7a2e4c;
+  --tl: #d9e4f5;
+  --tl-text: #1f4a88;
+  --dl: #d5e8ef;
+  --dl-text: #1f5368;
   --coord: #5b6270;
   --win: #1f7a3a;
   --loss: #b3261e;
@@ -75,10 +97,18 @@
     --border-strong: #c3c8d2;
     --text: #1b1e24;
     --muted: #5b6270;
-    --accent: #a65a0a;
+    --accent: #1f5fbf;
     --accent-text: #ffffff;
-    --selected: #fde9cf;
+    --selected: #dbe7fa;
     --square: #e3e6ec;
+    --tw: #f6d9d9;
+    --tw-text: #8f2424;
+    --dw: #f2dbe5;
+    --dw-text: #7a2e4c;
+    --tl: #d9e4f5;
+    --tl-text: #1f4a88;
+    --dl: #d5e8ef;
+    --dl-text: #1f5368;
     --coord: #5b6270;
     --win: #1f7a3a;
     --loss: #b3261e;
@@ -153,6 +183,58 @@ textarea {
   resize: vertical;
 }
 
+/* Checkboxes drawn here: the platform's, given the inputs' padding and
+   height above, cut their check off. */
+input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--control);
+  cursor: pointer;
+}
+
+input[type="checkbox"]::before {
+  content: "";
+  width: 8px;
+  height: 4px;
+  border-left: 2px solid var(--accent-text);
+  border-bottom: 2px solid var(--accent-text);
+  transform: translateY(-1px) rotate(-45deg);
+  opacity: 0;
+}
+
+input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+input[type="checkbox"]:checked::before {
+  opacity: 1;
+}
+
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
@@ -189,40 +271,132 @@ tr[tabindex]:focus-visible,
 }
 
 .app {
-  min-height: 100vh;
+  height: 100vh;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
-.menubar {
+/* One row: the menus, then the analysis buttons. */
+.topbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  align-items: center;
+  gap: 6px;
   padding: 4px 8px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
+  position: relative;
 }
 
-.menubar button {
+.menu {
+  position: relative;
+}
+
+.menu-button {
   background: none;
   border: 0;
   min-height: 32px;
   padding: 0 10px;
 }
 
-.menubar button:hover {
+.menu-button:hover,
+.menu-button.open {
   background: var(--panel-hover);
 }
 
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--bg-raised);
-  border-bottom: 1px solid var(--border);
+.menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
 }
+
+.menu-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 21;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.menu-list:focus {
+  outline: none;
+}
+
+.menu-list button {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  align-items: center;
+  min-height: 32px;
+  background: none;
+  border: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.menu-list button:hover:not(:disabled) {
+  background: var(--panel-hover);
+}
+
+.menu-keys {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.topbar-divider {
+  width: 1px;
+  align-self: stretch;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+.topbar > button {
+  min-height: 32px;
+}
+
+/* The game import box, right of Help. */
+.import-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.import-box input {
+  width: 260px;
+  min-height: 30px;
+}
+
+.import-box button {
+  min-height: 30px;
+}
+
+.import-box .import-error {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 22;
+  width: max-content;
+  max-width: 420px;
+  margin: 0;
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+
+
 
 .banner {
   display: flex;
@@ -243,41 +417,453 @@ tr[tabindex]:focus-visible,
   flex: 1;
 }
 
-.workspace {
+/* The panels in their columns (layout.rs, assets/dock.js). */
+.dock {
   flex: 1;
+  min-height: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  padding: 16px;
-  align-items: flex-start;
+  padding: 8px;
 }
 
-.panel {
+.dock-column {
+  min-width: 160px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dock-panel {
+  position: relative;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
+  container-type: inline-size;
 }
 
-.panel.left {
-  flex: 1 1 380px;
-  max-width: 480px;
-  min-width: 0;
+.dock-panel.dock-dragging {
+  opacity: 0.5;
 }
 
-.tabs {
+.panel-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding-left: 6px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: grab;
+  user-select: none;
+  flex: none;
+}
+
+.grip {
+  color: var(--coord);
+  font-size: 14px;
+  line-height: 1;
+  cursor: grab;
+  user-select: none;
+}
+
+/* A panel without a header is carried by the grip in its corner, which
+   shows fully while the pointer is over the panel. */
+.corner-grip {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  z-index: 2;
+  padding: 2px 3px;
+  opacity: 0.35;
+}
+
+.dock-panel:hover .corner-grip {
+  opacity: 1;
+}
+
+.dock-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.splitter {
+  flex: none;
+  position: relative;
+}
+
+.splitter-columns {
+  width: 8px;
+  cursor: col-resize;
+}
+
+.splitter-rows {
+  height: 8px;
+  cursor: row-resize;
+}
+
+.splitter::after {
+  content: "";
+  position: absolute;
+  border-radius: 2px;
+}
+
+.splitter-columns::after {
+  inset: 30% 3px;
+}
+
+.splitter-rows::after {
+  inset: 3px 30%;
+}
+
+.splitter:hover::after {
+  background: var(--accent);
+}
+
+body.dock-resizing-columns,
+body.dock-resizing-columns * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+body.dock-resizing-rows,
+body.dock-resizing-rows * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+
+body.dock-moving,
+body.dock-moving * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.dock-drop {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+}
+
+.dock-ghost {
+  position: fixed;
+  z-index: 31;
+  pointer-events: none;
+  padding: 4px 10px;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* History and analysis: the choices over the sim's settings. */
+.analysis-results {
+  flex: 1 1 auto;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+/* The analyses' tabs, under History and Analysis. */
+.subtabs {
+  flex: none;
   display: flex;
   border-bottom: 1px solid var(--border);
 }
 
-.tab {
+.subtab {
   flex: 1;
-  min-height: 44px;
+  min-height: 30px;
+  padding: 0 6px;
   background: transparent;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
   color: var(--muted);
+  font-family: var(--label-font);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.subtab.active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+/* An analysis runs in this tab, shown or not. */
+.running-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.action-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+}
+
+/* A tab's settings, under its results: label and value each in its own
+   left-aligned column, with more pairs of columns as the panel widens. */
+.tab-settings {
+  flex: none;
+  padding: 6px 14px 8px;
+  border-top: 1px solid var(--border);
+  max-height: 45%;
+  overflow: auto;
+  container-type: inline-size;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  justify-content: start;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 4px;
+}
+
+@container (min-width: 470px) {
+  .tab-settings .settings-grid {
+    grid-template-columns: repeat(2, max-content max-content);
+  }
+}
+
+@container (min-width: 720px) {
+  .tab-settings .settings-grid {
+    grid-template-columns: repeat(3, max-content max-content);
+  }
+}
+
+/* A label and its value are cells of the grid. */
+.setting-row {
+  display: contents;
+}
+
+.setting-row .setting-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.setting-row input[type="number"] {
+  width: 72px;
+  min-height: 24px;
+  padding: 1px 6px;
+  margin-right: 16px;
+}
+
+.setting-row input[type="checkbox"] {
+  margin-right: 16px;
+}
+
+/* A button or a note across a settings grid's columns. */
+.settings-grid .grid-button,
+.settings-grid .grid-note {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.settings-grid .grid-note {
+  margin: 0;
+  font-size: 12px;
+}
+
+.settings-grid .more-settings {
+  grid-column: 1 / -1;
+  justify-self: start;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 4px 0 2px;
+  min-height: 0;
+}
+
+.settings-grid .more-settings:hover {
+  color: var(--text);
+}
+
+/* RLAMC's settings per level of search: a column a level. */
+.settings-grid .rlamc-levels {
+  grid-column: 1 / -1;
+  width: auto;
+  margin: 8px 0 4px;
+  font-size: 12px;
+}
+
+.rlamc-levels th,
+.rlamc-levels td {
+  position: static;
+  padding: 3px 10px 3px 0;
+  background: none;
+  text-align: left;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.rlamc-levels thead th {
+  font-weight: 600;
+}
+
+.rlamc-levels input[type="number"] {
+  width: 72px;
+  min-height: 24px;
+  padding: 1px 6px;
+}
+
+.rlamc-levels select {
+  min-height: 24px;
+}
+
+/* The Settings window: its sections down the left, the settings of the
+   one chosen beside them. */
+.dialog.wide {
+  width: min(860px, 100%);
+  height: min(640px, 90vh);
+  padding: 0;
+  overflow: hidden;
+}
+
+.settings-window {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-right: 1px solid var(--border);
+  overflow: auto;
+}
+
+.settings-nav-item {
+  justify-content: flex-start;
+  min-height: 32px;
+  padding: 6px 10px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.settings-nav-item:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.settings-nav-item.current {
+  background: var(--selected);
+  color: var(--text);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 20px;
+  overflow: auto;
+}
+
+.settings-pane h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.settings-pane .settings-grid {
+  grid-template-columns: max-content minmax(0, 1fr);
+  row-gap: 8px;
+  margin-top: 8px;
+}
+
+.settings-pane .setting-row .setting-label {
+  font-size: 13px;
+}
+
+.settings-pane .setting-row input:not([type]),
+.settings-pane .setting-row select {
+  justify-self: start;
+  width: min(260px, 100%);
+  min-height: 28px;
+}
+
+@media (max-width: 600px) {
+  .settings-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .settings-nav {
+    flex-direction: row;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .settings-nav-item {
+    white-space: nowrap;
+  }
+}
+
+
+
+
+
+.tabs {
+  flex: 1;
+  display: flex;
+  align-self: stretch;
+}
+
+.tab {
+  flex: 1;
+  min-height: 34px;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+  font-family: var(--label-font);
   font-weight: 600;
 }
 
@@ -288,21 +874,203 @@ tr[tabindex]:focus-visible,
 }
 
 .sim-status {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
 }
 
 .sim-status {
   flex-wrap: wrap;
 }
 
+/* The status keeps to the foot of the results, before their table fills
+   them as well as after. */
+.analysis-results > .sim-status {
+  margin-top: auto;
+}
+
 .sim-status .continue {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* The plays picked in Moves or Sim, and what can be done with them: a bar
+   above the status, as a mail app's selection bar. */
+.picked-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--selected);
+}
+
+.picked-bar button {
+  min-height: 30px;
+}
+
+button.quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+button.quiet:hover:not(:disabled) {
+  color: var(--text);
+}
+
+/* Moves' and Sim's settings under the results: small labelled fields, the
+   RLAMC switch and More. */
+.setting-chips {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 7px 14px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.setting-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.setting-field input {
+  width: 58px;
+  min-height: 28px;
+  padding: 0 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: right;
+}
+
+/* A checkbox among the fields. */
+.setting-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Typed, or stepped with Up and Down: no spin buttons to crowd the number. */
+.setting-field input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.setting-field input::-webkit-inner-spin-button,
+.setting-field input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.setting-field input.field-plies,
+.setting-field input.field-show-plies {
+  width: 42px;
+}
+
+.setting-field input.field-limit {
+  width: 64px;
+}
+
+/* RLAMC on or off: a switch, green when on. */
+.toggle-switch {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  font-size: 12px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.toggle-switch[aria-checked="true"] {
+  color: var(--text);
+}
+
+.switch-track {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--border-strong);
+  transition: background-color 0.12s;
+}
+
+.switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: #ffffff;
+  transition: left 0.12s;
+}
+
+.toggle-switch[aria-checked="true"] .switch-track {
+  background: var(--win);
+}
+
+.toggle-switch[aria-checked="true"] .switch-knob {
+  left: 14px;
+}
+
+.setting-chips .more-settings {
+  border: none;
+  background: none;
+  font-size: 12px;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 4px 2px;
+  min-height: 0;
+}
+
+.setting-chips .more-settings:hover {
+  color: var(--text);
+}
+
+/* Under a sim's figures: Show plies. */
+.show-plies {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+}
+
+/* In a sim, the plays picked are simmed to a number of iterations each. */
+.sim-to {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sim-to input {
+  width: 76px;
+  min-height: 30px;
+}
+
+.setting-chips .clear-list {
+  margin-left: auto;
+  min-height: 28px;
+  font-size: 12px;
 }
 
 .empty {
@@ -314,9 +1082,9 @@ tr[tabindex]:focus-visible,
 }
 
 .table-scroll {
-  overflow-x: auto;
-  max-height: 70vh;
-  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 
 table {
@@ -366,59 +1134,129 @@ tbody tr.selected {
   background: var(--selected);
 }
 
+/* Moves, Sim, Infer and PEG: the columns sit close together, --column-gap
+   apart (Settings ▸ Appearance ▸ Column spacing), each left-aligned; the
+   last takes the room left, so a selected row still spans the panel. */
+.analysis-results table.choices th,
+.analysis-results table.choices td {
+  padding-left: calc(var(--column-gap, 12px) / 2);
+  padding-right: calc(var(--column-gap, 12px) / 2);
+  text-align: left;
+}
+
+.analysis-results table.choices th:first-child,
+.analysis-results table.choices td:first-child {
+  padding-left: 12px;
+}
+
+.analysis-results table.choices th:last-child,
+.analysis-results table.choices td:last-child {
+  width: 100%;
+  padding-right: 12px;
+}
+
+.choices.plays td.rank-cell {
+  font-size: 12px;
+}
+
+#move::placeholder {
+  font-family: system-ui, sans-serif;
+}
+
+.choices.plays td {
+  white-space: nowrap;
+}
+
+.choices.plays td.play-cell {
+  overflow: hidden;
+}
+
+/* A play's rank, its move, then its bonus chip and tag right after it; a
+   long move gives way, the chip never does. */
+.play-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.play-line .play-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.play-line .bonus-step,
+.play-line .bonus-add {
+  flex: none;
+}
+
+/* Picking plays by dragging selects rows, not their text. */
+.choices tbody tr {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The play shown on the board, among those picked. */
+tbody tr.selected.shown td:first-child {
+  box-shadow: inset 3px 0 0 var(--muted);
+}
+
+/* The right-click menu on the plays picked. */
+.context-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+
+.menu-list.context-menu {
+  position: fixed;
+  z-index: 21;
+}
+
 /* Review: the move played here. */
 tbody tr.played td:first-child {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.played-tag {
-  margin-left: 8px;
-  padding: 1px 6px;
-  border-radius: 8px;
+/* The move played: a dot in the space before its play, which leaves the
+   play in line with the others. With a rank (or an endgame line's state)
+   before the play, the rank is right-aligned and the dot sits halfway
+   between it and the play, a little more room either side of it. */
+.choices td.play-cell,
+.choices td.lead-cell {
+  position: relative;
+}
+
+.analysis-results table.choices td.lead-cell,
+.analysis-results table.choices th.col-rank,
+.analysis-results table.choices th.col-status {
+  padding-right: calc(var(--column-gap, 12px) / 2 + 5px);
+  text-align: right;
+}
+
+.analysis-results table.choices td.lead-cell + td,
+.analysis-results table.choices th.col-rank + th,
+.analysis-results table.choices th.col-status + th {
+  padding-left: calc(var(--column-gap, 12px) / 2 + 5px);
+}
+
+.choices td.lead-cell .played-dot {
+  left: auto;
+  right: -3px;
+}
+
+.played-dot {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
   background: var(--accent);
-  color: var(--accent-text);
-  font-family: system-ui, sans-serif;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
-.played-note {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
-}
-
-.review-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-}
-
-.review-bar .spacer {
-  flex: 1;
-}
-
-.review-bar label.check {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-}
-
-.settings {
-  padding: 16px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.settings label,
 .dialog-form label,
 .notes {
   display: flex;
@@ -428,46 +1266,189 @@ tbody tr.played td:first-child {
   font-size: 12px;
 }
 
-.center {
-  flex: 999 1 600px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  align-items: center;
+
+/* The rack, Start and Back left of it and Forward and End right; on a
+   narrow panel, the arrows under it. Everything in the row grows with the
+   panel: each size is a share of --rack-tile, the tile's size, as big as
+   the panel's width and height let it be. The rack with its four buttons
+   is about 12.3 tiles wide, and the arrows under it make it 2.09 tiles
+   tall; in one row with the arrows, it is about 16 tiles wide. */
+.rack-panel {
+  container-type: size;
+  flex: 1 0 auto;
+  min-height: calc(clamp(30px, (100cqw - 24px) / 12.3, 120px) * 2.09 + 20px);
+  --rack-tile: clamp(30px, min((100cqw - 24px) / 12.3, (100cqh - 20px) / 2.09), 120px);
 }
 
-.move-box {
+@container (min-width: 700px) {
+  .rack-panel {
+    min-height: calc(clamp(44px, (100cqw - 24px) / 16, 120px) + 20px);
+    --rack-tile: clamp(44px, min((100cqw - 24px) / 16, 100cqh - 20px), 120px);
+  }
+}
+
+.rack-row {
   width: 100%;
-  max-width: 600px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
+  align-items: center;
+  gap: calc(var(--rack-tile) * 0.18);
+  padding: 10px 12px;
 }
 
-.move-box label {
-  color: var(--muted);
-  font-size: 12px;
+.rack-row .nav-bar {
+  gap: calc(var(--rack-tile) * 0.09);
 }
 
-.move-box .row {
+.rack-row .nav-back {
+  justify-self: end;
+}
+
+.rack-row .nav-forward {
+  justify-self: start;
+}
+
+.rack-row .nav-bar button {
+  width: calc(var(--rack-tile) * 0.82);
+  height: calc(var(--rack-tile) * 0.91);
+  padding: 0;
+}
+
+.rack-row .nav-bar svg {
+  width: calc(var(--rack-tile) * 0.41);
+  height: calc(var(--rack-tile) * 0.41);
+}
+
+.rack-row .rack-bar {
+  gap: calc(var(--rack-tile) * 0.18);
+}
+
+.rack-row .rack-bar .icon-button {
+  width: calc(var(--rack-tile) * 0.91);
+  height: calc(var(--rack-tile) * 0.91);
+}
+
+.rack-row .rack-bar .icon-button svg {
+  width: calc(var(--rack-tile) * 0.5);
+  height: calc(var(--rack-tile) * 0.5);
+}
+
+.rack-row .rack {
+  gap: calc(var(--rack-tile) * 0.14);
+  width: calc(var(--rack-tile) * 7.84);
+  min-height: var(--rack-tile);
+}
+
+.rack-row .rack-tile {
+  flex: 0 1 var(--rack-tile);
+  min-width: calc(var(--rack-tile) * 0.77);
+  height: var(--rack-tile);
+  font-size: calc(var(--rack-tile) * 0.61);
+}
+
+.rack-row .rack-tile .value {
+  font-size: calc(var(--rack-tile) * 0.23);
+  right: calc(var(--rack-tile) * 0.07);
+  bottom: calc(var(--rack-tile) * 0.09);
+}
+
+.rack-row .rack.rack-typing input {
+  height: var(--rack-tile);
+  font-size: calc(var(--rack-tile) * 0.45);
+}
+
+/* A narrow panel puts the rack on a row of its own, with the four
+   navigation buttons together under its middle, whatever its width. */
+@container (max-width: 699px) {
+  .rack-row {
+    grid-template-columns: 1fr auto auto 1fr;
+  }
+
+  .rack-row .rack-bar {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .rack-row .nav-back {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .rack-row .nav-forward {
+    grid-column: 3;
+    grid-row: 2;
+  }
+}
+
+/* The move box and Commit, at the foot of the Moves tab. */
+.tab-move {
+  flex: none;
   display: flex;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.entry-row {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
-.move-box input {
+.entry-row label {
+  flex: 0 0 44px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.entry-row input {
   flex: 1;
-  min-height: 40px;
+  min-width: 0;
+}
+
+
+
+
+/* The board as big as its panel lets it be, square. */
+.board-area {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  container-type: size;
 }
 
 .board-frame {
-  width: var(--board-size);
+  width: min(100cqw, 100cqh);
 }
 
+.nav-bar {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.nav-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+}
+
+
+/* The row and column labels take a narrow gutter against the board, so
+   the squares take the rest; the board stays square. */
 .board {
   display: grid;
-  grid-template-columns: repeat(calc(var(--dim) + 1), minmax(0, 1fr));
-  gap: 2px;
+  grid-template-columns: 17px repeat(var(--dim), minmax(0, 1fr));
+  grid-template-rows: 17px;
+  gap: 1px;
   container-type: inline-size;
 }
 
@@ -493,13 +1474,27 @@ tbody tr.played td:first-child {
   border: 0;
 }
 
+/* Labels against the board: numbers at the right of the gutter, letters
+   at its foot. */
 .coord {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  padding-right: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.coord.corner {
+  padding: 0;
+}
+
+.coord.col-label {
+  align-items: flex-end;
   justify-content: center;
-  color: var(--coord);
-  font-size: max(7px, 1.7cqi);
-  aspect-ratio: 1;
+  padding: 0 0 3px;
 }
 
 .square {
@@ -540,20 +1535,26 @@ tbody tr.played td:first-child {
   font-size: max(9px, 2.6cqi);
 }
 
+/* Big letters, centred on the tile's face above its foot (option 5 of
+   the tile lettering canvas). */
 .square.tile {
-  background: var(--tile);
+  background-color: var(--tile);
+  background-image: var(--tile-sheen);
   color: var(--tile-text);
-  font-size: max(10px, 3.1cqi);
-  font-weight: 700;
-  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+  font-family: var(--tile-font);
+  font-size: max(11px, 3.9cqi);
+  font-weight: 800;
+  border-radius: 4px;
+  padding-bottom: 3px;
+  box-shadow: var(--tile-relief);
 }
 
 .square.tile.last {
-  background: var(--tile-last);
+  background-color: var(--tile-last);
 }
 
 .square.tile.preview {
-  background: var(--tile-preview);
+  background-color: var(--tile-preview);
 }
 
 .square.tile.blank {
@@ -564,74 +1565,295 @@ tbody tr.played td:first-child {
 .rack-tile .value {
   position: absolute;
   right: 2px;
-  bottom: 1px;
-  font-size: max(6px, 1.4cqi);
+  bottom: 3px;
+  font-family: var(--value-font);
+  font-size: max(6px, 1.25cqi);
   font-weight: 600;
+  line-height: 1;
   color: var(--tile-value);
 }
 
 .rack-bar {
-  width: 100%;
-  max-width: 600px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
 }
 
+.icon-button {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+/* Seven tiles wide whatever the rack holds, so the buttons beside it stay
+   put. */
 .rack {
   display: flex;
   gap: 6px;
-  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  width: calc(7 * 44px + 6 * 6px);
+  min-width: 0;
+  flex: 0 1 auto;
+  min-height: 44px;
 }
 
-.rack-form {
-  display: flex;
-  gap: 8px;
-  flex: 1;
+
+
+/* The rack typed in the tiles' place. */
+.rack.rack-typing input {
+  width: 100%;
+  height: 44px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-align: center;
+  text-transform: uppercase;
 }
 
-.rack-form input {
-  flex: 1;
+.rack.rack-typing input::placeholder {
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
 }
+
 
 .rack-tile {
   position: relative;
-  width: 44px;
+  /* Narrower, not shorter, when the panel is short of room. */
+  flex: 0 1 44px;
+  min-width: 34px;
   height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--tile);
+  background-color: var(--tile);
+  background-image: var(--tile-sheen);
   color: var(--tile-text);
-  border-radius: 4px;
-  font-weight: 700;
-  font-size: 20px;
-  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+  border-radius: 5px;
+  font-family: var(--tile-font);
+  font-weight: 800;
+  font-size: 27px;
+  line-height: 1;
+  padding-bottom: 3px;
+  box-shadow: var(--tile-relief);
 }
 
 .rack-tile .value {
   font-size: 10px;
   right: 3px;
+  bottom: 4px;
 }
 
 .rack-tile.blank {
   color: var(--blank-text);
 }
 
-.side {
-  flex: 1 1 220px;
-  max-width: 300px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
 
 .scores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  padding: 8px 28px 8px 8px;
+}
+
+.scores .card {
+  padding: 8px 12px;
+}
+
+.scores .card {
+  text-align: center;
+}
+
+button.player-name {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 4px;
+  background: none;
+  border: 1px solid transparent;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+  cursor: text;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+button.player-name:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+input.player-name {
+  width: 100%;
+  min-height: 28px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.score-value {
+  font-size: 26px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.unseen-panel {
+  padding: 10px 14px;
+}
+
+/* History: a column per player. */
+table.history {
+  table-layout: fixed;
+}
+
+table.history th.turn,
+table.history td.turn {
+  width: 40px;
+}
+
+table.history td.move-cell {
+  cursor: pointer;
+  vertical-align: top;
+}
+
+table.history td.move-cell:hover {
+  background: var(--panel-hover);
+}
+
+table.history td.move-cell.selected {
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+table.history td.empty-cell {
+  cursor: default;
+}
+
+table.history td.empty-cell:hover {
+  background: none;
+}
+
+table.history tbody tr:hover {
+  background: none;
+}
+
+.move-line {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: 8px;
+  align-items: baseline;
+}
+
+/* A play's challenge bonus, beside its word (bonus.rs): a faint chip on
+   the play shown (and any pointed at) that adds one, then a green stepper.
+   In Moves and Sim the chip marks a play to commit with the bonuses. */
+.bonus-add {
+  min-height: 0;
+  padding: 2px 6px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: center;
+}
+
+/* A bonus on: − and + either side of its total. */
+.bonus-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: center;
+  padding: 2px 3px;
+  border-radius: 10px;
+  background: #277a4a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.bonus-step button {
+  min-height: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.bonus-step button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.bonus-add {
+  border: 1px dashed var(--muted);
+  background: transparent;
+  color: var(--muted);
+  visibility: hidden;
+}
+
+.bonus-add.shown,
+.move-cell:hover .bonus-add,
+table.choices tr:hover .bonus-add,
+table.choices tr.shown .bonus-add,
+.bonus-add:focus-visible {
+  visibility: visible;
+}
+
+.bonus-add:hover {
+  color: var(--text);
+  border-color: var(--text);
+}
+
+/* Double challenge: the turn after a play lost to challenging it. */
+.bonus-add.lost-turn.on {
+  visibility: visible;
+  border: 1px solid #a33a3a;
+  background: #a33a3a;
+  color: #ffffff;
+}
+
+/* A pass that was a turn lost to a challenge. */
+.lost-turn-text {
+  font-style: italic;
+}
+
+.move-line .mono {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.move-line .move-score {
+  margin-left: auto;
+}
+
+td[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+table.shortcuts td:first-child {
+  white-space: nowrap;
 }
 
 .card {
@@ -645,31 +1867,15 @@ tbody tr.played td:first-child {
   border-color: var(--accent);
 }
 
-.card .label {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  min-height: 1em;
-}
-
-.card.to-move .label {
-  color: var(--accent);
-}
-
-.score-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 18px;
-  font-weight: 600;
-  margin-top: 4px;
-}
-
+/* A row per letter: AAAAAAAAA. */
 .unseen {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
+  flex-direction: column;
+  gap: 2px;
   margin-top: 10px;
-  font-size: 13px;
+  font-size: 20px;
+  letter-spacing: 0.12em;
+  word-break: break-all;
 }
 
 .notes textarea {
@@ -677,11 +1883,90 @@ tbody tr.played td:first-child {
 }
 
 .status {
-  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px;
   border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 12px;
   background: var(--panel);
+  min-height: 26px;
+}
+
+.status-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Messages (toasts.rs): cards in the lower right corner, over the panels.
+   An error stays until closed; a warning or a note goes after a while. */
+.toasts {
+  position: fixed;
+  right: 12px;
+  bottom: 36px;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(400px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  border: 2px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.45;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.toast.error {
+  border-color: var(--danger);
+}
+
+.toast.warning {
+  border-color: var(--accent);
+}
+
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.toast-actions .link {
+  font-size: 14px;
+}
+
+.toast-close {
+  min-height: 0;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
 }
 
 .scrim {
@@ -731,121 +2016,84 @@ tbody tr.played td:first-child {
 
 /* Phones in portrait: one column, the board at full width (D4). */
 @media (max-width: 760px) {
-  .workspace {
+  /* One column, the page scrolling: the scores, the board and rack, the
+     history and analysis, then the unseen tiles and notes. Panels are as
+     tall as their content, and don't move or resize. */
+  .app {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
+  .dock {
     flex-direction: column;
-    padding: 8px;
     gap: 12px;
+    padding: 8px;
   }
 
-  /* One column: the scores side by side, the board and rack, the tabs,
-     then the unseen tiles and notes. No panel grows past its content. */
-  .center,
-  .panel.left,
-  .side {
-    flex: none;
-  }
-
-  .center {
-    order: -1;
-    width: 100%;
-  }
-
-  .side {
+  .dock-column {
     display: contents;
   }
 
-  .scores {
-    order: -2;
-    width: 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-  }
-
-  .scores .card {
-    padding: 6px 10px;
-  }
-
-  .scores .label {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .scores .score-row {
-    font-size: 16px;
-    margin-top: 2px;
-  }
-
-  .scores .score-row span:first-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .side > .card,
-  .side > .notes {
-    width: 100%;
-  }
-
-  /* The menu is one row, scrolled sideways when it overflows; the toolbar
-     wraps its arrows onto a row of their own, and leaves New game to the
-     menu. */
-  .menubar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    white-space: nowrap;
-    scrollbar-width: none;
-  }
-
-  .menubar .spacer {
-    flex: 0 0 4px;
-  }
-
-  .toolbar .new-game {
+  .splitter,
+  .grip {
     display: none;
   }
 
-  .toolbar .spacer {
-    flex: 1 0 100%;
-    height: 0;
+  .rack-row .rack {
+    width: auto;
+    flex-wrap: wrap;
   }
 
-  .toolbar .spacer ~ button {
-    flex: 1 1 0;
+  .dock-panel {
+    flex: none !important;
   }
 
-  .toolbar button {
+  .panel-header {
+    cursor: default;
+  }
+
+  .panel-scores { order: 1; }
+  .panel-board { order: 2; }
+  .panel-rack { order: 3; }
+  .panel-analysis { order: 4; }
+  .panel-unseen { order: 5; }
+
+  .board-area {
     flex: none;
-    padding: 0 12px;
+    container-type: inline-size;
+    padding: 4px;
   }
 
-  .nav-label {
-    display: none;
-  }
-
-  .panel.left,
-  .side {
-    max-width: none;
+  .board-frame {
     width: 100%;
   }
 
-  .board {
-    gap: 1px;
+  .table-scroll {
+    max-height: 70vh;
   }
 
-  .menubar,
-  .toolbar {
+  .scores {
+    grid-template-columns: 1fr 1fr;
+    padding: 8px;
+  }
+
+  .score-value {
+    font-size: 20px;
+  }
+
+  .topbar {
     padding: 6px;
   }
 
-  .toolbar button,
-  .rack-bar button {
+  .topbar > button {
+    flex: none;
     min-height: 44px;
   }
 
-  .settings {
-    grid-template-columns: minmax(0, 1fr);
+  .nav-bar button,
+  .rack-bar button {
+    min-height: 44px;
   }
 }
 
@@ -864,8 +2112,25 @@ tbody tr.played td:first-child {
 }
 
 .square.tile.draft {
-  background: var(--tile-preview);
+  background-color: var(--tile-preview);
   box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* The candidate move's score, on its last tile across or first down. */
+.square .score-badge {
+  position: absolute;
+  top: -0.6em;
+  left: -0.7em;
+  z-index: 2;
+  padding: 0.15em 0.4em;
+  border-radius: 999px;
+  background: #277a4a;
+  color: #ffffff;
+  font-size: max(9px, 1.5cqi);
+  font-weight: 700;
+  line-height: 1.1;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
 }
 
 .square.typing {
@@ -880,13 +2145,14 @@ tbody tr.played td:first-child {
 
 button.rack-tile {
   min-height: 0;
-  padding: 0;
+  padding: 0 0 3px;
   border: 0;
-  font-family: inherit;
-  font-size: 20px;
-  font-weight: 700;
+  font-family: var(--tile-font);
+  font-size: 27px;
+  font-weight: 800;
   color: var(--tile-text);
-  background: var(--tile);
+  background-color: var(--tile);
+  background-image: var(--tile-sheen);
   cursor: pointer;
 }
 
@@ -915,7 +2181,8 @@ button.rack-tile {
   align-items: center;
   justify-content: center;
   border-radius: 4px;
-  font-weight: 700;
+  font-family: var(--tile-font);
+  font-weight: 800;
   pointer-events: none;
   opacity: 0.9;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
@@ -927,6 +2194,19 @@ button.rack-tile {
 
 .drag-tile.invalid-drop {
   opacity: 0.5;
+}
+
+.drag-caret {
+  position: fixed;
+  z-index: 999;
+  width: 3px;
+  pointer-events: none;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.drag-caret[hidden] {
+  display: none;
 }
 
 .drag-highlight {
@@ -961,29 +2241,79 @@ body.tile-dragging * {
   display: grid;
   gap: 6px;
 }
-.letter-odds {
+/* Letters kept and the likeliest racks: side by side when the panel has
+   room for both, else one above the other; each table as wide as its
+   columns. */
+.inference-columns {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px 24px;
+  align-items: flex-start;
 }
-.odds {
+.inference-column {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.inference table.choices {
+  width: auto;
+}
+.analysis-results .inference table.choices th:last-child,
+.analysis-results .inference table.choices td:last-child {
+  width: auto;
+}
+/* In line with the play above them. */
+.analysis-results .inference table.choices th:first-child,
+.analysis-results .inference table.choices td:first-child {
+  padding-left: 0;
+}
+/* Each heading over its table's first column, the two level. */
+.inference-heading {
+  margin: 8px 0 0;
+  padding-left: 0;
   font-size: 12px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-}
-.odds.up {
-  border-color: var(--accent);
-}
-.odds.down {
-  opacity: 0.6;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
-.settings label.check {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
+/* Every letter, ranked by the chance it was kept: a bar for it, and a tick
+   where a random draw would be. */
+.letter-ranks .bar-col {
+  width: 80px;
+  min-width: 80px;
+}
+
+.odds-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--control);
+}
+
+.odds-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  background: var(--muted);
+}
+
+.letter-ranks tr.odds-up .odds-fill {
+  background: var(--accent);
+}
+
+.odds-random {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+}
+
+.letter-ranks tr.odds-down td {
+  color: var(--muted);
 }
 
 /* A pre-endgame play's draw outcomes (D18). */
@@ -993,18 +2323,18 @@ body.tile-dragging * {
 }
 
 .peg-outcomes table {
-  width: 100%;
   border-collapse: collapse;
   font-size: 13px;
   margin: 8px 0;
 }
 
-.peg-outcomes th,
+/* Each draw on one line, its line's moves in columns across the draws. */
 .peg-outcomes td {
   padding: 4px 6px;
   text-align: left;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
+  white-space: nowrap;
 }
 
 .peg-outcomes .num {
@@ -1014,8 +2344,6 @@ body.tile-dragging * {
 .peg-outcomes-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1027,10 +2355,6 @@ body.tile-dragging * {
 .peg-outcomes .losing {
   color: var(--loss);
   font-weight: 600;
-}
-
-.peg-outcomes .pager {
-  white-space: nowrap;
 }
 
 /* Numbers and records stay on one line in a narrow panel. */
@@ -1075,32 +2399,74 @@ pre.log {
 
 /* Who played each tile: a strip along its foot, matching the swatch by
    each player's name. */
-.square.tile.owner-0 {
+/* Who played each tile (Settings ▸ Appearance): not shown by default. A
+   line's preview tiles ring in their player's color whatever this is. */
+.board.owners-strip .square.tile.owner-0 {
   box-shadow: inset 0 -3px 0 var(--owner-0);
 }
 
-.square.tile.owner-1 {
+.board.owners-strip .square.tile.owner-1 {
   box-shadow: inset 0 -3px 0 var(--owner-1);
 }
 
-.owner-swatch {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  margin-right: 6px;
-  vertical-align: baseline;
+.board.owners-strip .square.tile:is(.owner-0, .owner-1) {
+  padding-bottom: 3px;
 }
 
-.owner-swatch.owner-0 {
-  background: var(--owner-0);
+/* The value above the strip, never on it. */
+.board.owners-strip .square.tile:is(.owner-0, .owner-1) .value {
+  bottom: 5px;
 }
 
-.owner-swatch.owner-1 {
-  background: var(--owner-1);
+.board.owners-top .square.tile.owner-0 {
+  box-shadow: inset 0 3px 0 var(--owner-0);
 }
 
-/* The Open dialog's recent games and examples. */
+.board.owners-top .square.tile.owner-1 {
+  box-shadow: inset 0 3px 0 var(--owner-1);
+}
+
+.board.owners-top .square.tile:is(.owner-0, .owner-1) {
+  padding-top: 2px;
+}
+
+.board.owners-corner .square.tile:is(.owner-0, .owner-1)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-top: max(6px, 1.5cqi) solid var(--owner-0);
+  border-right: max(6px, 1.5cqi) solid transparent;
+  border-top-left-radius: 3px;
+}
+
+.board.owners-corner .square.tile.owner-1::before {
+  border-top-color: var(--owner-1);
+}
+
+/* The last move keeps its own color. */
+.board.owners-tint .square.tile.owner-0:not(.last) {
+  background-color: var(--tile-owner-0);
+}
+
+.board.owners-tint .square.tile.owner-1:not(.last) {
+  background-color: var(--tile-owner-1);
+}
+
+.board.owners-ring .square.tile.owner-0 {
+  box-shadow: inset 0 0 0 2px var(--owner-0);
+}
+
+.board.owners-ring .square.tile.owner-1 {
+  box-shadow: inset 0 0 0 2px var(--owner-1);
+}
+
+.board.owners-ring .square.tile:is(.owner-0, .owner-1) .value {
+  right: 3px;
+  bottom: 3px;
+}
+
+/* The Open dialog's recent games. */
 .library {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -1123,6 +2489,17 @@ pre.log {
   overflow: auto;
 }
 
+/* A file's positions, to open one. */
+.position-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 60vh;
+  overflow: auto;
+}
+
 .library-item {
   display: flex;
   flex-direction: column;
@@ -1133,74 +2510,115 @@ pre.log {
 }
 
 /* An endgame line, move by move; the board shows it through the move
-   pressed, each tile edged in its player's colour. */
-.endgame-line {
-  padding: 10px 14px 14px;
-  border-top: 1px solid var(--border);
+   pressed, each tile edged in its player's color. */
+/* A play's line in an endgame or pre-endgame table stays on one line, its
+   moves after the first one a column each. */
+.choices td.play-cell,
+.choices td.line-move,
+.choices td.wtl {
+  white-space: nowrap;
 }
 
-.line-steps {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
+.choices td.line-move {
+  padding-right: 10px;
 }
 
-.line-step {
-  font-family: var(--mono);
+/* Moves past the exact search: a quick playout. */
+.choices .beyond {
+  color: var(--muted);
+}
+
+/* A value the running search may still change: muted. */
+.choices td.provisional {
+  color: var(--muted);
+}
+
+.choices td.status-cell {
+  text-align: center;
+}
+
+/* A line's state, before its play: a turning ring while it may still
+   change (still while the solve is paused), a check once solved, and a
+   hollow ring when the solve stopped before solving it. */
+.choices .solving {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: solving-turn 0.9s linear infinite;
+}
+
+.choices .solving.paused {
+  animation-play-state: paused;
+}
+
+.choices .solved-mark {
+  color: var(--win);
   font-size: 12px;
 }
 
-.line-step[aria-pressed="true"] {
-  border-color: var(--accent);
+.choices .unsolved-mark {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+@keyframes solving-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choices .solving {
+    animation: none;
+  }
+}
+
+/* An endgame line's moves after its first, a row each under its play. */
+.choices tbody tr.step-row {
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.choices tbody tr.step-row:hover {
+  background: var(--panel-hover);
+}
+
+.choices tbody tr.step-row.shown-step {
   background: var(--selected);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.choices tr.step-row .step-play {
+  padding-left: 14px;
+}
+
+.choices tr.step-row .step-number {
+  min-width: 1.6em;
+  text-align: right;
+}
+
+/* A pre-endgame row's draws, opened under it. */
+.choices tbody tr.line-row,
+.choices tbody tr.line-row:hover {
+  background: var(--panel);
+  cursor: default;
+}
+
+.choices tr.line-row > td {
+  padding: 2px 8px 8px 28px;
+  white-space: normal;
 }
 
 .square.tile.preview.line.owner-0 {
-  box-shadow: inset 0 0 0 2px var(--owner-0);
+  background-color: var(--tile-owner-0);
 }
 
 .square.tile.preview.line.owner-1 {
-  box-shadow: inset 0 0 0 2px var(--owner-1);
-}
-
-/* Editing a position: its controls under the board, and the square typed
-   letters go to. */
-.edit-panel {
-  padding: 10px 0;
-}
-
-.edit-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 10px;
-}
-
-.edit-grid fieldset {
-  display: grid;
-  gap: 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  margin: 0;
-}
-
-.edit-grid label {
-  display: grid;
-  gap: 2px;
-  font-size: 13px;
-}
-
-.edit-grid label.check {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.square.edit-cursor {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  background-color: var(--tile-owner-1);
 }
 
 /* The Lexicons view. */
@@ -1241,4 +2659,568 @@ button.danger {
   background: var(--danger);
   color: #fff;
   border-color: var(--danger);
+}
+
+/* Notes on moves (notes.rs): a bubble on a move with one, its note shown
+   on pointing at it, and the box under the history for the move shown. */
+.note-mark {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-self: center;
+  cursor: default;
+}
+
+.note-mark.owner-0 {
+  color: var(--owner-0);
+}
+
+.note-mark.owner-1 {
+  color: var(--owner-1);
+}
+
+.note-card {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  z-index: 22;
+  width: max-content;
+  max-width: 240px;
+  padding: 7px 9px;
+  background: var(--control);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+  white-space: normal;
+}
+
+.note-mark.owner-0 .note-card {
+  left: -8px;
+}
+
+.note-mark.owner-1 .note-card {
+  right: -8px;
+}
+
+.note-mark:hover .note-card,
+.note-mark:focus-visible .note-card {
+  display: block;
+}
+
+.note-card-who {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.note-box {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 14px 8px;
+  border-top: 1px solid var(--border);
+}
+
+/* The note's grip, along its top edge: the box grows upward. */
+.note-grip {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 12px;
+  margin: 0 -14px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.note-grip-bar {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.note-grip:hover .note-grip-bar,
+.note-grip:focus-visible .note-grip-bar {
+  background: var(--accent);
+}
+
+.note-grip:focus-visible {
+  outline: none;
+}
+
+.resize-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  cursor: ns-resize;
+}
+
+.note-label {
+  font-size: 12px;
+}
+
+.note-text {
+  width: 100%;
+  resize: none;
+  font-size: 13px;
+  line-height: 18px;
+  padding: 6px 8px;
+}
+
+/* Game analysis (Analyze game): each move's grade, as chess annotators
+   mark them, beside it in the history and in the Analysis tab. */
+.grade-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  color: #ffffff;
+}
+.grade-brilliant { background: #1c9aa0; }
+.grade-best { background: #2e9e5b; }
+.grade-strong { background: #5e8f62; }
+.grade-inaccuracy { background: #c99a17; }
+.grade-mistake { background: #df7a24; }
+.grade-blunder { background: #cf3b3b; }
+
+.turn-mark {
+  flex: 0 0 auto;
+  align-self: center;
+  font-size: 11px;
+}
+.turn-mark.queued,
+.turn-mark.failed {
+  color: var(--muted);
+}
+.turn-mark.running {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: turn-spin 0.8s linear infinite;
+}
+@keyframes turn-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-mark.running { animation-duration: 3s; }
+}
+
+/* The Analysis tab. */
+.game-analysis {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  align-content: start;
+}
+.game-analysis-bar,
+.game-analysis-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.game-analysis-filters label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.game-analysis-empty {
+  margin: 0;
+}
+.grade-summary th,
+.grade-summary td {
+  white-space: nowrap;
+}
+.owner-text-0 { color: var(--owner-0); font-weight: 600; }
+.owner-text-1 { color: var(--owner-1); font-weight: 600; }
+.graded-turns tbody tr {
+  cursor: pointer;
+}
+.graded-turns tbody tr.shown td {
+  background: var(--selected);
+}
+.win-chart {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.win-chart svg {
+  width: 100%;
+  height: auto;
+  max-height: 140px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.win-chart-mid {
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 3;
+  stroke-width: 1;
+}
+.win-chart-line {
+  fill: none;
+  stroke: var(--owner-0);
+  stroke-width: 1.6;
+}
+.win-point {
+  cursor: pointer;
+  stroke: var(--bg);
+  stroke-width: 0.8;
+}
+.win-point.grade-brilliant { fill: #1c9aa0; }
+.win-point.grade-best { fill: #2e9e5b; }
+.win-point.grade-strong { fill: #5e8f62; }
+.win-point.grade-inaccuracy { fill: #c99a17; }
+.win-point.grade-mistake { fill: #df7a24; }
+.win-point.grade-blunder { fill: #cf3b3b; }
+.win-point.shown {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.game-analysis-actions {
+  justify-content: flex-start;
+}
+.graded-turns td,
+.graded-turns th {
+  white-space: nowrap;
+}
+.graded-turns td .grade-mark {
+  margin-right: 4px;
+}
+
+/* The pre-endgame table, as shpeg lays it out: tiers by the depth each
+   play was solved to, sortable columns. */
+.choices tbody + tbody {
+  border-top: 1px dashed var(--border);
+}
+
+.choices tbody tr.tier-row,
+.choices tbody tr.tier-row:hover {
+  background: transparent;
+  cursor: default;
+}
+
+.choices tr.tier-row > td {
+  padding: 6px 8px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.choices tbody tr.unsolved td {
+  color: var(--muted);
+}
+
+th button.sort-header {
+  min-height: 0;
+  padding: 0;
+  line-height: inherit;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+}
+
+th button.sort-header:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+/* A row's draws, opened under it. */
+.choices tr.line-row .peg-outcomes {
+  padding: 4px 0 6px;
+  border-top: none;
+}
+
+/* Annotation mode's settings: paths typed or chosen, and the watch. */
+.settings-grid .settings-subhead {
+  grid-column: 1 / -1;
+  margin: 10px 0 2px;
+  font-size: 13px;
+}
+
+.path-controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* An annotation file: its name, and the format it is written in. */
+.output-file-controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.setting-row .output-file-controls input.output-name {
+  width: min(160px, 20vw);
+}
+
+.setting-row input.output-format {
+  width: min(320px, 32vw);
+  min-height: 24px;
+  padding: 1px 6px;
+  font-size: 12px;
+}
+
+.setting-row input.path-input {
+  width: min(360px, 40vw);
+  min-height: 24px;
+  padding: 1px 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.settings-grid .annotation-watch {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.annotation-status.failed {
+  color: var(--loss);
+  font-size: 12px;
+}
+
+.topbar .annotation-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.annotation-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--loss);
+}
+
+/* A woogles.io game followed live (live.rs). */
+.topbar .live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.topbar .live-chip + .annotation-chip {
+  margin-left: 6px;
+}
+
+.topbar .live-chip button {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--win);
+}
+
+.live-dot.ended {
+  background: var(--muted);
+}
+
+.follow-form {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.follow-form input {
+  flex: 1;
+  min-width: 280px;
+}
+
+.lobby-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lobby-head h3 {
+  margin: 4px 0;
+  font-size: 14px;
+}
+
+.lobby-list {
+  max-height: 50vh;
+  overflow: auto;
+}
+
+/* Colors of your own (appearance.rs): the accent replaces the theme's
+   --accent; the score box outline falls back to it. */
+.scores .card.to-move {
+  border-color: var(--custom-score-outline, var(--accent));
+}
+
+.color-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-controls input[type="color"] {
+  width: 40px;
+  height: 24px;
+  padding: 0 2px;
+}
+
+/* Tile styles (appearance.rs), a class on the app. */
+.app.tiles-flat {
+  --tile-relief: none;
+  --tile-sheen: none;
+}
+
+.app.tiles-outlined {
+  --tile-relief: inset 0 0 0 1.5px rgba(0, 0, 0, 0.6);
+  --tile-sheen: none;
+}
+
+.app.tiles-contrast {
+  --tile: #17171a;
+  --tile-text: #ffffff;
+  --tile-value: #d9d9d9;
+  --tile-last: #6b5310;
+  --tile-preview: #1e5a30;
+  --tile-owner-0: color-mix(in srgb, var(--owner-0) 45%, #000000);
+  --tile-owner-1: color-mix(in srgb, var(--owner-1) 45%, #000000);
+  --blank-text: #ff9a6b;
+  --tile-sheen: none;
+  --tile-relief: inset 0 0 0 1px #000000;
+}
+
+.tile-style-preview {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 4px;
+  margin: 2px 0 8px;
+}
+
+.tile-style-preview .rack-tile {
+  flex: 0 0 34px;
+  height: 34px;
+  min-width: 34px;
+  font-size: 18px;
+  cursor: default;
+}
+
+/* The selected sim play's heat map (heat_map.rs): a tint over each square
+   the rollouts put tiles on, under its label. */
+.square .heat {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.square .letter,
+.square .arrow {
+  position: relative;
+}
+
+.heat-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.heat-scale {
+  display: inline-block;
+  width: 72px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+}
+
+.book-import {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+/* About's links. */
+.about-links {
+  margin: 8px 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+
+.about-links a {
+  color: var(--accent);
+}
+
+/* At the game's end, why the Engine tabs have nothing to analyze. */
+.action-bar.game-over {
+  font-weight: 600;
+}
+
+/* Score boxes in a panel given a share of its column (one the user has
+   resized) fill it, their text scaling with the room. A panel as tall as
+   its content keeps the sizes above: size containment would leave it no
+   content to be as tall as. */
+@media (min-width: 761px) {
+  .panel-scores.shared .dock-body > .scores {
+    flex: 1;
+    min-height: 0;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    grid-template-rows: minmax(0, 1fr);
+    grid-auto-rows: minmax(0, 1fr);
+    align-items: stretch;
+    container-type: size;
+  }
+
+  .panel-scores.shared .scores .card {
+    display: flex;
+    flex-direction: column;
+    justify-content: safe center;
+    min-height: 0;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    overflow: hidden;
+  }
+
+  .panel-scores.shared .scores button.player-name {
+    min-height: 0;
+    font-size: clamp(11px, min(22cqh, 7cqw), 30px);
+    line-height: 1.2;
+  }
+
+  .panel-scores.shared .scores .score-value {
+    margin-top: 0;
+    font-size: clamp(12px, min(40cqh, 14cqw), 80px);
+    line-height: 1.1;
+  }
 }

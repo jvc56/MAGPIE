@@ -54,6 +54,11 @@ const Stat *simmed_play_get_score_stat(const SimmedPlay *simmed_play,
 const Stat *simmed_play_get_bingo_stat(const SimmedPlay *simmed_play,
                                        int ply_index);
 HeatMap *simmed_play_get_heat_map(SimmedPlay *simmed_play, int ply_index);
+// Copies a ply's heat map while the sim may still add to it, with the moves
+// the ply has counted (passes, exchanges and placements), which its counts
+// are out of; false when the sim keeps none.
+bool simmed_play_copy_heat_map(SimmedPlay *simmed_play, int ply_index,
+                               HeatMap *heat_map, uint64_t *moves);
 uint64_t simmed_play_get_ply_info_count(const SimmedPlay *simmed_play,
                                         int ply_index,
                                         ply_info_count_t count_type);

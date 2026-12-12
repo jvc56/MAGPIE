@@ -177,3 +177,6 @@ pub fn forget_startup_link() {
             history.replace_state_with_url(&web_sys::wasm_bindgen::JsValue::NULL, "", Some(&path));
     }
 }
+
+/// A page can't close its own tab: Ctrl+Q is the browser's.
+pub fn quit() {}

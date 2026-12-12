@@ -2,88 +2,141 @@ use crate::state::AppState;
 use dioxus::prelude::*;
 use magpie_client::types::split_letters;
 
+/// Each player's name, with their score under it; the player to move is
+/// marked. Clicking a name edits it.
 #[component]
-pub fn SidePanel() -> Element {
+pub fn ScoresPanel() -> Element {
     let state = use_context::<AppState>();
     let record = state.record.read().clone();
     let position = state.position();
-    let distribution = state.distribution.read().clone();
-    let cursor = *state.cursor.read();
     let (Some(record), Some(position)) = (record, position) else {
-        return rsx! { aside { class: "side" } };
-    };
-    let events = record.events();
-    let last_by = |player: usize| {
-        events[..cursor.min(events.len())]
-            .iter()
-            .rev()
-            .find(|event| event.player == player)
-            .map(|event| format!("last {} {}", event.description, event.score))
-            .unwrap_or_default()
-    };
-    let own_rack = split_letters(&state.rack.read());
-    let unseen = distribution
-        .as_ref()
-        .map(|distribution| distribution.unseen(&position, &own_rack))
-        .unwrap_or_default();
-    let unseen_total: u32 = unseen.iter().map(|(_, count)| count).sum();
-    let in_bag = unseen_total.saturating_sub(7);
-    let note = match cursor.checked_sub(1) {
-        Some(event) => record.note(event).to_string(),
-        None => String::new(),
+        return rsx! {};
     };
     rsx! {
-        aside { class: "side",
-            div { class: "scores",
+        div { class: "scores",
             for player in 0..2usize {
-                div { class: if position.on_turn == player && !record.ended { "card score to-move" } else { "card score" },
-                    div { class: "label",
-                        if position.on_turn == player && !record.ended { "TO MOVE" } else { "{last_by(player)}" }
-                    }
-                    div { class: "score-row",
-                        span {
-                            span { class: "owner-swatch owner-{player}", "aria-hidden": "true" }
-                            "{record.players[player]}"
-                        }
-                        span { "{position.scores[player]}" }
-                    }
+                ScoreCard {
+                    key: "{player}",
+                    player,
+                    name: record.players[player].clone(),
+                    score: position.scores[player],
+                    to_move: position.on_turn == player && !record.ended,
                 }
             }
-            }
-            div { class: "card",
-                div { class: "strong", "Unseen: {unseen_total} tiles" }
-                div { class: "muted small", "{in_bag} in the bag, {unseen_total - in_bag} on the other rack" }
-                div { class: "unseen mono",
-                    for (letter, count) in unseen {
-                        span { key: "{letter}", "{letter}{count}" }
-                    }
-                }
-            }
-            NotesBox { key: "{cursor}", cursor, note }
         }
     }
 }
 
-/// The note on the move that led to the shown position; keyed by the cursor,
-/// so its draft starts over on every move.
 #[component]
-fn NotesBox(cursor: usize, note: String) -> Element {
+fn ScoreCard(player: usize, name: String, score: i32, to_move: bool) -> Element {
     let state = use_context::<AppState>();
-    let mut draft = use_signal(|| note.clone());
-    let changed = *draft.read() != note;
+    let mut editing = use_signal(|| false);
+    let mut draft = use_signal(String::new);
+    let class = if to_move {
+        "card score to-move"
+    } else {
+        "card score"
+    };
     rsx! {
-        label { class: "notes",
-            "Notes on this move"
-            textarea {
-                rows: "5",
-                disabled: cursor == 0,
-                placeholder: if cursor == 0 { "Pick a move in the history to note it" } else { "" },
-                value: "{draft}",
-                oninput: move |event| draft.set(event.value()),
+        div { class: "{class}",
+            if *editing.read() {
+                form {
+                    class: "name-form",
+                    onsubmit: move |event| {
+                        event.prevent_default();
+                        state.rename_player(player, &draft.read());
+                        editing.set(false);
+                    },
+                    input {
+                        class: "player-name",
+                        "aria-label": "Player {player + 1}'s name",
+                        value: "{draft}",
+                        onmounted: move |element| async move {
+                            let _ = element.data().set_focus(true).await;
+                        },
+                        oninput: move |event| draft.set(event.value()),
+                        onkeydown: move |event| {
+                            if event.key() == Key::Escape {
+                                event.stop_propagation();
+                                editing.set(false);
+                            }
+                        },
+                        onblur: move |_| {
+                            if *editing.read() {
+                                state.rename_player(player, &draft.read());
+                                editing.set(false);
+                            }
+                        },
+                    }
+                }
+            } else {
+                button {
+                    class: "player-name",
+                    title: "Click to rename",
+                    onclick: {
+                        let name = name.clone();
+                        move |_| {
+                            draft.set(name.clone());
+                            editing.set(true);
+                        }
+                    },
+                    "{name}"
+                    if to_move {
+                        span { class: "visually-hidden", ", to move" }
+                    }
+                }
             }
-            if changed {
-                button { onclick: move |_| state.save_note(draft.read().clone()), "Save note" }
+            div { class: "score-value", "{score}" }
+        }
+    }
+}
+
+/// Every tile not on the board or the rack shown, a row per letter.
+#[component]
+pub fn UnseenPanel() -> Element {
+    let state = use_context::<AppState>();
+    let Some(position) = state.position() else {
+        return rsx! {};
+    };
+    let distribution = state.distribution.read().clone();
+    let own_rack = split_letters(&state.rack.read());
+    let mut unseen = distribution
+        .as_ref()
+        .map(|distribution| distribution.unseen(&position, &own_rack))
+        .unwrap_or_default();
+    // The letters in order, then the blanks.
+    unseen.sort_by_key(|(letter, _)| letter == "?");
+    let unseen_total: u32 = unseen.iter().map(|(_, count)| count).sum();
+    let in_bag = unseen_total.saturating_sub(7);
+    let letter_pixels = f64::from(crate::state::UNSEEN_LETTER_PIXELS)
+        * f64::from(state.settings.read().unseen_text_size)
+        / 100.0;
+    rsx! {
+        div { class: "unseen-panel",
+            div { class: "strong", "{unseen_total} unseen tiles" }
+            div { class: "muted small", "{in_bag} in the bag, {unseen_total - in_bag} on the other rack" }
+            div {
+                class: "unseen mono",
+                // Settings ▸ Appearance ▸ Unseen tiles sets their size.
+                style: "font-size: {letter_pixels:.1}px;",
+                for (letter, count) in unseen.into_iter().filter(|(_, count)| *count > 0) {
+                    div { key: "{letter}",
+                        span { class: "visually-hidden", "{letter}: {count}" }
+                        span { "aria-hidden": "true", "{tile_row(&letter, count)}" }
+                    }
+                }
             }
         }
+    }
+}
+
+/// A letter's unseen tiles, one character each: `AAAAAAA`, `??`; a letter
+/// of more than one character is spaced (`CH CH`).
+fn tile_row(letter: &str, count: u32) -> String {
+    let tiles = vec![letter; count as usize];
+    if letter.chars().count() > 1 {
+        tiles.join(" ")
+    } else {
+        tiles.concat()
     }
 }

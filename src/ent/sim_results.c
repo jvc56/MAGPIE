@@ -536,6 +536,21 @@ HeatMap *simmed_play_get_heat_map(SimmedPlay *simmed_play, int ply_index) {
   return simmed_play->ply_infos[ply_index].heat_map;
 }
 
+bool simmed_play_copy_heat_map(SimmedPlay *simmed_play, int ply_index,
+                               HeatMap *heat_map, uint64_t *moves) {
+  cpthread_mutex_lock(&simmed_play->mutex);
+  const PlyInfo *ply_info = &simmed_play->ply_infos[ply_index];
+  const HeatMap *source = ply_info->heat_map;
+  if (source) {
+    *heat_map = *source;
+    *moves = ply_info->ply_info_counts[PLY_INFO_COUNT_PASS] +
+             ply_info->ply_info_counts[PLY_INFO_COUNT_EXCHANGE] +
+             ply_info->ply_info_counts[PLY_INFO_COUNT_TILE_PLACEMENT];
+  }
+  cpthread_mutex_unlock(&simmed_play->mutex);
+  return source != NULL;
+}
+
 uint64_t simmed_play_get_ply_info_count(const SimmedPlay *simmed_play,
                                         int ply_index,
                                         ply_info_count_t count_type) {

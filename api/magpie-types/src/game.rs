@@ -22,6 +22,10 @@ pub struct GameRecord {
     pub gcg: String,
     pub players: [String; 2],
     pub ended: bool,
+    /// The last play went out and its rack points are yet to be recorded:
+    /// the game is over unless the play is challenged off.
+    #[serde(default)]
+    pub played_out: bool,
     /// `positions[0]` is the start; `positions[n]` follows the n-th event.
     pub positions: Vec<PositionSnapshot>,
 }
@@ -256,8 +260,13 @@ pub enum GameAction {
     },
     /// Sets the note on the event before `at`.
     Note { at: usize, note: String },
-    /// Challenges the last move.
-    Challenge { at: usize },
+    /// Challenges the last move: takes a phony off, else gives its player
+    /// the challenge bonus, `bonus` points or by default the engine's (5).
+    Challenge {
+        at: usize,
+        #[serde(default)]
+        bonus: Option<u32>,
+    },
     /// Starts a live game (D16): deals both racks from a shuffled bag, with
     /// `first` to move. The record then holds the on-turn player's rack in
     /// its GCG and both racks only in its last position.
@@ -339,6 +348,7 @@ mod tests {
             gcg,
             players: ["Alice".into(), "MAGPIE".into()],
             ended: false,
+            played_out: false,
             positions: vec![snapshot(0), snapshot(1), snapshot(1), snapshot(0)],
         };
         let players: Vec<usize> = record.events().iter().map(|event| event.player).collect();

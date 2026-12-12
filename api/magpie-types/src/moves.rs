@@ -47,6 +47,17 @@ pub struct Move {
     pub tiles: Vec<String>,
 }
 
+/// A move as typed, phony or not, with the phony words it forms.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TypedMove {
+    #[serde(flatten)]
+    pub mv: Move,
+    /// The words the move forms that the lexicon lacks, in upper case
+    /// but for blanks.
+    #[serde(default)]
+    pub phonies: Vec<String>,
+}
+
 impl Move {
     /// The squares a placement covers with new tiles, with each tile's
     /// letter: (row, col, letter).
@@ -213,6 +224,43 @@ pub fn engine_move_text(position: &Position, gcg_move: &str) -> Option<String> {
         let valid = !tiles.is_empty() && !tiles.starts_with('-') && !tiles.contains(' ');
         return valid.then(|| format!("ex {tiles}"));
     }
+    let (coordinate, letters) = gcg_placement_letters(position, gcg_move)?;
+    let written: String = letters
+        .into_iter()
+        .map(|(letter, _)| join_letters(&[letter]))
+        .collect();
+    Some(format!("{coordinate} {written}"))
+}
+
+/// A move as a GCG records it, for people to read: a placement's
+/// played-through tiles (`.`) written as their letters in parentheses, as
+/// `8D RE(TA)INS`, a blank's in lower case. Anything else as recorded.
+pub fn display_move_text(position: &Position, gcg_move: &str) -> String {
+    let Some((coordinate, letters)) = gcg_placement_letters(position, gcg_move) else {
+        return gcg_move.trim().to_string();
+    };
+    let mut written = String::new();
+    let mut inside = false;
+    for (letter, through) in letters {
+        if through != inside {
+            written.push(if through { '(' } else { ')' });
+            inside = through;
+        }
+        written.push_str(&join_letters(&[letter]));
+    }
+    if inside {
+        written.push(')');
+    }
+    format!("{coordinate} {written}")
+}
+
+/// A GCG placement's coordinate and letters in `position`, the position
+/// before it: each with whether it was played through (`.`, or in
+/// parentheses), a blank's in lower case. `None` for anything else.
+fn gcg_placement_letters<'a>(
+    position: &Position,
+    gcg_move: &'a str,
+) -> Option<(&'a str, Vec<(String, bool)>)> {
     let mut words = gcg_move.split_whitespace();
     let (coordinate, word) = (words.next()?, words.next()?);
     if words.next().is_some() || coordinate.starts_with('(') {
@@ -231,10 +279,12 @@ pub fn engine_move_text(position: &Position, gcg_move: &str) -> Option<String> {
         let col = COLUMN_LETTERS.find(coordinate[..letters_end].to_ascii_uppercase().as_str())?;
         (row.checked_sub(1)?, col, false)
     };
-    let mut written = String::new();
+    let mut letters = Vec::new();
     let mut offset = 0;
+    let mut bracketed = false;
     for piece in split_letters(word) {
         if piece == "(" || piece == ")" {
+            bracketed = piece == "(";
             continue;
         }
         let (square_row, square_col) = if across {
@@ -250,12 +300,12 @@ pub fn engine_move_text(position: &Position, gcg_move: &str) -> Option<String> {
             } else {
                 tile.letter.clone()
             };
-            written.push_str(&join_letters(&[letter]));
+            letters.push((letter, true));
         } else {
-            written.push_str(&join_letters(&[piece]));
+            letters.push((piece, bracketed));
         }
     }
-    Some(format!("{coordinate} {written}"))
+    Some((coordinate, letters))
 }
 
 /// The letters of a board's columns, for coordinates.
@@ -478,6 +528,18 @@ mod tests {
             engine_move_text(&board, "D7 A(R)T").as_deref(),
             Some("D7 ART")
         );
+    }
+
+    #[test]
+    fn shows_played_through_tiles_in_parentheses() {
+        let board = position_with_retains();
+        assert_eq!(display_move_text(&board, "D7 A.T"), "D7 A(R)T");
+        assert_eq!(display_move_text(&board, "D7 A(R)T"), "D7 A(R)T");
+        assert_eq!(display_move_text(&board, "8D .ETAINS"), "8D (R)ETAINS");
+        assert_eq!(display_move_text(&board, "8D .......S"), "8D (RETAINS)S");
+        assert_eq!(display_move_text(&board, "9E ab"), "9E ab");
+        assert_eq!(display_move_text(&board, "-AEI"), "-AEI");
+        assert_eq!(display_move_text(&board, "(challenge)"), "(challenge)");
     }
 
     #[test]

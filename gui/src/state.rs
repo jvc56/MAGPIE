@@ -6,12 +6,14 @@
 //! closes.
 
 use crate::entry::{DraftTile, PendingBlank, TypingCursor};
+use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    join_letters, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest,
-    ChallengeRule, Distribution, EndgameLine, EndgameMove, EndgameParams, EngineError, GameAction,
-    GameRecord, GenOpts, InferParams, Inference, LexiconInfo, Move, PegParams, Position, SimParams,
+    join_letters, move_key, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest,
+    AnalysisSnapshot, ChallengeRule, Distribution, EndgameLine, EndgameMove, EndgameParams,
+    EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams, Inference,
+    LexiconInfo, Move, MoveKey, PegParams, PlyStat, Position, SimParams,
 };
 use magpie_client::{AnalysisHandle, Engine};
 use serde::{Deserialize, Serialize};
@@ -19,22 +21,139 @@ use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
-    Choices,
     History,
-    Settings,
+    /// The engine's tabs (Moves, Sim, Infer, Solve) at the turn shown, with
+    /// the settings under them.
+    Engine,
+    /// The game's analysis: each turn graded (Analyze game).
+    Analysis,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dialog {
     NewGame,
     OpenGcg,
-    ExportGcg,
+    /// A game from cross-tables, woogles.io or a GCG's link, as the command
+    /// line's `load` takes one.
     About,
     Share,
     /// The letter for a blank being put down.
     BlankPicker,
     /// The lexica, their downloads and disk use (D45, D53).
     Lexicons,
+    /// The keyboard shortcuts (shortcuts.rs).
+    Shortcuts,
+    /// Every setting, a section at a time (components/settings.rs).
+    Settings(SettingsSection),
+    /// Follow a woogles.io game as it is played (live.rs).
+    FollowWoogles,
+    /// The positions a file or paste of several CGPs holds, to open one.
+    Positions(Vec<String>),
+}
+
+impl Dialog {
+    /// The dialog's name, as a screen reader announces it.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Dialog::NewGame => "New game",
+            Dialog::OpenGcg => "Open GCG",
+            Dialog::About => "About MAGPIE",
+            Dialog::Share => "Share",
+            Dialog::BlankPicker => "Choose the blank's letter",
+            Dialog::Lexicons => "Lexicons",
+            Dialog::Shortcuts => "Keyboard shortcuts",
+            Dialog::Settings(_) => "Settings",
+            Dialog::FollowWoogles => "Follow a Woogles game",
+            Dialog::Positions(_) => "Choose a position",
+        }
+    }
+}
+
+/// The Settings window's sections, as gui/SETTINGS.md has them: the GUI's
+/// own appearance, then MAGPIE's settings by its own sections.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsSection {
+    #[default]
+    Appearance,
+    GameSetup,
+    LookupTables,
+    MoveGeneration,
+    Simulation,
+    Rlamc,
+    Inference,
+    Endgame,
+    Solver,
+    Peg,
+    Analyze,
+    Annotation,
+    Session,
+}
+
+impl SettingsSection {
+    pub const ALL: [SettingsSection; 13] = [
+        SettingsSection::Appearance,
+        SettingsSection::GameSetup,
+        SettingsSection::LookupTables,
+        SettingsSection::MoveGeneration,
+        SettingsSection::Simulation,
+        SettingsSection::Rlamc,
+        SettingsSection::Inference,
+        SettingsSection::Endgame,
+        SettingsSection::Solver,
+        SettingsSection::Peg,
+        SettingsSection::Analyze,
+        SettingsSection::Annotation,
+        SettingsSection::Session,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SettingsSection::Appearance => "Appearance",
+            SettingsSection::GameSetup => "Game setup",
+            SettingsSection::LookupTables => "Lookup tables",
+            SettingsSection::MoveGeneration => "Move generation",
+            SettingsSection::Simulation => "Simulation",
+            SettingsSection::Rlamc => "RLAMC",
+            SettingsSection::Inference => "Inference",
+            SettingsSection::Endgame => "Endgame",
+            SettingsSection::Solver => "Solver",
+            SettingsSection::Peg => "PEG",
+            SettingsSection::Analyze => "Analyze",
+            SettingsSection::Annotation => "Annotation",
+            SettingsSection::Session => "Session",
+        }
+    }
+
+    /// A line on what the section's settings are for.
+    pub fn about(self) -> &'static str {
+        match self {
+            SettingsSection::Appearance => {
+                "How the board, its tiles and colors look, and the panels' text and layout."
+            }
+            SettingsSection::GameSetup => "What a new game starts with.",
+            SettingsSection::LookupTables => {
+                "Tables that make analysis faster, for disk and memory."
+            }
+            SettingsSection::MoveGeneration => {
+                "How many plays Moves lists, and a sim starts from."
+            }
+            SettingsSection::Simulation => {
+                "The Sim tab's sims: how deep, how long, and when to stop."
+            }
+            SettingsSection::Rlamc => {
+                "Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their own, a level of search inside another."
+            }
+            SettingsSection::Inference => "The Infer tab, and the inference a sim makes first.",
+            SettingsSection::Endgame => "The Endgame tab, with the bag empty.",
+            SettingsSection::Solver => "What the endgame and pre-endgame solvers share.",
+            SettingsSection::Peg => "The PEG tab, with 1 to 4 tiles in the bag.",
+            SettingsSection::Analyze => "Going through a game's turns, and Analyze game.",
+            SettingsSection::Annotation => {
+                "Watch a GCG as a game is entered, and write WatchGCG's files for a broadcast each time it changes."
+            }
+            SettingsSection::Session => "The app itself, and how much of the computer the engine uses.",
+        }
+    }
 }
 
 /// A ranked candidate: static, with its sim statistics, or the first move
@@ -48,6 +167,10 @@ pub struct Choice {
     pub win_pct: Option<f64>,
     pub sim_equity: Option<f64>,
     pub rollouts: u64,
+    /// A sim's statistics for each ply after the play: the mean score and
+    /// bingo chance of whoever moves then.
+    #[serde(default)]
+    pub plies: Vec<PlyStat>,
     pub endgame: Option<EndgameChoice>,
     pub peg: Option<PegChoice>,
 }
@@ -65,6 +188,10 @@ pub struct PegChoice {
     /// Cut short once it could not catch the best: its win chance is the
     /// most it could reach.
     pub cut: bool,
+    /// Wins, ties and losses over the draw orders, for its bar; `None`
+    /// when cut short (or saved before these were kept).
+    #[serde(default)]
+    pub outcomes: Option<(i64, i64, i64)>,
 }
 
 /// What an endgame line adds to its first move.
@@ -72,41 +199,28 @@ pub struct PegChoice {
 pub struct EndgameChoice {
     /// The spread the player to move gains.
     pub value: i32,
-    /// The rest of the line, `|` where the exact search ends.
-    pub continuation: String,
     /// The whole line, to preview move by move, and how many of its moves
     /// the exact search found.
     #[serde(default)]
     pub line: Vec<EndgameMove>,
     #[serde(default)]
     pub exact: usize,
+    /// The depth of the search that valued it.
+    #[serde(default)]
+    pub depth: i32,
+    /// While the search may still change it.
+    #[serde(default)]
+    pub provisional: bool,
 }
 
 impl EndgameChoice {
     fn from_line(line: &EndgameLine) -> EndgameChoice {
-        let mut continuation = String::new();
-        for (index, step) in line.moves.iter().enumerate().skip(1) {
-            if !continuation.is_empty() {
-                continuation.push(' ');
-            }
-            if index == line.exact && line.exact > 0 {
-                continuation.push_str("| ");
-            }
-            continuation.push_str(&step.mv.text);
-            if let (Some(rack), Some(points)) = (&step.opponent_rack, step.rack_points) {
-                continuation.push_str(&format!(" ({rack} +{points})"));
-            }
-        }
-        if let Some(first) = line.moves.first() {
-            if let (Some(rack), Some(points)) = (&first.opponent_rack, first.rack_points) {
-                continuation = format!("out ({rack} +{points}) {continuation}");
-            }
-        }
         EndgameChoice {
             value: line.value,
-            continuation: continuation.trim().to_string(),
             line: line.moves.clone(),
             exact: line.exact,
+            depth: line.depth,
+            provisional: line.provisional,
         }
     }
 }
@@ -127,7 +241,7 @@ impl AnalysisKind {
         match self {
             AnalysisKind::Sim => "Simulation",
             AnalysisKind::Endgame => "Endgame",
-            AnalysisKind::Peg => "Pre-endgame",
+            AnalysisKind::Peg => "PEG",
             AnalysisKind::Infer => "Inference",
         }
     }
@@ -143,6 +257,10 @@ pub struct SimStatus {
     /// An endgame's depth searched, and whether it searched to the end.
     pub depth: i32,
     pub searched_out: bool,
+    /// How long an endgame analysis has run: `seconds` is its search's
+    /// time, which stops when it has searched to the end, while the lines
+    /// after the best are solved.
+    pub elapsed: f64,
     /// A pre-endgame solve's stage, and how many of its plays it solved.
     pub stage: i32,
     pub completed: u32,
@@ -162,7 +280,7 @@ pub struct SimStatus {
     pub from_book: bool,
 }
 
-/// The colour theme (D39).
+/// The color theme (D39).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -184,13 +302,72 @@ impl Theme {
     }
 }
 
+/// How a played tile shows who played it (Settings ▸ Appearance).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TileOwner {
+    #[default]
+    None,
+    /// A strip along the tile's foot, with the value above it.
+    Strip,
+    /// A strip along the tile's top.
+    Top,
+    /// A triangle in the tile's top-left corner.
+    Corner,
+    /// Each player's tiles in their own face color.
+    Tint,
+    /// A ring round the tile.
+    Ring,
+}
+
+impl TileOwner {
+    pub const ALL: [TileOwner; 6] = [
+        TileOwner::None,
+        TileOwner::Strip,
+        TileOwner::Top,
+        TileOwner::Corner,
+        TileOwner::Tint,
+        TileOwner::Ring,
+    ];
+
+    /// The board's class suffix, `owners-…`, that assets/main.css keys off,
+    /// and the setting's value.
+    pub fn attribute(self) -> &'static str {
+        match self {
+            TileOwner::None => "none",
+            TileOwner::Strip => "strip",
+            TileOwner::Top => "top",
+            TileOwner::Corner => "corner",
+            TileOwner::Tint => "tint",
+            TileOwner::Ring => "ring",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TileOwner::None => "Not shown",
+            TileOwner::Strip => "Strip along the foot",
+            TileOwner::Top => "Strip along the top",
+            TileOwner::Corner => "Corner tab",
+            TileOwner::Tint => "Tile color",
+            TileOwner::Ring => "Ring",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    /// The settings' version, for bringing older ones up to date; settings
+    /// saved before there was one are version 0.
+    #[serde(default)]
+    pub version: u32,
     pub theme: Theme,
     pub lexicon: String,
     pub plies: u32,
     pub num_plays: u32,
+    /// How many of the opponent's plays the Threats tab lists.
+    pub threat_count: u32,
     /// 0: until stopped.
     pub sim_seconds: u64,
     /// Whether to pause analysis while the tab is hidden (web, D28); unset
@@ -200,7 +377,10 @@ pub struct Settings {
     /// challenge rule.
     pub against_magpie: bool,
     pub seat: crate::play::Seat,
+    /// The challenge rule, when one was picked; until then each lexicon's
+    /// own (`default_challenge_rule`).
     pub challenge_rule: ChallengeRule,
+    pub challenge_rule_chosen: bool,
     /// MAGPIE's time per move, in seconds; its sims stop at 10 (D16).
     pub computer_seconds: u64,
     /// The pre-endgame solver's time limit; 0 solves completely, which can
@@ -213,8 +393,10 @@ pub struct Settings {
     pub review_seconds: u64,
     pub players: [String; 2],
     /// Whether empty premium squares say TW, DW, TL and DL, or show only
-    /// their colour.
+    /// their color.
     pub premium_labels: bool,
+    /// How a played tile shows who played it.
+    pub tile_owner: TileOwner,
     /// Whether the engine loads a lexicon's rack info table (D13, desktop):
     /// faster, for about 1.9 GB of disk and memory.
     pub rack_info_table: bool,
@@ -228,40 +410,642 @@ pub struct Settings {
     pub web_wordmaps: bool,
     /// Whether the desktop app looks for a newer release at startup (D37).
     pub check_updates: bool,
+    /// How many threads the engine uses; 0 for the device's budget (every
+    /// core but one on desktop).
+    pub threads: u32,
+    /// Where the panels are, and their sizes (layout.rs).
+    #[serde(deserialize_with = "crate::layout::lenient")]
+    pub layout: crate::layout::Layout,
+    /// The room between the columns of the Moves, Sim, Infer and PEG
+    /// tables, in pixels.
+    pub column_spacing: u32,
+    /// The height of the note box under the history, in pixels; 0 for its
+    /// first, three lines.
+    pub note_height: u32,
+    /// The size of the History tab's text, in percent.
+    pub history_text_size: u32,
+    /// The size of the Engine tab's text, in percent.
+    pub engine_text_size: u32,
+    /// The size of the Analysis tab's text, in percent.
+    pub analysis_text_size: u32,
+    /// The size of the unseen tiles' letters, in percent of their first.
+    pub unseen_text_size: u32,
+    /// Annotation mode's (annotation.rs).
+    pub annotation: AnnotationSettings,
+    /// Colors of your own, by part (`ColorSlot::key`), as `#rrggbb`.
+    pub colors: std::collections::BTreeMap<String, String>,
+    pub tile_style: crate::appearance::TileStyle,
+    /// The points the +bonus button beside Commit gives a play challenged
+    /// off unsuccessfully (MAGPIE's -cb).
+    pub challenge_bonus: u32,
+    /// The sim's other settings (SETTINGS.md): its iteration limit (0: none),
+    /// the confidence it stops at (-scondition), each play's least
+    /// iterations (-minplayiterations), whether it infers first (-sinfer),
+    /// plays out the game (-sfinish) and picks its plays by LAMC (-lamc),
+    /// and when plays count as equal (-cutoff).
+    pub sim_iterations: u64,
+    pub sim_confidence: f64,
+    pub sim_min_iterations: u32,
+    pub sim_infer: bool,
+    pub sim_finish: bool,
+    pub sim_lamc: bool,
+    pub sim_cutoff: f64,
+    /// Whether a sim keeps its plays' heat maps (-useheatmap), which cost
+    /// it about 2% of its speed; and whether the board shows the selected
+    /// play's (heat_map.rs).
+    pub sim_heat_map: bool,
+    pub show_heat_map: bool,
+    /// The ply after the play the board's heat map is of: 1, the reply.
+    pub heat_ply: u32,
+    /// Whether the board's heat map counts only bingos.
+    pub heat_bingos: bool,
+    /// Whether the plays' table shows each play's iterations in a sim; and
+    /// how many of a sim's plies it shows, two columns each: the mean score
+    /// and bingo chance of whoever moves then (0: none). Saved settings from
+    /// when this was on or off read as 2 or 0.
+    pub show_iterations: bool,
+    #[serde(deserialize_with = "plies_shown")]
+    pub show_plies: u32,
+    /// The iterations each play picked in a sim is simmed to (the bar
+    /// above a sim's status).
+    pub sim_to_iterations: u64,
+    /// RLAMC (-rlamc): its plays in the sim's rollouts chosen by searches of
+    /// their own, `rlamc_depth` levels deep (-rlamcdepth), each level with
+    /// its own settings; the first level's reply by the pre-endgame rule
+    /// (-rlamcpeg); and each play's least iterations with it on, RLAMC's
+    /// own default (-minplayiterations).
+    pub sim_rlamc: bool,
+    pub rlamc_depth: u32,
+    pub rlamc_levels: [RlamcLevel; RLAMC_LEVELS],
+    pub rlamc_peg: bool,
+    pub rlamc_min_iterations: u32,
+    /// Inference (-imargin, -icarry, -isteer, -isteerracks,
+    /// -isteerrollouts, -isteerbag), for Infer and a sim's inference.
+    pub infer_margin: f64,
+    pub infer_carry: bool,
+    pub infer_steer: bool,
+    pub steer_racks: u32,
+    pub steer_rollouts: u32,
+    pub steer_bag: u32,
+    /// The endgame solver (-eplies, -etopk, -etlim; 0: no limit).
+    pub endgame_plies: u32,
+    pub endgame_lines: u32,
+    pub endgame_seconds: u64,
+    /// The pre-endgame solver: its endgame depth (-pegplies; 0: to the
+    /// end), and its opponent model and lookahead (-pegpess, -pegnested).
+    pub peg_plies: u32,
+    pub peg_pessimistic: bool,
+    pub peg_nested: bool,
+    /// The share of memory the solvers' transposition table takes
+    /// (-ttfraction).
+    pub tt_fraction: f64,
+}
+
+/// Show plies as saved: a count, or on or off from before it was one.
+fn plies_shown<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    Ok(match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::Bool(true) => 2,
+        serde_json::Value::Number(count) => count.as_u64().map_or(2, |count| count.min(10) as u32),
+        _ => 0,
+    })
+}
+
+/// RLAMC's most levels of search (RLAMC_MAX_DEPTH).
+pub const RLAMC_LEVELS: usize = 4;
+
+/// One level of RLAMC's search (src/ent/rlamc_args.h): the last rollout ply
+/// it searches (-rlamcplies; 0 is the reply), whether it caches its
+/// decisions (-rlamccache), its rollouts per play a round (-rlamcsamples),
+/// the static plies after its play (-rlamchorizon), whether its rollouts play
+/// the game out (-rlamcfinish), its LAMC search's plays and rounds
+/// (-rlamcpool, -rlamcrounds), or a top-k search instead (-rlamcsearch topk)
+/// of the best `k` plays within `margin` points (-rlamck, -rlamcmargin).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RlamcLevel {
+    pub plies: u32,
+    pub cache: bool,
+    pub samples: u32,
+    pub horizon: u32,
+    pub finish: bool,
+    pub pool: u32,
+    pub rounds: u32,
+    pub top_k: bool,
+    pub k: u32,
+    pub margin: u32,
+}
+
+impl Default for RlamcLevel {
+    fn default() -> Self {
+        RlamcLevel {
+            plies: 1,
+            cache: true,
+            samples: 4,
+            horizon: 5,
+            finish: true,
+            pool: 8,
+            rounds: 3,
+            top_k: false,
+            k: 6,
+            margin: 30,
+        }
+    }
+}
+
+/// The settings' version now (Settings::upgraded).
+pub const SETTINGS_VERSION: u32 = 2;
+
+impl Settings {
+    /// Settings saved by an older version, brought up to date: version 1
+    /// sims 300 plays, as MAGPIE does, where the old default was 15;
+    /// version 2 gives the pre-endgame solver no time limit, where the old
+    /// default was 60 seconds.
+    pub fn upgraded(mut self) -> Settings {
+        if self.version < 1 && self.num_plays == 15 {
+            self.num_plays = 300;
+        }
+        if self.version < 2 && self.peg_seconds == 60 {
+            self.peg_seconds = 0;
+        }
+        self.version = SETTINGS_VERSION;
+        self
+    }
+}
+
+/// Annotation mode (desktop): the GCG it watches, and the files it writes
+/// each time the GCG changes, as WatchGCG writes them. An output's path is
+/// in `folder` unless it is absolute; an empty path writes nothing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AnnotationSettings {
+    pub gcg: String,
+    /// WatchGCG's definitions CSV: `WORD[symbols],"definition"` lines.
+    pub definitions: String,
+    /// Where the outputs go: the GCG's own folder when empty.
+    pub folder: String,
+    /// Two score files, each player's score in a file of its own, as
+    /// WatchGCG's Australian layout writes them; one file when false.
+    pub australian: bool,
+    pub score: String,
+    /// The Australian layout's files: `p1_` and `p2_` before the score's
+    /// name when empty.
+    pub p1_score: String,
+    pub p2_score: String,
+    pub unseen: String,
+    pub count: String,
+    pub last_play: String,
+    pub blank1: String,
+    pub blank2: String,
+    pub stats1: String,
+    pub stats2: String,
+    /// The engine's analysis of the position after the last move.
+    pub analysis: String,
+    /// The folder of `board.jpg` and a picture of each tile, for the board
+    /// image saved beside the GCG; none when empty.
+    pub image_folder: String,
+    pub tile_start_x: i64,
+    pub tile_start_y: i64,
+    pub tile_spacing: i64,
+    pub board_scale: f64,
+    pub tile_scale: f64,
+    /// Analyze each new position (WatchGCG's autosim).
+    pub autosim: bool,
+    /// Show each change on the board.
+    pub follow: bool,
+    /// The format each file is written in, by `OutputFile::key`, where it
+    /// isn't the default (output_format.rs).
+    pub formats: std::collections::BTreeMap<String, String>,
+}
+
+impl Default for AnnotationSettings {
+    fn default() -> Self {
+        AnnotationSettings {
+            gcg: String::new(),
+            definitions: String::new(),
+            folder: String::new(),
+            australian: false,
+            score: "score.txt".into(),
+            p1_score: String::new(),
+            p2_score: String::new(),
+            unseen: "unseentiles.txt".into(),
+            count: "unseencount.txt".into(),
+            last_play: "lastplay.txt".into(),
+            blank1: "blank1.txt".into(),
+            blank2: "blank2.txt".into(),
+            stats1: "stats1.txt".into(),
+            stats2: "stats2.txt".into(),
+            analysis: "analysis.txt".into(),
+            image_folder: String::new(),
+            tile_start_x: 50,
+            tile_start_y: 50,
+            tile_spacing: 50,
+            board_scale: 1.0,
+            tile_scale: 1.0,
+            autosim: false,
+            follow: true,
+            formats: std::collections::BTreeMap::new(),
+        }
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            version: SETTINGS_VERSION,
             theme: Theme::Dark,
             lexicon: "CSW24".into(),
             plies: 2,
-            num_plays: 15,
+            num_plays: 300,
+            threat_count: 30,
             sim_seconds: 0,
-            peg_seconds: 60,
+            peg_seconds: 0,
             pause_when_hidden: None,
             against_magpie: false,
             seat: crate::play::Seat::First,
             challenge_rule: ChallengeRule::Single,
+            challenge_rule_chosen: false,
             computer_seconds: 10,
             hide_spoilers: false,
             auto_analyze: crate::review::AutoAnalyze::Off,
             review_seconds: 10,
             players: ["Player 1".into(), "Player 2".into()],
             premium_labels: true,
+            tile_owner: TileOwner::None,
             rack_info_table: false,
             opening_book: false,
             web_wordmaps: false,
             check_updates: true,
+            threads: 0,
+            layout: crate::layout::Layout::default(),
+            column_spacing: DEFAULT_COLUMN_SPACING,
+            note_height: 0,
+            history_text_size: 100,
+            engine_text_size: 100,
+            analysis_text_size: 100,
+            unseen_text_size: 100,
+            annotation: AnnotationSettings::default(),
+            colors: std::collections::BTreeMap::new(),
+            tile_style: crate::appearance::TileStyle::default(),
+            challenge_bonus: 5,
+            sim_iterations: 0,
+            sim_confidence: 99.0,
+            sim_min_iterations: 500,
+            sim_infer: true,
+            sim_heat_map: true,
+            show_heat_map: false,
+            heat_ply: 1,
+            heat_bingos: false,
+            sim_finish: true,
+            sim_lamc: false,
+            sim_cutoff: 0.005,
+            show_iterations: true,
+            show_plies: 2,
+            sim_to_iterations: 1000,
+            sim_rlamc: false,
+            rlamc_depth: 1,
+            rlamc_levels: [RlamcLevel::default(); RLAMC_LEVELS],
+            rlamc_peg: true,
+            rlamc_min_iterations: 50,
+            infer_margin: 5.0,
+            infer_carry: true,
+            infer_steer: true,
+            steer_racks: 500,
+            steer_rollouts: 60,
+            steer_bag: 20,
+            endgame_plies: 25,
+            endgame_lines: 5,
+            endgame_seconds: 0,
+            peg_plies: 3,
+            peg_pessimistic: true,
+            peg_nested: true,
+            tt_fraction: if crate::platform::WEB { 0.125 } else { 0.25 },
         }
     }
+}
+
+/// The choices an analysis's snapshot ranks: a sim's plays, a pre-endgame
+/// solve's, or an endgame's lines (with the played move's below them when
+/// it isn't one).
+pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
+    let mut choices: Vec<Choice> = snapshot
+        .plays
+        .iter()
+        .enumerate()
+        .map(|(index, play)| Choice {
+            mv: play.mv.clone(),
+            rank: Some(index + 1),
+            win_pct: Some(play.win_pct),
+            sim_equity: Some(play.sim_equity),
+            rollouts: play.rollouts,
+            plies: play.plies.clone(),
+            endgame: None,
+            peg: None,
+        })
+        .collect();
+    if let Some(peg) = &snapshot.peg {
+        choices.extend(peg.plays.iter().enumerate().map(|(index, play)| Choice {
+            mv: play.mv.clone(),
+            rank: Some(index + 1),
+            win_pct: play.win_pct,
+            sim_equity: None,
+            rollouts: 0,
+            plies: Vec::new(),
+            endgame: None,
+            peg: Some(PegChoice {
+                spread: play.spread,
+                record: match (play.wins, play.ties, play.losses) {
+                    (Some(wins), Some(ties), Some(losses)) => {
+                        format!("{wins}–{ties}–{losses}")
+                    }
+                    _ => String::new(),
+                },
+                depth: play.depth,
+                cut: play.cut,
+                outcomes: match (play.wins, play.ties, play.losses) {
+                    (Some(wins), Some(ties), Some(losses)) => Some((wins, ties, losses)),
+                    _ => None,
+                },
+            }),
+        }));
+    }
+    if let Some(endgame) = &snapshot.endgame {
+        choices.extend(
+            endgame
+                .lines
+                .iter()
+                .enumerate()
+                .filter_map(|(index, line)| {
+                    Some(Choice {
+                        mv: line.moves.first()?.mv.clone(),
+                        rank: Some(index + 1),
+                        win_pct: None,
+                        sim_equity: None,
+                        rollouts: 0,
+                        plies: Vec::new(),
+                        endgame: Some(EndgameChoice::from_line(line)),
+                        peg: None,
+                    })
+                }),
+        );
+        // The played move, below the best lines when it isn't one.
+        if let Some(line) = &endgame.played {
+            if let Some(first) = line.moves.first() {
+                let key = first.mv.key();
+                if !choices.iter().any(|choice| choice.mv.key() == key) {
+                    choices.push(Choice {
+                        mv: first.mv.clone(),
+                        rank: None,
+                        win_pct: None,
+                        sim_equity: None,
+                        rollouts: 0,
+                        plies: Vec::new(),
+                        endgame: Some(EndgameChoice::from_line(line)),
+                        peg: None,
+                    });
+                }
+            }
+        }
+    }
+    choices
+}
+
+/// The room between the analysis tables' columns at first, and the choices
+/// of it, in pixels.
+pub const DEFAULT_COLUMN_SPACING: u32 = 12;
+pub const COLUMN_SPACINGS: [u32; 7] = [4, 8, 12, 16, 24, 32, 48];
+
+/// The least and most text sizes of the History, Engine and Analysis tabs,
+/// in percent.
+pub const PANEL_TEXT_SIZES: (u32, u32) = (70, 160);
+
+/// The unseen tiles' letters at 100%, in pixels, and the sizes they can
+/// take, in percent.
+pub const UNSEEN_LETTER_PIXELS: u32 = 20;
+pub const UNSEEN_TEXT_SIZES: [u32; 9] = [70, 80, 90, 100, 120, 140, 160, 180, 200];
+
+impl Settings {
+    /// Which of a play's heat maps the board shows.
+    pub fn heat_view(&self) -> crate::heat_map::HeatView {
+        crate::heat_map::HeatView {
+            ply: self.heat_ply.saturating_sub(1) as usize,
+            bingo: self.heat_bingos,
+        }
+    }
+
+    /// The text size of `tab`, in percent.
+    pub fn text_size(&self, tab: Tab) -> u32 {
+        match tab {
+            Tab::History => self.history_text_size,
+            Tab::Engine => self.engine_text_size,
+            Tab::Analysis => self.analysis_text_size,
+        }
+    }
+
+    /// Sets the text size of `tab`, kept within `PANEL_TEXT_SIZES`.
+    pub fn set_text_size(&mut self, tab: Tab, size: u32) {
+        let (least, most) = PANEL_TEXT_SIZES;
+        let size = size.clamp(least, most);
+        match tab {
+            Tab::History => self.history_text_size = size,
+            Tab::Engine => self.engine_text_size = size,
+            Tab::Analysis => self.analysis_text_size = size,
+        }
+    }
+
+    /// The text of `tab` a step (10%) larger or smaller, or back to 100%
+    /// with a step of 0.
+    pub fn step_text(&mut self, tab: Tab, step: i32) {
+        let size = if step == 0 {
+            100
+        } else {
+            (self.text_size(tab) as i32 + step * 10).max(0) as u32
+        };
+        self.set_text_size(tab, size);
+    }
+}
+
+/// The challenge rule a lexicon's games are played under when none was
+/// picked: double challenge for North American lists (NWL, TWL), single
+/// with a bonus for the rest.
+pub fn default_challenge_rule(lexicon: &str) -> ChallengeRule {
+    let upper = lexicon.to_ascii_uppercase();
+    if upper.starts_with("NWL") || upper.starts_with("TWL") {
+        ChallengeRule::Double
+    } else {
+        ChallengeRule::Single
+    }
+}
+
+impl Settings {
+    /// The challenge rule for games in `lexicon`: the one picked, else the
+    /// lexicon's own. A rule no longer offered (an earlier version's points
+    /// per play or word) counts as none picked.
+    pub fn rule_for(&self, lexicon: &str) -> ChallengeRule {
+        let offered = matches!(
+            self.challenge_rule,
+            ChallengeRule::Void | ChallengeRule::Single | ChallengeRule::Double
+        );
+        if self.challenge_rule_chosen && offered {
+            self.challenge_rule
+        } else {
+            default_challenge_rule(lexicon)
+        }
+    }
+
+    /// The points a play challenged unsuccessfully earns in `lexicon`'s
+    /// games: none under double challenge, where the challenger loses a
+    /// turn instead.
+    pub fn bonus_for(&self, lexicon: &str) -> u32 {
+        match self.rule_for(lexicon) {
+            ChallengeRule::Double | ChallengeRule::Void => 0,
+            _ => self.challenge_bonus,
+        }
+    }
+
+    /// The inference settings, which a sim's inference uses too.
+    fn infer_options(&self) -> EngineOptions {
+        EngineOptions::from([
+            ("imargin".into(), number(self.infer_margin)),
+            ("icarry".into(), self.infer_carry.to_string()),
+            ("isteer".into(), self.infer_steer.to_string()),
+            ("isteerracks".into(), self.steer_racks.max(1).to_string()),
+            (
+                "isteerrollouts".into(),
+                self.steer_rollouts.max(1).to_string(),
+            ),
+            ("isteerbag".into(), self.steer_bag.to_string()),
+        ])
+    }
+
+    /// The MAGPIE settings an analysis of `kind` sends besides its
+    /// parameters (SETTINGS.md).
+    pub fn engine_options(&self, kind: AnalysisKind) -> EngineOptions {
+        let mut options = EngineOptions::new();
+        match kind {
+            AnalysisKind::Sim => {
+                options.extend(self.infer_options());
+                let confidence = if self.sim_confidence > 0.0 && self.sim_confidence < 100.0 {
+                    number(self.sim_confidence)
+                } else {
+                    "none".into()
+                };
+                let min_iterations = if self.sim_rlamc {
+                    self.rlamc_min_iterations
+                } else {
+                    self.sim_min_iterations
+                };
+                options.extend([
+                    // Top-two sampling, MAGPIE's own; a sim to a number of
+                    // iterations a play sends round robin instead.
+                    ("sr".into(), "tt".into()),
+                    ("scondition".into(), confidence),
+                    (
+                        "minplayiterations".into(),
+                        min_iterations.max(1).to_string(),
+                    ),
+                    ("sfinish".into(), self.sim_finish.to_string()),
+                    ("lamc".into(), self.sim_lamc.to_string()),
+                    ("cutoff".into(), number(self.sim_cutoff.max(0.0))),
+                    ("rlamc".into(), self.sim_rlamc.to_string()),
+                ]);
+                if self.sim_rlamc {
+                    options.extend(self.rlamc_options());
+                }
+            }
+            AnalysisKind::Infer => options.extend(self.infer_options()),
+            AnalysisKind::Endgame => {
+                options.insert("ttfraction".into(), number(self.tt_fraction_clamped()));
+            }
+            AnalysisKind::Peg => {
+                let plies = if self.peg_plies == 0 {
+                    "end".to_string()
+                } else {
+                    self.peg_plies.to_string()
+                };
+                options.extend([
+                    ("ttfraction".into(), number(self.tt_fraction_clamped())),
+                    ("pegplies".into(), plies),
+                    ("pegpess".into(), self.peg_pessimistic.to_string()),
+                    ("pegnested".into(), self.peg_nested.to_string()),
+                ]);
+            }
+        }
+        options
+    }
+
+    /// RLAMC's settings as MAGPIE takes them: a value per level of search,
+    /// comma-separated, for as many levels as it searches.
+    fn rlamc_options(&self) -> EngineOptions {
+        let depth = (self.rlamc_depth as usize).clamp(1, RLAMC_LEVELS);
+        let levels = &self.rlamc_levels[..depth];
+        let per_level = |value: &dyn Fn(&RlamcLevel) -> String| {
+            levels.iter().map(value).collect::<Vec<_>>().join(",")
+        };
+        EngineOptions::from([
+            ("rlamcdepth".into(), depth.to_string()),
+            ("rlamcpeg".into(), self.rlamc_peg.to_string()),
+            (
+                "rlamcplies".into(),
+                per_level(&|level| level.plies.to_string()),
+            ),
+            (
+                "rlamccache".into(),
+                per_level(&|level| level.cache.to_string()),
+            ),
+            (
+                "rlamcsamples".into(),
+                per_level(&|level| level.samples.max(1).to_string()),
+            ),
+            (
+                "rlamchorizon".into(),
+                per_level(&|level| level.horizon.to_string()),
+            ),
+            (
+                "rlamcfinish".into(),
+                per_level(&|level| level.finish.to_string()),
+            ),
+            (
+                "rlamcpool".into(),
+                per_level(&|level| level.pool.max(2).to_string()),
+            ),
+            (
+                "rlamcrounds".into(),
+                per_level(&|level| level.rounds.max(1).to_string()),
+            ),
+            (
+                "rlamcsearch".into(),
+                per_level(&|level| if level.top_k { "topk" } else { "lamc" }.to_string()),
+            ),
+            (
+                "rlamck".into(),
+                per_level(&|level| level.k.max(1).to_string()),
+            ),
+            (
+                "rlamcmargin".into(),
+                per_level(&|level| level.margin.to_string()),
+            ),
+        ])
+    }
+
+    /// The transposition table's share of memory, within what is safe: at
+    /// most half (AGENTS.md).
+    fn tt_fraction_clamped(&self) -> f64 {
+        self.tt_fraction.clamp(0.01, 0.5)
+    }
+}
+
+/// A number as MAGPIE reads it: no exponent, no trailing zeros.
+fn number(value: f64) -> String {
+    let text = format!("{value:.6}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 #[derive(Clone, Copy)]
 pub struct AppState {
     pub engine: Signal<Option<Engine>>,
     pub engine_error: Signal<Option<String>>,
-    pub message: Signal<Option<String>>,
+    /// Errors, warnings and notes, shown as toasts (toasts.rs).
+    pub toasts: Signal<Vec<crate::toasts::Toast>>,
     /// A newer release with this platform's package (D37, desktop).
     pub update: Signal<Option<crate::update::Update>>,
     pub busy: Signal<bool>,
@@ -279,6 +1063,15 @@ pub struct AppState {
     /// The rack of the player on turn at the cursor, as typed or recorded.
     pub rack: Signal<String>,
     pub move_text: Signal<String>,
+    /// The plays in Moves and Sim marked to be committed with challenge
+    /// bonuses (their chip, bonus.rs), in the engine's notation, and how
+    /// many bonuses each.
+    pub commit_bonus: Signal<Vec<(String, u32)>>,
+    /// Whether the rack is being typed (in the rack's place, RackBar).
+    pub rack_typing: Signal<bool>,
+    /// The tab and turn an analysis last started by itself for (tabs.rs),
+    /// so it starts once for each.
+    pub auto_started: Signal<Option<String>>,
     pub choices: Signal<Vec<Choice>>,
     /// The game against MAGPIE, if one is on, and whether MAGPIE is
     /// choosing its move.
@@ -290,23 +1083,53 @@ pub struct AppState {
     pub paused_for_hidden: Signal<bool>,
     /// The last inference at this turn.
     pub inference: Signal<Option<Inference>>,
+    /// The play shown on the board, of those picked.
     pub selected: Signal<Option<usize>>,
+    /// The plays picked, by engine notation (selection.rs).
+    pub picked: Signal<Vec<String>>,
+    /// The analysis tab shown, the other tabs' results, and the tab the
+    /// running analysis writes to (tabs.rs).
+    pub analysis_tab: Signal<crate::tabs::EngineTab>,
+    pub stored_tabs:
+        Signal<std::collections::HashMap<crate::tabs::EngineTab, crate::tabs::TabResults>>,
+    pub running_tab: Signal<Option<crate::tabs::EngineTab>>,
     pub analysis: Signal<Option<Rc<AnalysisHandle>>>,
     /// Where the running analysis's results are kept (review.rs).
     pub analysis_key: Signal<Option<String>>,
     /// The sim a continuation pools its run with (continuation.rs).
     pub sim_base: Signal<Option<crate::continuation::SimBase>>,
+    /// A sim of the plays picked to a number of iterations each, run by
+    /// rounds (continuation.rs): what is left of it after the running one.
+    pub sim_target: Signal<Option<crate::continuation::SimTarget>>,
     /// The key of the turn whose pre-endgame solve the engine can resume.
     pub peg_resumable: Signal<Option<String>>,
     /// Each turn's analysis, by its key (review.rs).
     pub saved: Signal<std::collections::HashMap<String, crate::review::SavedAnalysis>>,
+    /// The keys of the analyses run since the app started, which the
+    /// history grades turns by; analyses kept from earlier runs don't.
+    pub ran_analyses: Signal<std::collections::HashSet<String>>,
+    /// Racks typed at turns whose rack isn't recorded (the turn to play),
+    /// by `position_key`, for coming back to them.
+    pub typed_racks: Signal<std::collections::HashMap<String, String>>,
+    /// The phony words typed moves form, by `phony_key`: a phony is listed
+    /// like any move, marked `*`.
+    pub phonies: Signal<std::collections::HashMap<String, Vec<String>>>,
     /// Analyze game, while it runs.
     pub review: Signal<Option<crate::review::ReviewProgress>>,
+    /// Analyze game's turns: queued, running and failed (game_analysis.rs),
+    /// and the running turn's analysis, which Stop stops.
+    pub game_analysis: Signal<crate::game_analysis::GameAnalysisQueue>,
+    pub review_handle: Signal<Option<Rc<AnalysisHandle>>>,
     pub sim: Signal<SimStatus>,
     pub settings: Signal<Settings>,
     pub tab: Signal<Tab>,
     pub dialog: Signal<Option<Dialog>>,
     pub shuffle_seed: Signal<u64>,
+    /// The order the rack's tiles are shown in, which shuffling, sorting
+    /// and dragging set: the GUI's own, since the engine's rack is a
+    /// multiset. Letters the rack no longer holds are skipped, and new
+    /// ones go at the end (`order_letters`).
+    pub rack_order: Signal<Vec<String>>,
     pub sim_seed: Signal<u64>,
     /// The move being entered on the board (entry.rs).
     pub draft: Signal<Vec<DraftTile>>,
@@ -318,37 +1141,45 @@ pub struct AppState {
     /// attempt failed.
     pub gcg_log: Signal<Vec<String>>,
     pub gcg_error: Signal<Option<String>>,
-    /// The game before each change made to it, newest last (Undo game
-    /// change).
-    pub game_undo: Signal<Vec<GameUndo>>,
     /// Games the app showed before (library.rs).
     pub recent: Signal<Vec<crate::library::RecentGame>>,
     /// An endgame line shown on the board through some of its moves: the
     /// line's first move (`ucgi`) and how many moves.
     pub line_preview: Signal<Option<(String, usize)>>,
+    /// The column the Infer tab sorts its letters by, and whether high to
+    /// low.
+    pub infer_sort: Signal<(crate::components::choices::InferSort, bool)>,
+    /// The selected sim play's heat map, by its ucgi (heat_map.rs); which
+    /// of them the board shows; and the analysis key of the position and
+    /// sim the engine's heat maps are for.
+    pub heat_map: Signal<Option<(String, magpie_client::types::HeatMap)>>,
+    pub heat_source: Signal<Option<String>>,
+    /// Whether an opening book is being imported (lexicons.rs).
+    pub book_import: Signal<bool>,
     /// The position being edited, if any (editor.rs).
-    pub editing: Signal<Option<crate::editor::PositionEdit>>,
     /// Who played the tiles of an edited position's start, which its CGP
     /// can't say.
     pub start_owners: Signal<Option<Vec<Vec<i8>>>>,
+    /// Annotation mode's watch, if on (annotation.rs).
+    pub annotation: Signal<crate::annotation::AnnotationStatus>,
+    /// The woogles.io game followed, if any, and the lobby (live.rs).
+    pub live: Signal<crate::live::LiveStatus>,
+    pub live_follow: Signal<Option<std::rc::Rc<crate::platform::woogles::FollowHandle>>>,
 }
 
-/// A game as it was before a change, and the turn shown.
-#[derive(Clone, PartialEq)]
-pub struct GameUndo {
-    pub record: GameRecord,
-    pub cursor: usize,
-}
-
-/// The game changes Undo game change can go back through.
-const GAME_UNDO_LIMIT: usize = 20;
+/// The most moves a list holds (the Plays setting's most).
+const MOST_MOVES: u32 = 1000;
+/// How many of the opponent's threats the Threats tab lists.
+/// Enough moves to hold every move a rack has, to find one not listed
+/// (the engine's MAGPIE_ENGINE_MAX_GENERATE_COUNT).
+const EVERY_MOVE: u32 = 100_000;
 
 impl AppState {
     pub fn new() -> AppState {
         AppState {
             engine: Signal::new(None),
             engine_error: Signal::new(None),
-            message: Signal::new(None),
+            toasts: Signal::new(Vec::new()),
             update: Signal::new(None),
             busy: Signal::new(false),
             lexica: Signal::new(Vec::new()),
@@ -360,6 +1191,9 @@ impl AppState {
             cursor: Signal::new(0),
             rack: Signal::new(String::new()),
             move_text: Signal::new(String::new()),
+            commit_bonus: Signal::new(Vec::new()),
+            rack_typing: Signal::new(false),
+            auto_started: Signal::new(None),
             choices: Signal::new(Vec::new()),
             play: Signal::new(None),
             thinking: Signal::new(false),
@@ -367,24 +1201,40 @@ impl AppState {
             paused_for_hidden: Signal::new(false),
             inference: Signal::new(None),
             selected: Signal::new(None),
+            picked: Signal::new(Vec::new()),
+            analysis_tab: Signal::new(crate::tabs::EngineTab::default()),
+            stored_tabs: Signal::new(std::collections::HashMap::new()),
+            typed_racks: Signal::new(std::collections::HashMap::new()),
+            phonies: Signal::new(std::collections::HashMap::new()),
+            running_tab: Signal::new(None),
             analysis: Signal::new(None),
             analysis_key: Signal::new(None),
             sim_base: Signal::new(None),
+            sim_target: Signal::new(None),
             gcg_log: Signal::new(crate::diagnostics::load_gcg_log()),
             gcg_error: Signal::new(None),
-            game_undo: Signal::new(Vec::new()),
             recent: Signal::new(crate::library::load_recent()),
             line_preview: Signal::new(None),
-            editing: Signal::new(None),
+            infer_sort: Signal::new((crate::components::choices::InferSort::Kept, true)),
+            heat_map: Signal::new(None),
+            heat_source: Signal::new(None),
+            book_import: Signal::new(false),
             start_owners: Signal::new(None),
+            annotation: Signal::new(Default::default()),
+            live: Signal::new(Default::default()),
+            live_follow: Signal::new(None),
             peg_resumable: Signal::new(None),
             saved: Signal::new(std::collections::HashMap::new()),
+            ran_analyses: Signal::new(std::collections::HashSet::new()),
             review: Signal::new(None),
+            game_analysis: Signal::new(Default::default()),
+            review_handle: Signal::new(None),
             sim: Signal::new(SimStatus::default()),
             settings: Signal::new(crate::persist::load_settings()),
-            tab: Signal::new(Tab::Choices),
+            tab: Signal::new(Tab::Engine),
             dialog: Signal::new(None),
             shuffle_seed: Signal::new(0),
+            rack_order: Signal::new(Vec::new()),
             sim_seed: Signal::new(0),
             draft: Signal::new(Vec::new()),
             held: Signal::new(None),
@@ -403,10 +1253,6 @@ impl AppState {
         self.engine.read().clone()
     }
 
-    pub(crate) fn report(mut self, error: impl ToString) {
-        self.message.set(Some(error.to_string()));
-    }
-
     /// Shows the record at `cursor`, with the rack it records for the
     /// player on turn (in a game against MAGPIE, always the human's), and
     /// clears the choices.
@@ -419,41 +1265,70 @@ impl AppState {
             .map_or(0, GameRecord::event_count);
         let cursor = cursor.min(count);
         self.cursor.set(cursor);
-        let seat = self.play.read().as_ref().map(|session| session.human);
-        let rack = self
-            .position()
-            .map(|position| position.racks[seat.unwrap_or(position.on_turn)].concat())
-            .unwrap_or_default();
+        // The rack recorded, else the one typed here before.
+        let mut rack = self.recorded_rack();
+        if rack.is_empty() {
+            if let Some(typed) = self
+                .position_key()
+                .and_then(|key| self.typed_racks.read().get(&key).cloned())
+            {
+                rack = typed;
+            }
+        }
         self.rack.set(rack);
-        self.choices.set(Vec::new());
-        self.inference.set(None);
-        self.selected.set(None);
+        self.clear_tabs();
+        self.commit_bonus.set(Vec::new());
         self.move_text.set(String::new());
         self.clear_draft();
-        self.sim.set(SimStatus::default());
         self.restore_saved();
+    }
+
+    /// The rack the record has for the player shown at the turn shown (in a
+    /// game against MAGPIE, always the human's); empty when unrecorded.
+    pub(crate) fn recorded_rack(&self) -> String {
+        let seat = self.play.read().as_ref().map(|session| session.human);
+        self.position()
+            .map(|position| position.racks[seat.unwrap_or(position.on_turn)].concat())
+            .unwrap_or_default()
+    }
+
+    /// The turn shown's lexicon and position, which a rack typed there is
+    /// kept under.
+    pub(crate) fn position_key(&self) -> Option<String> {
+        let record = self.record.read();
+        let record = record.as_ref()?;
+        let cgp = &record.positions.get(*self.cursor.read())?.cgp;
+        Some(format!("{}|{cgp}", record.lexicon))
     }
 
     /// Goes to a turn as the history and the arrows do: shows its kept
     /// analysis, or analyzes it if auto-analyze is on.
-    /// Analyze game steps through the turns itself until it is stopped.
+    /// While Analyze game runs, turns can be visited: it analyzes each at
+    /// its own position.
     pub fn visit(self, cursor: usize) {
-        if self.review.read().is_some() {
+        // Going to the turn shown would only lose its rack and results.
+        if cursor == *self.cursor.read() {
             return;
         }
         self.go_to(cursor);
-        if self.choices.read().is_empty() {
+        if !self.has_results() {
             self.auto_analyze();
         }
     }
 
-    /// Shows another game (a new one, or one opened): Undo game change
-    /// starts afresh.
-    pub(crate) fn show_new_record(mut self, record: GameRecord, cursor: usize) {
+    /// Shows another game (a new one, or one opened). A woogles.io game
+    /// followed stops being followed, or its next update would put it back.
+    pub(crate) fn show_new_record(self, record: GameRecord, cursor: usize) {
+        if self.live.peek().game.is_some() {
+            self.stop_following();
+        }
+        self.show_record_fresh(record, cursor);
+    }
+
+    /// Shows another game, from the game followed or watched as well.
+    pub(crate) fn show_record_fresh(mut self, record: GameRecord, cursor: usize) {
         self.remember_recent();
-        self.game_undo.set(Vec::new());
         self.start_owners.set(None);
-        self.editing.set(None);
         self.set_record(record, cursor);
     }
 
@@ -527,6 +1402,10 @@ impl AppState {
             self.start_play();
             return;
         }
+        if same_player_names(&settings.players[0], &settings.players[1]) {
+            self.report("The players need different names.");
+            return;
+        }
         self.play.set(None);
         self.busy.set(true);
         spawn_forever(async move {
@@ -573,9 +1452,65 @@ impl AppState {
         });
     }
 
+    /// Imports a game as the command line's `load` does: from a cross-tables
+    /// or woogles.io game id or link, a GCG's link, or a file (desktop: the
+    /// web engine makes no downloads), then opens it as Open GCG does. A
+    /// pasted CGP opens as it is.
+    pub fn import_game(mut self, source: String) {
+        let source = source.trim().to_string();
+        if source.is_empty() {
+            return;
+        }
+        if crate::editor::looks_like_cgp(&source) {
+            // The box is one line: positions pasted together run into one.
+            if crate::editor::board_count(&source) > 1 {
+                self.gcg_error.set(Some(
+                    "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into Game ▸ Open GCG…".into(),
+                ));
+                return;
+            }
+            self.open_gcg(source, "pasted".into());
+            return;
+        }
+        let Some(engine) = self.engine() else {
+            self.gcg_error.set(Some(
+                "The engine isn't ready yet. Try again in a moment.".into(),
+            ));
+            return;
+        };
+        self.gcg_error.set(None);
+        self.busy.set(true);
+        self.log_gcg("import.start", serde_json::json!({ "source": source }));
+        spawn_forever(async move {
+            let fetched = engine.fetch_gcg(&source).await;
+            self.busy.set(false);
+            match fetched {
+                Ok(text) => {
+                    self.log_gcg("import.fetched", serde_json::json!({ "bytes": text.len() }));
+                    self.open_gcg(text, source);
+                }
+                Err(error) => {
+                    self.log_gcg(
+                        "import.failed",
+                        serde_json::json!({ "message": error.to_string() }),
+                    );
+                    self.gcg_error
+                        .set(Some(format!("Couldn't import {source}: {error}")));
+                }
+            }
+        });
+    }
+
     /// Opens a game from its GCG text, from `source` (a file's name, or
     /// pasted), logging each step (diagnostics.rs).
     pub fn open_gcg(mut self, text: String, source: String) {
+        // Several CGPs, one a line: choose which to open.
+        let positions = crate::editor::cgp_lines(&text);
+        if positions.len() > 1 {
+            self.gcg_error.set(None);
+            self.dialog.set(Some(Dialog::Positions(positions)));
+            return;
+        }
         // A pasted CGP opens as a game that starts there.
         let text = if crate::editor::looks_like_cgp(&text) {
             let lexicon = GameRecord::cgp_lexicon(&text)
@@ -660,6 +1595,7 @@ impl AppState {
         });
     }
 
+    /// Lists the best moves by static equity, as many as Plays says.
     pub fn generate(mut self) {
         let Some(engine) = self.engine() else { return };
         let Some(record) = self.record.read().clone() else {
@@ -668,11 +1604,10 @@ impl AppState {
         self.stop_analysis();
         let at = *self.cursor.read();
         let rack = self.rack.read().clone();
-        let shown = self.settings.read().num_plays.max(15) as usize;
-        // In review, rank the played move however far down it is.
-        let played = self.played();
-        let count = if played.is_some() { 500 } else { shown as u32 };
         let key = self.analysis_key(crate::review::GENERATE_SLOT);
+        // The best plays by static equity, as many as Plays says.
+        let count = self.settings.read().num_plays.clamp(1, MOST_MOVES);
+        self.show_tab(EngineTab::Moves);
         self.busy.set(true);
         spawn_forever(async move {
             let opts = GenOpts {
@@ -681,7 +1616,7 @@ impl AppState {
             };
             match engine.generate(&record, at, &opts).await {
                 Ok(moves) => {
-                    let mut choices: Vec<Choice> = moves
+                    let choices: Vec<Choice> = moves
                         .into_iter()
                         .enumerate()
                         .map(|(index, mv)| Choice {
@@ -690,25 +1625,67 @@ impl AppState {
                             win_pct: None,
                             sim_equity: None,
                             rollouts: 0,
+                            plies: Vec::new(),
                             endgame: None,
                             peg: None,
                         })
                         .collect();
-                    let played_row = played.and_then(|played| {
-                        choices
-                            .iter()
-                            .skip(shown)
-                            .find(|choice| choice.mv.key() == played.key)
-                            .cloned()
+                    self.in_tab(EngineTab::Moves, || {
+                        self.choices.set(choices);
+                        self.selected.set(None);
+                        self.picked.set(Vec::new());
+                        self.sim.set(SimStatus::default());
+                        if let Some(key) = key {
+                            self.save_analysis(key);
+                        }
                     });
-                    choices.truncate(shown);
-                    choices.extend(played_row);
-                    self.choices.set(choices);
-                    self.selected.set(None);
-                    self.tab.set(Tab::Choices);
-                    if let Some(key) = key {
-                        self.save_analysis(key);
-                    }
+                    self.tab.set(Tab::Engine);
+                }
+                Err(error) => self.report(error),
+            }
+            self.busy.set(false);
+        });
+    }
+
+    /// Lists the opponent's highest-scoring plays at the turn shown, from
+    /// the tiles the player on turn can't see, in the Threats tab.
+    pub fn find_threats(mut self) {
+        let Some(engine) = self.engine() else { return };
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        self.stop_analysis();
+        let at = *self.cursor.read();
+        let rack = self.rack.read().clone();
+        self.show_tab(EngineTab::Threats);
+        self.busy.set(true);
+        spawn_forever(async move {
+            let opts = GenOpts {
+                rack: (!rack.is_empty()).then_some(rack),
+                count: self.settings.peek().threat_count.max(1),
+            };
+            match engine.threats(&record, at, &opts).await {
+                Ok(moves) => {
+                    let choices: Vec<Choice> = moves
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, mv)| Choice {
+                            mv,
+                            rank: Some(index + 1),
+                            win_pct: None,
+                            sim_equity: None,
+                            rollouts: 0,
+                            plies: Vec::new(),
+                            endgame: None,
+                            peg: None,
+                        })
+                        .collect();
+                    self.in_tab(EngineTab::Threats, || {
+                        self.choices.set(choices);
+                        self.selected.set(None);
+                        self.picked.set(Vec::new());
+                        self.sim.set(SimStatus::default());
+                    });
                 }
                 Err(error) => self.report(error),
             }
@@ -717,32 +1694,30 @@ impl AppState {
     }
 
     pub fn simulate(self) {
+        self.simulate_keeping(Vec::new());
+    }
+
+    /// A new sim of the best plays, with the moves `keep` (engine notation)
+    /// among them and never pruned.
+    pub fn simulate_keeping(self, keep: Vec<String>) {
         let rack = self.rack.read().clone();
         let settings = self.settings.read().clone();
         let params = SimParams {
             plies: settings.plies,
-            iterations: 0,
+            iterations: settings.sim_iterations,
             seconds: settings.sim_seconds,
             num_plays: settings.num_plays,
             seed: next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
+            inference: Some(settings.sim_infer),
             played: self.played().map(|played| played.text),
+            keep,
             time_limit_includes_inference: true,
+            heat_map: settings.sim_heat_map,
+            options: settings.engine_options(AnalysisKind::Sim),
             ..SimParams::default()
         };
         self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));
-    }
-
-    /// Whether the bag is empty at the cursor, with the rack known: an
-    /// endgame, which is solved rather than simulated.
-    pub fn bag_is_empty(&self) -> bool {
-        self.bag_size() == Some(0)
-    }
-
-    /// Whether 1 to 4 tiles are in the bag at the cursor, with the rack
-    /// known: a pre-endgame, which can be solved.
-    pub fn in_pre_endgame(&self) -> bool {
-        self.bag_size().is_some_and(|size| (1..=4).contains(&size))
     }
 
     /// The tiles in the bag at the cursor, when the rack is known: what is
@@ -762,19 +1737,48 @@ impl AppState {
         Some(unseen.saturating_sub(7))
     }
 
+    /// The tiles in the bag at the cursor: `bag_size` with the rack known,
+    /// else what is unseen less two full racks.
+    pub fn bag_tiles(&self) -> Option<u32> {
+        if let Some(size) = self.bag_size() {
+            return Some(size);
+        }
+        let position = self.position()?;
+        let distribution = self.distribution.read().clone()?;
+        let unseen: u32 = distribution
+            .unseen(&position, &[])
+            .iter()
+            .map(|(_, count)| count)
+            .sum();
+        Some(unseen.saturating_sub(14))
+    }
+
     /// Infers what the player who made the last play kept.
     pub fn infer(mut self) {
         self.inference.set(None);
-        self.run_analysis(AnalysisKind::Infer, AnalysisRequest::Infer(InferParams {}));
+        let options = self.settings.read().engine_options(AnalysisKind::Infer);
+        self.run_analysis(
+            AnalysisKind::Infer,
+            AnalysisRequest::Infer(InferParams { options }),
+        );
     }
 
     /// Solves the pre-endgame at the cursor, within the time limit setting.
     pub fn solve_pre_endgame(self) {
+        self.solve_pre_endgame_over(Vec::new());
+    }
+
+    /// Solves the pre-endgame at the cursor over `moves` alone (UCGI), or
+    /// every play when empty.
+    pub fn solve_pre_endgame_over(self, moves: Vec<String>) {
         let rack = self.rack.read().clone();
+        let settings = self.settings.read().clone();
         let params = PegParams {
-            seconds: self.settings.read().peg_seconds,
+            seconds: settings.peg_seconds,
             rack: (!rack.is_empty()).then_some(rack),
             played: self.played().map(|played| played.text),
+            moves,
+            options: settings.engine_options(AnalysisKind::Peg),
             ..PegParams::default()
         };
         self.run_analysis(AnalysisKind::Peg, AnalysisRequest::Peg(params));
@@ -797,11 +1801,13 @@ impl AppState {
     /// another time limit.
     pub fn resume_pre_endgame(self) {
         let rack = self.rack.read().clone();
+        let settings = self.settings.read().clone();
         let params = PegParams {
-            seconds: self.settings.read().peg_seconds,
+            seconds: settings.peg_seconds,
             rack: (!rack.is_empty()).then_some(rack),
             played: self.played().map(|played| played.text),
             resume: true,
+            options: settings.engine_options(AnalysisKind::Peg),
             ..PegParams::default()
         };
         self.run_analysis(AnalysisKind::Peg, AnalysisRequest::Peg(params));
@@ -809,16 +1815,27 @@ impl AppState {
 
     /// Solves the endgame at the cursor, to the end unless stopped.
     pub fn solve_endgame(self) {
+        self.solve_endgame_over(Vec::new());
+    }
+
+    /// Solves the endgame at the cursor over `moves` alone (UCGI), or every
+    /// play when empty.
+    pub fn solve_endgame_over(self, moves: Vec<String>) {
         let rack = self.rack.read().clone();
+        let settings = self.settings.read().clone();
         let params = EndgameParams {
+            plies: settings.endgame_plies.clamp(1, 25),
+            lines: settings.endgame_lines.clamp(1, 10),
+            seconds: settings.endgame_seconds,
             rack: (!rack.is_empty()).then_some(rack),
             played: self.played().map(|played| played.text),
-            ..EndgameParams::default()
+            moves,
+            options: settings.engine_options(AnalysisKind::Endgame),
         };
         self.run_analysis(AnalysisKind::Endgame, AnalysisRequest::Endgame(params));
     }
 
-    fn run_analysis(self, kind: AnalysisKind, request: AnalysisRequest) {
+    pub(crate) fn run_analysis(self, kind: AnalysisKind, request: AnalysisRequest) {
         if let Some(handle) = self.start_analysis(kind, request) {
             spawn_forever(async move {
                 self.follow_analysis(handle).await;
@@ -845,15 +1862,20 @@ impl AppState {
         };
         self.analysis.set(Some(Rc::clone(&handle)));
         self.sim_base.set(None);
-        let key = (kind != AnalysisKind::Infer)
-            .then(|| self.analysis_key(&crate::review::slot(kind, &self.settings.read())))
-            .flatten();
+        self.sim_target.set(None);
+        let key = self.analysis_key(&crate::review::slot(kind, &self.settings.read()));
         match peg_checkpoint {
             Some(true) => self.peg_resumable.set(key.clone()),
             Some(false) => self.peg_resumable.set(None),
             None => {}
         }
+        // The engine's heat maps are this sim's now, or nobody's.
+        let keeps_heat = matches!(&request, AnalysisRequest::Sim(params) if params.heat_map);
+        self.heat_source.set(key.clone().filter(|_| keeps_heat));
         self.analysis_key.set(key);
+        let tab = EngineTab::of(kind);
+        self.show_tab(tab);
+        self.running_tab.set(Some(tab));
         let limit_seconds = match &request {
             AnalysisRequest::Sim(params) if params.time_limit_includes_inference => params.seconds,
             _ => 0,
@@ -864,7 +1886,7 @@ impl AppState {
             limit_seconds,
             ..SimStatus::default()
         });
-        self.tab.set(Tab::Choices);
+        self.tab.set(Tab::Engine);
         Some(handle)
     }
 
@@ -872,6 +1894,7 @@ impl AppState {
     /// the turn. True when it finished or was stopped with results.
     pub(crate) async fn follow_analysis(mut self, handle: Rc<AnalysisHandle>) -> bool {
         let events = handle.events();
+        let tab = (*self.running_tab.peek()).unwrap_or(*self.analysis_tab.peek());
         while let Ok(event) = events.recv().await {
             // A newer analysis owns the panel now.
             let current = self
@@ -883,15 +1906,24 @@ impl AppState {
                 return false;
             }
             let finished = event.is_final();
+            let completed = matches!(event, AnalysisEvent::Finished(_));
             let with_results = matches!(
                 event,
                 AnalysisEvent::Finished(_) | AnalysisEvent::Stopped(Some(_))
             );
-            self.show_analysis_event(event);
+            self.in_tab(tab, || self.show_analysis_event(event));
             if finished {
                 self.analysis.set(None);
+                self.running_tab.set(None);
                 if let (true, Some(key)) = (with_results, self.analysis_key.take()) {
-                    self.save_analysis(key);
+                    self.in_tab(tab, || self.save_analysis(key));
+                }
+                // A sim to a number of iterations a play goes on by rounds;
+                // stopped, it stops.
+                if completed && tab == EngineTab::Sim {
+                    self.next_target_round();
+                } else {
+                    self.sim_target.set(None);
                 }
                 return with_results;
             }
@@ -924,40 +1956,8 @@ impl AppState {
                     .get(index)
                     .map(|choice| choice.mv.ucgi.clone())
             });
-            let mut choices: Vec<Choice> = snapshot
-                .plays
-                .into_iter()
-                .enumerate()
-                .map(|(index, play)| Choice {
-                    mv: play.mv,
-                    rank: Some(index + 1),
-                    win_pct: Some(play.win_pct),
-                    sim_equity: Some(play.sim_equity),
-                    rollouts: play.rollouts,
-                    endgame: None,
-                    peg: None,
-                })
-                .collect();
+            let choices = snapshot_choices(&snapshot);
             if let Some(peg) = &snapshot.peg {
-                choices.extend(peg.plays.iter().enumerate().map(|(index, play)| Choice {
-                    mv: play.mv.clone(),
-                    rank: Some(index + 1),
-                    win_pct: play.win_pct,
-                    sim_equity: None,
-                    rollouts: 0,
-                    endgame: None,
-                    peg: Some(PegChoice {
-                        spread: play.spread,
-                        record: match (play.wins, play.ties, play.losses) {
-                            (Some(wins), Some(ties), Some(losses)) => {
-                                format!("{wins}–{ties}–{losses}")
-                            }
-                            _ => String::new(),
-                        },
-                        depth: play.depth,
-                        cut: play.cut,
-                    }),
-                }));
                 let mut sim = self.sim.write();
                 sim.depth = peg.depth;
                 sim.stage = peg.stage;
@@ -966,43 +1966,10 @@ impl AppState {
                 sim.searched_out = peg.done;
             }
             if let Some(endgame) = &snapshot.endgame {
-                choices.extend(
-                    endgame
-                        .lines
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(index, line)| {
-                            Some(Choice {
-                                mv: line.moves.first()?.mv.clone(),
-                                rank: Some(index + 1),
-                                win_pct: None,
-                                sim_equity: None,
-                                rollouts: 0,
-                                endgame: Some(EndgameChoice::from_line(line)),
-                                peg: None,
-                            })
-                        }),
-                );
-                // The played move, below the best lines when it isn't one.
-                if let Some(line) = &endgame.played {
-                    if let Some(first) = line.moves.first() {
-                        let key = first.mv.key();
-                        if !choices.iter().any(|choice| choice.mv.key() == key) {
-                            choices.push(Choice {
-                                mv: first.mv.clone(),
-                                rank: None,
-                                win_pct: None,
-                                sim_equity: None,
-                                rollouts: 0,
-                                endgame: Some(EndgameChoice::from_line(line)),
-                                peg: None,
-                            });
-                        }
-                    }
-                }
                 let mut sim = self.sim.write();
                 sim.depth = endgame.depth;
                 sim.searched_out = endgame.status == "finished";
+                sim.elapsed = endgame.elapsed;
             }
             // A continuation shows its run pooled with the sim it continues.
             let base = self.sim_base.read().clone();
@@ -1062,8 +2029,10 @@ impl AppState {
 
     /// Pauses a running analysis as the tab hides, to resume it on return.
     pub fn pause_for_hidden_tab(mut self) {
-        let sim = self.sim.read().clone();
-        if sim.running && !sim.paused {
+        let Some(sim) = self.running_status() else {
+            return;
+        };
+        if !sim.paused {
             self.toggle_pause();
             self.paused_for_hidden.set(true);
         }
@@ -1073,7 +2042,7 @@ impl AppState {
     pub fn resume_after_hidden_tab(mut self) {
         if *self.paused_for_hidden.read() {
             self.paused_for_hidden.set(false);
-            if self.sim.read().running && self.sim.read().paused {
+            if self.running_status().is_some_and(|sim| sim.paused) {
                 self.toggle_pause();
             }
         }
@@ -1081,15 +2050,20 @@ impl AppState {
 
     /// Pauses the running analysis in place, or resumes it.
     pub fn toggle_pause(mut self) {
-        let paused = !self.sim.read().paused;
-        if let Some(handle) = self.analysis.read().as_ref() {
-            handle.set_paused(paused);
-        } else {
+        let Some(tab) = *self.running_tab.peek() else {
             return;
-        }
-        let mut sim = self.sim.write();
-        sim.paused = paused;
-        sim.pause_settled = false;
+        };
+        self.in_tab(tab, || {
+            let paused = !self.sim.read().paused;
+            if let Some(handle) = self.analysis.read().as_ref() {
+                handle.set_paused(paused);
+            } else {
+                return;
+            }
+            let mut sim = self.sim.write();
+            sim.paused = paused;
+            sim.pause_settled = false;
+        });
     }
 
     pub fn stop_analysis(mut self) {
@@ -1098,35 +2072,261 @@ impl AppState {
         }
         if self.analysis.read().is_some() {
             self.analysis.set(None);
-            {
-                let mut sim = self.sim.write();
-                sim.running = false;
-                sim.ended = Some(format!("{} stopped", sim.kind.name()));
-            }
-            // What it found so far is kept for the turn.
-            if let Some(key) = self.analysis_key.take() {
-                self.save_analysis(key);
-            }
+            let tab = self.running_tab.take().unwrap_or(*self.analysis_tab.peek());
+            self.in_tab(tab, || {
+                {
+                    let mut sim = self.sim.write();
+                    sim.running = false;
+                    sim.ended = Some(format!("{} stopped", sim.kind.name()));
+                }
+                // What it found so far is kept for the turn.
+                if let Some(key) = self.analysis_key.take() {
+                    self.save_analysis(key);
+                }
+            });
         }
     }
 
-    /// Commits the typed move, or else the selected choice.
-    pub fn commit(mut self) {
+    /// Puts the move typed or put on the board in the Moves list (Enter),
+    /// and selects it: listing just it, at its rank among every move, when
+    /// the list doesn't have it. Only Ctrl+Enter commits.
+    pub fn add_typed_move(self) {
+        let typed = normalize_typed_move(self.move_text.read().trim());
+        if typed.is_empty() || !self.can_act() || self.engine_busy() {
+            return;
+        }
+        let Some(move_key) = self
+            .position()
+            .and_then(|position| move_key(&position, &typed))
+        else {
+            self.report_about(
+                crate::toasts::ToastTag::TypedMove,
+                format!("{typed} isn't a move."),
+            );
+            return;
+        };
+        if self.rack.read().is_empty() {
+            self.report_about(
+                crate::toasts::ToastTag::TypedMove,
+                "Type the rack first: the moves are the rack's.",
+            );
+            return;
+        }
+        self.show_tab(EngineTab::Moves);
+        self.select_move(&move_key, &typed);
+    }
+
+    /// Finds a move the Moves tab doesn't list among every move the rack
+    /// has, lists it at its rank, and selects it.
+    fn list_unlisted_move(mut self, move_key: MoveKey, text: String) {
         let Some(engine) = self.engine() else { return };
         let Some(record) = self.record.read().clone() else {
             return;
         };
+        let at = *self.cursor.read();
+        let rack = self.rack.read().clone();
+        self.busy.set(true);
+        spawn_forever(async move {
+            let opts = GenOpts {
+                rack: (!rack.is_empty()).then_some(rack.clone()),
+                count: EVERY_MOVE,
+            };
+            let result = engine.generate_typed(&record, at, &opts, &text).await;
+            self.busy.set(false);
+            // The turn or rack changed meanwhile: the move is another's.
+            if *self.cursor.peek() != at || *self.rack.peek() != rack {
+                return;
+            }
+            let (moves, typed) = match result {
+                Ok(reply) => reply,
+                Err(error) => return self.report(error),
+            };
+            // A move the rack has is among every move; a phony isn't, and
+            // ranks below the moves with more equity.
+            let listed = match moves.iter().position(|mv| mv.key() == move_key) {
+                Some(index) => Some((index + 1, moves[index].clone(), Vec::new())),
+                None => typed.ok().map(|typed| {
+                    let rank = 1 + moves
+                        .iter()
+                        .filter(|mv| mv.equity > typed.mv.equity)
+                        .count();
+                    (rank, typed.mv, typed.phonies)
+                }),
+            };
+            let Some((rank, mv, phonies)) = listed else {
+                self.report_about(
+                    crate::toasts::ToastTag::TypedMove,
+                    format!("{text} isn't a move this rack can make."),
+                );
+                return;
+            };
+            let listed_key = mv.key();
+            if !phonies.is_empty() {
+                if let Some(key) = self.phony_key(&mv.ucgi) {
+                    self.phonies.write().insert(key, phonies.clone());
+                }
+                self.warn(format!(
+                    "{} forms a phony: {}.",
+                    mv.text,
+                    phonies.join(", ")
+                ));
+            }
+            self.in_tab(EngineTab::Moves, || {
+                let mut choices = self.choices.write();
+                if !choices.iter().any(|choice| choice.mv.key() == listed_key) {
+                    // A phony isn't among the moves ranked: those below it
+                    // move down one.
+                    if !phonies.is_empty() {
+                        for choice in choices.iter_mut() {
+                            if let Some(below) =
+                                choice.rank.as_mut().filter(|below| **below >= rank)
+                            {
+                                *below += 1;
+                            }
+                        }
+                    }
+                    choices.push(Choice {
+                        mv,
+                        rank: Some(rank),
+                        win_pct: None,
+                        sim_equity: None,
+                        rollouts: 0,
+                        plies: Vec::new(),
+                        endgame: None,
+                        peg: None,
+                    });
+                    choices.sort_by_key(|choice| choice.rank.unwrap_or(usize::MAX));
+                }
+            });
+            if let Some(key) = self.analysis_key(crate::review::GENERATE_SLOT) {
+                self.in_tab(EngineTab::Moves, || self.save_analysis(key));
+            }
+            self.select_move(&listed_key, &text);
+        });
+    }
+
+    /// Where `phonies` keeps a move of the turn shown: the lexicon, the
+    /// position and the move.
+    fn phony_key(&self, ucgi: &str) -> Option<String> {
+        let record = self.record.peek();
+        let record = record.as_ref()?;
+        let cgp = &record.positions.get(*self.cursor.peek())?.cgp;
+        Some(format!("{}|{cgp}|{ucgi}", record.lexicon))
+    }
+
+    /// Whether a move of the turn shown forms a phony, as typed.
+    pub fn is_phony(&self, ucgi: &str) -> bool {
+        let phonies = self.phonies.read();
+        !phonies.is_empty()
+            && self
+                .phony_key(ucgi)
+                .is_some_and(|key| phonies.contains_key(&key))
+    }
+
+    /// Selects the move in the Moves tab's list, and scrolls to it.
+    fn select_move(mut self, move_key: &MoveKey, text: &str) {
+        self.show_tab(EngineTab::Moves);
+        let index = self
+            .choices
+            .read()
+            .iter()
+            .position(|choice| choice.mv.key() == *move_key);
+        let Some(index) = index else {
+            self.list_unlisted_move(move_key.clone(), text.to_string());
+            return;
+        };
+        self.clear_draft();
+        self.move_text.set(String::new());
+        self.put_right(crate::toasts::ToastTag::TypedMove);
+        self.pick_only(index);
+        spawn_forever(async move {
+            // Once the list shows it.
+            crate::platform::sleep_ms(50).await;
+            document::eval(&format!(
+                "document.getElementById('choice-{index}')?.scrollIntoView({{block: 'nearest'}});"
+            ));
+        });
+    }
+
+    /// Commits the typed move, or else the selected choice.
+    pub fn commit(self) {
+        if self.engine().is_none() || self.record.read().is_none() {
+            return;
+        }
         let typed = self.move_text.read().trim().to_string();
         let mv = if typed.is_empty() {
             match self.selected_choice() {
                 Some(choice) => choice.mv.ucgi,
                 None => {
-                    self.report("Type a move, or pick one of the choices.");
+                    self.report_about(
+                        crate::toasts::ToastTag::TypedMove,
+                        "Type a move, or pick one of the choices.",
+                    );
                     return;
                 }
             }
         } else {
             normalize_typed_move(&typed)
+        };
+        self.commit_move(mv);
+    }
+
+    /// Commits the top choice, as the command line's `tcommit` (`t`) does:
+    /// the first of the choices shown, as the last generate, sim or solve
+    /// ranked them; with none, the best static play for the rack.
+    pub fn commit_top(self) {
+        if !self.can_act() || self.engine_busy() {
+            return;
+        }
+        // The tab shown's ranking, else the most thorough one there is.
+        let shown = *self.analysis_tab.read();
+        let top = [shown, EngineTab::Solve, EngineTab::Sim, EngineTab::Moves]
+            .into_iter()
+            .find_map(|tab| {
+                self.tab_choices(tab)
+                    .first()
+                    .map(|choice| choice.mv.ucgi.clone())
+            });
+        if let Some(mv) = top {
+            self.commit_move(mv);
+            return;
+        }
+        let Some(engine) = self.engine() else { return };
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        let rack = self.rack.read().clone();
+        if rack.is_empty() {
+            self.report("Set the rack first: the best play needs one.");
+            return;
+        }
+        let at = *self.cursor.read();
+        let mut busy = self.busy;
+        busy.set(true);
+        spawn_forever(async move {
+            let opts = GenOpts {
+                rack: Some(rack),
+                count: 1,
+            };
+            let best = engine.generate(&record, at, &opts).await;
+            busy.set(false);
+            match best {
+                Ok(moves) => match moves.into_iter().next() {
+                    Some(best) => self.commit_move(best.ucgi),
+                    None => self.report("There is no play with this rack."),
+                },
+                Err(error) => self.report(error),
+            }
+        });
+    }
+
+    /// Commits `mv` (the engine's notation, or as typed) at the cursor:
+    /// in a game against MAGPIE as the human's move, else into the record,
+    /// replacing any moves after it.
+    pub fn commit_move(mut self, mv: String) {
+        let Some(engine) = self.engine() else { return };
+        let Some(record) = self.record.read().clone() else {
+            return;
         };
         if self.play.read().is_some() {
             self.play_human_move(mv);
@@ -1134,6 +2334,7 @@ impl AppState {
         }
         self.stop_analysis();
         let at = *self.cursor.read();
+        let bonus = self.take_commit_bonus(&mv);
         let mut rack = self.rack.read().clone();
         // With the rack unknown, a typed placement records the tiles it puts
         // down as the rack, which the engine needs to hold them.
@@ -1147,26 +2348,33 @@ impl AppState {
         }
         self.busy.set(true);
         spawn_forever(async move {
-            let before = GameUndo {
-                record: record.clone(),
-                cursor: at,
-            };
             let action = GameAction::Commit {
                 at,
                 rack,
                 mv,
                 note: String::new(),
             };
-            match engine.apply(&record, &action).await {
+            let mut result = engine.apply(&record, &action).await;
+            // A play challenged unsuccessfully: its bonus, right after it.
+            if let (Ok(update), Some(points)) = (&result, bonus) {
+                let challenge = GameAction::Challenge {
+                    at: update.record.event_count(),
+                    bonus: Some(points),
+                };
+                result = match engine.apply(&update.record, &challenge).await {
+                    Ok(challenged) => Ok(challenged),
+                    Err(error) => {
+                        self.report(format!("The challenge bonus wasn't added: {error}"));
+                        result
+                    }
+                };
+            }
+            match result {
                 Ok(update) => {
                     if !update.warning.trim().is_empty() {
-                        self.report(update.warning.trim());
-                    } else if at < before.record.event_count() {
-                        self.report(
-                            "The moves after this one were replaced. Undo game change brings them back.",
-                        );
+                        self.warn(update.warning.trim());
                     }
-                    self.remember_game(before);
+                    self.put_right(crate::toasts::ToastTag::TypedMove);
                     let end = update.record.event_count();
                     self.set_record(update.record, end);
                 }
@@ -1186,14 +2394,38 @@ impl AppState {
             return;
         };
         let at = *self.cursor.read();
+        let double = self.challenge_rule() == ChallengeRule::Double;
+        let bonus = Some(self.challenge_bonus_points());
         spawn_forever(async move {
-            let before = GameUndo {
-                record: record.clone(),
-                cursor: at,
+            let challenged = engine
+                .apply(&record, &GameAction::Challenge { at, bonus })
+                .await;
+            // Under double challenge, a play that stands costs the
+            // challenger their turn: a marked pass, and no bonus line.
+            let phony = challenged.as_ref().is_ok_and(|update| {
+                update
+                    .record
+                    .events()
+                    .last()
+                    .is_some_and(|event| event.description == "--")
+            });
+            let result = if double && challenged.is_ok() && !phony {
+                engine
+                    .apply(
+                        &record,
+                        &GameAction::Commit {
+                            at: record.event_count(),
+                            rack: String::new(),
+                            mv: "pass".into(),
+                            note: crate::bonus::LOST_TURN.into(),
+                        },
+                    )
+                    .await
+            } else {
+                challenged
             };
-            match engine.apply(&record, &GameAction::Challenge { at }).await {
+            match result {
                 Ok(update) => {
-                    self.remember_game(before);
                     let end = update.record.event_count();
                     self.set_record(update.record, end);
                 }
@@ -1202,52 +2434,45 @@ impl AppState {
         });
     }
 
-    /// Saves the note on the event that led to the cursor's position.
-    pub fn save_note(mut self, note: String) {
-        let Some(engine) = self.engine() else { return };
+    /// Renames a player of the game shown, and, outside a game against
+    /// MAGPIE, the name new games give that seat.
+    pub fn rename_player(mut self, player: usize, name: &str) {
+        let name = name.trim();
+        if name.is_empty() || player > 1 {
+            return;
+        }
         let Some(record) = self.record.read().clone() else {
             return;
         };
-        let at = *self.cursor.read();
-        if at == 0 {
-            self.report("Select an event before adding a note.");
+        if record.players[player] == name {
             return;
         }
-        spawn_forever(async move {
-            match engine.apply(&record, &GameAction::Note { at, note }).await {
-                Ok(update) => {
-                    // Keep the same position in view.
-                    self.record.set(Some(update.record));
-                }
-                Err(error) => self.report(error),
-            }
-        });
-    }
-
-    /// Keeps the game as it was before a change, for Undo game change.
-    pub(crate) fn remember_game(mut self, before: GameUndo) {
-        let mut undo = self.game_undo.write();
-        undo.push(before);
-        let excess = undo.len().saturating_sub(GAME_UNDO_LIMIT);
-        undo.drain(..excess);
-    }
-
-    /// Whether Undo game change has something to restore. A game against
-    /// MAGPIE can't go back: MAGPIE's racks would be known.
-    pub fn can_undo_game_change(&self) -> bool {
-        !self.game_undo.read().is_empty() && self.play.read().is_none()
-    }
-
-    /// Restores the game before its last change, at the turn shown then.
-    pub fn undo_game_change(mut self) {
-        if !self.can_undo_game_change() || *self.busy.read() {
+        let other = &record.players[1 - player];
+        if same_player_names(name, other) {
+            self.report(format!(
+                "The other player is already {other}: the players need different names."
+            ));
             return;
         }
-        let Some(previous) = self.game_undo.write().pop() else {
+        self.record
+            .set(Some(with_player_name(record, player, name)));
+        if self.play.read().is_none() {
+            self.settings.write().players[player] = name.to_string();
+        }
+    }
+
+    /// Swaps the players' names: each seat keeps its moves and racks under
+    /// the other name. Not in a game against MAGPIE, whose seats are fixed.
+    pub fn swap_player_names(mut self) {
+        if self.play.read().is_some() {
+            return;
+        }
+        let Some(record) = self.record.read().clone() else {
             return;
         };
-        self.set_record(previous.record, previous.cursor);
-        self.report("Game change undone.");
+        let record = with_names_swapped(record);
+        self.settings.write().players = record.players.clone();
+        self.record.set(Some(record));
     }
 
     pub fn selected_choice(&self) -> Option<Choice> {
@@ -1255,21 +2480,72 @@ impl AppState {
         self.choices.read().get(index).cloned()
     }
 
-    /// The rack's letters in their shuffled order.
+    /// The rack's letters in the order they are shown.
     pub fn rack_letters(&self) -> Vec<String> {
-        let mut letters = split_letters(&self.rack.read());
-        let seed = *self.shuffle_seed.read();
-        if seed != 0 {
-            let mut state = seed;
-            for index in (1..letters.len()).rev() {
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                letters.swap(index, (state % (index as u64 + 1)) as usize);
-            }
-        }
-        letters
+        order_letters(&split_letters(&self.rack.read()), &self.rack_order.read())
     }
+
+    /// Shuffles the rack's tiles.
+    pub fn shuffle_rack(self) {
+        let seed = next_seed(self.shuffle_seed);
+        let letters = shuffle_letters(self.rack_letters(), seed);
+        self.set_rack_order(letters);
+    }
+
+    /// Puts the rack's tiles in alphabetical order, blanks last.
+    pub fn sort_rack(self) {
+        let mut letters = self.rack_letters();
+        letters.sort_by_key(|letter| (letter == "?", letter.clone()));
+        self.set_rack_order(letters);
+    }
+
+    /// Moves the tile shown at `from` among the tiles still to play to
+    /// before the one at `slot` (counted before the move), and returns its
+    /// new index.
+    pub fn move_rack_tile(self, from: usize, slot: usize) -> Option<usize> {
+        let mut letters = self.remaining_rack();
+        if from >= letters.len() || slot > letters.len() {
+            return None;
+        }
+        let letter = letters.remove(from);
+        let to = if slot > from { slot - 1 } else { slot };
+        letters.insert(to, letter);
+        // The tiles on the board keep their places after the rest.
+        let mut order = letters;
+        order.extend(self.draft.read().iter().map(DraftTile::rack_letter));
+        self.set_rack_order(order);
+        Some(to)
+    }
+
+    fn set_rack_order(mut self, order: Vec<String>) {
+        self.rack_order.set(order);
+    }
+}
+
+/// The rack's letters in the order `order` gives: each of its letters the
+/// rack holds, in turn, then the rack's others in the rack's own order.
+pub fn order_letters(rack: &[String], order: &[String]) -> Vec<String> {
+    let mut rest = rack.to_vec();
+    let mut letters = Vec::with_capacity(rack.len());
+    for letter in order {
+        if let Some(index) = rest.iter().position(|other| other == letter) {
+            letters.push(rest.remove(index));
+        }
+    }
+    letters.extend(rest);
+    letters
+}
+
+/// The letters shuffled by a xorshift from `seed` (nonzero).
+fn shuffle_letters(mut letters: Vec<String>, seed: u64) -> Vec<String> {
+    let mut state = seed;
+    for index in (1..letters.len()).rev() {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        letters.swap(index, (state % (index as u64 + 1)) as usize);
+    }
+    letters
 }
 
 /// A typed move as the engine reads it: "exch ABC" or "exchange ABC" is
@@ -1295,4 +2571,251 @@ pub fn next_seed(mut counter: Signal<u64>) -> u64 {
         | 1;
     counter.set(next);
     next
+}
+
+/// Whether two player names are the same to a GCG, or as good as: alike
+/// but for case or spacing (`Bob Smith`, `bob_smith`). A game's players
+/// need different names.
+pub fn same_player_names(first: &str, second: &str) -> bool {
+    let plain = |name: &str| {
+        name.split_whitespace()
+            .collect::<Vec<_>>()
+            .join("_")
+            .to_lowercase()
+    };
+    !plain(first).is_empty() && plain(first) == plain(second)
+}
+
+/// `record` with its players' names swapped: each seat keeps its moves,
+/// under the other player's name and nickname.
+pub fn with_names_swapped(mut record: GameRecord) -> GameRecord {
+    let entry = |tag: &str| {
+        record.gcg.lines().find_map(|line| {
+            let rest = line.strip_prefix(tag)?.strip_prefix(' ')?;
+            let (nickname, name) = rest.split_once(' ').unwrap_or((rest, ""));
+            Some((nickname.to_string(), name.to_string()))
+        })
+    };
+    let (Some(first), Some(second)) = (entry("#player1"), entry("#player2")) else {
+        record.players.swap(0, 1);
+        return record;
+    };
+    let line_for = |tag: &str, (nickname, name): &(String, String)| {
+        if name.is_empty() {
+            format!("{tag} {nickname}")
+        } else {
+            format!("{tag} {nickname} {name}")
+        }
+    };
+    let first_prefix = format!(">{}:", first.0);
+    let second_prefix = format!(">{}:", second.0);
+    let mut gcg: Vec<String> = Vec::new();
+    for line in record.gcg.lines() {
+        let tag = line.split_whitespace().next();
+        if tag == Some("#player1") {
+            gcg.push(line_for("#player1", &second));
+        } else if tag == Some("#player2") {
+            gcg.push(line_for("#player2", &first));
+        } else if let Some(rest) = line.strip_prefix(first_prefix.as_str()) {
+            gcg.push(format!("{second_prefix}{rest}"));
+        } else if let Some(rest) = line.strip_prefix(second_prefix.as_str()) {
+            gcg.push(format!("{first_prefix}{rest}"));
+        } else {
+            gcg.push(line.to_string());
+        }
+    }
+    let mut text = gcg.join("\n");
+    if record.gcg.ends_with('\n') {
+        text.push('\n');
+    }
+    record.gcg = text;
+    record.players.swap(0, 1);
+    record
+}
+
+/// `record` with player `player` (0 or 1) named `name`: in its GCG's
+/// `#player` line, and in the nickname its moves are recorded under, which
+/// is made from the name as a new game's is (unless the other player has
+/// it).
+pub fn with_player_name(mut record: GameRecord, player: usize, name: &str) -> GameRecord {
+    let tag = format!("#player{}", player + 1);
+    let other_tag = format!("#player{}", 2 - player);
+    let nickname_of = |tag: &str| {
+        record.gcg.lines().find_map(|line| {
+            let mut words = line.split_whitespace();
+            if words.next()? == tag {
+                words.next().map(str::to_string)
+            } else {
+                None
+            }
+        })
+    };
+    let old = nickname_of(&tag);
+    let other = nickname_of(&other_tag);
+    let made: String = name
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("_")
+        .chars()
+        .filter(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.'))
+        .collect();
+    let nickname = if made.is_empty() || Some(&made) == other.as_ref() {
+        old.clone()
+            .unwrap_or_else(|| format!("player{}", player + 1))
+    } else {
+        made
+    };
+    let old_prefix = old.as_ref().map(|old| format!(">{old}:"));
+    let mut gcg: Vec<String> = Vec::new();
+    for line in record.gcg.lines() {
+        if line.split_whitespace().next() == Some(tag.as_str()) {
+            gcg.push(format!("{tag} {nickname} {name}"));
+        } else if let Some(rest) = old_prefix
+            .as_ref()
+            .and_then(|prefix| line.strip_prefix(prefix.as_str()))
+        {
+            gcg.push(format!(">{nickname}:{rest}"));
+        } else {
+            gcg.push(line.to_string());
+        }
+    }
+    let mut text = gcg.join("\n");
+    if record.gcg.ends_with('\n') {
+        text.push('\n');
+    }
+    record.gcg = text;
+    record.players[player] = name.to_string();
+    record
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rack_order_keeps_letters_and_appends_new_ones() {
+        let letters = |text: &str| split_letters(text);
+        // The order is kept; played tiles' places close up; new tiles go last.
+        assert_eq!(
+            order_letters(&letters("AEQRT?"), &letters("TQ?ERA")),
+            letters("TQ?ERA")
+        );
+        assert_eq!(
+            order_letters(&letters("ERTXYZ"), &letters("TQ?ERA")),
+            letters("TERXYZ")
+        );
+        // Repeated letters count one by one.
+        assert_eq!(
+            order_letters(&letters("AAB"), &letters("ABA")),
+            letters("ABA")
+        );
+        assert_eq!(
+            order_letters(&letters("AAB"), &letters("A")),
+            letters("AAB")
+        );
+        assert_eq!(shuffle_letters(letters("ABCDEFG"), 12345).len(), 7);
+    }
+
+    #[test]
+    fn swapping_names_keeps_each_seat_its_moves() {
+        let record = GameRecord {
+            lexicon: "CSW24".into(),
+            gcg: "#lexicon CSW24\n#player1 Josh Josh C\n#player2 Ann Ann B\n>Josh: AEINRST 8D ANESTRI +66 66\n>Ann: DEIQSTU E4 SQUITED +122 122\n".into(),
+            players: ["Josh C".into(), "Ann B".into()],
+            ended: false,
+            played_out: false,
+            positions: Vec::new(),
+        };
+        let swapped = with_names_swapped(record.clone());
+        assert_eq!(swapped.players, ["Ann B".to_string(), "Josh C".to_string()]);
+        assert_eq!(
+            swapped.gcg,
+            "#lexicon CSW24\n#player1 Ann Ann B\n#player2 Josh Josh C\n>Ann: AEINRST 8D ANESTRI +66 66\n>Josh: DEIQSTU E4 SQUITED +122 122\n"
+        );
+        assert_eq!(with_names_swapped(swapped), record);
+    }
+
+    #[test]
+    fn players_need_different_names() {
+        assert!(same_player_names("Josh", "Josh"));
+        assert!(same_player_names(" Bob  Smith", "bob_smith"));
+        assert!(!same_player_names("Josh", "Ann"));
+        assert!(!same_player_names("", ""));
+    }
+
+    #[test]
+    fn older_settings_take_new_defaults_unless_changed() {
+        let old: Settings = serde_json::from_str(r#"{"numPlays": 15}"#).unwrap();
+        assert_eq!(old.version, 0);
+        let upgraded = old.upgraded();
+        assert_eq!(
+            (upgraded.num_plays, upgraded.version),
+            (300, SETTINGS_VERSION)
+        );
+        let chosen: Settings = serde_json::from_str(r#"{"numPlays": 40}"#).unwrap();
+        assert_eq!(chosen.upgraded().num_plays, 40);
+        // Version 2: the PEG solver's old 60-second default becomes no limit.
+        let peg: Settings = serde_json::from_str(r#"{"version": 1, "pegSeconds": 60}"#).unwrap();
+        assert_eq!(peg.upgraded().peg_seconds, 0);
+        let peg: Settings = serde_json::from_str(r#"{"version": 1, "pegSeconds": 30}"#).unwrap();
+        assert_eq!(peg.upgraded().peg_seconds, 30);
+        let current: Settings =
+            serde_json::from_str(&serde_json::to_string(&Settings::default()).unwrap()).unwrap();
+        assert_eq!(current.version, SETTINGS_VERSION);
+        assert_eq!(current.upgraded().num_plays, 300);
+    }
+
+    #[test]
+    fn rlamc_sends_a_value_per_level_searched() {
+        let mut settings = Settings::default();
+        let off = settings.engine_options(AnalysisKind::Sim);
+        assert_eq!(off.get("rlamc").map(String::as_str), Some("false"));
+        assert!(!off.contains_key("rlamcplies"));
+        assert_eq!(
+            off.get("minplayiterations").map(String::as_str),
+            Some("500")
+        );
+        settings.sim_rlamc = true;
+        settings.rlamc_depth = 2;
+        settings.rlamc_levels[1].plies = 0;
+        settings.rlamc_levels[1].top_k = true;
+        settings.rlamc_levels[2].plies = 3;
+        let on = settings.engine_options(AnalysisKind::Sim);
+        let option = |name: &str| on.get(name).map(String::as_str);
+        assert_eq!(option("rlamc"), Some("true"));
+        assert_eq!(option("rlamcdepth"), Some("2"));
+        assert_eq!(option("rlamcplies"), Some("1,0"));
+        assert_eq!(option("rlamcsearch"), Some("lamc,topk"));
+        assert_eq!(option("rlamcpeg"), Some("true"));
+        assert_eq!(option("minplayiterations"), Some("50"));
+        // Settings saved before RLAMC had any take its defaults.
+        let older: Settings = serde_json::from_str(r#"{"numPlays": 40}"#).unwrap();
+        assert!(!older.sim_rlamc);
+        assert_eq!(older.rlamc_levels[0], RlamcLevel::default());
+    }
+
+    #[test]
+    fn renaming_a_player_renames_their_moves_too() {
+        let record = GameRecord {
+            lexicon: "CSW24".into(),
+            gcg: "#lexicon CSW24\n#player1 Player_1 Player 1\n#player2 Player_2 Player 2\n>Player_1: AEINRST 8D ANESTRI +66 66\n>Player_2: DEIQSTU E4 SQUITED +122 122\n".into(),
+            players: ["Player 1".into(), "Player 2".into()],
+            ended: false,
+            played_out: false,
+            positions: Vec::new(),
+        };
+        let renamed = with_player_name(record.clone(), 0, "Ann Lee");
+        assert_eq!(
+            renamed.players,
+            ["Ann Lee".to_string(), "Player 2".to_string()]
+        );
+        assert_eq!(
+            renamed.gcg,
+            "#lexicon CSW24\n#player1 Ann_Lee Ann Lee\n#player2 Player_2 Player 2\n>Ann_Lee: AEINRST 8D ANESTRI +66 66\n>Player_2: DEIQSTU E4 SQUITED +122 122\n"
+        );
+        // The other player's nickname stays theirs.
+        let clash = with_player_name(record, 1, "Player 1");
+        assert!(clash.gcg.contains("#player2 Player_2 Player 1\n>"));
+        assert!(clash.gcg.contains(">Player_2: DEIQSTU"));
+    }
 }

@@ -1,41 +1,636 @@
+use crate::bonus::BonusChip;
 use crate::components::peg_outcomes::PegOutcomesView;
-use crate::state::{AnalysisKind, AppState};
+use crate::components::settings::{Field, SettingField};
+use crate::peg_table::{peg_tiers, tier_heading, PegSort};
+use crate::state::{AnalysisKind, AppState, EndgameChoice};
+use crate::tabs::EngineTab;
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use magpie_client::types::{EndgameMove, Inference};
+use magpie_client::types::{EndgameMove, Inference, LetterOdds};
 
+/// The results of the analysis tab shown: its choices or inference, then
+/// its status and what can be done. In Moves and Sim the plays can be
+/// picked (selection.rs): a click picks one, Ctrl+click more, Shift+click
+/// or a drag a run, and a right-click opens what can be done with them; a
+/// bar above the status offers the same. Enter on a play commits it. In
+/// Moves the chip beside a play marks it to commit with challenge bonuses.
+/// A sim's table shows each play's iterations, and with Show plies on, two
+/// columns a ply after it, named as the command line names them.
 #[component]
-pub fn ChoicesPanel() -> Element {
+pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let state = use_context::<AppState>();
-    let mut selected = state.selected;
     let mut move_text = state.move_text;
+    let mut settings_signal = state.settings;
     let sim = state.sim.read().clone();
     let choices = state.choices.read().clone();
     let simulated = choices.iter().any(|choice| choice.win_pct.is_some());
     let solved = choices.iter().any(|choice| choice.endgame.is_some());
     let pre_endgame = choices.iter().any(|choice| choice.peg.is_some());
-    let current = *selected.read();
+    let current = *state.selected.read();
+    let picked = state.picked.read().clone();
     let settings = state.settings.read().clone();
-    // Review: the move played here, and how it fares.
+    let bonus_points = state.challenge_bonus_points();
+    // Review: the move played here, marked in the list.
     let played_key = state.played().map(|played| played.key);
-    let assessment = state.played_assessment();
     let can_continue = state.can_continue_sim() && state.review.read().is_none();
+    let moves_tab = tab == EngineTab::Moves;
     let can_resume = state.can_resume_peg() && state.review.read().is_none();
-    // The endgame line selected, to step through on the board.
-    let line_selected = current
-        .and_then(|index| choices.get(index))
-        .and_then(|choice| {
-            let endgame = choice.endgame.as_ref()?;
-            (!endgame.line.is_empty())
-                .then(|| (choice.mv.ucgi.clone(), endgame.line.clone(), endgame.exact))
-        });
-    // The pre-endgame play selected, whose draw outcomes show below.
-    let peg_selected = current
-        .and_then(|index| choices.get(index))
-        .filter(|choice| choice.peg.is_some())
-        .map(|choice| choice.mv.text.clone());
-    let typed = !state.move_text.read().trim().is_empty();
+    let provisional_title = if sim.depth > 0 {
+        format!(
+            "The best so far, {} moves deep; it may change as the search goes deeper",
+            sim.depth
+        )
+    } else {
+        "The best so far; it may change as the search goes deeper".to_string()
+    };
+    // An endgame's spreads count from the position's, for the player to
+    // move; its lines' moves after the first line up in columns of their own.
+    let start_spread = state.position().map_or(0, |position| {
+        position.scores[position.on_turn] - position.scores[1 - position.on_turn]
+    });
+    let line_cols = choices
+        .iter()
+        .filter_map(|choice| choice.endgame.as_ref())
+        .map(|endgame| line_cells(endgame).len())
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    // While the solve after the best line goes on: how many lines it solved.
+    let listed_lines = choices
+        .iter()
+        .filter(|choice| choice.rank.is_some() && choice.endgame.is_some())
+        .count();
+    let solved_lines = choices
+        .iter()
+        .filter(|choice| {
+            choice.rank.is_some()
+                && choice
+                    .endgame
+                    .as_ref()
+                    .is_some_and(|endgame| !endgame.provisional)
+        })
+        .count();
+    let lines_progress = if solved_lines < listed_lines {
+        format!("{solved_lines} of {listed_lines} lines solved")
+    } else {
+        "checking that no other play beats these".to_string()
+    };
+    // An endgame's time: the analysis's own clock, which leaves its pauses
+    // out (results kept from before it was reported have the search's).
+    let endgame_clock = if sim.elapsed > 0.0 {
+        sim.elapsed
+    } else {
+        sim.seconds
+    };
+    // A pre-endgame solve's mean spreads, once it has any.
+    let peg_spreads = choices
+        .iter()
+        .any(|choice| choice.peg.as_ref().is_some_and(|peg| peg.spread.is_some()));
+    // The endgame lines opened under their rows, by first move: several
+    // can be open at once, to compare them.
+    let mut expanded = use_signal(Vec::<String>::new);
+    // The pre-endgame table's order: the engine's ranking in its tiers, or
+    // a column's, and whether it runs high to low.
+    let peg_sort = use_signal(|| (PegSort::Rank, false));
+    let tiers = if pre_endgame {
+        let (column, descending) = *peg_sort.read();
+        peg_tiers(&choices, column, descending)
+    } else {
+        vec![(None, (0..choices.len()).collect())]
+    };
+    // While a pre-endgame solve runs, the depth it is solving to: plays
+    // ranked shallower are not yet solved that deep.
+    let peg_depth = (pre_endgame && sim.running && sim.kind == AnalysisKind::Peg && sim.stage > 0)
+        .then_some(sim.depth);
+    // Moves and Sim list plays alike, in the same columns, so switching
+    // between them keeps each row where it was.
+    let plays_tab = matches!(tab, EngineTab::Moves | EngineTab::Sim);
+    // Their plays, an endgame's and a pre-endgame's can be picked.
+    let pick_tab = plays_tab || tab == EngineTab::Solve;
+    let solve_tab = tab == EngineTab::Solve;
+    let plain = plays_tab && !solved && !pre_endgame;
+    // Threats list the opponent's plays: their rank, the play and its score.
+    let threats_tab = tab == EngineTab::Threats;
+    // The columns of the table, for a row opened under another to span.
+    let columns = if pre_endgame {
+        5 + usize::from(peg_spreads)
+    } else {
+        6 + line_cols
+    };
+    let picked_count = choices
+        .iter()
+        .enumerate()
+        .filter(|(index, choice)| current == Some(*index) || picked.contains(&choice.mv.ucgi))
+        .count();
+    // The one play picked, which can be committed.
+    let lone_pick = (picked_count == 1)
+        .then(|| {
+            choices
+                .iter()
+                .enumerate()
+                .find(|(index, choice)| current == Some(*index) || picked.contains(&choice.mv.ucgi))
+                .map(|(_, choice)| choice.mv.ucgi.clone())
+        })
+        .flatten()
+        .filter(|_| state.review.read().is_none());
+    let can_remove = state.can_remove_picked();
+    let can_sim = state.can_sim_picked();
+    // With the bag empty or nearly, the plays picked can be solved alone:
+    // an endgame in place of a sim, or a pre-endgame beside one.
+    let solve_kind = state.picked_solve_kind();
+    let can_solve = state.can_solve_picked();
+    let offers_sim = solve_kind != Some(AnalysisKind::Endgame);
+    let sim_shown = sim.running || sim.ended.is_some();
+    // A sim's own columns: each play's iterations, and its plies'.
+    let show_iterations = plain && simulated && settings.show_iterations;
+    let num_plies = if plain && simulated {
+        choices
+            .iter()
+            .map(|choice| choice.plies.len())
+            .max()
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    // The plies shown: as many as the setting asks for, of the sim's.
+    let ply_count = num_plies.min(settings.show_plies as usize);
+    // The sim's own plies, which the settings may have changed since.
+    let sim_plies = match if num_plies > 0 {
+        num_plies as u32
+    } else {
+        settings.plies
+    } {
+        1 => "1 ply".to_string(),
+        plies => format!("{plies} plies"),
+    };
+    // The row a drag started on, and where the right-click menu is.
+    let mut drag = use_signal(|| None::<usize>);
+    let mut menu = use_signal(|| None::<(f64, f64)>);
+    let plays = if picked_count == 1 {
+        "1 play picked".to_string()
+    } else {
+        format!("{picked_count} plays picked")
+    };
     rsx! {
-        if sim.running || sim.ended.is_some() {
+        if tab == EngineTab::Infer {
+            if let Some(inference) = state.inference.read().clone() {
+                InferenceView { inference }
+            }
+        }
+        if tab != EngineTab::Infer && !choices.is_empty() {
+            div { class: "table-scroll",
+                table {
+                    class: if plain { "choices plays" } else { "choices" },
+                    "aria-multiselectable": pick_tab,
+                    onmouseup: move |_| drag.set(None),
+                    onkeydown: move |event| {
+                        if moves_tab && matches!(event.key(), Key::Delete | Key::Backspace) {
+                            event.prevent_default();
+                            state.remove_picked();
+                        }
+                    },
+                    thead {
+                        tr {
+                            if pre_endgame {
+                                SortHeader { label: "#", column: PegSort::Rank, sort: peg_sort, class: "num col-rank", title: "Rank, in tiers by the depth each play was solved to", no_arrow: true }
+                                SortHeader { label: "Play", column: PegSort::Play, sort: peg_sort, class: "", title: "", no_arrow: true }
+                                SortHeader { label: "Score", column: PegSort::Score, sort: peg_sort, class: "num col-score", title: "", high_first: true, no_arrow: true }
+                                SortHeader { label: "Win %", column: PegSort::Win, sort: peg_sort, class: "num", title: "", high_first: true, no_arrow: true }
+                                if peg_spreads {
+                                    SortHeader { label: "Spread", column: PegSort::Spread, sort: peg_sort, class: "num", title: "Mean spread over the draw orders", high_first: true, no_arrow: true }
+                                }
+                                th { class: "wtl-col", title: "Draw orders won, tied and lost", "W–T–L" }
+                            } else {
+                            if plain || threats_tab {
+                                th { class: "num col-rank", title: "Rank", "#" }
+                            } else if solved {
+                                th { class: "col-status", "aria-label": "Solved", title: "Whether each line is solved" }
+                            }
+                            th { "Play" }
+                            if solved {
+                                th { class: "num col-score", "Score" }
+                                th { class: "num", title: "The spread for the player to move at the end of the line", "Spread" }
+                                th { class: "num", title: "The points of spread the player to move gains by the end of the line", "Value" }
+                                th { class: "num", title: "How many moves deep the search that valued the line went", "Depth" }
+                                th { colspan: "{line_cols}", title: "The best replies, one move a column", "Line" }
+                            } else if threats_tab {
+                                th { class: "num col-score", "Score" }
+                            } else {
+                                // Short headings, to leave the columns room;
+                                // the full names show on hover.
+                                th { class: "num col-score", title: "Score", "Sc" }
+                                th { class: "num col-leave", title: "Leave", "Lv" }
+                                th { class: "num col-equity", title: "Equity", "Eq" }
+                                if simulated {
+                                    th { class: "num col-win", title: "Win percentage", "W%" }
+                                } else {
+                                    th { class: "num col-win" }
+                                }
+                                if show_iterations {
+                                    th { class: "num col-iters", title: "Iterations: how many rollouts each play got", "It" }
+                                }
+                                for ply in 0..ply_count {
+                                    th { key: "s{ply}", class: "num col-ply", title: "Ply {ply + 1} average score: {ply_title(ply)}", "P{ply + 1}S" }
+                                    th { class: "num col-ply", title: "Ply {ply + 1} bingo percentage: {ply_title(ply)}", "P{ply + 1}B" }
+                                }
+                            }
+                            }
+                        }
+                    }
+                    for (tier_index, (tier, indices)) in tiers.into_iter().enumerate() {
+                    tbody { key: "tier-{tier_index}",
+                        if let Some(depth) = tier {
+                            tr { class: "tier-row",
+                                td { colspan: "{columns}", "{tier_heading(depth, peg_depth)}" }
+                            }
+                        }
+                        for index in indices {
+                            {
+                                let choice = choices[index].clone();
+                                // A play marked to commit with challenge bonuses
+                                // counts them in its score and equity (bonus.rs).
+                                let bonus_count = if moves_tab { state.bonus_count(&choice.mv.ucgi) } else { 0 };
+                                let can_bonus = moves_tab && plain && bonus_points > 0 && state.can_mark_bonus(&choice.mv);
+                                let bonus = (bonus_count * bonus_points) as i32;
+                                let valuation = choice.sim_equity.unwrap_or(choice.mv.equity) + f64::from(bonus);
+                                let score = choice.mv.score + bonus;
+                                let ucgi = choice.mv.ucgi.clone();
+                                let commit_ucgi = choice.mv.ucgi.clone();
+                                let bonus_ucgi = choice.mv.ucgi.clone();
+                                let played = played_key.as_ref() == Some(&choice.mv.key());
+                                // An endgame row's line, opened under it.
+                                let line = choice
+                                    .endgame
+                                    .as_ref()
+                                    .filter(|endgame| !endgame.line.is_empty())
+                                    .map(|endgame| (endgame.line.clone(), endgame.exact, endgame.provisional));
+                                let has_line = line.is_some();
+                                // A pre-endgame row opens to its draws.
+                                let peg_row = choice.peg.is_some();
+                                let can_open = has_line || peg_row;
+                                let open = can_open && expanded.read().contains(&choice.mv.ucgi);
+                                let draws_text = choice.mv.text.clone();
+                                let draws_cut = choice.peg.as_ref().is_some_and(|peg| peg.cut);
+                                let unsolved = peg_depth.is_some_and(|depth| choice.peg.as_ref().is_some_and(|peg| peg.depth < depth));
+                                let open_ucgi = choice.mv.ucgi.clone();
+                                let key_ucgi = choice.mv.ucgi.clone();
+                                let line_first = choice.mv.ucgi.clone();
+                                let is_picked = current == Some(index) || picked.contains(&choice.mv.ucgi);
+                                let mut class = String::new();
+                                if peg_row {
+                                    class.push_str("peg-row ");
+                                    if open {
+                                        class.push_str("open ");
+                                    }
+                                }
+                                if is_picked {
+                                    class.push_str("selected ");
+                                }
+                                if current == Some(index) {
+                                    class.push_str("shown ");
+                                }
+                                if played {
+                                    class.push_str("played ");
+                                }
+                                if unsolved {
+                                    class.push_str("unsolved");
+                                }
+                                // Moves and Sim give every play its rank, in a column
+                                // of its own; elsewhere a played move shown below the
+                                // ranking carries its rank.
+                                let rank_cell = choice.rank.map_or("—".to_string(), |rank| rank.to_string());
+                                let rank = match choice.rank {
+                                    _ if plain || peg_row || threats_tab => None,
+                                    Some(rank) if rank != index + 1 => Some(format!("#{rank}")),
+                                    None => Some("—".to_string()),
+                                    _ => None,
+                                };
+                                rsx! {
+                                    tr {
+                                        key: "{index}-{choice.mv.ucgi}",
+                                        id: "choice-{index}",
+                                        class: "{class}",
+                                        "aria-selected": pick_tab && is_picked,
+                                        "aria-expanded": if can_open { if open { "true" } else { "false" } } else { "" },
+                                        tabindex: "0",
+                                        onmousedown: move |event| {
+                                            if event.trigger_button() != Some(MouseButton::Primary) {
+                                                return;
+                                            }
+                                            let modifiers = event.modifiers();
+                                            let anchor = *state.selected.read();
+                                            if pick_tab && (modifiers.ctrl() || modifiers.meta()) {
+                                                state.pick_toggle(index);
+                                            } else if pick_tab && modifiers.shift() {
+                                                event.prevent_default();
+                                                state.pick_range(anchor.unwrap_or(index), index);
+                                            } else if anchor == Some(index) && state.picked.read().len() <= 1 {
+                                                // Clicking the one play picked unpicks it,
+                                                // closing its line or draws.
+                                                state.clear_picks();
+                                                expanded.write().retain(|shown| *shown != open_ucgi);
+                                            } else {
+                                                state.pick_only(index);
+                                                if pick_tab {
+                                                    drag.set(Some(index));
+                                                }
+                                                // Choosing an endgame row opens its line,
+                                                // a pre-endgame row its draws.
+                                                if can_open && !expanded.read().contains(&open_ucgi) {
+                                                    expanded.write().push(open_ucgi.clone());
+                                                }
+                                            }
+                                        },
+                                        onmouseenter: move |event| {
+                                            let Some(start) = *drag.read() else { return };
+                                            if event.held_buttons().contains(MouseButton::Primary) {
+                                                state.pick_range(start, index);
+                                            } else {
+                                                drag.set(None);
+                                            }
+                                        },
+                                        oncontextmenu: move |event| {
+                                            if !pick_tab {
+                                                return;
+                                            }
+                                            event.prevent_default();
+                                            if !state.is_picked(index, &state.choices.read()[index]) {
+                                                state.pick_only(index);
+                                            }
+                                            let point = event.client_coordinates();
+                                            menu.set(Some((point.x, point.y)));
+                                        },
+                                        // Enter commits the play; Space picks it, as a
+                                        // click does.
+                                        onkeydown: move |event| {
+                                            if pick_tab && event.key() == Key::Enter && !event.modifiers().shift() && !event.modifiers().ctrl() {
+                                                event.prevent_default();
+                                                event.stop_propagation();
+                                                state.clear_draft();
+                                                move_text.set(String::new());
+                                                state.commit_move(commit_ucgi.clone());
+                                            } else if crate::components::activates(&event) {
+                                                event.prevent_default();
+                                                if *state.selected.read() == Some(index) {
+                                                    state.clear_picks();
+                                                    expanded.write().retain(|shown| *shown != key_ucgi);
+                                                } else {
+                                                    state.pick_only(index);
+                                                    if can_open && !expanded.read().contains(&key_ucgi) {
+                                                        expanded.write().push(key_ucgi.clone());
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        ondoubleclick: move |_| {
+                                            state.clear_draft();
+                                            move_text.set(ucgi.clone());
+                                        },
+                                        // The rank, or an endgame line's state, and
+                                        // between it and the play a dot for the
+                                        // move played.
+                                        if plain || peg_row || threats_tab {
+                                            td { class: "num muted rank-cell lead-cell",
+                                                "{rank_cell}"
+                                                if played {
+                                                    span { class: "played-dot", title: "The move played", "aria-label": "Played" }
+                                                }
+                                            }
+                                        } else if solved {
+                                            td { class: "status-cell lead-cell",
+                                                match choice.endgame.as_ref().map(|endgame| endgame.provisional) {
+                                                    Some(true) if sim.running => rsx! {
+                                                        span {
+                                                            class: if sim.paused { "solving paused" } else { "solving" },
+                                                            title: "{provisional_title}",
+                                                            "aria-label": "Still being solved",
+                                                        }
+                                                    },
+                                                    Some(true) => rsx! {
+                                                        span { class: "unsolved-mark", title: "Not solved: the search stopped first", "aria-label": "Not solved", "○" }
+                                                    },
+                                                    Some(false) => rsx! {
+                                                        span { class: "solved-mark", title: "Solved", "aria-label": "Solved", "✓" }
+                                                    },
+                                                    None => rsx! {},
+                                                }
+                                                if played {
+                                                    span { class: "played-dot", title: "The move played", "aria-label": "Played" }
+                                                }
+                                            }
+                                        }
+                                        td { class: "mono play-cell",
+                                            div { class: "play-line",
+                                                if let Some(rank) = rank {
+                                                    span { class: "rank muted small", "{rank}" }
+                                                }
+                                                if played && !(plain || peg_row || threats_tab || solved) {
+                                                    span { class: "played-dot", title: "The move played", "aria-label": "Played" }
+                                                }
+                                                span { class: "play-text",
+                                                    "{choice.mv.text}"
+                                                    if state.is_phony(&choice.mv.ucgi) {
+                                                        span { class: "phony-mark", title: "Forms a phony", "*" }
+                                                    }
+                                                }
+                                                if bonus_count > 0 || can_bonus {
+                                                    BonusChip {
+                                                        total: bonus_count * bonus_points,
+                                                        step: bonus_points,
+                                                        shown: current == Some(index),
+                                                        onchange: move |points: u32| {
+                                                            state.set_bonus_count(&bonus_ucgi, points / bonus_points.max(1));
+                                                        },
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        td { class: "num", "{score}" }
+                                        if let Some(peg) = &choice.peg {
+                                            td { class: "num strong",
+                                                title: if peg.cut { "Cut short: at most this" } else { "" },
+                                                match choice.win_pct {
+                                                    Some(win) if peg.cut => format!("≤{win:.1}%"),
+                                                    Some(win) => format!("{win:.1}%"),
+                                                    None => "…".to_string(),
+                                                }
+                                            }
+                                            if peg_spreads {
+                                                td { class: "num",
+                                                    match peg.spread {
+                                                        Some(spread) => format!("{spread:+.1}"),
+                                                        None => String::new(),
+                                                    }
+                                                }
+                                            }
+                                            td { class: "wtl mono", "{peg.record}" }
+                                        } else if let Some(endgame) = &choice.endgame {
+                                            {
+                                                let cells = line_cells(endgame);
+                                                let padding = line_cols.saturating_sub(cells.len());
+                                                rsx! {
+                                                    td {
+                                                        class: if endgame.provisional { "num provisional" } else { "num" },
+                                                        "{signed(start_spread + endgame.value)}"
+                                                    }
+                                                    td {
+                                                        class: if endgame.provisional { "num provisional" } else { "num" },
+                                                        title: if endgame.provisional { "{provisional_title}" } else { "" },
+                                                        "{signed(endgame.value)}"
+                                                    }
+                                                    td { class: "num muted",
+                                                        if endgame.depth > 0 { "{endgame.depth}" } else { "—" }
+                                                    }
+                                                    for (cell_index, (text, beyond)) in cells.into_iter().enumerate() {
+                                                        td {
+                                                            key: "c{cell_index}",
+                                                            class: if beyond { "mono small line-move beyond" } else { "mono small line-move" },
+                                                            title: if beyond { "Past the exact search: a quick playout" } else { "" },
+                                                            "{text}"
+                                                        }
+                                                    }
+                                                    for pad in 0..padding {
+                                                        td { key: "p{pad}" }
+                                                    }
+                                                }
+                                            }
+                                        } else if !threats_tab {
+                                            td { class: "num mono", "{choice.mv.leave}" }
+                                            td { class: "num", "{valuation:.1}" }
+                                            td { class: "num strong",
+                                                if let Some(win) = choice.win_pct { "{win:.1}%" }
+                                            }
+                                            if show_iterations {
+                                                td { class: "num muted iters", title: "{choice.rollouts} iterations", "{short_count(choice.rollouts)}" }
+                                            }
+                                            for ply in 0..ply_count {
+                                                {
+                                                    let stat = choice.plies.get(ply);
+                                                    rsx! {
+                                                        td { key: "s{ply}", class: "num ply",
+                                                            if let Some(stat) = stat { "{stat.score:.1}" }
+                                                        }
+                                                        td { class: "num muted ply",
+                                                            if let Some(stat) = stat { "{stat.bingo:.0}%" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if open {
+                                        if let Some((line, exact, provisional)) = line {
+                                            EndgameStepRows { first: line_first, index, line, exact, provisional, start_spread, line_cols }
+                                        } else if peg_row {
+                                            tr { class: "line-row",
+                                                td { colspan: "{columns}",
+                                                    PegOutcomesView { key: "{draws_text}", move_text: draws_text, cut: draws_cut }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    }
+                }
+            }
+        }
+        // The plays picked, and what can be done with them.
+        if pick_tab && picked_count > 0 {
+            div { class: "picked-bar", role: "toolbar", "aria-label": "Picked plays",
+                span { class: "strong grow", "{plays}" }
+                if let Some(ucgi) = lone_pick.clone() {
+                    button {
+                        class: "primary",
+                        title: "Commit this play at this turn (Enter on the play, or Ctrl+Enter)",
+                        onclick: move |_| {
+                            state.clear_draft();
+                            move_text.set(String::new());
+                            state.commit_move(ucgi.clone());
+                        },
+                        "Commit"
+                    }
+                }
+                if offers_sim && tab == EngineTab::Sim {
+                    label { class: "sim-to",
+                        "Sim to"
+                        input {
+                            r#type: "number",
+                            min: "1",
+                            step: "100",
+                            value: "{settings.sim_to_iterations}",
+                            "aria-label": "Iterations per play",
+                            oninput: move |event| {
+                                if let Ok(count) = event.value().trim().parse::<u64>() {
+                                    if count > 0 {
+                                        settings_signal.write().sim_to_iterations = count;
+                                    }
+                                }
+                            },
+                            onkeydown: move |event| {
+                                if event.key() == Key::Enter {
+                                    event.prevent_default();
+                                    event.stop_propagation();
+                                    state.sim_picked();
+                                }
+                            },
+                        }
+                        "iterations per play"
+                    }
+                    button {
+                        disabled: !can_sim,
+                        title: "Sim each play picked until it has this many iterations, adding to its statistics; plays that have them already stay as they are",
+                        onclick: move |_| state.sim_picked(),
+                        "Sim"
+                    }
+                } else if offers_sim {
+                    button {
+                        disabled: !can_sim,
+                        title: "A new sim of just these plays",
+                        onclick: move |_| state.sim_picked(),
+                        "Sim"
+                    }
+                }
+                match solve_kind {
+                    Some(AnalysisKind::Endgame) => rsx! {
+                        button {
+                            disabled: !can_solve,
+                            title: "Solve the endgame over just these plays",
+                            onclick: move |_| state.solve_picked(),
+                            "Endgame"
+                        }
+                    },
+                    Some(_) => rsx! {
+                        button {
+                            disabled: !can_solve,
+                            title: "Solve the pre-endgame over just these plays",
+                            onclick: move |_| state.solve_picked(),
+                            "PEG"
+                        }
+                    },
+                    None => rsx! {},
+                }
+                if moves_tab {
+                    button {
+                        disabled: !can_remove,
+                        title: "Take them out of the list (Delete)",
+                        onclick: move |_| state.remove_picked(),
+                        "Remove"
+                    }
+                }
+                if moves_tab || solve_tab {
+                    button {
+                        class: "quiet",
+                        title: "Unpick them all",
+                        onclick: move |_| state.clear_picks(),
+                        "Clear"
+                    }
+                }
+            }
+        }
+        if sim_shown {
             div { class: "sim-status",
                 div { class: "grow",
                     div { class: "strong",
@@ -47,8 +642,9 @@ pub fn ChoicesPanel() -> Element {
                             "Pausing…"
                         } else if sim.running {
                             match sim.kind {
+                                AnalysisKind::Endgame if sim.searched_out => "Solving the other lines…",
                                 AnalysisKind::Endgame => "Solving the endgame…",
-                                AnalysisKind::Peg => "Solving the pre-endgame…",
+                                AnalysisKind::Peg => "Solving the PEG…",
                                 AnalysisKind::Infer => "Inferring…",
                                 AnalysisKind::Sim => "Simulating…",
                             }
@@ -65,20 +661,31 @@ pub fn ChoicesPanel() -> Element {
                             } else if sim.stage <= 0 {
                                 "Ranking the plays · {sim.seconds:.1} s"
                             } else {
-                                "{sim.depth} moves deep: {sim.completed} of {sim.total} plays · {sim.seconds:.1} s"
+                                "Stage {sim.stage} · {sim.depth} moves deep · {sim.completed} of {sim.total} plays · {sim.seconds:.1} s"
                             }
                         } else if sim.kind == AnalysisKind::Endgame {
-                            if sim.searched_out {
-                                "Searched to the end · {sim.seconds:.1} s"
+                            if sim.searched_out && sim.running {
+                                "Best line in {sim.seconds:.1} s · {lines_progress} · {sim.elapsed:.0} s"
+                            } else if sim.searched_out {
+                                "Searched to the end · {endgame_clock:.1} s"
                             } else if sim.depth > 0 {
-                                "{sim.depth} moves deep · {sim.seconds:.1} s"
+                                "{sim.depth} moves deep · {endgame_clock:.1} s"
                             } else {
-                                "Starting · {sim.seconds:.1} s"
+                                "Starting · {endgame_clock:.1} s"
                             }
                         } else if sim.from_book {
                             "Results from simulations made ahead of time"
                         } else {
-                            "{settings.plies} plies · {sim.iterations} iterations · {sim.seconds:.1} s"
+                            "{sim_plies} · {sim.iterations} iterations · {sim.seconds:.1} s"
+                        }
+                    }
+                    if num_plies > 0 {
+                        div { class: "show-plies muted small",
+                            SettingField {
+                                field: Field::ShowPlies,
+                                value: u64::from(settings.show_plies),
+                                onset: move |plies| Field::ShowPlies.set(&mut settings_signal.write(), plies),
+                            }
                         }
                     }
                     // Inference spends a sim's time limit first (D47).
@@ -94,22 +701,18 @@ pub fn ChoicesPanel() -> Element {
                 if can_continue {
                     div { class: "continue",
                         button {
-                            title: "Simulate these plays again, adding to their statistics",
-                            onclick: move |_| state.continue_sim(false),
-                            "Continue sim"
+                            title: "Sim again from the start, with the settings below, dropping these results",
+                            onclick: move |_| state.simulate(),
+                            "Rerun"
                         }
-                        button {
-                            disabled: current.is_none(),
-                            title: "Simulate the selected play alone, adding to its statistics",
-                            onclick: move |_| state.continue_sim(true),
-                            "Continue selected"
-                        }
-                        button {
-                            disabled: !typed,
-                            title: "Simulate the move typed or put on the board, and add it to these",
-                            onclick: move |_| state.add_to_sim(),
-                            "Add to sim"
-                        }
+                    }
+                }
+                if !sim.running && matches!(tab, EngineTab::Infer | EngineTab::Solve) {
+                    button {
+                        disabled: !state.can_start_tab(tab),
+                        title: "Run this analysis again, with the settings below",
+                        onclick: move |_| state.start_tab(tab),
+                        "Run again"
                     }
                 }
                 if can_resume {
@@ -128,205 +731,331 @@ pub fn ChoicesPanel() -> Element {
                         if sim.paused { "Resume" } else { "Pause" }
                     }
                     button { onclick: move |_| state.stop(),
-                        if state.review.read().is_some() { "Stop review" } else { "Stop" }
+                        if state.review.read().is_some() { "Stop analysis" } else { "Stop" }
                     }
                 }
             }
         }
-        if let Some(inference) = state.inference.read().clone() {
-            InferenceView { inference }
-        }
-        if let Some(assessment) = assessment {
-            div { class: "played-note", role: "status", "{assessment}" }
-        }
-        if choices.is_empty() {
-            div { class: "empty",
-                p { "No choices yet." }
-                p { class: "muted small",
-                    "Set the rack, then Generate choices to rank moves by static equity, or Simulate to rank them by win chance."
-                }
-            }
-        } else {
-            div { class: "table-scroll",
-                table { class: "choices",
-                    thead {
-                        tr {
-                            th { "Play" }
-                            th { class: "num", "Score" }
-                            if solved {
-                                th { class: "num", "Value" }
-                                th { "Then" }
-                            } else if pre_endgame {
-                                th { class: "num", "Win %" }
-                                th { class: "num", "Spread" }
-                                th { class: "num", title: "Draw orders won, tied and lost", "W–T–L" }
-                            } else {
-                                th { class: "num", "Leave" }
-                                th { class: "num", if simulated { "Equity" } else { "Valuation" } }
-                                if simulated {
-                                    th { class: "num", "Win %" }
-                                }
-                            }
-                        }
-                    }
-                    tbody {
-                        for (index, choice) in choices.into_iter().enumerate() {
-                            {
-                                let valuation = choice.sim_equity.unwrap_or(choice.mv.equity);
-                                let ucgi = choice.mv.ucgi.clone();
-                                let played = played_key.as_ref() == Some(&choice.mv.key());
-                                let mut class = String::new();
-                                if current == Some(index) {
-                                    class.push_str("selected ");
-                                }
-                                if played {
-                                    class.push_str("played");
-                                }
-                                // A played move shown below the ranking carries its rank.
-                                let rank = match choice.rank {
-                                    Some(rank) if rank != index + 1 => Some(format!("#{rank}")),
-                                    None => Some("—".to_string()),
-                                    _ => None,
-                                };
-                                rsx! {
-                                    tr {
-                                        key: "{index}-{choice.mv.ucgi}",
-                                        class: "{class}",
-                                        "aria-selected": current == Some(index),
-                                        tabindex: "0",
-                                        onclick: move |_| {
-                                            if *selected.read() == Some(index) {
-                                                selected.set(None);
-                                            } else {
-                                                state.clear_draft();
-                                                selected.set(Some(index));
-                                                move_text.set(String::new());
-                                            }
-                                        },
-                                        // Enter or Space selects, as a click does.
-                                        onkeydown: move |event| {
-                                            if crate::components::activates(&event) {
-                                                event.prevent_default();
-                                                if *selected.read() == Some(index) {
-                                                    selected.set(None);
-                                                } else {
-                                                    state.clear_draft();
-                                                    selected.set(Some(index));
-                                                    move_text.set(String::new());
-                                                }
-                                            }
-                                        },
-                                        ondoubleclick: move |_| {
-                                            state.clear_draft();
-                                            move_text.set(ucgi.clone());
-                                        },
-                                        td { class: "mono",
-                                            if let Some(rank) = rank {
-                                                span { class: "rank muted small", "{rank} " }
-                                            }
-                                            "{choice.mv.text}"
-                                            if played {
-                                                span { class: "played-tag", "played" }
-                                            }
-                                        }
-                                        td { class: "num", "{choice.mv.score}" }
-                                        if let Some(peg) = &choice.peg {
-                                            td { class: "num strong",
-                                                title: if peg.cut { "Cut short: at most this" } else { "" },
-                                                match choice.win_pct {
-                                                    Some(win) if peg.cut => format!("≤{win:.1}%"),
-                                                    Some(win) => format!("{win:.1}%"),
-                                                    None => "…".to_string(),
-                                                }
-                                            }
-                                            td { class: "num",
-                                                match peg.spread {
-                                                    Some(spread) => format!("{spread:+.1}"),
-                                                    None => String::new(),
-                                                }
-                                            }
-                                            td { class: "num mono", "{peg.record}" }
-                                        } else if let Some(endgame) = &choice.endgame {
-                                            td { class: "num strong",
-                                                if endgame.value > 0 { "+{endgame.value}" } else { "{endgame.value}" }
-                                            }
-                                            td { class: "mono small line", "{endgame.continuation}" }
-                                        } else {
-                                            td { class: "num mono", "{choice.mv.leave}" }
-                                            td { class: "num", "{valuation:.1}" }
-                                            if let Some(win) = choice.win_pct {
-                                                td { class: "num strong", "{win:.1}%" }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if let Some((first, line, exact)) = line_selected {
-                EndgameLineView { key: "{first}", first, line, exact }
-            }
-            if let Some(move_text) = peg_selected {
-                PegOutcomesView { key: "{move_text}", move_text }
+        if let Some((x, y)) = *menu.read() {
+            PicksMenu {
+                x,
+                y,
+                tab,
+                can_sim: offers_sim.then_some(can_sim),
+                solve: solve_kind.map(|kind| (kind, can_solve)),
+                can_remove,
+                count: picked_count,
+                commit: lone_pick.clone(),
+                onclose: move |_| menu.set(None),
             }
         }
     }
 }
 
-/// An endgame line's moves, each showing the board through it.
+/// A column heading of a table that sorts by its column: choosing the
+/// column sorted by turns its order around. A new column sorts high to low
+/// first when `high_first`.
 #[component]
-fn EndgameLineView(first: String, line: Vec<EndgameMove>, exact: usize) -> Element {
+pub(crate) fn SortHeader<T: Copy + PartialEq + 'static>(
+    label: &'static str,
+    column: T,
+    sort: Signal<(T, bool)>,
+    class: &'static str,
+    title: &'static str,
+    #[props(default)] high_first: bool,
+    /// Leaves out the arrow on the column sorted by.
+    #[props(default)]
+    no_arrow: bool,
+) -> Element {
+    let (sorted, descending) = *sort.read();
+    let active = sorted == column;
+    let arrow = match (active, descending) {
+        _ if no_arrow => "",
+        (false, _) => "",
+        (true, true) => " ▾",
+        (true, false) => " ▴",
+    };
+    let order = match (active, descending) {
+        (false, _) => "none",
+        (true, true) => "descending",
+        (true, false) => "ascending",
+    };
+    rsx! {
+        th { class: "{class}", title: "{title}", "aria-sort": "{order}",
+            button {
+                class: "sort-header",
+                onclick: move |_| {
+                    let (sorted, descending) = *sort.read();
+                    let next = if sorted == column {
+                        (column, !descending)
+                    } else {
+                        (column, high_first)
+                    };
+                    sort.set(next);
+                },
+                "{label}{arrow}"
+            }
+        }
+    }
+}
+
+/// A count in at most five characters: 7670, 16.2k, 182k, 1.4M.
+fn short_count(count: u64) -> String {
+    match count {
+        0..=9_999 => count.to_string(),
+        10_000..=99_999 => format!("{:.1}k", count as f64 / 1e3),
+        100_000..=999_999 => format!("{}k", count / 1000),
+        _ => format!("{:.1}M", count as f64 / 1e6),
+    }
+}
+
+/// A ply's column title, in words.
+fn ply_title(ply: usize) -> String {
+    let who = if ply.is_multiple_of(2) {
+        "The opponent's"
+    } else {
+        "Your"
+    };
+    let turn = match ply / 2 {
+        0 => "next turn".to_string(),
+        1 => "second turn".to_string(),
+        2 => "third turn".to_string(),
+        later => format!("turn {}", later + 1),
+    };
+    format!("{who} {turn}")
+}
+
+/// What can be done with the plays picked, at the pointer.
+#[component]
+fn PicksMenu(
+    x: f64,
+    y: f64,
+    tab: EngineTab,
+    /// Whether the plays can be simmed; `None` when a sim isn't offered.
+    can_sim: Option<bool>,
+    /// The solve offered for the plays, endgame or pre-endgame, and
+    /// whether it can start.
+    solve: Option<(AnalysisKind, bool)>,
+    can_remove: bool,
+    count: usize,
+    /// The one play picked, to commit.
+    commit: Option<String>,
+    onclose: EventHandler<()>,
+) -> Element {
+    let mut move_text = use_context::<AppState>().move_text;
+    let state = use_context::<AppState>();
+    let plays = if count == 1 {
+        "play".to_string()
+    } else {
+        format!("{count} plays")
+    };
+    let sim_label = if tab == EngineTab::Sim {
+        let iterations = state.settings.read().sim_to_iterations;
+        format!("Sim the {plays} picked to {iterations} iterations each")
+    } else {
+        format!("Sim the {plays} picked")
+    };
+    rsx! {
+        div {
+            class: "context-scrim",
+            onclick: move |_| onclose.call(()),
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                onclose.call(());
+            },
+        }
+        div {
+            class: "menu-list context-menu",
+            role: "menu",
+            "aria-label": "Picked plays",
+            tabindex: "-1",
+            style: "left: min({x}px, calc(100vw - 300px)); top: min({y}px, calc(100vh - 140px));",
+            onmounted: move |element| async move {
+                let _ = element.data().set_focus(true).await;
+            },
+            onkeydown: move |event| {
+                if event.key() == Key::Escape {
+                    event.stop_propagation();
+                    onclose.call(());
+                }
+            },
+            if let Some(ucgi) = commit {
+                button {
+                    role: "menuitem",
+                    onclick: move |_| {
+                        onclose.call(());
+                        state.clear_draft();
+                        move_text.set(String::new());
+                        state.commit_move(ucgi.clone());
+                    },
+                    span { "Commit this play" }
+                    span { class: "menu-keys", "aria-hidden": "true", "Enter" }
+                }
+            }
+            if let Some(can_sim) = can_sim {
+                button {
+                    role: "menuitem",
+                    disabled: !can_sim,
+                    title: if tab == EngineTab::Sim { "Sim each until it has this many iterations (set in the bar below the list), adding to its statistics" } else { "A new sim of just these plays" },
+                    onclick: move |_| {
+                        onclose.call(());
+                        state.sim_picked();
+                    },
+                    span { "{sim_label}" }
+                }
+            }
+            if let Some((kind, can_solve)) = solve {
+                button {
+                    role: "menuitem",
+                    disabled: !can_solve,
+                    onclick: move |_| {
+                        onclose.call(());
+                        state.solve_picked();
+                    },
+                    span {
+                        if kind == AnalysisKind::Endgame {
+                            "Solve the endgame over the {plays} picked"
+                        } else {
+                            "Solve the PEG over the {plays} picked"
+                        }
+                    }
+                }
+            }
+            if tab == EngineTab::Moves {
+                button {
+                    role: "menuitem",
+                    disabled: !can_remove,
+                    onclick: move |_| {
+                        onclose.call(());
+                        state.remove_picked();
+                    },
+                    span { if count == 1 { "Remove it from the list" } else { "Remove them from the list" } }
+                    span { class: "menu-keys", "aria-hidden": "true", "Delete" }
+                }
+            }
+            button {
+                role: "menuitem",
+                onclick: move |_| {
+                    onclose.call(());
+                    state.clear_picks();
+                },
+                span { "Unpick all" }
+            }
+        }
+    }
+}
+
+/// An endgame line's moves after its first, each a row under the play's in
+/// the table's columns: its score, the spread after it and the value
+/// through it, both for the player to move at the start; then, once a move
+/// ends the game, a row for the tiles left on the other rack, the points
+/// they give and the spread and value with them, which are the line's.
+/// Choosing a move shows the board through it.
+#[component]
+fn EndgameStepRows(
+    first: String,
+    index: usize,
+    line: Vec<EndgameMove>,
+    exact: usize,
+    provisional: bool,
+    start_spread: i32,
+    line_cols: usize,
+) -> Element {
     let state = use_context::<AppState>();
     let mut preview = state.line_preview;
     let through = preview
         .read()
         .as_ref()
         .filter(|(shown, _)| *shown == first)
-        .map(|(_, steps)| *steps);
+        .map(|(_, steps)| *steps)
+        .filter(|_| *state.selected.read() == Some(index));
     let players = state
         .record
         .read()
         .as_ref()
         .map(|record| record.players.clone())
         .unwrap_or_default();
+    let spreads = running_spreads(&line);
+    let mover = line.first().map_or(0, |step| step.player);
     rsx! {
-        div { class: "endgame-line",
-            div { class: "peg-outcomes-bar",
-                strong { "The line" }
-                span { class: "muted small", "Choose a move to show the line through it on the board." }
-            }
-            div { class: "line-steps", role: "group", "aria-label": "Endgame line",
-                for (index, step) in line.into_iter().enumerate() {
-                    if index == exact && exact > 0 {
-                        span {
-                            class: "muted small",
-                            title: "The exact search ends here; the rest is a quick playout",
-                            "|"
+        for (step_index, step) in line.into_iter().enumerate() {
+            {
+                // The tiles left when this move ends the game count apart,
+                // in a row of their own.
+                let rack_points = step.rack_points.unwrap_or(0);
+                let signed_rack_points = if step.player == mover { rack_points } else { -rack_points };
+                let after_move = spreads[step_index] - signed_rack_points;
+                let left = step.opponent_rack.clone().filter(|_| step.rack_points.is_some());
+                let beyond = !provisional && exact > 0 && step_index >= exact;
+                let who = players.get(step.player).cloned().unwrap_or_default();
+                let label = format!(
+                    "{who}: {}, {} points, spread {}",
+                    step.mv.text,
+                    step.mv.score,
+                    signed(start_spread + after_move)
+                );
+                let shown = through == Some(step_index + 1);
+                let first = first.clone();
+                let mut show = move || {
+                    if shown {
+                        preview.set(None);
+                    } else {
+                        if *state.selected.read() != Some(index) {
+                            state.pick_only(index);
                         }
+                        preview.set(Some((first.clone(), step_index + 1)));
                     }
-                    button {
-                        class: "line-step owner-{step.player}",
-                        "aria-pressed": through == Some(index + 1),
-                        "aria-label": {
-                            let who = players.get(step.player).cloned().unwrap_or_default();
-                            format!("{who}: {}, {} points", step.mv.text, step.mv.score)
-                        },
-                        onclick: {
-                            let first = first.clone();
-                            move |_| {
-                                if through == Some(index + 1) {
-                                    preview.set(None);
-                                } else {
-                                    preview.set(Some((first.clone(), index + 1)));
+                };
+                rsx! {
+                    if step_index > 0 {
+                        tr {
+                            key: "step-{step_index}",
+                            class: if shown { "step-row shown-step" } else { "step-row" },
+                            tabindex: "0",
+                            title: if beyond { "Past the exact search: a quick playout. Choose it to show the board through this move." } else { "Show the board through this move" },
+                            "aria-label": "{label}",
+                            "aria-current": if shown { "step" } else { "false" },
+                            onclick: {
+                                let mut show = show.clone();
+                                move |_| show()
+                            },
+                            onkeydown: move |event| {
+                                if crate::components::activates(&event) {
+                                    event.prevent_default();
+                                    show();
+                                }
+                            },
+                            td {}
+                            td { class: "mono play-cell",
+                                div { class: "play-line step-play",
+                                    span { class: "muted step-number", "{step_index + 1}." }
+                                    span { class: if beyond { "play-text beyond" } else { "play-text" }, "{step.mv.text}" }
                                 }
                             }
-                        },
-                        span { class: "owner-swatch owner-{step.player}", "aria-hidden": "true" }
-                        "{index + 1}. {step.mv.text} · {step.mv.score}"
-                        if let (Some(rack), Some(points)) = (&step.opponent_rack, step.rack_points) {
-                            " (out: {rack} +{points})"
+                            td { class: "num", "{step.mv.score}" }
+                            td { class: "num", "{signed(start_spread + after_move)}" }
+                            td { class: "num", "{signed(after_move)}" }
+                            td {}
+                            td { colspan: "{line_cols}" }
+                        }
+                    }
+                    if let Some(left) = left {
+                        tr {
+                            key: "left-{step_index}",
+                            class: "step-row rack-left-row",
+                            "aria-label": "Tiles left on the other rack: {left}, {rack_points} points",
+                            td {}
+                            td { class: "mono play-cell",
+                                div { class: "play-line step-play",
+                                    span { class: "muted step-number" }
+                                    span { class: "play-text", title: "The tiles left on the other rack", "({left})" }
+                                }
+                            }
+                            td { class: "num", "{rack_points}" }
+                            td { class: "num", "{signed(start_spread + spreads[step_index])}" }
+                            td { class: "num", "{signed(spreads[step_index])}" }
+                            td {}
+                            td { colspan: "{line_cols}" }
                         }
                     }
                 }
@@ -335,10 +1064,94 @@ fn EndgameLineView(first: String, line: Vec<EndgameMove>, exact: usize) -> Eleme
     }
 }
 
-/// What the player who just moved most likely kept: their likeliest leaves,
-/// and each letter's chance against a random draw's.
+/// The cells of an endgame line's Line column: each move after the first,
+/// marked past the exact search, and after the move that ends the game the
+/// tiles left on the other rack with the points they give.
+fn line_cells(endgame: &EndgameChoice) -> Vec<(String, bool)> {
+    let mut cells = Vec::new();
+    for (index, step) in endgame.line.iter().enumerate() {
+        if index > 0 {
+            let beyond = !endgame.provisional && endgame.exact > 0 && index >= endgame.exact;
+            cells.push((step.mv.text.clone(), beyond));
+        }
+        if let (Some(rack), Some(points)) = (&step.opponent_rack, step.rack_points) {
+            cells.push((format!("({rack} +{points})"), false));
+        }
+    }
+    cells
+}
+
+/// A spread or value with its sign: +12, -3, 0.
+fn signed(points: i32) -> String {
+    if points == 0 {
+        "0".to_string()
+    } else {
+        format!("{points:+}")
+    }
+}
+
+/// The spread after each move of a line, for the player who makes its
+/// first move: their scores count for them, the other's against, and the
+/// tiles left on a rack when the game ends go to whoever went out.
+fn running_spreads(line: &[EndgameMove]) -> Vec<i32> {
+    let Some(mover) = line.first().map(|step| step.player) else {
+        return Vec::new();
+    };
+    let mut spread = 0;
+    line.iter()
+        .map(|step| {
+            let points = step.mv.score + step.rack_points.unwrap_or(0);
+            if step.player == mover {
+                spread += points;
+            } else {
+                spread -= points;
+            }
+            spread
+        })
+        .collect()
+}
+
+/// A column of the Infer tab's letters, to sort them by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InferSort {
+    Letter,
+    Kept,
+    Random,
+    /// The chance kept less a random draw's.
+    Diff,
+}
+
+/// Sorts the letters by `column`, ties in letter order either way.
+fn rank_letters(letters: &mut [LetterOdds], column: InferSort, descending: bool) {
+    let key = |odds: &LetterOdds| match column {
+        InferSort::Letter => 0.0,
+        InferSort::Kept => odds.pct,
+        InferSort::Random => odds.random_pct,
+        InferSort::Diff => odds.pct - odds.random_pct,
+    };
+    letters.sort_by(|a, b| {
+        let ordering = if column == InferSort::Letter {
+            a.letter.cmp(&b.letter)
+        } else {
+            key(a).total_cmp(&key(b))
+        };
+        let ordering = if descending {
+            ordering.reverse()
+        } else {
+            ordering
+        };
+        ordering.then_with(|| a.letter.cmp(&b.letter))
+    });
+}
+
+/// What the player who just moved most likely kept: every letter, ranked by
+/// the chance they kept one (or by how far that is from a random draw's),
+/// against a random draw's; then their likeliest racks.
 #[component]
 fn InferenceView(inference: Inference) -> Element {
+    let state = use_context::<AppState>();
+    let infer_sort = state.infer_sort;
+    let (sort_column, descending) = *infer_sort.read();
     let what = if inference.exchanged > 0 {
         format!("Exchanged {}", inference.exchanged)
     } else {
@@ -346,12 +1159,7 @@ fn InferenceView(inference: Inference) -> Element {
     };
     let exchange = inference.exchanged > 0;
     let mut letters = inference.letters.clone();
-    // The letters the play says most about first.
-    letters.sort_by(|a, b| {
-        (b.pct - b.random_pct)
-            .abs()
-            .total_cmp(&(a.pct - a.random_pct).abs())
-    });
+    rank_letters(&mut letters, sort_column, descending);
     rsx! {
         section { class: "inference", "aria-label": "Inference",
             div { class: "strong", "{what}" }
@@ -361,40 +1169,144 @@ fn InferenceView(inference: Inference) -> Element {
                 }
             } else {
                 div { class: "muted small", "{inference.racks} racks fit the play" }
-                div { class: "letter-odds",
-                    for odds in letters.iter().take(12) {
-                        span {
-                            key: "{odds.letter}",
-                            class: if odds.pct > odds.random_pct + 5.0 { "odds up" } else if odds.pct + 5.0 < odds.random_pct { "odds down" } else { "odds" },
-                            title: "{odds.pct:.0}% given the play; {odds.random_pct:.0}% at random",
-                            b { "{odds.letter}" }
-                            " {odds.pct:.0}%"
-                        }
-                    }
-                }
-                table { class: "choices",
-                    thead {
-                        tr {
-                            th { "Kept" }
-                            if exchange { th { "Threw" } }
-                            th { class: "num", "Chance" }
-                            th { class: "num", "Leave value" }
-                        }
-                    }
-                    tbody {
-                        for (index, leave) in inference.leaves.iter().take(10).enumerate() {
-                            tr { key: "{index}",
-                                td { class: "mono", "{leave.leave}" }
-                                if exchange {
-                                    td { class: "mono", "{leave.exchanged.clone().unwrap_or_default()}" }
+                div { class: "inference-columns",
+                    div { class: "inference-column",
+                        h4 { class: "inference-heading", "Letters kept" }
+                        table { class: "choices letter-ranks",
+                            thead {
+                                tr {
+                                    SortHeader { label: "Letter", column: InferSort::Letter, sort: infer_sort, class: "", title: "" }
+                                    SortHeader { label: "Kept", column: InferSort::Kept, sort: infer_sort, class: "num", title: "The chance they kept at least one, given the play", high_first: true }
+                                    th { class: "bar-col", "aria-hidden": "true" }
+                                    SortHeader { label: "At random", column: InferSort::Random, sort: infer_sort, class: "num", title: "The same chance for a random draw", high_first: true }
+                                    SortHeader { label: "Diff", column: InferSort::Diff, sort: infer_sort, class: "num", title: "Kept less At random: how much likelier they kept one than a random draw would", high_first: true }
                                 }
-                                td { class: "num", "{leave.pct:.1}%" }
-                                td { class: "num", "{leave.equity:+.1}" }
+                            }
+                            tbody {
+                                for odds in letters.iter() {
+                                    tr {
+                                        key: "{odds.letter}",
+                                        class: if odds.pct > odds.random_pct + 5.0 { "odds-up" } else if odds.pct + 5.0 < odds.random_pct { "odds-down" } else { "" },
+                                        td { class: "mono strong", "{odds.letter}" }
+                                        td { class: "num", "{odds.pct:.0}%" }
+                                        td { class: "bar-col", "aria-hidden": "true",
+                                            div { class: "odds-bar",
+                                                span { class: "odds-fill", style: "width: {odds.pct.clamp(0.0, 100.0):.1}%;" }
+                                                span { class: "odds-random", style: "left: {odds.random_pct.clamp(0.0, 100.0):.1}%;" }
+                                            }
+                                        }
+                                        td { class: "num muted", "{odds.random_pct:.0}%" }
+                                        td { class: "num", "{odds.pct - odds.random_pct:+.0}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "inference-column",
+                        h4 { class: "inference-heading", "Likeliest racks" }
+                        table { class: "choices",
+                            thead {
+                                tr {
+                                    th { "Kept" }
+                                    if exchange { th { "Threw" } }
+                                    th { class: "num", "Chance" }
+                                    th { class: "num", "Leave value" }
+                                }
+                            }
+                            tbody {
+                                for (index, leave) in inference.leaves.iter().take(20).enumerate() {
+                                    tr { key: "{index}",
+                                        td { class: "mono", "{leave.leave}" }
+                                        if exchange {
+                                            td { class: "mono", "{leave.exchanged.clone().unwrap_or_default()}" }
+                                        }
+                                        td { class: "num", "{leave.pct:.1}%" }
+                                        td { class: "num", "{leave.equity:+.1}" }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    #[test]
+    fn letters_sort_by_their_columns() {
+        let odds = |letter: &str, pct: f64, random_pct: f64| LetterOdds {
+            letter: letter.into(),
+            pct,
+            random_pct,
+        };
+        let mut letters = vec![
+            odds("A", 60.0, 55.0),
+            odds("Q", 2.0, 30.0),
+            odds("S", 40.0, 20.0),
+        ];
+        let order = |letters: &[LetterOdds]| -> Vec<String> {
+            letters.iter().map(|odds| odds.letter.clone()).collect()
+        };
+        super::rank_letters(&mut letters, InferSort::Kept, true);
+        assert_eq!(order(&letters), ["A", "S", "Q"]);
+        super::rank_letters(&mut letters, InferSort::Diff, true);
+        assert_eq!(order(&letters), ["S", "A", "Q"]);
+        super::rank_letters(&mut letters, InferSort::Diff, false);
+        assert_eq!(order(&letters), ["Q", "A", "S"]);
+        super::rank_letters(&mut letters, InferSort::Letter, false);
+        assert_eq!(order(&letters), ["A", "Q", "S"]);
+        super::rank_letters(&mut letters, InferSort::Letter, true);
+        assert_eq!(order(&letters), ["S", "Q", "A"]);
+    }
+    use super::*;
+    use magpie_client::types::{Move, MoveKind};
+
+    fn step(player: usize, score: i32, rack_points: Option<i32>) -> EndgameMove {
+        EndgameMove {
+            mv: Move {
+                text: "8D AB".into(),
+                ucgi: "8d.AB".into(),
+                kind: MoveKind::Place,
+                score,
+                equity: 0.0,
+                leave: String::new(),
+                row: None,
+                col: None,
+                dir: None,
+                tiles: Vec::new(),
+            },
+            player,
+            opponent_rack: rack_points.map(|_| "EI".into()),
+            rack_points,
+        }
+    }
+
+    #[test]
+    fn a_line_keeps_the_first_movers_spread() {
+        let line = [step(1, 30, None), step(0, 12, None), step(1, 8, Some(4))];
+        assert_eq!(running_spreads(&line), [30, 18, 30]);
+        assert!(running_spreads(&[]).is_empty());
+    }
+
+    #[test]
+    fn counts_and_plies_read_short() {
+        let counts: Vec<String> = [507, 9_999, 16_198, 182_431, 1_400_000]
+            .into_iter()
+            .map(short_count)
+            .collect();
+        assert_eq!(counts, ["507", "9999", "16.2k", "182k", "1.4M"]);
+        let titles: Vec<String> = (0..3).map(ply_title).collect();
+        assert_eq!(
+            titles,
+            [
+                "The opponent's next turn",
+                "Your next turn",
+                "The opponent's second turn"
+            ]
+        );
     }
 }

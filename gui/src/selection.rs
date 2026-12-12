@@ -1,0 +1,237 @@
+//! Picking plays in the Moves and Sim tabs: one by a click, more by Ctrl+
+//! click, a run by Shift+click or by dragging. In Moves the plays picked
+//! can be simulated, a new sim of just them, or removed from the list, and
+//! the list cleared. A sim's plays are the move list's simmed, not a list
+//! of their own: the ones picked can only be simmed on, to a number of
+//! iterations each (continuation.rs).
+//!
+//! `picked` holds the plays picked, by their engine notation, so a sim
+//! that ranks them again keeps them picked; `selected` is the one shown on
+//! the board, and is picked too.
+
+use crate::review::GENERATE_SLOT;
+use crate::state::{AnalysisKind, AppState, Choice};
+use crate::tabs::EngineTab;
+use dioxus::prelude::*;
+use magpie_client::types::{AnalysisRequest, SimParams};
+
+impl AppState {
+    /// Whether the play at `index` is picked.
+    pub fn is_picked(&self, index: usize, choice: &Choice) -> bool {
+        *self.selected.read() == Some(index) || self.picked.read().contains(&choice.mv.ucgi)
+    }
+
+    /// The plays picked, in the list's order.
+    pub fn picked_choices(&self) -> Vec<Choice> {
+        let selected = *self.selected.read();
+        let picked = self.picked.read();
+        self.choices
+            .read()
+            .iter()
+            .enumerate()
+            .filter(|(index, choice)| selected == Some(*index) || picked.contains(&choice.mv.ucgi))
+            .map(|(_, choice)| choice.clone())
+            .collect()
+    }
+
+    /// Picks the play at `index` alone, and shows it on the board.
+    pub fn pick_only(mut self, index: usize) {
+        let Some(ucgi) = self.ucgi_at(index) else {
+            return;
+        };
+        self.clear_draft();
+        self.move_text.set(String::new());
+        self.picked.set(vec![ucgi]);
+        self.selected.set(Some(index));
+    }
+
+    /// Picks the play at `index` too, or unpicks it (Ctrl+click). The play
+    /// shown is the one last picked.
+    pub fn pick_toggle(mut self, index: usize) {
+        let Some(ucgi) = self.ucgi_at(index) else {
+            return;
+        };
+        let mut picked = self.picked_choices();
+        if picked.iter().any(|choice| choice.mv.ucgi == ucgi) {
+            picked.retain(|choice| choice.mv.ucgi != ucgi);
+            let shown = picked.last().and_then(|choice| {
+                self.choices
+                    .read()
+                    .iter()
+                    .position(|row| row.mv.ucgi == choice.mv.ucgi)
+            });
+            self.picked
+                .set(picked.into_iter().map(|choice| choice.mv.ucgi).collect());
+            self.selected.set(shown);
+        } else {
+            let mut ucgis: Vec<String> = picked.into_iter().map(|choice| choice.mv.ucgi).collect();
+            ucgis.push(ucgi);
+            self.clear_draft();
+            self.move_text.set(String::new());
+            self.picked.set(ucgis);
+            self.selected.set(Some(index));
+        }
+    }
+
+    /// Picks the plays from `anchor` to `index` (Shift+click, or a drag),
+    /// keeping `anchor` the one shown.
+    pub fn pick_range(mut self, anchor: usize, index: usize) {
+        let (low, high) = (anchor.min(index), anchor.max(index));
+        let ucgis: Vec<String> = self
+            .choices
+            .read()
+            .iter()
+            .skip(low)
+            .take(high + 1 - low)
+            .map(|choice| choice.mv.ucgi.clone())
+            .collect();
+        if ucgis.is_empty() {
+            return;
+        }
+        self.clear_draft();
+        self.move_text.set(String::new());
+        self.picked.set(ucgis);
+        self.selected.set(Some(anchor));
+    }
+
+    /// Unpicks every play.
+    pub fn clear_picks(mut self) {
+        self.picked.set(Vec::new());
+        self.selected.set(None);
+    }
+
+    fn ucgi_at(&self, index: usize) -> Option<String> {
+        self.choices
+            .read()
+            .get(index)
+            .map(|choice| choice.mv.ucgi.clone())
+    }
+
+    /// Whether the plays picked can be removed: in Moves alone.
+    pub fn can_remove_picked(&self) -> bool {
+        *self.analysis_tab.read() == EngineTab::Moves && !self.picked_choices().is_empty()
+    }
+
+    /// Empties the move list, until the moves are generated again.
+    pub fn clear_moves(mut self) {
+        if *self.analysis_tab.read() != EngineTab::Moves {
+            return;
+        }
+        self.choices.set(Vec::new());
+        self.clear_picks();
+        if let Some(key) = self.analysis_key(GENERATE_SLOT) {
+            self.forget_analysis(&key);
+        }
+    }
+
+    /// Takes the plays picked out of the list, and keeps the list so for
+    /// coming back to the turn.
+    pub fn remove_picked(mut self) {
+        if !self.can_remove_picked() {
+            return;
+        }
+        let gone: Vec<String> = self
+            .picked_choices()
+            .into_iter()
+            .map(|choice| choice.mv.ucgi)
+            .collect();
+        self.choices
+            .write()
+            .retain(|choice| !gone.contains(&choice.mv.ucgi));
+        self.clear_picks();
+        if let Some(key) = self.analysis_key(GENERATE_SLOT) {
+            if self.choices.read().is_empty() {
+                self.forget_analysis(&key);
+            } else {
+                self.save_analysis(key);
+            }
+        }
+    }
+
+    /// Whether the plays picked can be simulated: from Moves or a solve,
+    /// or a sim that can go on. Not with the bag empty, where they are
+    /// solved instead.
+    pub fn can_sim_picked(&self) -> bool {
+        let tab = *self.analysis_tab.read();
+        let ready = match tab {
+            EngineTab::Moves | EngineTab::Solve => self.can_start_tab(EngineTab::Sim),
+            EngineTab::Sim => self.can_continue_sim(),
+            _ => false,
+        };
+        ready
+            && self.picked_solve_kind() != Some(AnalysisKind::Endgame)
+            && !self.picked_choices().is_empty()
+    }
+
+    /// The solve the plays picked can have at the turn shown: an endgame
+    /// with the bag empty, a pre-endgame with 1 to 4 tiles in it.
+    pub fn picked_solve_kind(&self) -> Option<AnalysisKind> {
+        match self.bag_tiles() {
+            Some(0) => Some(AnalysisKind::Endgame),
+            Some(1..=4) => Some(AnalysisKind::Peg),
+            _ => None,
+        }
+    }
+
+    /// Whether the plays picked can be solved alone, from a list of plays.
+    pub fn can_solve_picked(&self) -> bool {
+        let tab = *self.analysis_tab.read();
+        matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve)
+            && self.can_start_tab(EngineTab::Solve)
+            && !self.picked_choices().is_empty()
+    }
+
+    /// Solves the endgame or pre-endgame over the plays picked alone.
+    pub fn solve_picked(self) {
+        if !self.can_solve_picked() {
+            return;
+        }
+        let moves: Vec<String> = self
+            .picked_choices()
+            .into_iter()
+            .map(|choice| choice.mv.ucgi)
+            .collect();
+        match self.picked_solve_kind() {
+            Some(AnalysisKind::Endgame) => self.solve_endgame_over(moves),
+            Some(AnalysisKind::Peg) => self.solve_pre_endgame_over(moves),
+            _ => {}
+        }
+    }
+
+    /// Simulates the plays picked: from Moves or a solve, a new sim of them
+    /// alone, pruned as a sim is; in Sim, each to the iterations set beside
+    /// the button, pooled with what they have.
+    pub fn sim_picked(self) {
+        if !self.can_sim_picked() {
+            return;
+        }
+        if *self.analysis_tab.read() == EngineTab::Sim {
+            let iterations = self.settings.read().sim_to_iterations;
+            self.sim_picked_to(iterations);
+            return;
+        }
+        let moves: Vec<String> = self
+            .picked_choices()
+            .into_iter()
+            .map(|choice| choice.mv.ucgi)
+            .collect();
+        let rack = self.rack.read().clone();
+        let settings = self.settings.read().clone();
+        let params = SimParams {
+            plies: settings.plies,
+            iterations: settings.sim_iterations,
+            seconds: settings.sim_seconds,
+            num_plays: moves.len() as u32,
+            seed: crate::state::next_seed(self.sim_seed),
+            rack: (!rack.is_empty()).then_some(rack),
+            inference: Some(settings.sim_infer),
+            played: None,
+            moves,
+            time_limit_includes_inference: true,
+            heat_map: settings.sim_heat_map,
+            options: settings.engine_options(AnalysisKind::Sim),
+            ..SimParams::default()
+        };
+        self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));
+    }
+}

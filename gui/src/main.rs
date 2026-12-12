@@ -1,21 +1,35 @@
 //! MAGPIE's desktop and web app (MAGPIE_GUI_PLAN.md). No `cfg` here or
 //! anywhere in `src/` outside `platform/` (§2, rule 2).
 
+mod annotation;
 mod app;
+mod appearance;
+mod bonus;
 mod components;
 mod continuation;
 mod diagnostics;
 mod editor;
 mod entry;
+mod game_analysis;
+mod heat_map;
+mod layout;
 mod lexicons;
 mod library;
 mod lifecycle;
+mod live;
+mod notes;
+mod output_format;
+mod peg_table;
 mod persist;
 mod platform;
 mod play;
 mod review;
+mod selection;
 mod share;
+mod shortcuts;
 mod state;
+mod tabs;
+mod toasts;
 mod update;
 
 fn main() {

@@ -55,6 +55,14 @@ pub async fn lexica_and_distribution(engine: &Engine) {
     assert_eq!(distribution.tile_score("q", true), 0);
 }
 
+/// The on-turn rack the generate tests use, and a count.
+fn opts_with(count: u32) -> GenOpts {
+    GenOpts {
+        rack: Some("DEIOSTU".into()),
+        count,
+    }
+}
+
 pub async fn import_commit_and_generate(engine: &Engine) {
     let record = engine.import_gcg(GAME, "NWL23", None).await.unwrap();
     assert_eq!(record.event_count(), 1);
@@ -80,6 +88,37 @@ pub async fn import_commit_and_generate(engine: &Engine) {
     assert!(moves
         .windows(2)
         .all(|pair| pair[0].equity >= pair[1].equity));
+
+    // A typed move, phony or not, comes back with the phonies it forms.
+    let opts = GenOpts {
+        rack: Some("DEIOSTU".into()),
+        count: 1,
+    };
+    let (_, phony) = engine
+        .generate_typed(&record, 1, &opts, "8D RETAINSO")
+        .await
+        .unwrap();
+    let phony = phony.unwrap();
+    assert_eq!(phony.phonies, ["RETAINSO".to_string()]);
+    assert_eq!(phony.mv.kind, MoveKind::Place);
+    let (_, word) = engine
+        .generate_typed(&record, 1, &opts, "G7 TA")
+        .await
+        .unwrap();
+    assert!(word.unwrap().phonies.is_empty());
+    let (_, wrong) = engine
+        .generate_typed(&record, 1, &opts, "8D XYZZY")
+        .await
+        .unwrap();
+    assert!(wrong.is_err());
+
+    // The opponent's threats: the best scores first, with no leave.
+    let threats = engine.threats(&record, 1, &opts_with(5)).await.unwrap();
+    assert_eq!(threats.len(), 5);
+    assert!(threats
+        .windows(2)
+        .all(|pair| pair[0].score >= pair[1].score));
+    assert!(threats.iter().all(|threat| threat.leave.is_empty()));
 
     let update = engine
         .apply(
@@ -136,12 +175,38 @@ pub async fn sim_finishes_and_stops(engine: &Engine, platform: &impl Platform) {
             ..SimParams::default()
         })
     };
-    let handle = engine.analyze(&record, 1, &request(300, 1));
+    let mut with_heat_map = request(300, 1);
+    if let AnalysisRequest::Sim(params) = &mut with_heat_map {
+        params.heat_map = true;
+    }
+    let handle = engine.analyze(&record, 1, &with_heat_map);
     let events = collect_until_final(platform, handle.events(), 120).await;
     match events.last().unwrap() {
         AnalysisEvent::Finished(result) => {
             assert_eq!(result.snapshot.plays.len(), 5);
             assert!(result.snapshot.iterations >= 300);
+            // Each play's statistics a ply: the mean score and bingo chance.
+            let plies = &result.snapshot.plays[0].plies;
+            assert_eq!(plies.len(), 2);
+            assert!(plies
+                .iter()
+                .all(|ply| ply.score > 0.0 && (0.0..=100.0).contains(&ply.bingo)));
+            // And its heat maps, a ply each: the replies cover some squares.
+            let heat_map = engine
+                .heat_map(&result.snapshot.plays[0].mv.ucgi)
+                .await
+                .unwrap()
+                .expect("a heat map");
+            assert_eq!(heat_map.plies.len(), 2);
+            let ply = &heat_map.plies[0];
+            assert_eq!(ply.all.len(), heat_map.dim * heat_map.dim);
+            assert!(ply.all.iter().sum::<u64>() > 0);
+            assert!(ply.moves > 0 && ply.all.iter().all(|&count| count <= ply.moves));
+            assert!(ply
+                .all
+                .iter()
+                .zip(&ply.bingo)
+                .all(|(all, bingo)| bingo <= all));
         }
         other => panic!("{other:?}"),
     }
@@ -191,6 +256,9 @@ pub async fn endgame_solves(engine: &Engine, platform: &impl Platform, gcg: &str
     assert_eq!(endgame.depth, 4);
     assert_eq!(endgame.status, "finished");
     assert_eq!(endgame.lines.len(), 3);
+    // Once finished, every line is solved, and the analysis took some time.
+    assert!(endgame.lines.iter().all(|line| !line.provisional));
+    assert!(endgame.elapsed > 0.0);
     let best = &endgame.lines[0];
     assert_eq!(best.value, 22);
     assert_eq!(best.moves[0].player, 0);
@@ -304,7 +372,7 @@ pub async fn pre_endgame_solves(engine: &Engine, platform: &impl Platform, gcg: 
 pub async fn inference_reads_the_last_play(engine: &Engine, platform: &impl Platform, gcg: &str) {
     let record = engine.import_gcg(gcg, "CSW21", None).await.unwrap();
     // The first event is Tim's 8D WAITE for 24.
-    let handle = engine.analyze(&record, 1, &AnalysisRequest::Infer(InferParams {}));
+    let handle = engine.analyze(&record, 1, &AnalysisRequest::Infer(InferParams::default()));
     let events = collect_until_final(platform, handle.events(), 60).await;
     let Some(AnalysisEvent::Finished(result)) = events.last() else {
         panic!("{events:?}");

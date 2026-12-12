@@ -3,38 +3,61 @@ use crate::state::{AppState, Dialog};
 use dioxus::prelude::*;
 use magpie_client::types::{ChallengeRule, ShareKind};
 
+/// MAGPIE's repository, and the app's README in it, for About.
+const REPO_URL: &str = "https://github.com/jvc56/MAGPIE";
+const README_URL: &str = "https://github.com/jvc56/MAGPIE/blob/main/gui/README.md";
+
+/// The challenge rule's choices: the lexicon's default (double challenge
+/// for NWL and TWL, the challenge bonus for the rest) until one is picked.
+#[component]
+pub fn ChallengeRuleSelect(lexicon: String) -> Element {
+    let state = use_context::<AppState>();
+    let mut settings = state.settings;
+    let current = settings.read().clone();
+    let default_rule = crate::state::default_challenge_rule(&lexicon);
+    // The rule in effect: a saved one no longer offered counts as none.
+    let chosen = current.challenge_rule_chosen
+        && CHALLENGE_RULES
+            .iter()
+            .any(|(rule, _, _)| *rule == current.challenge_rule);
+    let default_text = CHALLENGE_RULES
+        .iter()
+        .find(|(rule, _, _)| *rule == default_rule)
+        .map_or("", |(_, _, text)| text.split(':').next().unwrap_or(text));
+    rsx! {
+        select {
+            onchange: move |event| {
+                let value = event.value();
+                let mut settings = settings.write();
+                if value == "default" {
+                    settings.challenge_rule_chosen = false;
+                } else if let Some((rule, _, _)) = CHALLENGE_RULES.iter().find(|(_, name, _)| *name == value) {
+                    settings.challenge_rule = *rule;
+                    settings.challenge_rule_chosen = true;
+                }
+            },
+            option { value: "default", selected: !chosen,
+                "Default for lexicon ({lexicon}: {default_text})"
+            }
+            for (rule, value, text) in CHALLENGE_RULES {
+                option { value: value, selected: chosen && rule == current.challenge_rule, "{text}" }
+            }
+        }
+    }
+}
+
 /// The challenge rules, as the New game dialog offers them.
-const CHALLENGE_RULES: [(ChallengeRule, &str, &str); 7] = [
+const CHALLENGE_RULES: [(ChallengeRule, &str, &str); 3] = [
+    (ChallengeRule::Void, "void", "Void: phonies can't be played"),
     (
         ChallengeRule::Single,
         "single",
-        "Single: a phony comes off; a valid play stands",
+        "Challenge bonus: a phony comes off; a valid play stands, with the bonus",
     ),
     (
         ChallengeRule::Double,
         "double",
-        "Double: the loser of a challenge loses a turn",
-    ),
-    (ChallengeRule::Void, "void", "Void: phonies can't be played"),
-    (
-        ChallengeRule::FivePerPlay,
-        "five-per-play",
-        "5 points per play challenged off",
-    ),
-    (
-        ChallengeRule::TenPerPlay,
-        "ten-per-play",
-        "10 points per play challenged off",
-    ),
-    (
-        ChallengeRule::FivePerWord,
-        "five-per-word",
-        "5 points per word, a valid play",
-    ),
-    (
-        ChallengeRule::TenPerWord,
-        "ten-per-word",
-        "10 points per word, a valid play",
+        "Double challenge: the loser of a challenge loses a turn",
     ),
 ];
 
@@ -65,9 +88,10 @@ pub fn Dialogs() -> Element {
                 }
             },
             div {
-                class: "dialog",
+                class: if matches!(dialog, Dialog::Settings(_)) { "dialog wide" } else { "dialog" },
                 role: "dialog",
                 "aria-modal": "true",
+                "aria-label": dialog.label(),
                 // Focus moves into the dialog as it opens, so the keyboard
                 // starts there, and Escape closes it.
                 tabindex: "-1",
@@ -78,13 +102,49 @@ pub fn Dialogs() -> Element {
                 match dialog {
                     Dialog::NewGame => rsx! { NewGameDialog {} },
                     Dialog::OpenGcg => rsx! { OpenGcgDialog {} },
-                    Dialog::ExportGcg => rsx! { ExportGcgDialog {} },
                     Dialog::About => rsx! { AboutDialog {} },
                     Dialog::Share => rsx! { ShareDialog {} },
                     Dialog::BlankPicker => rsx! { BlankPickerDialog {} },
                     Dialog::Lexicons => rsx! { super::lexicons::LexiconsDialog {} },
+                    Dialog::Shortcuts => rsx! { ShortcutsDialog {} },
+                    Dialog::FollowWoogles => rsx! { crate::live::FollowWooglesDialog {} },
+                    Dialog::Settings(section) => rsx! { super::settings::SettingsDialog { section } },
+                    Dialog::Positions(ref positions) => rsx! { PositionsDialog { positions: positions.clone() } },
                 }
             }
+        }
+    }
+}
+
+/// The positions a file or paste of several CGPs holds: choosing one opens
+/// it.
+#[component]
+fn PositionsDialog(positions: Vec<String>) -> Element {
+    let state = use_context::<AppState>();
+    let mut dialog = state.dialog;
+    let busy = *state.busy.read();
+    let error = state.gcg_error.read().clone();
+    rsx! {
+        h2 { "Choose a position" }
+        p { class: "muted small", "{positions.len()} positions, one a line." }
+        if let Some(error) = error.as_ref() {
+            p { class: "error", role: "alert", "{error}" }
+        }
+        ol { class: "position-list",
+            for (index, cgp) in positions.into_iter().enumerate() {
+                li { key: "{index}",
+                    button {
+                        class: "library-item",
+                        disabled: busy,
+                        onclick: move |_| state.open_gcg(cgp.clone(), format!("position {}", index + 1)),
+                        span { class: "strong", "Position {index + 1}" }
+                        span { class: "muted small mono", "{crate::editor::cgp_summary(&cgp)}" }
+                    }
+                }
+            }
+        }
+        div { class: "actions",
+            button { onclick: move |_| dialog.set(None), "Cancel" }
         }
     }
 }
@@ -96,6 +156,19 @@ fn NewGameDialog() -> Element {
     let mut dialog = state.dialog;
     let current = settings.read().clone();
     let lexica = state.lexica.read().clone();
+    // A game's players need different names; MAGPIE plays as MAGPIE.
+    let (names_clash, names_problem) = if current.against_magpie {
+        let name = current.players[0].trim();
+        (
+            crate::state::same_player_names(if name.is_empty() { "You" } else { name }, "MAGPIE"),
+            "MAGPIE is the computer's name: pick another for yourself.",
+        )
+    } else {
+        (
+            crate::state::same_player_names(&current.players[0], &current.players[1]),
+            "The players need different names.",
+        )
+    };
     rsx! {
         h2 { "New game" }
         form {
@@ -114,6 +187,10 @@ fn NewGameDialog() -> Element {
                         selected: current.lexicon.clone(),
                     }
                 }
+            }
+            label {
+                "Challenge rule"
+                ChallengeRuleSelect { lexicon: current.lexicon.clone() }
             }
             label {
                 "Opponent"
@@ -144,19 +221,6 @@ fn NewGameDialog() -> Element {
                     }
                 }
                 label {
-                    "Challenge rule"
-                    select {
-                        onchange: move |event| {
-                            if let Some((rule, _, _)) = CHALLENGE_RULES.iter().find(|(_, value, _)| *value == event.value()) {
-                                settings.write().challenge_rule = *rule;
-                            }
-                        },
-                        for (rule, value, text) in CHALLENGE_RULES {
-                            option { value: value, selected: rule == current.challenge_rule, "{text}" }
-                        }
-                    }
-                }
-                label {
                     "MAGPIE's seconds per move"
                     input {
                         r#type: "number",
@@ -178,12 +242,15 @@ fn NewGameDialog() -> Element {
                 }
                 label {
                     "Second player"
-                    input { value: "{current.players[1]}", oninput: move |event| settings.write().players[1] = event.value() }
+                    input { value: "{current.players[1]}", "aria-invalid": names_clash, oninput: move |event| settings.write().players[1] = event.value() }
                 }
+            }
+            if names_clash {
+                p { class: "error", role: "alert", "{names_problem}" }
             }
             div { class: "actions",
                 button { r#type: "button", onclick: move |_| dialog.set(None), "Cancel" }
-                button { class: "primary", r#type: "submit", "Start" }
+                button { class: "primary", r#type: "submit", disabled: names_clash, "Start" }
             }
         }
     }
@@ -286,22 +353,6 @@ fn OpenGcgDialog() -> Element {
                     }
                 }
             }
-            section {
-                h3 { "Examples" }
-                ul {
-                    for (index, example) in crate::library::EXAMPLES.iter().enumerate() {
-                        li { key: "{index}",
-                            button {
-                                class: "library-item",
-                                disabled: busy,
-                                onclick: move |_| state.open_example(&crate::library::EXAMPLES[index]),
-                                span { class: "strong", "{example.title}" }
-                                span { class: "muted small", "{example.detail}" }
-                            }
-                        }
-                    }
-                }
-            }
         }
         details { open: error.is_some(),
             summary { "Diagnostics" }
@@ -332,64 +383,6 @@ fn OpenGcgDialog() -> Element {
                 onclick: move |_| state.open_gcg(text.read().clone(), source.read().clone()),
                 "Open"
             }
-        }
-    }
-}
-
-#[component]
-fn ExportGcgDialog() -> Element {
-    let state = use_context::<AppState>();
-    let mut dialog = state.dialog;
-    let gcg = state
-        .record
-        .read()
-        .as_ref()
-        .map(|record| record.gcg.clone())
-        .unwrap_or_default();
-    let players = state
-        .record
-        .read()
-        .as_ref()
-        .map(|record| record.players.clone())
-        .unwrap_or_default();
-    let name = gcg_file_name(&players);
-    let mut status = use_signal(String::new);
-    let save_text = gcg.clone();
-    let copy_text = gcg.clone();
-    rsx! {
-        h2 { "Export the game" }
-        p { class: "muted small", "The game as GCG text." }
-        textarea { class: "mono", rows: "14", readonly: true, "aria-label": "The game as GCG", value: "{gcg}" }
-        p { class: "muted small", role: "status", "{status}" }
-        div { class: "actions",
-            button {
-                onclick: move |_| {
-                    let text = copy_text.clone();
-                    async move {
-                        status.set(if crate::platform::copy_text(text).await {
-                            "Copied.".into()
-                        } else {
-                            "Couldn't copy: select the text and copy it.".into()
-                        });
-                    }
-                },
-                "Copy"
-            }
-            button {
-                onclick: move |_| {
-                    let text = save_text.clone();
-                    let name = name.clone();
-                    async move {
-                        match crate::platform::save_text_file(&name, "gcg", text).await {
-                            Ok(true) => dialog.set(None),
-                            Ok(false) => {}
-                            Err(error) => status.set(error),
-                        }
-                    }
-                },
-                "Save file…"
-            }
-            button { class: "primary", onclick: move |_| dialog.set(None), "Done" }
         }
     }
 }
@@ -506,31 +499,19 @@ fn ShareDialog() -> Element {
 }
 
 #[component]
-fn AboutDialog() -> Element {
+fn ShortcutsDialog() -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
-    let diagnostics = state
-        .engine
-        .read()
-        .as_ref()
-        .map(|engine| engine.diagnostics().join("\n"))
-        .unwrap_or_default();
     rsx! {
-        h2 { "MAGPIE" }
-        p { "A crossword game engine: move generation, simulation, inference and endgames." }
-        p { class: "muted small", "Version {env!(\"CARGO_PKG_VERSION\")}. Free software under the GNU GPL, version 3." }
-        if !diagnostics.is_empty() {
-            details {
-                summary { "Engine diagnostics" }
-                textarea { class: "mono", rows: "8", readonly: true, "aria-label": "Engine diagnostics", value: "{diagnostics}" }
-                button {
-                    onclick: move |_| {
-                        let text = diagnostics.clone();
-                        async move {
-                            crate::platform::copy_text(text).await;
-                        }
-                    },
-                    "Copy diagnostics"
+        h2 { "Keyboard shortcuts" }
+        p { class: "muted small", "Cmd works for Ctrl on a Mac." }
+        table { class: "shortcuts",
+            tbody {
+                for (keys, action) in crate::shortcuts::SHORTCUTS {
+                    tr { key: "{keys}",
+                        td { class: "mono", "{keys}" }
+                        td { "{action}" }
+                    }
                 }
             }
         }
@@ -540,24 +521,24 @@ fn AboutDialog() -> Element {
     }
 }
 
-/// A file name for a game: its players, as letters, digits and dashes.
-fn gcg_file_name(players: &[String]) -> String {
-    let names: Vec<String> = players
-        .iter()
-        .map(|player| {
-            player
-                .chars()
-                .map(|c| if c.is_alphanumeric() { c } else { '-' })
-                .collect::<String>()
-                .trim_matches('-')
-                .to_string()
-        })
-        .filter(|name| !name.is_empty())
-        .collect();
-    if names.is_empty() {
-        "game.gcg".into()
-    } else {
-        format!("{}.gcg", names.join("-vs-"))
+#[component]
+fn AboutDialog() -> Element {
+    let state = use_context::<AppState>();
+    let mut dialog = state.dialog;
+    rsx! {
+        h2 { "MAGPIE" }
+        p { class: "muted small", "Version {env!(\"CARGO_PKG_VERSION\")}. Free software under the GNU GPL, version 3." }
+        ul { class: "about-links",
+            li {
+                a { href: "{REPO_URL}", target: "_blank", rel: "noopener", "MAGPIE on GitHub" }
+            }
+            li {
+                a { href: "{README_URL}", target: "_blank", rel: "noopener", "README: how to use the app" }
+            }
+        }
+        div { class: "actions",
+            button { class: "primary", onclick: move |_| dialog.set(None), "Close" }
+        }
     }
 }
 

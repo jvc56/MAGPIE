@@ -1,6 +1,6 @@
 // axe-core on each view (D18, MAGPIE_GUI_PLAN.md §8).
 import { test, expect } from "@playwright/test";
-import { openApp, expectNoAxeViolations, setRack } from "./helpers.js";
+import { openApp, expectNoAxeViolations, pickMenuItem, setRack } from "./helpers.js";
 
 test.beforeEach(async ({ page }) => {
   await openApp(page);
@@ -8,19 +8,38 @@ test.beforeEach(async ({ page }) => {
 
 test("the board and its panels", async ({ page }) => {
   await expectNoAxeViolations(page, "the start");
+  // The Moves tab generates once the rack is in.
   await setRack(page, "AEINRST");
-  await page.getByRole("button", { name: "Generate choices" }).click();
   await expect(page.getByText("8D ANESTRI").first()).toBeVisible();
   await expectNoAxeViolations(page, "generated choices");
+  for (const tab of ["Sim", "Infer", "PEG"]) {
+    await page.getByRole("tab", { name: tab }).click();
+    await expectNoAxeViolations(page, `the ${tab} tab`);
+  }
   await page.getByRole("tab", { name: "History" }).click();
   await expectNoAxeViolations(page, "the history tab");
-  await page.getByRole("tab", { name: "Settings" }).click();
-  await expectNoAxeViolations(page, "the settings tab");
+});
+
+test("the settings", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expectNoAxeViolations(page, "the settings");
+});
+
+test("the menus", async ({ page }) => {
+  for (const menu of ["Game", "Help"]) {
+    await page.getByRole("button", { name: menu, exact: true }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expectNoAxeViolations(page, `the ${menu} menu`);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  }
 });
 
 test("a sim", async ({ page }) => {
   await setRack(page, "AEINRST");
-  await page.getByRole("button", { name: "Simulate" }).click();
+  // The Sim tab starts a sim when it opens.
+  await page.getByRole("tab", { name: "Sim" }).click();
   await expect(page.locator(".sim-status")).toBeVisible();
   await expectNoAxeViolations(page, "a running sim");
   await page.getByRole("button", { name: /Stop/ }).first().click();
@@ -28,26 +47,25 @@ test("a sim", async ({ page }) => {
   await expectNoAxeViolations(page, "a stopped sim");
 });
 
-for (const name of ["New game…", "Open GCG…", "Export GCG…", "Share…", "Lexicons…", "About"]) {
+for (const [menu, name] of [
+  ["Game", "New game…"], ["Game", "Open GCG…"],
+  ["Game", "Share…"],
+  ["Game", "Lexicons…"], ["Help", "Keyboard shortcuts"], ["Help", "About MAGPIE"],
+]) {
   test(`the ${name.replace("…", "")} dialog`, async ({ page }) => {
-    await page.getByRole("button", { name, exact: true }).click();
+    await pickMenuItem(page, menu, name);
     await expect(page.getByRole("dialog")).toBeVisible();
     await expectNoAxeViolations(page, `the ${name} dialog`);
   });
 }
 
-test("editing a position", async ({ page }) => {
-  await page.getByRole("button", { name: "Edit position" }).click();
-  await expectNoAxeViolations(page, "edit position");
-});
-
 test("the light theme", async ({ page }) => {
-  await page.getByRole("tab", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Theme").selectOption({ label: "Light" });
+  await page.keyboard.press("Escape");
   await setRack(page, "AEINRST");
-  await page.getByRole("button", { name: "Generate choices" }).click();
   await expect(page.getByText("8D ANESTRI").first()).toBeVisible();
   await expectNoAxeViolations(page, "the light theme");
-  await page.getByRole("tab", { name: "Settings" }).click();
-  await expectNoAxeViolations(page, "the light theme's settings");
+  await page.getByRole("tab", { name: "History" }).click();
+  await expectNoAxeViolations(page, "the light theme's history");
 });

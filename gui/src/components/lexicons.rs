@@ -31,6 +31,8 @@ struct Row {
     book_available: bool,
     book_bytes: u64,
     has_opening_book: bool,
+    /// Whether the user data folder has its book, which can be removed.
+    removable_book: bool,
 }
 
 /// A lexicon select's options: the current editions, then the older ones
@@ -86,6 +88,7 @@ pub fn LexiconsDialog() -> Element {
             book_available: !web && crate::lexicons::opening_book(name).is_some(),
             book_bytes: crate::lexicons::opening_book(name).map_or(0, |book| book.bytes),
             has_opening_book: known.is_some_and(|known| known.has_opening_book),
+            removable_book: !web && crate::platform::books::has_book(name),
         }
     };
     let mut rows: Vec<Row> = Vec::new();
@@ -118,7 +121,8 @@ pub fn LexiconsDialog() -> Element {
     if !older_rows.is_empty() {
         groups.push((Some("Older lexica"), older_rows));
     }
-    let busy = download.is_some() || building.is_some();
+    let importing = *state.book_import.read();
+    let busy = download.is_some() || building.is_some() || importing;
     let rack_info_tables = !web && state.settings.read().rack_info_table;
     let opening_books = !web && state.settings.read().opening_book;
     rsx! {
@@ -164,6 +168,19 @@ pub fn LexiconsDialog() -> Element {
                                         move |_| state.download_book(name.clone())
                                     },
                                     "Download opening book ({megabytes(row.book_bytes)})"
+                                }
+                            }
+                            if row.removable_book {
+                                span { class: "muted small", "Opening book" }
+                                button {
+                                    class: "quiet",
+                                    disabled: busy,
+                                    "aria-label": "Remove the {row.name} opening book",
+                                    onclick: {
+                                        let name = row.name.clone();
+                                        move |_| state.remove_book(name.clone())
+                                    },
+                                    "Remove book"
                                 }
                             }
                             if let Some(running) = download
@@ -243,6 +260,20 @@ pub fn LexiconsDialog() -> Element {
             } else {
                 p { class: "small", "Nothing is downloaded." }
             }
+                div { class: "book-import",
+                    button {
+                        disabled: busy || ready.is_empty(),
+                        title: "Use an opening book file (.obk, or the releases' .obk.gz) for a lexicon MAGPIE has",
+                        onclick: move |_| state.import_book(),
+                        "Import opening book…"
+                    }
+                    if importing {
+                        progress { "aria-label": "Importing the opening book" }
+                        span { class: "muted small", "Importing…" }
+                    } else if !opening_books {
+                        span { class: "muted small", "Books are used once Settings ▸ Lookup tables ▸ Use opening books is on." }
+                    }
+                }
             if *confirm_remove.read() {
                 p { class: "notice",
                     "Remove every downloaded lexicon and built table? Lexica that came with MAGPIE stay."

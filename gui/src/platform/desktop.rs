@@ -6,7 +6,7 @@ use magpie_client::types::EngineConfig;
 use std::path::{Path, PathBuf};
 
 /// The themes' page backgrounds (assets/main.css), so the window never
-/// flashes another colour before the page paints (§6.1).
+/// flashes another color before the page paints (§6.1).
 const DARK_BACKGROUND: (u8, u8, u8, u8) = (0x14, 0x16, 0x1b, 0xff);
 const LIGHT_BACKGROUND: (u8, u8, u8, u8) = (0xf4, 0xf5, 0xf7, 0xff);
 
@@ -49,6 +49,11 @@ pub fn launch(app: fn() -> Element) {
         .launch(app);
 }
 
+/// Closes the window, which ends the app (Ctrl+Q).
+pub fn quit() {
+    dioxus::desktop::window().close();
+}
+
 /// The GUI's own folder (D45), apart from the CLI's: everything the app
 /// writes goes under it.
 fn root_dir() -> Option<PathBuf> {
@@ -74,7 +79,7 @@ fn root_dir() -> Option<PathBuf> {
 }
 
 /// The engine's user data folder, which downloads and built tables go to.
-fn user_data_dir() -> Option<PathBuf> {
+pub(super) fn user_data_dir() -> Option<PathBuf> {
     Some(root_dir()?.join("data"))
 }
 
@@ -215,18 +220,29 @@ pub fn engine_config() -> EngineConfig {
 /// Asks where to save a text file, with `name` suggested, and saves it
 /// there. `Ok(false)` when the user cancels.
 pub async fn save_text_file(name: &str, extension: &str, contents: String) -> Result<bool, String> {
-    let Some(handle) = rfd::AsyncFileDialog::new()
+    let mut chooser = rfd::AsyncFileDialog::new()
         .set_file_name(name)
-        .add_filter(extension.to_uppercase(), &[extension])
-        .save_file()
-        .await
-    else {
+        .add_filter(extension.to_uppercase(), &[extension]);
+    // The folder saved to last, if it is still there.
+    if let Some(folder) = load_text(LAST_SAVE_FOLDER)
+        .map(|text| PathBuf::from(text.trim()))
+        .filter(|folder| folder.is_dir())
+    {
+        chooser = chooser.set_directory(folder);
+    }
+    let Some(handle) = chooser.save_file().await else {
         return Ok(false);
     };
     std::fs::write(handle.path(), contents)
-        .map(|()| true)
-        .map_err(|error| format!("Couldn't save {}: {error}", handle.path().display()))
+        .map_err(|error| format!("Couldn't save {}: {error}", handle.path().display()))?;
+    if let Some(folder) = handle.path().parent() {
+        save_text(LAST_SAVE_FOLDER, &folder.to_string_lossy());
+    }
+    Ok(true)
 }
+
+/// Where the folder files were last saved to is kept, under the root.
+const LAST_SAVE_FOLDER: &str = "last-save-folder.txt";
 
 /// The time, in milliseconds since the Unix epoch.
 pub fn now_ms() -> f64 {

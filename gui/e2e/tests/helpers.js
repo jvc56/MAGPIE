@@ -18,10 +18,20 @@ export async function expectNoAxeViolations(page, view) {
   expect(summary, `axe-core on ${view}`).toEqual([]);
 }
 
+// Types the rack in its box, which shows in the tiles' place while the
+// rack is empty, or once "Type the rack" opens it.
 export async function setRack(page, rack) {
-  await page.getByRole("button", { name: "Set rack" }).click();
-  await page.getByPlaceholder("AEINRST or ?").fill(rack);
-  await page.getByRole("button", { name: "Set", exact: true }).click();
+  const input = page.getByLabel("Rack", { exact: true });
+  if (!(await input.isVisible())) {
+    await page.getByRole("button", { name: "Type the rack" }).click();
+  }
+  await input.fill(rack);
+}
+
+// Opens a menu in the top row and picks an item from it.
+export async function pickMenuItem(page, menu, item) {
+  await page.getByRole("button", { name: menu, exact: true }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
 // The focused element's accessible name, roughly: its label or its text.
@@ -52,10 +62,11 @@ export async function tabTo(page, name, { backward = false, maxPresses = 250 } =
 
 // Sets the rack with the keyboard only.
 export async function typeRack(page, rack) {
-  await tabTo(page, "Set rack");
-  await page.keyboard.press("Enter");
-  await expect(page.getByPlaceholder("AEINRST or ?")).toBeFocused();
+  await tabTo(page, /^(Rack|Type the rack)$/);
+  if ((await focusedName(page)) === "Type the rack") {
+    await page.keyboard.press("Enter");
+  }
+  await page.keyboard.press("Control+a");
   await page.keyboard.type(rack);
-  await page.keyboard.press("Enter");
-  await expect(page.getByPlaceholder("AEINRST or ?")).toHaveCount(0);
+  await expect(page.getByLabel("Rack", { exact: true })).toHaveValue(rack);
 }

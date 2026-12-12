@@ -198,6 +198,10 @@ struct EndgameCtx {
   // move (see EndgameArgs.actual_move). Owned by the caller; valid only for
   // the duration of the solve.
   const Move *actual_move;
+  // The root moves the solve ranks, when num_only_moves > 0 (see
+  // EndgameArgs.only_moves). Owned by the caller; valid only for the solve.
+  const Move *const *only_moves;
+  int num_only_moves;
 
   KWG *pruned_kwgs[2];
   // Each tile type's face value, by machine letter, for the sums of the tiles
@@ -1184,6 +1188,8 @@ void endgame_ctx_reset(EndgameCtx *es, EndgameResults *results,
   es->thread_control = endgame_args->thread_control;
   es->game = endgame_args->game;
   es->actual_move = endgame_args->actual_move;
+  es->only_moves = endgame_args->only_moves;
+  es->num_only_moves = endgame_args->num_only_moves;
   es->per_ply_callback = endgame_args->per_ply_callback;
   es->per_ply_callback_data = endgame_args->per_ply_callback_data;
   es->before_search_callback = endgame_args->before_search_callback;
@@ -5564,6 +5570,35 @@ static void force_actual_move_to_front(const EndgameCtxWorker *worker,
   }
 }
 
+// With EndgameArgs.only_moves, drops the root moves not among them from the
+// root list at the start of the worker's arena, and returns how many are left.
+// Keeps every move when none of them match.
+static int keep_only_root_moves(EndgameCtxWorker *worker, int move_count) {
+  const EndgameCtx *solver = worker->solver;
+  if (solver->num_only_moves <= 0) {
+    return move_count;
+  }
+  SmallMove *root_moves = (SmallMove *)worker->small_move_arena->memory;
+  const Board *board = game_get_board(worker->game_copy);
+  Move candidate;
+  int kept = 0;
+  for (int move_idx = 0; move_idx < move_count; move_idx++) {
+    small_move_to_move(&candidate, &root_moves[move_idx], board);
+    for (int only_idx = 0; only_idx < solver->num_only_moves; only_idx++) {
+      if (endgame_moves_match(&candidate, solver->only_moves[only_idx])) {
+        root_moves[kept++] = root_moves[move_idx];
+        break;
+      }
+    }
+  }
+  if (kept == 0) {
+    return move_count;
+  }
+  arena_dealloc(worker->small_move_arena,
+                (size_t)(move_count - kept) * sizeof(SmallMove));
+  return kept;
+}
+
 // Under a deadline, most of a solve's time goes to the depth the deadline cuts
 // short. That depth searches the last completed depth's best root move first,
 // so a root move that then comes back above alpha is better at the deeper
@@ -5649,6 +5684,7 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
   if (worker->path_lists != NULL) {
     seed_opponent_root_list(worker);
   }
+  initial_move_count = keep_only_root_moves(worker, initial_move_count);
   // Arena pointer better have started at 0, since it was empty.
   assign_estimates_and_sort(worker, initial_move_count, INVALID_TINY_MOVE,
                             initial_opp_stuck_frac);
@@ -6157,6 +6193,20 @@ static void insert_resolved_pv(PVLine *multi_pvs, int *filled, int num_lines,
   }
 }
 
+// Publishes the lines solved so far, best first, so a status reader sees each
+// line as soon as the pass below solves it rather than all of them at the
+// end. Only this short copy holds the DISPLAY lock.
+static void publish_resolved_pvs(EndgameCtx *solver, const PVLine *multi_pvs,
+                                 int filled) {
+  EndgameResults *results = solver->results;
+  endgame_results_lock(results, ENDGAME_RESULT_DISPLAY);
+  endgame_results_ensure_pvs_capacity(results, filled);
+  memcpy(endgame_results_get_multi_pvs(results), multi_pvs,
+         sizeof(PVLine) * (size_t)filled);
+  endgame_results_set_num_pvs(results, filled);
+  endgame_results_unlock(results, ENDGAME_RESULT_DISPLAY);
+}
+
 // Fills multi_pvs[1..num_lines-1] with exactly solved lines by re-searching
 // root candidates one at a time, in estimated-value order, with a full window.
 //
@@ -6227,6 +6277,7 @@ static int resolve_multi_pv_lines(EndgameCtx *solver,
       solver_pvline_extend_from_tt(&resolved, solver, best_worker->game_copy);
     }
     insert_resolved_pv(multi_pvs, &filled, num_lines, &resolved);
+    publish_resolved_pvs(solver, multi_pvs, filled);
     candidate_idx++;
   }
 

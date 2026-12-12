@@ -143,6 +143,29 @@ static void test_finished_cgp_import(void) {
   }
 }
 
+// A game whose last play went out, with its rack points not yet recorded, is
+// played out, not ended; with them, it ended.
+static void test_played_out(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
+  assert(error_stack_is_empty(errors));
+  error_stack_destroy(errors);
+  char *loaded = browser_game_import_gcg(gcg, "CSW24");
+  assert(has_substring(loaded, "\"ended\":true,\"playedOut\":false"));
+  assert_success(loaded);
+  // Without the last line, the rack points.
+  char *points = strstr(gcg, ">Josh:  (RELATCH)");
+  assert(points);
+  *points = '\0';
+  loaded = browser_game_import_gcg(gcg, "CSW24");
+  assert(has_substring(loaded, "\"ended\":false,\"playedOut\":true"));
+  assert_success(loaded);
+  free(gcg);
+}
+
 static void test_live_challenge_rules(void) {
   if (BOARD_DIM != 15) {
     return;
@@ -166,6 +189,7 @@ static void test_live_challenge_rules(void) {
     free(expected);
     if (rule == BROWSER_CHALLENGE_DOUBLE) {
       assert(has_substring(result, ">B: BCDFGHJ - +0 0"));
+      assert(has_substring(result, "#note #unsuccessful-challenge"));
       assert(has_substring(result, " AINRTXY/BCDFGHJ 8/0 1"));
     } else {
       expected = get_formatted_string(" BCDFGHJ/AINRTXY 0/%d 0", 8 + bonus);
@@ -186,6 +210,7 @@ static void test_live_challenge_rules(void) {
 void test_browser_game(void) {
   test_live_challenge_rules();
   test_finished_cgp_import();
+  test_played_out();
   test_cgp_start();
   test_cgp_endgame_rack_retention();
   const int center_row = (BOARD_DIM / 2) + 1;
@@ -252,6 +277,16 @@ void test_browser_game(void) {
   assert_success(browser_game_action(EMPTY_GAME, "CSW24", 0, "AEINRST",
                                      opening_move, "", BROWSER_GAME_LIVE_MOVE,
                                      initial_cgp, 42, 0, 0));
+  // A valid play challenged, with the bonus given.
+  char *bonus = browser_game_action(opening_game, "CSW24", 1, "", "7", "",
+                                    BROWSER_GAME_CHALLENGE, "", 0, 0, 0);
+  assert(has_substring(bonus, "(challenge) +7"));
+  assert_success(bonus);
+  char *bad_bonus =
+      browser_game_action(opening_game, "CSW24", 1, "", "7 -lex NWL23", "",
+                          BROWSER_GAME_CHALLENGE, "", 0, 0, 0);
+  assert(has_substring(bad_bonus, "\"error\":"));
+  free(bad_bonus);
   char *phony = get_formatted_string("%s>A: II %d%c II +4 4\n", EMPTY_GAME,
                                      center_row, center_col);
   assert_success(browser_game_action(phony, "CSW24", 1, "", "", "",

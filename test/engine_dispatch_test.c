@@ -39,6 +39,18 @@ static void assert_reply_has(MagpieEngine *engine, const char *json,
 }
 
 // A JSON request with the game record as its "gcg" field.
+// The JSON string value that follows the first `key` (which ends with its
+// opening quote).
+static char *json_string_after(const char *json, const char *key) {
+  const char *start = strstr(json, key);
+  if (!start) {
+    log_fatal("no %s in %s", key, json);
+  }
+  const int value_start = (int)(start - json + strlen(key));
+  const char *end = strchr(json + value_start, '"');
+  return get_substring(json, value_start, (int)(end - json));
+}
+
 static char *request_with_game(const char *before, const char *after) {
   StringBuilder *sb = string_builder_create();
   string_builder_add_string(sb, before);
@@ -103,6 +115,14 @@ static void test_engine_requests(MagpieEngine *engine) {
       "\"fallbackLexicon\":\"NWL23\"}",
       "\"lexicon\":\"NWL23\",\"lexiconFromHeader\":false");
 
+  // A GCG from where `load` takes one: here, a file.
+  assert_reply_has(engine,
+                   "{\"id\":6,\"type\":\"fetchGcg\",\"source\":"
+                   "\"testdata/gcgs/success_six_pass.gcg\"}",
+                   "#player1 Marlon_Hill Marlon Hill");
+  assert_reply_has(engine, "{\"id\":6,\"type\":\"fetchGcg\"}",
+                   "{\"id\":6,\"error\":");
+
   char *import = request_with_game(
       "{\"id\":7,\"type\":\"game\",\"action\":\"import\",\"lexicon\":\"CSW21\"",
       "}");
@@ -142,6 +162,75 @@ static void test_engine_requests(MagpieEngine *engine) {
   }
   assert(move_count == 5);
   free(moves);
+  // Every move the rack has, more than a list shows, to find one's rank.
+  char *every_move = request_with_game(
+      "{\"id\":13,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"QUIZ?ED\",\"count\":100000",
+      "}");
+  moves = engine_request(engine, every_move);
+  free(every_move);
+  move_count = 0;
+  for (const char *cursor = strstr(moves, "\"ucgi\":"); cursor;
+       cursor = strstr(cursor + 1, "\"ucgi\":")) {
+    move_count++;
+  }
+  assert(move_count > 1000);
+  free(moves);
+  // A typed move, phony or not, comes back with the phonies it forms.
+  char *typed_phony = request_with_game(
+      "{\"id\":15,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"QUIZ?ED\",\"count\":5,"
+      "\"move\":\"8D RETAINSQ\"",
+      "}");
+  moves = engine_request(engine, typed_phony);
+  free(typed_phony);
+  if (!has_substring(moves, "\"typed\":{") ||
+      !has_substring(moves, "\"phonies\":[\"RETAINSQ\"]")) {
+    log_fatal("the typed phony is missing: %s", moves);
+  }
+  free(moves);
+  char *typed_word = request_with_game(
+      "{\"id\":16,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"QUIZ?ED\",\"count\":5,"
+      "\"move\":\"G7 ZA\"",
+      "}");
+  moves = engine_request(engine, typed_word);
+  free(typed_word);
+  if (!has_substring(moves, "\"phonies\":[]")) {
+    log_fatal("a typed word is listed as phony: %s", moves);
+  }
+  free(moves);
+  char *typed_wrong = request_with_game(
+      "{\"id\":17,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"QUIZ?ED\",\"count\":5,"
+      "\"move\":\"8D XYZZY\"",
+      "}");
+  assert_reply_has(engine, typed_wrong, "\"typedError\":");
+  free(typed_wrong);
+  char *too_many = request_with_game(
+      "{\"id\":14,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"QUIZ?ED\",\"count\":100001",
+      "}");
+  assert_reply_has(engine, too_many, "\"error\":");
+  free(too_many);
+  // The opponent's threats after the first move: three, best first, each
+  // scored, and no leave, as they are the opponent's.
+  char *threats =
+      request_with_game("{\"id\":18,\"type\":\"threats\",\"lexicon\":\"CSW21\","
+                        "\"eventIndex\":1,\"rack\":\"QUIZ?ED\",\"count\":3",
+                        "}");
+  moves = engine_request(engine, threats);
+  free(threats);
+  move_count = 0;
+  for (const char *cursor = strstr(moves, "\"ucgi\":"); cursor;
+       cursor = strstr(cursor + 1, "\"ucgi\":")) {
+    move_count++;
+  }
+  if (move_count != 3 || !has_substring(moves, "\"leave\":\"\"") ||
+      !has_substring(moves, "\"type\":\"place\"")) {
+    log_fatal("unexpected threats: %s", moves);
+  }
+  free(moves);
   char *no_rack = request_with_game(
       "{\"id\":11,\"type\":\"generate\",\"lexicon\":\"CSW21\","
       "\"eventIndex\":1,\"rack\":\"\"",
@@ -164,7 +253,7 @@ static void test_engine_sim(MagpieEngine *engine) {
   char *analyze = request_with_game(
       "{\"id\":20,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
       "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
-      "\"iterations\":200,\"seed\":3",
+      "\"iterations\":200,\"seed\":3,\"heatMap\":true",
       "}");
   assert_reply_has(engine, analyze, "{\"id\":20,\"started\":true}");
   // Game requests run beside it.
@@ -180,6 +269,18 @@ static void test_engine_sim(MagpieEngine *engine) {
   assert(has_substring(finished, "\"stopped\":false"));
   assert(has_substring(finished, "\"winPct\":"));
   assert(!has_substring(finished, "\"error\":"));
+  // The sim kept its plays' heat maps: the top play's, two plies of them.
+  char *top_ucgi = json_string_after(finished, "\"ucgi\":\"");
+  char *heat_map_request = get_formatted_string(
+      "{\"id\":19,\"type\":\"heatMap\",\"move\":\"%s\"}", top_ucgi);
+  char *heat_map_dim =
+      get_formatted_string("\"heatMap\":{\"dim\":%d,\"rollouts\":", BOARD_DIM);
+  assert_reply_has(engine, heat_map_request, heat_map_dim);
+  assert_reply_has(engine, heat_map_request, "]},{\"moves\":");
+  free(heat_map_dim);
+  // A move the sim has no play for has none.
+  assert_reply_has(engine, "{\"id\":18,\"type\":\"heatMap\",\"move\":\"pass\"}",
+                   "\"heatMap\":null");
   free(finished);
   events = magpie_engine_poll(engine);
   assert(strings_equal(events, "[]"));
@@ -190,7 +291,8 @@ static void test_engine_sim(MagpieEngine *engine) {
                    "\"lexica\":[\"CSW21\"]");
 
   // A time limit that counts the inference: the sim reports how long the
-  // inference took, and the two together keep to about the limit.
+  // inference took, and its seconds, which run from the request and so
+  // count the inference, keep to about the limit.
   char *timed = request_with_game(
       "{\"id\":24,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
       "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
@@ -210,11 +312,62 @@ static void test_engine_sim(MagpieEngine *engine) {
       strtod(inference_field + strlen("\"inferenceSeconds\":"), NULL);
   const double sim_seconds =
       strtod(seconds_field + strlen("\"seconds\":"), NULL);
-  if (inference_seconds + sim_seconds > 1.5) {
-    log_fatal("inference %.2f s and sim %.2f s overran a 1 s limit: %s",
+  if (sim_seconds > 1.5 || inference_seconds > sim_seconds) {
+    log_fatal("inference %.2f s within %.2f s overran a 1 s limit: %s",
               inference_seconds, sim_seconds, finished);
   }
+  // Each play carries its rollouts' plies: a 2-ply sim, two of them.
+  const char *plies_field = strstr(finished, "\"plies\":[{\"score\":");
+  if (!plies_field || !strstr(plies_field, "},{\"score\":")) {
+    log_fatal("a 2-ply sim's play lacks its plies: %s", finished);
+  }
   free(finished);
+  // A sim not asked for heat maps keeps none.
+  assert_reply_has(engine, heat_map_request, "\"heatMap\":null");
+  free(heat_map_request);
+  free(top_ucgi);
+
+  // Settings an analysis may carry: only those allowed for its kind, with
+  // plain values. These are MAGPIE's defaults, which later sims keep.
+  char *with_options = request_with_game(
+      "{\"id\":26,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":200,\"seed\":3,\"options\":{\"scondition\":\"99\","
+      "\"sfinish\":\"true\",\"lamc\":\"false\",\"imargin\":\"5\","
+      // RLAMC's settings take a value per level, comma-separated.
+      "\"rlamc\":\"false\",\"rlamcdepth\":\"2\",\"rlamcplies\":\"1,0\"}",
+      "}");
+  assert_reply_has(engine, with_options, "\"started\":true");
+  free(with_options);
+  saw_snapshot = false;
+  finished = poll_until_finished(engine, &saw_snapshot);
+  assert(has_substring(finished, "\"id\":26"));
+  assert(!has_substring(finished, "\"error\":"));
+  free(finished);
+  const char *refused_options[] = {
+      // Not an analysis setting, one for another kind, and a value that
+      // isn't plain.
+      "{\"threads\":\"9\"}",
+      "{\"pegplies\":\"2\"}",
+      "{\"imargin\":\"5 -threads 9\"}",
+      "{\"rlamcplies\":\"1;0\"}",
+      "{\"imargin\":5}",
+      "[\"imargin\"]",
+  };
+  for (size_t option_idx = 0;
+       option_idx < sizeof(refused_options) / sizeof(refused_options[0]);
+       option_idx++) {
+    char *before = get_formatted_string(
+        "{\"id\":27,\"type\":\"analyze\",\"kind\":\"sim\","
+        "\"lexicon\":\"CSW21\",\"eventIndex\":1,\"rack\":\"DEIOSTU\","
+        "\"plies\":2,\"numPlays\":5,\"iterations\":200,\"seed\":3,"
+        "\"options\":%s",
+        refused_options[option_idx]);
+    char *refused = request_with_game(before, "}");
+    assert_reply_has(engine, refused, "\"error\":");
+    free(refused);
+    free(before);
+  }
 
   // A long sim, stopped.
   char *long_sim = request_with_game(
@@ -316,8 +469,27 @@ static void assert_endgame_solves(MagpieEngine *engine, int id) {
       !has_substring(finished, "\"status\":\"finished\"") ||
       !has_substring(finished, "\"lines\":[{\"value\":22,") ||
       !has_substring(finished, "\"opponentRack\":\"") ||
+      !has_substring(finished, "\"elapsed\":") ||
       !has_substring(finished, "\"valid\":true")) {
     log_fatal("unexpected endgame result: %s", finished);
+  }
+  // The three lines asked for, each solved: none is provisional once done,
+  // and each was valued by the search to its full depth.
+  int line_count = 0;
+  int full_depth_count = 0;
+  for (const char *line = strstr(finished, "\"exact\":"); line;
+       line = strstr(line + 1, "\"exact\":")) {
+    line_count++;
+    const char *depth = strstr(line, ",\"depth\":");
+    if (depth && strncmp(depth, ",\"depth\":4,", 11) == 0) {
+      full_depth_count++;
+    }
+  }
+  if (full_depth_count != 3) {
+    log_fatal("expected each endgame line at depth 4: %s", finished);
+  }
+  if (line_count != 3 || has_substring(finished, "\"provisional\"")) {
+    log_fatal("expected three solved endgame lines: %s", finished);
   }
   free(finished);
 }
@@ -462,6 +634,17 @@ static void test_engine_infer(MagpieEngine *engine) {
   free(finished);
 }
 
+// How many times needle occurs in haystack, not overlapping.
+static int count_substring(const char *haystack, const char *needle) {
+  int count = 0;
+  const size_t needle_length = strlen(needle);
+  for (const char *found = strstr(haystack, needle); found;
+       found = strstr(found + needle_length, needle)) {
+    count++;
+  }
+  return count;
+}
+
 // The played move stays a candidate to the end of a sim, an endgame and a
 // pre-endgame solve, however it ranks.
 static void test_engine_played(MagpieEngine *engine) {
@@ -508,6 +691,32 @@ static void test_engine_played(MagpieEngine *engine) {
     log_fatal("the kept pass is missing: %s", finished);
   }
   free(finished);
+  // Round robin, with no pruning or stopping early: each move gets the
+  // same share of the iterations, as a sim to a number a play does.
+  char *even = request_with_game(
+      "{\"id\":78,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"iterations\":300,\"seed\":3,"
+      "\"moves\":[\"ex DIOU\",\"pass\",\"ex U\"],"
+      "\"keep\":[\"ex DIOU\",\"pass\",\"ex U\"],"
+      "\"options\":{\"sr\":\"rr\",\"scondition\":\"none\","
+      "\"minplayiterations\":\"1\"}",
+      "}");
+  assert_reply_has(engine, even, "{\"id\":78,\"started\":true}");
+  free(even);
+  finished = poll_until_finished(engine, &saw_snapshot);
+  // Threads finishing their last iterations may take a play a few past.
+  int even_plays = 0;
+  for (const char *cursor = strstr(finished, "\"rollouts\":"); cursor;
+       cursor = strstr(cursor + 1, "\"rollouts\":")) {
+    const long rollouts = strtol(cursor + strlen("\"rollouts\":"), NULL, 10);
+    if (rollouts >= 100 && rollouts <= 140) {
+      even_plays++;
+    }
+  }
+  if (even_plays != 3) {
+    log_fatal("round robin did not share the iterations evenly: %s", finished);
+  }
+  free(finished);
   assert_reply_has(engine,
                    "{\"id\":77,\"type\":\"analyze\",\"kind\":\"sim\","
                    "\"lexicon\":\"CSW21\",\"moves\":[\"pass,ex A\"]}",
@@ -552,7 +761,6 @@ static void test_engine_played(MagpieEngine *engine) {
           "\"played\":\"pass\",\"gcg\":");
   string_builder_add_json_string(sb, gcg);
   string_builder_add_char(sb, '}');
-  free(gcg);
   char *peg = string_builder_dump_and_destroy(sb, NULL);
   assert_reply_has(engine, peg, "{\"id\":74,\"started\":true}");
   free(peg);
@@ -560,6 +768,42 @@ static void test_engine_played(MagpieEngine *engine) {
   if (!has_substring(finished, "\"type\":\"pass\"") ||
       !has_substring(finished, "\"valid\":true")) {
     log_fatal("the played pass was not solved: %s", finished);
+  }
+  free(finished);
+
+  // An endgame or PEG solve over moves ranks only those.
+  sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":75,\"type\":\"analyze\",\"kind\":\"endgame\","
+          "\"lexicon\":\"CSW21\",\"eventIndex\":22,\"plies\":4,"
+          "\"lines\":5,\"moves\":[\"pass\"],\"gcg\":");
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  endgame = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, endgame, "{\"id\":75,\"started\":true}");
+  free(endgame);
+  finished = poll_until_finished(engine, &saw_snapshot);
+  if (count_substring(finished, "{\"value\":") != 1 ||
+      !has_substring(finished, "\"type\":\"pass\"")) {
+    log_fatal("the endgame did not solve only the pass: %s", finished);
+  }
+  free(finished);
+
+  sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":76,\"type\":\"analyze\",\"kind\":\"peg\","
+          "\"lexicon\":\"CSW21\",\"eventIndex\":21,\"seconds\":3,"
+          "\"moves\":[\"pass\"],\"gcg\":");
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  free(gcg);
+  peg = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, peg, "{\"id\":76,\"started\":true}");
+  free(peg);
+  finished = poll_until_finished(engine, &saw_snapshot);
+  if (count_substring(finished, "\"type\":\"") != 1 ||
+      !has_substring(finished, "\"type\":\"pass\"")) {
+    log_fatal("the PEG did not solve only the pass: %s", finished);
   }
   free(finished);
 }
@@ -735,6 +979,46 @@ static void test_engine_pause(MagpieEngine *engine) {
   }
 }
 
+// A command line runs on a handle of its own, at once or in the background,
+// and its output comes back as the command line prints it.
+static void test_engine_command(MagpieEngine *engine) {
+  assert_reply_has(engine,
+                   "{\"id\":1,\"type\":\"command\",\"line\":\"set -lex "
+                   "CSW21 -numplays 3\"}",
+                   "\"output\":");
+  assert_reply_has(engine,
+                   "{\"id\":2,\"type\":\"command\",\"line\":\"cgp "
+                   "15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEINRST/ 0/0 "
+                   "0\"}",
+                   "\"output\":");
+  assert_reply_has(engine,
+                   "{\"id\":3,\"type\":\"command\",\"line\":\"nosuchcommand\"}",
+                   "\"error\":");
+  assert_reply_has(engine,
+                   "{\"id\":4,\"type\":\"command\",\"line\":\"gen\","
+                   "\"background\":true}",
+                   "\"started\":true");
+  char *status = NULL;
+  for (int poll_idx = 0; poll_idx < ENGINE_TEST_POLL_LIMIT; poll_idx++) {
+    status = engine_request(engine, "{\"id\":5,\"type\":\"commandStatus\"}");
+    if (has_substring(status, "\"running\":false")) {
+      break;
+    }
+    free(status);
+    status = NULL;
+    ctime_nap(0.05);
+  }
+  if (!status || !has_substring(status, "ANESTRI") ||
+      has_substring(status, "\"error\"")) {
+    log_fatal("the command's status lacks its moves: %s",
+              status ? status : "(none)");
+  }
+  free(status);
+  assert_reply_has(engine, "{\"id\":6,\"type\":\"commandStop\"}", "{\"id\":6}");
+  // The GUI's own game is untouched: a hello still answers.
+  assert_reply_has(engine, "{\"id\":7,\"type\":\"hello\"}", "\"protocol\":1");
+}
+
 void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
@@ -747,6 +1031,7 @@ void test_engine_dispatch(void) {
     test_engine_xs(engine);
     test_engine_pause(engine);
     test_engine_late_game_wordmap(engine);
+    test_engine_command(engine);
   } else {
     assert_reply_has(engine, "{\"id\":1,\"type\":\"hello\"}", "\"protocol\":1");
   }

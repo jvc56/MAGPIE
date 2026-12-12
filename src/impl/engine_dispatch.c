@@ -13,13 +13,13 @@
 #include "../def/game_history_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../ent/bag.h"
-#include "../ent/bai_result.h"
 #include "../ent/bit_rack.h"
 #include "../ent/board.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/heat_map.h"
 #include "../ent/inference_results.h"
 #include "../ent/klv.h"
 #include "../ent/kwg.h"
@@ -34,7 +34,9 @@
 #include "../ent/sim_results.h"
 #include "../ent/stats.h"
 #include "../ent/transposition_table.h"
+#include "../ent/validated_move.h"
 #include "../ent/wmp.h"
+#include "../ent/words.h"
 #include "../str/letter_distribution_string.h"
 #include "../str/move_string.h"
 #include "../str/rack_string.h"
@@ -49,11 +51,14 @@
 #include "endgame.h"
 #include "exec.h"
 #include "gameplay.h"
+#include "get_gcg.h"
+#include "move_gen_threats.h"
 #include "peg.h"
 #include "rack_info_table_maker.h"
 #include "wmp_maker.h"
 #include "xs_game.h"
 #include "xs_position.h"
+#include <inttypes.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -66,12 +71,16 @@ enum {
   // Snapshots of a running analysis come no closer together than this, however
   // often the relay polls.
   MAGPIE_ENGINE_SNAPSHOT_INTERVAL_NS = 200000000,
-  MAGPIE_ENGINE_MAX_GENERATE_COUNT = 1000,
+  // Enough for every move a rack has, which is how a client finds the rank
+  // of a move its list doesn't show.
+  MAGPIE_ENGINE_MAX_GENERATE_COUNT = 100000,
   MAGPIE_ENGINE_MAX_THREADS = 512,
   MAGPIE_ENGINE_MAX_PLIES = 50,
   MAGPIE_ENGINE_MAX_NUM_PLAYS = 1000,
   MAGPIE_ENGINE_MAX_RACK_LENGTH = 128,
   MAGPIE_ENGINE_DEFAULT_ENDGAME_LINES = 5,
+  // An analysis option's value is a plain word or number, no longer than this.
+  MAGPIE_ENGINE_MAX_OPTION_VALUE_LENGTH = 32,
   // A pre-endgame ranking lists no more plays than this.
   MAGPIE_ENGINE_MAX_PEG_ROWS = 30,
   // An inference lists no more leaves than this.
@@ -208,6 +217,10 @@ struct MagpieEngine {
   bool resume_unreported;
   int64_t last_snapshot_ns;
   int64_t started_ns;
+  // The time spent paused, which the analysis's elapsed time leaves out:
+  // the pauses ended, and when the current one began (0 when none).
+  int64_t paused_ns;
+  int64_t pause_started_ns;
   // An analyze request that came while an analysis ran: the running one is
   // stopped, and poll starts this one when it finishes.
   char *pending_analyze;
@@ -222,6 +235,10 @@ struct MagpieEngine {
   WordmapBuild *wordmap;
   // The last release check, running or finished, if any.
   ReleaseCheck *release_check;
+  // Command lines run as the command line program runs them (the command
+  // request), on a handle of their own, made on first use, so that they never
+  // touch the game or analysis the GUI shows.
+  Magpie *command;
 };
 
 void magpie_engine_process_setup(void) {
@@ -248,12 +265,16 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->pause_reported = false;
   engine->resume_unreported = false;
   engine->last_snapshot_ns = 0;
+  engine->started_ns = 0;
+  engine->paused_ns = 0;
+  engine->pause_started_ns = 0;
   engine->pending_analyze = NULL;
   engine->pending_id = 0;
   engine->queued_events = string_builder_create();
   engine->download = NULL;
   engine->wordmap = NULL;
   engine->release_check = NULL;
+  engine->command = NULL;
   return engine;
 }
 
@@ -315,6 +336,11 @@ void magpie_engine_destroy(MagpieEngine *engine) {
   data_download_destroy(engine->download);
   release_check_destroy(engine->release_check);
   wordmap_build_destroy(engine->wordmap);
+  if (engine->command) {
+    magpie_stop_current_command(engine->command);
+    magpie_await(engine->command);
+    magpie_destroy(engine->command);
+  }
   magpie_destroy(engine->analysis);
   browser_game_context_destroy(engine->game);
   free(engine->data_paths);
@@ -435,8 +461,33 @@ static void write_book_plays(StringBuilder *sb, const Config *config,
   json_write_array_end(sb);
 }
 
+// Writes "plies": for each ply of a simmed play's rollouts, from the reply to
+// it on, the mean score and the share of bingos (in percent).
+static void write_sim_play_plies(StringBuilder *sb, const SimmedPlay *play,
+                                 int num_plies, bool *first) {
+  json_write_array_start(sb, "plies", first);
+  for (int ply_idx = 0; ply_idx < num_plies; ply_idx++) {
+    if (ply_idx > 0) {
+      string_builder_add_char(sb, ',');
+    }
+    bool ply_first = true;
+    json_write_object_start(sb);
+    json_write_double_field(
+        sb, "score", stat_get_mean(simmed_play_get_score_stat(play, ply_idx)),
+        &ply_first);
+    json_write_double_field(
+        sb, "bingo",
+        stat_get_mean(simmed_play_get_bingo_stat(play, ply_idx)) * 100,
+        &ply_first);
+    json_write_object_end(sb);
+  }
+  json_write_array_end(sb);
+}
+
+// Writes a sim's plays, with "seconds" the time since the request: the sim's
+// own clock starts only once it samples, after it sets up.
 static void write_sim_plays(StringBuilder *sb, const Config *config,
-                            bool *first) {
+                            double seconds, bool *first) {
   const OpeningBookRecord *record = config_get_opening_book_record(config);
   if (record) {
     write_book_plays(sb, config, record, first);
@@ -446,10 +497,7 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
   json_write_int_field(sb, "iterations",
                        (int64_t)sim_results_get_iteration_count(sim_results),
                        first);
-  json_write_double_field(
-      sb, "seconds",
-      bai_result_get_elapsed_seconds(sim_results_get_bai_result(sim_results)),
-      first);
+  json_write_double_field(sb, "seconds", seconds, first);
   // How long the inference before the sim took, which a time limit that
   // counts it (-tliminfer) spends first.
   const InferenceResults *inference = config_get_inference_results(config);
@@ -464,6 +512,7 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
     const LetterDistribution *ld = config_get_ld(config);
     const Rack *rack = sim_results_get_rack(sim_results);
     const int count = sim_results_get_number_of_plays(sim_results);
+    const int num_plies = sim_results_get_num_plies(sim_results);
     for (int play_idx = 0; play_idx < count; play_idx++) {
       const SimmedPlay *play =
           sim_results_get_display_simmed_play(sim_results, play_idx);
@@ -487,6 +536,7 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
       json_write_int_field(sb, "rollouts",
                            (int64_t)simmed_play_get_num_rollouts(play),
                            &play_first);
+      write_sim_play_plies(sb, play, num_plies, &play_first);
       json_write_object_end(sb);
     }
     sim_results_unlock_display_infos(sim_results);
@@ -496,13 +546,20 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
 
 // Writes one line of an endgame: its value for the player to move, the moves
 // the exact search found ("exact" of them) and the greedy rest, each with its
-// player and score.
+// player and score, and "provisional" when the running search may still
+// change it.
 static void write_endgame_line(StringBuilder *sb, const PVLine *line,
-                               const Game *start, int value) {
+                               const Game *start, int value, int depth,
+                               bool provisional) {
   bool first = true;
   json_write_object_start(sb);
   json_write_int_field(sb, "value", value, &first);
   json_write_int_field(sb, "exact", line->negamax_depth, &first);
+  json_write_int_field(sb, "depth", depth, &first);
+  if (provisional) {
+    json_write_raw_key(sb, "provisional", &first);
+    string_builder_add_string(sb, "true");
+  }
   json_write_array_start(sb, "moves", &first);
   Game *game = game_duplicate(start);
   const LetterDistribution *ld = game_get_ld(game);
@@ -539,11 +596,31 @@ static void write_endgame_line(StringBuilder *sb, const PVLine *line,
   json_write_object_end(sb);
 }
 
-// Writes "depth", "seconds", "status" and "lines": while the solve runs, its
-// best line so far, extended from the transposition table; once it is done,
-// its best lines, best first.
+// The first move of a line, or INVALID_TINY_MOVE for an empty line.
+static uint64_t endgame_line_root(const PVLine *line) {
+  return line->num_moves > 0 ? line->moves[0].tiny_move : INVALID_TINY_MOVE;
+}
+
+// Whether a line starting with `root` is among the first `count` of `roots`.
+static bool endgame_root_listed(const uint64_t *roots, int count,
+                                uint64_t root) {
+  for (int root_idx = 0; root_idx < count; root_idx++) {
+    if (roots[root_idx] == root) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Writes "depth", "seconds" (the search's), "elapsed" (the analysis's, which
+// goes on while the lines after the best are solved), "status" and "lines":
+// while the search runs, its best line so far, extended from the
+// transposition table, then the rest of the ranking at the last depth
+// completed; once it is done, its best lines, best first, each as it is
+// solved, with the ranking's provisional lines after them until the analysis
+// ends (`final`).
 static void write_endgame_lines(StringBuilder *sb, const Config *config,
-                                bool *first) {
+                                double elapsed, bool final, bool *first) {
   EndgameResults *results = config_get_endgame_results(config);
   endgame_results_lock(results, ENDGAME_RESULT_DISPLAY);
   endgame_results_lock(results, ENDGAME_RESULT_BEST);
@@ -553,6 +630,7 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
   json_write_int_field(sb, "depth", depth, first);
   json_write_double_field(sb, "seconds",
                           endgame_results_get_seconds_elapsed(results), first);
+  json_write_double_field(sb, "elapsed", elapsed, first);
   const endgame_result_status_t status = endgame_results_get_status(results);
   json_write_string_field(sb, "status",
                           status == ENDGAME_RESULT_STATUS_FINISHED ? "finished"
@@ -570,10 +648,19 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
         endgame_results_get_value(results, ENDGAME_RESULT_ACTUAL);
     endgame_results_unlock(results, ENDGAME_RESULT_ACTUAL);
     json_write_raw_key(sb, "played", first);
-    write_endgame_line(sb, &actual, start, actual_value);
+    write_endgame_line(sb, &actual, start, actual_value, depth, false);
   }
   json_write_array_start(sb, "lines", first);
   if (depth >= 0 && start) {
+    int wanted = config_get_endgame_top_k(config);
+    if (wanted < 1) {
+      wanted = 1;
+    }
+    if (wanted > MAX_ENDGAME_DISPLAY_PVS) {
+      wanted = MAX_ENDGAME_DISPLAY_PVS;
+    }
+    uint64_t roots[MAX_ENDGAME_DISPLAY_PVS];
+    int written = 0;
     const int line_count = endgame_results_get_num_pvs(results);
     if (line_count == 0) {
       PVLine line =
@@ -584,14 +671,39 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
                             endgame_results_get_max_depth(results));
       write_endgame_line(
           sb, &line, start,
-          endgame_results_get_value(results, ENDGAME_RESULT_DISPLAY));
+          endgame_results_get_value(results, ENDGAME_RESULT_DISPLAY), depth,
+          true);
+      roots[written++] = endgame_line_root(&line);
     }
-    for (int line_idx = 0; line_idx < line_count; line_idx++) {
-      if (line_idx > 0) {
+    for (int line_idx = 0; line_idx < line_count && written < wanted;
+         line_idx++) {
+      if (written > 0) {
         string_builder_add_char(sb, ',');
       }
       const PVLine *line = endgame_results_get_multi_pvline(results, line_idx);
-      write_endgame_line(sb, line, start, line->score);
+      write_endgame_line(sb, line, start, line->score, depth, false);
+      roots[written++] = endgame_line_root(line);
+    }
+    if (!final) {
+      endgame_results_lock(results, ENDGAME_RESULT_BEST);
+      const int ranked_count = endgame_results_get_num_ranked_pvs(results);
+      const int ranked_depth = endgame_results_get_ranked_depth(results);
+      for (int line_idx = 0; line_idx < ranked_count && written < wanted;
+           line_idx++) {
+        const PVLine *line =
+            endgame_results_get_ranked_pvline(results, line_idx);
+        const uint64_t root = endgame_line_root(line);
+        if (root == INVALID_TINY_MOVE ||
+            endgame_root_listed(roots, written, root)) {
+          continue;
+        }
+        if (written > 0) {
+          string_builder_add_char(sb, ',');
+        }
+        write_endgame_line(sb, line, start, line->score, ranked_depth, true);
+        roots[written++] = root;
+      }
+      endgame_results_unlock(results, ENDGAME_RESULT_BEST);
     }
   }
   endgame_results_unlock(results, ENDGAME_RESULT_DISPLAY);
@@ -1242,6 +1354,36 @@ static void request_gcg_header(const JsonValue *request, StringBuilder *reply,
   free(lexicon);
 }
 
+// "fetchGcg" {source} -> {gcg}: a game's GCG from where the command line's
+// `load` takes one: a cross-tables or woogles.io game id or URL, a GCG's URL,
+// or a file. It waits for the download, which wasm builds cannot make.
+static void request_fetch_gcg(const JsonValue *request, StringBuilder *reply,
+                              int64_t id) {
+  const char *source = string_or_empty(request, "source");
+  if (!*source) {
+    write_error_reply(reply, id, "Fetching a GCG needs a source.");
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  GetGCGArgs args = {.source_identifier = source};
+  GetGCGResult result = {0};
+  get_gcg(&args, &result, errors);
+  if (!error_stack_is_empty(errors)) {
+    char *message = error_stack_get_string_and_reset(errors);
+    write_error_reply(reply, id, message);
+    free(message);
+  } else {
+    bool first = true;
+    json_write_object_start(reply);
+    json_write_int_field(reply, "id", id, &first);
+    json_write_string_field(reply, "gcg",
+                            result.gcg_string ? result.gcg_string : "", &first);
+    json_write_object_end(reply);
+  }
+  get_gcg_reset_result(&result);
+  error_stack_destroy(errors);
+}
+
 // Moves the configuration, whose game history holds a parsed GCG, to the
 // position before event `event_index`, with `rack` on turn when one is given.
 static void position_at_event(Config *config, int event_index, const char *rack,
@@ -1261,6 +1403,64 @@ static void position_at_event(Config *config, int event_index, const char *rack,
   }
   free(rack_command);
   free(goto_command);
+}
+
+// The move a generate request typed ("move"), as the GUI lists it: its
+// fields and the phonies it forms ("typed":{...,"phonies":[...]}), or
+// "typedError" when it isn't a move here. A phony is allowed, as a play
+// committed with one is.
+static void write_typed_move(StringBuilder *reply, const Config *config,
+                             const char *typed, const Board *board,
+                             const Rack *rack, const LetterDistribution *ld,
+                             bool *first) {
+  const Game *game = config_get_game(config);
+  ErrorStack *errors = error_stack_create();
+  ValidatedMoves *vms = validated_moves_create(
+      game, game_get_player_on_turn_index(game), typed, true, true, errors);
+  if (!error_stack_is_empty(errors) ||
+      validated_moves_get_number_of_moves(vms) != 1) {
+    char *message = error_stack_is_empty(errors)
+                        ? string_duplicate("Type one move.")
+                        : error_stack_get_string_and_reset(errors);
+    json_write_string_field(reply, "typedError", message, first);
+    free(message);
+  } else {
+    const Move *move = validated_moves_get_move(vms, 0);
+    json_write_raw_key(reply, "typed", first);
+    bool typed_first = true;
+    json_write_object_start(reply);
+    write_move_fields(reply, move, board, rack, ld, &typed_first);
+    json_write_array_start(reply, "phonies", &typed_first);
+    if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+      const FormedWords *words = validated_moves_get_formed_words(vms, 0);
+      StringBuilder *word = string_builder_create();
+      bool any = false;
+      for (int word_idx = 0; word_idx < formed_words_get_num_words(words);
+           word_idx++) {
+        if (formed_words_get_word_valid(words, word_idx)) {
+          continue;
+        }
+        if (any) {
+          string_builder_add_char(reply, ',');
+        }
+        any = true;
+        string_builder_clear(word);
+        for (int letter_idx = 0;
+             letter_idx < formed_words_get_word_length(words, word_idx);
+             letter_idx++) {
+          string_builder_add_user_visible_letter(
+              word, ld,
+              formed_words_get_word_letter(words, word_idx, letter_idx));
+        }
+        json_write_quoted(reply, string_builder_peek(word));
+      }
+      string_builder_destroy(word);
+    }
+    json_write_array_end(reply);
+    json_write_object_end(reply);
+  }
+  validated_moves_destroy(vms);
+  error_stack_destroy(errors);
 }
 
 static void request_generate(MagpieEngine *engine, const JsonValue *request,
@@ -1333,7 +1533,84 @@ static void request_generate(MagpieEngine *engine, const JsonValue *request,
     json_write_object_end(reply);
   }
   json_write_array_end(reply);
+  const char *typed = string_or_empty(request, "move");
+  if (*typed) {
+    write_typed_move(reply, config, typed, board, rack_in_play, ld, &first);
+  }
   json_write_object_end(reply);
+}
+
+// The opponent's highest-scoring plays on the board at eventIndex, from the
+// tiles the player on turn can't see (their rack is the rack given, else the
+// one the record holds), as many as count: the command line's threats.
+static void request_threats(MagpieEngine *engine, const JsonValue *request,
+                            StringBuilder *reply, int64_t id) {
+  const char *lexicon = string_or_empty(request, "lexicon");
+  const char *rack = string_or_empty(request, "rack");
+  const int count = json_get_int_or(request, "count", 15);
+  if (!lexicon_name_is_safe(lexicon) || !rack_text_is_safe(rack) || count < 1 ||
+      count > MAGPIE_ENGINE_MAX_GENERATE_COUNT) {
+    write_error_reply(reply, id, "Invalid lexicon, rack or move count.");
+    return;
+  }
+  char *imported = browser_game_context_action(
+      engine->game, string_or_empty(request, "gcg"), lexicon, 0, "", "", "",
+      BROWSER_GAME_IMPORT, "", 0, 0, 0);
+  if (has_prefix("{\"error\":", imported)) {
+    string_builder_add_formatted_string(reply, "{\"id\":%lld,\"result\":%s}",
+                                        (long long)id, imported);
+    free(imported);
+    return;
+  }
+  free(imported);
+  Config *config = browser_game_context_get_config(engine->game);
+  ErrorStack *errors = error_stack_create();
+  position_at_event(config, json_get_int_or(request, "eventIndex", 0), rack,
+                    errors);
+  const Game *game = config_get_game(config);
+  if (error_stack_is_empty(errors) &&
+      game_get_variant(game) != GAME_VARIANT_CLASSIC) {
+    error_stack_push(errors, ERROR_STATUS_THREATS_UNSUPPORTED_GAME,
+                     string_duplicate("Threats are found only for the classic "
+                                      "game."));
+  }
+  if (!error_stack_is_empty(errors)) {
+    char *message = error_stack_get_string_and_reset(errors);
+    write_error_reply(reply, id, message);
+    free(message);
+    error_stack_destroy(errors);
+    return;
+  }
+  error_stack_destroy(errors);
+  Rack unseen;
+  threats_get_unseen_tiles(game, &unseen);
+  // The opponent's rack as the record knows it: the tiles of it that are
+  // known, which every threat leaves room for.
+  Rack known;
+  rack_copy(&known, player_get_rack(game_get_player(
+                        game, 1 - game_get_player_on_turn_index(game))));
+  MoveList *threats = move_list_create(count);
+  generate_threats(game, &unseen, &known, threats);
+  const Board *board = game_get_board(game);
+  const LetterDistribution *ld = config_get_ld(config);
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_array_start(reply, "moves", &first);
+  const int move_count = move_list_get_count(threats);
+  for (int move_idx = 0; move_idx < move_count; move_idx++) {
+    if (move_idx > 0) {
+      string_builder_add_char(reply, ',');
+    }
+    bool move_first = true;
+    json_write_object_start(reply);
+    write_move_fields(reply, move_list_get_move(threats, move_idx), board, NULL,
+                      ld, &move_first);
+    json_write_object_end(reply);
+  }
+  json_write_array_end(reply);
+  json_write_object_end(reply);
+  move_list_destroy(threats);
 }
 
 static bool analysis_is_running(const MagpieEngine *engine) {
@@ -1373,15 +1650,22 @@ static void queue_unstarted_event(MagpieEngine *engine, int64_t id,
   json_write_object_end(sb);
 }
 
-// "peg leaves1 8D.RETAINS": the default candidate set, with the played move
-// added and kept through every stage. PEG writes a move's coordinate and
-// tiles with a period between them.
-static char *peg_command_protecting(const char *played) {
-  char *period_form = string_duplicate(played);
-  char *space = strchr(period_form, ' ');
-  if (space) {
-    *space = '.';
+// The moves, "8D WORD,11J MEH", as the endgame and PEG commands take them:
+// each move's coordinate and tiles with a period between them.
+static char *moves_in_period_form(const char *moves) {
+  char *period_form = string_duplicate(moves);
+  for (char *cursor = period_form; *cursor; cursor++) {
+    if (*cursor == ' ') {
+      *cursor = '.';
+    }
   }
+  return period_form;
+}
+
+// "peg leaves1 8D.RETAINS": the default candidate set, with the played move
+// added and kept through every stage.
+static char *peg_command_protecting(const char *played) {
+  char *period_form = moves_in_period_form(played);
   char *command = get_formatted_string("peg leaves1 %s", period_form);
   free(period_form);
   return command;
@@ -1520,6 +1804,122 @@ static bool releases_late_game_wordmap(const MagpieEngine *engine,
              MAGPIE_ENGINE_LATE_GAME_BAG_TILES;
 }
 
+// The MAGPIE settings an analysis request may carry in "options"
+// (EngineOptions in api/magpie-types), and the kinds of analysis that take
+// each: the ones the GUI shows (gui/SETTINGS.md). The settings this file sets
+// itself are not among them.
+typedef struct AnalysisOption {
+  const char *name;
+  bool sim;
+  bool endgame;
+  bool peg;
+  bool infer;
+} AnalysisOption;
+
+static const AnalysisOption analysis_options[] = {
+    {"sr", true, false, false, false},
+    {"scondition", true, false, false, false},
+    {"minplayiterations", true, false, false, false},
+    {"sfinish", true, false, false, false},
+    {"lamc", true, false, false, false},
+    {"rlamc", true, false, false, false},
+    {"rlamcdepth", true, false, false, false},
+    {"rlamcplies", true, false, false, false},
+    {"rlamcpeg", true, false, false, false},
+    {"rlamccache", true, false, false, false},
+    {"rlamcsamples", true, false, false, false},
+    {"rlamchorizon", true, false, false, false},
+    {"rlamcfinish", true, false, false, false},
+    {"rlamcpool", true, false, false, false},
+    {"rlamcrounds", true, false, false, false},
+    {"rlamcsearch", true, false, false, false},
+    {"rlamck", true, false, false, false},
+    {"rlamcmargin", true, false, false, false},
+    {"cutoff", true, false, false, false},
+    {"imargin", true, false, false, true},
+    {"icarry", true, false, false, true},
+    {"isteer", true, false, false, true},
+    {"isteerracks", true, false, false, true},
+    {"isteerrollouts", true, false, false, true},
+    {"isteerbag", true, false, false, true},
+    {"ttfraction", false, true, true, false},
+    {"pegplies", false, false, true, false},
+    {"pegpess", false, false, true, false},
+    {"pegnested", false, false, true, false},
+};
+
+static bool analysis_option_is_allowed(const char *name, analysis_kind_t kind) {
+  for (size_t option_idx = 0;
+       option_idx < sizeof(analysis_options) / sizeof(analysis_options[0]);
+       option_idx++) {
+    const AnalysisOption *option = &analysis_options[option_idx];
+    if (strings_equal(name, option->name)) {
+      switch (kind) {
+      case ANALYSIS_KIND_SIM:
+        return option->sim;
+      case ANALYSIS_KIND_ENDGAME:
+        return option->endgame;
+      case ANALYSIS_KIND_PEG:
+        return option->peg;
+      case ANALYSIS_KIND_INFER:
+        return option->infer;
+      default:
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+// Whether `value` is a plain word or number, or a comma-separated list of
+// them (RLAMC's settings take a value per level): letters, digits, '.', '-'
+// and ','.
+static bool option_value_is_plain(const char *value) {
+  const size_t length = strlen(value);
+  if (length == 0 || length > MAGPIE_ENGINE_MAX_OPTION_VALUE_LENGTH) {
+    return false;
+  }
+  for (size_t char_idx = 0; char_idx < length; char_idx++) {
+    const char character = value[char_idx];
+    const bool plain = (character >= 'a' && character <= 'z') ||
+                       (character >= 'A' && character <= 'Z') ||
+                       (character >= '0' && character <= '9') ||
+                       character == '.' || character == '-' || character == ',';
+    if (!plain) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The request's "options" as `set` arguments (" -name value" each), or NULL
+// when one isn't allowed for `kind` or its value isn't plain. An absent or
+// null "options" gives an empty string.
+static char *analysis_option_arguments(const JsonValue *request,
+                                       analysis_kind_t kind) {
+  const JsonValue *options = json_object_get(request, "options");
+  StringBuilder *sb = string_builder_create();
+  if (!options || json_is_null(options)) {
+    return string_builder_dump_and_destroy(sb, NULL);
+  }
+  if (!json_is_object(options)) {
+    string_builder_destroy(sb);
+    return NULL;
+  }
+  const int count = json_object_size(options);
+  for (int option_idx = 0; option_idx < count; option_idx++) {
+    const char *name = json_object_key_at(options, option_idx);
+    const char *value = name ? json_get_string_or_null(options, name) : NULL;
+    if (!name || !value || !analysis_option_is_allowed(name, kind) ||
+        !option_value_is_plain(value)) {
+      string_builder_destroy(sb);
+      return NULL;
+    }
+    string_builder_add_formatted_string(sb, " -%s %s", name, value);
+  }
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
 static void request_analyze(MagpieEngine *engine, const JsonValue *request,
                             const char *request_json, StringBuilder *reply,
                             int64_t id) {
@@ -1568,26 +1968,38 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   bool moves_valid = played_move_is_safe(played);
   free(joined_moves(request, "moves", NULL, &moves_valid));
   free(joined_moves(request, "keep", NULL, &moves_valid));
+  char *option_arguments = analysis_option_arguments(request, kind);
+  if (!option_arguments) {
+    write_error_reply(reply, id, "An analysis setting isn't allowed.");
+    return;
+  }
   if (kind == ANALYSIS_KIND_NONE || !lexicon_name_is_safe(lexicon) ||
       !rack_text_is_safe(rack) || !moves_valid || plies < 1 ||
       plies > max_plies || num_plays < 1 ||
       num_plays > MAGPIE_ENGINE_MAX_NUM_PLAYS || lines < 1 ||
       lines > MAX_ENDGAME_DISPLAY_PVS || iterations < 0 || seconds < 0 ||
       seed < 0) {
+    free(option_arguments);
     write_error_reply(reply, id, "Invalid analysis request.");
     return;
   }
   free(magpie_get_and_clear_error(engine->analysis));
   const char *wordmap = analysis_wordmap_setting(engine, lexicon);
+  // The census steers a sim only when the sim's rollouts pay for its
+  // tables (auto): built for every candidate, they can take longer than a
+  // short sim itself, before it samples at all.
   char *settings = get_formatted_string(
       "set -lex %s -wmp %s -rit %s -pegadjust auto -inftemps auto -threads %d "
-      "-sinfer %s -scensus %s -tliminfer %s",
+      "-sinfer %s -scensus %s -tliminfer %s -useheatmap %s",
       lexicon, wordmap, engine->rit, engine->threads,
       json_get_bool_or(request, "inference", engine->inference) ? "true"
                                                                 : "false",
-      engine->census ? "true" : "false",
+      engine->census ? "auto" : "false",
       json_get_bool_or(request, "timeLimitIncludesInference", false) ? "true"
-                                                                     : "false");
+                                                                     : "false",
+      kind == ANALYSIS_KIND_SIM && json_get_bool_or(request, "heatMap", false)
+          ? "true"
+          : "false");
   if (peg) {
     // Outcomes kept (the default) give each move's draw outcomes and the
     // checkpoint a resumed solve carries on from.
@@ -1624,9 +2036,24 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   const cmd_exit_code set_result = magpie_run_sync(engine->analysis, settings);
   free(settings);
   if (set_result != MAGPIE_SUCCESS) {
+    free(option_arguments);
     reply_with_handle_error(engine, reply, id, "Could not load the lexicon.");
     return;
   }
+  // The request's own settings, set apart so a bad value says so.
+  if (*option_arguments) {
+    char *set_options = get_formatted_string("set%s", option_arguments);
+    const cmd_exit_code options_result =
+        magpie_run_sync(engine->analysis, set_options);
+    free(set_options);
+    if (options_result != MAGPIE_SUCCESS) {
+      free(option_arguments);
+      reply_with_handle_error(engine, reply, id,
+                              "An analysis setting isn't valid.");
+      return;
+    }
+  }
+  free(option_arguments);
   ErrorStack *errors = error_stack_create();
   load_analysis_position(config, request, rack, infer, errors);
   if (error_stack_is_empty(errors) &&
@@ -1654,19 +2081,30 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
       (long long)(iterations > 0 ? iterations : unlimited_sim_iterations);
   switch (kind) {
   case ANALYSIS_KIND_ENDGAME:
-    command = *played ? get_formatted_string("endgame %s", played)
-                      : string_duplicate("endgame");
-    break;
-  case ANALYSIS_KIND_PEG:
-    // A resumed solve carries on from the last one's checkpoint, with its
-    // candidates; it needs that solve's position.
-    if (json_get_bool_or(request, "resume", false)) {
+  case ANALYSIS_KIND_PEG: {
+    // Over `moves` when given: the solve ranks only those.
+    char *moves = joined_moves(request, "moves", NULL, &moves_valid);
+    if (kind == ANALYSIS_KIND_PEG &&
+        json_get_bool_or(request, "resume", false)) {
+      // A resumed solve carries on from the last one's checkpoint, with its
+      // candidates; it needs that solve's position.
       command = string_duplicate("peg resume");
-    } else {
+    } else if (*moves) {
+      char *period_form = moves_in_period_form(moves);
+      command = get_formatted_string(
+          "%s only %s", kind == ANALYSIS_KIND_PEG ? "peg" : "endgame",
+          period_form);
+      free(period_form);
+    } else if (kind == ANALYSIS_KIND_PEG) {
       command =
           *played ? peg_command_protecting(played) : string_duplicate("peg");
+    } else {
+      command = *played ? get_formatted_string("endgame %s", played)
+                        : string_duplicate("endgame");
     }
+    free(moves);
     break;
+  }
   case ANALYSIS_KIND_INFER:
     command = string_duplicate("infer");
     break;
@@ -1699,6 +2137,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   engine->resume_unreported = false;
   engine->last_snapshot_ns = ctimer_monotonic_ns();
   engine->started_ns = engine->last_snapshot_ns;
+  engine->paused_ns = 0;
+  engine->pause_started_ns = 0;
   bool first = true;
   json_write_object_start(reply);
   json_write_int_field(reply, "id", id, &first);
@@ -1726,6 +2166,102 @@ static void request_stop(MagpieEngine *engine, StringBuilder *reply,
 // One move's draw outcomes from the last pre-endgame solve (kept unless it
 // ran with outcomes off): {depth, rows: [drawn, remaining, weight, margin,
 // pv]}, or null.
+// Writes one heat map's counts of a type, row by row.
+static void write_heat_map_counts(StringBuilder *sb, const char *name,
+                                  const HeatMap *heat_map, heat_map_t type,
+                                  bool *first) {
+  json_write_array_start(sb, name, first);
+  for (int row = 0; row < BOARD_DIM; row++) {
+    for (int col = 0; col < BOARD_DIM; col++) {
+      if (row > 0 || col > 0) {
+        string_builder_add_char(sb, ',');
+      }
+      string_builder_add_formatted_string(
+          sb, "%" PRIu64, heat_map_get_count(heat_map, row, col, type));
+    }
+  }
+  json_write_array_end(sb);
+}
+
+// A sim play's heat maps: for each ply of its rollouts, how often a move
+// put a tile on each square ("all") and how often a bingo did ("bingo"),
+// BOARD_DIM * BOARD_DIM counts row by row. Null when the sim kept none
+// (useheatmap off), or for a move the sim has no play for. It reads the sim
+// as the poll does, while it runs.
+static void request_heat_map(const MagpieEngine *engine,
+                             const JsonValue *request, StringBuilder *reply,
+                             int64_t id) {
+  const char *ucgi = string_or_empty(request, "move");
+  Config *config = cmd_api_get_config(engine->analysis);
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_raw_key(reply, "heatMap", &first);
+  SimResults *sim_results = config ? config_get_sim_results(config) : NULL;
+  if (!sim_results || config_get_opening_book_record(config) ||
+      !sim_results_lock_and_sort_display_simmed_plays(sim_results)) {
+    string_builder_add_string(reply, "null");
+    json_write_object_end(reply);
+    return;
+  }
+  const Board *board = game_get_board(config_get_game(config));
+  const LetterDistribution *ld = config_get_ld(config);
+  const int count = sim_results_get_number_of_plays(sim_results);
+  const int num_plies = sim_results_get_num_plies(sim_results);
+  StringBuilder *text = string_builder_create();
+  SimmedPlay *found = NULL;
+  for (int play_idx = 0; play_idx < count && !found; play_idx++) {
+    const SimmedPlay *display =
+        sim_results_get_display_simmed_play(sim_results, play_idx);
+    string_builder_clear(text);
+    string_builder_add_ucgi_move(text, simmed_play_get_move(display), board,
+                                 ld);
+    if (strings_equal(string_builder_peek(text), ucgi)) {
+      // The display copies keep no heat maps; the sim's own play does.
+      found = sim_results_get_simmed_play(
+          sim_results, simmed_play_get_play_index_by_sort_type(display));
+    }
+  }
+  string_builder_destroy(text);
+  HeatMap *heat_map = heat_map_create();
+  bool written = false;
+  for (int ply_idx = 0; found && ply_idx < num_plies; ply_idx++) {
+    uint64_t moves = 0;
+    if (!simmed_play_copy_heat_map(found, ply_idx, heat_map, &moves)) {
+      break;
+    }
+    if (!written) {
+      bool map_first = true;
+      json_write_object_start(reply);
+      json_write_int_field(reply, "dim", BOARD_DIM, &map_first);
+      json_write_int_field(reply, "rollouts",
+                           (int64_t)simmed_play_get_num_rollouts(found),
+                           &map_first);
+      json_write_raw_key(reply, "plies", &map_first);
+      string_builder_add_char(reply, '[');
+      written = true;
+    } else {
+      string_builder_add_char(reply, ',');
+    }
+    bool ply_first = true;
+    json_write_object_start(reply);
+    json_write_int_field(reply, "moves", (int64_t)moves, &ply_first);
+    write_heat_map_counts(reply, "all", heat_map, HEAT_MAP_TYPE_ALL,
+                          &ply_first);
+    write_heat_map_counts(reply, "bingo", heat_map, HEAT_MAP_TYPE_BINGO,
+                          &ply_first);
+    json_write_object_end(reply);
+  }
+  sim_results_unlock_display_infos(sim_results);
+  heat_map_destroy(heat_map);
+  if (written) {
+    string_builder_add_string(reply, "]}");
+  } else {
+    string_builder_add_string(reply, "null");
+  }
+  json_write_object_end(reply);
+}
+
 static void request_peg_outcomes(MagpieEngine *engine, const JsonValue *request,
                                  StringBuilder *reply, int64_t id) {
   char *outcomes = magpie_get_peg_outcomes(engine->analysis,
@@ -2271,15 +2807,33 @@ static void request_cancel_wordmap(const MagpieEngine *engine,
   json_write_object_end(reply);
 }
 
+// How long the running analysis has run, its pauses left out.
+static double analysis_seconds(const MagpieEngine *engine) {
+  const int64_t now_ns = ctimer_monotonic_ns();
+  int64_t paused_ns = engine->paused_ns;
+  if (engine->pause_started_ns != 0) {
+    paused_ns += now_ns - engine->pause_started_ns;
+  }
+  return (double)(now_ns - engine->started_ns - paused_ns) / 1e9;
+}
+
 static void request_pause(MagpieEngine *engine, const JsonValue *request,
                           StringBuilder *reply, int64_t id) {
   const bool pause = json_get_bool_or(request, "paused", true);
   const bool paused = analysis_is_running(engine) &&
                       magpie_set_search_paused(engine->analysis, pause);
   if (paused) {
+    const int64_t now_ns = ctimer_monotonic_ns();
     if (pause) {
       engine->pause_requested = true;
+      if (engine->pause_started_ns == 0) {
+        engine->pause_started_ns = now_ns;
+      }
     } else {
+      if (engine->pause_started_ns != 0) {
+        engine->paused_ns += now_ns - engine->pause_started_ns;
+        engine->pause_started_ns = 0;
+      }
       // A resume before the pause was reported cancels it unseen.
       engine->resume_unreported = engine->pause_reported;
       engine->pause_requested = false;
@@ -2291,6 +2845,100 @@ static void request_pause(MagpieEngine *engine, const JsonValue *request,
   json_write_int_field(reply, "id", id, &first);
   json_write_raw_key(reply, "paused", &first);
   string_builder_add_string(reply, paused ? "true" : "false");
+  json_write_object_end(reply);
+}
+
+// --- Command lines -------------------------------------------------------
+
+static bool command_is_running(const MagpieEngine *engine) {
+  return engine->command && magpie_get_thread_status(engine->command) ==
+                                MAGPIE_THREAD_STATUS_STARTED;
+}
+
+// Writes a finished command's output, as the command line prints it, and its
+// error, if any.
+static void write_command_result(MagpieEngine *engine, StringBuilder *reply,
+                                 cmd_exit_code code, bool *first) {
+  char *output = magpie_get_last_command_output(engine->command);
+  json_write_string_field(reply, "output", output ? output : "", first);
+  free(output);
+  char *error = magpie_get_and_clear_error(engine->command);
+  if (code != MAGPIE_SUCCESS || (error && error[0] != '\0')) {
+    json_write_string_field(
+        reply, "error",
+        error && error[0] != '\0' ? error : "The command did not run.", first);
+  }
+  free(error);
+}
+
+static void request_command(MagpieEngine *engine, const JsonValue *request,
+                            StringBuilder *reply, int64_t id) {
+  if (command_is_running(engine)) {
+    write_error_reply(reply, id, "A command is running.");
+    return;
+  }
+  if (!engine->command) {
+    // Without the word map and rack info table, which the analysis handle
+    // may hold already: a second copy of the rack info table alone is
+    // 1.9 GB. A command can still turn them on.
+    engine->command =
+        magpie_create_with_options(engine->data_paths, NULL, false);
+  }
+  magpie_await(engine->command);
+  const char *line = string_or_empty(request, "line");
+  const bool background = json_get_bool_or(request, "background", false);
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  if (background) {
+    const cmd_exit_code code =
+        magpie_run_async_human_readable(engine->command, line);
+    json_write_raw_key(reply, "started", &first);
+    string_builder_add_string(reply, code == MAGPIE_SUCCESS ? "true" : "false");
+    if (code != MAGPIE_SUCCESS) {
+      char *error = magpie_get_and_clear_error(engine->command);
+      json_write_string_field(
+          reply, "error",
+          error && error[0] != '\0' ? error : "The command did not start.",
+          &first);
+      free(error);
+    }
+  } else {
+    const cmd_exit_code code =
+        magpie_run_sync_human_readable(engine->command, line);
+    write_command_result(engine, reply, code, &first);
+  }
+  json_write_object_end(reply);
+}
+
+static void request_command_status(MagpieEngine *engine, StringBuilder *reply,
+                                   int64_t id) {
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  const bool running = command_is_running(engine);
+  json_write_raw_key(reply, "running", &first);
+  string_builder_add_string(reply, running ? "true" : "false");
+  if (engine->command) {
+    char *status = magpie_get_last_command_status_message(engine->command);
+    json_write_string_field(reply, "status", status ? status : "", &first);
+    free(status);
+    if (!running) {
+      const cmd_exit_code code = magpie_await(engine->command);
+      write_command_result(engine, reply, code, &first);
+    }
+  }
+  json_write_object_end(reply);
+}
+
+static void request_command_stop(const MagpieEngine *engine,
+                                 StringBuilder *reply, int64_t id) {
+  if (command_is_running(engine)) {
+    magpie_stop_current_command(engine->command);
+  }
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
   json_write_object_end(reply);
 }
 
@@ -2324,14 +2972,20 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_game(engine, request, reply, id);
     } else if (strings_equal(type, "gcgHeader")) {
       request_gcg_header(request, reply, id);
+    } else if (strings_equal(type, "fetchGcg")) {
+      request_fetch_gcg(request, reply, id);
     } else if (strings_equal(type, "generate")) {
       request_generate(engine, request, reply, id);
+    } else if (strings_equal(type, "threats")) {
+      request_threats(engine, request, reply, id);
     } else if (strings_equal(type, "analyze")) {
       request_analyze(engine, request, request_json, reply, id);
     } else if (strings_equal(type, "stop")) {
       request_stop(engine, reply, id);
     } else if (strings_equal(type, "pause")) {
       request_pause(engine, request, reply, id);
+    } else if (strings_equal(type, "heatMap")) {
+      request_heat_map(engine, request, reply, id);
     } else if (strings_equal(type, "pegOutcomes")) {
       request_peg_outcomes(engine, request, reply, id);
     } else if (strings_equal(type, "xs")) {
@@ -2348,6 +3002,12 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_wordmap_status(engine, reply, id);
     } else if (strings_equal(type, "cancelWordmap")) {
       request_cancel_wordmap(engine, reply, id);
+    } else if (strings_equal(type, "command")) {
+      request_command(engine, request, reply, id);
+    } else if (strings_equal(type, "commandStatus")) {
+      request_command_status(engine, reply, id);
+    } else if (strings_equal(type, "commandStop")) {
+      request_command_stop(engine, reply, id);
     } else {
       write_error_reply(reply, id, "Unknown request type.");
     }
@@ -2374,20 +3034,18 @@ static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
   Config *config = cmd_api_get_config(engine->analysis);
   switch (engine->analysis_kind) {
   case ANALYSIS_KIND_ENDGAME:
-    write_endgame_lines(sb, config, &first);
+    write_endgame_lines(sb, config, analysis_seconds(engine),
+                        strings_equal(event, "finished"), &first);
     break;
   case ANALYSIS_KIND_INFER:
-    write_inference(sb, config,
-                    (double)(ctimer_monotonic_ns() - engine->started_ns) / 1e9,
+    write_inference(sb, config, analysis_seconds(engine),
                     strings_equal(event, "finished"), &first);
     break;
   case ANALYSIS_KIND_PEG:
-    write_peg_plays(sb, config,
-                    (double)(ctimer_monotonic_ns() - engine->started_ns) / 1e9,
-                    &first);
+    write_peg_plays(sb, config, analysis_seconds(engine), &first);
     break;
   default:
-    write_sim_plays(sb, config, &first);
+    write_sim_plays(sb, config, analysis_seconds(engine), &first);
     break;
   }
 }
