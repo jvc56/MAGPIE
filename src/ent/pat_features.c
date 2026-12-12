@@ -751,6 +751,17 @@ void pat_scan_unit(const Square *lanes, const LetterDistribution *ld,
           lane, idx, pat_overlay_if_covering(overlay, &reach, idx), square_row,
           square_col);
       if (letter != ALPHABET_EMPTY_SQUARE_MARKER) {
+        // Outside the triple-word channels only the tile scores matter,
+        // unless the caller also needs extension letters for leave credit.
+        // All tiles in the run share a bin since none uses an empty square.
+        if (!full_channels && !hook_letters_out) {
+          if (!get_is_blanked(letter)) {
+            features[float_score_base + empties_used - 1] +=
+                pat_letter_points(ld, letter);
+          }
+          idx += side;
+          continue;
+        }
         // A run of tiles: floater (playthrough) access. The run costs the
         // opponent no tiles, so the whole run shares the bin of the empty
         // span between it and the TWS square.
@@ -901,17 +912,23 @@ void pat_scan_unit(const Square *lanes, const LetterDistribution *ld,
         span_floater_flex += run_flex;
         continue;
       }
-      const PATCrossInfo info =
-          pat_cross_info(square_cache, lane_index, lane, idx, dir,
-                         pat_overlay_if_beside(overlay, &reach, idx),
-                         square_row, square_col, unseen_counts, hook_score_ld,
-                         want_score_exposure, premium_word_multiplier);
-      if (info.dead) {
-        break;
-      }
       empties_used++;
       if (empties_used > max_reach) {
         break;
+      }
+      // An unrestricted square with no adjacent play has no hook or
+      // exposure. Skip even the cache lookup on these common squares.
+      const PATMoveOverlay *beside =
+          pat_overlay_if_beside(overlay, &reach, idx);
+      PATCrossInfo info = {0};
+      if (beside || square_get_cross_set(&lane[idx]) != TRIVIAL_CROSS_SET) {
+        info =
+            pat_cross_info(square_cache, lane_index, lane, idx, dir, beside,
+                           square_row, square_col, unseen_counts, hook_score_ld,
+                           want_score_exposure, premium_word_multiplier);
+        if (info.dead) {
+          break;
+        }
       }
       if (full_channels && bonus_square_get_word_multiplier(
                                square_get_bonus_square(&lane[idx])) == 3) {

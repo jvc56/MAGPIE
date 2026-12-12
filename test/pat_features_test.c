@@ -1,5 +1,7 @@
 #include "pat_features_test.h"
 
+#include "../src/def/board_defs.h"
+#include "../src/def/letter_distribution_defs.h"
 #include "../src/def/pat_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/ent/board.h"
@@ -63,6 +65,36 @@ static void test_pat_features_q_board(void) {
   config_destroy(config);
 }
 
+// From D1 the run CaT costs no extra rack tiles. Its blank scores zero,
+// and the empty H1 puts the Z in the next bin. Asking for hook letters
+// requires the full run scan but must give the same features and extent.
+static void test_pat_dls_run(void) {
+  Config *config = config_create_or_die("set -lex CSW21");
+  load_and_exec_config_or_die(
+      config, "cgp 4CaT1Z6/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0");
+  const Game *game = config_get_game(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  const Square *lanes = board_get_readonly_lanes(game_get_board(game), 0);
+  uint8_t unseen_counts[MAX_ALPHABET_SIZE];
+  pat_compute_unseen_counts(lanes, ld, NULL, unseen_counts);
+  for (int rack_size = 1; rack_size <= 2; rack_size++) {
+    for (int collect_letters = 0; collect_letters <= 1; collect_letters++) {
+      int32_t features[PAT_NUM_FEATURES] = {0};
+      uint64_t letters = 0;
+      int extent_hi = -1;
+      pat_scan_unit(lanes, ld, unseen_counts, NULL, 0, 3, PAT_PREMIUM_DLS,
+                    BOARD_HORIZONTAL_DIRECTION, NULL, features, NULL,
+                    &extent_hi, rack_size, collect_letters ? &letters : NULL,
+                    false, NULL);
+      assert(features[PAT_FEATURE_DLS_FLOAT_SCORE_START] == 4);
+      assert(features[PAT_FEATURE_DLS_FLOAT_SCORE_START + 1] ==
+             (rack_size == 1 ? 0 : 10));
+      assert(extent_hi == (rack_size == 1 ? 7 : 9));
+    }
+  }
+  config_destroy(config);
+}
+
 // The training row for combined units: gamma times the sum of every unit's
 // row plus (1 - gamma) of the worst unit's row, so its dot product with the
 // weights is the combined term evaluation applies. On the Q board with
@@ -120,5 +152,6 @@ static void test_pat_features_combined_row(void) {
 
 void test_pat_features(void) {
   test_pat_features_q_board();
+  test_pat_dls_run();
   test_pat_features_combined_row();
 }
