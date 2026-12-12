@@ -11,6 +11,10 @@ pub struct PositionSnapshot {
     pub owners: Vec<Vec<i8>>,
     #[serde(default)]
     pub note: String,
+    /// Each player's tiles known from phonies they had taken back and have
+    /// not played since: on their rack still, as letters (`?` a blank).
+    #[serde(default)]
+    pub known: [String; 2],
 }
 
 /// A game, the GUI's canonical state (§5.1): its GCG text, which the engine
@@ -338,6 +342,7 @@ mod tests {
             on_turn,
             owners: Vec::new(),
             note: String::new(),
+            known: Default::default(),
         };
         let gcg = GameRecord::new_gcg("CSW24", ["Alice", "MAGPIE"])
             + ">Alice: AADMNST 8D TSNMD +18 18\n"

@@ -619,8 +619,8 @@ body.dock-moving * {
   padding: 8px 14px;
 }
 
-/* A tab's settings, under its results: label and value each in its own
-   left-aligned column, with more pairs of columns as the panel widens. */
+/* The History tab's settings, under its moves: label and value each in its
+   own left-aligned column, with more pairs of columns as the panel widens. */
 .tab-settings {
   flex: none;
   padding: 6px 14px 8px;
@@ -873,35 +873,102 @@ body.dock-moving * {
   color: var(--text);
 }
 
+/* The analysis's status, one line over its results: a dot, what it is
+   doing, its figures, and Pause and Stop as icons. */
 .sim-status {
   flex: none;
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--border);
+  gap: 6px 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
 }
 
-.sim-status {
-  flex-wrap: wrap;
+.sim-status .status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
 }
 
-/* The status keeps to the foot of the results, before their table fills
-   them as well as after. */
-.analysis-results > .sim-status {
-  margin-top: auto;
+.sim-status .status-dot.running {
+  background: var(--win);
 }
 
-.sim-status .continue {
-  display: flex;
-  flex-wrap: wrap;
+.sim-status .status-dot.paused {
+  background: #e8b44c;
+}
+
+.sim-status .status-title {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.sim-status .status-stats {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sim-status button {
+  min-height: 28px;
+  font-size: 12px;
+}
+
+.sim-status .icon-button {
+  width: 30px;
+  min-height: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sim-status .icon-button svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+
+.sim-status .status-note {
+  flex-basis: 100%;
+}
+
+/* "Bob known rack: E, Q": the opponent's tiles the analysis deals them. */
+.opp-badge {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+  padding: 2px 4px 2px 9px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sim-status .opp-badge button {
+  min-height: 0;
+  padding: 0 5px;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
 }
 
 /* The plays picked in Moves or Sim, and what can be done with them: a bar
-   above the status, as a mail app's selection bar. */
+   at the foot of the results, as a mail app's selection bar. */
 .picked-bar {
   flex: none;
+  margin-top: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -925,68 +992,184 @@ button.quiet:hover:not(:disabled) {
   color: var(--text);
 }
 
-/* Moves' and Sim's settings under the results: small labelled fields, the
-   RLAMC switch and More. */
+/* An analysis tab's settings under its results, as chips: a number is its
+   value and unit, a click editing it; an on-or-off setting is a pill,
+   filled when on. */
 .setting-chips {
   flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
-  padding: 7px 14px 8px;
+  gap: 6px;
+  padding: 8px 14px;
   border-top: 1px solid var(--border);
 }
 
-.setting-field {
+.value-chip {
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  align-items: baseline;
+  gap: 4px;
+  min-height: 26px;
+  padding: 4px 10px;
+  border-radius: 13px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
   color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
   white-space: nowrap;
+  cursor: pointer;
 }
 
-.setting-field input {
-  width: 58px;
-  min-height: 28px;
-  padding: 0 6px;
-  font-family: var(--mono);
+button.value-chip:hover {
+  border-color: var(--accent);
+}
+
+.value-chip .chip-value {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.value-chip.editing {
+  align-items: center;
+  border-color: var(--accent);
+  padding: 0 10px 0 4px;
+  cursor: auto;
+}
+
+.value-chip input {
+  width: 52px;
+  min-height: 24px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
   font-size: 12px;
+  font-weight: 600;
   text-align: right;
-}
-
-/* A checkbox among the fields. */
-.setting-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-/* Typed, or stepped with Up and Down: no spin buttons to crowd the number. */
-.setting-field input {
   appearance: textfield;
   -moz-appearance: textfield;
 }
 
-.setting-field input::-webkit-inner-spin-button,
-.setting-field input::-webkit-outer-spin-button {
+.value-chip input:focus {
+  outline: none;
+}
+
+.value-chip input::-webkit-inner-spin-button,
+.value-chip input::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
 
-.setting-field input.field-plies,
-.setting-field input.field-show-plies {
-  width: 42px;
+/* "Bob known rack:": the opponent's tiles, typed in the chip; outlined in the
+   accent when typed over what the record knows. */
+.value-chip.rack-chip {
+  align-items: center;
+  padding: 0 4px 0 10px;
+  cursor: text;
 }
 
-.setting-field input.field-limit {
-  width: 64px;
+.value-chip.rack-chip input {
+  width: 9ch;
+  font-family: var(--mono);
+  text-align: left;
+  letter-spacing: 0.04em;
 }
 
-/* RLAMC on or off: a switch, green when on. */
+.value-chip.rack-chip input::placeholder {
+  color: var(--muted);
+  font-family: var(--sans);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.value-chip.rack-chip.typed,
+.value-chip.rack-chip:focus-within {
+  border-color: var(--accent);
+}
+
+.pill-toggle {
+  min-height: 26px;
+  padding: 0 11px;
+  border-radius: 13px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pill-toggle[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* A pill with a caret opening its own settings: the two read as one. */
+.pill-group {
+  display: inline-flex;
+}
+
+.pill-group .pill-toggle {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  padding-right: 8px;
+}
+
+.pill-caret {
+  min-height: 26px;
+  width: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-left: none;
+  border-radius: 0 13px 13px 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.pill-caret.on {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.pill-caret svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The heat map's settings, opened from its pill: a raised card on a row
+   of its own. */
+.chip-popover {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.chip-popover .popover-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* An on-or-off switch (annotation mode): green when on. */
 .toggle-switch {
   min-height: 28px;
   padding: 0 10px;
@@ -1030,7 +1213,18 @@ button.quiet:hover:not(:disabled) {
   left: 14px;
 }
 
+/* A checkbox among the chips. */
+.setting-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .setting-chips .more-settings {
+  margin-left: auto;
   border: none;
   background: none;
   font-size: 12px;
@@ -1043,14 +1237,6 @@ button.quiet:hover:not(:disabled) {
 
 .setting-chips .more-settings:hover {
   color: var(--text);
-}
-
-/* Under a sim's figures: Show plies. */
-.show-plies {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 3px;
 }
 
 /* In a sim, the plays picked are simmed to a number of iterations each. */
@@ -1068,8 +1254,7 @@ button.quiet:hover:not(:disabled) {
 }
 
 .setting-chips .clear-list {
-  margin-left: auto;
-  min-height: 28px;
+  min-height: 26px;
   font-size: 12px;
 }
 
@@ -1093,9 +1278,13 @@ table {
   font-size: 13px;
 }
 
+/* A table's headings stay at the top as it scrolls, over the rows: above
+   their positioned parts (badges, chips), with a line under them. */
 th {
   position: sticky;
   top: 0;
+  z-index: 2;
+  box-shadow: inset 0 -1px 0 var(--border);
   background: var(--panel);
   color: var(--muted);
   font-weight: 500;
@@ -1186,7 +1375,7 @@ tbody tr.selected {
   text-overflow: ellipsis;
 }
 
-.play-line .bonus-step,
+.play-line .bonus-chip,
 .play-line .bonus-add {
   flex: none;
 }
@@ -1277,13 +1466,13 @@ tbody tr.played td:first-child {
   container-type: size;
   flex: 1 0 auto;
   min-height: calc(clamp(30px, (100cqw - 24px) / 12.3, 120px) * 2.09 + 20px);
-  --rack-tile: clamp(30px, min((100cqw - 24px) / 12.3, (100cqh - 20px) / 2.09), 120px);
+  --rack-tile: calc(clamp(30px, min((100cqw - 24px) / 12.3, (100cqh - 20px) / 2.09), 120px) * var(--rack-scale, 1));
 }
 
 @container (min-width: 700px) {
   .rack-panel {
     min-height: calc(clamp(44px, (100cqw - 24px) / 16, 120px) + 20px);
-    --rack-tile: clamp(44px, min((100cqw - 24px) / 16, 100cqh - 20px), 120px);
+    --rack-tile: calc(clamp(44px, min((100cqw - 24px) / 16, 100cqh - 20px), 120px) * var(--rack-scale, 1));
   }
 }
 
@@ -1344,7 +1533,7 @@ tbody tr.played td:first-child {
   flex: 0 1 var(--rack-tile);
   min-width: calc(var(--rack-tile) * 0.77);
   height: var(--rack-tile);
-  font-size: calc(var(--rack-tile) * 0.61);
+  font-size: calc(var(--rack-tile) * 0.61 * var(--tile-text-scale, 1));
 }
 
 .rack-row .rack-tile .value {
@@ -1542,11 +1731,11 @@ tbody tr.played td:first-child {
   background-image: var(--tile-sheen);
   color: var(--tile-text);
   font-family: var(--tile-font);
-  font-size: max(11px, 3.9cqi);
+  font-size: calc(max(11px, 3.9cqi) * var(--tile-text-scale, 1));
   font-weight: 800;
   border-radius: 4px;
   padding-bottom: 3px;
-  box-shadow: var(--tile-relief);
+  box-shadow: var(--tile-relief), inset 0 0 0 1.5px var(--tile-border, transparent);
 }
 
 .square.tile.last {
@@ -1559,6 +1748,28 @@ tbody tr.played td:first-child {
 
 .square.tile.blank {
   color: var(--blank-text);
+}
+
+/* A blank's letter on the board (Settings ▸ Appearance ▸ Blanks): in
+   lower case at first, or upper; in a square or a circle. */
+.app.blanks-upper .square.tile.blank .letter {
+  text-transform: uppercase;
+}
+
+.app.blank-mark-box .square.tile.blank .letter,
+.app.blank-mark-circle .square.tile.blank .letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15em;
+  height: 1.15em;
+  line-height: 1;
+  box-shadow: inset 0 0 0 max(1px, 0.07em) currentColor;
+  border-radius: 0.12em;
+}
+
+.app.blank-mark-circle .square.tile.blank .letter {
+  border-radius: 50%;
 }
 
 .square .value,
@@ -1644,7 +1855,7 @@ tbody tr.played td:first-child {
   font-size: 27px;
   line-height: 1;
   padding-bottom: 3px;
-  box-shadow: var(--tile-relief);
+  box-shadow: var(--tile-relief), inset 0 0 0 1.5px var(--tile-border, transparent);
 }
 
 .rack-tile .value {
@@ -1665,12 +1876,39 @@ tbody tr.played td:first-child {
   padding: 8px 28px 8px 8px;
 }
 
+/* A score card: a band and the name in the player's color, the score
+   large under it, so name and score differ in color, size and weight. */
 .scores .card {
-  padding: 8px 12px;
+  position: relative;
+  padding: 12px 12px 8px;
+  text-align: center;
+  overflow: hidden;
 }
 
-.scores .card {
-  text-align: center;
+.scores .card.owner-0 {
+  --player: var(--owner-0);
+}
+
+.scores .card.owner-1 {
+  --player: var(--owner-1);
+}
+
+.scores .card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--player);
+}
+
+.scores button.player-name,
+.scores input.player-name {
+  font-size: 14px;
+  color: var(--player);
+}
+
+.scores button.player-name {
+  min-height: 22px;
 }
 
 button.player-name {
@@ -1702,9 +1940,10 @@ input.player-name {
 }
 
 .score-value {
-  font-size: 26px;
+  font-size: 32px;
   font-weight: 700;
-  margin-top: 2px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
 }
 
 .unseen-panel {
@@ -1769,37 +2008,60 @@ table.history tbody tr:hover {
   align-self: center;
 }
 
-/* A bonus on: − and + either side of its total. */
-.bonus-step {
+/* A bonus on: a green chip with its total, which adds another; pointed at,
+   a × on it takes one off. */
+.bonus-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   align-self: center;
-  padding: 2px 3px;
-  border-radius: 10px;
-  background: #277a4a;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1;
 }
 
-.bonus-step button {
+.bonus-chip .bonus-total {
   min-height: 0;
-  width: 16px;
-  height: 16px;
-  padding: 0;
+  padding: 3px 7px;
   border: 0;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.2);
+  border-radius: 9px;
+  background: #277a4a;
   color: #ffffff;
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
-.bonus-step button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.4);
+.bonus-chip .bonus-total:hover:not(:disabled) {
+  background: #2f8f58;
+}
+
+.bonus-chip .bonus-remove {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  min-height: 0;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid var(--panel);
+  border-radius: 7px;
+  background: var(--muted);
+  color: var(--bg);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  visibility: hidden;
+}
+
+.bonus-chip:hover .bonus-remove,
+.bonus-chip:focus-within .bonus-remove {
+  visibility: visible;
+}
+
+.bonus-chip .bonus-remove:hover:not(:disabled) {
+  background: var(--text);
 }
 
 .bonus-add {
@@ -1843,8 +2105,10 @@ table.choices tr.shown .bonus-add,
   white-space: nowrap;
 }
 
+/* The play's score and the running total follow the play, left-aligned,
+   so the history's columns can be narrow. */
 .move-line .move-score {
-  margin-left: auto;
+  margin-left: 4px;
 }
 
 td[tabindex]:focus-visible {
@@ -1865,6 +2129,23 @@ table.shortcuts td:first-child {
 
 .card.to-move {
   border-color: var(--accent);
+}
+
+/* The unseen tiles' typeface (Settings ▸ Appearance). */
+.unseen.font-sans {
+  font-family: var(--sans);
+}
+
+.unseen.font-serif {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.unseen.font-tile {
+  font-family: var(--tile-font);
+}
+
+.unseen.bold {
+  font-weight: 700;
 }
 
 /* A row per letter: AAAAAAAAA. */
@@ -2079,7 +2360,7 @@ table.shortcuts td:first-child {
   }
 
   .score-value {
-    font-size: 20px;
+    font-size: 26px;
   }
 
   .topbar {
@@ -2102,7 +2383,9 @@ table.shortcuts td:first-child {
   outline: none;
 }
 
-.board-frame:focus-visible {
+/* Reached by the keyboard, the board is outlined; not while a move is
+   typed on it, whose arrow and tiles show where the typing is. */
+.board-frame:focus-visible:not(:has(.square.typing, .square.draft)) {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
 }
@@ -2133,14 +2416,25 @@ table.shortcuts td:first-child {
   pointer-events: none;
 }
 
+/* The typing cursor: a thick outline and a large arrow the way the play
+   goes, over the square's label. */
 .square.typing {
-  box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 3px var(--accent);
 }
 
-.square .arrow {
-  color: var(--accent);
-  font-size: 1.2em;
-  font-weight: 700;
+.square svg.arrow {
+  position: absolute;
+  width: 78%;
+  height: 78%;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.square svg.arrow.down {
+  transform: rotate(90deg);
 }
 
 button.rack-tile {
@@ -2328,7 +2622,18 @@ body.tile-dragging * {
   margin: 8px 0;
 }
 
-/* Each draw on one line, its line's moves in columns across the draws. */
+/* Each draw on one line, its line's moves in columns across the draws,
+   under short headings: the draw, S(pread), W(eight), Line. */
+.peg-outcomes th {
+  position: static;
+  box-shadow: none;
+  background: none;
+  padding: 2px 6px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
 .peg-outcomes td {
   padding: 4px 6px;
   text-align: left;
@@ -3078,9 +3383,20 @@ th button.sort-header:hover {
 }
 
 /* Colors of your own (appearance.rs): the accent replaces the theme's
-   --accent; the score box outline falls back to it. */
+   --accent. The player to move is ringed in their own color, unless a
+   score box outline of your own is set. */
+/* The player to move: a wash of their color over the card, a thicker
+   band, and an outline; the waiting player's band thins to a line. */
 .scores .card.to-move {
-  border-color: var(--custom-score-outline, var(--accent));
+  border-color: var(--player);
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--player) 16%, transparent),
+    color-mix(in srgb, var(--player) 16%, transparent)
+  );
+}
+
+.scores .card.to-move::before {
+  height: 6px;
 }
 
 .color-controls {
@@ -3095,28 +3411,16 @@ th button.sort-header:hover {
   padding: 0 2px;
 }
 
-/* Tile styles (appearance.rs), a class on the app. */
+/* A color with none chosen (the tile border): faded. */
+.color-controls input[type="color"].unset {
+  opacity: 0.35;
+}
+
+/* Tile styles (appearance.rs), a class on the app. A flat tile's relief
+   is an empty shadow, so the border's shadow can follow it. */
 .app.tiles-flat {
-  --tile-relief: none;
+  --tile-relief: 0 0 transparent;
   --tile-sheen: none;
-}
-
-.app.tiles-outlined {
-  --tile-relief: inset 0 0 0 1.5px rgba(0, 0, 0, 0.6);
-  --tile-sheen: none;
-}
-
-.app.tiles-contrast {
-  --tile: #17171a;
-  --tile-text: #ffffff;
-  --tile-value: #d9d9d9;
-  --tile-last: #6b5310;
-  --tile-preview: #1e5a30;
-  --tile-owner-0: color-mix(in srgb, var(--owner-0) 45%, #000000);
-  --tile-owner-1: color-mix(in srgb, var(--owner-1) 45%, #000000);
-  --blank-text: #ff9a6b;
-  --tile-sheen: none;
-  --tile-relief: inset 0 0 0 1px #000000;
 }
 
 .tile-style-preview {
@@ -3134,32 +3438,46 @@ th button.sort-header:hover {
   cursor: default;
 }
 
-/* The selected sim play's heat map (heat_map.rs): a tint over each square
-   the rollouts put tiles on, under its label. */
+/* The selected sim play's heat map (heat_map.rs): a square the rollouts
+   often put tiles on shows its per cent in an amber outline, over its
+   label; a square they seldom do, a dot. Bingos in violet. */
 .square .heat {
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
   pointer-events: none;
+  --heat: #ffc861;
+  --heat-text: #ffd98f;
+  --heat-fill: #2e2617;
 }
 
-.square .letter,
-.square .arrow {
-  position: relative;
+.square .heat.bingo {
+  --heat: #c79bff;
+  --heat-text: #dcc2ff;
+  --heat-fill: #261d33;
 }
 
-.heat-legend {
-  display: inline-flex;
+.square .heat.number {
+  inset: 0;
+  display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  border-radius: inherit;
+  background: var(--heat-fill);
+  box-shadow: inset 0 0 0 2px var(--heat);
+  color: var(--heat-text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
-.heat-scale {
-  display: inline-block;
-  width: 72px;
-  height: 10px;
-  border-radius: 3px;
-  border: 1px solid var(--border);
+.square .heat.dot {
+  width: 14%;
+  height: 14%;
+  border-radius: 50%;
+  background: var(--heat);
+  opacity: 0.6;
+}
+
+.square .letter {
+  position: relative;
 }
 
 .book-import {
@@ -3207,7 +3525,7 @@ th button.sort-header:hover {
     flex-direction: column;
     justify-content: safe center;
     min-height: 0;
-    padding-top: 2px;
+    padding-top: 6px;
     padding-bottom: 2px;
     overflow: hidden;
   }

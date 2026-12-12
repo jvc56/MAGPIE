@@ -119,6 +119,10 @@ pub enum Request {
         /// The move played here, in review.
         #[serde(skip_serializing_if = "Option::is_none")]
         played: Option<String>,
+        /// A sim's or pre-endgame solve's: the tiles seen on the opponent's
+        /// rack, in place of the ones the record knows from their phonies.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        opponent_rack: Option<String>,
         /// A sim's own candidates, and moves it never prunes.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         moves: Vec<String>,

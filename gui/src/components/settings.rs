@@ -3,12 +3,13 @@
 //! the window at the tab's section. gui/SETTINGS.md lists every MAGPIE
 //! setting and where the GUI has it.
 
-use crate::appearance::{ColorSlot, TileStyle};
+use crate::appearance::{BlankMark, ColorSlot, TileStyle, UnseenFont};
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
     AppState, Dialog, RlamcLevel, Settings, SettingsSection, Tab, Theme, TileOwner,
-    COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, PANEL_TEXT_SIZES, RLAMC_LEVELS, UNSEEN_TEXT_SIZES,
+    COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, PANEL_TEXT_SIZES, RACK_SIZES, RLAMC_LEVELS,
+    TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
 };
 use crate::tabs::EngineTab;
 use dioxus::prelude::*;
@@ -101,15 +102,19 @@ fn AnnotationSettingsView() -> Element {
         .collect();
     rsx! {
         div { class: "annotation-watch",
-            if status.watching {
-                button { r#type: "button", onclick: move |_| state.stop_annotation(), "Stop watching" }
-            } else {
-                button {
-                    r#type: "button",
-                    class: "primary",
-                    disabled: current.gcg.is_empty(),
-                    onclick: move |_| state.start_annotation(),
-                    "Watch"
+            button {
+                class: "toggle-switch",
+                r#type: "button",
+                role: "switch",
+                "aria-checked": current.on,
+                title: "While on, the game open in the app is written out, as WatchGCG writes it, each time it changes",
+                onclick: move |_| {
+                    let on = settings.read().annotation.on;
+                    settings.write().annotation.on = !on;
+                },
+                "Annotation mode"
+                span { class: "switch-track", "aria-hidden": "true",
+                    span { class: "switch-knob" }
                 }
             }
             span {
@@ -118,11 +123,8 @@ fn AnnotationSettingsView() -> Element {
                 "{status.message}"
             }
         }
-        PathSetting {
-            label: "GCG to watch",
-            value: current.gcg.clone(),
-            extensions: vec!["gcg"],
-            onchange: move |path| settings.write().annotation.gcg = path,
+        p { class: "grid-note muted",
+            "The game open in the app is the one written: its GCG goes to game.gcg in the output folder, beside the files below."
         }
         PathSetting {
             label: "Definitions",
@@ -133,7 +135,7 @@ fn AnnotationSettingsView() -> Element {
         }
         PathSetting {
             label: "Output folder",
-            title: "Where the files below go, unless a path is absolute; the GCG's folder when empty",
+            title: "Where the game's GCG and the files below go, unless a path is absolute; the app's own annotation folder when empty",
             value: current.folder.clone(),
             folder: true,
             onchange: move |path| settings.write().annotation.folder = path,
@@ -223,13 +225,7 @@ fn AnnotationSettingsView() -> Element {
                 onchange: move |scale| settings.write().annotation.tile_scale = scale,
             }
         }
-        h4 { class: "settings-subhead", "While watching" }
-        CheckSetting {
-            label: "Show it on the board",
-            title: "Load each change onto the board, at the latest turn unless you have gone back to another",
-            checked: current.follow,
-            onchange: move |on| settings.write().annotation.follow = on,
-        }
+        h4 { class: "settings-subhead", "While on" }
         CheckSetting {
             label: "Autosim",
             title: "Analyse each new position as WatchGCG's autosim does (gs, or endgame with 7 or fewer tiles unseen) and write it to the analysis file",
@@ -379,6 +375,77 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
     }
 }
 
+/// A color picker for each of `slots`, with a button back to the theme's
+/// color (or, for one with none at first, to none).
+fn color_rows(mut settings: Signal<Settings>, current: &Settings, slots: &[ColorSlot]) -> Element {
+    let light = current.theme == Theme::Light;
+    rsx! {
+        for slot in slots.iter().copied() {
+            {
+                let chosen = current.colors.get(slot.key()).cloned();
+                let unset = chosen.is_none() && slot.none_by_default();
+                rsx! {
+                    div { class: "setting-row", key: "{slot.key()}",
+                        span { class: "setting-label", title: "{slot.about()}", "{slot.label()}:" }
+                        span { class: "color-controls",
+                            input {
+                                r#type: "color",
+                                class: if unset { "unset" } else { "" },
+                                "aria-label": "{slot.label()}",
+                                title: "{slot.about()}",
+                                value: chosen.clone().unwrap_or_else(|| slot.theme_default(light).to_string()),
+                                oninput: move |event| {
+                                    settings.write().colors.insert(slot.key().to_string(), event.value());
+                                },
+                            }
+                            button {
+                                r#type: "button",
+                                disabled: chosen.is_none(),
+                                title: if slot.none_by_default() { "No border" } else { "Back to the theme's color" },
+                                onclick: move |_| {
+                                    settings.write().colors.remove(slot.key());
+                                },
+                                if slot.none_by_default() { "None" } else { "Default" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A size in percent, chosen from `sizes`.
+fn percent_select(
+    label: &'static str,
+    title: &'static str,
+    sizes: &[u32],
+    value: u32,
+    mut onchange: impl FnMut(u32) + 'static,
+) -> Element {
+    let sizes = sizes.to_vec();
+    rsx! {
+        label { class: "setting-row",
+            span { class: "setting-label", title: "{title}", "{label}:" }
+            select {
+                title: "{title}",
+                onchange: move |event| {
+                    if let Ok(size) = event.value().parse::<u32>() {
+                        onchange(size);
+                    }
+                },
+                for size in sizes {
+                    option {
+                        value: "{size}",
+                        selected: size == value,
+                        if size == 100 { "100% (normal)" } else { "{size}%" }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn appearance_settings(state: AppState, current: &Settings) -> Element {
     let mut settings = state.settings;
     rsx! {
@@ -441,6 +508,7 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                 state.go_to(at);
             },
         }
+        h4 { class: "settings-subhead", "Tiles" }
         label { class: "setting-row",
             span { class: "setting-label", "Tiles:" }
             select {
@@ -467,46 +535,58 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                 }
             }
         }
-        h4 { class: "settings-subhead", "Colors" }
-        p { class: "grid-note muted",
-            "The score box outline marks the player to move. The accent, blue at first, colors every other outline, the tab shown, buttons and links; the text on it turns black or white, whichever reads better. Each player's color, blue and green at first, fills their tiles in an endgame line or a threat and marks Who played each tile."
+        {color_rows(settings, current, &ColorSlot::TILES)}
+        {percent_select(
+            "Tile letters' size",
+            "The size of the letters on the tiles, on the board and the rack",
+            &TILE_TEXT_SIZES,
+            current.tile_text_size,
+            move |size| settings.write().tile_text_size = size,
+        )}
+        {percent_select(
+            "Rack size",
+            "The size of the rack's tiles, the field the rack is typed in, and the buttons beside them",
+            &RACK_SIZES,
+            current.rack_size,
+            move |size| settings.write().rack_size = size,
+        )}
+        label { class: "setting-row",
+            span { class: "setting-label", title: "How a blank's letter shows on the board", "Blanks' letters:" }
+            select {
+                onchange: move |event| settings.write().blank_lowercase = event.value() == "lower",
+                option { value: "lower", selected: current.blank_lowercase, "Lower case (e)" }
+                option { value: "upper", selected: !current.blank_lowercase, "Upper case (E)" }
+            }
         }
-        for slot in ColorSlot::ALL {
-            {
-                let chosen = current.colors.get(slot.key()).cloned();
-                let light = current.theme == Theme::Light;
-                rsx! {
-                    div { class: "setting-row", key: "{slot.key()}",
-                        span { class: "setting-label", title: "{slot.about()}", "{slot.label()}:" }
-                        span { class: "color-controls",
-                            input {
-                                r#type: "color",
-                                "aria-label": "{slot.label()}",
-                                title: "{slot.about()}",
-                                value: chosen.clone().unwrap_or_else(|| slot.theme_default(light).to_string()),
-                                oninput: move |event| {
-                                    settings.write().colors.insert(slot.key().to_string(), event.value());
-                                },
-                            }
-                            button {
-                                r#type: "button",
-                                disabled: chosen.is_none(),
-                                title: "Back to the theme's color",
-                                onclick: move |_| {
-                                    settings.write().colors.remove(slot.key());
-                                },
-                                "Default"
-                            }
-                        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "How a blank on the board is marked, beyond the color of its letter", "Blanks marked:" }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    settings.write().blank_mark = BlankMark::ALL
+                        .into_iter()
+                        .find(|mark| mark.attribute() == value)
+                        .unwrap_or_default();
+                },
+                for mark in BlankMark::ALL {
+                    option {
+                        value: mark.attribute(),
+                        selected: mark == current.blank_mark,
+                        "{mark.label()}"
                     }
                 }
             }
         }
+        h4 { class: "settings-subhead", "Colors" }
+        p { class: "grid-note muted",
+            "The accent, blue at first, colors outlines, the tab shown, buttons and links; the text on it turns black or white, whichever reads better. Each player's color, blue and green at first, colors their score box (with a wash over it while they are to move), fills their tiles in an endgame line or a threat, and marks Who played each tile."
+        }
+        {color_rows(settings, current, &ColorSlot::APP)}
         button {
             class: "grid-button",
             r#type: "button",
             disabled: !ColorSlot::ALL.iter().any(|slot| current.colors.contains_key(slot.key())),
-            title: "Every color back to the theme's",
+            title: "Every color back to the theme's, the tiles' too",
             onclick: move |_| settings.write().colors.clear(),
             "Default colors"
         }
@@ -553,6 +633,31 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                     }
                 }
             }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", "Unseen tiles' font:" }
+            select {
+                title: "The typeface of the unseen tiles' letters",
+                onchange: move |event| {
+                    let value = event.value();
+                    settings.write().unseen_font = UnseenFont::ALL
+                        .into_iter()
+                        .find(|font| font.attribute() == value)
+                        .unwrap_or_default();
+                },
+                for font in UnseenFont::ALL {
+                    option {
+                        value: font.attribute(),
+                        selected: font == current.unseen_font,
+                        "{font.label()}"
+                    }
+                }
+            }
+        }
+        CheckSetting {
+            label: "Unseen tiles in bold",
+            checked: current.unseen_bold,
+            onchange: move |checked| settings.write().unseen_bold = checked,
         }
         label { class: "setting-row",
             span { class: "setting-label", "Column spacing:" }
@@ -729,177 +834,154 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
     }
 }
 
-/// An analysis tab's settings, under its results: the ones most used, and
-/// More, which opens the Settings window at the tab's section; in Moves and
-/// Sim, as chips.
+/// An analysis tab's settings, under its results, as chips: each number
+/// its value and unit ("5 plies"), a click editing it in place; each
+/// on-or-off setting a pill, filled when on; More opens the Settings
+/// window at the tab's section.
 #[component]
 pub fn TabSettings(tab: EngineTab) -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
-    let settings = state.settings;
-    let current = settings.read().clone();
-    let endgame = state.bag_tiles() == Some(0);
-    let (main, section) = match tab {
-        EngineTab::Moves | EngineTab::Sim => {
-            return rsx! {
-                SettingChips { tab }
-            };
-        }
-        EngineTab::Threats => (
-            threat_count_setting(settings, &current, Some(state)),
-            SettingsSection::MoveGeneration,
-        ),
-        EngineTab::Infer => (
-            rsx! {
-                {infer_settings(settings, &current)}
-            },
-            SettingsSection::Inference,
-        ),
-        EngineTab::Solve if endgame => (
-            endgame_settings(settings, &current),
-            SettingsSection::Endgame,
-        ),
-        EngineTab::Solve => (peg_settings(settings, &current), SettingsSection::Peg),
-    };
-    rsx! {
-        div { class: "tab-settings",
-            div { class: "settings-grid",
-                {main}
-                button {
-                    class: "more-settings",
-                    r#type: "button",
-                    "aria-haspopup": "dialog",
-                    title: "Every {section.name()} setting, in the Settings window",
-                    onclick: move |_| dialog.set(Some(Dialog::Settings(section))),
-                    "More"
-                }
-            }
-        }
-    }
-}
-
-/// A setting shown as a field under Moves' or Sim's results.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Field {
-    Plies,
-    Plays,
-    Seconds,
-    /// The sim's plies the plays' table shows, beside its stats.
-    ShowPlies,
-    /// The ply after the play the board's heat map is of.
-    HeatPly,
-}
-
-impl Field {
-    /// The field's label, and its unit after it.
-    fn label(self) -> (&'static str, &'static str) {
-        match self {
-            Field::Plies => ("Plies", ""),
-            Field::Plays => ("Plays", ""),
-            Field::Seconds => ("Limit", "s"),
-            Field::ShowPlies => ("Show plies", ""),
-            Field::HeatPly => ("Ply", ""),
-        }
-    }
-
-    /// The least and most values the field takes.
-    fn range(self) -> (u64, u64) {
-        match self {
-            Field::Plies => (1, 10),
-            Field::Plays => (1, 1000),
-            Field::Seconds => (0, 86400),
-            Field::ShowPlies => (0, 10),
-            Field::HeatPly => (1, 10),
-        }
-    }
-
-    /// What the setting is, for its title.
-    fn about(self) -> &'static str {
-        match self {
-            Field::Plies => "Sim plies: the turns each rollout plays after the play",
-            Field::Plays => {
-                "Plays: how many, best by static equity, Moves lists and a sim simulates"
-            }
-            Field::Seconds => "The sim's time limit, in seconds; 0: no limit",
-            Field::HeatPly => {
-                "The ply after the play the heat map is of: 1, the reply; 2, the player's next turn; and so on, up to the sim's plies"
-            }
-            Field::ShowPlies => {
-                "How many of the sim's plies the table shows, two columns each, the mean score (P1S) and bingo chance (P1B) of whoever moves then; 0: none"
-            }
-        }
-    }
-
-    pub fn value(self, settings: &Settings) -> u64 {
-        match self {
-            Field::Plies => u64::from(settings.plies),
-            Field::Plays => u64::from(settings.num_plays),
-            Field::Seconds => settings.sim_seconds,
-            Field::ShowPlies => u64::from(settings.show_plies),
-            Field::HeatPly => u64::from(settings.heat_ply),
-        }
-    }
-
-    pub fn set(self, settings: &mut Settings, value: u64) {
-        let (least, most) = self.range();
-        let value = value.clamp(least, most);
-        match self {
-            Field::Plies => settings.plies = value as u32,
-            Field::Plays => settings.num_plays = value as u32,
-            Field::Seconds => settings.sim_seconds = value,
-            Field::ShowPlies => settings.show_plies = value as u32,
-            Field::HeatPly => settings.heat_ply = value as u32,
-        }
-    }
-}
-
-/// Moves' and Sim's settings under the results, as small labelled fields
-/// (plies, plays, the time limit); RLAMC is a switch; More opens the
-/// Settings window at the tab's section.
-#[component]
-fn SettingChips(tab: EngineTab) -> Element {
-    let state = use_context::<AppState>();
-    let mut dialog = state.dialog;
     let mut settings = state.settings;
     let current = settings.read().clone();
-    let fields: &[Field] = if tab == EngineTab::Sim {
-        &[Field::Plies, Field::Plays, Field::Seconds]
-    } else {
-        &[Field::Plays]
+    let endgame = state.bag_tiles() == Some(0);
+    let section = match tab {
+        EngineTab::Moves | EngineTab::Threats => SettingsSection::MoveGeneration,
+        EngineTab::Sim => SettingsSection::Simulation,
+        EngineTab::Infer => SettingsSection::Inference,
+        EngineTab::Solve if endgame => SettingsSection::Endgame,
+        EngineTab::Solve => SettingsSection::Peg,
     };
-    let section = if tab == EngineTab::Sim {
-        SettingsSection::Simulation
-    } else {
-        SettingsSection::MoveGeneration
+    let chips = match tab {
+        EngineTab::Moves => rsx! {
+            {plays_chip(settings, &current)}
+        },
+        EngineTab::Sim => rsx! {
+            ValueChip {
+                name: "Plies",
+                title: "Sim plies: the turns each rollout plays after the play",
+                value: current.plies as f64,
+                unit: ("ply", "plies"),
+                min: 1.0,
+                max: 10.0,
+                onset: move |plies: f64| settings.write().plies = plies as u32,
+            }
+            {plays_chip(settings, &current)}
+            ValueChip {
+                name: "Time limit",
+                title: "The sim's time limit, in seconds; 0: no limit",
+                value: current.sim_seconds as f64,
+                unit: ("s limit", "s limit"),
+                zero: ("No", "limit"),
+                min: 0.0,
+                max: 86400.0,
+                onset: move |seconds: f64| settings.write().sim_seconds = seconds as u64,
+            }
+            PillToggle {
+                label: "RLAMC",
+                on: current.sim_rlamc,
+                title: "Recursive LAMC: the plays in the sim's rollouts are chosen by small searches of their own, not by static equity. Slower, and stronger late in the game. Its settings are in Settings ▸ RLAMC.",
+                onclick: move |_| {
+                    let on = settings.read().sim_rlamc;
+                    settings.write().sim_rlamc = !on;
+                },
+            }
+            crate::heat_map::HeatMapChips {}
+            ValueChip {
+                name: "Plies shown",
+                title: "How many of the sim's plies the table shows, two columns each, the mean score (P1S) and bingo chance (P1B) of whoever moves then; 0: none",
+                value: current.show_plies as f64,
+                unit: ("ply shown", "plies shown"),
+                zero: ("No", "plies shown"),
+                min: 0.0,
+                max: 10.0,
+                onset: move |plies: f64| settings.write().show_plies = plies as u32,
+            }
+            OpponentRackChip {}
+        },
+        EngineTab::Threats => rsx! {
+            ValueChip {
+                name: "Threats shown",
+                title: "How many of the opponent's highest-scoring plays the Threats tab lists",
+                value: current.threat_count as f64,
+                unit: ("threat", "threats"),
+                min: 1.0,
+                max: 300.0,
+                onset: move |count: f64| {
+                    settings.write().threat_count = count as u32;
+                    state.find_threats();
+                },
+            }
+        },
+        EngineTab::Infer => rsx! {
+            ValueChip {
+                name: "Equity margin",
+                title: "The most equity the play may have given up to the best, with each rack inferred",
+                value: current.infer_margin,
+                unit: ("point margin", "points margin"),
+                min: 0.0,
+                max: 100.0,
+                step: 0.5,
+                onset: move |margin: f64| settings.write().infer_margin = margin,
+            }
+        },
+        EngineTab::Solve if endgame => rsx! {
+            ValueChip {
+                name: "Depth",
+                title: "How many moves deep the endgame search goes",
+                value: current.endgame_plies as f64,
+                unit: ("move deep", "moves deep"),
+                min: 1.0,
+                max: 25.0,
+                onset: move |plies: f64| settings.write().endgame_plies = plies as u32,
+            }
+            ValueChip {
+                name: "Lines shown",
+                title: "How many of the best lines the solve finds and lists",
+                value: current.endgame_lines as f64,
+                unit: ("line", "lines"),
+                min: 1.0,
+                max: 10.0,
+                onset: move |lines: f64| settings.write().endgame_lines = lines as u32,
+            }
+            ValueChip {
+                name: "Time limit",
+                title: "The solve's time limit, in seconds; 0: no limit",
+                value: current.endgame_seconds as f64,
+                unit: ("s limit", "s limit"),
+                zero: ("No", "limit"),
+                min: 0.0,
+                max: 86400.0,
+                onset: move |seconds: f64| settings.write().endgame_seconds = seconds as u64,
+            }
+        },
+        EngineTab::Solve => rsx! {
+            ValueChip {
+                name: "Time limit",
+                title: "The solve's time limit, in seconds; 0: solve completely, which can take many minutes with more than one tile in the bag",
+                value: current.peg_seconds as f64,
+                unit: ("s limit", "s limit"),
+                zero: ("No", "limit"),
+                min: 0.0,
+                max: 86400.0,
+                onset: move |seconds: f64| settings.write().peg_seconds = seconds as u64,
+            }
+            ValueChip {
+                name: "Endgame depth",
+                title: "The depth of the endgames a complete solve searches; 0: to the end",
+                value: current.peg_plies as f64,
+                unit: ("move endgames", "move endgames"),
+                zero: ("Full", "endgames"),
+                min: 0.0,
+                max: 25.0,
+                onset: move |plies: f64| settings.write().peg_plies = plies as u32,
+            }
+            OpponentRackChip {}
+        },
     };
     rsx! {
         div { class: "setting-chips", role: "group", "aria-label": "{section.name()} settings",
-            for field in fields.iter().copied() {
-                SettingField {
-                    key: "{field:?}",
-                    field,
-                    value: field.value(&current),
-                    onset: move |value| field.set(&mut settings.write(), value),
-                }
-            }
-            if tab == EngineTab::Sim {
-                button {
-                    class: "toggle-switch",
-                    r#type: "button",
-                    role: "switch",
-                    "aria-checked": current.sim_rlamc,
-                    title: "Recursive LAMC: the plays in the sim's rollouts are chosen by small searches of their own, not by static equity. Slower, and stronger late in the game. Its settings are in Settings ▸ RLAMC.",
-                    onclick: move |_| {
-                        let on = settings.read().sim_rlamc;
-                        settings.write().sim_rlamc = !on;
-                    },
-                    "RLAMC"
-                    span { class: "switch-track", "aria-hidden": "true",
-                        span { class: "switch-knob" }
-                    }
-                }
-                crate::heat_map::HeatMapChips {}
-            }
+            {chips}
             button {
                 class: "more-settings",
                 r#type: "button",
@@ -922,32 +1004,169 @@ fn SettingChips(tab: EngineTab) -> Element {
     }
 }
 
-/// One setting's field: what is typed is kept on Enter or when the field is
-/// left (clamped to its range); Escape puts the value back.
-#[component]
-pub fn SettingField(field: Field, value: u64, onset: EventHandler<u64>) -> Element {
-    let mut draft = use_signal(|| None::<String>);
-    let (least, most) = field.range();
-    let (name, unit) = field.label();
-    let field_class = format!("field-{}", name.to_lowercase().replace(' ', "-"));
-    let shown = draft.read().clone().unwrap_or_else(|| value.to_string());
-    let mut commit = move || {
-        let typed = draft.peek().clone();
-        if let Some(Ok(number)) = typed.map(|text| text.trim().parse::<u64>()) {
-            onset.call(number.clamp(least, most));
+/// How many plays Moves lists and a sim simulates, as a chip.
+fn plays_chip(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    rsx! {
+        ValueChip {
+            name: "Plays",
+            title: "How many plays, best by static equity, Moves lists and a sim simulates",
+            value: current.num_plays as f64,
+            unit: ("play", "plays"),
+            min: 1.0,
+            max: 1000.0,
+            onset: move |count: f64| settings.write().num_plays = count as u32,
         }
+    }
+}
+
+/// A chip's number: whole, or with its decimals and no trailing zeros.
+fn chip_number(value: f64) -> String {
+    let text = format!("{value:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// A number setting as a chip, its value then its unit ("5 plies", the
+/// first unit after 1, the second after any other number, `zero`'s words
+/// at 0); a click edits the value in place, kept on Enter or when the field
+/// is left (clamped to its range), Escape putting it back.
+#[component]
+pub fn ValueChip(
+    /// The setting's name, for screen readers.
+    name: &'static str,
+    #[props(default)] title: String,
+    value: f64,
+    unit: (&'static str, &'static str),
+    #[props(default)] zero: Option<(&'static str, &'static str)>,
+    min: f64,
+    max: f64,
+    #[props(default = 1.0)] step: f64,
+    onset: EventHandler<f64>,
+) -> Element {
+    let mut draft = use_signal(|| None::<String>);
+    let (shown, words) = match zero {
+        Some((shown, words)) if value == 0.0 => (shown.to_string(), words),
+        _ if value == 1.0 => (chip_number(value), unit.0),
+        _ => (chip_number(value), unit.1),
+    };
+    let mut commit = move || {
+        let Some(typed) = draft.peek().clone() else {
+            return;
+        };
         draft.set(None);
+        if let Ok(number) = typed.trim().parse::<f64>() {
+            if number.is_finite() {
+                let number = if step >= 1.0 { number.round() } else { number };
+                onset.call(number.clamp(min, max));
+            }
+        }
+    };
+    let editing = draft.read().clone();
+    rsx! {
+        if let Some(typed) = editing {
+            span { class: "value-chip editing", title: "{title}",
+                input {
+                    r#type: "number",
+                    "aria-label": "{name}",
+                    min: "{min}",
+                    max: "{max}",
+                    step: "{step}",
+                    value: "{typed}",
+                    onmounted: move |element| async move {
+                        let _ = element.data().set_focus(true).await;
+                    },
+                    oninput: move |event| draft.set(Some(event.value())),
+                    onblur: move |_| commit(),
+                    onkeydown: move |event| {
+                        match event.key() {
+                            Key::Enter => {
+                                event.prevent_default();
+                                commit();
+                            }
+                            Key::Escape => {
+                                event.prevent_default();
+                                draft.set(None);
+                            }
+                            Key::Tab => return,
+                            _ => {}
+                        }
+                        event.stop_propagation();
+                    },
+                }
+                span { class: "chip-unit", "{unit.1}" }
+            }
+        } else {
+            button {
+                class: "value-chip",
+                r#type: "button",
+                title: "{title}",
+                "aria-label": "{name}: {shown} {words}",
+                onclick: move |_| draft.set(Some(chip_number(value))),
+                span { class: "chip-value", "{shown}" }
+                span { class: "chip-unit", "{words}" }
+            }
+        }
+    }
+}
+
+/// An on-or-off setting as a pill, filled when on.
+#[component]
+pub fn PillToggle(
+    label: &'static str,
+    on: bool,
+    #[props(default)] title: String,
+    onclick: EventHandler<()>,
+) -> Element {
+    rsx! {
+        button {
+            class: "pill-toggle",
+            r#type: "button",
+            role: "switch",
+            "aria-checked": on,
+            title: "{title}",
+            onclick: move |_| onclick.call(()),
+            "{label}"
+        }
+    }
+}
+
+/// "Bob known rack:": the opponent's tiles a sim or pre-endgame solve deals them,
+/// at first those the record knows from the phonies they took back (the
+/// engine's own tracking), typed over to say otherwise, as for a tile
+/// seen across the board.
+#[component]
+fn OpponentRackChip() -> Element {
+    let state = use_context::<AppState>();
+    let mut draft = use_signal(|| None::<String>);
+    let known = state.known_opponent_rack();
+    let rack = state.opponent_rack();
+    let typed = state.opponent_rack_override().is_some();
+    let name = state.opponent_name();
+    let shown = draft.read().clone().unwrap_or_else(|| rack.clone());
+    let mut commit = move || {
+        let Some(typed) = draft.peek().clone() else {
+            return;
+        };
+        draft.set(None);
+        state.set_opponent_rack(Some(typed));
+    };
+    let title = if known.is_empty() {
+        format!("Tiles {name} is known to have, which sims and pre-endgame solves deal them: those of phonies taken back, or seen; none known here")
+    } else {
+        format!("Tiles {name} is known to have, which sims and pre-endgame solves deal them: those of phonies taken back ({known} here), or seen")
     };
     rsx! {
-        label { class: "setting-field", title: "{field.about()}",
-            span { "{name}" }
+        label {
+            class: if typed { "value-chip rack-chip typed" } else { "value-chip rack-chip" },
+            title: "{title}",
+            span { class: "chip-unit", "{name} known rack:" }
             input {
-                class: "{field_class}",
-                r#type: "number",
-                min: "{least}",
-                max: "{most}",
+                r#type: "text",
+                "aria-label": "Tiles known on {name}'s rack",
+                placeholder: "nothing",
+                spellcheck: "false",
+                autocomplete: "off",
                 value: "{shown}",
-                oninput: move |event| draft.set(Some(event.value())),
+                oninput: move |event| draft.set(Some(event.value().to_uppercase())),
                 onblur: move |_| commit(),
                 onkeydown: move |event| {
                     match event.key() {
@@ -964,9 +1183,6 @@ pub fn SettingField(field: Field, value: u64, onset: EventHandler<u64>) -> Eleme
                     }
                     event.stop_propagation();
                 },
-            }
-            if !unit.is_empty() {
-                span { "{unit}" }
             }
         }
     }

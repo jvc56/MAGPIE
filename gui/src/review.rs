@@ -91,7 +91,19 @@ impl AppState {
         } else {
             ""
         };
-        Some(format!("{}|{cgp}|{rack}|{slot}|{hidden}", record.lexicon))
+        // The opponent's tiles, when typed in place of those the record
+        // knows, for a sim or pre-endgame solve.
+        let opponent = if slot.starts_with("sim") || slot == "peg" {
+            self.opponent_rack_override()
+                .map(|rack| format!("|opp={rack}"))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        Some(format!(
+            "{}|{cgp}|{rack}|{slot}|{hidden}{opponent}",
+            record.lexicon
+        ))
     }
 
     /// Keeps the choices shown, and how they were found, under `key`.

@@ -284,7 +284,8 @@ impl AppState {
 
     /// A board square was tapped: a draft tile there goes back to the rack;
     /// on an open square the held tile goes down, or typing starts there
-    /// (tapping the typing square again turns its direction).
+    /// (tapping the typing square again turns its direction across to down,
+    /// and once more stops typing).
     pub fn tap_square(mut self, row: usize, col: usize) {
         if self
             .record
@@ -319,9 +320,14 @@ impl AppState {
         }
         let cursor = *self.typing.read();
         let direction = match cursor {
+            // Tapping the typing square again: across, then down, then off.
             Some(cursor) if cursor.row == row && cursor.col == col => match cursor.direction {
                 Direction::Horizontal => Direction::Vertical,
-                Direction::Vertical => Direction::Horizontal,
+                Direction::Vertical => {
+                    self.typing.set(None);
+                    self.show_draft();
+                    return;
+                }
             },
             Some(cursor) => cursor.direction,
             None => Direction::Horizontal,

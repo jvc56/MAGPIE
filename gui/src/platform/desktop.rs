@@ -20,7 +20,8 @@ pub fn launch(app: fn() -> Element) {
     }
     // The saved theme, read before the window exists. Following the system
     // leaves the window's theme unset, with the dark default behind it.
-    let (theme, background) = match crate::persist::load_settings().theme {
+    let saved_theme = crate::persist::load_settings().theme;
+    let (theme, background) = match saved_theme {
         Theme::Dark => (Some(WindowTheme::Dark), DARK_BACKGROUND),
         Theme::Light => (Some(WindowTheme::Light), LIGHT_BACKGROUND),
         Theme::System => (None, DARK_BACKGROUND),
@@ -34,7 +35,8 @@ pub fn launch(app: fn() -> Element) {
         .with_window(window)
         .with_background_color(background)
         .with_menu(None)
-        .with_disable_context_menu(!cfg!(debug_assertions));
+        .with_disable_context_menu(!cfg!(debug_assertions))
+        .with_custom_head(styled_head(saved_theme));
     // The webview's own storage under the app's folder too (D45): WebView2
     // would otherwise make %LOCALAPPDATA%\magpie-dioxus.
     if let Some(root) = root_dir() {
@@ -49,6 +51,17 @@ pub fn launch(app: fn() -> Element) {
         .launch(app);
 }
 
+/// The page's head before the app first renders: the style sheet, and
+/// the saved theme on the root, so the first paint is already styled (the
+/// sheet the app adds loads after it).
+fn styled_head(theme: Theme) -> String {
+    const STYLE: &str = include_str!("../../assets/main.css");
+    format!(
+        "<style>{STYLE}</style><script>document.documentElement.dataset.theme = {:?};</script>",
+        theme.attribute()
+    )
+}
+
 /// Closes the window, which ends the app (Ctrl+Q).
 pub fn quit() {
     dioxus::desktop::window().close();
@@ -56,7 +69,7 @@ pub fn quit() {
 
 /// The GUI's own folder (D45), apart from the CLI's: everything the app
 /// writes goes under it.
-fn root_dir() -> Option<PathBuf> {
+pub(super) fn root_dir() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
         std::env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join("MAGPIE Dioxus"))

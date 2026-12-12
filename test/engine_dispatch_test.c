@@ -494,6 +494,44 @@ static void assert_endgame_solves(MagpieEngine *engine, int id) {
   free(finished);
 }
 
+// The opponent's tiles a sim deals them, typed in place of those the record
+// knows from their phonies: tiles that are unseen run, others are refused.
+static void test_engine_opponent_rack(MagpieEngine *engine) {
+  char *known = request_with_game(
+      "{\"id\":40,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":200,\"seed\":3,\"opponentRack\":\"EQ\"",
+      "}");
+  assert_reply_has(engine, known, "{\"id\":40,\"started\":true}");
+  free(known);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  assert(has_substring(finished, "\"id\":40"));
+  assert(has_substring(finished, "\"winPct\":"));
+  assert(!has_substring(finished, "\"error\":"));
+  free(finished);
+  // CSW21 has one Z.
+  char *unseen = request_with_game(
+      "{\"id\":41,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":200,\"seed\":3,\"opponentRack\":\"ZZ\"",
+      "}");
+  assert_reply_has(engine, unseen, "aren't all unseen");
+  free(unseen);
+  // An empty rack deals the opponent none known.
+  char *none = request_with_game(
+      "{\"id\":42,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":200,\"seed\":3,\"opponentRack\":\"\"",
+      "}");
+  assert_reply_has(engine, none, "{\"id\":42,\"started\":true}");
+  free(none);
+  finished = poll_until_finished(engine, &saw_snapshot);
+  assert(has_substring(finished, "\"id\":42"));
+  assert(!has_substring(finished, "\"error\":"));
+  free(finished);
+}
+
 static void test_engine_endgame(MagpieEngine *engine) {
   assert_endgame_solves(engine, 40);
 }
@@ -1024,6 +1062,7 @@ void test_engine_dispatch(void) {
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
     test_engine_requests(engine);
     test_engine_sim(engine);
+    test_engine_opponent_rack(engine);
     test_engine_endgame(engine);
     test_engine_peg(engine);
     test_engine_infer(engine);

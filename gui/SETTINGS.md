@@ -23,9 +23,14 @@ The GUI's own: not MAGPIE settings.
 | Panel layout | — | Yes | Settings | Reset layout | — | Panels are moved and resized in place; Reset layout puts them back. |
 | Text sizes | — | Yes | Settings | History text, Engine text, Analysis text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the tab shown. |
 | Unseen tiles | — | Yes | Settings | Unseen tiles | 100% | 70% to 200% of the unseen tiles' letters (20 px at 100%). |
+| Unseen tiles' font | — | Yes | Settings ▸ Appearance | Unseen tiles' font, Unseen tiles in bold | Monospaced, off | Monospaced, sans serif, serif, or the tiles' own letters. |
 | Column spacing | — | Yes | Settings | Column spacing | 12 px | 4 to 48 px between the columns of the Moves, Sim, Infer and PEG tables. |
-| Tile style | — | Yes | Settings | Tiles | Raised | Raised, flat, outlined, or high contrast. |
-| Colors of your own | — | Yes | Settings | Score box outline, Accent (everything else), Player 1, Player 2 | the theme's; the players blue and green | Each with Default, and Default colors for all; the text on the accent turns black or white to stay readable. A player's color fills their tiles in an endgame line or a threat (as a light tint) and marks Who played each tile. |
+| Tile style | — | Yes | Settings | Tiles | Raised | Raised or flat. |
+| Tile colors | — | Yes | Settings ▸ Appearance ▸ Tiles | Tile, Tile letters, Tile border, Blank letters | the theme's; no border | Each with Default (the border's None). |
+| Tile letters' size | — | Yes | Settings ▸ Appearance ▸ Tiles | Tile letters' size | 100% | 70% to 150%, on the board and the rack. |
+| Rack size | — | Yes | Settings ▸ Appearance ▸ Tiles | Rack size | 100% | 50% to 100% of the rack's tiles, its typing field and the buttons beside it. |
+| Blanks on the board | — | Yes | Settings ▸ Appearance ▸ Tiles | Blanks' letters, Blanks marked | Lower case, color only | Lower or upper case; color only, in a square, or in a circle. |
+| Colors of your own | — | Yes | Settings | Accent, Player 1, Player 2 | the theme's; the players blue and green | Each with Default, and Default colors for all (the tiles' too); the text on the accent turns black or white to stay readable. A player's color colors their score box, with a wash while they are to move, fills their tiles in an endgame line or a threat (as a light tint) and marks Who played each tile. |
 | Rack order | — | No | — | — | — | Set by dragging the rack's tiles, Alt+← and Alt+→, Shuffle (Ctrl+J) and Sort (Ctrl+K); kept from turn to turn. |
 | Heat map on the board | — | Yes | The Sim tab, with its settings | Heat map (a switch), Ply, Bingos | off, 1, off | Tints the squares the selected play's rollouts put tiles on, at a ply after the play (1, the reply), counting all plays or only bingos. |
 | A sim's iterations per play | — | Yes | Settings | Show each play's iterations | on | An It (iterations) column in the Sim tab's table. |
@@ -34,18 +39,17 @@ The GUI's own: not MAGPIE settings.
 
 ## Annotation mode
 
-The GUI's own, on desktop: WatchGCG's settings, for annotating a stream.
+The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While annotation mode is on, the game open in the app is written out each time it changes.
 
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
-| GCG file | — | Yes | Settings | GCG to watch | none | Watch starts and Stop ends watching it; it is read again whenever it changes. |
+| Annotation mode | — | Yes | Settings | Annotation mode (a switch) | off | On, the game open in the app is written to game.gcg in the output folder, with every file below, each time it changes; it stays on from run to run. |
 | Definitions | — | Yes | Settings | Definitions | none | WatchGCG's CSV of words and definitions, for the last play's; its name gives the analysis's lexicon (NWL23defs.csv: NWL23). |
-| Output folder | — | Yes | Settings | Output folder | the GCG's folder | Where file names without a folder go. |
+| Output folder | — | Yes | Settings | Output folder | the app's annotation folder | Where game.gcg and file names without a folder go. |
 | Score layout | — | Yes | Settings | Score layout | Single file | Single file (123 - 045), or Two files, one for each player's score, named with p1_ and p2_ before the score file's name unless named. |
 | Output files | — | Yes | Settings | Score, Unseen tiles, Unseen count, Last play, First and Second blank, Player 1's and 2's stats, Analysis | WatchGCG's names (score.txt, unseentiles.txt, unseencount.txt, lastplay.txt, …) | An empty name writes no such file. |
 | Output formats | — | Yes | Settings | The box right of each file's name | WatchGCG's formats | Fields in braces ({p1}, {play}, …; each box's hover text lists its fields); {p1:03} pads with zeros, {p1:3} with spaces; \n is a new line. An empty box goes back to the default. |
 | Board image | — | Yes | Settings | Picture folder, First tile's x and y, Tile spacing, Board scale, Tile scale | none, 50, 50, 50, 1, 1 | A JPEG of the board, made from the folder's board and tile pictures, when the folder is set. |
-| Show it on the board | — | Yes | Settings | Show it on the board | on | Each change goes onto the board, at the latest turn unless you have gone back to another. |
 | Autosim | — | Yes | Settings | Autosim | off | WatchGCG's autosim: a sim, or an endgame with 7 or fewer tiles unseen, written to the analysis file. |
 
 ## Game setup options
@@ -166,7 +170,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
-| `-eplies`, `-eplies1`, `-eplies2` | 6 | Yes | Settings, and the Endgame tab | Depth (moves) | 25 | |
+| `-eplies`, `-eplies1`, `-eplies2` | 6 | Yes | Settings, and the Endgame tab | Depth (moves) | 8 | |
 | `-etlim` | 0 (no limit) | Yes | Settings, and the Endgame tab | Time limit | 0 (no limit) | |
 | `-etopk` | 1 | Yes | Settings, and the Endgame tab | Lines shown | 5 | |
 

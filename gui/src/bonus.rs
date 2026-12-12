@@ -352,8 +352,10 @@ impl AppState {
 
 /// A play's challenge bonus chip, `total` points on: off, a faint chip
 /// that adds a bonus of `step` points (shown on the play pointed at, or
-/// with `shown`); on, a stepper, − and + beside the total. The + and −
-/// keys step it too. Clicks on it don't reach the row or cell beneath.
+/// with `shown`); on, a green chip showing the total that adds another
+/// when clicked, with a × on it, when pointed at, that takes one off
+/// (taking the only one off clears it). The + and − keys step it too.
+/// Clicks on it don't reach the row or cell beneath.
 #[component]
 pub fn BonusChip(
     total: u32,
@@ -399,28 +401,28 @@ pub fn BonusChip(
     }
     rsx! {
         span {
-            class: "bonus-step",
-            role: "group",
-            "aria-label": "Challenge bonus: {total} points",
-            title: "Challenge bonus: − and + take one off or add one (or the − and + keys)",
+            class: "bonus-chip",
             onmousedown: move |event| event.stop_propagation(),
             ondoubleclick: move |event| event.stop_propagation(),
             onclick: move |event| event.stop_propagation(),
             onkeydown: keys,
             button {
+                class: "bonus-total",
                 r#type: "button",
                 disabled,
+                title: "Challenge bonus of {total}: click to add another {step} (+ and − keys)",
+                "aria-label": "Challenge bonus {total}: add another",
+                onclick: move |_| onchange.call(up),
+                "+{total}"
+            }
+            button {
+                class: "bonus-remove",
+                r#type: "button",
+                disabled,
+                title: if down == 0 { "Take the challenge bonus off" } else { "Take one challenge bonus off" },
                 "aria-label": "One challenge bonus fewer",
                 onclick: move |_| onchange.call(down),
-                "−"
-            }
-            span { class: "bonus-total", "+{total}" }
-            button {
-                r#type: "button",
-                disabled,
-                "aria-label": "One challenge bonus more",
-                onclick: move |_| onchange.call(up),
-                "+"
+                "×"
             }
         }
     }

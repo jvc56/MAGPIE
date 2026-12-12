@@ -95,6 +95,7 @@ impl AppState {
         }
         self.swap_to(tab);
         self.line_preview.set(None);
+        self.peg_line.set(None);
     }
 
     /// Runs `action` with `tab`'s results in the signals, as if it were
@@ -116,6 +117,7 @@ impl AppState {
         self.put_shown(TabResults::default());
         self.inference.set(None);
         self.line_preview.set(None);
+        self.peg_line.set(None);
     }
 
     /// Whether any tab has results.
@@ -170,20 +172,51 @@ impl AppState {
     /// (none to infer, but a play before), and for a solve, an empty bag
     /// or 1 to 4 tiles in it.
     pub fn can_start_tab(&self, tab: EngineTab) -> bool {
-        if !self.can_act() || self.engine_busy() || *self.rack_typing.read() {
+        if !self.can_start_any() {
             return false;
         }
         let at = *self.cursor.read();
-        if self.game_over_here() {
-            return false;
-        }
         let has_rack = !self.rack.read().is_empty();
         match tab {
             EngineTab::Moves | EngineTab::Sim => has_rack,
-            EngineTab::Infer => at > 0,
+            EngineTab::Infer => at > 0 && self.played_whole_rack().is_none(),
             EngineTab::Threats => true,
             EngineTab::Solve => has_rack && matches!(self.bag_tiles(), Some(0..=4)),
         }
+    }
+
+    /// Who made the last play before the turn shown, when it put down all
+    /// seven of their tiles: they kept none, so there is nothing to infer.
+    pub fn played_whole_rack(&self) -> Option<String> {
+        let at = *self.cursor.read();
+        let record = self.record.read();
+        let record = record.as_ref()?;
+        let tiles = |position: &magpie_client::types::Position| {
+            position
+                .board
+                .iter()
+                .flatten()
+                .filter(|tile| tile.is_some())
+                .count()
+        };
+        let before = record.position(at.checked_sub(1)?).ok()?;
+        let after = record.position(at).ok()?;
+        (tiles(&after) == tiles(&before) + 7).then(|| record.players[before.on_turn].clone())
+    }
+
+    /// Whether an analysis can start at the turn shown at all: a game with a
+    /// move to make, and the engine free.
+    pub fn can_start_any(&self) -> bool {
+        self.can_act() && !self.engine_busy() && !*self.rack_typing.read() && !self.game_over_here()
+    }
+
+    /// Whether the PEG (or Endgame) tab is offered: with an empty bag or 1
+    /// to 4 tiles in it, which its solvers need, or while it holds results
+    /// or a solve runs in it (a PEG over picked plays can run with more).
+    pub fn solve_tab_offered(&self) -> bool {
+        matches!(self.bag_tiles(), Some(0..=4))
+            || *self.running_tab.read() == Some(EngineTab::Solve)
+            || !self.tab_choices(EngineTab::Solve).is_empty()
     }
 
     /// Whether the game is over at the turn shown, its last: it ended, or

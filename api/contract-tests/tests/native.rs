@@ -97,6 +97,20 @@ fn review_keeps_the_played_move() {
     ));
 }
 
+/// A followed woogles.io game ends with both players' last known racks; the
+/// latest turn holds the rack of the player to move.
+#[test]
+fn both_last_racks_import() {
+    let gcg = "#character-encoding UTF-8\n#lexicon CSW21\n\
+               #player1 alice Alice\n#player2 bob Bob\n\
+               >alice: ADEIRST 8G AD +6 6\n\
+               #rack1 EEIRSTT\n#rack2 AENNRST\n";
+    let record = block_on(engine().import_gcg(gcg, "CSW21", None)).unwrap();
+    let latest = record.position(record.event_count()).unwrap();
+    assert_eq!(latest.on_turn, 1);
+    assert_eq!(latest.racks[1].concat(), "AENNRST");
+}
+
 /// A killed engine process fails what was waiting on it, and the next
 /// request starts a new one; the game lives in the caller's record.
 #[cfg(unix)]

@@ -153,7 +153,10 @@ pub fn typed_placement_tiles(position: &Position, text: &str) -> Option<Vec<Stri
 
 /// The squares a typed placement puts tiles on, with their letters (a
 /// blank's lower case): (row, col, letter).
-fn typed_placement_squares(position: &Position, text: &str) -> Option<Vec<(usize, usize, String)>> {
+pub fn typed_placement_squares(
+    position: &Position,
+    text: &str,
+) -> Option<Vec<(usize, usize, String)>> {
     let mut words = text.split_whitespace();
     let (coordinate, word) = (words.next()?, words.next()?);
     if words.next().is_some() {

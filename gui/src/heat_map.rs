@@ -42,16 +42,13 @@ pub fn heat_levels(map: &HeatMap, view: HeatView) -> Option<Vec<Heat>> {
     )
 }
 
-/// The tint of a square at `level`: clear at 0, then stronger to the
-/// hottest; bingos in another hue.
-pub fn heat_color(level: f64, bingo: bool) -> String {
-    let alpha = if level <= 0.0 {
-        0.0
-    } else {
-        0.15 + 0.65 * level.min(1.0)
-    };
-    let (red, green, blue) = if bingo { (176, 64, 255) } else { (255, 96, 32) };
-    format!("rgba({red}, {green}, {blue}, {alpha:.2})")
+/// The least share of the rollouts a square shows as a number; a square
+/// with less shows a dot.
+pub const NUMBER_SHARE: f64 = 0.03;
+
+/// The per cent a square at `share` shows, or `None` for a dot.
+pub fn heat_number(share: f64) -> Option<String> {
+    (share >= NUMBER_SHARE).then(|| format!("{:.0}", share * 100.0))
 }
 
 /// The sim play whose heat map the board would show: the play selected,
@@ -135,56 +132,87 @@ pub fn HeatMapChips() -> Element {
     } else if !kept {
         Some("Heat maps are off for new sims (Settings ▸ Simulation).")
     } else if selected.is_none() {
-        Some("Select a play to see where the replies go.")
+        None
     } else if map.is_none() {
         Some("No heat map for this play: sim again to see one.")
     } else {
         None
     };
+    let mut open = use_signal(|| false);
+    let expanded = *open.read();
     rsx! {
-        button {
-            class: "toggle-switch",
-            r#type: "button",
-            role: "switch",
-            "aria-checked": shown,
-            title: "Tint each square by how often the sim's rollouts after the selected play put a tile there",
-            onclick: move |_| {
-                let on = settings.read().show_heat_map;
-                settings.write().show_heat_map = !on;
-            },
-            "Heat map"
-            span { class: "switch-track", "aria-hidden": "true",
-                span { class: "switch-knob" }
+        span { class: "pill-group",
+            crate::components::settings::PillToggle {
+                label: "Heat map",
+                on: shown,
+                title: "Mark each square with how often the sim's rollouts after the selected play put a tile there",
+                onclick: move |_| {
+                    let on = settings.read().show_heat_map;
+                    settings.write().show_heat_map = !on;
+                    if on {
+                        open.set(false);
+                    }
+                },
+            }
+            button {
+                class: if shown { "pill-caret on" } else { "pill-caret" },
+                r#type: "button",
+                "aria-label": "Heat map settings",
+                "aria-expanded": expanded,
+                title: "The heat map's ply, and whether it counts only bingos",
+                onclick: move |_| {
+                    if !*open.read() {
+                        settings.write().show_heat_map = true;
+                    }
+                    let now = *open.read();
+                    open.set(!now);
+                },
+                svg { view_box: "0 0 24 24", "aria-hidden": "true",
+                    path { d: if expanded { "M6 15l6-6 6 6" } else { "M6 9l6 6 6-6" } }
+                }
             }
         }
-        if shown {
-            crate::components::settings::SettingField {
-                field: crate::components::settings::Field::HeatPly,
-                value: u64::from(ply),
-                onset: move |value| crate::components::settings::Field::HeatPly.set(&mut settings.write(), value),
-            }
-            label { class: "setting-check", title: "Count only the rollouts' bingos",
-                input {
-                    r#type: "checkbox",
-                    checked: view.bingo,
-                    onchange: move |event| settings.write().heat_bingos = event.checked(),
-                }
-                "Bingos"
-            }
-            if let Some(hottest) = hottest {
-                span {
-                    class: "heat-legend muted small",
-                    title: "The share of the rollouts that put a tile on a square",
-                    span { "0%" }
-                    span {
-                        class: "heat-scale",
-                        style: "background: linear-gradient(to right, {heat_color(0.01, view.bingo)}, {heat_color(1.0, view.bingo)});",
+        if expanded && shown {
+            div {
+                class: "chip-popover",
+                role: "group",
+                "aria-label": "Heat map settings",
+                onkeydown: move |event| {
+                    if event.key() == Key::Escape {
+                        event.stop_propagation();
+                        open.set(false);
                     }
-                    span { "{hottest * 100.0:.0}%" }
+                },
+                div { class: "popover-row",
+                    span { class: "muted small", "Ply" }
+                    crate::components::settings::ValueChip {
+                        name: "Heat map ply",
+                        title: "The ply after the play the heat map is of: 1, the reply; 2, the player's next turn; and so on, up to the sim's plies",
+                        value: f64::from(ply),
+                        unit: ("", ""),
+                        min: 1.0,
+                        max: 10.0,
+                        onset: move |value: f64| settings.write().heat_ply = value as u32,
+                    }
+                    label { class: "setting-check", title: "Count only the rollouts' bingos",
+                        input {
+                            r#type: "checkbox",
+                            checked: view.bingo,
+                            onchange: move |event| settings.write().heat_bingos = event.checked(),
+                        }
+                        "Bingos only"
+                    }
                 }
-            }
-            if let Some(note) = note {
-                span { class: "muted small", "{note}" }
+                if hottest.is_some() {
+                    span {
+                        class: "muted small",
+                        title: "The share of the rollouts that put a tile on a square",
+                        "Per cent of rollouts on each square from {NUMBER_SHARE * 100.0:.0}%; a dot below"
+                    }
+                }
+                if let Some(note) = note {
+                    span { class: "muted small", "{note}" }
+                }
             }
         }
     }
@@ -233,6 +261,8 @@ mod tests {
             }
         )
         .is_none());
-        assert_eq!(heat_color(0.0, false), "rgba(255, 96, 32, 0.00)");
+        assert_eq!(heat_number(0.5).as_deref(), Some("50"));
+        assert_eq!(heat_number(0.034).as_deref(), Some("3"));
+        assert_eq!(heat_number(0.02), None);
     }
 }

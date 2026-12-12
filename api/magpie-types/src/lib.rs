@@ -34,8 +34,8 @@ pub use game::{
 pub use letters::{display_letter, join_letters, split_letters};
 pub use lexicon::{Distribution, DistributionLetter, LexiconInfo};
 pub use moves::{
-    display_move_text, engine_move_text, move_key, placement_text, typed_placement_tiles,
-    Direction, GenOpts, Move, MoveKey, MoveKind, TypedMove,
+    display_move_text, engine_move_text, move_key, placement_text, typed_placement_squares,
+    typed_placement_tiles, Direction, GenOpts, Move, MoveKey, MoveKind, TypedMove,
 };
 pub use position::{BoardLayout, Bonus, Position, PositionError, Tile};
 pub use share::{

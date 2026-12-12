@@ -13,7 +13,7 @@ use crate::review::GENERATE_SLOT;
 use crate::state::{AnalysisKind, AppState, Choice};
 use crate::tabs::EngineTab;
 use dioxus::prelude::*;
-use magpie_client::types::{AnalysisRequest, SimParams};
+use magpie_client::types::{AnalysisRequest, MoveKind, SimParams};
 
 impl AppState {
     /// Whether the play at `index` is picked.
@@ -165,10 +165,22 @@ impl AppState {
 
     /// The solve the plays picked can have at the turn shown: an endgame
     /// with the bag empty, a pre-endgame with 1 to 4 tiles in it.
+    /// With 5 to 7 tiles in the bag, a pre-endgame solve over plays that
+    /// each leave 4 or fewer in it (the engine's own rule, peg.h): each
+    /// hands the opponent a pre-endgame.
     pub fn picked_solve_kind(&self) -> Option<AnalysisKind> {
         match self.bag_tiles() {
             Some(0) => Some(AnalysisKind::Endgame),
             Some(1..=4) => Some(AnalysisKind::Peg),
+            Some(bag @ 5..=7) => {
+                let picked = self.picked_choices();
+                (!picked.is_empty()
+                    && picked.iter().all(|choice| {
+                        choice.mv.kind == MoveKind::Place
+                            && bag.saturating_sub(tiles_played(&choice.mv)) <= 4
+                    }))
+                .then_some(AnalysisKind::Peg)
+            }
             _ => None,
         }
     }
@@ -177,8 +189,9 @@ impl AppState {
     pub fn can_solve_picked(&self) -> bool {
         let tab = *self.analysis_tab.read();
         matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve)
-            && self.can_start_tab(EngineTab::Solve)
-            && !self.picked_choices().is_empty()
+            && self.can_start_any()
+            && !self.rack.read().is_empty()
+            && self.picked_solve_kind().is_some()
     }
 
     /// Solves the endgame or pre-endgame over the plays picked alone.
@@ -226,6 +239,7 @@ impl AppState {
             rack: (!rack.is_empty()).then_some(rack),
             inference: Some(settings.sim_infer),
             played: None,
+            opponent_rack: self.opponent_rack_override(),
             moves,
             time_limit_includes_inference: true,
             heat_map: settings.sim_heat_map,
@@ -234,4 +248,9 @@ impl AppState {
         };
         self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));
     }
+}
+
+/// The tiles a placement puts down (none for any other move).
+fn tiles_played(mv: &magpie_client::types::Move) -> u32 {
+    mv.tiles.iter().filter(|tile| !tile.is_empty()).count() as u32
 }

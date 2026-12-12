@@ -3,7 +3,7 @@
 //! that way, and the line. Draws that only differ in order within a block
 //! are grouped, as the current web UI groups them.
 
-use crate::state::AppState;
+use crate::state::{AppState, PegLinePreview};
 use dioxus::prelude::*;
 use magpie_client::types::{PegOutcome, PegOutcomes};
 use std::collections::{BTreeMap, BTreeSet};
@@ -211,10 +211,17 @@ fn line_moves(pv: &str) -> Vec<String> {
 /// earlier run's saved results have none, nor has a play `cut` short):
 /// each draw's tiles, the spread it ends with, how many of the possible
 /// draws go that way, and its line, the moves in columns across the draws.
-/// The best draws show first, and the rest on Show all.
+/// The best draws show first, and the rest on Show all. Choosing a move
+/// of a line shows the board through it, after the play (`ucgi`, the
+/// choice at `index`).
 #[component]
-pub fn PegOutcomesView(move_text: String, cut: bool) -> Element {
+pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize) -> Element {
     let state = use_context::<AppState>();
+    let mut peg_line = state.peg_line;
+    let shown_line = peg_line
+        .read()
+        .clone()
+        .filter(|line| line.ucgi == ucgi && *state.selected.read() == Some(index));
     let mut show_all = use_signal(|| false);
     // Fetched again as the solve deepens or ends.
     let progress = use_memo(move || {
@@ -270,6 +277,16 @@ pub fn PegOutcomesView(move_text: String, cut: bool) -> Element {
     rsx! {
         div { class: "peg-outcomes",
             table { "aria-label": "Draws",
+                thead {
+                    tr {
+                        th { "aria-label": "Draw", title: "The tiles drawn, in order" }
+                        th { class: "num", title: "Spread: the final spread for the player to move", "S" }
+                        th { class: "num", title: "Weight: how many of the possible draws go this way", "W" }
+                        if line_cols > 0 {
+                            th { colspan: "{line_cols}", title: "The line played out after the draw", "Line" }
+                        }
+                    }
+                }
                 tbody {
                     for (index, (row, moves)) in shown.into_iter().enumerate() {
                         tr { key: "{index}-{row.sequence}",
@@ -285,8 +302,55 @@ pub fn PegOutcomesView(move_text: String, cut: bool) -> Element {
                                 "{row.weight} / {total} ({100.0 * row.weight as f64 / total as f64:.1}%)"
                             }
                             for column in 0..line_cols {
-                                td { key: "m{column}", class: "mono small line-move",
-                                    "{moves.get(column).cloned().unwrap_or_default()}"
+                                {
+                                    let text = moves.get(column).cloned().unwrap_or_default();
+                                    let shown = shown_line.as_ref().is_some_and(|line| {
+                                        line.draw == row.sequence && line.through == column + 1
+                                    });
+                                    let preview = PegLinePreview {
+                                        ucgi: ucgi.clone(),
+                                        moves: moves.clone(),
+                                        draw: row.sequence.clone(),
+                                        through: column + 1,
+                                    };
+                                    let mut show = move || {
+                                        if shown {
+                                            peg_line.set(None);
+                                        } else {
+                                            if *state.selected.read() != Some(index) {
+                                                state.pick_only(index);
+                                            }
+                                            peg_line.set(Some(preview.clone()));
+                                        }
+                                    };
+                                    rsx! {
+                                        if text.is_empty() {
+                                            td { key: "m{column}", class: "mono small line-move" }
+                                        } else {
+                                            td {
+                                                key: "m{column}",
+                                                class: if shown { "mono small line-move shown-step" } else { "mono small line-move" },
+                                                tabindex: "0",
+                                                title: "Show the board through this move, after the play",
+                                                "aria-current": if shown { "step" } else { "false" },
+                                                onclick: {
+                                                    let mut show = show.clone();
+                                                    move |event: MouseEvent| {
+                                                        event.stop_propagation();
+                                                        show();
+                                                    }
+                                                },
+                                                onkeydown: move |event| {
+                                                    if crate::components::activates(&event) {
+                                                        event.prevent_default();
+                                                        event.stop_propagation();
+                                                        show();
+                                                    }
+                                                },
+                                                "{text}"
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

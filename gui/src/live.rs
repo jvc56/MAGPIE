@@ -95,8 +95,15 @@ impl AppState {
                             };
                         }
                         // The first time, the game is shown at its latest turn.
-                        self.follow_gcg(&gcg, first).await;
-                        first = false;
+                        match self.follow_gcg(&gcg, first).await {
+                            Ok(()) => first = false,
+                            Err(message) => {
+                                let mut status = self.live.write();
+                                status.failed = true;
+                                status.message =
+                                    format!("Couldn't read the game's latest turn: {message}");
+                            }
+                        }
                     }
                     LiveUpdate::Ended => {
                         let mut status = self.live.write();
@@ -173,12 +180,16 @@ impl AppState {
     /// Loads a game that grows while you watch it: at its latest turn when
     /// it is `fresh` or the board was at the latest turn (or showed another
     /// game), else at the turn shown.
-    pub(crate) async fn follow_gcg(self, gcg: &str, fresh: bool) {
-        let Some(engine) = self.engine() else { return };
-        let fallback = self.settings.peek().lexicon.clone();
-        let Ok(record) = engine.import_gcg(gcg, &fallback, None).await else {
-            return;
+    /// The engine's refusal is passed on, for the live chip to show.
+    pub(crate) async fn follow_gcg(self, gcg: &str, fresh: bool) -> Result<(), String> {
+        let Some(engine) = self.engine() else {
+            return Ok(());
         };
+        let fallback = self.settings.peek().lexicon.clone();
+        let record = engine
+            .import_gcg(gcg, &fallback, None)
+            .await
+            .map_err(|error| error.to_string())?;
         let end = record.event_count();
         let shown = self.record.peek().as_ref().filter(|_| !fresh).map(|shown| {
             let cursor = *self.cursor.peek();
@@ -193,6 +204,7 @@ impl AppState {
             Some((true, true, _)) => self.set_record(record, end),
             _ => self.show_record_fresh(record, end),
         }
+        Ok(())
     }
 }
 

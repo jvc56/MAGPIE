@@ -110,6 +110,7 @@ pub fn Dialogs() -> Element {
                     Dialog::FollowWoogles => rsx! { crate::live::FollowWooglesDialog {} },
                     Dialog::Settings(section) => rsx! { super::settings::SettingsDialog { section } },
                     Dialog::Positions(ref positions) => rsx! { PositionsDialog { positions: positions.clone() } },
+                    Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: phony.clone() } },
                 }
             }
         }
@@ -145,6 +146,56 @@ fn PositionsDialog(positions: Vec<String>) -> Element {
         }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), "Cancel" }
+        }
+    }
+}
+
+/// Committing a play that forms a phony: was it challenged off, or did it
+/// stay on the board? Asked every time; Cancel commits nothing.
+#[component]
+fn PhonyDialog(phony: crate::state::PhonyCommit) -> Element {
+    let state = use_context::<AppState>();
+    let mut dialog = state.dialog;
+    let lexicon = state
+        .record
+        .read()
+        .as_ref()
+        .map(|record| record.lexicon.clone())
+        .unwrap_or_default();
+    let words = match phony.words.as_slice() {
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+        [] => String::new(),
+    };
+    let (heading, which) = if phony.words.len() == 1 {
+        (format!("{words} is a phony"), "which isn't")
+    } else {
+        (format!("{words} are phonies"), "which aren't")
+    };
+    let stayed = phony.ucgi.clone();
+    let off = phony.ucgi.clone();
+    rsx! {
+        h2 { "{heading}" }
+        p { "{phony.text} forms {words}, {which} in {lexicon}. Was it challenged off, or did it stay on the board?" }
+        div { class: "actions",
+            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button {
+                title: "Commit the play as it stands: unchallenged, or challenged and kept",
+                onclick: move |_| {
+                    dialog.set(None);
+                    state.commit_move_as(stayed.clone(), false);
+                },
+                "It stayed"
+            }
+            button {
+                class: "primary",
+                title: "Commit the play, then take it back as challenged off: the player keeps the tiles and loses the turn",
+                onclick: move |_| {
+                    dialog.set(None);
+                    state.commit_move_as(off.clone(), true);
+                },
+                "Challenged off"
+            }
         }
     }
 }

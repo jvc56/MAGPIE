@@ -707,16 +707,32 @@ use std::path::{Path, PathBuf};
 
 /// What an update did.
 pub struct Annotated {
-    /// The GCG's text, for the board to follow.
-    pub gcg: String,
     /// How many tiles are unseen, as WatchGCG counts them.
     pub unseen: i32,
     /// How many files it wrote.
     pub written: usize,
 }
 
-/// Where an output goes: its path in the output folder (the GCG's when
-/// none is set), or itself when absolute; `None` for an empty name.
+/// The folder the outputs go in: the one set, else the app's own
+/// `annotation` folder.
+fn output_folder(settings: &AnnotationSettings) -> PathBuf {
+    if settings.folder.trim().is_empty() {
+        super::desktop::root_dir()
+            .unwrap_or_default()
+            .join("annotation")
+    } else {
+        PathBuf::from(settings.folder.trim())
+    }
+}
+
+/// Where the game's GCG is written for the outputs, the board image's
+/// name and autosim's `load`: `game.gcg` in the output folder.
+pub fn game_path(settings: &AnnotationSettings) -> String {
+    absolute_path(&output_folder(settings).join("game.gcg").to_string_lossy())
+}
+
+/// Where an output goes: its path in the output folder, or itself when
+/// absolute; `None` for an empty name.
 pub fn output_path(settings: &AnnotationSettings, name: &str) -> Option<PathBuf> {
     let name = name.trim();
     if name.is_empty() {
@@ -726,15 +742,7 @@ pub fn output_path(settings: &AnnotationSettings, name: &str) -> Option<PathBuf>
     if path.is_absolute() {
         return Some(path.to_path_buf());
     }
-    let folder = if settings.folder.trim().is_empty() {
-        Path::new(settings.gcg.trim())
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default()
-    } else {
-        PathBuf::from(settings.folder.trim())
-    };
-    Some(folder.join(path))
+    Some(output_folder(settings).join(path))
 }
 
 /// The two Australian score files: the ones named, or `p1_` and `p2_`
@@ -755,12 +763,15 @@ fn australian_paths(settings: &AnnotationSettings) -> Option<(PathBuf, PathBuf)>
     ))
 }
 
-/// Reads the watched GCG and writes every output WatchGCG would, and the
-/// board image when a folder for it is set.
-pub fn annotate(settings: &AnnotationSettings) -> Result<Annotated, String> {
-    let gcg_path = settings.gcg.trim();
-    let gcg = std::fs::read_to_string(gcg_path)
-        .map_err(|error| format!("Couldn't read {gcg_path}: {error}"))?;
+/// Writes the game's GCG (`game_path`), every output WatchGCG would for
+/// it, and the board image when a folder for it is set.
+pub fn annotate(settings: &AnnotationSettings, gcg: &str) -> Result<Annotated, String> {
+    let folder = output_folder(settings);
+    std::fs::create_dir_all(&folder)
+        .map_err(|error| format!("Couldn't make {}: {error}", folder.display()))?;
+    let game_file = game_path(settings);
+    std::fs::write(&game_file, gcg)
+        .map_err(|error| format!("Couldn't write {game_file}: {error}"))?;
     let definitions = match settings.definitions.trim() {
         "" => Definitions::default(),
         path => {
@@ -769,7 +780,7 @@ pub fn annotate(settings: &AnnotationSettings) -> Result<Annotated, String> {
             read_definitions(&text)?
         }
     };
-    let mut game = Annotation::parse(&gcg)?;
+    let mut game = Annotation::parse(gcg)?;
     let mut outputs: Vec<(Option<PathBuf>, String)> = Vec::new();
     let text = |game: &mut Annotation, file: OutputFile| {
         game.formatted(file, file.format(settings), &definitions)
@@ -812,7 +823,6 @@ pub fn annotate(settings: &AnnotationSettings) -> Result<Annotated, String> {
     }
     Ok(Annotated {
         unseen: game.unseen_count(),
-        gcg,
         written,
     })
 }
@@ -853,8 +863,8 @@ fn tile_picture(folder: &Path, letter: &str) -> Result<PathBuf, String> {
 }
 
 /// The board image, as WatchGCG makes it: `board.jpg` scaled, each tile's
-/// picture scaled and put at its square, saved as a JPEG beside the GCG
-/// named for the last play (`game_WORD.jpg`).
+/// picture scaled and put at its square, saved as a JPEG beside the game's
+/// GCG named for the last play (`game_WORD.jpg`).
 fn save_board_image(settings: &AnnotationSettings, game: &mut Annotation) -> Result<(), String> {
     use image::imageops::FilterType;
     let folder = PathBuf::from(settings.image_folder.trim());
@@ -888,8 +898,8 @@ fn save_board_image(settings: &AnnotationSettings, game: &mut Annotation) -> Res
         let y = settings.tile_start_y + row as i64 * settings.tile_spacing;
         image::imageops::replace(&mut board, &pictures[&letter], x, y);
     }
-    let gcg = Path::new(settings.gcg.trim());
-    let stem = gcg.with_extension("");
+    let game_file = game_path(settings);
+    let stem = Path::new(&game_file).with_extension("");
     let name = format!("{}{}.jpg", stem.display(), game.image_suffix()?);
     let file =
         std::fs::File::create(&name).map_err(|error| format!("Couldn't write {name}: {error}"))?;
@@ -897,18 +907,6 @@ fn save_board_image(settings: &AnnotationSettings, game: &mut Annotation) -> Res
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 75)
         .encode_image(&board)
         .map_err(|error| format!("Couldn't write {name}: {error}"))
-}
-
-/// When the file last changed, and its length, to notice a change.
-pub fn file_stamp(path: &str) -> Option<(u64, u128)> {
-    let metadata = std::fs::metadata(path.trim()).ok()?;
-    let modified = metadata
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    Some((metadata.len(), modified))
 }
 
 /// Asks for a file (with one of `extensions`, when there are any) or a
@@ -926,7 +924,7 @@ pub async fn pick_path(folder: bool, extensions: &[&str]) -> Option<String> {
     Some(handle.path().to_string_lossy().to_string())
 }
 
-/// The absolute path of the GCG, for the engine's `load`.
+/// A path made absolute, for the engine's `load`.
 pub fn absolute_path(path: &str) -> String {
     std::path::absolute(path.trim())
         .map(|path| path.to_string_lossy().to_string())
@@ -1009,27 +1007,31 @@ mod tests {
     fn an_update_writes_watch_gcgs_files() {
         let folder = std::env::temp_dir().join(format!("magpie-annotate-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let gcg = folder.join("game.gcg");
-        std::fs::write(&gcg, "#player1 a a\n#player2 b b\n>a: QIZ 8H QI +22 22\n").unwrap();
+        let gcg = "#player1 a a\n#player2 b b\n>a: QIZ 8H QI +22 22\n";
         let mut settings = AnnotationSettings {
-            gcg: gcg.to_string_lossy().to_string(),
+            folder: folder.to_string_lossy().to_string(),
             blank2: String::new(),
             ..AnnotationSettings::default()
         };
-        let annotated = annotate(&settings).unwrap();
+        let annotated = annotate(&settings, gcg).unwrap();
         assert_eq!(annotated.written, 7);
+        // The game's GCG goes beside the outputs.
+        assert_eq!(
+            std::fs::read_to_string(folder.join("game.gcg")).unwrap(),
+            gcg
+        );
         assert_eq!(annotated.unseen, 98);
         let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
         assert_eq!(read("score.txt"), "022 - 000");
         assert_eq!(read("lastplay.txt"), "     LAST PLAY: a 8H QI +22 22 | ");
         assert!(!folder.join("blank2.txt").exists());
         settings.australian = true;
-        annotate(&settings).unwrap();
+        annotate(&settings, gcg).unwrap();
         assert_eq!(read("p1_score.txt"), " 22");
         assert_eq!(read("p2_score.txt"), "  0");
         OutputFile::P1Score.set_format(&mut settings, "{name}: {score}");
         OutputFile::LastPlay.set_format(&mut settings, "{play} ({score})");
-        annotate(&settings).unwrap();
+        annotate(&settings, gcg).unwrap();
         assert_eq!(read("p1_score.txt"), "a: 22");
         assert_eq!(read("lastplay.txt"), "8H QI (+22)");
         std::fs::remove_dir_all(&folder).unwrap();
@@ -1049,10 +1051,9 @@ mod tests {
                 .save(pictures.join(format!("{letter}.png")))
                 .unwrap();
         }
-        let gcg = folder.join("game.gcg");
-        std::fs::write(&gcg, "#player1 a a\n#player2 b b\n>a: QIZ 8H QI +22 22\n").unwrap();
+        let gcg = "#player1 a a\n#player2 b b\n>a: QIZ 8H QI +22 22\n";
         let settings = AnnotationSettings {
-            gcg: gcg.to_string_lossy().to_string(),
+            folder: folder.to_string_lossy().to_string(),
             image_folder: pictures.to_string_lossy().to_string(),
             tile_start_x: 5,
             tile_start_y: 5,
@@ -1060,7 +1061,7 @@ mod tests {
             board_scale: 0.5,
             ..AnnotationSettings::default()
         };
-        annotate(&settings).unwrap();
+        annotate(&settings, gcg).unwrap();
         let saved = image::open(folder.join("game_QI.jpg")).unwrap();
         assert_eq!((saved.width(), saved.height()), (100, 100));
         std::fs::remove_dir_all(&folder).unwrap();

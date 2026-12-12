@@ -1,8 +1,7 @@
-//! Annotation mode (desktop): watches a GCG file as a game is entered for
-//! a broadcast, and each time it changes writes the files WatchGCG writes
-//! (platform/annotate.rs), byte for byte, so OBS scenes made for WatchGCG
-//! keep working. The board follows the game, staying at the latest turn
-//! unless you have gone back to another. With autosim on, the engine
+//! Annotation mode (desktop): while it is on, each time the game open in
+//! the app changes, as it is entered for a broadcast, writes its GCG and
+//! the files WatchGCG writes (platform/annotate.rs), byte for byte, so OBS
+//! scenes made for WatchGCG keep working. With autosim on, the engine
 //! analyses each new position as WatchGCG's autosim does, with the command
 //! line program's commands and settings, and writes what it prints to the
 //! analysis file.
@@ -47,24 +46,19 @@ pub struct AnnotationStatus {
 }
 
 impl AppState {
-    /// Starts watching the GCG in the annotation settings: it is read at
+    /// Starts annotation mode: the game open in the app is written at
     /// once, then whenever it changes.
     pub fn start_annotation(mut self) {
-        let settings = self.settings.read().annotation.clone();
-        if settings.gcg.trim().is_empty() {
-            self.report("Choose a GCG file to watch first.");
-            return;
-        }
         let generation = {
             let mut status = self.annotation.write();
             status.watching = true;
             status.generation += 1;
             status.failed = false;
-            status.message = "Watching…".into();
+            status.message = "On: writing the game as it changes.".into();
             status.generation
         };
         spawn_forever(async move {
-            let mut last_stamp = None;
+            let mut last_written: Option<String> = None;
             loop {
                 {
                     let status = self.annotation.peek();
@@ -72,15 +66,27 @@ impl AppState {
                         break;
                     }
                 }
-                let settings = self.settings.peek().annotation.clone();
-                let stamp = annotate::file_stamp(&settings.gcg);
-                if stamp.is_some() && stamp != last_stamp {
-                    last_stamp = stamp;
-                    self.annotation_update(&settings).await;
+                let gcg = self.record.peek().as_ref().map(|record| record.gcg.clone());
+                if let Some(gcg) = gcg.filter(|gcg| last_written.as_ref() != Some(gcg)) {
+                    let settings = self.settings.peek().annotation.clone();
+                    self.annotation_update(&settings, &gcg).await;
+                    last_written = Some(gcg);
                 }
                 crate::platform::sleep_ms(WATCH_MS).await;
             }
         });
+    }
+
+    /// Starts or stops annotation mode as its switch says (Settings ▸
+    /// Annotation mode).
+    pub fn sync_annotation(self) {
+        let on = self.settings.read().annotation.on;
+        let watching = self.annotation.peek().watching;
+        if on && !watching {
+            self.start_annotation();
+        } else if !on && watching {
+            self.stop_annotation();
+        }
     }
 
     pub fn stop_annotation(mut self) {
@@ -89,7 +95,7 @@ impl AppState {
             status.watching = false;
             status.generation += 1;
             status.analysis += 1;
-            status.message = "Stopped.".into();
+            status.message = "Off.".into();
             status.failed = false;
         }
         if let Some(engine) = self.engine() {
@@ -99,10 +105,10 @@ impl AppState {
         }
     }
 
-    /// Writes the outputs for the GCG as it is now, and follows it on the
-    /// board and with the engine.
-    async fn annotation_update(mut self, settings: &AnnotationSettings) {
-        match annotate::annotate(settings) {
+    /// Writes the outputs for the game as it is now, and analyses it with
+    /// autosim on.
+    async fn annotation_update(mut self, settings: &AnnotationSettings, gcg: &str) {
+        match annotate::annotate(settings, gcg) {
             Ok(annotated) => {
                 {
                     let mut status = self.annotation.write();
@@ -117,9 +123,6 @@ impl AppState {
                         },
                         clock_time(crate::platform::now_ms())
                     );
-                }
-                if settings.follow {
-                    self.follow_gcg(&annotated.gcg, false).await;
                 }
                 if settings.autosim {
                     self.annotation_analysis(settings.clone(), &annotated);
@@ -145,7 +148,7 @@ impl AppState {
             status.analysis
         };
         let endgame = annotated.unseen <= 7;
-        let gcg = annotate::absolute_path(&settings.gcg);
+        let gcg = annotate::game_path(&settings);
         let lexicon = match annotate::lexicon_of_definitions(&settings.definitions) {
             lexicon if lexicon.is_empty() => self.settings.peek().lexicon.clone(),
             lexicon => lexicon,

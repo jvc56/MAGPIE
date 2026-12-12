@@ -1,6 +1,5 @@
 use crate::bonus::BonusChip;
 use crate::components::peg_outcomes::PegOutcomesView;
-use crate::components::settings::{Field, SettingField};
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
 use crate::state::{AnalysisKind, AppState, EndgameChoice};
 use crate::tabs::EngineTab;
@@ -163,6 +162,27 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         1 => "1 ply".to_string(),
         plies => format!("{plies} plies"),
     };
+    let dot = if !sim.running {
+        "ended"
+    } else if sim.paused {
+        "paused"
+    } else {
+        "running"
+    };
+    let reviewing = state.review.read().is_some();
+    // A sim that infers the opponent's rack first: until it has iterations,
+    // that is what it is doing, and its table is empty.
+    let inferring_first = sim.kind == AnalysisKind::Sim
+        && sim.running
+        && sim.infers
+        && sim.iterations == 0
+        && sim.inference_seconds.is_none();
+    // The opponent's tiles sims and pre-endgame solves deal them, when any.
+    let opponent_name = state.opponent_name();
+    let opponent_known = matches!(sim.kind, AnalysisKind::Sim | AnalysisKind::Peg)
+        .then(|| state.opponent_rack())
+        .filter(|rack| !rack.is_empty())
+        .map(|rack| magpie_client::types::split_letters(&rack).join(", "));
     // The row a drag started on, and where the right-click menu is.
     let mut drag = use_signal(|| None::<usize>);
     let mut menu = use_signal(|| None::<(f64, f64)>);
@@ -172,6 +192,130 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         format!("{picked_count} plays picked")
     };
     rsx! {
+        // The analysis's status on one line over the results: a dot, what
+        // it is doing, its figures, and Pause and Stop as icons.
+        if sim_shown {
+            div { class: "sim-status",
+                span { class: "status-dot {dot}", "aria-hidden": "true" }
+                span { class: "status-title strong",
+                    if sim.from_book && !sim.running {
+                        "From the opening book"
+                    } else if sim.running && sim.paused && sim.pause_settled {
+                        "Paused"
+                    } else if sim.running && sim.paused {
+                        "Pausing…"
+                    } else if sim.running {
+                        match sim.kind {
+                            AnalysisKind::Endgame if sim.searched_out => "Solving the other lines…",
+                            AnalysisKind::Endgame => "Solving the endgame…",
+                            AnalysisKind::Peg => "Solving the PEG…",
+                            AnalysisKind::Infer => "Inferring…",
+                            AnalysisKind::Sim if inferring_first => "Simulating: inferring first…",
+                            AnalysisKind::Sim => "Simulating…",
+                        }
+                    } else {
+                        "{sim.ended.clone().unwrap_or_default()}"
+                    }
+                }
+                span { class: "status-stats muted small",
+                    if sim.kind == AnalysisKind::Infer {
+                        "{sim.seconds:.1} s"
+                    } else if sim.kind == AnalysisKind::Peg {
+                        if sim.searched_out {
+                            "Solved · {sim.seconds:.1} s"
+                        } else if sim.stage <= 0 {
+                            "Ranking the plays · {sim.seconds:.1} s"
+                        } else {
+                            "Stage {sim.stage} · {sim.depth} moves deep · {sim.completed} of {sim.total} plays · {sim.seconds:.1} s"
+                        }
+                    } else if sim.kind == AnalysisKind::Endgame {
+                        if sim.searched_out && sim.running {
+                            "Best line in {sim.seconds:.1} s · {lines_progress} · {sim.elapsed:.0} s"
+                        } else if sim.searched_out {
+                            "Searched to the end · {endgame_clock:.1} s"
+                        } else if sim.depth > 0 {
+                            "{sim.depth} moves deep · {endgame_clock:.1} s"
+                        } else {
+                            "Starting · {endgame_clock:.1} s"
+                        }
+                    } else if sim.from_book {
+                        "Results from simulations made ahead of time"
+                    } else if inferring_first {
+                        "Inferring what {opponent_name} kept with their last play, to sim against · {sim.seconds:.1} s"
+                    } else {
+                        "{sim_plies} · {sim.iterations} iterations · {sim.seconds:.1} s"
+                    }
+                }
+                if let Some(known) = opponent_known.clone() {
+                    span { class: "opp-badge", title: "Sims and pre-endgame solves deal these tiles to {opponent_name} (their settings below)",
+                        "{opponent_name} known rack: {known}"
+                        button {
+                            r#type: "button",
+                            "aria-label": "Forget {opponent_name}'s known tiles",
+                            title: "Forget {opponent_name}'s known tiles: deal them any",
+                            onclick: move |_| state.set_opponent_rack(Some(String::new())),
+                            "×"
+                        }
+                    }
+                }
+                if can_continue {
+                    button {
+                        title: "Sim again from the start, with the settings below, dropping these results",
+                        onclick: move |_| state.simulate(),
+                        "Rerun"
+                    }
+                }
+                if !sim.running && matches!(tab, EngineTab::Infer | EngineTab::Solve) {
+                    button {
+                        disabled: !state.can_start_tab(tab),
+                        title: "Run this analysis again, with the settings below",
+                        onclick: move |_| state.start_tab(tab),
+                        "Run again"
+                    }
+                }
+                if can_resume {
+                    button {
+                        title: "Carry the solve on from where it stopped, for another time limit",
+                        onclick: move |_| state.resume_pre_endgame(),
+                        "Resume solve"
+                    }
+                }
+                if sim.running {
+                    button {
+                        class: "icon-button",
+                        "aria-label": if sim.paused { "Resume" } else { "Pause" },
+                        title: if sim.paused { "Resume: carry on from the same results" } else { "Pause in place; Resume carries on from the same results" },
+                        onclick: move |_| state.toggle_pause(),
+                        svg { view_box: "0 0 24 24", "aria-hidden": "true",
+                            if sim.paused {
+                                path { d: "M8 5.5v13l10.5-6.5z" }
+                            } else {
+                                rect { x: "6", y: "5", width: "4", height: "14", rx: "1" }
+                                rect { x: "14", y: "5", width: "4", height: "14", rx: "1" }
+                            }
+                        }
+                    }
+                    button {
+                        class: "icon-button",
+                        "aria-label": if reviewing { "Stop analysis" } else { "Stop" },
+                        title: if reviewing { "Stop analysis" } else { "Stop" },
+                        onclick: move |_| state.stop(),
+                        svg { view_box: "0 0 24 24", "aria-hidden": "true",
+                            rect { x: "6", y: "6", width: "12", height: "12", rx: "2" }
+                        }
+                    }
+                }
+                // Inference spends a sim's time limit first (D47).
+                if let Some(inferred) = sim
+                    .inference_seconds
+                    .filter(|inferred| sim.limit_seconds > 0 && *inferred >= sim.limit_seconds as f64)
+                {
+                    div { class: "status-note muted small", role: "status",
+                        "Inference took {inferred:.1} s, past the {sim.limit_seconds} s limit, so the sim had only a moment."
+                    }
+                }
+            }
+        }
         if tab == EngineTab::Infer {
             if let Some(inference) = state.inference.read().clone() {
                 InferenceView { inference }
@@ -524,7 +668,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         } else if peg_row {
                                             tr { class: "line-row",
                                                 td { colspan: "{columns}",
-                                                    PegOutcomesView { key: "{draws_text}", move_text: draws_text, cut: draws_cut }
+                                                    PegOutcomesView { key: "{draws_text}", move_text: draws_text, cut: draws_cut, ucgi: line_first, index }
                                                 }
                                             }
                                         }
@@ -626,112 +770,6 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                         title: "Unpick them all",
                         onclick: move |_| state.clear_picks(),
                         "Clear"
-                    }
-                }
-            }
-        }
-        if sim_shown {
-            div { class: "sim-status",
-                div { class: "grow",
-                    div { class: "strong",
-                        if sim.from_book && !sim.running {
-                            "From the opening book"
-                        } else if sim.running && sim.paused && sim.pause_settled {
-                            "Paused"
-                        } else if sim.running && sim.paused {
-                            "Pausing…"
-                        } else if sim.running {
-                            match sim.kind {
-                                AnalysisKind::Endgame if sim.searched_out => "Solving the other lines…",
-                                AnalysisKind::Endgame => "Solving the endgame…",
-                                AnalysisKind::Peg => "Solving the PEG…",
-                                AnalysisKind::Infer => "Inferring…",
-                                AnalysisKind::Sim => "Simulating…",
-                            }
-                        } else {
-                            "{sim.ended.clone().unwrap_or_default()}"
-                        }
-                    }
-                    div { class: "muted small",
-                        if sim.kind == AnalysisKind::Infer {
-                            "{sim.seconds:.1} s"
-                        } else if sim.kind == AnalysisKind::Peg {
-                            if sim.searched_out {
-                                "Solved · {sim.seconds:.1} s"
-                            } else if sim.stage <= 0 {
-                                "Ranking the plays · {sim.seconds:.1} s"
-                            } else {
-                                "Stage {sim.stage} · {sim.depth} moves deep · {sim.completed} of {sim.total} plays · {sim.seconds:.1} s"
-                            }
-                        } else if sim.kind == AnalysisKind::Endgame {
-                            if sim.searched_out && sim.running {
-                                "Best line in {sim.seconds:.1} s · {lines_progress} · {sim.elapsed:.0} s"
-                            } else if sim.searched_out {
-                                "Searched to the end · {endgame_clock:.1} s"
-                            } else if sim.depth > 0 {
-                                "{sim.depth} moves deep · {endgame_clock:.1} s"
-                            } else {
-                                "Starting · {endgame_clock:.1} s"
-                            }
-                        } else if sim.from_book {
-                            "Results from simulations made ahead of time"
-                        } else {
-                            "{sim_plies} · {sim.iterations} iterations · {sim.seconds:.1} s"
-                        }
-                    }
-                    if num_plies > 0 {
-                        div { class: "show-plies muted small",
-                            SettingField {
-                                field: Field::ShowPlies,
-                                value: u64::from(settings.show_plies),
-                                onset: move |plies| Field::ShowPlies.set(&mut settings_signal.write(), plies),
-                            }
-                        }
-                    }
-                    // Inference spends a sim's time limit first (D47).
-                    if let Some(inferred) = sim
-                        .inference_seconds
-                        .filter(|inferred| sim.limit_seconds > 0 && *inferred >= sim.limit_seconds as f64)
-                    {
-                        div { class: "muted small", role: "status",
-                            "Inference took {inferred:.1} s, past the {sim.limit_seconds} s limit, so the sim had only a moment."
-                        }
-                    }
-                }
-                if can_continue {
-                    div { class: "continue",
-                        button {
-                            title: "Sim again from the start, with the settings below, dropping these results",
-                            onclick: move |_| state.simulate(),
-                            "Rerun"
-                        }
-                    }
-                }
-                if !sim.running && matches!(tab, EngineTab::Infer | EngineTab::Solve) {
-                    button {
-                        disabled: !state.can_start_tab(tab),
-                        title: "Run this analysis again, with the settings below",
-                        onclick: move |_| state.start_tab(tab),
-                        "Run again"
-                    }
-                }
-                if can_resume {
-                    div { class: "continue",
-                        button {
-                            title: "Carry the solve on from where it stopped, for another time limit",
-                            onclick: move |_| state.resume_pre_endgame(),
-                            "Resume solve"
-                        }
-                    }
-                }
-                if sim.running {
-                    button {
-                        title: "Pause in place; Resume carries on from the same results",
-                        onclick: move |_| state.toggle_pause(),
-                        if sim.paused { "Resume" } else { "Pause" }
-                    }
-                    button { onclick: move |_| state.stop(),
-                        if state.review.read().is_some() { "Stop analysis" } else { "Stop" }
                     }
                 }
             }

@@ -38,6 +38,8 @@ pub fn App() -> Element {
     // Settings and the game on screen are saved whenever they change (D45),
     // so a closed window or a discarded tab loses nothing (D28).
     use_effect(move || crate::persist::save_settings(&state.settings.read()));
+    // Annotation mode on or off as its switch says, from the start too.
+    use_effect(move || state.sync_annotation());
     use_effect(move || {
         let cursor = *state.cursor.read();
         let play = *state.play.read();
@@ -66,8 +68,19 @@ pub fn App() -> Element {
              sheet.textContent = {style:?};"
         ));
     });
-    let tile_style = state.settings.read().tile_style.attribute();
-    let column_gap = state.settings.read().column_spacing;
+    let settings = state.settings.read().clone();
+    let tile_style = settings.tile_style.attribute();
+    let column_gap = settings.column_spacing;
+    // How blanks on the board look, and the tiles' sizes (Settings ▸
+    // Appearance).
+    let blanks = if settings.blank_lowercase {
+        "lower"
+    } else {
+        "upper"
+    };
+    let blank_mark = settings.blank_mark.attribute();
+    let tile_scale = f64::from(settings.tile_text_size.clamp(50, 200)) / 100.0;
+    let rack_scale = f64::from(settings.rack_size.clamp(30, 100)) / 100.0;
     rsx! {
         document::Title { "MAGPIE" }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" }
@@ -78,8 +91,8 @@ pub fn App() -> Element {
             @font-face {{ font-family: 'MAGPIE Labels'; src: url('{LABEL_FONT}') format('woff2'); font-weight: 600; font-display: block; }}"
         }
         div {
-            class: "app tiles-{tile_style}",
-            style: "--column-gap: {column_gap}px;",
+            class: "app tiles-{tile_style} blanks-{blanks} blank-mark-{blank_mark}",
+            style: "--column-gap: {column_gap}px; --tile-text-scale: {tile_scale}; --rack-scale: {rack_scale};",
             TopBar {}
             crate::update::UpdateBanner {}
             Dock {}

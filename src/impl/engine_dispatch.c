@@ -12,6 +12,7 @@
 #include "../def/equity_defs.h"
 #include "../def/game_history_defs.h"
 #include "../def/letter_distribution_defs.h"
+#include "../def/rack_defs.h"
 #include "../ent/bag.h"
 #include "../ent/bit_rack.h"
 #include "../ent/board.h"
@@ -54,6 +55,7 @@
 #include "get_gcg.h"
 #include "move_gen_threats.h"
 #include "peg.h"
+#include "rack_draw.h"
 #include "rack_info_table_maker.h"
 #include "wmp_maker.h"
 #include "xs_game.h"
@@ -1794,6 +1796,44 @@ static void load_analysis_position(Config *config, const JsonValue *request,
   }
 }
 
+// The tiles a sim's or pre-endgame solve's request says are on the
+// opponent's rack ("opponentRack"), seen there, in place of the ones the
+// record knows from the opponent's phonies: they are dealt the opponent in
+// every rollout or scenario, and an empty string deals none. Without it, the
+// record's known tiles stay, as the rack command left them.
+static void set_opponent_rack(const Config *config, const JsonValue *request,
+                              ErrorStack *errors) {
+  const char *opponent = json_get_string_or_null(request, "opponentRack");
+  if (!opponent) {
+    return;
+  }
+  const Game *game = config_get_game(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  const int opponent_idx = 1 - game_get_player_on_turn_index(game);
+  Rack known;
+  rack_set_dist_size_and_reset(&known, ld_get_size(ld));
+  if (*opponent && rack_set_to_string(ld, &known, opponent) < 0) {
+    error_stack_push(
+        errors, ERROR_STATUS_CONFIG_LOAD_MALFORMED_RACK_ARG,
+        get_formatted_string("'%s' isn't tiles of this game.", opponent));
+    return;
+  }
+  return_rack_to_bag(game, opponent_idx);
+  if (!rack_is_drawable(game, opponent_idx, &known) ||
+      !draw_rack_from_bag(game, opponent_idx, &known)) {
+    error_stack_push(
+        errors, ERROR_STATUS_CONFIG_LOAD_RACK_NOT_IN_BAG,
+        get_formatted_string(
+            "The opponent can't have %s: those tiles aren't all unseen.",
+            opponent));
+    return;
+  }
+  // With the bag no bigger than a rack, its tiles are the opponent's.
+  if (bag_get_letters(game_get_bag(game)) <= RACK_SIZE) {
+    draw_to_full_rack(game, opponent_idx);
+  }
+}
+
 // Whether the loaded position is a late-game one that runs without the word
 // map it was set up with (`wordmap`, the -wmp setting).
 static bool releases_late_game_wordmap(const MagpieEngine *engine,
@@ -1974,8 +2014,9 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     return;
   }
   if (kind == ANALYSIS_KIND_NONE || !lexicon_name_is_safe(lexicon) ||
-      !rack_text_is_safe(rack) || !moves_valid || plies < 1 ||
-      plies > max_plies || num_plays < 1 ||
+      !rack_text_is_safe(rack) ||
+      !rack_text_is_safe(string_or_empty(request, "opponentRack")) ||
+      !moves_valid || plies < 1 || plies > max_plies || num_plays < 1 ||
       num_plays > MAGPIE_ENGINE_MAX_NUM_PLAYS || lines < 1 ||
       lines > MAX_ENDGAME_DISPLAY_PVS || iterations < 0 || seconds < 0 ||
       seed < 0) {
@@ -2067,6 +2108,10 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
       return;
     }
     load_analysis_position(config, request, rack, infer, errors);
+  }
+  if (error_stack_is_empty(errors) &&
+      (kind == ANALYSIS_KIND_SIM || kind == ANALYSIS_KIND_PEG)) {
+    set_opponent_rack(config, request, errors);
   }
   if (!error_stack_is_empty(errors)) {
     char *message = error_stack_get_string_and_reset(errors);

@@ -78,6 +78,21 @@ static bool write_snapshot(const GameHistory *game_history, const Game *game,
     }
     string_builder_add_char(result, ']');
   }
+  // Each player's tiles known from phonies they had taken back and have not
+  // played since (player_get_known_rack_from_phonies).
+  string_builder_add_string(result, "],\"known\":[");
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    if (player_idx) {
+      string_builder_add_char(result, ',');
+    }
+    StringBuilder *known = string_builder_create();
+    string_builder_add_rack(
+        known,
+        player_get_known_rack_from_phonies(game_get_player(game, player_idx)),
+        game_get_ld(game), false);
+    string_builder_add_json_string(result, string_builder_peek(known));
+    string_builder_destroy(known);
+  }
   string_builder_add_string(result, "],\"note\":");
   string_builder_add_json_string(
       result, event_index ? game_event_get_note(game_history_get_event(

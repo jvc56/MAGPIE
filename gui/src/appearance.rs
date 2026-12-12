@@ -1,10 +1,12 @@
 //! Appearance choices beyond the theme: colors of your own, and how tiles
 //! are drawn. The accent color replaces the theme's `--accent` (and
-//! `--accent-text`, black or white, whichever reads better on it); the score
-//! box outline sets `--custom-score-outline`, which `main.css` falls back
-//! from to the accent. The players' colors replace `--owner-0` and
-//! `--owner-1`, which their tiles' fills are tints of. A tile style is a class on the app that swaps the
-//! tile variables.
+//! `--accent-text`, black or white, whichever reads better on it). The
+//! players' colors replace `--owner-0` and `--owner-1`, which their tiles'
+//! fills and their score boxes are tints of. The tiles' colors replace
+//! `--tile`, `--tile-text` (and `--tile-value`), `--blank-text`, and
+//! `--tile-border`, which has none until one is chosen. A tile style is a
+//! class on the app that swaps the tile variables; how blanks look, and
+//! the tiles' sizes, are classes and variables on it too.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -12,54 +14,76 @@ use std::collections::BTreeMap;
 /// A part of the app that can have a color of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColorSlot {
-    /// The outline of the score box of the player to move, and their score.
-    ScoreOutline,
-    /// The accent everywhere else: outlines, the tab shown, buttons, links.
+    /// The accent everywhere: outlines, the tab shown, buttons, links.
     Accent,
-    /// Each player's color: their tiles in an endgame line or a threat, and
-    /// Who played each tile's marks.
+    /// Each player's color: their score box, their tiles in an endgame line
+    /// or a threat, and Who played each tile's marks.
     Player1,
     Player2,
+    /// The tiles' face, their letters (and values), their border, and the
+    /// letters of blanks on the board.
+    Tile,
+    TileText,
+    TileBorder,
+    Blank,
 }
 
 impl ColorSlot {
-    pub const ALL: [ColorSlot; 4] = [
-        ColorSlot::ScoreOutline,
+    pub const ALL: [ColorSlot; 7] = [
         ColorSlot::Accent,
         ColorSlot::Player1,
         ColorSlot::Player2,
+        ColorSlot::Tile,
+        ColorSlot::TileText,
+        ColorSlot::TileBorder,
+        ColorSlot::Blank,
+    ];
+    /// Those under Colors, and those under Tiles.
+    pub const APP: [ColorSlot; 3] = [ColorSlot::Accent, ColorSlot::Player1, ColorSlot::Player2];
+    pub const TILES: [ColorSlot; 4] = [
+        ColorSlot::Tile,
+        ColorSlot::TileText,
+        ColorSlot::TileBorder,
+        ColorSlot::Blank,
     ];
 
     /// Its key in `Settings::colors`.
     pub fn key(self) -> &'static str {
         match self {
-            ColorSlot::ScoreOutline => "scoreOutline",
             ColorSlot::Accent => "accent",
             ColorSlot::Player1 => "player1",
             ColorSlot::Player2 => "player2",
+            ColorSlot::Tile => "tile",
+            ColorSlot::TileText => "tileText",
+            ColorSlot::TileBorder => "tileBorder",
+            ColorSlot::Blank => "blank",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            ColorSlot::ScoreOutline => "Score box outline",
-            ColorSlot::Accent => "Accent (everything else)",
+            ColorSlot::Accent => "Accent",
             ColorSlot::Player1 => "Player 1",
             ColorSlot::Player2 => "Player 2",
+            ColorSlot::Tile => "Tile",
+            ColorSlot::TileText => "Tile letters",
+            ColorSlot::TileBorder => "Tile border",
+            ColorSlot::Blank => "Blank letters",
         }
     }
 
     pub fn about(self) -> &'static str {
         match self {
-            ColorSlot::ScoreOutline => {
-                "The outline of the score box of the player to move, and their score"
-            }
             ColorSlot::Accent => {
                 "The color of outlines, the tab shown, the selected row, buttons and links throughout the app"
             }
             ColorSlot::Player1 | ColorSlot::Player2 => {
-                "This player's color: their tiles in an endgame line or a threat, and the marks of Who played each tile"
+                "This player's color: their score box, their tiles in an endgame line or a threat, and the marks of Who played each tile"
             }
+            ColorSlot::Tile => "The face of the tiles, on the board and the rack",
+            ColorSlot::TileText => "The tiles' letters and values",
+            ColorSlot::TileBorder => "A border around each tile; none at first",
+            ColorSlot::Blank => "The letter of a blank on the board",
         }
     }
 
@@ -68,8 +92,30 @@ impl ColorSlot {
         match self {
             ColorSlot::Player1 => PLAYER_COLORS[0],
             ColorSlot::Player2 => PLAYER_COLORS[1],
-            _ if light => "#1f5fbf",
-            _ => "#4f8fea",
+            ColorSlot::Tile => "#efe3c8",
+            ColorSlot::TileText => "#14110c",
+            ColorSlot::TileBorder => "#000000",
+            ColorSlot::Blank => "#b4441a",
+            ColorSlot::Accent if light => "#1f5fbf",
+            ColorSlot::Accent => "#4f8fea",
+        }
+    }
+
+    /// Whether it has no color until one is chosen (the tile border).
+    pub fn none_by_default(self) -> bool {
+        self == ColorSlot::TileBorder
+    }
+
+    /// The variables a color chosen for it sets (but the accent's).
+    fn variables(self) -> &'static [&'static str] {
+        match self {
+            ColorSlot::Accent => &[],
+            ColorSlot::Player1 => &["--owner-0"],
+            ColorSlot::Player2 => &["--owner-1"],
+            ColorSlot::Tile => &["--tile"],
+            ColorSlot::TileText => &["--tile-text", "--tile-value"],
+            ColorSlot::TileBorder => &["--tile-border"],
+            ColorSlot::Blank => &["--blank-text"],
         }
     }
 }
@@ -78,17 +124,6 @@ impl ColorSlot {
 /// blue for the first, green for the second.
 pub const PLAYER_COLORS: [&str; 2] = ["#5b9bd5", "#3fa96b"];
 
-impl ColorSlot {
-    /// The variable a player's color sets.
-    fn owner_variable(self) -> Option<&'static str> {
-        match self {
-            ColorSlot::Player1 => Some("--owner-0"),
-            ColorSlot::Player2 => Some("--owner-1"),
-            _ => None,
-        }
-    }
-}
-
 /// How tiles are drawn, on the board and the rack.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,27 +131,19 @@ pub enum TileStyle {
     /// Raised, with a sheen: the look the app has always had.
     #[default]
     Raised,
+    /// Styles since dropped are flat.
+    #[serde(alias = "outlined", alias = "highContrast")]
     Flat,
-    Outlined,
-    /// Dark tiles with light letters.
-    HighContrast,
 }
 
 impl TileStyle {
-    pub const ALL: [TileStyle; 4] = [
-        TileStyle::Raised,
-        TileStyle::Flat,
-        TileStyle::Outlined,
-        TileStyle::HighContrast,
-    ];
+    pub const ALL: [TileStyle; 2] = [TileStyle::Raised, TileStyle::Flat];
 
     /// The class it gives the app.
     pub fn attribute(self) -> &'static str {
         match self {
             TileStyle::Raised => "raised",
             TileStyle::Flat => "flat",
-            TileStyle::Outlined => "outlined",
-            TileStyle::HighContrast => "contrast",
         }
     }
 
@@ -124,8 +151,78 @@ impl TileStyle {
         match self {
             TileStyle::Raised => "Raised",
             TileStyle::Flat => "Flat",
-            TileStyle::Outlined => "Outlined",
-            TileStyle::HighContrast => "High contrast",
+        }
+    }
+}
+
+/// How a blank on the board is marked, beyond its color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BlankMark {
+    #[default]
+    None,
+    /// Its letter in a square.
+    Box,
+    /// Its letter in a circle.
+    Circle,
+}
+
+impl BlankMark {
+    pub const ALL: [BlankMark; 3] = [BlankMark::None, BlankMark::Box, BlankMark::Circle];
+
+    pub fn attribute(self) -> &'static str {
+        match self {
+            BlankMark::None => "none",
+            BlankMark::Box => "box",
+            BlankMark::Circle => "circle",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            BlankMark::None => "Color only",
+            BlankMark::Box => "In a square",
+            BlankMark::Circle => "In a circle",
+        }
+    }
+}
+
+/// The unseen tiles' typeface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UnseenFont {
+    /// Monospaced, so the rows' lengths compare at a glance.
+    #[default]
+    Mono,
+    Sans,
+    Serif,
+    /// The tiles' own letters.
+    Tile,
+}
+
+impl UnseenFont {
+    pub const ALL: [UnseenFont; 4] = [
+        UnseenFont::Mono,
+        UnseenFont::Sans,
+        UnseenFont::Serif,
+        UnseenFont::Tile,
+    ];
+
+    pub fn attribute(self) -> &'static str {
+        match self {
+            UnseenFont::Mono => "mono",
+            UnseenFont::Sans => "sans",
+            UnseenFont::Serif => "serif",
+            UnseenFont::Tile => "tile",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            UnseenFont::Mono => "Monospaced",
+            UnseenFont::Sans => "Sans serif",
+            UnseenFont::Serif => "Serif",
+            UnseenFont::Tile => "As the tiles' letters",
         }
     }
 }
@@ -189,12 +286,11 @@ pub fn custom_style(colors: &BTreeMap<String, String>) -> String {
         // The light theme's selected rows are a tint of its accent.
         light = format!("--selected: color-mix(in srgb, {color} 20%, #ffffff);");
     }
-    if let Some(color) = chosen(colors, ColorSlot::ScoreOutline) {
-        variables.push_str(&format!("--custom-score-outline: {color};"));
-    }
-    for slot in [ColorSlot::Player1, ColorSlot::Player2] {
-        if let (Some(color), Some(variable)) = (chosen(colors, slot), slot.owner_variable()) {
-            variables.push_str(&format!("{variable}: {color};"));
+    for slot in ColorSlot::ALL {
+        if let Some(color) = chosen(colors, slot) {
+            for variable in slot.variables() {
+                variables.push_str(&format!("{variable}: {color};"));
+            }
         }
     }
     if variables.is_empty() {
@@ -227,12 +323,12 @@ mod tests {
     fn only_colors_chosen_are_set() {
         let mut colors = BTreeMap::new();
         assert_eq!(custom_style(&colors), "");
-        colors.insert("scoreOutline".to_string(), "#1d3557".to_string());
+        colors.insert("tileBorder".to_string(), "#1d3557".to_string());
         colors.insert("accent".to_string(), "not a color".to_string());
-        colors.insert("commitButton".to_string(), "#ffffff".to_string());
+        colors.insert("scoreOutline".to_string(), "#ffffff".to_string());
         assert_eq!(
             custom_style(&colors),
-            "html:root, html:root[data-theme] { --custom-score-outline: #1d3557; }"
+            "html:root, html:root[data-theme] { --tile-border: #1d3557; }"
         );
         colors.insert("accent".to_string(), "#2f6fd6".to_string());
         let style = custom_style(&colors);

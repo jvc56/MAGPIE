@@ -30,6 +30,11 @@ pub struct SimParams {
     /// The move played here, in review: kept a candidate to the end.
     #[serde(default)]
     pub played: Option<String>,
+    /// The tiles seen on the opponent's rack, dealt them in every rollout;
+    /// `None` deals the ones the record knows from their phonies, and an
+    /// empty string none.
+    #[serde(default)]
+    pub opponent_rack: Option<String>,
     /// The candidates to simulate (engine notation); empty: the best
     /// `num_plays` by static equity.
     #[serde(default)]
@@ -60,6 +65,7 @@ impl Default for SimParams {
             rack: None,
             inference: None,
             played: None,
+            opponent_rack: None,
             moves: Vec::new(),
             keep: Vec::new(),
             time_limit_includes_inference: false,
@@ -118,6 +124,11 @@ pub struct PegParams {
     /// The move played here, in review: kept through every stage.
     #[serde(default)]
     pub played: Option<String>,
+    /// The tiles seen on the opponent's rack, theirs in every scenario;
+    /// `None` gives them the ones the record knows from their phonies, and
+    /// an empty string none.
+    #[serde(default)]
+    pub opponent_rack: Option<String>,
     /// The only moves to solve, when not empty (`played` is then ignored).
     #[serde(default)]
     pub moves: Vec<String>,

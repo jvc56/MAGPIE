@@ -2,8 +2,9 @@ use crate::state::AppState;
 use dioxus::prelude::*;
 use magpie_client::types::split_letters;
 
-/// Each player's name, with their score under it; the player to move is
-/// marked. Clicking a name edits it.
+/// Each player's name in their color, with their score under it; the
+/// player to move has a wash of their color, a thicker band and an
+/// outline. Clicking a name edits it.
 #[component]
 pub fn ScoresPanel() -> Element {
     let state = use_context::<AppState>();
@@ -12,6 +13,8 @@ pub fn ScoresPanel() -> Element {
     let (Some(record), Some(position)) = (record, position) else {
         return rsx! {};
     };
+    // A finished game's turns still have a player to move, but its end.
+    let over = state.game_over_here();
     rsx! {
         div { class: "scores",
             for player in 0..2usize {
@@ -20,7 +23,7 @@ pub fn ScoresPanel() -> Element {
                     player,
                     name: record.players[player].clone(),
                     score: position.scores[player],
-                    to_move: position.on_turn == player && !record.ended,
+                    to_move: position.on_turn == player && !over,
                 }
             }
         }
@@ -32,11 +35,8 @@ fn ScoreCard(player: usize, name: String, score: i32, to_move: bool) -> Element 
     let state = use_context::<AppState>();
     let mut editing = use_signal(|| false);
     let mut draft = use_signal(String::new);
-    let class = if to_move {
-        "card score to-move"
-    } else {
-        "card score"
-    };
+    let turn = if to_move { " to-move" } else { "" };
+    let class = format!("card score owner-{player}{turn}");
     rsx! {
         div { class: "{class}",
             if *editing.read() {
@@ -111,12 +111,20 @@ pub fn UnseenPanel() -> Element {
     let letter_pixels = f64::from(crate::state::UNSEEN_LETTER_PIXELS)
         * f64::from(state.settings.read().unseen_text_size)
         / 100.0;
+    let unseen_class = {
+        let settings = state.settings.read();
+        format!(
+            "unseen mono font-{}{}",
+            settings.unseen_font.attribute(),
+            if settings.unseen_bold { " bold" } else { "" }
+        )
+    };
     rsx! {
         div { class: "unseen-panel",
             div { class: "strong", "{unseen_total} unseen tiles" }
             div { class: "muted small", "{in_bag} in the bag, {unseen_total - in_bag} on the other rack" }
             div {
-                class: "unseen mono",
+                class: "{unseen_class}",
                 // Settings ▸ Appearance ▸ Unseen tiles sets their size.
                 style: "font-size: {letter_pixels:.1}px;",
                 for (letter, count) in unseen.into_iter().filter(|(_, count)| *count > 0) {

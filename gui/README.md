@@ -172,24 +172,27 @@ the last position. Settings ▸
 Session ▸ Threads sets how many threads the engine uses. The rack's tiles can be dragged into another order,
 or moved with Alt+← and Alt+→. Ctrl+J shuffles them and Ctrl+K sorts them,
 and the order lasts from turn to turn, with new tiles at the end. Settings ▸
-Appearance sets how tiles look (raised, flat, outlined or high contrast),
-and colors of your own: the outline of the score box of the player to
-move (the score itself keeps the text's color); the accent, blue at first, of every other outline, tab, button and
-link; and each player's color, blue and green at first, which fills their
-tiles in an endgame line or a threat (as a light tint) and marks Who
-played each tile. Each has Default, and Default colors puts them all
-back. The unseen tiles list the letters in order, then the blanks. The note under
+Appearance sets how tiles look (raised or flat), their color, letters'
+color, border (none at first) and letter size, the rack's size, and how a
+blank on the board shows (its letter's case and color, and a box or
+circle around it). Colors of your own: the accent, blue at first, of every
+outline, tab, button and link; and each player's color, blue and green at
+first, which fills their tiles in an endgame line or a threat (as a light
+tint), marks who played each tile, and tints the score box of the player
+to move. Each has Default, and Default colors puts them all back. The
+unseen tiles list the letters in order, then the blanks, in a font of
+your choice. The note under
 the history grows upward: drag the grip along its top edge.
 
 On desktop, Game ▸ Follow Woogles game… follows a woogles.io game, from its
 link or from the lobby's list, turn by turn. The Live chip in the top row
 shows it, offers the new turns when you have gone back, and × stops it.
-Game ▸ Annotation mode… (Settings ▸ Annotation) watches a GCG file, as
-WatchGCG does for streams. When the file changes, it writes the scores,
-unseen tiles and their count, the last play with its definition, the
-blanks, the players' statistics and, if asked, a picture of the board, into
-a folder. It can also load the game onto the board and analyse each new
-position into the analysis file. The Lexicons window's Import opening
+Game ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
+it on, for streams. While it is on, each change to the game on the board
+is saved as game.gcg in the output folder, with the scores, unseen tiles
+and their count, the last play with its definition, the blanks, the
+players' statistics and, if asked, a picture of the board. It can also
+analyse each new position into the analysis file. The Lexicons window's Import opening
 book… copies a book file (`.obk`, or the releases' `.obk.gz`) into the
 user data folder, for a lexicon MAGPIE has, and Remove book takes a book
 away again.

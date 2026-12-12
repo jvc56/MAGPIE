@@ -114,6 +114,7 @@ pub fn Board() -> Element {
     // The selected play, or an endgame line through the moves chosen:
     // each tile with who plays it and at which move of the line.
     let line_preview = state.line_preview.read().clone();
+    let peg_line = state.peg_line.read().clone();
     let preview_tiles: Vec<PreviewTile> = preview
         .as_ref()
         .map(|choice| {
@@ -121,6 +122,12 @@ pub fn Board() -> Element {
                 .as_ref()
                 .filter(|(first, _)| *first == choice.mv.ucgi)
                 .map(|(_, steps)| *steps);
+            let peg_through = peg_line
+                .as_ref()
+                .filter(|line| line.ucgi == choice.mv.ucgi && choice.peg.is_some());
+            if let (Some(line), Some(at)) = (peg_through, position.as_ref()) {
+                return peg_line_tiles(at, &choice.mv, line);
+            }
             match (choice.endgame.as_ref(), through) {
                 (Some(endgame), Some(steps)) if !endgame.line.is_empty() => {
                     endgame
@@ -250,10 +257,10 @@ pub fn Board() -> Element {
             .unwrap_or_default()
     };
 
-    // The selected sim play's heat map, when shown: each square's tint
-    // and share of the rollouts.
+    // The selected sim play's heat map, when shown: each square's share of
+    // the rollouts, for the squares any put a tile on.
     let heat_view = state.settings.read().heat_view();
-    let heat: Vec<Option<(String, f64)>> = state
+    let heat: Vec<Option<f64>> = state
         .heat_map
         .read()
         .as_ref()
@@ -271,14 +278,7 @@ pub fn Board() -> Element {
         .map(|levels| {
             levels
                 .into_iter()
-                .map(|heat| {
-                    (heat.level > 0.0).then(|| {
-                        (
-                            crate::heat_map::heat_color(heat.level, heat_view.bingo),
-                            heat.share,
-                        )
-                    })
-                })
+                .map(|heat| (heat.level > 0.0).then_some(heat.share))
                 .collect()
         })
         .unwrap_or_default();
@@ -430,7 +430,7 @@ pub fn Board() -> Element {
                 }
             };
             let mut square = square;
-            if let Some(Some((_, share))) = heat.get(row * dim + col) {
+            if let Some(Some(share)) = heat.get(row * dim + col) {
                 let what = if heat_view.bingo { "bingos" } else { "moves" };
                 square.label.push_str(&format!(
                     ", {what} put a tile here in {:.0}% of the rollouts",
@@ -479,11 +479,9 @@ pub fn Board() -> Element {
                         for col in 0..dim {
                             {
                                 let square = &squares[row * dim + col];
-                                let tint = heat
-                                    .get(row * dim + col)
-                                    .cloned()
-                                    .flatten()
-                                    .map(|(color, _)| color);
+                                let share = heat.get(row * dim + col).copied().flatten();
+                                let number = share.and_then(crate::heat_map::heat_number);
+                                let bingo = if heat_view.bingo { " bingo" } else { "" };
                                 rsx! {
                                     div {
                                         key: "{row}-{col}",
@@ -495,12 +493,23 @@ pub fn Board() -> Element {
                                         // Named by its label, said in words; what
                                         // it shows (TW, a tile's value) is hidden.
                                         span { class: "visually-hidden", "{square.label}" }
-                                        if let Some(tint) = tint {
-                                            span { class: "heat", "aria-hidden": "true", style: "background: {tint};" }
+                                        // A busy square's per cent, over its
+                                        // label; a dot on a quiet one.
+                                        if let Some(number) = &number {
+                                            span { class: "heat number{bingo}", "aria-hidden": "true", "{number}" }
+                                        } else if share.is_some() {
+                                            span { class: "heat dot{bingo}", "aria-hidden": "true" }
                                         }
                                         if let Some(arrow) = square.arrow {
-                                            span { class: "arrow", "aria-hidden": "true", "{arrow}" }
-                                        } else {
+                                            // A large outlined arrow, turned
+                                            // down for a play down the board.
+                                            svg {
+                                                class: if arrow == "↓" { "arrow down" } else { "arrow" },
+                                                "aria-hidden": "true",
+                                                view_box: "0 0 24 24",
+                                                path { d: "M4 12h15M13 6l6 6-6 6" }
+                                            }
+                                        } else if number.is_none() {
                                             span { class: "letter", "aria-hidden": "true", "{square.letter}" }
                                         }
                                         if !square.value.is_empty() {
@@ -518,6 +527,59 @@ pub fn Board() -> Element {
             }
         }
     }
+}
+
+/// A pre-endgame play and its draw's line through the moves chosen, as
+/// tiles numbered by move: the play's first, then each move of the line,
+/// read onto the board as it stands after the moves before it. The players
+/// take turns from the play's.
+fn peg_line_tiles(
+    position: &magpie_client::types::Position,
+    play: &magpie_client::types::Move,
+    line: &crate::state::PegLinePreview,
+) -> Vec<PreviewTile> {
+    let mover = position.on_turn;
+    let mut board = position.clone();
+    let mut tiles = Vec::new();
+    let mut put = |board: &mut magpie_client::types::Position,
+                   placed: Vec<(usize, usize, String)>,
+                   player: usize,
+                   step: usize| {
+        for (row, col, letter) in placed {
+            let blank = letter.chars().any(char::is_lowercase);
+            if let Some(square) = board
+                .board
+                .get_mut(row)
+                .and_then(|cells| cells.get_mut(col))
+            {
+                *square = Some(magpie_client::types::Tile {
+                    letter: letter.to_uppercase(),
+                    blank,
+                    owner: Some(player),
+                });
+            }
+            tiles.push(PreviewTile {
+                row,
+                col,
+                letter,
+                player: Some(player),
+                step: Some(step),
+            });
+        }
+    };
+    let placed: Vec<(usize, usize, String)> = play
+        .placed_tiles()
+        .into_iter()
+        .map(|(row, col, letter)| (row, col, letter.to_string()))
+        .collect();
+    put(&mut board, placed, mover, 1);
+    for (move_idx, text) in line.moves.iter().take(line.through).enumerate() {
+        let player = if move_idx % 2 == 0 { 1 - mover } else { mover };
+        let placed =
+            magpie_client::types::typed_placement_squares(&board, text).unwrap_or_default();
+        put(&mut board, placed, player, move_idx + 2);
+    }
+    tiles
 }
 
 /// A tile's letter as the board shows it: a blank's in lower case, as the

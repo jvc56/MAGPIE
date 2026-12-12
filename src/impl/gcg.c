@@ -386,9 +386,12 @@ void common_gcg_token_validation(GCGParser *gcg_parser, gcg_token_t token,
   }
   // The redundancy check for these tokens was performed above,
   // so any errors here are necessarily other tokens appearing
-  // after the last rack token(s).
-  if (gcg_parser->gcg_token_count[GCG_RACK1_TOKEN] > 0 ||
-      gcg_parser->gcg_token_count[GCG_RACK2_TOKEN] > 0) {
+  // after the last rack token(s). Both racks may be given, in either order.
+  const bool token_is_last_rack =
+      token == GCG_RACK1_TOKEN || token == GCG_RACK2_TOKEN;
+  if (!token_is_last_rack &&
+      (gcg_parser->gcg_token_count[GCG_RACK1_TOKEN] > 0 ||
+       gcg_parser->gcg_token_count[GCG_RACK2_TOKEN] > 0)) {
     error_stack_push(
         error_stack, ERROR_STATUS_GCG_PARSE_EVENT_AFTER_LAST_RACK,
         get_formatted_string(

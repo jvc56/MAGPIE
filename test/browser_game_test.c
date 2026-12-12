@@ -289,8 +289,12 @@ void test_browser_game(void) {
   free(bad_bonus);
   char *phony = get_formatted_string("%s>A: II %d%c II +4 4\n", EMPTY_GAME,
                                      center_row, center_col);
-  assert_success(browser_game_action(phony, "CSW24", 1, "", "", "",
-                                     BROWSER_GAME_CHALLENGE, "", 0, 0, 0));
+  char *challenged = browser_game_action(phony, "CSW24", 1, "", "", "",
+                                         BROWSER_GAME_CHALLENGE, "", 0, 0, 0);
+  // Its player is known to hold the phony's tiles once it comes off.
+  assert(has_substring(challenged, "\"known\":[\"\",\"\"]"));
+  assert(has_substring(challenged, "\"known\":[\"II\",\"\"]"));
+  assert_success(challenged);
   const char *bad_moves[] = {"8H TRAIN -lex NWL23", "pass -threads 32",
                              "ex AE -lex NWL23"};
   for (int move_idx = 0;

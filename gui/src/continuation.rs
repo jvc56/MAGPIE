@@ -178,6 +178,7 @@ impl AppState {
             seed: crate::state::next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
             played: self.played().map(|played| played.text),
+            opponent_rack: self.opponent_rack_override(),
             moves,
             keep,
             inference: Some(settings.sim_infer),

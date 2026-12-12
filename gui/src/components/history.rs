@@ -41,6 +41,29 @@ pub fn HistoryPanel() -> Element {
     let double = state.challenge_rule() == ChallengeRule::Double;
     let last_event = events.len().checked_sub(1);
     let ended = record.ended;
+    // After the last move, the turn to play: a cell of its own, in the
+    // player to move's column, that goes to it (with the rack the record
+    // has for it), in the last row or a row of its own.
+    let mut rows = history_rows(&events);
+    let end = events.len();
+    let next_cell = if ended || record.played_out {
+        None
+    } else {
+        let seat = record
+            .positions
+            .last()
+            .map_or(0, |snapshot| snapshot.on_turn.min(1));
+        let last_seat = rows
+            .last()
+            .and_then(|row| row.iter().rposition(Option::is_some))
+            .unwrap_or(1);
+        if seat > last_seat {
+            Some((rows.len() - 1, seat))
+        } else {
+            rows.push([None, None]);
+            Some((rows.len() - 1, seat))
+        }
+    };
     rsx! {
         div { class: "table-scroll",
             table {
@@ -70,7 +93,7 @@ pub fn HistoryPanel() -> Element {
                     }
                 }
                 tbody {
-                    for (row_idx, row) in history_rows(&events).into_iter().enumerate() {
+                    for (row_idx, row) in rows.into_iter().enumerate() {
                         tr { key: "{row_idx}",
                             td { class: "muted turn", "{row_idx + 1}" }
                             for (seat, cell) in row.into_iter().enumerate() {
@@ -171,6 +194,24 @@ pub fn HistoryPanel() -> Element {
                                                 }
                                                 div { class: "mono muted small", "{rack}" }
                                             }
+                                        }
+                                    }
+                                } else if next_cell == Some((row_idx, seat)) {
+                                    td {
+                                        key: "{seat}",
+                                        class: if cursor == end { "move-cell next-cell selected" } else { "move-cell next-cell" },
+                                        tabindex: "0",
+                                        title: "The turn to play, with the rack the game has for it",
+                                        "aria-current": if cursor == end { "step" } else { "false" },
+                                        onclick: move |_| state.visit(end),
+                                        onkeydown: move |event| {
+                                            if crate::components::activates(&event) {
+                                                event.prevent_default();
+                                                state.visit(end);
+                                            }
+                                        },
+                                        div { class: "move-line",
+                                            span { class: "muted", "to play" }
                                         }
                                     }
                                 } else {

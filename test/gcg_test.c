@@ -169,6 +169,56 @@ static void test_first_rack_size_case(Config *config, GameHistory *game_history,
   }
 }
 
+// Woogles gives both players' last known racks, so a GCG may end with both
+// rack pragmas, in either order. An event after them is still refused.
+void test_both_last_racks_case(Config *config, GameHistory *game_history,
+                               const char *last_racks,
+                               const error_code_t expected_status) {
+  char gcg[1024];
+  (void)snprintf(gcg, sizeof(gcg),
+                 "#character-encoding UTF-8\n"
+                 "#lexicon CSW21\n"
+                 "#player1 HastyBot HastyBot\n"
+                 "#player2 RightBehindYou RightBehindYou\n"
+                 ">HastyBot: DIIIILU -IIILU +0 0\n"
+                 ">RightBehindYou: AAENRSZ 8G ZA +22 22\n"
+                 ">HastyBot: ?CDEIRW 9E CRoWDIE +79 79\n"
+                 "%s",
+                 last_racks);
+  assert(test_parse_gcg_string(gcg, config, game_history) == expected_status);
+  if (expected_status != ERROR_STATUS_SUCCESS) {
+    return;
+  }
+  const LetterDistribution *ld = config_get_ld(config);
+  Rack rack;
+  rack_set_dist_size(&rack, ld_get_size(ld));
+  rack_set_to_string(ld, &rack, "EEGIOTU");
+  assert(racks_are_equal(&rack,
+                         game_history_player_get_last_rack(game_history, 0)));
+  rack_set_to_string(ld, &rack, "AENNRST");
+  assert(racks_are_equal(&rack,
+                         game_history_player_get_last_rack(game_history, 1)));
+}
+
+void test_both_last_racks(GameHistory *game_history) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
+  test_both_last_racks_case(config, game_history,
+                            "#rack1 EEGIOTU\n#rack2 AENNRST\n",
+                            ERROR_STATUS_SUCCESS);
+  test_both_last_racks_case(config, game_history,
+                            "#rack2 AENNRST\n#rack1 EEGIOTU\n",
+                            ERROR_STATUS_SUCCESS);
+  test_both_last_racks_case(
+      config, game_history,
+      "#rack1 EEGIOTU\n#rack2 AENNRST\n>RightBehindYou: AENNRST - +0 22\n",
+      ERROR_STATUS_GCG_PARSE_EVENT_AFTER_LAST_RACK);
+  test_both_last_racks_case(config, game_history,
+                            "#rack1 EEGIOTU\n#rack1 EEGIOTU\n",
+                            ERROR_STATUS_GCG_PARSE_REDUNDANT_PRAGMA);
+  config_destroy(config);
+}
+
 void test_error_cases(GameHistory *game_history) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
@@ -1432,6 +1482,7 @@ void test_gcg(void) {
   test_success_five_point_challenge(game_history);
   test_success_six_pass(game_history);
   test_success_incomplete(game_history);
+  test_both_last_racks(game_history);
   test_success_phony_empty_bag(game_history);
   test_success_out_in_many(game_history);
   test_success_challenge_rack(game_history);

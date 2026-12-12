@@ -22,9 +22,17 @@ pub fn EnginePanel() -> Element {
     });
     let bag = state.bag_tiles();
     let solve_label = if bag == Some(0) { "Endgame" } else { "PEG" };
+    // The PEG or Endgame tab only where its solvers can run (or while it
+    // has results); shown where it isn't, Moves takes its place.
+    let solve_offered = state.solve_tab_offered();
+    use_effect(move || {
+        if *state.analysis_tab.read() == EngineTab::Solve && !state.solve_tab_offered() {
+            spawn(async move { state.show_tab(EngineTab::Moves) });
+        }
+    });
     rsx! {
         div { class: "subtabs", role: "tablist", "aria-label": "Analyses",
-            for tab in EngineTab::ALL {
+            for tab in EngineTab::ALL.into_iter().filter(|tab| *tab != EngineTab::Solve || solve_offered) {
                 button {
                     key: "{tab:?}",
                     role: "tab",
@@ -70,10 +78,16 @@ fn ActionBar(tab: EngineTab) -> Element {
     let note = match tab {
         _ if over.is_some() => None,
         EngineTab::Solve if has_rack && bag.is_some_and(|tiles| tiles > 4) => Some(
-            "The PEG solver needs 1 to 4 tiles in the bag, and the endgame solver an empty bag.",
+            "The PEG solver needs 1 to 4 tiles in the bag (with 5 to 7, only over picked plays that each leave 4 or fewer), and the endgame solver an empty bag.",
         ),
         _ => None,
     };
+    // A play of every tile kept nothing to infer.
+    let whole_rack = (tab == EngineTab::Infer && over.is_none())
+        .then(|| state.played_whole_rack())
+        .flatten()
+        .map(|who| format!("{who} played all seven of their tiles, so they kept none: there is nothing to infer."));
+    let note = note.map(str::to_string).or(whole_rack);
     rsx! {
         if let Some(over) = over {
             div { class: "action-bar game-over", role: "status", "{over}" }
