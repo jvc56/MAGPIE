@@ -29,6 +29,23 @@ enum {
   PAT_CROSS_RESCAN_CACHE_SIZE = 1 << PAT_CROSS_RESCAN_CACHE_BITS,
 };
 
+// The layout shared by a worker's rollout boards. Keep even covered
+// premiums here: the first board need not be empty, and the enumeration
+// cap applies only after removing the current board's covered squares.
+typedef struct PATBoardLayout {
+  bool ready;
+  int num_premium;
+  uint8_t premium_rows[BOARD_DIM * BOARD_DIM];
+  uint8_t premium_cols[BOARD_DIM * BOARD_DIM];
+  uint8_t premium_classes[BOARD_DIM * BOARD_DIM];
+  int num_dd;
+  uint8_t dd_dirs[PAT_MAX_DD];
+  uint8_t dd_lanes[PAT_MAX_DD];
+  uint8_t dd_los[PAT_MAX_DD];
+  uint8_t dd_his[PAT_MAX_DD];
+  uint8_t dd_tiers[PAT_MAX_DD];
+} PATBoardLayout;
+
 // Per-position evaluation state, rebuilt by each movegen position load (and
 // on the stack for validated moves). Holds the position-constant part of the
 // defense term (pre_penalty, the penalty for the board as it stands) plus
@@ -205,6 +222,14 @@ void pat_eval_context_load(PATEvalContext *pat_eval_ctx,
                            const Rack *player_rack,
                            uint32_t enabled_classes_mask,
                            int opponent_rack_size);
+// As above with no rack. Set layout->ready to false before first use
+// and whenever the board layout changes.
+void pat_eval_context_load_board(PATEvalContext *pat_eval_ctx,
+                                 PATBoardLayout *layout,
+                                 const PATWeights *weights, const Square *lanes,
+                                 const LetterDistribution *ld,
+                                 uint32_t enabled_classes_mask,
+                                 int opponent_rack_size);
 // The same context with every unit walked whatever its weights: the
 // reference the pruned context is checked against.
 void pat_eval_context_load_all_units(PATEvalContext *pat_eval_ctx,

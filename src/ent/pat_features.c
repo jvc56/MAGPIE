@@ -1008,20 +1008,24 @@ void pat_scan_dd_unit(const Square *lanes, const uint8_t *unseen_counts,
       has_floater = true;
       continue;
     }
-    // Never reads score_exposure, so the premium multiplier is a
-    // don't-care here; a NULL ld keeps created hooks approximate.
-    const PATCrossInfo info =
-        pat_cross_info(square_cache, lane_index, lane, idx, dir,
-                       pat_overlay_if_beside(overlay, &reach, idx), square_row,
-                       square_col, unseen_counts, NULL, false, 2);
-    if (info.dead) {
+    // Windows only need hook presence and the original letter set. The
+    // approximate overlay can add a hook but cannot revive a dead square
+    // or change its letter set. Skip computing flexibility for base hooks.
+    const uint64_t cross_set = square_get_cross_set(&lane[idx]);
+    if (cross_set == 0) {
       return;
     }
-    if (info.hooky) {
+    if (cross_set != TRIVIAL_CROSS_SET) {
       has_hook = true;
       if (hook_letters_out) {
-        *hook_letters_out |= info.letter_set;
+        *hook_letters_out |= cross_set;
       }
+    } else if (!has_hook && !has_floater &&
+               pat_overlay_if_beside(overlay, &reach, idx) != NULL) {
+      has_hook =
+          pat_cross_info(square_cache, lane_index, lane, idx, dir, overlay,
+                         square_row, square_col, unseen_counts, NULL, false, 2)
+              .hooky;
     }
     empties++;
   }
@@ -1123,12 +1127,11 @@ static int pat_premium_class_of(const Square *square) {
   return -1;
 }
 
-// Finds up to PAT_MAX_PREMIUM uncovered premium squares in row-major order
-// (the truncation is deterministic, so training and evaluation always
-// agree). Bricked and occupied squares are excluded: a covered premium
-// square can never be uncovered by a move.
-int pat_find_premium_squares(const Square *lanes, uint8_t *premium_rows,
-                             uint8_t *premium_cols, uint8_t *premium_classes) {
+// Use row-major order so training and evaluation truncate identically.
+// A cached layout defers both the occupancy check and the truncation.
+int pat_find_premium_squares(const Square *lanes, bool include_covered,
+                             uint8_t *premium_rows, uint8_t *premium_cols,
+                             uint8_t *premium_classes) {
   int num_premium = 0;
   for (int row = 0; row < BOARD_DIM; row++) {
     const Square *lane =
@@ -1136,14 +1139,15 @@ int pat_find_premium_squares(const Square *lanes, uint8_t *premium_rows,
     for (int col = 0; col < BOARD_DIM; col++) {
       const Square *square = &lane[col];
       if (square_get_is_brick(square) ||
-          square_get_letter(square) != ALPHABET_EMPTY_SQUARE_MARKER) {
+          (!include_covered &&
+           square_get_letter(square) != ALPHABET_EMPTY_SQUARE_MARKER)) {
         continue;
       }
       const int premium_class = pat_premium_class_of(square);
       if (premium_class < 0) {
         continue;
       }
-      if (num_premium == PAT_MAX_PREMIUM) {
+      if (!include_covered && num_premium == PAT_MAX_PREMIUM) {
         return num_premium;
       }
       premium_rows[num_premium] = (uint8_t)row;
@@ -1165,7 +1169,7 @@ void pat_extract_features(const Square *lanes, const LetterDistribution *ld,
   uint8_t premium_cols[PAT_MAX_PREMIUM];
   uint8_t premium_classes[PAT_MAX_PREMIUM];
   const int num_premium = pat_find_premium_squares(
-      lanes, premium_rows, premium_cols, premium_classes);
+      lanes, false, premium_rows, premium_cols, premium_classes);
   for (int premium_idx = 0; premium_idx < num_premium; premium_idx++) {
     pat_scan_unit(lanes, ld, unseen_counts, pat, premium_rows[premium_idx],
                   premium_cols[premium_idx], premium_classes[premium_idx],
@@ -1231,7 +1235,7 @@ void pat_extract_features_combined(const Square *lanes,
   uint8_t premium_cols[PAT_MAX_PREMIUM];
   uint8_t premium_classes[PAT_MAX_PREMIUM];
   const int num_premium = pat_find_premium_squares(
-      lanes, premium_rows, premium_cols, premium_classes);
+      lanes, false, premium_rows, premium_cols, premium_classes);
   uint8_t dd_dirs[PAT_MAX_DD];
   uint8_t dd_lanes[PAT_MAX_DD];
   uint8_t dd_los[PAT_MAX_DD];
