@@ -106,9 +106,10 @@ static inline void board_mark_cross_word_tracked(Board *board, int index,
   square_set_is_cross_word(square, true);
 }
 
-// A placed tile is present in both directions. In each direction it also
-// makes a cross word for its two perpendicular neighbors. Adjacent rows
-// in either orientation are BOARD_DIM squares apart.
+// This placement-only version of board_set_letter requires a nonempty
+// letter and also clears the occupied square's cross set and cross score.
+// In each direction the tile makes a cross word for its two perpendicular
+// neighbors. Adjacent rows in either orientation are BOARD_DIM squares apart.
 static inline void board_set_letter_tracked(Board *board, int row, int col,
                                             MachineLetter letter,
                                             int cross_indices, MoveUndo *undo) {
@@ -228,6 +229,12 @@ static inline void board_update_anchors_tracked(Board *board, int row, int col,
           board_get_is_cross_word(board, row, col, BOARD_HORIZONTAL_DIRECTION);
       const bool has_horizontal_neighbor =
           board_get_is_cross_word(board, row, col, BOARD_VERTICAL_DIRECTION);
+      assert(has_vertical_neighbor ==
+             ((row > 0 && !board_is_empty(board, row - 1, col)) ||
+              (row + 1 < BOARD_DIM && !board_is_empty(board, row + 1, col))));
+      assert(has_horizontal_neighbor ==
+             ((col > 0 && !board_is_empty(board, row, col - 1)) ||
+              (col + 1 < BOARD_DIM && !board_is_empty(board, row, col + 1))));
       horizontal_anchor = has_vertical_neighbor && !has_horizontal_neighbor;
       vertical_anchor = has_horizontal_neighbor && !has_vertical_neighbor;
     } else {
