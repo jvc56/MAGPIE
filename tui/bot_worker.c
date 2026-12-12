@@ -497,9 +497,7 @@ static bool find_equity_best(const Game *game, MoveList *scratch,
 
 // Sets a sim's rollout PAT as the command line program does: from the
 // rollout settings of the simming player, the player on turn in `game`.
-// The TUI leaves those at the engine's defaults: board-only PAT, which the
-// census can steer, with the default rollout classes. Zeroed SimArgs would
-// turn every class on instead.
+// The TUI uses the engine defaults, board-only PAT with all classes.
 static void sim_args_set_pat_rollout(const TuiGameState *state,
                                      const Game *game, SimArgs *args) {
   const int player_idx = game_get_player_on_turn_index(game);

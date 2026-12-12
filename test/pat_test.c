@@ -2337,13 +2337,11 @@ static void test_pat_default_weights(void) {
 // The per-player PAT options land in players_data, and the global form sets
 // both players unless a per-player one overrides it.
 static void test_pat_usage_options(void) {
-  // Rollouts default to the cheaper class set for this board.
+  // Both players default to board-only PAT with all classes enabled.
   Config *default_config = config_create_or_die("set -lex CSW21");
   for (int player_index = 0; player_index < 2; player_index++) {
     assert(players_data_get_pat_rollout_disabled_classes_mask(
-               config_get_players_data(default_config), player_index) ==
-           (PAT_CLASS_MASK_ALL & ~PAT_CLASS_MASK_ROLLOUT_DEFAULT));
-    // And to board-only PAT.
+               config_get_players_data(default_config), player_index) == 0);
     assert(!players_data_get_pat_rollout_exact(
         config_get_players_data(default_config), player_index));
   }
