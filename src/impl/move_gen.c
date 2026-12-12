@@ -1510,7 +1510,8 @@ static inline void recursive_gen_small(MoveGen *gen, int col,
         rack_add_letter(&gen->player_rack, ml);
       }
       if (num_blanks > 0) {
-        gen->rack_cross_set = rack_mask & ~(uint64_t)(num_blanks == 1);
+        const uint64_t last_blank_bit = num_blanks == 1 ? 1 : 0;
+        gen->rack_cross_set = rack_mask & ~last_blank_bit;
         rack_take_letter(&gen->player_rack, BLANK_MACHINE_LETTER);
         gen->tiles_played++;
         go_on_small(gen, col, get_blanked_machine_letter(ml), true,
