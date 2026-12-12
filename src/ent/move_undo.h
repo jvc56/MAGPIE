@@ -8,29 +8,16 @@
 #include "rack.h"
 #include <assert.h>
 #include <limits.h>
+#include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 // Maximum squares that can be modified by a single move, including the lazy
 // cross-set updates saved into the same undo so unplay can restore them.
 //
-// Provable upper bound: every save goes through move_undo_save_square, which
-// deduplicates via saved_squares_bitmap — one bit per board square, indexed by
-// board_get_square_index() over [0, 2*2*BOARD_DIM*BOARD_DIM). A square is
-// recorded at most once, so num_square_changes can never exceed the number of
-// board squares, regardless of move shape, lexicon mode, or how many cross-set
-// squares a single lazy update touches. Sizing the array to that count makes
-// overflow impossible by construction (the assert below is unreachable).
-// Typical endgame moves save ~150; this is the hard ceiling, not the norm.
-//
-// Memory: sizeof(MoveUndo) is ~35 KB at BOARD_DIM=15 (900 SquareChange slots
-// of 40 bytes each). An endgame worker holds 2*(MAX_SEARCH_DEPTH+1) undos, so
-// ~1.9 MB/worker — negligible beside the multi-hundred-MB transposition table.
-// The unused tail of square_changes[] is never written or read (move_undo_reset
-// clears only the bitmap, not the array; restore walks only num_square_changes
-// entries), so the working set tracks actual usage (~150), not the capacity —
-// the larger array does not change cache behavior, and measured solve times are
-// unchanged. A tight bound that beat this one would need to model the dedup
-// across overlapping save sites; not worth the fragility for the memory saved.
+// Each board square (including direction and cross index) can appear in
+// square_changes only once, even when recording several moves in one undo.
+// The unused tail of the array is never cleared or restored.
 #define MAX_UNDO_SQUARE_CHANGES (2 * 2 * BOARD_DIM * BOARD_DIM)
 
 typedef struct SquareChange {
@@ -39,16 +26,11 @@ typedef struct SquareChange {
 } SquareChange;
 
 typedef struct MoveUndo {
-  // Square changes - tracked incrementally
+  // A byte per square makes the first-write check a single indexed load.
+  // Keep these flags and the other frequently accessed fields together,
+  // before the much larger array of saved copies.
+  bool saved_squares[MAX_UNDO_SQUARE_CHANGES];
   int num_square_changes;
-  SquareChange square_changes[MAX_UNDO_SQUARE_CHANGES];
-
-  // Bitmap to track which square indices have been saved (avoid duplicates)
-  // Board has 2*2*BOARD_DIM*BOARD_DIM squares (e.g. 900 for BOARD_DIM=15)
-  // We use a bitmap: ceil(num_squares / 64) uint64_t words (e.g. 15 for 900).
-  // The +63 in the expression ensures proper rounding up to the next 64-bit
-  // word.
-  uint64_t saved_squares_bitmap[(2 * 2 * BOARD_DIM * BOARD_DIM + 63) / 64];
 
   // Board scalar state
   int old_tiles_played;
@@ -73,6 +55,8 @@ typedef struct MoveUndo {
   // One bit per position in the word, including on the 21x21 board.
   // Only newly placed tiles have their bits set.
   uint32_t tiles_placed_mask;
+
+  SquareChange square_changes[MAX_UNDO_SQUARE_CHANGES];
 } MoveUndo;
 
 // The anchor update also tests the bit just past a played-through tile.
@@ -82,29 +66,21 @@ static_assert(BOARD_DIM < sizeof(((MoveUndo *)0)->tiles_placed_mask) * CHAR_BIT,
 static inline void move_undo_reset(MoveUndo *undo) {
   undo->num_square_changes = 0;
   undo->move_tiles_length = 0;
-  memset(undo->saved_squares_bitmap, 0, sizeof(undo->saved_squares_bitmap));
+  memset(undo->saved_squares, 0, sizeof(undo->saved_squares));
 }
 
-static inline bool move_undo_square_is_saved(const MoveUndo *undo, int index) {
-  return (undo->saved_squares_bitmap[index / 64] >> (index % 64)) & 1;
-}
-
-static inline void move_undo_mark_square_saved(MoveUndo *undo, int index) {
-  undo->saved_squares_bitmap[index / 64] |= ((uint64_t)1 << (index % 64));
-}
-
-// Save a square if not already saved
-static inline void move_undo_save_square(MoveUndo *undo, Board *board,
-                                         int index) {
-  if (move_undo_square_is_saved(undo, index)) {
+// Save the original square only on its first write within this undo.
+static inline void move_undo_save_square(MoveUndo *undo, const Board *board,
+                                         unsigned int index) {
+  assert(index < MAX_UNDO_SQUARE_CHANGES);
+  if (undo->saved_squares[index]) {
     return;
   }
   assert(undo->num_square_changes < MAX_UNDO_SQUARE_CHANGES);
-  undo->square_changes[undo->num_square_changes].index = (int16_t)index;
-  undo->square_changes[undo->num_square_changes].old_value =
-      board->squares[index];
-  undo->num_square_changes++;
-  move_undo_mark_square_saved(undo, index);
+  undo->saved_squares[index] = true;
+  SquareChange *change = &undo->square_changes[undo->num_square_changes++];
+  change->index = (int16_t)index;
+  change->old_value = board->squares[index];
 }
 
 // Restore all saved squares
@@ -117,59 +93,40 @@ static inline void move_undo_restore_squares(const MoveUndo *undo,
 }
 
 // Helper to save square by row/col/dir/ci before modification
-static inline void move_undo_save_square_at(MoveUndo *undo, Board *board,
+static inline void move_undo_save_square_at(MoveUndo *undo, const Board *board,
                                             int row, int col, int dir, int ci) {
   int index = board_get_square_index(board, row, col, dir, ci);
   move_undo_save_square(undo, board, index);
 }
 
-// Tracked version of board_set_letter
-// Saves all squares that will be modified before modifying them.
-//
-// cross_indices is the number of cross indices in use: 1 when both players
-// share a lexicon. Every reader then picks index 0 (board_get_cross_set_index),
-// so index 1 is not written or saved. Unplaying the move restores the board
-// either way.
-static inline void board_set_letter_tracked(Board *b, int row, int col,
+static inline void board_mark_cross_word_tracked(Board *board, int index,
+                                                 MoveUndo *undo) {
+  Square *square = &board->squares[index];
+  move_undo_save_square(undo, board, index);
+  square_set_is_cross_word(square, true);
+}
+
+// A placed tile is present in both directions. In each direction it also
+// makes a cross word for its two perpendicular neighbors. Adjacent rows
+// in either orientation are BOARD_DIM squares apart.
+static inline void board_set_letter_tracked(Board *board, int row, int col,
                                             MachineLetter letter,
                                             int cross_indices, MoveUndo *undo) {
-  // Save and set letter on the squares of each cross index in use
-  for (int ci = 0; ci < cross_indices; ci++) {
+  assert(letter != ALPHABET_EMPTY_SQUARE_MARKER);
+  for (int cross_idx = 0; cross_idx < cross_indices; cross_idx++) {
     for (int dir = 0; dir < 2; dir++) {
-      move_undo_save_square_at(undo, b, row, col, dir, ci);
-      square_set_letter(board_get_writable_square(b, row, col, dir, ci),
-                        letter);
-      if (letter != ALPHABET_EMPTY_SQUARE_MARKER) {
-        int left_cw_row = row;
-        int left_cw_col = col;
-        int right_cw_row = row;
-        int right_cw_col = col;
-        bool inc_left = true;
-        bool inc_right = true;
-        if (dir == BOARD_HORIZONTAL_DIRECTION) {
-          left_cw_row--;
-          right_cw_row++;
-          inc_left = left_cw_row >= 0;
-          inc_right = right_cw_row < BOARD_DIM;
-        } else {
-          left_cw_col--;
-          right_cw_col++;
-          inc_left = left_cw_col >= 0;
-          inc_right = right_cw_col < BOARD_DIM;
-        }
-        if (inc_left) {
-          move_undo_save_square_at(undo, b, left_cw_row, left_cw_col, dir, ci);
-          square_set_is_cross_word(
-              board_get_writable_square(b, left_cw_row, left_cw_col, dir, ci),
-              true);
-        }
-        if (inc_right) {
-          move_undo_save_square_at(undo, b, right_cw_row, right_cw_col, dir,
-                                   ci);
-          square_set_is_cross_word(
-              board_get_writable_square(b, right_cw_row, right_cw_col, dir, ci),
-              true);
-        }
+      const int index = board_get_square_index(board, row, col, dir, cross_idx);
+      move_undo_save_square(undo, board, index);
+      Square *square = &board->squares[index];
+      square_set_letter(square, letter);
+      square_set_cross_set(square, 0);
+      square_set_cross_score(square, 0);
+      const int lane = dir == BOARD_HORIZONTAL_DIRECTION ? row : col;
+      if (lane > 0) {
+        board_mark_cross_word_tracked(board, index - BOARD_DIM, undo);
+      }
+      if (lane < BOARD_DIM - 1) {
+        board_mark_cross_word_tracked(board, index + BOARD_DIM, undo);
       }
     }
   }
@@ -211,7 +168,7 @@ static inline void board_set_cross_score_tracked(Board *b, int row, int col,
 // Sets the anchor on each of the cross_indices cross indices in use, as
 // board_set_letter_tracked does its letter, and updates number_of_row_anchors
 // like board_set_anchor.
-static inline bool board_set_anchor_tracked(Board *board, int row, int col,
+static inline void board_set_anchor_tracked(Board *board, int row, int col,
                                             int dir, bool anchor,
                                             int cross_indices, MoveUndo *undo) {
   // Every anchor writer sets every cross index in use, so ci 0 holds the value
@@ -220,28 +177,16 @@ static inline bool board_set_anchor_tracked(Board *board, int row, int col,
     assert(cross_indices == 1 ||
            board_get_readonly_square(board, row, col, dir, 1)->anchor ==
                anchor);
-    return anchor;
+    return;
   }
-  bool old_anchor = false;
-  for (int ci = 0; ci < cross_indices; ci++) {
-    move_undo_save_square_at(undo, board, row, col, dir, ci);
-    Square *s = board_get_writable_square(board, row, col, dir, ci);
-    bool prev_anchor = s->anchor;
-    s->anchor = anchor;
-    if (ci == 0) {
-      old_anchor = prev_anchor;
-      // Update number_of_row_anchors - this is needed for correct move
-      // generation
-      const int index =
-          board_get_number_of_row_anchors_index(board, row, col, dir);
-      if (prev_anchor && !anchor) {
-        board->number_of_row_anchors[index]--;
-      } else if (!prev_anchor && anchor) {
-        board->number_of_row_anchors[index]++;
-      }
-    }
+  // The value changed, so the lane count changes exactly once.
+  const int lane = board_get_number_of_row_anchors_index(board, row, col, dir);
+  board->number_of_row_anchors[lane] += anchor ? 1 : -1;
+  for (int cross_idx = 0; cross_idx < cross_indices; cross_idx++) {
+    const int index = board_get_square_index(board, row, col, dir, cross_idx);
+    move_undo_save_square(undo, board, index);
+    square_set_anchor(&board->squares[index], anchor);
   }
-  return old_anchor;
 }
 
 // Tracked version of board_set_left_extension_set_with_blank
@@ -275,19 +220,21 @@ static inline void board_update_anchors_tracked(Board *board, int row, int col,
   bool horizontal_anchor = false;
   bool vertical_anchor = false;
   if (!board_get_is_brick(board, row, col)) {
-    const bool tile_above = row > 0 && !board_is_empty(board, row - 1, col);
-    const bool tile_below =
-        row < BOARD_DIM - 1 && !board_is_empty(board, row + 1, col);
-    const bool tile_left = col > 0 && !board_is_empty(board, row, col - 1);
-    const bool tile_right =
-        col < BOARD_DIM - 1 && !board_is_empty(board, row, col + 1);
-    if (!board_is_empty(board, row, col)) {
-      horizontal_anchor = !tile_right;
-      vertical_anchor = !tile_below;
+    if (board_is_empty(board, row, col)) {
+      // Both letter setters update these flags at placement time, even
+      // when anchor and cross-set updates are deferred. A cross word for
+      // an across play means there is a tile above or below, and vice versa.
+      const bool has_vertical_neighbor =
+          board_get_is_cross_word(board, row, col, BOARD_HORIZONTAL_DIRECTION);
+      const bool has_horizontal_neighbor =
+          board_get_is_cross_word(board, row, col, BOARD_VERTICAL_DIRECTION);
+      horizontal_anchor = has_vertical_neighbor && !has_horizontal_neighbor;
+      vertical_anchor = has_horizontal_neighbor && !has_vertical_neighbor;
     } else {
       horizontal_anchor =
-          !tile_left && !tile_right && (tile_above || tile_below);
-      vertical_anchor = !tile_above && !tile_below && (tile_left || tile_right);
+          col == BOARD_DIM - 1 || board_is_empty(board, row, col + 1);
+      vertical_anchor =
+          row == BOARD_DIM - 1 || board_is_empty(board, row + 1, col);
     }
   }
   // Save the original state and write each final anchor value once.

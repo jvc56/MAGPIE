@@ -910,6 +910,18 @@ static void assert_board_sets_match_full_recompute(const Game *game) {
                 sizeof(board->number_of_row_anchors)) == 0);
   for (int r = 0; r < BOARD_DIM; r++) {
     for (int c = 0; c < BOARD_DIM; c++) {
+      // A duplicate also copies the cross-word flags. Check them against
+      // the actual neighbors, independently of both letter setters.
+      const bool has_vertical_neighbor =
+          (r > 0 && !board_is_empty(board, r - 1, c)) ||
+          (r + 1 < BOARD_DIM && !board_is_empty(board, r + 1, c));
+      const bool has_horizontal_neighbor =
+          (c > 0 && !board_is_empty(board, r, c - 1)) ||
+          (c + 1 < BOARD_DIM && !board_is_empty(board, r, c + 1));
+      assert(board_get_is_cross_word(board, r, c, BOARD_HORIZONTAL_DIRECTION) ==
+             has_vertical_neighbor);
+      assert(board_get_is_cross_word(board, r, c, BOARD_VERTICAL_DIRECTION) ==
+             has_horizontal_neighbor);
       for (int d = 0; d < 2; d++) {
         assert(board_get_anchor(board, r, c, d) ==
                board_get_anchor(fresh_board, r, c, d));

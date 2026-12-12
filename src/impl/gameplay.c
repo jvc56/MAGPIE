@@ -31,6 +31,7 @@
 #include "rack_draw.h"
 #include <assert.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -610,24 +611,15 @@ static void play_move_on_board_tracked(const Move *move, const Game *game,
   const int cross_indices =
       game_get_data_is_shared(game, PLAYERS_DATA_TYPE_KWG) ? 1 : 2;
 
+  uint32_t tiles_placed_mask = 0;
   for (int idx = 0; idx < tiles_length; idx++) {
     MachineLetter letter = move_get_tile(move, idx);
     if (letter == PLAYED_THROUGH_MARKER) {
       continue;
     }
+    tiles_placed_mask |= UINT32_C(1) << idx;
     board_set_letter_tracked(board, row_start, col_start + idx, letter,
                              cross_indices, undo);
-    // Occupied squares have no cross set or cross score. The letter write
-    // already saved these squares, so initialize them here without a later
-    // tracked generator call.
-    for (int ci = 0; ci < cross_indices; ci++) {
-      for (int dir = 0; dir < 2; dir++) {
-        Square *square = board_get_writable_square(board, row_start,
-                                                   col_start + idx, dir, ci);
-        square_set_cross_set(square, 0);
-        square_set_cross_score(square, 0);
-      }
-    }
     if (get_is_blanked(letter)) {
       letter = BLANK_MACHINE_LETTER;
     }
@@ -636,6 +628,7 @@ static void play_move_on_board_tracked(const Move *move, const Game *game,
                      letter);
   }
 
+  undo->tiles_placed_mask = tiles_placed_mask;
   // Update tiles_played (old value already saved by play_move_incremental)
   board_increment_tiles_played(board, move_get_tiles_played(move));
 
@@ -655,13 +648,6 @@ static void record_move_on_board(const Move *move, const Game *game,
   undo->move_col_start = (uint8_t)move_get_col_start(move);
   undo->move_tiles_length = (uint8_t)move_get_tiles_length(move);
   undo->move_dir = (uint8_t)move_get_dir(move);
-  uint32_t tiles_placed_mask = 0;
-  for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
-    if (move_get_tile(move, tile_idx) != PLAYED_THROUGH_MARKER) {
-      tiles_placed_mask |= UINT32_C(1) << tile_idx;
-    }
-  }
-  undo->tiles_placed_mask = tiles_placed_mask;
   play_move_on_board_tracked(move, game, undo);
   if (update_board_sets) {
     update_deferred_move_into_undo(undo, undo, game);
