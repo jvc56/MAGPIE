@@ -1593,11 +1593,9 @@ static void add_pat_help_arg(arg_token_t arg_token, const char **usages,
     examples[0] = "tws,windows";
     examples[1] = "all";
     *text = "Specifies which PAT classes apply in the rollouts of the player's "
-            "simulations. This is independent of 'patclasses': for example "
-            "cheaper rollouts while the candidates use every "
-            "class. Defaults to tws,windows (qws,tws,windows on 21x21 "
-            "boards), which keeps most of full PAT's value at a fraction "
-            "of its cost; all uses every class. "
+            "simulations. Defaults to 'all', independently of 'patclasses'. "
+            "For faster rollouts, use 'tws,windows' on a standard board "
+            "or 'qws,tws,windows' on a 21x21 board. "
             "'patrolloutclasses' sets both players; 'patrolloutclasses1' "
             "and 'patrolloutclasses2' set one.";
     break;

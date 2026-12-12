@@ -97,10 +97,9 @@ static bool init_failed(ErrorStack *err, TuiGameState *state) {
 // board only, prepared with the lexicon's tables and, for their utility
 // correction, the letter distribution's win percentage table. Static
 // equities then carry PAT, in the kibitz list, in a sim's candidates and in
-// the computer's static moves; a sim's rollouts get the board-only kind (see
-// sim_args_set_pat_rollout in bot_worker.c). Best-effort like the wordmap: a
-// lexicon without weights, or with weights that cannot be prepared, is
-// played without PAT.
+// the computer's static moves. The zero-initialized SimArgs in bot_worker.c
+// use board-only PAT with every class in rollouts. If the lexicon has no
+// weights or they cannot be prepared, the TUI plays without PAT.
 static void load_lexicon_pat(PlayersData *players_data, const char *data_paths,
                              const char *lexicon, const LetterDistribution *ld,
                              ErrorStack *err) {

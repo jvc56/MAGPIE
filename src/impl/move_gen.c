@@ -3202,13 +3202,21 @@ static void gen_load_board_only_pat(MoveGen *gen, PATBoardCache *board_cache,
   for (int row = 0; row < BOARD_DIM; row++) {
     const Square *lane_squares =
         board_get_row_cache(gen->board_lanes, row, BOARD_HORIZONTAL_DIRECTION);
-    for (int col = 0; col < BOARD_DIM; col++) {
-      key = (key ^ square_get_letter(&lane_squares[col])) *
-            PAT_BOARD_CACHE_KEY_PRIME;
-      key ^= key >> 29;
+    // Mix eight one-byte letters at a time to shorten the dependency
+    // chain. The final partial block has a fixed size for this board.
+    for (int start = 0; start < BOARD_DIM; start += 8) {
+      uint64_t packed = 0;
+      for (int col = start; col < start + 8 && col < BOARD_DIM; col++) {
+        packed = (packed << 8) | square_get_letter(&lane_squares[col]);
+      }
+      key = (key ^ packed) * LANE_HASH_MULTIPLIER;
+      key ^= key >> 32;
     }
   }
-  key |= 1;
+  // Zero marks an empty slot. Keep all low bits for indexing.
+  if (key == 0) {
+    key = 1;
+  }
   PATBoardCacheContext *entry =
       &board_cache->contexts[key & (PAT_BOARD_CACHE_NUM_CONTEXTS - 1)];
   gen->pat_ctx = &entry->ctx;
@@ -3224,8 +3232,9 @@ static void gen_load_board_only_pat(MoveGen *gen, PATBoardCache *board_cache,
     return;
   }
   entry->key = key;
-  pat_eval_context_load(&entry->ctx, pat, gen->board_lanes, &gen->ld, NULL,
-                        classes_mask, opponent_rack_size);
+  pat_eval_context_load_board(&entry->ctx, &board_cache->layout, pat,
+                              gen->board_lanes, &gen->ld, classes_mask,
+                              opponent_rack_size);
 }
 
 // Decides whether this generation is pool-shifted, and if so sets its table

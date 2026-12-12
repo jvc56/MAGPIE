@@ -318,31 +318,50 @@ static bool pat_tier_is_weighted(const PATWeights *weights, int tier,
   return false;
 }
 
-// Drops the units whose every channel is unweighted. Such a unit's penalty
-// is zero on any board, with or without a move overlaid, and a zero penalty
-// is never the worst unit and adds nothing to the sum, so removing it
-// changes no penalty, combination, or lane bound: it only saves the walk.
-// The enumeration and its caps have already run, so which squares exist
-// was decided exactly as training decides it.
-static void pat_drop_unweighted_units(PATEvalContext *pat_eval_ctx,
-                                      const PATWeights *weights,
-                                      uint32_t enabled_classes_mask) {
-  bool class_weighted[PAT_NUM_PREMIUM_CLASSES];
-  for (int premium_class = 0; premium_class < PAT_NUM_PREMIUM_CLASSES;
-       premium_class++) {
-    class_weighted[premium_class] =
-        pat_class_is_weighted(weights, premium_class, enabled_classes_mask);
+// A rollout worker can reuse the geometry across positions. Other callers
+// enumerate just the uncovered premiums directly into a temporary layout.
+// Pruning skips unweighted units and windows with a covered endpoint.
+static void pat_load_units(PATEvalContext *pat_eval_ctx,
+                           PATBoardLayout *cached_layout,
+                           bool prune_inactive_units,
+                           uint32_t enabled_classes_mask) {
+  PATBoardLayout temporary_layout;
+  PATBoardLayout *layout = cached_layout ? cached_layout : &temporary_layout;
+  if (!cached_layout || !layout->ready) {
+    layout->num_premium = pat_find_premium_squares(
+        pat_eval_ctx->lanes, cached_layout != NULL, layout->premium_rows,
+        layout->premium_cols, layout->premium_classes);
+    layout->num_dd =
+        pat_find_dd(pat_eval_ctx->lanes, layout->dd_dirs, layout->dd_lanes,
+                    layout->dd_los, layout->dd_his, layout->dd_tiers);
+    layout->ready = true;
   }
+
+  int uncovered = 0;
   int kept = 0;
-  for (int premium_idx = 0; premium_idx < pat_eval_ctx->num_premium;
-       premium_idx++) {
-    if (!class_weighted[pat_eval_ctx->premium_classes[premium_idx]]) {
+  for (int premium_idx = 0; premium_idx < layout->num_premium; premium_idx++) {
+    const int row = layout->premium_rows[premium_idx];
+    const int col = layout->premium_cols[premium_idx];
+    if (cached_layout) {
+      const Square *lane = board_get_row_cache(pat_eval_ctx->lanes, row,
+                                               BOARD_HORIZONTAL_DIRECTION);
+      if (square_get_letter(&lane[col]) != ALPHABET_EMPTY_SQUARE_MARKER) {
+        continue;
+      }
+      // Count even unweighted classes towards the training cap.
+      if (uncovered == PAT_MAX_PREMIUM) {
+        break;
+      }
+      uncovered++;
+    }
+    const uint8_t premium_class = layout->premium_classes[premium_idx];
+    if (prune_inactive_units &&
+        !(pat_eval_ctx->active_classes_mask & (1U << premium_class))) {
       continue;
     }
-    pat_eval_ctx->premium_rows[kept] = pat_eval_ctx->premium_rows[premium_idx];
-    pat_eval_ctx->premium_cols[kept] = pat_eval_ctx->premium_cols[premium_idx];
-    pat_eval_ctx->premium_classes[kept] =
-        pat_eval_ctx->premium_classes[premium_idx];
+    pat_eval_ctx->premium_rows[kept] = (uint8_t)row;
+    pat_eval_ctx->premium_cols[kept] = (uint8_t)col;
+    pat_eval_ctx->premium_classes[kept] = premium_class;
     kept++;
   }
   pat_eval_ctx->num_premium = kept;
@@ -350,18 +369,30 @@ static void pat_drop_unweighted_units(PATEvalContext *pat_eval_ctx,
   bool tier_weighted[PAT_WINDOW_TIER_COUNT];
   for (int tier = 0; tier < PAT_WINDOW_TIER_COUNT; tier++) {
     tier_weighted[tier] =
-        pat_tier_is_weighted(weights, tier, enabled_classes_mask);
+        !prune_inactive_units ||
+        pat_tier_is_weighted(pat_eval_ctx->weights, tier, enabled_classes_mask);
   }
   kept = 0;
-  for (int dd_idx = 0; dd_idx < pat_eval_ctx->num_dd; dd_idx++) {
-    if (!tier_weighted[pat_eval_ctx->dd_tiers[dd_idx]]) {
+  for (int dd_idx = 0; dd_idx < layout->num_dd; dd_idx++) {
+    if (!tier_weighted[layout->dd_tiers[dd_idx]]) {
       continue;
     }
-    pat_eval_ctx->dd_dirs[kept] = pat_eval_ctx->dd_dirs[dd_idx];
-    pat_eval_ctx->dd_lanes[kept] = pat_eval_ctx->dd_lanes[dd_idx];
-    pat_eval_ctx->dd_los[kept] = pat_eval_ctx->dd_los[dd_idx];
-    pat_eval_ctx->dd_his[kept] = pat_eval_ctx->dd_his[dd_idx];
-    pat_eval_ctx->dd_tiers[kept] = pat_eval_ctx->dd_tiers[dd_idx];
+    // No overlay can uncover an endpoint. Such windows always score zero.
+    const Square *lane = board_get_row_cache(
+        pat_eval_ctx->lanes, layout->dd_lanes[dd_idx], layout->dd_dirs[dd_idx]);
+    const uint8_t window_start = layout->dd_los[dd_idx];
+    const uint8_t window_end = layout->dd_his[dd_idx];
+    if (prune_inactive_units && (square_get_letter(&lane[window_start]) !=
+                                     ALPHABET_EMPTY_SQUARE_MARKER ||
+                                 square_get_letter(&lane[window_end]) !=
+                                     ALPHABET_EMPTY_SQUARE_MARKER)) {
+      continue;
+    }
+    pat_eval_ctx->dd_dirs[kept] = layout->dd_dirs[dd_idx];
+    pat_eval_ctx->dd_lanes[kept] = layout->dd_lanes[dd_idx];
+    pat_eval_ctx->dd_los[kept] = window_start;
+    pat_eval_ctx->dd_his[kept] = window_end;
+    pat_eval_ctx->dd_tiers[kept] = layout->dd_tiers[dd_idx];
     kept++;
   }
   pat_eval_ctx->num_dd = kept;
@@ -370,8 +401,8 @@ static void pat_drop_unweighted_units(PATEvalContext *pat_eval_ctx,
 static void pat_eval_context_load_units(
     PATEvalContext *pat_eval_ctx, const PATWeights *weights,
     const Square *lanes, const LetterDistribution *ld, const Rack *player_rack,
-    bool drop_unweighted_units, uint32_t enabled_classes_mask,
-    int opponent_rack_size) {
+    bool prune_inactive_units, uint32_t enabled_classes_mask,
+    int opponent_rack_size, PATBoardLayout *layout) {
   pat_eval_ctx->weights = weights;
   // Inert until pat_eval_context_set_utility says otherwise.
   pat_eval_ctx->utility_row = NULL;
@@ -403,15 +434,8 @@ static void pat_eval_context_load_units(
   pat_eval_ctx->lanes = lanes;
   pat_compute_unseen_counts(lanes, ld, player_rack,
                             pat_eval_ctx->unseen_counts);
-  pat_eval_ctx->num_premium = pat_find_premium_squares(
-      lanes, pat_eval_ctx->premium_rows, pat_eval_ctx->premium_cols,
-      pat_eval_ctx->premium_classes);
-  pat_eval_ctx->num_dd = pat_find_dd(
-      lanes, pat_eval_ctx->dd_dirs, pat_eval_ctx->dd_lanes,
-      pat_eval_ctx->dd_los, pat_eval_ctx->dd_his, pat_eval_ctx->dd_tiers);
-  if (drop_unweighted_units) {
-    pat_drop_unweighted_units(pat_eval_ctx, weights, enabled_classes_mask);
-  }
+  pat_load_units(pat_eval_ctx, layout, prune_inactive_units,
+                 enabled_classes_mask);
   pat_eval_ctx->num_units =
       pat_eval_ctx->num_premium * 2 + pat_eval_ctx->num_dd;
   memset(pat_eval_ctx->unit_mask_by_row, 0,
@@ -445,7 +469,7 @@ static void pat_eval_context_load_units(
     pat_eval_ctx->term_scale =
         weights->stage_scale[pat_stage_for_bag(bag_count)];
   }
-  pat_eval_ctx->score_channels = !drop_unweighted_units;
+  pat_eval_ctx->score_channels = !prune_inactive_units;
   for (int bin_idx = 0; bin_idx < PAT_HOOK_BIN_COUNT; bin_idx++) {
     if (weights->weights[PAT_FEATURE_HOOK_SCORE_START + bin_idx] != 0) {
       pat_eval_ctx->score_channels = true;
@@ -618,7 +642,19 @@ void pat_eval_context_load(PATEvalContext *pat_eval_ctx,
                            int opponent_rack_size) {
   pat_require_prepared(weights);
   pat_eval_context_load_units(pat_eval_ctx, weights, lanes, ld, player_rack,
-                              true, enabled_classes_mask, opponent_rack_size);
+                              true, enabled_classes_mask, opponent_rack_size,
+                              NULL);
+}
+
+void pat_eval_context_load_board(PATEvalContext *pat_eval_ctx,
+                                 PATBoardLayout *layout,
+                                 const PATWeights *weights, const Square *lanes,
+                                 const LetterDistribution *ld,
+                                 uint32_t enabled_classes_mask,
+                                 int opponent_rack_size) {
+  pat_require_prepared(weights);
+  pat_eval_context_load_units(pat_eval_ctx, weights, lanes, ld, NULL, true,
+                              enabled_classes_mask, opponent_rack_size, layout);
 }
 
 void pat_eval_context_load_all_units(PATEvalContext *pat_eval_ctx,
@@ -628,7 +664,8 @@ void pat_eval_context_load_all_units(PATEvalContext *pat_eval_ctx,
                                      const Rack *player_rack,
                                      int opponent_rack_size) {
   pat_eval_context_load_units(pat_eval_ctx, weights, lanes, ld, player_rack,
-                              false, PAT_CLASS_MASK_ALL, opponent_rack_size);
+                              false, PAT_CLASS_MASK_ALL, opponent_rack_size,
+                              NULL);
 }
 
 // Returns the bitset of scan units the move can affect (see the

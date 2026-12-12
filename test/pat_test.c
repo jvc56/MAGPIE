@@ -1369,6 +1369,82 @@ static void test_pat_own_asset_discount(void) {
   config_destroy(config);
 }
 
+// Rollouts can revisit a board on which a previously covered premium is
+// empty. Start with A8 covered, then expose it and its windows again.
+static void test_pat_cached_layout(void) {
+  Config *config = config_create_or_die("set -lex CSW21");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/Q14/I14/15/15/15/15/15/15/15 / 0/0 0");
+  PATWeights *pat = pat_test_create_prepared("layout", config_get_game(config));
+  pat_set_weight(pat, PAT_FEATURE_HOOK_START, -20);
+  pat_set_weight(pat, PAT_FEATURE_TT_FLOATER, -100);
+  pat_set_weight(pat, PAT_FEATURE_TT_HOOK_ONLY, -50);
+  PATBoardCache *cache = pat_board_cache_create();
+  PATEvalContext cached_context;
+  PATEvalContext reference_context;
+  for (int pass = 0; pass < 2; pass++) {
+    if (pass == 1) {
+      load_and_exec_config_or_die(
+          config, "cgp 15/15/15/15/15/15/Q14/15/15/15/15/15/15/15/15 / 0/0 0");
+    }
+    const Game *game = config_get_game(config);
+    const Board *board = game_get_board(game);
+    const Square *lanes = board_get_readonly_lanes(board, 0);
+    const LetterDistribution *ld = game_get_ld(game);
+    pat_eval_context_load_board(&cached_context, &cache->layout, pat, lanes, ld,
+                                PAT_CLASS_MASK_ALL, RACK_SIZE);
+    pat_eval_context_load_all_units(&reference_context, pat, lanes, ld, NULL,
+                                    RACK_SIZE);
+    assert(cache->layout.ready);
+    assert(cached_context.num_premium == 7 + pass);
+    assert(cached_context.pre_penalty == reference_context.pre_penalty);
+    const MachineLetter tile = ld_hl_to_ml(ld, "I");
+    for (int row = 0; row < BOARD_DIM; row++) {
+      for (int col = 0; col < BOARD_DIM; col++) {
+        if (board_get_letter(board, row, col) != ALPHABET_EMPTY_SQUARE_MARKER) {
+          continue;
+        }
+        Move move;
+        set_single_tile_move(&move, tile, row, col);
+        assert(pat_eval_move_penalty(&cached_context, &move, NULL) ==
+               pat_eval_move_penalty(&reference_context, &move, NULL));
+        assert(pat_eval_move_penalty_bound(&cached_context, &move, NULL) ==
+               pat_eval_move_penalty_bound(&reference_context, &move, NULL));
+      }
+    }
+  }
+  pat_board_cache_reset(cache);
+  assert(!cache->layout.ready);
+
+  // A dense layout hits the cap. The covered Q does not count, but
+  // the unweighted double letter at A1 does, leaving one fewer triple.
+  const Game *game = config_get_game(config);
+  Board *dense = board_duplicate(game_get_board(game));
+  for (int row = 0; row < BOARD_DIM; row++) {
+    for (int col = 0; col < BOARD_DIM; col++) {
+      const BonusSquare bonus = bonus_square_from_char(
+          row == 0 && col == 0 ? BONUS_SQUARE_CHAR_DOUBLE_LETTER
+                               : BONUS_SQUARE_CHAR_TRIPLE_WORD);
+      for (int dir = 0; dir < 2; dir++) {
+        board_get_writable_square(dense, row, col, dir, 0)->bonus_square =
+            bonus;
+      }
+    }
+  }
+  pat_eval_context_load_board(&cached_context, &cache->layout, pat,
+                              board_get_readonly_lanes(dense, 0),
+                              game_get_ld(game), PAT_CLASS_MASK_ALL, RACK_SIZE);
+  assert(cached_context.num_premium == PAT_MAX_PREMIUM - 1);
+  const int last = cached_context.num_premium - 1;
+  assert(cached_context.premium_rows[last] * BOARD_DIM +
+             cached_context.premium_cols[last] ==
+         PAT_MAX_PREMIUM);
+  board_destroy(dense);
+  pat_board_cache_destroy(cache);
+  pat_destroy(pat);
+  config_destroy(config);
+}
+
 static void test_pat_unweighted_units_dropped(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 15");
@@ -2262,15 +2338,14 @@ static void test_pat_default_weights(void) {
 // The per-player PAT options land in players_data, and the global form sets
 // both players unless a per-player one overrides it.
 static void test_pat_usage_options(void) {
-  // Rollouts default to the cheaper class set for this board.
+  // Both players default to board-only PAT with all classes enabled.
   Config *default_config = config_create_or_die("set -lex CSW21");
+  const PlayersData *defaults = config_get_players_data(default_config);
   for (int player_index = 0; player_index < 2; player_index++) {
+    assert(!players_data_get_pat_rollout_disabled(defaults, player_index));
     assert(players_data_get_pat_rollout_disabled_classes_mask(
-               config_get_players_data(default_config), player_index) ==
-           (PAT_CLASS_MASK_ALL & ~PAT_CLASS_MASK_ROLLOUT_DEFAULT));
-    // And to board-only PAT.
-    assert(!players_data_get_pat_rollout_exact(
-        config_get_players_data(default_config), player_index));
+               defaults, player_index) == 0);
+    assert(!players_data_get_pat_rollout_exact(defaults, player_index));
   }
   config_destroy(default_config);
   Config *config = config_create_or_die(
@@ -3155,6 +3230,7 @@ void test_pat(void) {
   test_pat_own_asset_discount();
   test_pat_opening_penalty_gating();
   test_pat_unweighted_units_dropped();
+  test_pat_cached_layout();
   test_pat_opening_and_hook_flex();
   test_pat_movegen_integration();
   test_pat_path_parity();

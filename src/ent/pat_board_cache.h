@@ -46,6 +46,7 @@ typedef struct PATBoardCache {
   // Mixed into every key, and changed by a reset: entries from before it
   // then match nothing.
   uint64_t salt;
+  PATBoardLayout layout;
   PATBoardCacheContext *contexts;
   PATBoardCacheTerm *terms;
 } PATBoardCache;
@@ -53,6 +54,7 @@ typedef struct PATBoardCache {
 static inline PATBoardCache *pat_board_cache_create(void) {
   PATBoardCache *cache = malloc_or_die(sizeof(PATBoardCache));
   cache->salt = 1;
+  cache->layout.ready = false;
   cache->contexts = (PATBoardCacheContext *)calloc_or_die(
       PAT_BOARD_CACHE_NUM_CONTEXTS, sizeof(PATBoardCacheContext));
   cache->terms = (PATBoardCacheTerm *)calloc_or_die(PAT_BOARD_CACHE_NUM_TERMS,
@@ -73,6 +75,7 @@ static inline void pat_board_cache_destroy(PATBoardCache *cache) {
 // differ from the last one's, which the keys do not hold.
 static inline void pat_board_cache_reset(PATBoardCache *cache) {
   cache->salt++;
+  cache->layout.ready = false;
 }
 
 #endif

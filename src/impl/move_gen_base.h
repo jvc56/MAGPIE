@@ -511,7 +511,9 @@ static inline Equity gen_pat_contender_equity(const MoveGen *gen,
     key = (key ^ move_get_tile(move, tile_idx)) * PAT_BOARD_CACHE_KEY_PRIME;
     key ^= key >> 31;
   }
-  key |= 1;
+  if (key == 0) {
+    key = 1;
+  }
   PATBoardCacheTerm *entry =
       &gen->pat_terms[key & (PAT_BOARD_CACHE_NUM_TERMS - 1)];
   if (entry->key == key) {
