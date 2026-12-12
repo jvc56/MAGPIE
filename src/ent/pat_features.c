@@ -101,6 +101,8 @@ static inline MachineLetter pat_overlay_tile(const PATMoveOverlay *overlay,
   return move_get_tile(overlay->move, tile_index);
 }
 
+// Returns true and sets *fresh_letter_out if the move places a fresh tile
+// on (row, col). Played-through positions fall through to the board.
 static inline bool pat_move_covers(const PATMoveOverlay *overlay, int row,
                                    int col, MachineLetter *fresh_letter_out) {
   if (!overlay) {
@@ -274,8 +276,6 @@ static uint64_t pat_fresh_run_extension_set(const KWG *kwg,
   return extension_set + !!extension_set;
 }
 
-// Returns true and sets *fresh_letter_out if the move places a fresh tile
-// on (row, col). Played-through positions fall through to the board.
 static inline int pat_unit_row(int dir, int lane_index, int idx) {
   return (dir == BOARD_HORIZONTAL_DIRECTION) ? lane_index : idx;
 }
@@ -284,10 +284,11 @@ static inline int pat_unit_col(int dir, int lane_index, int idx) {
   return (dir == BOARD_HORIZONTAL_DIRECTION) ? idx : lane_index;
 }
 
+// A non-NULL overlay must already cover (row, col). Pass the result of
+// pat_overlay_if_covering so that the tile index is within the move's span.
 static inline MachineLetter pat_effective_letter(const Square *lane, int idx,
                                                  const PATMoveOverlay *overlay,
                                                  int row, int col) {
-  // pat_overlay_if_covering has already checked the bounds.
   if (overlay) {
     const MachineLetter tile = pat_overlay_tile(overlay, row, col);
     if (tile != PLAYED_THROUGH_MARKER) {
@@ -661,7 +662,8 @@ static inline uint32_t pat_scan_stops(PATSquareInfoCache *square_cache,
                                       int lane_index,
                                       const PATOverlayReach *reach) {
   static_assert(BOARD_DIM < 32, "PAT lane masks need one spare bit");
-  uint32_t *cached_stops = &square_cache->lane_stops[dir][lane_index];
+  const int dir_idx = dir == BOARD_HORIZONTAL_DIRECTION ? 0 : 1;
+  uint32_t *cached_stops = &square_cache->lane_stops[dir_idx][lane_index];
   if (!*cached_stops) {
     // Mark even an empty lane as computed.
     uint32_t stops = 1U << BOARD_DIM;
@@ -684,6 +686,20 @@ static inline uint32_t pat_scan_stops(PATSquareInfoCache *square_cache,
   return (*cached_stops & ((1U << BOARD_DIM) - 1)) | covered | beside;
 }
 
+// Index of the highest set bit in a nonzero lane mask.
+static inline int pat_highest_set_bit(uint32_t bits) {
+#if defined(__has_builtin) && __has_builtin(__builtin_clz)
+  return 31 - __builtin_clz(bits);
+#else
+  int index = 0;
+  while (bits > 1) {
+    bits >>= 1;
+    index++;
+  }
+  return index;
+#endif
+}
+
 static inline int
 pat_scan_score_side(const Square *lane, int dir, int lane_index,
                     int premium_idx, int side, int max_reach, uint32_t stops,
@@ -701,7 +717,7 @@ pat_scan_score_side(const Square *lane, int dir, int lane_index,
   const int reach_limit = max_reach > 0 ? max_reach : 1;
   while (remaining) {
     const int position =
-        side < 0 ? 31 - __builtin_clz(remaining) : pat_ctz(remaining);
+        side < 0 ? pat_highest_set_bit(remaining) : pat_ctz(remaining);
     const int empties = (position - premium_idx) * side - tiles_seen;
     if (empties > reach_limit) {
       break;
@@ -735,7 +751,10 @@ pat_scan_score_side(const Square *lane, int dir, int lane_index,
     remaining &= ~(1U << position);
   }
   const int extent = premium_idx + side * (reach_limit + tiles_seen);
-  return extent < 0 ? 0 : extent >= BOARD_DIM ? BOARD_DIM - 1 : extent;
+  if (extent < 0) {
+    return 0;
+  }
+  return extent >= BOARD_DIM ? BOARD_DIM - 1 : extent;
 }
 
 // Scans one (premium square, dir) unit: walks outward from the empty premium

@@ -101,18 +101,21 @@ static void assert_pat_empty_run_scans_match(const Square *lanes,
                                              const LetterDistribution *ld,
                                              const uint8_t *unseen_counts,
                                              PATSquareInfoCache *cache,
-                                             int rack_size,
+                                             int rack_size, int premium_class,
                                              const PATMoveOverlay *candidate) {
   for (int dir = 0; dir < 2; dir++) {
-    for (int row = 6; row <= 8; row++) {
+    for (int row = 0; row < BOARD_DIM; row++) {
       for (int col = 0; col < BOARD_DIM; col++) {
         int32_t expected[PAT_NUM_FEATURES] = {0};
         int32_t actual[PAT_NUM_FEATURES] = {0};
-        int expected_left, expected_right, actual_left, actual_right;
-        pat_scan_unit(lanes, ld, unseen_counts, NULL, row, col, PAT_PREMIUM_DLS,
+        int expected_left;
+        int expected_right;
+        int actual_left;
+        int actual_right;
+        pat_scan_unit(lanes, ld, unseen_counts, NULL, row, col, premium_class,
                       dir, candidate, expected, &expected_left, &expected_right,
                       rack_size, NULL, false, NULL);
-        pat_scan_unit(lanes, ld, unseen_counts, NULL, row, col, PAT_PREMIUM_DLS,
+        pat_scan_unit(lanes, ld, unseen_counts, NULL, row, col, premium_class,
                       dir, candidate, actual, &actual_left, &actual_right,
                       rack_size, NULL, false, cache);
         assert(memcmp(expected, actual, sizeof(expected)) == 0);
@@ -122,36 +125,60 @@ static void assert_pat_empty_run_scans_match(const Square *lanes,
   }
 }
 
-// Compare both walks before and after extending CaT to SCaTS. The two
-// new tiles interrupt empty runs and create hooks on adjacent lanes.
-// Only the base board's stops can be shared between these scans.
+// Compare both walks on the same board, then with SCaTS across and TaT
+// down through the blank. Both moves interrupt runs and add nearby hooks.
+// D8 is a brick and Q_V makes M8 dead for a horizontal play.
 static void test_pat_skip_empty_runs(void) {
-  Config *config = config_create_or_die("set -lex CSW21");
+  Config *config = config_create_or_die("set -lex CSW21 -bdn 8D_is_bricked_15");
   load_and_exec_config_or_die(
-      config, "cgp 15/15/15/15/15/15/15/7CaT5/15/15/15/15/15/15/15 / 0/0 0");
+      config,
+      "cgp 15/15/15/15/15/15/12Q2/7CaT5/12V2/15/15/15/15/15/15 / 0/0 0");
   const Game *game = config_get_game(config);
   const LetterDistribution *ld = game_get_ld(game);
-  const Square *lanes = board_get_readonly_lanes(game_get_board(game), 0);
+  const Board *board = game_get_board(game);
+  assert(board_get_is_brick(board, 7, 3));
+  assert(board_get_cross_set(board, 7, 12, BOARD_HORIZONTAL_DIRECTION, 0) == 0);
+  const Square *lanes = board_get_readonly_lanes(board, 0);
   uint8_t unseen_counts[MAX_ALPHABET_SIZE];
   pat_compute_unseen_counts(lanes, ld, NULL, unseen_counts);
-  Move move = {0};
-  const MachineLetter fresh_tile = ld_hl_to_ml(ld, "S");
-  move_set_tile(&move, fresh_tile, 0);
-  move_set_tile(&move, fresh_tile, 4);
+  Move across = {0};
+  Move down = {0};
+  const MachineLetter across_tile = ld_hl_to_ml(ld, "S");
+  const MachineLetter down_tile = ld_hl_to_ml(ld, "T");
+  move_set_tile(&across, across_tile, 0);
+  move_set_tile(&across, across_tile, 4);
+  move_set_tile(&down, down_tile, 0);
+  move_set_tile(&down, down_tile, 2);
   uint8_t hook_flex[MAX_ALPHABET_SIZE] = {0};
-  hook_flex[fresh_tile] = 4;
-  const PATMoveOverlay overlay = {.move = &move,
-                                  .row_start = 7,
-                                  .row_end = 7,
-                                  .col_start = 6,
-                                  .col_end = 10,
-                                  .hook_flex = hook_flex};
+  hook_flex[across_tile] = 4;
+  hook_flex[down_tile] = 3;
+  const PATMoveOverlay horizontal = {.move = &across,
+                                     .row_start = 7,
+                                     .row_end = 7,
+                                     .col_start = 6,
+                                     .col_end = 10,
+                                     .hook_flex = hook_flex};
+  const PATMoveOverlay vertical = {.move = &down,
+                                   .row_start = 6,
+                                   .row_end = 8,
+                                   .col_start = 8,
+                                   .col_end = 8,
+                                   .vertical = true,
+                                   .hook_flex = hook_flex};
   PATSquareInfoCache cache = {0};
-  for (int rack_size = 0; rack_size <= RACK_SIZE; rack_size++) {
-    assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
-                                     rack_size, NULL);
-    assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
-                                     rack_size, &overlay);
+  for (int premium_class = 0; premium_class < PAT_NUM_PREMIUM_CLASSES;
+       premium_class++) {
+    if (premium_class == PAT_PREMIUM_TWS) {
+      continue;
+    }
+    for (int rack_size = 0; rack_size <= RACK_SIZE; rack_size++) {
+      assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
+                                       rack_size, premium_class, NULL);
+      assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
+                                       rack_size, premium_class, &horizontal);
+      assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
+                                       rack_size, premium_class, &vertical);
+    }
   }
   config_destroy(config);
 }
