@@ -79,7 +79,8 @@ void pat_class_channel_bases(int premium_class, int *hook_base,
 int pat_unit_group_features(int unit_group, uint8_t *feature_indexes);
 // What a board square offers a scan before any move is laid on it (see
 // pat_effective_cross_info), remembered per position so that the many scans
-// that walk the same square work it out once. Zero the states to empty it.
+// that walk the same square work it out once. Clear states and lane_stops
+// when loading a new position.
 enum {
   PAT_SQUARE_INFO_KNOWN = 1,
   PAT_SQUARE_INFO_DEAD = 2,
@@ -93,6 +94,7 @@ typedef struct PATSquareInfoCache {
   int32_t flexes[2][BOARD_DIM][BOARD_DIM];
   int32_t score_exposures[2][BOARD_DIM][BOARD_DIM];
   uint64_t letter_sets[2][BOARD_DIM][BOARD_DIM];
+  uint32_t lane_stops[2][BOARD_DIM];
 } PATSquareInfoCache;
 
 // Scans one premium square's walk along dir, or one window, adding its

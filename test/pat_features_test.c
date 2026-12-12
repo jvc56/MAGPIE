@@ -7,6 +7,7 @@
 #include "../src/ent/board.h"
 #include "../src/ent/game.h"
 #include "../src/ent/letter_distribution.h"
+#include "../src/ent/move.h"
 #include "../src/ent/pat.h"
 #include "../src/ent/pat_eval.h"
 #include "../src/ent/pat_features.h"
@@ -19,6 +20,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 // A lone Q on A7, directly above the A8 triple word square. CSW21's only
 // Q? word is QI, so A8 hooks for a row play with exactly the unseen Is.
@@ -95,6 +97,92 @@ static void test_pat_dls_run(void) {
   config_destroy(config);
 }
 
+static void assert_pat_empty_run_scans_match(const Square *lanes,
+                                             const LetterDistribution *ld,
+                                             const uint8_t *unseen_counts,
+                                             PATSquareInfoCache *cache,
+                                             int rack_size, int premium_class,
+                                             const PATMoveOverlay *candidate) {
+  for (int dir = 0; dir < 2; dir++) {
+    for (int row = 0; row < BOARD_DIM; row++) {
+      for (int col = 0; col < BOARD_DIM; col++) {
+        int32_t expected[PAT_NUM_FEATURES] = {0};
+        int32_t actual[PAT_NUM_FEATURES] = {0};
+        int expected_left;
+        int expected_right;
+        int actual_left;
+        int actual_right;
+        pat_scan_unit(lanes, ld, unseen_counts, NULL, row, col, premium_class,
+                      dir, candidate, expected, &expected_left, &expected_right,
+                      rack_size, NULL, false, NULL);
+        pat_scan_unit(lanes, ld, unseen_counts, NULL, row, col, premium_class,
+                      dir, candidate, actual, &actual_left, &actual_right,
+                      rack_size, NULL, false, cache);
+        assert(memcmp(expected, actual, sizeof(expected)) == 0);
+        assert(expected_left == actual_left && expected_right == actual_right);
+      }
+    }
+  }
+}
+
+// Compare both walks on the same board, then with SCaTS across and TaT
+// down through the blank. Both moves interrupt runs and add nearby hooks.
+// D8 is a brick and Q_V makes M8 dead for a horizontal play.
+static void test_pat_skip_empty_runs(void) {
+  Config *config = config_create_or_die("set -lex CSW21 -bdn 8D_is_bricked_15");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 15/15/15/15/15/15/12Q2/7CaT5/12V2/15/15/15/15/15/15 / 0/0 0");
+  const Game *game = config_get_game(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  const Board *board = game_get_board(game);
+  assert(board_get_is_brick(board, 7, 3));
+  assert(board_get_cross_set(board, 7, 12, BOARD_HORIZONTAL_DIRECTION, 0) == 0);
+  const Square *lanes = board_get_readonly_lanes(board, 0);
+  uint8_t unseen_counts[MAX_ALPHABET_SIZE];
+  pat_compute_unseen_counts(lanes, ld, NULL, unseen_counts);
+  Move across = {0};
+  Move down = {0};
+  const MachineLetter across_tile = ld_hl_to_ml(ld, "S");
+  const MachineLetter down_tile = ld_hl_to_ml(ld, "T");
+  move_set_tile(&across, across_tile, 0);
+  move_set_tile(&across, across_tile, 4);
+  move_set_tile(&down, down_tile, 0);
+  move_set_tile(&down, down_tile, 2);
+  uint8_t hook_flex[MAX_ALPHABET_SIZE] = {0};
+  hook_flex[across_tile] = 4;
+  hook_flex[down_tile] = 3;
+  const PATMoveOverlay horizontal = {.move = &across,
+                                     .row_start = 7,
+                                     .row_end = 7,
+                                     .col_start = 6,
+                                     .col_end = 10,
+                                     .hook_flex = hook_flex};
+  const PATMoveOverlay vertical = {.move = &down,
+                                   .row_start = 6,
+                                   .row_end = 8,
+                                   .col_start = 8,
+                                   .col_end = 8,
+                                   .vertical = true,
+                                   .hook_flex = hook_flex};
+  PATSquareInfoCache cache = {0};
+  for (int premium_class = 0; premium_class < PAT_NUM_PREMIUM_CLASSES;
+       premium_class++) {
+    if (premium_class == PAT_PREMIUM_TWS) {
+      continue;
+    }
+    for (int rack_size = 0; rack_size <= RACK_SIZE; rack_size++) {
+      assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
+                                       rack_size, premium_class, NULL);
+      assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
+                                       rack_size, premium_class, &horizontal);
+      assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
+                                       rack_size, premium_class, &vertical);
+    }
+  }
+  config_destroy(config);
+}
+
 // The training row for combined units: gamma times the sum of every unit's
 // row plus (1 - gamma) of the worst unit's row, so its dot product with the
 // weights is the combined term evaluation applies. On the Q board with
@@ -153,5 +241,6 @@ static void test_pat_features_combined_row(void) {
 void test_pat_features(void) {
   test_pat_features_q_board();
   test_pat_dls_run();
+  test_pat_skip_empty_runs();
   test_pat_features_combined_row();
 }
