@@ -1879,10 +1879,19 @@ shadow_record_impl(MoveGen *gen, bool wmp_active) {
       !kwg_accepts_alpha_with_blanks(gen->kwg, &gen->bingo_alpha_rack)) {
     return;
   }
+  // The padding past RACK_SIZE stays zero. Accumulate the face value of
+  // unplaced tiles while their scores are available for the score bound.
   Equity tiles_played_score = 0;
-  for (int i = 0; i < RACK_SIZE; i++) {
-    tiles_played_score += gen->descending_tile_scores[i] *
-                          gen->descending_effective_letter_multipliers[i];
+  Equity unused_tile_score = 0;
+  for (int i = 0; i < WORD_ALIGNING_RACK_SIZE; i++) {
+    const Equity tile_score = gen->descending_tile_scores[i];
+    assert(i < RACK_SIZE || tile_score == 0);
+    tiles_played_score +=
+        tile_score * gen->descending_effective_letter_multipliers[i];
+    if (wmp_active) {
+      unused_tile_score +=
+          i >= gen->num_unrestricted_multipliers ? tile_score : 0;
+    }
   }
 
   Equity bingo_bonus = 0;
@@ -1917,11 +1926,8 @@ shadow_record_impl(MoveGen *gen, bool wmp_active) {
       // square for, which are the ones past its unrestricted squares'
       // multipliers.
       const int num_unrestricted = gen->num_unrestricted_multipliers;
-      Equity shadow_tile_score_sum = gen->rack_tile_score_sum;
-      for (int i = 0; i < RACK_SIZE; i++) {
-        shadow_tile_score_sum -=
-            i >= num_unrestricted ? gen->descending_tile_scores[i] : 0;
-      }
+      const Equity shadow_tile_score_sum =
+          gen->rack_tile_score_sum - unused_tile_score;
       assert(
           num_unrestricted == 0 ||
           gen->descending_effective_letter_multipliers[num_unrestricted - 1] !=
@@ -2705,21 +2711,23 @@ static inline void shadow_start_nonplaythrough(MoveGen *gen) {
   gen->shadow_perpendicular_additional_score =
       cross_score * this_word_multiplier;
 
-  // Temporarily set to zero, to not score in the other direction.
-  gen->shadow_word_multiplier = 0;
+  // Only the recursive generator records the perpendicular word here. WMP
+  // records it as a playthrough in the other direction, so it can start
+  // with the multiplier for extensions and skip rebuilding the first square.
+  const bool record_single_tile = !board_is_dir_vertical(gen->dir) &&
+                                  !wmp_move_gen_is_active(&gen->wmp_move_gen);
+  gen->shadow_word_multiplier = record_single_tile ? 0 : this_word_multiplier;
   if (!try_restrict_tile_and_accumulate_score(
           gen, possible_letters_here, letter_multiplier, this_word_multiplier,
           gen->current_left_col)) {
     insert_unrestricted_multipliers(gen, gen->current_left_col);
   }
   gen->tiles_played++;
-  if (!board_is_dir_vertical(gen->dir)) {
-    // word_multiplier is always hard-coded as 0 since we are recording a
-    // single tile
+  if (record_single_tile) {
     shadow_record(gen);
+    gen->shadow_word_multiplier = this_word_multiplier;
+    maybe_recalculate_effective_multipliers(gen);
   }
-  gen->shadow_word_multiplier = this_word_multiplier;
-  maybe_recalculate_effective_multipliers(gen);
 
   nonplaythrough_shadow_play_left(gen, !board_is_dir_vertical(gen->dir));
 }
