@@ -325,9 +325,9 @@ typedef struct MoveGen {
   MoveList *move_list;
   AnchorHeap anchor_heap;
   Equity tile_scores[MACHINE_LETTER_MAX_VALUE];
-  Equity full_rack_descending_tile_scores[RACK_SIZE];
-  Equity descending_tile_scores[RACK_SIZE];
-  Equity descending_tile_scores_copy[RACK_SIZE];
+  Equity full_rack_descending_tile_scores[WORD_ALIGNING_RACK_SIZE];
+  Equity descending_tile_scores[WORD_ALIGNING_RACK_SIZE];
+  Equity descending_tile_scores_copy[WORD_ALIGNING_RACK_SIZE];
   WMPMoveGen wmp_move_gen;
   uint64_t rack_cross_set;
   bool target_word_full_rack_existence[RACK_SIZE + 1];
