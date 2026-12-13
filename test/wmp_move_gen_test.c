@@ -98,17 +98,30 @@ static void test_playthrough_positions_reset(void) {
   Square row_cache[BOARD_DIM] = {0};
   row_cache[1].letter = 1;
   row_cache[3].letter = get_blanked_machine_letter(2);
-  Anchor anchor = {.playthrough_blocks = 2, .rightmost_start_col = 0};
+  Anchor anchor = {.playthrough_blocks = 2,
+                   .rightmost_start_col = 0,
+                   .word_length = 4,
+                   .tiles_to_play = 2};
   wmp_move_gen_set_playthrough_bit_rack(&wmg, &anchor, row_cache);
   assert(wmg.playthrough_positions == ((1U << 1) | (1U << 3)));
   assert(wmg.num_tiles_played_through == 2);
+  // Start on the first tile of a contiguous block.
+  row_cache[4].letter = 4;
   anchor.playthrough_blocks = 1;
-  anchor.rightmost_start_col = BOARD_DIM - 1;
+  anchor.rightmost_start_col = 3;
+  anchor.word_length = 3;
+  anchor.tiles_to_play = 1;
+  wmp_move_gen_set_playthrough_bit_rack(&wmg, &anchor, row_cache);
+  assert(wmg.playthrough_positions == ((1U << 3) | (1U << 4)));
+  assert(wmg.num_tiles_played_through == 2);
+  anchor.rightmost_start_col = BOARD_DIM - 2;
+  anchor.word_length = 2;
   row_cache[BOARD_DIM - 1].letter = 3;
   wmp_move_gen_set_playthrough_bit_rack(&wmg, &anchor, row_cache);
   assert(wmg.playthrough_positions == (1U << (BOARD_DIM - 1)));
   assert(wmg.num_tiles_played_through == 1);
   anchor.playthrough_blocks = 0;
+  anchor.tiles_to_play = 2;
   wmp_move_gen_set_playthrough_bit_rack(&wmg, &anchor, row_cache);
   assert(wmg.playthrough_positions == 0);
   assert(wmg.num_tiles_played_through == 0);
@@ -923,13 +936,16 @@ static void test_playthrough_preparation_after_rejection(void) {
   wmp_move_gen_init(&wmg, ld, rack, wmp);
   MachineLetter *expected_words =
       malloc_or_die(wmp->max_word_lookup_bytes + WMP_WORD_BUFFER_SLACK_BYTES);
+  const BitRack stale_key = string_to_bit_rack(ld, "CIT");
   const struct {
     const char *block;
     const char *subracks[2];
+    bool prune_first;
   } cases[] = {
-      {"AT", {"C", "?"}},    {"A", {"C?", "??"}}, {"IT", {"?", "C"}},
-      {"ZZ", {"C?", "??"}},  {"AA", {"C", "?"}},  {"AT", {"??", "C?"}},
-      {"AT", {"C??", NULL}},
+      {"AT", {"C", "?"}, false},   {"A", {"C?", "??"}, false},
+      {"IT", {"?", "C"}, false},   {"AT", {"C", "?"}, true},
+      {"ZZ", {"C?", "??"}, false}, {"AA", {"C", "?"}, false},
+      {"AT", {"??", "C?"}, false}, {"AT", {"C??", NULL}, false},
   };
   for (size_t case_idx = 0; case_idx < sizeof(cases) / sizeof(cases[0]);
        case_idx++) {
@@ -942,8 +958,8 @@ static void test_playthrough_preparation_after_rejection(void) {
     wmp_move_gen_playthrough_metadata_init(&wmg, &skipped);
     assert(wmg.word_length == 5 && wmg.tiles_to_play == 3 &&
            wmg.num_tiles_played_through == 2);
-    // The rejected path omits the builder. A later surviving anchor must
-    // not trust any scratch row left by a different length or shadow.
+    // A later surviving anchor must not trust any scratch row left by
+    // a different length or shadow.
     const int size = (int)strlen(cases[case_idx].subracks[0]);
     const int offset = subracks_get_combination_offset(size);
     const int count = cases[case_idx].subracks[1] != NULL ? 2 : 1;
@@ -958,22 +974,40 @@ static void test_playthrough_preparation_after_rejection(void) {
     wmg.playthrough_bit_rack = string_to_bit_rack(ld, cases[case_idx].block);
     wmp_move_gen_playthrough_metadata_init(&wmg, &anchor);
     assert(wmp_move_gen_get_num_subrack_combinations(&wmg) == count);
-    wmp_move_gen_build_playthrough_subracks(&wmg);
-    // The candidate mask may drop only subracks that have no words.
+    // With zero score bounds, C + AT falls below the cutoff despite
+    // forming CAT. The blank ties the cutoff and must still be prepared.
+    const bool prune_first = cases[case_idx].prune_first;
+    if (prune_first) {
+      wmg.playthrough_infos[offset].subrack = stale_key;
+      wmg.nonplaythrough_leave_values[offset] = int_to_equity(-1);
+      wmg.nonplaythrough_leave_values[offset + 1] = 0;
+    }
     uint64_t filter_misses = 1;
     const int64_t score_bounds[WMP_SCORE_BOUND_COUNT] = {0};
     const uint64_t candidates = wmp_move_gen_get_candidate_subracks(
-        &wmg, 0, count, true, false, score_bounds, 0, &filter_misses);
+        &wmg, 0, count, true, prune_first, score_bounds, 0, &filter_misses);
     assert(filter_misses == 0);
+    if (prune_first) {
+      assert(candidates == (1ULL << 1));
+      assert(
+          bit_rack_equals(&stale_key, &wmg.playthrough_infos[offset].subrack));
+    }
     for (int idx = count - 1; idx >= 0; idx--) {
       BitRack expected = string_to_bit_rack(ld, cases[case_idx].subracks[idx]);
       const BitRack canonical = expected;
       bit_rack_add_bit_rack(&expected, &wmg.playthrough_bit_rack);
       const int expected_bytes = wmp_write_words_to_buffer(
           wmp, &expected, (int)anchor.word_length, expected_words);
-      if (expected_bytes > 0) {
-        assert(((candidates >> idx) & 1) != 0);
+      if (prune_first && idx == 0) {
+        assert(expected_bytes > 0);
+        continue;
       }
+      if (((candidates >> idx) & 1) == 0) {
+        assert(expected_bytes == 0);
+        continue;
+      }
+      assert(bit_rack_equals(&expected,
+                             &wmg.playthrough_infos[offset + idx].subrack));
       const bool found =
           wmp_move_gen_get_subrack_words(&wmg, idx, true, &blank_cache);
       assert(found == (expected_bytes > 0));
@@ -984,15 +1018,6 @@ static void test_playthrough_preparation_after_rejection(void) {
       }
       assert(bit_rack_equals(&canonical,
                              &wmg.nonplaythrough_infos[offset + idx].subrack));
-    }
-    // The original one-call initializer keeps its complete semantics for
-    // callers that do not need to put an anchor-level check in between.
-    wmp_move_gen_playthrough_subracks_init(&wmg, &anchor);
-    for (int idx = 0; idx < count; idx++) {
-      BitRack expected = string_to_bit_rack(ld, cases[case_idx].subracks[idx]);
-      bit_rack_add_bit_rack(&expected, &wmg.playthrough_bit_rack);
-      assert(bit_rack_equals(&expected,
-                             &wmg.playthrough_infos[offset + idx].subrack));
     }
   }
   free(expected_words);
