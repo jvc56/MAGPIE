@@ -1177,6 +1177,7 @@ static void test_config_help(void) {
   assert_help_has(config, "help simulate", "Also uses\n");
   assert_help_has(config, "help simulate", "help generate\n");
   assert_help_has(config, "help analyze", "-apegmaxbag");
+  assert_help_has(config, "help analyze", "-arlamcbag");
   assert_help_has(config, "help analyze", "help peg\n");
   assert_help_has(config, "help peg", "-pegtlim");
   char *next_help = get_help_output(config, "help next");

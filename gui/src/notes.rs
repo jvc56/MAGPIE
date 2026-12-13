@@ -176,13 +176,17 @@ pub fn NoteBox() -> Element {
                 p { class: "muted small", "Hidden with the upcoming moves." }
             } else {
                 // Kept while the note is typed, though each save changes
-                // the record: anew for another move or game.
-                NoteText {
-                    key: "{index}-{events.len()}-{player}",
-                    index,
-                    saved,
-                    disabled: !can_edit,
-                    height,
+                // the record: anew for another move or game. A key counts
+                // only on a list's items, so the box is the one item of a
+                // list keyed by the move and the game.
+                for box_key in std::iter::once(format!("{index}-{}-{player}", events.len())) {
+                    NoteText {
+                        key: "{box_key}",
+                        index,
+                        saved: saved.clone(),
+                        disabled: !can_edit,
+                        height,
+                    }
                 }
             }
         }

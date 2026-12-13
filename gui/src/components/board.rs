@@ -59,7 +59,10 @@ fn badge_square(
 }
 
 /// The squares the move to `position` covered (newly filled).
-fn last_move_squares(before: Option<&Position>, after: &Position) -> Vec<(usize, usize)> {
+pub(crate) fn last_move_squares(
+    before: Option<&Position>,
+    after: &Position,
+) -> Vec<(usize, usize)> {
     let Some(before) = before else {
         return Vec::new();
     };
@@ -260,7 +263,7 @@ pub fn Board() -> Element {
     // The selected sim play's heat map, when shown: each square's share of
     // the rollouts, for the squares any put a tile on.
     let heat_view = state.settings.read().heat_view();
-    let heat: Vec<Option<f64>> = state
+    let heat: Vec<Option<crate::heat_map::Heat>> = state
         .heat_map
         .read()
         .as_ref()
@@ -278,7 +281,7 @@ pub fn Board() -> Element {
         .map(|levels| {
             levels
                 .into_iter()
-                .map(|heat| (heat.level > 0.0).then_some(heat.share))
+                .map(|heat| (heat.level > 0.0).then_some(heat))
                 .collect()
         })
         .unwrap_or_default();
@@ -430,11 +433,11 @@ pub fn Board() -> Element {
                 }
             };
             let mut square = square;
-            if let Some(Some(share)) = heat.get(row * dim + col) {
+            if let Some(Some(square_heat)) = heat.get(row * dim + col) {
                 let what = if heat_view.bingo { "bingos" } else { "moves" };
                 square.label.push_str(&format!(
                     ", {what} put a tile here in {:.0}% of the rollouts",
-                    share * 100.0
+                    square_heat.share * 100.0
                 ));
             }
             squares.push(square);
@@ -442,6 +445,11 @@ pub fn Board() -> Element {
     }
 
     let style = format!("--dim: {dim};");
+    // The heat map's ramp, and the player to move, whose tint the tiles
+    // of a play not yet made take.
+    let (heat_low, heat_high) = crate::appearance::heat_ends(&state.settings.read().colors);
+    let on_turn = position.as_ref().map_or(0, |at| at.on_turn.min(1));
+    let shown_definitions = state.shown_definitions();
     rsx! {
         div {
             class: "board-frame",
@@ -464,7 +472,7 @@ pub fn Board() -> Element {
                 }
             },
             crate::heat_map::HeatMapFetcher {}
-            div { class: "board owners-{tile_owner}", style: "{style}", role: "grid", "aria-label": "Board",
+            div { class: "board owners-{tile_owner} turn-{on_turn}", style: "{style}", role: "grid", "aria-label": "Board",
                 // Rows for assistive technology; display: contents leaves the
                 // squares in the board's own grid.
                 div { class: "board-row", role: "row",
@@ -479,13 +487,40 @@ pub fn Board() -> Element {
                         for col in 0..dim {
                             {
                                 let square = &squares[row * dim + col];
-                                let share = heat.get(row * dim + col).copied().flatten();
-                                let number = share.and_then(crate::heat_map::heat_number);
-                                let bingo = if heat_view.bingo { " bingo" } else { "" };
+                                // A heated square takes the ramp's color for
+                                // its level, laid over its own fill at 75%,
+                                // for each theme; its bonus label stays put,
+                                // in black or white to read on it.
+                                let heated_colors = heat
+                                    .get(row * dim + col)
+                                    .copied()
+                                    .flatten()
+                                    .filter(|square_heat| square_heat.level >= crate::heat_map::HEAT_FLOOR)
+                                    .map(|square_heat| {
+                                        let fill = crate::appearance::heat_ramp(&heat_low, &heat_high, square_heat.level);
+                                        crate::appearance::heated_square(&square.class, &fill)
+                                    });
+                                let heated = if heated_colors.is_some() { " heated" } else { "" };
+                                // The words whose definitions are shown, outlined; the
+                                // square clicked more boldly.
+                                let defined = match shown_definitions.as_ref() {
+                                    Some(shown) if shown.row == row && shown.col == col => " defined clicked",
+                                    Some(shown) if shown.squares.contains(&(row, col)) => " defined",
+                                    _ => "",
+                                };
+                                let heat_style = heated_colors
+                                    .as_ref()
+                                    .map(|[(dark, dark_label), (light, light_label)]| {
+                                        format!(
+                                            "--heat-dark: {dark}; --heat-label-dark: {dark_label}; --heat-light: {light}; --heat-label-light: {light_label};"
+                                        )
+                                    })
+                                    .unwrap_or_default();
                                 rsx! {
                                     div {
                                         key: "{row}-{col}",
-                                        class: "{square.class}",
+                                        class: "{square.class}{heated}{defined}",
+                                        style: "{heat_style}",
                                         role: "gridcell",
                                         "data-row": "{row}",
                                         "data-col": "{col}",
@@ -493,12 +528,8 @@ pub fn Board() -> Element {
                                         // Named by its label, said in words; what
                                         // it shows (TW, a tile's value) is hidden.
                                         span { class: "visually-hidden", "{square.label}" }
-                                        // A busy square's per cent, over its
-                                        // label; a dot on a quiet one.
-                                        if let Some(number) = &number {
-                                            span { class: "heat number{bingo}", "aria-hidden": "true", "{number}" }
-                                        } else if share.is_some() {
-                                            span { class: "heat dot{bingo}", "aria-hidden": "true" }
+                                        if heated_colors.is_some() {
+                                            span { class: "heat", "aria-hidden": "true" }
                                         }
                                         if let Some(arrow) = square.arrow {
                                             // A large outlined arrow, turned
@@ -509,7 +540,7 @@ pub fn Board() -> Element {
                                                 view_box: "0 0 24 24",
                                                 path { d: "M4 12h15M13 6l6 6-6 6" }
                                             }
-                                        } else if number.is_none() {
+                                        } else {
                                             span { class: "letter", "aria-hidden": "true", "{square.letter}" }
                                         }
                                         if !square.value.is_empty() {
@@ -517,6 +548,13 @@ pub fn Board() -> Element {
                                         }
                                         if let Some(score) = square.badge {
                                             span { class: "score-badge", "aria-hidden": "true", "{score}" }
+                                        }
+                                        if let Some(shown) = shown_definitions.as_ref().filter(|shown| shown.row == row && shown.col == col) {
+                                            crate::definitions::DefinitionsPopover {
+                                                shown: shown.clone(),
+                                                flip: col * 2 >= dim,
+                                                low: row * 3 >= dim * 2,
+                                            }
                                         }
                                     }
                                 }

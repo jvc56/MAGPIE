@@ -117,6 +117,7 @@ mod tests {
             win_pct: Some(win),
             sim_equity: None,
             rollouts: 0,
+            plain_gap: None,
             plies: Vec::new(),
             endgame: None,
             peg: Some(PegChoice {

@@ -1,9 +1,11 @@
 //! The workspace's panels: which column each is in, in what order, and how
 //! big. The user drags panels between columns and resizes them
 //! (assets/dock.js); the layout is saved with the settings, and Settings ▸
-//! Appearance ▸ Reset layout brings the default back.
+//! Appearance ▸ Reset layout brings the default back. History and Engine
+//! are tabs: a box of them is one panel, and a tab dragged out of
+//! its box becomes a box of its own (or joins another box's tabs).
 
-use crate::state::AppState;
+use crate::state::{AppState, Tab};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -11,31 +13,31 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub enum PanelId {
     Scores,
-    /// The History, Engine and Analysis tabs, with the settings under the
-    /// engine's.
+    History,
+    /// The engine's tabs, with the settings under them.
     Engine,
     Board,
     Rack,
-    Unseen,
 }
 
 impl PanelId {
     pub const ALL: [PanelId; 5] = [
         PanelId::Scores,
+        PanelId::History,
         PanelId::Engine,
         PanelId::Board,
         PanelId::Rack,
-        PanelId::Unseen,
     ];
 
-    /// Its name in the page (`data-panel`) and from assets/dock.js.
+    /// Its name in the page (`data-panel`, `data-tab`) and from
+    /// assets/dock.js.
     pub fn key(self) -> &'static str {
         match self {
             PanelId::Scores => "scores",
-            PanelId::Engine => "analysis",
+            PanelId::History => "history",
+            PanelId::Engine => "engine",
             PanelId::Board => "board",
             PanelId::Rack => "rack",
-            PanelId::Unseen => "unseen",
         }
     }
 
@@ -46,29 +48,64 @@ impl PanelId {
     pub fn title(self) -> &'static str {
         match self {
             PanelId::Scores => "Scores",
-            PanelId::Engine => "History and engine",
+            PanelId::History => "History",
+            PanelId::Engine => "Engine",
             PanelId::Board => "Board",
             PanelId::Rack => "Rack",
-            PanelId::Unseen => "Unseen tiles",
+        }
+    }
+
+    /// The tab it is, if it is one of the tabs.
+    pub fn tab(self) -> Option<Tab> {
+        match self {
+            PanelId::History => Some(Tab::History),
+            PanelId::Engine => Some(Tab::Engine),
+            _ => None,
         }
     }
 
     /// Whether it takes the room its column has to spare, by default; the
     /// others are as tall as their content.
     pub fn fills(self) -> bool {
-        matches!(self, PanelId::Engine | PanelId::Board | PanelId::Unseen)
+        !matches!(self, PanelId::Scores | PanelId::Rack)
     }
 }
 
-/// A panel in a column.
+/// A panel in a column: one of the panels, or a box of tabs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Slot {
-    pub panel: PanelId,
+    /// The panel, or the box's tabs in order.
+    pub panels: Vec<PanelId>,
     /// Its share of the column's height, as a weight against the others';
     /// unset until the user resizes the column, and then the default:
     /// filling the room, or as tall as its content (`PanelId::fills`).
     #[serde(default)]
     pub size: Option<f64>,
+}
+
+impl Slot {
+    /// Whether it is a box of tabs (of one tab or more).
+    pub fn is_tabs(&self) -> bool {
+        !self.panels.is_empty() && self.panels.iter().all(|panel| panel.tab().is_some())
+    }
+
+    /// Its first panel, which names it in the page.
+    pub fn lead(&self) -> PanelId {
+        self.panels.first().copied().unwrap_or(PanelId::Scores)
+    }
+
+    fn fills(&self) -> bool {
+        self.panels.iter().any(|panel| panel.fills())
+    }
+
+    /// The tab a box shows: of its tabs, the one picked most recently.
+    pub fn shown(&self, order: &[Tab]) -> Option<Tab> {
+        order
+            .iter()
+            .copied()
+            .find(|tab| self.panels.iter().any(|panel| panel.tab() == Some(*tab)))
+            .or_else(|| self.panels.iter().find_map(|panel| panel.tab()))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -82,10 +119,17 @@ pub struct Column {
 #[serde(default)]
 pub struct Layout {
     pub columns: Vec<Column>,
+    /// Whether the columns' widths follow the window: the board's column as
+    /// wide as the board is tall, so the board is as big as the window's
+    /// height lets it be, and the other columns sharing the rest
+    /// (assets/dock.js). Dragging a divider between columns turns it off;
+    /// Reset layout turns it on again.
+    pub fit: bool,
 }
 
-/// Where a dragged panel goes, beside the panel it is dropped on: above or
-/// below it in its column, or in a new column to its left or right.
+/// Where a dragged panel or tab goes, beside the panel it is dropped on:
+/// above or below it in its column, in a new column to its left or right,
+/// or (a tab, or a box of tabs) among its tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Zone {
@@ -93,31 +137,40 @@ pub enum Zone {
     Below,
     Left,
     Right,
+    Tabs,
 }
 
 fn slot(panel: PanelId) -> Slot {
-    Slot { panel, size: None }
+    Slot {
+        panels: vec![panel],
+        size: None,
+    }
+}
+
+fn tabs_slot() -> Slot {
+    Slot {
+        panels: vec![PanelId::History, PanelId::Engine],
+        size: None,
+    }
 }
 
 impl Default for Layout {
-    /// The scores over the history and analysis on the left, the board with
-    /// the rack under it in the middle, and the unseen tiles on the right.
+    /// The scores over the History and Engine tabs on the left,
+    /// and the board (with the unseen tiles' strip on one side) over the
+    /// rack on the right.
     fn default() -> Self {
         Layout {
             columns: vec![
                 Column {
                     size: 500.0,
-                    slots: vec![slot(PanelId::Scores), slot(PanelId::Engine)],
+                    slots: vec![slot(PanelId::Scores), tabs_slot()],
                 },
                 Column {
-                    size: 620.0,
+                    size: 800.0,
                     slots: vec![slot(PanelId::Board), slot(PanelId::Rack)],
                 },
-                Column {
-                    size: 180.0,
-                    slots: vec![slot(PanelId::Unseen)],
-                },
             ],
+            fit: true,
         }
     }
 }
@@ -127,8 +180,9 @@ fn valid_size(size: f64) -> bool {
 }
 
 impl Layout {
-    /// This layout if it shows every panel once, with sizes that make
-    /// sense; otherwise (a saved layout from another version) the default.
+    /// This layout if it shows every panel once, each tab in a box of
+    /// tabs and every other panel alone, with sizes that make sense;
+    /// otherwise (a saved layout from another version) the default.
     pub fn sanitized(self) -> Layout {
         let mut seen = Vec::new();
         for column in &self.columns {
@@ -136,10 +190,18 @@ impl Layout {
                 return Layout::default();
             }
             for slot in &column.slots {
-                if seen.contains(&slot.panel) || slot.size.is_some_and(|size| !valid_size(size)) {
+                if slot.panels.is_empty()
+                    || (slot.panels.len() > 1 && !slot.is_tabs())
+                    || slot.size.is_some_and(|size| !valid_size(size))
+                {
                     return Layout::default();
                 }
-                seen.push(slot.panel);
+                for panel in &slot.panels {
+                    if seen.contains(panel) {
+                        return Layout::default();
+                    }
+                    seen.push(*panel);
+                }
             }
         }
         if seen.len() == PanelId::ALL.len() {
@@ -149,8 +211,8 @@ impl Layout {
         }
     }
 
-    /// The column and place in it of `panel`.
-    pub fn find(&self, panel: PanelId) -> Option<(usize, usize)> {
+    /// The column, the slot in it and the place in the slot of `panel`.
+    pub fn find(&self, panel: PanelId) -> Option<(usize, usize, usize)> {
         self.columns
             .iter()
             .enumerate()
@@ -158,28 +220,99 @@ impl Layout {
                 column
                     .slots
                     .iter()
-                    .position(|slot| slot.panel == panel)
-                    .map(|slot_idx| (column_idx, slot_idx))
+                    .enumerate()
+                    .find_map(|(slot_idx, slot)| {
+                        slot.panels
+                            .iter()
+                            .position(|each| *each == panel)
+                            .map(|place| (column_idx, slot_idx, place))
+                    })
             })
     }
 
-    /// Moves `panel` beside `target`. A column left empty goes; a new
-    /// column takes half of the target's column's width. The panel moved
+    /// Takes `panels` out of their slots; a slot or column left empty goes.
+    fn take(&mut self, panels: &[PanelId]) {
+        for column in &mut self.columns {
+            for slot in &mut column.slots {
+                slot.panels.retain(|panel| !panels.contains(panel));
+            }
+            column.slots.retain(|slot| !slot.panels.is_empty());
+        }
+        self.columns.retain(|column| !column.slots.is_empty());
+    }
+
+    /// Moves `panel` beside `target`, or into its tabs (`Zone::Tabs`, at
+    /// `index` among them). `tab_only` moves just that tab out of its box;
+    /// otherwise the panel's whole slot moves. A column left empty goes; a
+    /// new column takes half of the target's column's width. What moved
     /// starts at its default size in its new place. Returns whether the
     /// layout changed.
-    pub fn move_panel(&mut self, panel: PanelId, target: PanelId, zone: Zone) -> bool {
-        if panel == target {
-            return false;
-        }
-        let (Some((from_column, from_slot)), Some(_)) = (self.find(panel), self.find(target))
+    pub fn move_panel(
+        &mut self,
+        panel: PanelId,
+        tab_only: bool,
+        target: PanelId,
+        zone: Zone,
+        index: usize,
+    ) -> bool {
+        let (Some((from_column, from_slot, _)), Some((target_column, target_slot, _))) =
+            (self.find(panel), self.find(target))
         else {
             return false;
         };
-        let alone = self.columns[from_column].slots.len() == 1;
-        // A panel alone in its column, dropped beside it into a new column,
+        let source = self.columns[from_column].slots[from_slot].clone();
+        let tab_only = tab_only && source.panels.len() > 1 && panel.tab().is_some();
+        let moving = if tab_only {
+            vec![panel]
+        } else {
+            source.panels.clone()
+        };
+        let same_slot = from_column == target_column && from_slot == target_slot;
+        if zone == Zone::Tabs {
+            let into = &self.columns[target_column].slots[target_slot];
+            if !into.is_tabs() || !moving.iter().all(|each| each.tab().is_some()) {
+                return false;
+            }
+            if same_slot && !tab_only {
+                return false;
+            }
+            // Where it goes among the tabs left once it is out of them.
+            let mut tabs = into.panels.clone();
+            let mut at = index.min(tabs.len());
+            if let Some(place) = tabs.iter().position(|each| *each == panel) {
+                if tab_only && same_slot {
+                    tabs.remove(place);
+                    if place < at {
+                        at -= 1;
+                    }
+                }
+            }
+            if same_slot {
+                tabs.insert(at, panel);
+                if tabs == into.panels {
+                    return false;
+                }
+                self.columns[target_column].slots[target_slot].panels = tabs;
+                return true;
+            }
+            self.take(&moving);
+            let Some((column_idx, slot_idx, _)) = self.find(target) else {
+                return false;
+            };
+            let panels = &mut self.columns[column_idx].slots[slot_idx].panels;
+            let at = at.min(panels.len());
+            for (offset, each) in moving.into_iter().enumerate() {
+                panels.insert(at + offset, each);
+            }
+            return true;
+        }
+        if same_slot && !tab_only {
+            return false;
+        }
+        // A slot alone in its column, dropped beside it into a new column,
         // stays where it is.
-        if alone && matches!(zone, Zone::Left | Zone::Right) {
-            let (target_column, _) = self.find(target).unwrap_or_default();
+        let whole_column = !tab_only && self.columns[from_column].slots.len() == 1;
+        if whole_column && matches!(zone, Zone::Left | Zone::Right) {
             let beside = match zone {
                 Zone::Left => target_column == from_column + 1,
                 _ => target_column + 1 == from_column,
@@ -188,20 +321,30 @@ impl Layout {
                 return false;
             }
         }
-        self.columns[from_column].slots.remove(from_slot);
-        if self.columns[from_column].slots.is_empty() {
-            self.columns.remove(from_column);
-        }
-        let Some((target_column, target_slot)) = self.find(target) else {
+        // The target is named by a panel that stays where it is.
+        let anchor = self.columns[target_column].slots[target_slot]
+            .panels
+            .iter()
+            .copied()
+            .find(|each| !moving.contains(each));
+        let Some(anchor) = anchor else {
             return false;
+        };
+        self.take(&moving);
+        let Some((target_column, target_slot, _)) = self.find(anchor) else {
+            return false;
+        };
+        let new_slot = Slot {
+            panels: moving,
+            size: None,
         };
         match zone {
             Zone::Above => self.columns[target_column]
                 .slots
-                .insert(target_slot, slot(panel)),
-            Zone::Below => self.columns[target_column]
+                .insert(target_slot, new_slot),
+            Zone::Below | Zone::Tabs => self.columns[target_column]
                 .slots
-                .insert(target_slot + 1, slot(panel)),
+                .insert(target_slot + 1, new_slot),
             Zone::Left | Zone::Right => {
                 let half = self.columns[target_column].size / 2.0;
                 self.columns[target_column].size = half;
@@ -214,7 +357,7 @@ impl Layout {
                     at,
                     Column {
                         size: half,
-                        slots: vec![slot(panel)],
+                        slots: vec![new_slot],
                     },
                 );
             }
@@ -222,9 +365,31 @@ impl Layout {
         true
     }
 
-    /// The columns' widths, as dragging a divider left them.
+    /// The columns' widths, as dragging a divider left them: from then on
+    /// they stay as set.
     pub fn resize_columns(&mut self, sizes: &[f64]) -> bool {
+        if !self.set_column_sizes(sizes) {
+            return false;
+        }
+        self.fit = false;
+        true
+    }
+
+    /// The columns' widths fitted to the window, while they follow it.
+    pub fn fit_columns(&mut self, sizes: &[f64]) -> bool {
+        self.fit && self.set_column_sizes(sizes)
+    }
+
+    fn set_column_sizes(&mut self, sizes: &[f64]) -> bool {
         if sizes.len() != self.columns.len() || !sizes.iter().all(|size| valid_size(*size)) {
+            return false;
+        }
+        let same = self
+            .columns
+            .iter()
+            .zip(sizes)
+            .all(|(column, size)| (column.size - size).abs() < 0.5);
+        if same {
             return false;
         }
         for (column, size) in self.columns.iter_mut().zip(sizes) {
@@ -262,7 +427,7 @@ impl Layout {
         let any_fills = column
             .slots
             .iter()
-            .any(|slot| slot.size.is_some() || slot.panel.fills());
+            .any(|slot| slot.size.is_some() || slot.fills());
         let last = column.slots.len().saturating_sub(1);
         column
             .slots
@@ -270,7 +435,7 @@ impl Layout {
             .enumerate()
             .map(|(slot_idx, slot)| match slot.size {
                 Some(weight) => format!("{weight} {weight} 0px"),
-                None if slot.panel.fills() => format!("{fill_weight} {fill_weight} 0px"),
+                None if slot.fills() => format!("{fill_weight} {fill_weight} 0px"),
                 None if !any_fills && slot_idx == last => "1 1 auto".to_string(),
                 None => "0 1 auto".to_string(),
             })
@@ -280,28 +445,102 @@ impl Layout {
 
 /// Reads a saved layout, or the default if it can't be read (one from
 /// another version, naming a panel this one doesn't have), so the rest of
-/// the settings still load.
+/// the settings still load. The unseen tiles were a panel of their own
+/// before they became a strip beside the board: a layout that has them
+/// loses that panel, and its column if they were alone in it. A slot named
+/// one panel before boxes of tabs (`"panel"`), and `"engine"` was the box
+/// of all the tabs. The Analysis tab became part of the History tab: a
+/// layout that has it loses it, and its box if it was alone there.
 pub fn lenient<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Layout, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut value = serde_json::Value::deserialize(deserializer)?;
+    if let Some(columns) = value
+        .get_mut("columns")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for column in columns.iter_mut() {
+            if let Some(slots) = column
+                .get_mut("slots")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                slots.retain(|slot| {
+                    slot.get("panel").and_then(serde_json::Value::as_str) != Some("unseen")
+                });
+                for slot in slots.iter_mut() {
+                    let Some(object) = slot.as_object_mut() else {
+                        continue;
+                    };
+                    let Some(panel) = object.remove("panel") else {
+                        continue;
+                    };
+                    let panels = if panel.as_str() == Some("engine") {
+                        serde_json::json!(["history", "engine"])
+                    } else {
+                        serde_json::json!([panel])
+                    };
+                    object.entry("panels").or_insert(panels);
+                }
+                for slot in slots.iter_mut() {
+                    if let Some(panels) = slot
+                        .get_mut("panels")
+                        .and_then(serde_json::Value::as_array_mut)
+                    {
+                        panels.retain(|panel| panel.as_str() != Some("analysis"));
+                    }
+                }
+                slots.retain(|slot| {
+                    slot.get("panels")
+                        .and_then(serde_json::Value::as_array)
+                        .is_none_or(|panels| !panels.is_empty())
+                });
+            }
+        }
+        columns.retain(|column| {
+            column
+                .get("slots")
+                .and_then(serde_json::Value::as_array)
+                .is_none_or(|slots| !slots.is_empty())
+        });
+    }
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
-/// What assets/dock.js reports: a panel dropped beside another, or the
-/// columns or a column's panels resized (their sizes in pixels).
+/// What assets/dock.js reports: a panel dropped beside another, the
+/// columns or a column's panels resized (their sizes in pixels), or the
+/// unseen tiles' strip dropped on a side of the board.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum DockEvent {
+    /// A panel's slot, or (`tab`) just that tab, dropped beside `target`
+    /// or among its tabs, at `index`.
     Move {
         panel: String,
         target: String,
         zone: Zone,
+        #[serde(default)]
+        tab: bool,
+        #[serde(default)]
+        index: usize,
     },
     Columns {
+        sizes: Vec<f64>,
+    },
+    /// The columns' widths fitted to the window (`Layout::fit`).
+    Fit {
         sizes: Vec<f64>,
     },
     Slots {
         column: usize,
         sizes: Vec<f64>,
+    },
+    Unseen {
+        side: String,
+    },
+    /// The strip's divider dragged: its height above or below the board,
+    /// or its width beside it, in pixels; 0 (a double click) for as big as
+    /// its tiles.
+    UnseenSize {
+        across: bool,
+        size: f64,
     },
 }
 
@@ -315,18 +554,53 @@ pub fn run_dock(state: AppState) {
         ));
         while let Ok(event) = channel.recv::<DockEvent>().await {
             let mut settings = state.settings;
+            if let DockEvent::Unseen { side } = &event {
+                if let Some(side) = crate::appearance::UnseenSide::from_attribute(side) {
+                    if settings.read().unseen_side != side {
+                        settings.write().unseen_side = side;
+                    }
+                }
+                continue;
+            }
+            if let DockEvent::UnseenSize { across, size } = &event {
+                let size = if size.is_finite() {
+                    size.max(0.0).round() as u32
+                } else {
+                    0
+                };
+                let mut settings = settings.write();
+                if *across {
+                    settings.unseen_height = size;
+                } else {
+                    settings.unseen_width = size;
+                }
+                continue;
+            }
             let mut layout = settings.read().layout.clone().sanitized();
             let changed = match event {
                 DockEvent::Move {
                     panel,
                     target,
                     zone,
+                    tab,
+                    index,
                 } => match (PanelId::from_key(&panel), PanelId::from_key(&target)) {
-                    (Some(panel), Some(target)) => layout.move_panel(panel, target, zone),
+                    (Some(panel), Some(target)) => {
+                        let moved = layout.move_panel(panel, tab, target, zone, index);
+                        // A tab dropped somewhere shows there.
+                        if moved && tab {
+                            if let Some(tab) = panel.tab() {
+                                state.select_tab(tab);
+                            }
+                        }
+                        moved
+                    }
                     _ => false,
                 },
                 DockEvent::Columns { sizes } => layout.resize_columns(&sizes),
+                DockEvent::Fit { sizes } => layout.fit_columns(&sizes),
                 DockEvent::Slots { column, sizes } => layout.resize_slots(column, &sizes),
+                DockEvent::Unseen { .. } | DockEvent::UnseenSize { .. } => false,
             };
             if changed {
                 settings.write().layout = layout;
@@ -338,13 +612,24 @@ pub fn run_dock(state: AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use PanelId::*;
 
-    fn panels(layout: &Layout) -> Vec<Vec<PanelId>> {
+    fn panels(layout: &Layout) -> Vec<Vec<Vec<PanelId>>> {
         layout
             .columns
             .iter()
-            .map(|column| column.slots.iter().map(|slot| slot.panel).collect())
+            .map(|column| {
+                column
+                    .slots
+                    .iter()
+                    .map(|slot| slot.panels.clone())
+                    .collect()
+            })
             .collect()
+    }
+
+    fn moved(layout: &mut Layout, panel: PanelId, target: PanelId, zone: Zone) -> bool {
+        layout.move_panel(panel, false, target, zone, 0)
     }
 
     #[test]
@@ -359,8 +644,13 @@ mod tests {
         layout.columns[0].slots.pop();
         assert_eq!(layout.sanitized(), Layout::default());
         let mut doubled = Layout::default();
-        doubled.columns[2].slots.push(slot(PanelId::Board));
+        doubled.columns[1].slots.push(slot(Board));
         assert_eq!(doubled.sanitized(), Layout::default());
+        // Only tabs share a box.
+        let mut mixed = Layout::default();
+        mixed.columns[1].slots.pop();
+        mixed.columns[0].slots[1].panels.push(Rack);
+        assert_eq!(mixed.sanitized(), Layout::default());
     }
 
     #[test]
@@ -379,47 +669,195 @@ mod tests {
 
     #[test]
     fn panels_move_above_and_below_others() {
-        use PanelId::*;
         let mut layout = Layout::default();
-        assert!(layout.move_panel(Rack, Scores, Zone::Above));
+        assert!(moved(&mut layout, Rack, Scores, Zone::Above));
         assert_eq!(
             panels(&layout),
-            vec![vec![Rack, Scores, Engine], vec![Board], vec![Unseen]]
+            vec![
+                vec![vec![Rack], vec![Scores], vec![History, Engine]],
+                vec![vec![Board]]
+            ]
         );
-        assert!(layout.move_panel(Scores, Board, Zone::Below));
+        assert!(moved(&mut layout, Scores, Board, Zone::Below));
         assert_eq!(
             panels(&layout),
-            vec![vec![Rack, Engine], vec![Board, Scores], vec![Unseen]]
+            vec![
+                vec![vec![Rack], vec![History, Engine]],
+                vec![vec![Board], vec![Scores]]
+            ]
         );
     }
 
     #[test]
     fn a_panel_dropped_at_a_side_makes_a_column_and_empty_columns_go() {
-        use PanelId::*;
         let mut layout = Layout::default();
-        assert!(layout.move_panel(Unseen, Board, Zone::Left));
+        assert!(moved(&mut layout, Rack, Board, Zone::Left));
         assert_eq!(
             panels(&layout),
-            vec![vec![Scores, Engine], vec![Unseen], vec![Board, Rack]]
+            vec![
+                vec![vec![Scores], vec![History, Engine]],
+                vec![vec![Rack]],
+                vec![vec![Board]]
+            ]
         );
-        assert_eq!(layout.columns[1].size, 310.0);
-        assert_eq!(layout.columns[2].size, 310.0);
-        assert!(layout.move_panel(Rack, Unseen, Zone::Below));
+        assert_eq!(layout.columns[1].size, 400.0);
+        assert_eq!(layout.columns[2].size, 400.0);
+        assert!(moved(&mut layout, Scores, Rack, Zone::Below));
         assert_eq!(
             panels(&layout),
-            vec![vec![Scores, Engine], vec![Unseen, Rack], vec![Board]]
+            vec![
+                vec![vec![History, Engine]],
+                vec![vec![Rack], vec![Scores]],
+                vec![vec![Board]]
+            ]
         );
         assert_eq!(layout.clone().sanitized(), layout);
     }
 
     #[test]
-    fn a_lone_panel_dropped_beside_itself_stays() {
-        use PanelId::*;
+    fn a_tab_dragged_out_makes_a_box_of_its_own() {
         let mut layout = Layout::default();
+        // Engine to a new column right of the board.
+        assert!(layout.move_panel(Engine, true, Board, Zone::Right, 0));
+        assert_eq!(
+            panels(&layout),
+            vec![
+                vec![vec![Scores], vec![History]],
+                vec![vec![Board], vec![Rack]],
+                vec![vec![Engine]]
+            ]
+        );
+        // History over it.
+        assert!(layout.move_panel(History, true, Engine, Zone::Above, 0));
+        assert_eq!(
+            panels(&layout),
+            vec![
+                vec![vec![Scores]],
+                vec![vec![Board], vec![Rack]],
+                vec![vec![History], vec![Engine]]
+            ]
+        );
+        assert_eq!(layout.clone().sanitized(), layout);
+    }
+
+    #[test]
+    fn a_tab_splits_off_its_own_box() {
+        let mut layout = Layout::default();
+        assert!(layout.move_panel(History, true, History, Zone::Below, 0));
+        assert_eq!(
+            panels(&layout)[0],
+            vec![vec![Scores], vec![Engine], vec![History]]
+        );
+        // A lone tab dropped on its own box stays.
+        assert!(!layout.move_panel(History, true, History, Zone::Above, 0));
+    }
+
+    #[test]
+    fn tabs_join_other_boxes_and_reorder() {
+        let mut layout = Layout::default();
+        assert!(layout.move_panel(Engine, true, Board, Zone::Right, 0));
+        // Back beside History, first.
+        assert!(layout.move_panel(Engine, true, History, Zone::Tabs, 0));
+        assert_eq!(
+            panels(&layout)[0],
+            vec![vec![Scores], vec![Engine, History]]
+        );
+        assert_eq!(layout.columns.len(), 2);
+        // Within its box, to the end.
+        assert!(layout.move_panel(Engine, true, Engine, Zone::Tabs, 2));
+        assert_eq!(panels(&layout)[0][1], vec![History, Engine]);
+        assert!(!layout.move_panel(Engine, true, Engine, Zone::Tabs, 2));
+        // A whole box joins another; panels that aren't tabs don't.
+        assert!(layout.move_panel(Engine, true, Board, Zone::Left, 0));
+        assert!(moved(&mut layout, Engine, History, Zone::Tabs));
+        assert_eq!(panels(&layout)[0][1], vec![Engine, History]);
+        assert!(!moved(&mut layout, Rack, History, Zone::Tabs));
+        assert!(!moved(&mut layout, History, Board, Zone::Tabs));
+        assert_eq!(layout.clone().sanitized(), layout);
+    }
+
+    #[test]
+    fn the_tab_a_box_shows_is_its_latest() {
+        let both = Slot {
+            panels: vec![History, Engine],
+            size: None,
+        };
+        let order = [Tab::Engine, Tab::History];
+        assert_eq!(both.shown(&order), Some(Tab::Engine));
+        assert_eq!(slot(Scores).shown(&order), None);
+    }
+
+    #[test]
+    fn a_saved_layout_with_the_unseen_panel_loses_it() {
+        #[derive(Deserialize)]
+        struct Saved {
+            #[serde(deserialize_with = "lenient")]
+            layout: Layout,
+        }
+        let text = r#"{"layout": {"columns": [
+            {"size": 500.0, "slots": [{"panel": "scores"}, {"panel": "engine", "size": 300.0}]},
+            {"size": 620.0, "slots": [{"panel": "board"}, {"panel": "unseen"}, {"panel": "rack"}]},
+            {"size": 180.0, "slots": [{"panel": "unseen"}]}
+        ]}}"#;
+        let saved: Saved = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            panels(&saved.layout),
+            vec![
+                vec![vec![Scores], vec![History, Engine]],
+                vec![vec![Board], vec![Rack]]
+            ]
+        );
+        assert_eq!(saved.layout.columns[0].slots[1].size, Some(300.0));
+        assert_eq!(saved.layout.clone().sanitized(), saved.layout);
+    }
+
+    #[test]
+    fn a_saved_layout_with_the_analysis_tab_loses_it() {
+        #[derive(Deserialize)]
+        struct Saved {
+            #[serde(deserialize_with = "lenient")]
+            layout: Layout,
+        }
+        let text = r#"{"layout": {"columns": [
+            {"size": 500.0, "slots": [{"panels": ["scores"]}, {"panels": ["history", "analysis", "engine"]}]},
+            {"size": 620.0, "slots": [{"panels": ["board"]}, {"panels": ["rack"]}]},
+            {"size": 180.0, "slots": [{"panels": ["analysis"]}]}
+        ]}}"#;
+        let saved: Saved = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            panels(&saved.layout),
+            vec![
+                vec![vec![Scores], vec![History, Engine]],
+                vec![vec![Board], vec![Rack]]
+            ]
+        );
+    }
+
+    #[test]
+    fn a_layout_saved_with_boxes_reads_back() {
+        let mut layout = Layout::default();
+        assert!(layout.move_panel(Engine, true, Board, Zone::Right, 0));
+        #[derive(Deserialize)]
+        struct Saved {
+            #[serde(deserialize_with = "lenient")]
+            layout: Layout,
+        }
+        let text = format!(
+            r#"{{"layout": {}}}"#,
+            serde_json::to_string(&layout).unwrap()
+        );
+        let saved: Saved = serde_json::from_str(&text).unwrap();
+        assert_eq!(saved.layout, layout);
+    }
+
+    #[test]
+    fn a_lone_panel_dropped_beside_itself_stays() {
+        let mut layout = Layout::default();
+        assert!(moved(&mut layout, Rack, Board, Zone::Right));
         let before = layout.clone();
-        assert!(!layout.move_panel(Unseen, Rack, Zone::Right));
+        assert!(!moved(&mut layout, Rack, Board, Zone::Right));
         assert_eq!(layout, before);
-        assert!(!layout.move_panel(Board, Board, Zone::Above));
+        assert!(!moved(&mut layout, Board, Board, Zone::Above));
     }
 
     #[test]
@@ -428,9 +866,28 @@ mod tests {
         assert!(layout.resize_slots(0, &[120.0, 600.0]));
         assert_eq!(layout.columns[0].slots[0].size, Some(120.0));
         assert!(!layout.resize_slots(0, &[120.0]));
-        assert!(!layout.resize_columns(&[1.0, f64::NAN, 1.0]));
-        assert!(layout.resize_columns(&[1.0, 2.0, 1.0]));
+        assert!(!layout.resize_columns(&[1.0, f64::NAN]));
+        assert!(layout.resize_columns(&[1.0, 2.0]));
         assert_eq!(layout.columns[1].size, 2.0);
+    }
+
+    #[test]
+    fn columns_follow_the_window_until_a_divider_is_dragged() {
+        let mut layout = Layout::default();
+        assert!(layout.fit);
+        assert!(layout.fit_columns(&[640.0, 900.0]));
+        assert_eq!(layout.columns[1].size, 900.0);
+        assert!(!layout.fit_columns(&[640.0, 900.0]));
+        assert!(layout.resize_columns(&[700.0, 840.0]));
+        assert!(!layout.fit);
+        assert!(!layout.fit_columns(&[640.0, 900.0]));
+        assert_eq!(layout.columns[0].size, 700.0);
+        // A layout saved before it could follow the window does.
+        let saved: Layout = serde_json::from_str(
+            r#"{"columns": [{"size": 1.0, "slots": [{"panels": ["board"]}]}]}"#,
+        )
+        .unwrap();
+        assert!(saved.fit);
     }
 
     #[test]
@@ -442,19 +899,19 @@ mod tests {
         );
         let lone = Column {
             size: 1.0,
-            slots: vec![slot(PanelId::Scores), slot(PanelId::Rack)],
+            slots: vec![slot(Scores), slot(Rack)],
         };
         assert_eq!(Layout::slot_flex(&lone), vec!["0 1 auto", "1 1 auto"]);
         let sized = Column {
             size: 1.0,
             slots: vec![
                 Slot {
-                    panel: PanelId::Scores,
+                    panels: vec![Scores],
                     size: Some(100.0),
                 },
-                slot(PanelId::Board),
+                slot(Board),
                 Slot {
-                    panel: PanelId::Rack,
+                    panels: vec![Rack],
                     size: Some(300.0),
                 },
             ],

@@ -155,10 +155,14 @@ impl AppState {
         let tab = *self.analysis_tab.read();
         let ready = match tab {
             EngineTab::Moves | EngineTab::Solve => self.can_start_tab(EngineTab::Sim),
-            EngineTab::Sim => self.can_continue_sim(),
+            EngineTab::Sim => {
+                self.can_continue_sim()
+                    || (self.sim_is_stale() && self.can_start_tab(EngineTab::Sim))
+            }
             _ => false,
         };
         ready
+            && !self.game_over_here()
             && self.picked_solve_kind() != Some(AnalysisKind::Endgame)
             && !self.picked_choices().is_empty()
     }
@@ -218,7 +222,8 @@ impl AppState {
         if !self.can_sim_picked() {
             return;
         }
-        if *self.analysis_tab.read() == EngineTab::Sim {
+        // A sim whose plays' bonuses changed since sims them anew.
+        if *self.analysis_tab.read() == EngineTab::Sim && self.can_continue_sim() {
             let iterations = self.settings.read().sim_to_iterations;
             self.sim_picked_to(iterations);
             return;
@@ -241,6 +246,7 @@ impl AppState {
             played: None,
             opponent_rack: self.opponent_rack_override(),
             moves,
+            adjustments: self.sim_adjustments(),
             time_limit_includes_inference: true,
             heat_map: settings.sim_heat_map,
             options: settings.engine_options(AnalysisKind::Sim),

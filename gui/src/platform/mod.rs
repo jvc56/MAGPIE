@@ -4,9 +4,11 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod annotate;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod books;
+mod board_image;
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod lexicon_files;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(not(target_arch = "wasm32"))]
@@ -14,15 +16,15 @@ pub mod woogles;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::{
-    downloaded_data_bytes, engine_config, forget_startup_link, launch, load_records, load_text,
-    now_ms, quit, random_seed, remove_downloaded_data, save_record, save_text, save_text_file,
-    startup_link,
+    downloaded_data_bytes, engine_config, forget_startup_link, has_text, launch, load_records,
+    load_text, now_ms, quit, random_seed, remove_downloaded_data, remove_text, save_record,
+    save_text, save_text_file, startup_link, text_bytes, tune_webview, write_text_file,
 };
 #[cfg(target_arch = "wasm32")]
 pub use web::{
-    downloaded_data_bytes, engine_config, forget_startup_link, launch, load_records, load_text,
-    now_ms, quit, random_seed, remove_downloaded_data, save_record, save_text, save_text_file,
-    startup_link,
+    downloaded_data_bytes, engine_config, forget_startup_link, has_text, launch, load_records,
+    load_text, now_ms, quit, random_seed, remove_downloaded_data, remove_text, save_record,
+    save_text, save_text_file, startup_link, text_bytes, tune_webview, write_text_file,
 };
 
 /// Waits `ms` milliseconds, through the page's timer on every platform.
@@ -59,6 +61,19 @@ pub async fn copy_text(text: String) -> bool {
     eval.recv::<bool>().await.unwrap_or(false)
 }
 
+/// What annotation mode's picture of the board shows
+/// (platform/board_image.rs): the position written, the last move's
+/// squares, the tiles' values, and how it looks.
+#[derive(Clone, Debug, PartialEq)]
+// The web has no annotation mode to draw it.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub struct BoardPicture {
+    pub position: magpie_client::types::Position,
+    pub last: Vec<(usize, usize)>,
+    pub distribution: Option<magpie_client::types::Distribution>,
+    pub look: crate::appearance::BoardLook,
+}
+
 /// Whether this build has annotation mode, which watches a GCG file and
 /// writes files beside it: desktop alone.
 pub const ANNOTATION: bool = cfg!(not(target_arch = "wasm32"));
@@ -69,12 +84,24 @@ pub mod annotate {
     use crate::state::AnnotationSettings;
 
     pub struct Annotated {
-        pub gcg: String,
-        pub unseen: i32,
         pub written: usize,
     }
 
-    pub fn annotate(_: &AnnotationSettings) -> Result<Annotated, String> {
+    #[derive(Default)]
+    pub struct Definitions;
+
+    impl Definitions {
+        pub fn of(_: std::rc::Rc<std::collections::HashMap<String, String>>) -> Definitions {
+            Definitions
+        }
+    }
+
+    pub fn annotate(
+        _: &AnnotationSettings,
+        _: &str,
+        _: &Definitions,
+        _: Option<&super::BoardPicture>,
+    ) -> Result<Annotated, String> {
         Err("Annotation mode is for the desktop app.".into())
     }
 
@@ -82,20 +109,12 @@ pub mod annotate {
         Err("Annotation mode is for the desktop app.".into())
     }
 
-    pub fn file_stamp(_: &str) -> Option<(u64, u128)> {
-        None
-    }
-
-    pub fn absolute_path(path: &str) -> String {
-        path.to_string()
-    }
-
-    pub fn lexicon_of_definitions(_: &str) -> String {
-        String::new()
-    }
-
     pub async fn pick_path(_: bool, _: &[&str]) -> Option<String> {
         None
+    }
+
+    pub fn read_file(_: &str) -> Result<String, String> {
+        Err("Reading files needs the desktop app.".into())
     }
 }
 
@@ -120,26 +139,18 @@ pub enum LiveUpdate {
 /// Woogles gives its socket token to no page on another site.
 pub const FOLLOW_WOOGLES: bool = cfg!(not(target_arch = "wasm32"));
 
-/// Importing opening books (platform/books.rs); the web uses none.
+/// A lexicon's files in the user data folder (platform/lexicon_files.rs);
+/// the web keeps none of its own.
 #[cfg(target_arch = "wasm32")]
-pub mod books {
-    pub struct BookHeader {
-        pub lexicon: String,
+pub mod lexicon_files {
+    use crate::lexicons::LexiconFile;
+
+    pub fn bytes(_: &str, _: LexiconFile) -> u64 {
+        0
     }
 
-    pub fn has_book(_: &str) -> bool {
-        false
-    }
-
-    pub fn remove_book(_: &str) -> Result<(), String> {
+    pub fn remove(_: &str, _: LexiconFile) -> Result<(), String> {
         Ok(())
-    }
-
-    pub async fn import_book(
-        _: String,
-        _: impl FnOnce(&BookHeader) -> Result<(), String> + Send + 'static,
-    ) -> Result<BookHeader, String> {
-        Err("Opening books need the desktop app.".into())
     }
 }
 

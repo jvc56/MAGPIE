@@ -64,6 +64,7 @@ static PASS: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"^>([^:]+):\s+[\w\?]+\s+-\s+(\S+)\s+(\d+)"));
 static WITHDRAWN: LazyLock<Regex> = LazyLock::new(|| pattern(r"^>[^:]+:\s+[\w\?]+\s+--"));
 static RACK: LazyLock<Regex> = LazyLock::new(|| pattern(r"^#rack\d\s([\w\?]+)"));
+#[cfg(test)]
 static LEX_SUFFIX: LazyLock<Regex> = LazyLock::new(|| pattern(r"[+#x$]+$"));
 
 /// Why an update failed, as WatchGCG would have failed on it.
@@ -265,18 +266,30 @@ pub struct Annotation {
     power_played: [i64; 2],
 }
 
-/// A definitions file: each word's definition, and the lexicon symbols
-/// written after it.
+/// Each word's definition, and the lexicon symbols written after it: the
+/// game's lexicon's definitions (definitions.rs), which have none.
 #[derive(Default)]
 pub struct Definitions {
-    definitions: HashMap<String, String>,
+    definitions: std::rc::Rc<HashMap<String, String>>,
     symbols: HashMap<String, String>,
+}
+
+impl Definitions {
+    /// A lexicon's definitions, by upper-case word.
+    pub fn of(definitions: std::rc::Rc<HashMap<String, String>>) -> Definitions {
+        Definitions {
+            definitions,
+            symbols: HashMap::new(),
+        }
+    }
 }
 
 /// Reads a definitions CSV of `WORD[symbols],"definition"` lines, as
 /// WatchGCG reads it: a line without a comma fails it.
+#[cfg(test)]
 pub fn read_definitions(text: &str) -> Result<Definitions, Failure> {
-    let mut definitions = Definitions::default();
+    let mut words = HashMap::new();
+    let mut symbols_of = HashMap::new();
     for line in py_lines(text) {
         let trimmed = line.trim();
         let Some((raw_word, definition)) = trimmed.split_once(',') else {
@@ -294,10 +307,13 @@ pub fn read_definitions(text: &str) -> Result<Definitions, Failure> {
             .find(raw_word)
             .map(|found| found.as_str().to_string())
             .unwrap_or_default();
-        definitions.definitions.insert(key.clone(), definition);
-        definitions.symbols.insert(key, symbols);
+        words.insert(key.clone(), definition);
+        symbols_of.insert(key, symbols);
     }
-    Ok(definitions)
+    Ok(Definitions {
+        definitions: std::rc::Rc::new(words),
+        symbols: symbols_of,
+    })
 }
 
 /// A file's lines as Python's text mode reads them: any of `\r\n`, `\r`
@@ -643,37 +659,6 @@ impl Annotation {
             .map(|values| render(format, &values))
             .unwrap_or_default())
     }
-
-    /// The tiles on the board, upper-cased, by row and column.
-    pub fn board_tiles(&self) -> Vec<(usize, usize, String)> {
-        let mut tiles = Vec::new();
-        for (row, squares) in self.board.squares.iter().enumerate() {
-            for (col, tile) in squares.iter().enumerate() {
-                if !tile.is_empty() {
-                    tiles.push((row, col, tile.to_uppercase()));
-                }
-            }
-        }
-        tiles
-    }
-
-    /// What WatchGCG adds to the board image's name: `_` and the last
-    /// play's letters, or nothing before the first play.
-    pub fn image_suffix(&mut self) -> Result<String, Failure> {
-        if self.previous_type == MoveType::Unspecified {
-            return Ok(String::new());
-        }
-        let (position, word) = (self.previous_position.clone(), self.previous_word.clone());
-        Ok(format!(
-            "_{}",
-            letters_only(&self.board.filled_in_word(&position, &word)?)
-        ))
-    }
-
-    /// How many tiles are unseen: the endgame's turn comes at 7 or fewer.
-    pub fn unseen_count(&self) -> i32 {
-        self.bag.unseen().0
-    }
 }
 
 /// Text as Python's text mode writes it: on Windows, each `\n` as `\r\n`.
@@ -685,20 +670,6 @@ pub fn as_written(text: &str) -> String {
     }
 }
 
-/// The lexicon a definitions file is for, as WatchGCG names it: its file
-/// name without the extension and a final `defs` (`NWL23defs.csv`: NWL23).
-pub fn lexicon_of_definitions(path: &str) -> String {
-    let stem = std::path::Path::new(path)
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().to_string())
-        .unwrap_or_default();
-    if stem.to_lowercase().ends_with("defs") {
-        stem[..stem.len() - 4].to_string()
-    } else {
-        stem
-    }
-}
-
 // --- Desktop: the files -------------------------------------------------
 
 use crate::output_format::{render, OutputFile};
@@ -707,8 +678,6 @@ use std::path::{Path, PathBuf};
 
 /// What an update did.
 pub struct Annotated {
-    /// How many tiles are unseen, as WatchGCG counts them.
-    pub unseen: i32,
     /// How many files it wrote.
     pub written: usize,
 }
@@ -725,9 +694,9 @@ fn output_folder(settings: &AnnotationSettings) -> PathBuf {
     }
 }
 
-/// Where the game's GCG is written for the outputs, the board image's
-/// name and autosim's `load`: `game.gcg` in the output folder.
-pub fn game_path(settings: &AnnotationSettings) -> String {
+/// Where the game's GCG is written beside the outputs: `game.gcg` in the
+/// output folder.
+fn game_path(settings: &AnnotationSettings) -> String {
     absolute_path(&output_folder(settings).join("game.gcg").to_string_lossy())
 }
 
@@ -764,26 +733,24 @@ fn australian_paths(settings: &AnnotationSettings) -> Option<(PathBuf, PathBuf)>
 }
 
 /// Writes the game's GCG (`game_path`), every output WatchGCG would for
-/// it, and the board image when a folder for it is set.
-pub fn annotate(settings: &AnnotationSettings, gcg: &str) -> Result<Annotated, String> {
+/// it, and the picture of the board when there is one and a file for it.
+/// The last play's definition comes from `definitions`.
+pub fn annotate(
+    settings: &AnnotationSettings,
+    gcg: &str,
+    definitions: &Definitions,
+    picture: Option<&super::BoardPicture>,
+) -> Result<Annotated, String> {
     let folder = output_folder(settings);
     std::fs::create_dir_all(&folder)
         .map_err(|error| format!("Couldn't make {}: {error}", folder.display()))?;
     let game_file = game_path(settings);
     std::fs::write(&game_file, gcg)
         .map_err(|error| format!("Couldn't write {game_file}: {error}"))?;
-    let definitions = match settings.definitions.trim() {
-        "" => Definitions::default(),
-        path => {
-            let text = std::fs::read_to_string(path)
-                .map_err(|error| format!("Couldn't read {path}: {error}"))?;
-            read_definitions(&text)?
-        }
-    };
     let mut game = Annotation::parse(gcg)?;
     let mut outputs: Vec<(Option<PathBuf>, String)> = Vec::new();
     let text = |game: &mut Annotation, file: OutputFile| {
-        game.formatted(file, file.format(settings), &definitions)
+        game.formatted(file, file.format(settings), definitions)
     };
     if settings.australian {
         if let Some((first, second)) = australian_paths(settings) {
@@ -817,14 +784,11 @@ pub fn annotate(settings: &AnnotationSettings, gcg: &str) -> Result<Annotated, S
             .map_err(|error| format!("Couldn't write {}: {error}", path.display()))?;
         written += 1;
     }
-    if !settings.image_folder.trim().is_empty() {
-        save_board_image(settings, &mut game)?;
+    if let (Some(picture), Some(path)) = (picture, output_path(settings, &settings.image)) {
+        super::board_image::save_board_image(picture, settings.image_size, &path)?;
         written += 1;
     }
-    Ok(Annotated {
-        unseen: game.unseen_count(),
-        written,
-    })
+    Ok(Annotated { written })
 }
 
 /// Writes one output, as `annotate` writes them (the analysis).
@@ -834,79 +798,6 @@ pub fn write_output(settings: &AnnotationSettings, name: &str, text: &str) -> Re
     };
     std::fs::write(&path, as_written(text))
         .map_err(|error| format!("Couldn't write {}: {error}", path.display()))
-}
-
-/// The picture of a tile: the one file in the folder named for it, with
-/// any extension.
-fn tile_picture(folder: &Path, letter: &str) -> Result<PathBuf, String> {
-    let entries = std::fs::read_dir(folder)
-        .map_err(|error| format!("Couldn't read {}: {error}", folder.display()))?;
-    let matches: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_stem()
-                .is_some_and(|stem| stem.to_string_lossy() == letter)
-        })
-        .collect();
-    match matches.as_slice() {
-        [only] => Ok(only.clone()),
-        [] => Err(format!(
-            "No file named '{letter}' found in {}",
-            folder.display()
-        )),
-        _ => Err(format!(
-            "Several files named '{letter}' in {}",
-            folder.display()
-        )),
-    }
-}
-
-/// The board image, as WatchGCG makes it: `board.jpg` scaled, each tile's
-/// picture scaled and put at its square, saved as a JPEG beside the game's
-/// GCG named for the last play (`game_WORD.jpg`).
-fn save_board_image(settings: &AnnotationSettings, game: &mut Annotation) -> Result<(), String> {
-    use image::imageops::FilterType;
-    let folder = PathBuf::from(settings.image_folder.trim());
-    let board_path = folder.join("board.jpg");
-    let board = image::open(&board_path)
-        .map_err(|error| format!("Couldn't open {}: {error}", board_path.display()))?
-        .to_rgb8();
-    let scaled = |width: u32, scale: f64| ((f64::from(width) * scale) as u32).max(1);
-    let mut board = image::imageops::resize(
-        &board,
-        scaled(board.width(), settings.board_scale),
-        scaled(board.height(), settings.board_scale),
-        FilterType::Lanczos3,
-    );
-    let mut pictures: HashMap<String, image::RgbImage> = HashMap::new();
-    for (row, col, letter) in game.board_tiles() {
-        if !pictures.contains_key(&letter) {
-            let path = tile_picture(&folder, &letter)?;
-            let tile = image::open(&path)
-                .map_err(|error| format!("Couldn't open {}: {error}", path.display()))?
-                .to_rgb8();
-            let tile = image::imageops::resize(
-                &tile,
-                scaled(tile.width(), settings.tile_scale),
-                scaled(tile.height(), settings.tile_scale),
-                FilterType::Lanczos3,
-            );
-            pictures.insert(letter.clone(), tile);
-        }
-        let x = settings.tile_start_x + col as i64 * settings.tile_spacing;
-        let y = settings.tile_start_y + row as i64 * settings.tile_spacing;
-        image::imageops::replace(&mut board, &pictures[&letter], x, y);
-    }
-    let game_file = game_path(settings);
-    let stem = Path::new(&game_file).with_extension("");
-    let name = format!("{}{}.jpg", stem.display(), game.image_suffix()?);
-    let file =
-        std::fs::File::create(&name).map_err(|error| format!("Couldn't write {name}: {error}"))?;
-    let mut writer = std::io::BufWriter::new(file);
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 75)
-        .encode_image(&board)
-        .map_err(|error| format!("Couldn't write {name}: {error}"))
 }
 
 /// Asks for a file (with one of `extensions`, when there are any) or a
@@ -922,6 +813,11 @@ pub async fn pick_path(folder: bool, extensions: &[&str]) -> Option<String> {
         chooser.pick_file().await
     }?;
     Some(handle.path().to_string_lossy().to_string())
+}
+
+/// A text file's contents, as a picked file is read.
+pub fn read_file(path: &str) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|error| format!("Couldn't read {path}: {error}"))
 }
 
 /// A path made absolute, for the engine's `load`.
@@ -995,11 +891,6 @@ mod tests {
                     "{name}: {field} in its default format"
                 );
             }
-            assert_eq!(
-                game.image_suffix().unwrap(),
-                expect("image"),
-                "{name}: image"
-            );
         }
     }
 
@@ -1013,64 +904,42 @@ mod tests {
             blank2: String::new(),
             ..AnnotationSettings::default()
         };
-        let annotated = annotate(&settings, gcg).unwrap();
+        let annotated = annotate(&settings, gcg, &Definitions::default(), None).unwrap();
         assert_eq!(annotated.written, 7);
         // The game's GCG goes beside the outputs.
         assert_eq!(
             std::fs::read_to_string(folder.join("game.gcg")).unwrap(),
             gcg
         );
-        assert_eq!(annotated.unseen, 98);
         let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
         assert_eq!(read("score.txt"), "022 - 000");
         assert_eq!(read("lastplay.txt"), "     LAST PLAY: a 8H QI +22 22 | ");
         assert!(!folder.join("blank2.txt").exists());
         settings.australian = true;
-        annotate(&settings, gcg).unwrap();
+        annotate(&settings, gcg, &Definitions::default(), None).unwrap();
         assert_eq!(read("p1_score.txt"), " 22");
         assert_eq!(read("p2_score.txt"), "  0");
         OutputFile::P1Score.set_format(&mut settings, "{name}: {score}");
         OutputFile::LastPlay.set_format(&mut settings, "{play} ({score})");
-        annotate(&settings, gcg).unwrap();
+        annotate(&settings, gcg, &Definitions::default(), None).unwrap();
         assert_eq!(read("p1_score.txt"), "a: 22");
         assert_eq!(read("lastplay.txt"), "8H QI (+22)");
-        std::fs::remove_dir_all(&folder).unwrap();
-    }
-
-    #[test]
-    fn the_board_image_is_named_for_the_last_play() {
-        let folder =
-            std::env::temp_dir().join(format!("magpie-annotate-image-{}", std::process::id()));
-        let pictures = folder.join("img");
-        std::fs::create_dir_all(&pictures).unwrap();
-        image::RgbImage::from_pixel(200, 200, image::Rgb([200, 180, 140]))
-            .save(pictures.join("board.jpg"))
-            .unwrap();
-        for letter in ["Q", "I"] {
-            image::RgbImage::from_pixel(20, 20, image::Rgb([20, 20, 20]))
-                .save(pictures.join(format!("{letter}.png")))
-                .unwrap();
-        }
-        let gcg = "#player1 a a\n#player2 b b\n>a: QIZ 8H QI +22 22\n";
-        let settings = AnnotationSettings {
-            folder: folder.to_string_lossy().to_string(),
-            image_folder: pictures.to_string_lossy().to_string(),
-            tile_start_x: 5,
-            tile_start_y: 5,
-            tile_spacing: 12,
-            board_scale: 0.5,
-            ..AnnotationSettings::default()
+        // With a picture of the board, it is saved too, in the folder.
+        let picture = super::super::BoardPicture {
+            position: magpie_client::types::Position::from_cgp(
+                "15/15/15/15/15/15/15/7QI6/15/15/15/15/15/15/15 / 22/0 0",
+                1,
+                None,
+            )
+            .unwrap(),
+            last: vec![(7, 7), (7, 8)],
+            distribution: None,
+            look: crate::appearance::BoardLook::default(),
         };
-        annotate(&settings, gcg).unwrap();
-        let saved = image::open(folder.join("game_QI.jpg")).unwrap();
-        assert_eq!((saved.width(), saved.height()), (100, 100));
+        settings.image_size = 200;
+        let annotated = annotate(&settings, gcg, &Definitions::default(), Some(&picture)).unwrap();
+        assert_eq!(annotated.written, 9);
+        assert_eq!(image::open(folder.join("board.png")).unwrap().width(), 200);
         std::fs::remove_dir_all(&folder).unwrap();
-    }
-
-    #[test]
-    fn a_definitions_file_names_its_lexicon() {
-        assert_eq!(lexicon_of_definitions("/x/NWL23defs.csv"), "NWL23");
-        assert_eq!(lexicon_of_definitions("CSW24DEFS.csv"), "CSW24");
-        assert_eq!(lexicon_of_definitions("words.csv"), "words");
     }
 }

@@ -59,6 +59,17 @@ pub fn description(name: &str, distribution: &str) -> String {
     language
 }
 
+/// A letter distribution's language, as people name it: "english" is
+/// English.
+pub fn language_name(distribution: &str) -> String {
+    let base = distribution.split('_').next().unwrap_or(distribution);
+    let mut language = base.to_string();
+    if let Some(first) = language.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    language
+}
+
 /// The download running, for which lexicon, whether it is the lexicon's
 /// opening book, and how far it has come.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +102,37 @@ const BOOK_RELEASES: &str = "https://github.com/jvc56/MAGPIE-DATA/releases/downl
 
 pub fn opening_book(lexicon: &str) -> Option<&'static OpeningBook> {
     OPENING_BOOKS.iter().find(|book| book.lexicon == lexicon)
+}
+
+/// A kind of a lexicon's files in the user data folder
+/// (platform/lexicon_files.rs): the lexicon itself (its word graph and the
+/// other files its download brought), its word map, its rack info table,
+/// and its opening book.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LexiconFile {
+    Lexicon,
+    Wordmap,
+    RackInfoTable,
+    OpeningBook,
+}
+
+impl LexiconFile {
+    pub const ALL: [LexiconFile; 4] = [
+        LexiconFile::Lexicon,
+        LexiconFile::Wordmap,
+        LexiconFile::RackInfoTable,
+        LexiconFile::OpeningBook,
+    ];
+
+    /// What it is called in the menu that removes it.
+    pub fn label(self) -> &'static str {
+        match self {
+            LexiconFile::Lexicon => "word graph",
+            LexiconFile::Wordmap => "word map",
+            LexiconFile::RackInfoTable => "rack info table",
+            LexiconFile::OpeningBook => "opening book",
+        }
+    }
 }
 
 /// How often the view asks the engine how the download is going.
@@ -403,54 +445,76 @@ impl AppState {
         });
     }
 
-    /// Imports an opening book from a file the user chooses, a `.obk` or
-    /// `.obk.gz`, for a lexicon MAGPIE has (desktop; PLAN.md Phase 6).
-    pub fn import_book(mut self) {
+    /// Builds the lexicon `name` from the word list at `source` (desktop),
+    /// in `distribution`'s language, playing with `leaves`' leaves, then
+    /// lists the lexica again.
+    pub fn import_lexicon(
+        mut self,
+        name: String,
+        distribution: String,
+        source: String,
+        leaves: String,
+    ) {
+        let Some(engine) = self.engine() else { return };
+        if *self.lexicon_import.peek() {
+            return;
+        }
+        self.lexicon_import.set(true);
         spawn_forever(async move {
-            let Some(path) = crate::platform::annotate::pick_path(false, &["obk", "gz"]).await
-            else {
-                return;
-            };
-            let known: Vec<String> = self
-                .lexica
-                .peek()
-                .iter()
-                .map(|lexicon| lexicon.name.clone())
-                .collect();
-            self.book_import.set(true);
-            let result = crate::platform::books::import_book(path, move |header| {
-                if known.contains(&header.lexicon) {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "This opening book is for {0}. Download {0} first.",
-                        header.lexicon
-                    ))
-                }
-            })
-            .await;
-            self.book_import.set(false);
-            match result {
-                Ok(header) => {
+            let imported = engine
+                .import_lexicon(&name, &distribution, &source, &leaves)
+                .await;
+            self.lexicon_import.set(false);
+            match imported {
+                Ok(words) => {
                     self.refresh_lexica().await;
-                    self.note(format!("Imported the {} opening book.", header.lexicon));
+                    self.note(format!(
+                        "Imported {name}: {words} words, with the {leaves} leaves."
+                    ));
                 }
                 Err(error) => self.report(error),
             }
         });
     }
 
-    /// Removes a lexicon's opening book from the user data folder.
-    pub fn remove_book(self, lexicon: String) {
-        match crate::platform::books::remove_book(&lexicon) {
-            Ok(()) => {
-                spawn_forever(async move {
-                    self.refresh_lexica().await;
-                    self.note(format!("Removed the {lexicon} opening book."));
-                });
-            }
-            Err(error) => self.report(error),
+    /// Removes a lexicon's files of `kind` from the user data folder
+    /// (desktop), then lists the lexica again.
+    pub fn remove_lexicon_file(self, lexicon: String, kind: LexiconFile) {
+        self.remove_lexicon_files(lexicon, &[kind]);
+    }
+
+    /// Removes all of a lexicon's files from the user data folder, and its
+    /// definitions: a downloaded lexicon goes, and can be downloaded again.
+    pub fn remove_all_lexicon_files(self, lexicon: String) {
+        crate::definitions::remove(&lexicon);
+        self.remove_lexicon_files(lexicon, &LexiconFile::ALL);
+    }
+
+    fn remove_lexicon_files(self, lexicon: String, kinds: &[LexiconFile]) {
+        if self.download.read().is_some() || self.wordmap_build.read().is_some() {
+            return;
         }
+        for kind in kinds {
+            if let Err(error) = crate::platform::lexicon_files::remove(&lexicon, *kind) {
+                self.report(error);
+                break;
+            }
+        }
+        // A word map built again is checked anew against its word graph.
+        if kinds
+            .iter()
+            .any(|kind| matches!(kind, LexiconFile::Wordmap | LexiconFile::Lexicon))
+        {
+            let mut built = built_wordmaps();
+            if built.remove(&lexicon).is_some() {
+                if let Ok(text) = serde_json::to_string(&built) {
+                    crate::platform::save_text(WORDMAPS_FILE, &text);
+                }
+            }
+        }
+        spawn_forever(async move {
+            self.refresh_lexica().await;
+        });
     }
 
     /// Lists the lexica the engine has data for again, and starts a game if

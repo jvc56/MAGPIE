@@ -961,6 +961,30 @@ static uint64_t rlamc_rollout_key(const Game *game, const int mover) {
   return key | 1ULL;
 }
 
+// The tiles of player_index's known rack from phonies that they still hold,
+// in known_held; false, leaving it unset, when they have none known. Their
+// later plays may have spent some of the known tiles.
+static bool rlamc_known_held(const Game *game, const int player_index,
+                             Rack *known_held) {
+  const Player *player = game_get_player(game, player_index);
+  const Rack *known = player_get_known_rack_from_phonies(player);
+  if (rack_is_empty(known)) {
+    return false;
+  }
+  const Rack *rack = player_get_rack(player);
+  const int dist_size = rack_get_dist_size(known);
+  rack_set_dist_size_and_reset(known_held, dist_size);
+  for (int ml = 0; ml < dist_size; ml++) {
+    const int known_count = rack_get_letter(known, (MachineLetter)ml);
+    const int held_count = rack_get_letter(rack, (MachineLetter)ml);
+    const int count = known_count < held_count ? known_count : held_count;
+    if (count > 0) {
+      rack_add_letters(known_held, (MachineLetter)ml, count);
+    }
+  }
+  return !rack_is_empty(known_held);
+}
+
 // One recursive rollout of candidate from worker's game, whose other player's
 // rack is drawn again from sample_seed's shuffle. Returns its utility for the
 // player on turn, and leaves the game as it found it, apart from the other
@@ -972,9 +996,17 @@ static double rlamc_rollout(RlamcWorker *worker, const RlamcSettings *args,
   const bool finish = eval->finish_endgame && !args->skip_finish;
   const int mover = game_get_player_on_turn_index(game);
   const int other = 1 - mover;
+  // The tiles the mover knows the other player holds (a phony's, taken
+  // back) are dealt them in every rollout, as many as they still hold.
+  Rack known_held;
+  const bool deals_known = rlamc_known_held(game, other, &known_held);
   return_rack_to_bag(game, other);
   game_seed(game, sample_seed);
-  draw_to_full_rack(game, other);
+  if (deals_known) {
+    set_random_rack(game, other, &known_held);
+  } else {
+    draw_to_full_rack(game, other);
+  }
 
   // The plays of the rollout, and the leave each one kept, for the leftover
   // of the last two.
@@ -1508,6 +1540,16 @@ static uint64_t rlamc_decision_key(const Game *game) {
   for (int letter = 0; letter < rack_get_dist_size(rack); letter++) {
     key = rlamc_mix(key ^ ((uint64_t)letter << 8) ^
                     (uint64_t)rack_get_letter(rack, (MachineLetter)letter));
+  }
+  // The other player's known tiles, which its rollouts deal them.
+  Rack known_held;
+  if (rlamc_known_held(game, 1 - mover, &known_held)) {
+    for (int letter = 0; letter < rack_get_dist_size(&known_held); letter++) {
+      key = rlamc_mix(
+          key ^ ((uint64_t)letter << 16) ^
+          ((uint64_t)rack_get_letter(&known_held, (MachineLetter)letter)
+           << 24));
+    }
   }
   const Equity spread = player_get_score(game_get_player(game, mover)) -
                         player_get_score(game_get_player(game, 1 - mover));

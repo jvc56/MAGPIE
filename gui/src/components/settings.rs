@@ -3,11 +3,13 @@
 //! the window at the tab's section. gui/SETTINGS.md lists every MAGPIE
 //! setting and where the GUI has it.
 
-use crate::appearance::{BlankMark, ColorSlot, TileStyle, UnseenFont};
+use crate::appearance::{BlankMark, ColorSlot, TileStyle, UnseenFont, UnseenSide, UnseenView};
+use crate::definitions::ShowDefinitions;
+use crate::game_analysis::AnalysisRlamc;
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
-    AppState, Dialog, RlamcLevel, Settings, SettingsSection, Tab, Theme, TileOwner,
+    AppState, Dialog, Publish, RlamcLevel, Settings, SettingsSection, Tab, Theme, TileOwner,
     COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, PANEL_TEXT_SIZES, RACK_SIZES, RLAMC_LEVELS,
     TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
 };
@@ -123,15 +125,25 @@ fn AnnotationSettingsView() -> Element {
                 "{status.message}"
             }
         }
-        p { class: "grid-note muted",
-            "The game open in the app is the one written: its GCG goes to game.gcg in the output folder, beside the files below."
+        label { class: "setting-row",
+            span { class: "setting-label", title: "Which game the files show: the one in the app as each move is committed, or the game as it was last saved", "Publish on:" }
+            select {
+                onchange: move |event| {
+                    settings.write().annotation.publish = if event.value() == "save" {
+                        Publish::Save
+                    } else {
+                        Publish::Commit
+                    };
+                },
+                option { value: "commit", selected: current.publish == Publish::Commit, "Each commit" }
+                option { value: "save", selected: current.publish == Publish::Save, "Each save" }
+            }
         }
-        PathSetting {
-            label: "Definitions",
-            title: "WatchGCG's definitions CSV (WORD,\"definition\" lines); its name gives autosim's lexicon (NWL23defs.csv: NWL23)",
-            value: current.definitions.clone(),
-            extensions: vec!["csv", "txt"],
-            onchange: move |path| settings.write().annotation.definitions = path,
+        p { class: "grid-note muted",
+            "The game's GCG goes to game.gcg in the output folder, beside the files below."
+        }
+        p { class: "grid-note muted",
+            "The last play's definition comes from the game's lexicon's definitions, imported in Lexicons ▸ Import definitions…."
         }
         PathSetting {
             label: "Output folder",
@@ -178,59 +190,203 @@ fn AnnotationSettingsView() -> Element {
                 }
             }
         }
+        h4 { class: "settings-subhead", "Analysis" }
+        NumberSetting {
+            label: "Write it every (seconds)",
+            title: "How often the analysis file is written with what the engine is working on: the sim, pre-endgame or endgame running, else the one shown",
+            value: current.analysis_seconds as f64,
+            min: 1.0,
+            max: 3600.0,
+            onchange: move |seconds: f64| settings.write().annotation.analysis_seconds = seconds as u64,
+        }
         h4 { class: "settings-subhead", "Board image" }
-        PathSetting {
-            label: "Picture folder",
-            title: "A folder with board.jpg and a picture of each tile (A.png, B.png, …, a blank as its letter); the image is saved beside the GCG, named for the last play. None when empty.",
-            value: current.image_folder.clone(),
-            folder: true,
-            onchange: move |path| settings.write().annotation.image_folder = path,
+        p { class: "grid-note muted",
+            "A picture of the board after the last move, saved in the output folder: a PNG, or a JPEG when the name ends .jpg. Leave the name empty to save none."
         }
-        if !current.image_folder.is_empty() {
-            NumberSetting {
-                label: "First tile's x",
-                value: current.tile_start_x as f64,
-                min: -10000.0,
-                max: 10000.0,
-                onchange: move |x: f64| settings.write().annotation.tile_start_x = x as i64,
-            }
-            NumberSetting {
-                label: "First tile's y",
-                value: current.tile_start_y as f64,
-                min: -10000.0,
-                max: 10000.0,
-                onchange: move |y: f64| settings.write().annotation.tile_start_y = y as i64,
-            }
-            NumberSetting {
-                label: "Tile spacing",
-                value: current.tile_spacing as f64,
-                min: 0.0,
-                max: 10000.0,
-                onchange: move |spacing: f64| settings.write().annotation.tile_spacing = spacing as i64,
-            }
-            NumberSetting {
-                label: "Board scale",
-                value: current.board_scale,
-                min: 0.01,
-                max: 10.0,
-                step: 0.05,
-                onchange: move |scale| settings.write().annotation.board_scale = scale,
-            }
-            NumberSetting {
-                label: "Tile scale",
-                value: current.tile_scale,
-                min: 0.01,
-                max: 10.0,
-                step: 0.05,
-                onchange: move |scale| settings.write().annotation.tile_scale = scale,
+        label { class: "setting-row",
+            span { class: "setting-label", "File:" }
+            input {
+                r#type: "text",
+                class: "path-input output-name",
+                spellcheck: "false",
+                value: "{current.image}",
+                onchange: move |event| settings.write().annotation.image = event.value().trim().to_string(),
             }
         }
-        h4 { class: "settings-subhead", "While on" }
+        NumberSetting {
+            label: "Width (pixels)",
+            value: f64::from(current.image_size),
+            min: 100.0,
+            max: 8000.0,
+            step: 50.0,
+            onchange: move |size: f64| settings.write().annotation.image_size = size as u32,
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "The board as you see it in the app, or a look of the image's own", "Look:" }
+            select {
+                onchange: move |event| {
+                    let own = event.value() == "own";
+                    let mut settings = settings.write();
+                    if own && !settings.annotation.image_own_look {
+                        // It starts from the app's.
+                        let light = settings.theme == Theme::Light;
+                        settings.annotation.image_look = crate::appearance::BoardLook::of(&settings, light);
+                    }
+                    settings.annotation.image_own_look = own;
+                },
+                option { value: "app", selected: !current.image_own_look, "Same as the app" }
+                option { value: "own", selected: current.image_own_look, "Its own" }
+            }
+        }
+        if current.image_own_look {
+            {image_look_settings(settings, &current.image_look)}
+        }
+    }
+}
+
+/// The board image's own look (Settings ▸ Annotation mode ▸ Board image).
+fn image_look_settings(
+    mut settings: Signal<Settings>,
+    look: &crate::appearance::BoardLook,
+) -> Element {
+    let look = look.clone();
+    let mut edit = move |change: &dyn Fn(&mut crate::appearance::BoardLook)| {
+        change(&mut settings.write().annotation.image_look);
+    };
+    rsx! {
+        label { class: "setting-row",
+            span { class: "setting-label", "Theme:" }
+            select {
+                onchange: move |event| {
+                    let light = event.value() == "light";
+                    edit(&|look| look.light = light);
+                },
+                option { value: "dark", selected: !look.light, "Dark" }
+                option { value: "light", selected: look.light, "Light" }
+            }
+        }
         CheckSetting {
-            label: "Autosim",
-            title: "Analyse each new position as WatchGCG's autosim does (gs, or endgame with 7 or fewer tiles unseen) and write it to the analysis file",
-            checked: current.autosim,
-            onchange: move |on| settings.write().annotation.autosim = on,
+            label: "Label premium squares (TW, DW, TL, DL)",
+            checked: look.premium_labels,
+            onchange: move |on: bool| edit(&|look| look.premium_labels = on),
+        }
+        CheckSetting {
+            label: "Row numbers and column letters",
+            checked: look.coordinates,
+            onchange: move |on: bool| edit(&|look| look.coordinates = on),
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", "Tiles:" }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    let style = TileStyle::ALL
+                        .into_iter()
+                        .find(|style| style.attribute() == value)
+                        .unwrap_or_default();
+                    edit(&|look| look.tile_style = style);
+                },
+                for style in TileStyle::ALL {
+                    option {
+                        value: style.attribute(),
+                        selected: style == look.tile_style,
+                        "{style.label()}"
+                    }
+                }
+            }
+        }
+        {percent_select(
+            "Tile letters' size",
+            "The size of the tiles' letters, in percent of their first",
+            &TILE_TEXT_SIZES,
+            look.tile_text_size,
+            move |size| edit(&|look| look.tile_text_size = size),
+        )}
+        label { class: "setting-row",
+            span { class: "setting-label", "Who played each tile:" }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    let owner = TileOwner::ALL
+                        .into_iter()
+                        .find(|owner| owner.attribute() == value)
+                        .unwrap_or_default();
+                    edit(&|look| look.tile_owner = owner);
+                },
+                for owner in TileOwner::ALL {
+                    option {
+                        value: owner.attribute(),
+                        selected: owner == look.tile_owner,
+                        "{owner.name()}"
+                    }
+                }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", "Blank letters:" }
+            select {
+                onchange: move |event| {
+                    let lower = event.value() == "lower";
+                    edit(&|look| look.blank_lowercase = lower);
+                },
+                option { value: "lower", selected: look.blank_lowercase, "Lower case (e)" }
+                option { value: "upper", selected: !look.blank_lowercase, "Upper case (E)" }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", "Blanks marked:" }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    let mark = BlankMark::ALL
+                        .into_iter()
+                        .find(|mark| mark.attribute() == value)
+                        .unwrap_or_default();
+                    edit(&|look| look.blank_mark = mark);
+                },
+                for mark in BlankMark::ALL {
+                    option {
+                        value: mark.attribute(),
+                        selected: mark == look.blank_mark,
+                        "{mark.label()}"
+                    }
+                }
+            }
+        }
+        for slot in [ColorSlot::Player1, ColorSlot::Player2].into_iter().chain(ColorSlot::TILES) {
+            {
+                let chosen = look.colors.get(slot.key()).cloned();
+                let unset = chosen.is_none() && slot.none_by_default();
+                let shown = look.color(slot).unwrap_or_else(|| slot.theme_default(look.light).to_string());
+                rsx! {
+                    div { class: "setting-row", key: "{slot.key()}",
+                        span { class: "setting-label", title: "{slot.about()}", "{slot.label()}:" }
+                        span { class: "color-controls",
+                            input {
+                                r#type: "color",
+                                class: if unset { "unset" } else { "" },
+                                "aria-label": "{slot.label()}",
+                                value: "{shown}",
+                                oninput: move |event| {
+                                    let color = event.value();
+                                    edit(&|look| {
+                                        look.colors.insert(slot.key().to_string(), color.clone());
+                                    });
+                                },
+                            }
+                            button {
+                                r#type: "button",
+                                disabled: chosen.is_none(),
+                                title: if slot.none_by_default() { "No border" } else { "Back to the theme's color" },
+                                onclick: move |_| edit(&|look| {
+                                    look.colors.remove(slot.key());
+                                }),
+                                if slot.none_by_default() { "None" } else { "Default" }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -256,36 +412,72 @@ fn CheckSetting(
     }
 }
 
-/// The History tab's settings, under the moves, as an analysis tab's are,
-/// with Analyze game's progress while it runs (its button is in the
-/// Analysis tab).
+/// Analyze game's settings under the History tab's moves, as chips, as
+/// the Engine tabs have theirs: the time for each kind of turn and how far
+/// pre-endgames are solved exactly. More opens Settings ▸ Analysis for the
+/// rest.
 #[component]
-pub fn HistorySettings() -> Element {
+pub fn AnalysisChips() -> Element {
     let state = use_context::<AppState>();
-    let playing = state.session().is_some();
-    let review = *state.review.read();
+    let mut dialog = state.dialog;
+    let mut settings = state.settings;
+    let current = settings.read().clone();
     rsx! {
-        div { class: "tab-settings",
-            div { class: "settings-grid",
-                if let Some(progress) = review {
-                    button {
-                        class: "grid-button",
-                        r#type: "button",
-                        onclick: move |_| state.stop_review(),
-                        "Stop analysis"
-                    }
-                    span { class: "muted small", role: "status",
-                        "Analyzing: {progress.done} of {progress.total} turns"
-                    }
-                }
-                button {
-                    class: "grid-button",
-                    r#type: "button",
-                    disabled: playing,
-                    title: if playing { "A game against MAGPIE keeps its seats" } else { "Give each player the other's name; the moves stay where they are" },
-                    onclick: move |_| state.swap_player_names(),
-                    "Swap names"
-                }
+        div { class: "setting-chips", role: "group", "aria-label": "Analysis settings",
+            ValueChip {
+                name: "Simulated turns",
+                title: "Analyze game's time for each simulated turn, in seconds",
+                value: current.review_seconds as f64,
+                unit: ("s a sim", "s a sim"),
+                min: 1.0,
+                max: 3600.0,
+                onset: move |seconds: f64| settings.write().review_seconds = seconds as u64,
+            }
+            ValueChip {
+                name: "Simulated turns with RLAMC",
+                title: "Analyze game's time for each simulated turn that uses RLAMC (Settings ▸ Analysis says when), in seconds",
+                value: current.analysis_rlamc_seconds as f64,
+                unit: ("s an RLAMC sim", "s an RLAMC sim"),
+                min: 1.0,
+                max: 86400.0,
+                onset: move |seconds: f64| settings.write().analysis_rlamc_seconds = seconds as u64,
+            }
+            ValueChip {
+                name: "Pre-endgames",
+                title: "Analyze game's time for each pre-endgame it solves exactly, in seconds",
+                value: current.analysis_peg_seconds as f64,
+                unit: ("s a pre-endgame", "s a pre-endgame"),
+                min: 1.0,
+                max: 86400.0,
+                onset: move |seconds: f64| settings.write().analysis_peg_seconds = seconds as u64,
+            }
+            ValueChip {
+                name: "Endgames",
+                title: "Analyze game's time for each endgame, with the bag empty, in seconds; 0: no limit",
+                value: current.analysis_endgame_seconds as f64,
+                unit: ("s an endgame", "s an endgame"),
+                zero: ("No", "endgame limit"),
+                min: 0.0,
+                max: 86400.0,
+                onset: move |seconds: f64| settings.write().analysis_endgame_seconds = seconds as u64,
+            }
+            ValueChip {
+                name: "Solve pre-endgames exactly",
+                title: "Solve pre-endgames exactly with up to this many tiles in the bag; bigger bags are simulated. 2 or more can take many minutes a turn; 0 simulates them all",
+                value: current.analysis_peg_max_bag as f64,
+                unit: ("in bag solved", "in bag solved"),
+                zero: ("None", "solved"),
+                min: 0.0,
+                max: crate::game_analysis::PEG_MAX_BAG as f64,
+                onset: move |tiles: f64| settings.write().analysis_peg_max_bag = tiles as u32,
+            }
+            button {
+                class: "more-settings",
+                r#type: "button",
+                "aria-haspopup": "dialog",
+                title: "Every Analysis setting, in the Settings window: endgame grading, RLAMC and mistake sizes",
+                onclick: move |_| dialog.set(Some(Dialog::Settings(SettingsSection::Analyze))),
+                "More"
             }
         }
     }
@@ -559,7 +751,7 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "How a blank on the board is marked, beyond the color of its letter", "Blanks marked:" }
+            span { class: "setting-label", title: "How a blank on the board is marked: in the colors of Blank letters and Blank mark, below", "Blanks marked:" }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -582,11 +774,15 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             "The accent, blue at first, colors outlines, the tab shown, buttons and links; the text on it turns black or white, whichever reads better. Each player's color, blue and green at first, colors their score box (with a wash over it while they are to move), fills their tiles in an endgame line or a threat, and marks Who played each tile."
         }
         {color_rows(settings, current, &ColorSlot::APP)}
+        p { class: "grid-note muted",
+            "The heat map blends each square it marks from its low color, for the squares the rollouts seldom put tiles on, to its high, for the one they did most."
+        }
+        {color_rows(settings, current, &ColorSlot::HEAT)}
         button {
             class: "grid-button",
             r#type: "button",
             disabled: !ColorSlot::ALL.iter().any(|slot| current.colors.contains_key(slot.key())),
-            title: "Every color back to the theme's, the tiles' too",
+            title: "Every color back to the theme's, the tiles' and the heat map's too",
             onclick: move |_| settings.write().colors.clear(),
             "Default colors"
         }
@@ -594,7 +790,6 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         for (tab, name) in [
             (Tab::History, "History text"),
             (Tab::Engine, "Engine text"),
-            (Tab::Analysis, "Analysis text"),
         ]
         {
             label { class: "setting-row", key: "{name}",
@@ -612,6 +807,44 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                             selected: size == current.text_size(tab),
                             if size == 100 { "100% (normal)" } else { "{size}%" }
                         }
+                    }
+                }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", "Unseen tiles show as:" }
+            select {
+                title: "The unseen tiles written out as letters, each letter with its count, or the whole tile set with the tiles seen greyed out",
+                onchange: move |event| {
+                    let value = event.value();
+                    settings.write().unseen_view = UnseenView::ALL
+                        .into_iter()
+                        .find(|view| view.attribute() == value)
+                        .unwrap_or_default();
+                },
+                for view in UnseenView::ALL {
+                    option {
+                        value: view.attribute(),
+                        selected: view == current.unseen_view,
+                        "{view.label()}"
+                    }
+                }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", "Unseen tiles' place:" }
+            select {
+                title: "The side of the board the unseen tiles' strip is on; dragging the strip by its grip moves it too",
+                onchange: move |event| {
+                    if let Some(side) = UnseenSide::from_attribute(&event.value()) {
+                        settings.write().unseen_side = side;
+                    }
+                },
+                for side in UnseenSide::ALL {
+                    option {
+                        value: side.attribute(),
+                        selected: side == current.unseen_side,
+                        "{side.label()}"
                     }
                 }
             }
@@ -680,8 +913,14 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         button {
             class: "grid-button",
             r#type: "button",
-            title: "The panels back where they were at first, at their first sizes",
-            onclick: move |_| settings.write().layout = crate::layout::Layout::default(),
+            title: "The panels and the unseen tiles back where they were at first, at their first sizes",
+            onclick: move |_| {
+                let mut settings = settings.write();
+                settings.layout = crate::layout::Layout::default();
+                settings.unseen_side = crate::appearance::UnseenSide::default();
+                settings.unseen_height = 0;
+                settings.unseen_width = 0;
+            },
             "Reset layout"
         }
     }
@@ -720,6 +959,7 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
             span { class: "setting-label", title: "Double challenge (NWL's): a play that stands costs the challenger a turn. Single (CSW's): it earns the play the challenge bonus.", "Challenge rule:" }
             crate::components::dialogs::ChallengeRuleSelect { lexicon: current.lexicon.clone() }
         }
+        p { class: "grid-note muted small", "{crate::components::dialogs::challenge_rule_note(current, &current.lexicon)}" }
         NumberSetting {
             label: "Challenge bonus",
             title: "The points a play challenged unsuccessfully gets: the + beside Commit, and the chip on a play in the history; 0 turns the chip off. Double challenge gives none: the challenger loses a turn instead.",
@@ -727,6 +967,29 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
             min: 0.0,
             max: 100.0,
             onchange: move |points: f64| settings.write().challenge_bonus = points as u32,
+        }
+        label { class: "setting-row",
+            span {
+                class: "setting-label",
+                title: "Clicking a played tile shows the definitions of the words through it, across and down. Import a lexicon's definitions in Lexicons.",
+                "Show definitions:"
+            }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    settings.write().show_definitions = ShowDefinitions::ALL
+                        .into_iter()
+                        .find(|when| when.key() == value)
+                        .unwrap_or_default();
+                },
+                for when in ShowDefinitions::ALL {
+                    option {
+                        value: when.key(),
+                        selected: when == current.show_definitions,
+                        "{when.label()}"
+                    }
+                }
+            }
         }
     }
 }
@@ -759,6 +1022,15 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
 }
 
 fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    let players = current.players.clone();
+    let rlamc_bag = current.analysis_rlamc_bag;
+    let rlamc_modes: Vec<(AnalysisRlamc, String)> = AnalysisRlamc::ALL
+        .into_iter()
+        .map(|mode| match mode {
+            AnalysisRlamc::Late => (mode, format!("Late game (bag ≤ {rlamc_bag})")),
+            _ => (mode, mode.name().to_string()),
+        })
+        .collect();
     rsx! {
         label { class: "setting-row",
             span { class: "setting-label", "On going to a turn with no analysis:" }
@@ -780,12 +1052,94 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
                 }
             }
         }
+        h4 { class: "settings-subhead", "Analyze game" }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "Whose moves Analyze game grades", "Whose moves:" }
+            select {
+                title: "Whose moves Analyze game grades",
+                onchange: move |event| settings.write().analysis_player = event.value().parse::<usize>().ok(),
+                option { value: "both", selected: current.analysis_player.is_none(), "Both players" }
+                for (seat, name) in players.iter().enumerate() {
+                    option { value: "{seat}", selected: current.analysis_player == Some(seat), "{name}" }
+                }
+            }
+        }
         NumberSetting {
-            label: "Analyze game: seconds per sim",
+            label: "Seconds a simulated turn",
+            title: "The sim's time for each turn with more tiles in the bag than are solved exactly, without RLAMC",
             value: current.review_seconds as f64,
             min: 1.0,
             max: 3600.0,
             onchange: move |seconds: f64| settings.write().review_seconds = seconds as u64,
+        }
+        NumberSetting {
+            label: "Seconds a simulated turn with RLAMC",
+            title: "The sim's time for each turn that uses RLAMC, which needs longer than a plain sim",
+            value: current.analysis_rlamc_seconds as f64,
+            min: 1.0,
+            max: 86400.0,
+            onchange: move |seconds: f64| settings.write().analysis_rlamc_seconds = seconds as u64,
+        }
+        NumberSetting {
+            label: "Seconds a pre-endgame",
+            title: "The pre-endgame solver's time for each turn it solves exactly",
+            value: current.analysis_peg_seconds as f64,
+            min: 1.0,
+            max: 86400.0,
+            onchange: move |seconds: f64| settings.write().analysis_peg_seconds = seconds as u64,
+        }
+        NumberSetting {
+            label: "Seconds an endgame",
+            title: "The endgame solver's time for each turn with the bag empty; 0: no limit",
+            value: current.analysis_endgame_seconds as f64,
+            min: 0.0,
+            max: 86400.0,
+            onchange: move |seconds: f64| settings.write().analysis_endgame_seconds = seconds as u64,
+        }
+        NumberSetting {
+            label: "Solve pre-endgames exactly up to (tiles in the bag)",
+            title: "Bigger bags are simulated. 2 or more can take many minutes a turn; 0 simulates every pre-endgame",
+            value: current.analysis_peg_max_bag as f64,
+            min: 0.0,
+            max: crate::game_analysis::PEG_MAX_BAG as f64,
+            onchange: move |tiles: f64| settings.write().analysis_peg_max_bag = tiles as u32,
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "Win or loss: a move that keeps the result is optimal however many points it costs, and one that loses it is a large mistake. Exact spread also sizes a mistake by the spread it costs", "Grade endgames on:" }
+            select {
+                onchange: move |event| settings.write().analysis_endgame_spread = event.value() == "spread",
+                option { value: "result", selected: !current.analysis_endgame_spread, "Win or loss" }
+                option { value: "spread", selected: current.analysis_endgame_spread, "Exact spread" }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "RLAMC chooses the plays in a sim's rollouts by small searches of their own: slower, and more accurate late in the game. Its settings are in Settings ▸ RLAMC", "Deeper rollouts (RLAMC):" }
+            select {
+                onchange: move |event| {
+                    if let Some(mode) = AnalysisRlamc::ALL.into_iter().find(|mode| mode.name() == event.value()) {
+                        settings.write().analysis_rlamc = mode;
+                    }
+                },
+                for (mode, text) in rlamc_modes {
+                    option { value: "{mode.name()}", selected: mode == current.analysis_rlamc, "{text}" }
+                }
+            }
+        }
+        if current.analysis_rlamc == AnalysisRlamc::Late {
+            NumberSetting {
+                label: "Late game: tiles in the bag at most",
+                title: "The most tiles in the bag at which Analyze game's sims use RLAMC (the engine's -arlamcbag)",
+                value: current.analysis_rlamc_bag as f64,
+                min: 0.0,
+                max: 100.0,
+                onchange: move |tiles: f64| settings.write().analysis_rlamc_bag = tiles as u32,
+            }
+        }
+        CheckSetting {
+            label: "Size each mistake: small, medium, large",
+            title: "Macondo's scale: up to 3% win lost is a small mistake, up to 7% a medium one, more a large one; the summary adds the mistake index. Off, each is just a mistake",
+            checked: current.analysis_sized,
+            onchange: move |on| settings.write().analysis_sized = on,
         }
     }
 }
@@ -899,6 +1253,8 @@ pub fn TabSettings(tab: EngineTab) -> Element {
             }
             OpponentRackChip {}
         },
+        // The equity margin is in the Settings window (More).
+        EngineTab::Infer => rsx! {},
         EngineTab::Threats => rsx! {
             ValueChip {
                 name: "Threats shown",
@@ -913,24 +1269,12 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 },
             }
         },
-        EngineTab::Infer => rsx! {
-            ValueChip {
-                name: "Equity margin",
-                title: "The most equity the play may have given up to the best, with each rack inferred",
-                value: current.infer_margin,
-                unit: ("point margin", "points margin"),
-                min: 0.0,
-                max: 100.0,
-                step: 0.5,
-                onset: move |margin: f64| settings.write().infer_margin = margin,
-            }
-        },
         EngineTab::Solve if endgame => rsx! {
             ValueChip {
                 name: "Depth",
                 title: "How many moves deep the endgame search goes",
                 value: current.endgame_plies as f64,
-                unit: ("move deep", "moves deep"),
+                unit: ("depth", "depth"),
                 min: 1.0,
                 max: 25.0,
                 onset: move |plies: f64| settings.write().endgame_plies = plies as u32,
@@ -1129,7 +1473,7 @@ pub fn PillToggle(
     }
 }
 
-/// "Bob known rack:": the opponent's tiles a sim or pre-endgame solve deals them,
+/// "Known rack:": the opponent's tiles a sim or pre-endgame solve deals them,
 /// at first those the record knows from the phonies they took back (the
 /// engine's own tracking), typed over to say otherwise, as for a tile
 /// seen across the board.
@@ -1158,11 +1502,11 @@ fn OpponentRackChip() -> Element {
         label {
             class: if typed { "value-chip rack-chip typed" } else { "value-chip rack-chip" },
             title: "{title}",
-            span { class: "chip-unit", "{name} known rack:" }
+            span { class: "chip-unit", "Known rack:" }
             input {
                 r#type: "text",
                 "aria-label": "Tiles known on {name}'s rack",
-                placeholder: "nothing",
+                placeholder: "-",
                 spellcheck: "false",
                 autocomplete: "off",
                 value: "{shown}",

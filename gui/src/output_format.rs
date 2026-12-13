@@ -84,7 +84,7 @@ impl OutputFile {
                 "Tiles and power tiles (S, J, Q, X, Z and blanks) played"
             }
             OutputFile::Analysis => {
-                "With autosim on, the engine's analysis of the position after the last play"
+                "What the engine is working on in the app, its sim, pre-endgame or endgame, written every few seconds (Analysis, below)"
             }
         }
     }
@@ -125,7 +125,7 @@ impl OutputFile {
             OutputFile::Stats1 | OutputFile::Stats2 => {
                 "{tiles} and {power}, the tiles and power tiles played; {name}, the player"
             }
-            OutputFile::Analysis => "{analysis}, what the engine prints",
+            OutputFile::Analysis => "{analysis}, the engine's best plays",
         }
     }
 

@@ -693,6 +693,28 @@ impl Engine {
         self.call(Request::CancelWordmap).await.map(|_| ())
     }
 
+    /// Builds the lexicon `name` from the word list at `source` (a word a
+    /// line; what follows a line's first word is dropped), in
+    /// `distribution`'s language, with the leaves of the lexicon `leaves`;
+    /// how many words it has.
+    pub async fn import_lexicon(
+        &self,
+        name: &str,
+        distribution: &str,
+        source: &str,
+        leaves: &str,
+    ) -> Result<u64, EngineError> {
+        let reply = self
+            .call(Request::ImportLexicon {
+                name: name.into(),
+                distribution: distribution.into(),
+                source: source.into(),
+                leaves: leaves.into(),
+            })
+            .await?;
+        reply_field(&reply, "words")
+    }
+
     /// The share link to a position (its CGP) or a game (its GCG) in an
     /// English lexicon. A game that starts from a position can't be shared
     /// as a game: its link would lose the start.
@@ -771,6 +793,7 @@ impl Engine {
                 opponent_rack: params.opponent_rack.clone(),
                 moves: params.moves.clone(),
                 keep: params.keep.clone(),
+                adjustments: params.adjustments.clone(),
                 outcomes: None,
                 resume: false,
                 options: params.options.clone(),
@@ -794,6 +817,7 @@ impl Engine {
                 opponent_rack: None,
                 moves: params.moves.clone(),
                 keep: Vec::new(),
+                adjustments: Vec::new(),
                 outcomes: None,
                 resume: false,
                 options: params.options.clone(),
@@ -817,6 +841,7 @@ impl Engine {
                 opponent_rack: None,
                 moves: Vec::new(),
                 keep: Vec::new(),
+                adjustments: Vec::new(),
                 outcomes: None,
                 resume: false,
                 options: params.options.clone(),
@@ -840,6 +865,7 @@ impl Engine {
                 opponent_rack: params.opponent_rack.clone(),
                 moves: params.moves.clone(),
                 keep: Vec::new(),
+                adjustments: Vec::new(),
                 outcomes: params.outcomes,
                 resume: params.resume,
                 options: params.options.clone(),

@@ -5,8 +5,12 @@
 //! its own tab's results (`in_tab`).
 
 use crate::state::{AnalysisKind, AppState, Choice, SimStatus};
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{move_key, GameRecord};
+
+/// Turns in a row that score nothing end the game (src/def/game_defs.h).
+const MAX_SCORELESS_TURNS: u32 = 6;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum EngineTab {
@@ -86,6 +90,18 @@ impl AppState {
         };
         self.put_shown(next);
         self.analysis_tab.set(tab);
+    }
+
+    /// Shows `tab`, as clicking it does: the keyboard goes to its list of
+    /// plays, if it has one, where ↓ takes the first.
+    pub fn open_tab(self, tab: EngineTab) {
+        self.show_tab(tab);
+        spawn_forever(async move {
+            crate::platform::sleep_ms(30).await;
+            document::eval(
+                "document.getElementById('choices-table')?.focus({preventScroll: true});",
+            );
+        });
     }
 
     /// Shows `tab` and its results.
@@ -221,13 +237,17 @@ impl AppState {
 
     /// Whether the game is over at the turn shown, its last: it ended, or
     /// its last play went out with the bag empty, its rack points not yet
-    /// recorded.
+    /// recorded; or six turns in a row scored nothing (MAGPIE's
+    /// MAX_SCORELESS_TURNS).
     pub fn game_over_here(&self) -> bool {
         let at = *self.cursor.read();
-        self.record
-            .read()
-            .as_ref()
-            .is_some_and(|record| (record.ended || record.played_out) && at >= record.event_count())
+        let ended = self.record.read().as_ref().is_some_and(|record| {
+            (record.ended || record.played_out) && at >= record.event_count()
+        });
+        ended
+            || self
+                .position()
+                .is_some_and(|position| position.zero_turns >= MAX_SCORELESS_TURNS)
     }
 
     /// Who went out to end the game at the turn shown, when its last play did.
@@ -265,7 +285,14 @@ impl AppState {
     /// inference, or one that stopped before it had any).
     fn shown_tab_ran(&self) -> bool {
         let tab = *self.analysis_tab.read();
-        if *self.running_tab.read() == Some(tab) || !self.choices.read().is_empty() {
+        if *self.running_tab.read() == Some(tab) {
+            return true;
+        }
+        // A sim of plays whose bonuses changed since is as good as none.
+        if tab == EngineTab::Sim && self.sim_is_stale() {
+            return false;
+        }
+        if !self.choices.read().is_empty() {
             return true;
         }
         tab == EngineTab::Infer && self.inference.read().is_some()
@@ -289,7 +316,13 @@ impl AppState {
         if !self.can_start_tab(tab) {
             return;
         }
-        let Some(key) = self.analysis_key(&format!("{tab:?}")) else {
+        // A sim starts again by itself when its plays' bonuses change.
+        let marks = if tab == EngineTab::Sim {
+            format!("{:?}", self.sim_adjustments())
+        } else {
+            String::new()
+        };
+        let Some(key) = self.analysis_key(&format!("{tab:?}{marks}")) else {
             return;
         };
         if self.auto_started.read().as_ref() == Some(&key) {
@@ -314,6 +347,8 @@ impl AppState {
             self.record.read().as_ref().map(GameRecord::event_count),
             self.distribution.read().is_some(),
             self.running_tab.read().is_some(),
+            self.commit_bonus.read().len(),
+            self.phony_off.read().len(),
         );
     }
 }

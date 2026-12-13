@@ -89,7 +89,9 @@ pub fn pool(base: &[Choice], fresh: Vec<Choice>) -> Vec<Choice> {
 impl AppState {
     /// Whether the choices shown are a sim's, which a continuation adds to.
     pub fn can_continue_sim(&self) -> bool {
-        !self.sim.read().running
+        !self.game_over_here()
+            && !self.sim.read().running
+            && !self.sim_is_stale()
             && self.sim.read().kind == AnalysisKind::Sim
             && !self.sim.read().from_book
             && self
@@ -181,6 +183,7 @@ impl AppState {
             opponent_rack: self.opponent_rack_override(),
             moves,
             keep,
+            adjustments: self.sim_adjustments(),
             inference: Some(settings.sim_infer),
             heat_map: settings.sim_heat_map,
             options: settings.engine_options(AnalysisKind::Sim),
@@ -232,6 +235,7 @@ mod tests {
             win_pct: Some(win),
             sim_equity: Some(win / 10.0),
             rollouts,
+            plain_gap: None,
             plies: vec![PlyStat {
                 score: win / 2.0,
                 bingo: 10.0,

@@ -164,17 +164,38 @@ mod tests {
 }
 
 impl AppState {
-    /// Saves the game shown as a GCG file: a save dialog on desktop (in the
-    /// folder used last), a download on the web.
-    pub fn save_gcg(self) {
+    /// Saves the game shown: over the file it was saved to last (desktop),
+    /// else as a new file. The window's title says it is saved: its `*`
+    /// goes.
+    pub fn save_gcg(mut self) {
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        let Some(path) = self.saved_path.read().clone() else {
+            self.save_gcg_as();
+            return;
+        };
+        match crate::platform::write_text_file(&path, &record.gcg) {
+            Ok(()) => self.saved_game.set(Some(record)),
+            Err(error) => self.report(error),
+        }
+    }
+
+    /// Saves the game shown as a new GCG file: a save dialog on desktop (in
+    /// the folder used last), a download on the web. Save then writes to
+    /// that file.
+    pub fn save_gcg_as(mut self) {
         let Some(record) = self.record.read().clone() else {
             return;
         };
         let name = gcg_file_name(&record.players, crate::platform::now_ms());
         spawn_forever(async move {
-            match crate::platform::save_text_file(&name, "gcg", record.gcg).await {
-                Ok(true) => self.note("Saved the game."),
-                Ok(false) => {}
+            match crate::platform::save_text_file(&name, "gcg", record.gcg.clone()).await {
+                Ok(Some(path)) => {
+                    self.saved_path.set(Some(path));
+                    self.saved_game.set(Some(record));
+                }
+                Ok(None) => {}
                 Err(error) => self.report(error),
             }
         });

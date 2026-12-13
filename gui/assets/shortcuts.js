@@ -1,34 +1,58 @@
-// Keyboard shortcuts (src/shortcuts.rs), Quackle's where it has one. Ctrl or
-// Cmd with a key, anywhere on the page but in a dialog; the page's own use
-// of the key (find, print, a new window) is prevented. Reports the action's
-// name.
-//   installShortcuts({quit}, report): quit, whether Ctrl+Q quits the app
-function installShortcuts(options, report) {
-  const keys = {
-    n: "newGame", o: "open", s: "save", g: "generate", i: "commit", t: "commitTop",
-    p: "pause", r: "drawRack", j: "shuffle", k: "sort", b: "back", f: "forward", home: "first", end: "last",
-    "=": "textLarger", "+": "textLarger", "-": "textSmaller", "0": "textNormal",
-  };
-  if (options.quit) keys.q = "quit";
+// Keyboard shortcuts (src/shortcuts.rs), Quackle's where it has one: a key
+// with Ctrl (or Cmd) or Alt, or a function key, anywhere on the page but in
+// a dialog; the page's own use of the key (find, print, a new window) is
+// prevented. The keys are window.magpieShortcutKeys, "ctrl+n" to "newGame",
+// which the app sets, and sets again when they change (Help ▸ Keyboard
+// shortcuts). Reports the action's name.
+//   installShortcuts(report)
+
+// The key an event is, as src/shortcuts.rs writes keys: Ctrl, Alt and
+// Shift in that order, then the key in lower case, `+` as `=`. With Alt,
+// letters and digits are the keys' own (Option on a Mac types others).
+function shortcutKey(event) {
+  let key = event.key.toLowerCase();
+  const code = event.code || "";
+  if (event.altKey && /^Key[A-Z]$/.test(code)) key = code.slice(3).toLowerCase();
+  if (event.altKey && /^Digit[0-9]$/.test(code)) key = code.slice(5);
+  if (key === "+") key = "=";
+  const parts = [];
+  if (event.ctrlKey || event.metaKey) parts.push("ctrl");
+  if (event.altKey) parts.push("alt");
+  // Shift is part of Ctrl++ on some layouts.
+  if (event.shiftKey && key !== "=") parts.push("shift");
+  parts.push(key);
+  return parts.join("+");
+}
+
+function installShortcuts(report) {
+  // Which the last input was, a pointer or a key, for focus outlines
+  // (main.css): WebKit counts a click on the board as reaching it by the
+  // keyboard, once its typing arrow is gone.
+  window.addEventListener("pointerdown", () => {
+    document.documentElement.dataset.input = "pointer";
+  }, true);
+  window.addEventListener("keydown", () => {
+    document.documentElement.dataset.input = "keys";
+  }, true);
   window.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.altKey || document.querySelector(".dialog")) return;
+    if (event.defaultPrevented || document.querySelector(".dialog")) return;
     const target = event.target;
     const typing = target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable]");
     const key = event.key.toLowerCase();
     // Shift+Enter or Ctrl+Enter commits, as on Quackle's board; a text
     // area keeps its own.
-    if (key === "enter" && (event.shiftKey || event.ctrlKey || event.metaKey)) {
+    if (key === "enter" && !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey)) {
       if (target instanceof HTMLElement && target.matches("textarea")) return;
       event.preventDefault();
       report("commit");
       return;
     }
-    if (!(event.ctrlKey || event.metaKey)) return;
-    // Shift is part of Ctrl++ on some layouts; no other shortcut takes it.
-    if (event.shiftKey && key !== "+") return;
-    const action = keys[key];
+    if (["control", "alt", "shift", "meta"].includes(key)) return;
+    const keys = window.magpieShortcutKeys || {};
+    const action = keys[shortcutKey(event)];
     if (!action) return;
-    // Ctrl+Home and Ctrl+End move within text being typed.
+    // Ctrl+Home and Ctrl+End move within text being typed; Alt+arrows
+    // move a rack tile.
     if (typing && (key === "home" || key === "end")) return;
     event.preventDefault();
     event.stopPropagation();

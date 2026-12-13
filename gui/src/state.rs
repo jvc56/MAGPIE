@@ -13,7 +13,7 @@ use magpie_client::types::{
     join_letters, move_key, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest,
     AnalysisSnapshot, ChallengeRule, Distribution, EndgameLine, EndgameMove, EndgameParams,
     EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams, Inference,
-    LexiconInfo, Move, MoveKey, PegParams, PlyStat, Position, SimParams,
+    LexiconInfo, Move, MoveKey, MoveKind, PegParams, PlyStat, Position, SimAdjustment, SimParams,
 };
 use magpie_client::{AnalysisHandle, Engine};
 use serde::{Deserialize, Serialize};
@@ -25,11 +25,9 @@ pub enum Tab {
     /// The engine's tabs (Moves, Sim, Infer, Solve) at the turn shown, with
     /// the settings under them.
     Engine,
-    /// The game's analysis: each turn graded (Analyze game).
-    Analysis,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
     NewGame,
     OpenGcg,
@@ -49,8 +47,8 @@ pub enum Dialog {
     FollowWoogles,
     /// The positions a file or paste of several CGPs holds, to open one.
     Positions(Vec<String>),
-    /// A play being committed that forms a phony: was it challenged off,
-    /// or did it stay? Asked every time.
+    /// A play forming a phony, being listed in Moves or committed: was it
+    /// challenged off, or did it stay? Asked once for each play and turn.
     Phony(PhonyCommit),
 }
 
@@ -65,14 +63,31 @@ pub struct PegLinePreview {
     pub through: usize,
 }
 
-/// A play forming a phony, being committed (Dialog::Phony).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A play forming a phony, being listed in Moves or committed
+/// (Dialog::Phony).
+#[derive(Clone, Debug, PartialEq)]
 pub struct PhonyCommit {
     /// The play in the engine's notation, and as shown.
     pub ucgi: String,
     pub text: String,
     /// The words it forms that the lexicon lacks.
     pub words: Vec<String>,
+    /// Where Moves lists it, when it is being listed; `None` when it is
+    /// being committed.
+    pub listing: Option<PhonyListing>,
+}
+
+/// Where a phony goes in the Moves tab's list: at `rank` when it stays,
+/// and when it is challenged off, at `off_rank`, below the pass it acts
+/// as, with the pass's equity and leave.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PhonyListing {
+    pub mv: Move,
+    pub rank: usize,
+    pub off_rank: usize,
+    pub pass: Option<Move>,
+    /// The move as typed, to select it by once listed.
+    pub typed: String,
 }
 
 impl Dialog {
@@ -143,7 +158,7 @@ impl SettingsSection {
             SettingsSection::Endgame => "Endgame",
             SettingsSection::Solver => "Solver",
             SettingsSection::Peg => "PEG",
-            SettingsSection::Analyze => "Analyze",
+            SettingsSection::Analyze => "Analysis",
             SettingsSection::Annotation => "Annotation",
             SettingsSection::Session => "Session",
         }
@@ -172,9 +187,11 @@ impl SettingsSection {
             SettingsSection::Endgame => "The Endgame tab, with the bag empty.",
             SettingsSection::Solver => "What the endgame and pre-endgame solvers share.",
             SettingsSection::Peg => "The PEG tab, with 1 to 4 tiles in the bag.",
-            SettingsSection::Analyze => "Going through a game's turns, and Analyze game.",
+            SettingsSection::Analyze => {
+                "Going through a game's turns, and Analyze game: whose moves, how long a turn, and how it grades them."
+            }
             SettingsSection::Annotation => {
-                "Watch a GCG as a game is entered, and write WatchGCG's files for a broadcast each time it changes."
+                "Write WatchGCG's files, a picture of the board and the engine's analysis for a broadcast, as a game is entered."
             }
             SettingsSection::Session => "The app itself, and how much of the computer the engine uses.",
         }
@@ -192,6 +209,11 @@ pub struct Choice {
     pub win_pct: Option<f64>,
     pub sim_equity: Option<f64>,
     pub rollouts: u64,
+    /// A finished sim's gap from the best play by plain static equity (no
+    /// PAT or dynamic leaves), in points, which marks a play that sims best
+    /// though it looked worse.
+    #[serde(default)]
+    pub plain_gap: Option<f64>,
     /// A sim's statistics for each ply after the play: the mean score and
     /// bingo chance of whoever moves then.
     #[serde(default)]
@@ -306,6 +328,9 @@ pub struct SimStatus {
     pub infers: bool,
     /// A sim at the first move answered from the opening book (D20).
     pub from_book: bool,
+    /// The challenge bonuses and challenged-off phonies a sim's plays were
+    /// simmed with: when the Moves tab's marks differ, the sim is stale.
+    pub adjustments: Vec<SimAdjustment>,
 }
 
 /// The color theme (D39).
@@ -419,6 +444,25 @@ pub struct Settings {
     pub hide_spoilers: bool,
     pub auto_analyze: crate::review::AutoAnalyze,
     pub review_seconds: u64,
+    /// Analyze game's other settings (Settings ▸ Analysis): whose moves
+    /// (`None`: both players'), its time for a sim with RLAMC, a
+    /// pre-endgame and an endgame,
+    /// up to how many tiles in the bag it solves a pre-endgame exactly
+    /// rather than simulating it (the engine's -apegmaxbag), whether it
+    /// grades endgames on spread lost or only on the result (-aegspread),
+    /// when its sims use RLAMC (-arlamcbag), and whether it sizes mistakes
+    /// small, medium and large (-mistakes).
+    pub analysis_player: Option<usize>,
+    /// The time for a sim with RLAMC, which `review_seconds` is too short
+    /// for.
+    pub analysis_rlamc_seconds: u64,
+    pub analysis_peg_seconds: u64,
+    pub analysis_endgame_seconds: u64,
+    pub analysis_peg_max_bag: u32,
+    pub analysis_endgame_spread: bool,
+    pub analysis_rlamc: crate::game_analysis::AnalysisRlamc,
+    pub analysis_rlamc_bag: u32,
+    pub analysis_sized: bool,
     pub players: [String; 2],
     /// Whether empty premium squares say TW, DW, TL and DL, or show only
     /// their color.
@@ -454,14 +498,15 @@ pub struct Settings {
     pub history_text_size: u32,
     /// The size of the Engine tab's text, in percent.
     pub engine_text_size: u32,
-    /// The size of the Analysis tab's text, in percent.
-    pub analysis_text_size: u32,
     /// The size of the unseen tiles' letters, in percent of their first.
     pub unseen_text_size: u32,
     /// Annotation mode's (annotation.rs).
     pub annotation: AnnotationSettings,
     /// Colors of your own, by part (`ColorSlot::key`), as `#rrggbb`.
     pub colors: std::collections::BTreeMap<String, String>,
+    /// Keys of your own for the shortcuts, by action (shortcuts.rs), as
+    /// "Ctrl+N"; empty for none. An action not here has its default.
+    pub shortcuts: std::collections::BTreeMap<String, String>,
     pub tile_style: crate::appearance::TileStyle,
     /// The size of the tiles' letters, in percent of their first.
     pub tile_text_size: u32,
@@ -474,9 +519,21 @@ pub struct Settings {
     /// The unseen tiles' typeface, and whether they are bold.
     pub unseen_font: crate::appearance::UnseenFont,
     pub unseen_bold: bool,
+    /// Which side of the board the unseen tiles' strip is on, and how the
+    /// tiles show in it.
+    pub unseen_side: crate::appearance::UnseenSide,
+    pub unseen_view: crate::appearance::UnseenView,
+    /// The strip's height above or below the board, and its width beside
+    /// it, in pixels, as its divider was dragged; 0 for as big as its
+    /// tiles (to at most 40% of the board's panel), until it is dragged.
+    pub unseen_height: u32,
+    pub unseen_width: u32,
     /// The points the +bonus button beside Commit gives a play challenged
     /// off unsuccessfully (MAGPIE's -cb).
     pub challenge_bonus: u32,
+    /// When clicking a played tile shows the definitions of the words
+    /// through it, for a lexicon with definitions (definitions.rs).
+    pub show_definitions: crate::definitions::ShowDefinitions,
     /// The sim's other settings (SETTINGS.md): its iteration limit (0: none),
     /// the confidence it stops at (-scondition), each play's least
     /// iterations (-minplayiterations), whether it infers first (-sinfer),
@@ -592,7 +649,7 @@ impl Default for RlamcLevel {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 3;
+pub const SETTINGS_VERSION: u32 = 7;
 
 impl Settings {
     /// Settings saved by an older version, brought up to date: version 1
@@ -600,7 +657,8 @@ impl Settings {
     /// version 2 gives the pre-endgame solver no time limit, where the old
     /// default was 60 seconds; version 3 solves endgames 8 moves deep,
     /// where the old default was 25, and drops the score box's own color,
-    /// now its player's.
+    /// now its player's; version 4 draws tiles flat, where the old default
+    /// was raised.
     pub fn upgraded(mut self) -> Settings {
         if self.version < 1 && self.num_plays == 15 {
             self.num_plays = 300;
@@ -614,22 +672,53 @@ impl Settings {
             }
             self.colors.remove("scoreOutline");
         }
+        if self.version < 4 && self.tile_style == crate::appearance::TileStyle::Raised {
+            self.tile_style = crate::appearance::TileStyle::Flat;
+        }
+        // Blanks' default mark went from color only to a thin circle.
+        if self.version < 6 && self.blank_mark == crate::appearance::BlankMark::ColorOnly {
+            self.blank_mark = crate::appearance::BlankMark::ThinCircle;
+        }
+        // Column spacing's default went from 12 px to 8.
+        if self.version < 5 && self.column_spacing == 12 {
+            self.column_spacing = DEFAULT_COLUMN_SPACING;
+        }
+        // Analyze game's pre-endgame and endgame times went from 60 and 30
+        // seconds to 10 and 5 minutes.
+        if self.version < 7 {
+            if self.analysis_peg_seconds == 60 {
+                self.analysis_peg_seconds = 600;
+            }
+            if self.analysis_endgame_seconds == 30 {
+                self.analysis_endgame_seconds = 300;
+            }
+        }
         self.version = SETTINGS_VERSION;
         self
     }
 }
 
-/// Annotation mode (desktop): the GCG it watches, and the files it writes
-/// each time the GCG changes, as WatchGCG writes them. An output's path is
-/// in `folder` unless it is absolute; an empty path writes nothing.
+/// Which game annotation mode writes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Publish {
+    /// The game in the app, each time a move is committed.
+    #[default]
+    Commit,
+    /// The game as last saved to its file.
+    Save,
+}
+
+/// Annotation mode (desktop): the files it writes each time the game
+/// changes, as WatchGCG writes them, the engine's analysis, and a picture
+/// of the board. An output's path is in `folder` unless it is absolute; an
+/// empty path writes nothing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AnnotationSettings {
     /// Whether annotation mode is on: it writes the game open in the app
     /// each time it changes.
     pub on: bool,
-    /// WatchGCG's definitions CSV: `WORD[symbols],"definition"` lines.
-    pub definitions: String,
     /// Where the outputs go, with the game's GCG (`game.gcg`): the app's own
     /// annotation folder when empty.
     pub folder: String,
@@ -648,18 +737,21 @@ pub struct AnnotationSettings {
     pub blank2: String,
     pub stats1: String,
     pub stats2: String,
-    /// The engine's analysis of the position after the last move.
+    /// What the engine is working on in the app, its sim, pre-endgame or
+    /// endgame, written every `analysis_seconds`.
     pub analysis: String,
-    /// The folder of `board.jpg` and a picture of each tile, for the board
-    /// image saved beside the GCG; none when empty.
-    pub image_folder: String,
-    pub tile_start_x: i64,
-    pub tile_start_y: i64,
-    pub tile_spacing: i64,
-    pub board_scale: f64,
-    pub tile_scale: f64,
-    /// Analyze each new position (WatchGCG's autosim).
-    pub autosim: bool,
+    pub analysis_seconds: u64,
+    /// Which game the outputs show: each move as it is committed, or the
+    /// game as last saved.
+    pub publish: Publish,
+    /// The board image's file, a PNG or (named `.jpg`) a JPEG; none when
+    /// empty. Its width in pixels.
+    pub image: String,
+    pub image_size: u32,
+    /// Whether the image has a look of its own (`image_look`), or the
+    /// board's in the app.
+    pub image_own_look: bool,
+    pub image_look: crate::appearance::BoardLook,
     /// The format each file is written in, by `OutputFile::key`, where it
     /// isn't the default (output_format.rs).
     pub formats: std::collections::BTreeMap<String, String>,
@@ -669,7 +761,6 @@ impl Default for AnnotationSettings {
     fn default() -> Self {
         AnnotationSettings {
             on: false,
-            definitions: String::new(),
             folder: String::new(),
             australian: false,
             score: "score.txt".into(),
@@ -683,13 +774,12 @@ impl Default for AnnotationSettings {
             stats1: "stats1.txt".into(),
             stats2: "stats2.txt".into(),
             analysis: "analysis.txt".into(),
-            image_folder: String::new(),
-            tile_start_x: 50,
-            tile_start_y: 50,
-            tile_spacing: 50,
-            board_scale: 1.0,
-            tile_scale: 1.0,
-            autosim: false,
+            analysis_seconds: 2,
+            publish: Publish::Commit,
+            image: "board.png".into(),
+            image_size: 1000,
+            image_own_look: false,
+            image_look: crate::appearance::BoardLook::default(),
             formats: std::collections::BTreeMap::new(),
         }
     }
@@ -715,6 +805,15 @@ impl Default for Settings {
             hide_spoilers: false,
             auto_analyze: crate::review::AutoAnalyze::Off,
             review_seconds: 10,
+            analysis_player: None,
+            analysis_rlamc_seconds: 300,
+            analysis_peg_seconds: 600,
+            analysis_endgame_seconds: 300,
+            analysis_peg_max_bag: 1,
+            analysis_endgame_spread: false,
+            analysis_rlamc: crate::game_analysis::AnalysisRlamc::Late,
+            analysis_rlamc_bag: 14,
+            analysis_sized: true,
             players: ["Player 1".into(), "Player 2".into()],
             premium_labels: true,
             tile_owner: TileOwner::None,
@@ -728,18 +827,23 @@ impl Default for Settings {
             note_height: 0,
             history_text_size: 100,
             engine_text_size: 100,
-            analysis_text_size: 100,
             unseen_text_size: 100,
             annotation: AnnotationSettings::default(),
             colors: std::collections::BTreeMap::new(),
             tile_style: crate::appearance::TileStyle::default(),
+            shortcuts: std::collections::BTreeMap::new(),
             tile_text_size: 100,
             rack_size: 100,
             blank_lowercase: true,
             blank_mark: crate::appearance::BlankMark::default(),
             unseen_font: crate::appearance::UnseenFont::default(),
             unseen_bold: false,
+            unseen_side: crate::appearance::UnseenSide::default(),
+            unseen_view: crate::appearance::UnseenView::default(),
+            unseen_height: 0,
+            unseen_width: 0,
             challenge_bonus: 5,
+            show_definitions: crate::definitions::ShowDefinitions::GameOver,
             sim_iterations: 0,
             sim_confidence: 99.0,
             sim_min_iterations: 500,
@@ -790,6 +894,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             win_pct: Some(play.win_pct),
             sim_equity: Some(play.sim_equity),
             rollouts: play.rollouts,
+            plain_gap: play.plain_static_gap,
             plies: play.plies.clone(),
             endgame: None,
             peg: None,
@@ -802,6 +907,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             win_pct: play.win_pct,
             sim_equity: None,
             rollouts: 0,
+            plain_gap: None,
             plies: Vec::new(),
             endgame: None,
             peg: Some(PegChoice {
@@ -834,6 +940,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         win_pct: None,
                         sim_equity: None,
                         rollouts: 0,
+                        plain_gap: None,
                         plies: Vec::new(),
                         endgame: Some(EndgameChoice::from_line(line)),
                         peg: None,
@@ -851,6 +958,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         win_pct: None,
                         sim_equity: None,
                         rollouts: 0,
+                        plain_gap: None,
                         plies: Vec::new(),
                         endgame: Some(EndgameChoice::from_line(line)),
                         peg: None,
@@ -864,7 +972,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
 
 /// The room between the analysis tables' columns at first, and the choices
 /// of it, in pixels.
-pub const DEFAULT_COLUMN_SPACING: u32 = 12;
+pub const DEFAULT_COLUMN_SPACING: u32 = 8;
 pub const COLUMN_SPACINGS: [u32; 7] = [4, 8, 12, 16, 24, 32, 48];
 
 /// The least and most text sizes of the History, Engine and Analysis tabs,
@@ -894,7 +1002,6 @@ impl Settings {
         match tab {
             Tab::History => self.history_text_size,
             Tab::Engine => self.engine_text_size,
-            Tab::Analysis => self.analysis_text_size,
         }
     }
 
@@ -905,7 +1012,6 @@ impl Settings {
         match tab {
             Tab::History => self.history_text_size = size,
             Tab::Engine => self.engine_text_size = size,
-            Tab::Analysis => self.analysis_text_size = size,
         }
     }
 
@@ -1101,7 +1207,8 @@ fn number(value: f64) -> String {
 pub struct AppState {
     pub engine: Signal<Option<Engine>>,
     pub engine_error: Signal<Option<String>>,
-    /// Errors, warnings and notes, shown as toasts (toasts.rs).
+    /// Errors, warnings and notes, each shown in a message box in turn
+    /// (toasts.rs).
     pub toasts: Signal<Vec<crate::toasts::Toast>>,
     /// A newer release with this platform's package (D37, desktop).
     pub update: Signal<Option<crate::update::Update>>,
@@ -1175,6 +1282,9 @@ pub struct AppState {
     /// The phony words typed moves form, by `phony_key`: a phony is listed
     /// like any move, marked `*`.
     pub phonies: Signal<std::collections::HashMap<String, Vec<String>>>,
+    /// The phonies among those that were challenged off, by `phony_key`:
+    /// each is a candidate that acts as a pass whose tiles the opponent saw.
+    pub phony_off: Signal<std::collections::HashSet<String>>,
     /// Analyze game, while it runs.
     pub review: Signal<Option<crate::review::ReviewProgress>>,
     /// Analyze game's turns: queued, running and failed (game_analysis.rs),
@@ -1183,7 +1293,11 @@ pub struct AppState {
     pub review_handle: Signal<Option<Rc<AnalysisHandle>>>,
     pub sim: Signal<SimStatus>,
     pub settings: Signal<Settings>,
+    /// The tab picked last: the one Ctrl+= and Ctrl+− size.
     pub tab: Signal<Tab>,
+    /// The tabs, the one picked most recently first: each box of tabs
+    /// shows the first of its own (layout.rs).
+    pub tab_order: Signal<[Tab; 2]>,
     pub dialog: Signal<Option<Dialog>>,
     pub shuffle_seed: Signal<u64>,
     /// The order the rack's tiles are shown in, which shuffling, sorting
@@ -1202,8 +1316,15 @@ pub struct AppState {
     /// attempt failed.
     pub gcg_log: Signal<Vec<String>>,
     pub gcg_error: Signal<Option<String>>,
-    /// Games the app showed before (library.rs).
-    pub recent: Signal<Vec<crate::library::RecentGame>>,
+    /// The file the game shown was saved to, which Save writes over
+    /// (desktop); another game forgets it.
+    pub saved_path: Signal<Option<String>>,
+    /// The game shown as it was last saved, or as it came (opened, new or
+    /// followed): the window's title marks the game unsaved while the
+    /// record differs, and annotation mode publishing on save writes it.
+    pub saved_game: Signal<Option<GameRecord>>,
+    /// The definitions shown beside a clicked square (definitions.rs).
+    pub definitions_shown: Signal<Option<crate::definitions::ShownDefinitions>>,
     /// An endgame line shown on the board through some of its moves: the
     /// line's first move (`ucgi`) and how many moves.
     pub line_preview: Signal<Option<(String, usize)>>,
@@ -1218,8 +1339,8 @@ pub struct AppState {
     /// sim the engine's heat maps are for.
     pub heat_map: Signal<Option<(String, magpie_client::types::HeatMap)>>,
     pub heat_source: Signal<Option<String>>,
-    /// Whether an opening book is being imported (lexicons.rs).
-    pub book_import: Signal<bool>,
+    /// Whether a word list is being imported as a lexicon (lexicons.rs).
+    pub lexicon_import: Signal<bool>,
     /// The position being edited, if any (editor.rs).
     /// Who played the tiles of an edited position's start, which its CGP
     /// can't say.
@@ -1239,6 +1360,25 @@ const MOST_MOVES: u32 = 1000;
 const EVERY_MOVE: u32 = 100_000;
 
 impl AppState {
+    /// Shows `tab` in its box, and makes it the tab text sizes apply to.
+    pub fn select_tab(mut self, tab: Tab) {
+        if *self.tab.peek() != tab {
+            self.tab.set(tab);
+        }
+        let order = *self.tab_order.peek();
+        if order[0] != tab {
+            let mut next = [tab; 2];
+            let mut at = 1;
+            for each in order {
+                if each != tab && at < next.len() {
+                    next[at] = each;
+                    at += 1;
+                }
+            }
+            self.tab_order.set(next);
+        }
+    }
+
     pub fn new() -> AppState {
         AppState {
             engine: Signal::new(None),
@@ -1271,6 +1411,7 @@ impl AppState {
             typed_racks: Signal::new(std::collections::HashMap::new()),
             opponent_racks: Signal::new(std::collections::HashMap::new()),
             phonies: Signal::new(std::collections::HashMap::new()),
+            phony_off: Signal::new(std::collections::HashSet::new()),
             running_tab: Signal::new(None),
             analysis: Signal::new(None),
             analysis_key: Signal::new(None),
@@ -1278,13 +1419,15 @@ impl AppState {
             sim_target: Signal::new(None),
             gcg_log: Signal::new(crate::diagnostics::load_gcg_log()),
             gcg_error: Signal::new(None),
-            recent: Signal::new(crate::library::load_recent()),
+            saved_path: Signal::new(None),
+            saved_game: Signal::new(None),
+            definitions_shown: Signal::new(None),
             line_preview: Signal::new(None),
             peg_line: Signal::new(None),
             infer_sort: Signal::new((crate::components::choices::InferSort::Kept, true)),
             heat_map: Signal::new(None),
             heat_source: Signal::new(None),
-            book_import: Signal::new(false),
+            lexicon_import: Signal::new(false),
             start_owners: Signal::new(None),
             annotation: Signal::new(Default::default()),
             live: Signal::new(Default::default()),
@@ -1298,6 +1441,7 @@ impl AppState {
             sim: Signal::new(SimStatus::default()),
             settings: Signal::new(crate::persist::load_settings()),
             tab: Signal::new(Tab::Engine),
+            tab_order: Signal::new([Tab::Engine, Tab::History]),
             dialog: Signal::new(None),
             shuffle_seed: Signal::new(0),
             rack_order: Signal::new(Vec::new()),
@@ -1451,9 +1595,31 @@ impl AppState {
 
     /// Shows another game, from the game followed or watched as well.
     pub(crate) fn show_record_fresh(mut self, record: GameRecord, cursor: usize) {
-        self.remember_recent();
         self.start_owners.set(None);
+        self.saved_path.set(None);
         self.set_record(record, cursor);
+        let shown = self.record.peek().clone();
+        self.saved_game.set(shown);
+    }
+
+    /// Whether the game shown has changes since it was saved, or came.
+    pub fn unsaved(&self) -> bool {
+        match (self.record.read().as_ref(), self.saved_game.read().as_ref()) {
+            (Some(record), Some(saved)) => record.gcg != saved.gcg,
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+
+    /// The window's title: the players, with `*` after while the game has
+    /// changes not saved.
+    pub fn window_title(&self) -> String {
+        let record = self.record.read();
+        let Some(record) = record.as_ref() else {
+            return "MAGPIE".into();
+        };
+        let mark = if self.unsaved() { "*" } else { "" };
+        format!("{} vs {}{mark}", record.players[0], record.players[1])
     }
 
     /// Shows `record` at `cursor`; a change to the game shown keeps what it
@@ -1535,7 +1701,17 @@ impl AppState {
         spawn_forever(async move {
             let players = [settings.players[0].as_str(), settings.players[1].as_str()];
             match engine.new_game(&settings.lexicon, players).await {
-                Ok(record) => self.show_new_record(record, 0),
+                Ok(record) => {
+                    // Every new game's start is the same position: what
+                    // was typed at an earlier game's start isn't this one's.
+                    if let Some(start) = record.positions.first() {
+                        let key = format!("{}|{}", record.lexicon, start.cgp);
+                        self.typed_racks.write().remove(&key);
+                        self.opponent_racks.write().remove(&key);
+                    }
+                    self.show_new_record(record, 0);
+                    self.focus_rack_box();
+                }
                 Err(error) => self.report(error),
             }
             self.busy.set(false);
@@ -1749,6 +1925,7 @@ impl AppState {
                             win_pct: None,
                             sim_equity: None,
                             rollouts: 0,
+                            plain_gap: None,
                             plies: Vec::new(),
                             endgame: None,
                             peg: None,
@@ -1763,7 +1940,7 @@ impl AppState {
                             self.save_analysis(key);
                         }
                     });
-                    self.tab.set(Tab::Engine);
+                    self.select_tab(Tab::Engine);
                 }
                 Err(error) => self.report(error),
             }
@@ -1799,6 +1976,7 @@ impl AppState {
                             win_pct: None,
                             sim_equity: None,
                             rollouts: 0,
+                            plain_gap: None,
                             plies: Vec::new(),
                             endgame: None,
                             peg: None,
@@ -1823,9 +2001,22 @@ impl AppState {
 
     /// A new sim of the best plays, with the moves `keep` (engine notation)
     /// among them and never pruned.
-    pub fn simulate_keeping(self, keep: Vec<String>) {
+    pub fn simulate_keeping(self, mut keep: Vec<String>) {
+        // The game over, there is nothing to sim; the buttons and keys that
+        // sim are off then, and this is the last word.
+        if self.game_over_here() {
+            return;
+        }
         let rack = self.rack.read().clone();
         let settings = self.settings.read().clone();
+        // Plays with a challenge bonus or challenged off are simmed as such,
+        // whether or not they rank among the plays generated.
+        let adjustments = self.sim_adjustments();
+        for adjustment in &adjustments {
+            if !keep.contains(&adjustment.mv) {
+                keep.push(adjustment.mv.clone());
+            }
+        }
         let params = SimParams {
             plies: settings.plies,
             iterations: settings.sim_iterations,
@@ -1837,6 +2028,7 @@ impl AppState {
             played: self.played().map(|played| played.text),
             opponent_rack: self.opponent_rack_override(),
             keep,
+            adjustments,
             time_limit_includes_inference: true,
             heat_map: settings.sim_heat_map,
             options: settings.engine_options(AnalysisKind::Sim),
@@ -1896,6 +2088,9 @@ impl AppState {
     /// Solves the pre-endgame at the cursor over `moves` alone (UCGI), or
     /// every play when empty.
     pub fn solve_pre_endgame_over(self, moves: Vec<String>) {
+        if self.game_over_here() {
+            return;
+        }
         let rack = self.rack.read().clone();
         let settings = self.settings.read().clone();
         let params = PegParams {
@@ -1948,6 +2143,9 @@ impl AppState {
     /// Solves the endgame at the cursor over `moves` alone (UCGI), or every
     /// play when empty.
     pub fn solve_endgame_over(self, moves: Vec<String>) {
+        if self.game_over_here() {
+            return;
+        }
         let rack = self.rack.read().clone();
         let settings = self.settings.read().clone();
         let params = EndgameParams {
@@ -2009,14 +2207,19 @@ impl AppState {
         };
         let infers =
             matches!(&request, AnalysisRequest::Sim(params) if params.inference == Some(true));
+        let adjustments = match &request {
+            AnalysisRequest::Sim(params) => params.adjustments.clone(),
+            _ => Vec::new(),
+        };
         self.sim.set(SimStatus {
             kind,
             running: true,
             limit_seconds,
             infers,
+            adjustments,
             ..SimStatus::default()
         });
-        self.tab.set(Tab::Engine);
+        self.select_tab(Tab::Engine);
         Some(handle)
     }
 
@@ -2078,6 +2281,18 @@ impl AppState {
                 self.inference.set(Some(inference.clone()));
             }
             self.sim.write().seconds = snapshot.seconds;
+        }
+        // A sim that inferred first carries its inference, which the Infer
+        // tab then shows instead of inferring again.
+        if let (false, Some(inference)) = (
+            inferring,
+            snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.inference.as_ref()),
+        ) {
+            if self.inference.peek().as_ref() != Some(inference) {
+                self.inference.set(Some(inference.clone()));
+            }
         }
         if let (false, Some(snapshot)) = (inferring, snapshot) {
             let selected_move = self.selected.read().and_then(|index| {
@@ -2273,71 +2488,120 @@ impl AppState {
             };
             // A move the rack has is among every move; a phony isn't, and
             // ranks below the moves with more equity.
-            let listed = match moves.iter().position(|mv| mv.key() == move_key) {
-                Some(index) => Some((index + 1, moves[index].clone(), Vec::new())),
-                None => typed.ok().map(|typed| {
-                    let rank = 1 + moves
-                        .iter()
-                        .filter(|mv| mv.equity > typed.mv.equity)
-                        .count();
-                    (rank, typed.mv, typed.phonies)
-                }),
-            };
-            let Some((rank, mv, phonies)) = listed else {
-                self.report_about(
-                    crate::toasts::ToastTag::TypedMove,
-                    format!("{text} isn't a move this rack can make."),
-                );
+            if let Some(index) = moves.iter().position(|mv| mv.key() == move_key) {
+                self.list_move(moves[index].clone(), index + 1, false, &text);
                 return;
+            }
+            let typed = match typed {
+                Ok(typed) => typed,
+                Err(_) => {
+                    self.report_about(
+                        crate::toasts::ToastTag::TypedMove,
+                        format!("{text} isn't a move this rack can make."),
+                    );
+                    return;
+                }
             };
-            let listed_key = mv.key();
-            if !phonies.is_empty() {
-                if let Some(key) = self.phony_key(&mv.ucgi) {
-                    self.phonies.write().insert(key, phonies.clone());
-                }
-                self.warn(format!(
-                    "{} forms a phony: {}.",
-                    mv.text,
-                    phonies.join(", ")
-                ));
+            // A phony ranks below the moves with more equity; challenged
+            // off, below the pass it acts as. Which it was is asked first.
+            let rank = 1 + moves
+                .iter()
+                .filter(|mv| mv.equity > typed.mv.equity)
+                .count();
+            let pass_index = moves.iter().position(|mv| mv.kind == MoveKind::Pass);
+            let listing = PhonyListing {
+                mv: typed.mv.clone(),
+                rank,
+                off_rank: pass_index.map_or(moves.len() + 1, |index| index + 2),
+                pass: pass_index.map(|index| moves[index].clone()),
+                typed: text.clone(),
+            };
+            let phony = PhonyCommit {
+                ucgi: typed.mv.ucgi.clone(),
+                text: typed.mv.text.clone(),
+                words: typed.phonies,
+                listing: Some(listing),
+            };
+            // Asked once: listed again, it is as it was told.
+            if self.is_phony(&phony.ucgi) {
+                let challenged_off = self.is_challenged_off(&phony.ucgi);
+                self.decide_phony(phony, challenged_off);
+                return;
             }
-            self.in_tab(EngineTab::Moves, || {
-                let mut choices = self.choices.write();
-                if !choices.iter().any(|choice| choice.mv.key() == listed_key) {
-                    // A phony isn't among the moves ranked: those below it
-                    // move down one.
-                    if !phonies.is_empty() {
-                        for choice in choices.iter_mut() {
-                            if let Some(below) =
-                                choice.rank.as_mut().filter(|below| **below >= rank)
-                            {
-                                *below += 1;
-                            }
-                        }
-                    }
-                    choices.push(Choice {
-                        mv,
-                        rank: Some(rank),
-                        win_pct: None,
-                        sim_equity: None,
-                        rollouts: 0,
-                        plies: Vec::new(),
-                        endgame: None,
-                        peg: None,
-                    });
-                    choices.sort_by_key(|choice| choice.rank.unwrap_or(usize::MAX));
-                }
-            });
-            if let Some(key) = self.analysis_key(crate::review::GENERATE_SLOT) {
-                self.in_tab(EngineTab::Moves, || self.save_analysis(key));
-            }
-            self.select_move(&listed_key, &text);
+            self.dialog.set(Some(Dialog::Phony(phony)));
         });
+    }
+
+    /// Lists `mv` in the Moves tab at `rank`, and selects it. A move the
+    /// ranking lacks (a phony) moves those at its rank and below down one.
+    fn list_move(mut self, mv: Move, rank: usize, unranked: bool, typed: &str) {
+        let listed_key = mv.key();
+        self.in_tab(EngineTab::Moves, || {
+            let mut choices = self.choices.write();
+            if choices.iter().any(|choice| choice.mv.key() == listed_key) {
+                return;
+            }
+            if unranked {
+                for choice in choices.iter_mut() {
+                    if let Some(below) = choice.rank.as_mut().filter(|below| **below >= rank) {
+                        *below += 1;
+                    }
+                }
+            }
+            choices.push(Choice {
+                mv,
+                rank: Some(rank),
+                win_pct: None,
+                sim_equity: None,
+                rollouts: 0,
+                plain_gap: None,
+                plies: Vec::new(),
+                endgame: None,
+                peg: None,
+            });
+            choices.sort_by_key(|choice| choice.rank.unwrap_or(usize::MAX));
+        });
+        if let Some(key) = self.analysis_key(crate::review::GENERATE_SLOT) {
+            self.in_tab(EngineTab::Moves, || self.save_analysis(key));
+        }
+        self.select_move(&listed_key, typed);
+    }
+
+    /// Records what the Phony dialog was told of `phony`: whether it was
+    /// challenged off. Then lists it in Moves (challenged off, as the pass
+    /// it acts as: no score, and the pass's equity and leave), or commits
+    /// it.
+    pub fn decide_phony(mut self, phony: PhonyCommit, challenged_off: bool) {
+        if let Some(key) = self.phony_key(&phony.ucgi) {
+            self.phonies
+                .write()
+                .insert(key.clone(), phony.words.clone());
+            if challenged_off {
+                self.phony_off.write().insert(key);
+            } else {
+                self.phony_off.write().remove(&key);
+            }
+        }
+        let Some(listing) = phony.listing else {
+            self.commit_move_as(phony.ucgi, challenged_off);
+            return;
+        };
+        if !challenged_off {
+            self.list_move(listing.mv, listing.rank, true, &listing.typed);
+            return;
+        }
+        let mut mv = listing.mv;
+        mv.score = 0;
+        if let Some(pass) = listing.pass {
+            mv.equity = pass.equity;
+            mv.leave = pass.leave;
+        }
+        self.list_move(mv, listing.off_rank, true, &listing.typed);
     }
 
     /// Where `phonies` keeps a move of the turn shown: the lexicon, the
     /// position and the move.
-    fn phony_key(&self, ucgi: &str) -> Option<String> {
+    pub(crate) fn phony_key(&self, ucgi: &str) -> Option<String> {
         let record = self.record.peek();
         let record = record.as_ref()?;
         let cgp = &record.positions.get(*self.cursor.peek())?.cgp;
@@ -2351,6 +2615,31 @@ impl AppState {
             && self
                 .phony_key(ucgi)
                 .is_some_and(|key| phonies.contains_key(&key))
+    }
+
+    /// Whether a phony of the turn shown was challenged off: a candidate
+    /// that acts as a pass whose tiles the opponent saw.
+    pub fn is_challenged_off(&self, ucgi: &str) -> bool {
+        let off = self.phony_off.read();
+        !off.is_empty() && self.phony_key(ucgi).is_some_and(|key| off.contains(&key))
+    }
+
+    /// The phonies of the turn shown that were challenged off, in the
+    /// engine's notation.
+    pub fn challenged_off_plays(&self) -> Vec<String> {
+        let off = self.phony_off.read();
+        if off.is_empty() {
+            return Vec::new();
+        }
+        let Some(prefix) = self.phony_key("") else {
+            return Vec::new();
+        };
+        let mut plays: Vec<String> = off
+            .iter()
+            .filter_map(|key| key.strip_prefix(&prefix).map(str::to_string))
+            .collect();
+        plays.sort();
+        plays
     }
 
     /// Selects the move in the Moves tab's list, and scrolls to it.
@@ -2421,10 +2710,18 @@ impl AppState {
                 return;
             }
             match checked {
+                // A phony not listed yet asks whether it was challenged off.
+                Ok((_, Ok(typed)))
+                    if !typed.phonies.is_empty() && !self.is_phony(&typed.mv.ucgi) =>
+                {
+                    self.dialog.set(Some(Dialog::Phony(PhonyCommit {
+                        ucgi: typed.mv.ucgi,
+                        text: typed.mv.text,
+                        words: typed.phonies,
+                        listing: None,
+                    })));
+                }
                 Ok((_, Ok(typed))) if !typed.phonies.is_empty() => {
-                    if let Some(key) = self.phony_key(&typed.mv.ucgi) {
-                        self.phonies.write().insert(key, typed.phonies.clone());
-                    }
                     self.commit_move(typed.mv.ucgi);
                 }
                 _ => self.commit_move(mv),
@@ -2439,15 +2736,11 @@ impl AppState {
         if !self.can_act() || self.engine_busy() {
             return;
         }
-        // The tab shown's ranking, else the most thorough one there is.
-        let shown = *self.analysis_tab.read();
-        let top = [shown, EngineTab::Solve, EngineTab::Sim, EngineTab::Moves]
+        // The most thorough ranking there is, whatever tab is shown: the
+        // endgame or PEG solve's, then the sim's, then the move list's.
+        let top = [EngineTab::Solve, EngineTab::Sim, EngineTab::Moves]
             .into_iter()
-            .find_map(|tab| {
-                self.tab_choices(tab)
-                    .first()
-                    .map(|choice| choice.mv.ucgi.clone())
-            });
+            .find_map(|tab| top_choice(tab, &self.tab_choices(tab)));
         if let Some(mv) = top {
             self.commit_move(mv);
             return;
@@ -2484,31 +2777,15 @@ impl AppState {
     /// Commits `mv` (the engine's notation, or as typed) at the cursor:
     /// in a game against MAGPIE as the human's move, else into the record,
     /// replacing any moves after it.
-    /// A play forming a phony asks first whether it was challenged off or
-    /// stayed (Dialog::Phony).
-    pub fn commit_move(mut self, mv: String) {
+    /// A phony challenged off when it was listed (Dialog::Phony) commits
+    /// as challenged off.
+    pub fn commit_move(self, mv: String) {
         if self.play.read().is_some() {
             self.play_human_move(mv);
             return;
         }
-        let words = self
-            .phony_key(&mv)
-            .and_then(|key| self.phonies.read().get(&key).cloned());
-        if let Some(words) = words.filter(|words| !words.is_empty()) {
-            let text = self
-                .choices
-                .read()
-                .iter()
-                .find(|choice| choice.mv.ucgi == mv)
-                .map_or_else(|| mv.clone(), |choice| choice.mv.text.clone());
-            self.dialog.set(Some(Dialog::Phony(PhonyCommit {
-                ucgi: mv,
-                text,
-                words,
-            })));
-            return;
-        }
-        self.commit_move_as(mv, false);
+        let challenged_off = self.is_challenged_off(&mv);
+        self.commit_move_as(mv, challenged_off);
     }
 
     /// Commits `mv` as `commit_move` does, and with `challenged_off`, then
@@ -2569,6 +2846,25 @@ impl AppState {
                     }
                 };
             }
+            // A play that went out ends the game: the pass the record waits
+            // for, which counts the other rack.
+            if let Ok(update) = &result {
+                if update.record.played_out && !update.record.ended {
+                    let end = GameAction::Commit {
+                        at: update.record.event_count(),
+                        rack: String::new(),
+                        mv: "pass".to_string(),
+                        note: String::new(),
+                    };
+                    result = match engine.apply(&update.record, &end).await {
+                        Ok(ended) => Ok(ended),
+                        Err(error) => {
+                            self.report(format!("The game wasn't ended: {error}"));
+                            result
+                        }
+                    };
+                }
+            }
             match result {
                 Ok(update) => {
                     if !update.warning.trim().is_empty() {
@@ -2577,60 +2873,11 @@ impl AppState {
                     self.put_right(crate::toasts::ToastTag::TypedMove);
                     let end = update.record.event_count();
                     self.set_record(update.record, end);
+                    self.focus_rack_box();
                 }
                 Err(error) => self.report(error),
             }
             self.busy.set(false);
-        });
-    }
-
-    pub fn challenge(self) {
-        if self.play.read().is_some() {
-            self.challenge_live();
-            return;
-        }
-        let Some(engine) = self.engine() else { return };
-        let Some(record) = self.record.read().clone() else {
-            return;
-        };
-        let at = *self.cursor.read();
-        let double = self.challenge_rule() == ChallengeRule::Double;
-        let bonus = Some(self.challenge_bonus_points());
-        spawn_forever(async move {
-            let challenged = engine
-                .apply(&record, &GameAction::Challenge { at, bonus })
-                .await;
-            // Under double challenge, a play that stands costs the
-            // challenger their turn: a marked pass, and no bonus line.
-            let phony = challenged.as_ref().is_ok_and(|update| {
-                update
-                    .record
-                    .events()
-                    .last()
-                    .is_some_and(|event| event.description == "--")
-            });
-            let result = if double && challenged.is_ok() && !phony {
-                engine
-                    .apply(
-                        &record,
-                        &GameAction::Commit {
-                            at: record.event_count(),
-                            rack: String::new(),
-                            mv: "pass".into(),
-                            note: crate::bonus::LOST_TURN.into(),
-                        },
-                    )
-                    .await
-            } else {
-                challenged
-            };
-            match result {
-                Ok(update) => {
-                    let end = update.record.event_count();
-                    self.set_record(update.record, end);
-                }
-                Err(error) => self.report(error),
-            }
         });
     }
 
@@ -2724,6 +2971,22 @@ impl AppState {
 
 /// The rack's letters in the order `order` gives: each of its letters the
 /// rack holds, in turn, then the rack's others in the rack's own order.
+/// The best play of `tab`'s ranking, for Ctrl+T: the first ranked play
+/// the analysis has valued (a sim's simmed, a solve's solved; any of the
+/// move list's).
+fn top_choice(tab: EngineTab, choices: &[Choice]) -> Option<String> {
+    choices
+        .iter()
+        .filter(|choice| choice.rank.is_some())
+        .filter(|choice| match tab {
+            EngineTab::Solve => choice.endgame.is_some() || choice.peg.is_some(),
+            EngineTab::Sim => choice.win_pct.is_some(),
+            _ => true,
+        })
+        .min_by_key(|choice| choice.rank)
+        .map(|choice| choice.mv.ucgi.clone())
+}
+
 pub fn order_letters(rack: &[String], order: &[String]) -> Vec<String> {
     let mut rest = rack.to_vec();
     let mut letters = Vec::with_capacity(rack.len());
@@ -2966,6 +3229,56 @@ mod tests {
         let endgame: Settings =
             serde_json::from_str(r#"{"version": 2, "endgamePlies": 12}"#).unwrap();
         assert_eq!(endgame.upgraded().endgame_plies, 12);
+        // Version 4: flat tiles, not raised.
+        let tiles: Settings =
+            serde_json::from_str(r#"{"version": 3, "tileStyle": "raised"}"#).unwrap();
+        assert_eq!(
+            tiles.upgraded().tile_style,
+            crate::appearance::TileStyle::Flat
+        );
+        let tiles: Settings =
+            serde_json::from_str(r#"{"version": 4, "tileStyle": "raised"}"#).unwrap();
+        assert_eq!(
+            tiles.upgraded().tile_style,
+            crate::appearance::TileStyle::Raised
+        );
+        // Version 5: column spacing 8 px, not 12.
+        let spacing: Settings =
+            serde_json::from_str(r#"{"version": 4, "columnSpacing": 12}"#).unwrap();
+        assert_eq!(spacing.upgraded().column_spacing, 8);
+        // Version 6: blanks in a thin circle, not color only; the old
+        // square and circle are the inset square and thin circle.
+        use crate::appearance::BlankMark;
+        let blanks: Settings =
+            serde_json::from_str(r#"{"version": 5, "blankMark": "none"}"#).unwrap();
+        assert_eq!(blanks.upgraded().blank_mark, BlankMark::ThinCircle);
+        let blanks: Settings =
+            serde_json::from_str(r#"{"version": 6, "blankMark": "none"}"#).unwrap();
+        assert_eq!(blanks.upgraded().blank_mark, BlankMark::ColorOnly);
+        let blanks: Settings =
+            serde_json::from_str(r#"{"version": 5, "blankMark": "box"}"#).unwrap();
+        assert_eq!(blanks.upgraded().blank_mark, BlankMark::InsetSquare);
+        // Version 7: Analyze game's pre-endgames 600 s and endgames 300 s,
+        // where they were the old defaults; times of one's own stay.
+        let times: Settings = serde_json::from_str(
+            r#"{"version": 6, "analysisPegSeconds": 60, "analysisEndgameSeconds": 30}"#,
+        )
+        .unwrap();
+        let times = times.upgraded();
+        assert_eq!(
+            (times.analysis_peg_seconds, times.analysis_endgame_seconds),
+            (600, 300)
+        );
+        assert_eq!(times.analysis_rlamc_seconds, 300);
+        let times: Settings = serde_json::from_str(
+            r#"{"version": 6, "analysisPegSeconds": 90, "analysisEndgameSeconds": 0}"#,
+        )
+        .unwrap();
+        let times = times.upgraded();
+        assert_eq!(
+            (times.analysis_peg_seconds, times.analysis_endgame_seconds),
+            (90, 0)
+        );
         let current: Settings =
             serde_json::from_str(&serde_json::to_string(&Settings::default()).unwrap()).unwrap();
         assert_eq!(current.version, SETTINGS_VERSION);

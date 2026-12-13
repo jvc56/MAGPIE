@@ -267,6 +267,12 @@ MoveList *config_get_move_list(const Config *config);
 // Empties the move list, for a list built move by move (addmoves), and
 // marks the sim results stale.
 void config_reset_move_list_and_invalidate_sim_results(Config *config);
+// How the next sims treat some of their plays besides playing them (a
+// challenge bonus, or challenged off; see SimArgs.candidate_adjustments),
+// copied; none clears them, as resetting the move list does.
+void config_set_sim_candidate_adjustments(
+    Config *config, const SimCandidateAdjustment *adjustments,
+    int num_adjustments);
 SimResults *config_get_sim_results(const Config *config);
 // The last infer command's results. Read them only once it has finished.
 InferenceResults *config_get_inference_results(const Config *config);

@@ -138,44 +138,6 @@ impl AppState {
         self.live_move(session.human, mv);
     }
 
-    /// Challenges MAGPIE's last play.
-    pub fn challenge_live(mut self) {
-        let Some(session) = self.session() else {
-            return;
-        };
-        let Some(engine) = self.engine() else { return };
-        let Some(record) = self.record.read().clone() else {
-            return;
-        };
-        if !self.human_to_move() {
-            self.report("You can challenge MAGPIE's play on your turn.");
-            return;
-        }
-        self.busy.set(true);
-        spawn_forever(async move {
-            let action = GameAction::LiveChallenge {
-                player: session.human,
-                rule: session.rule,
-            };
-            match engine.apply(&record, &action).await {
-                Ok(update) => {
-                    let warning = update.warning.trim().to_string();
-                    let end = update.record.event_count();
-                    self.set_record(update.record, end);
-                    if !warning.is_empty() {
-                        self.warn(warning);
-                    }
-                    self.busy.set(false);
-                    self.after_live_turn();
-                }
-                Err(error) => {
-                    self.busy.set(false);
-                    self.report(error);
-                }
-            }
-        });
-    }
-
     fn live_move(mut self, player: usize, mv: String) {
         let Some(session) = self.session() else {
             return;

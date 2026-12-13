@@ -39,6 +39,7 @@
 #include "gameplay.h"
 #include "move_gen.h"
 #include "peg.h"
+#include "plain_static.h"
 #include "simmer.h"
 #include <assert.h>
 #include <stdbool.h>
@@ -49,6 +50,17 @@ enum {
   ANALYZE_NOTE_TRUNCATE_LEN = 40,
   ANALYZE_SUMMARY_COLS_BASE = 10,
   ANALYZE_SUMMARY_COL_PADDING = 2,
+  // Endgame spread lost (points) up to which a mistake is small, and medium;
+  // more is large (Macondo's gameanalysis thresholds).
+  MISTAKE_SPREAD_SMALL_MAX = 7,
+  MISTAKE_SPREAD_MEDIUM_MAX = 15,
+  // A game decided before the pre-endgame: more than this many tiles in the
+  // bag, with the best play's win% within MISTAKE_DECIDED_WIN_PCT of 0 or
+  // 100 (Macondo's early/mid blowout).
+  MISTAKE_DECIDED_MIN_BAG = 8,
+  // The plays kept to find a turn's plain static ranking (see
+  // analyze_plain_static_gap): well past the plays a sim takes.
+  ANALYZE_PLAIN_STATIC_MOVES = 1000,
 };
 
 // Equity loss (EqL) is normally best.equity - actual.equity, but this can go
@@ -69,11 +81,14 @@ typedef enum {
   ANALYSIS_TYPE_ENDGAME,
 } analysis_type_t;
 
-// Discrete mistake-size grading. Pre-endgame turns (sim or PEG, i.e. win% is
-// available) are graded on win% lost (WPL); endgame turns, solved to the end
-// of the game so each play's result is proven, on the result alone: a win
-// turned into a draw or a loss, or a draw into a loss. Static-analysis turns
-// (no win% available) are always MISTAKE_NONE.
+// Discrete mistake-size grading, on Macondo's scale (its gameanalysis
+// package): a turn is optimal (MISTAKE_NONE) or a small, medium or large
+// mistake. Pre-endgame turns (sim or PEG, i.e. win% is available) are graded
+// on win% lost (WPL), or in a game already decided before the pre-endgame on
+// equity lost; endgame turns on the spread lost when it is known, and on the
+// result alone when the turn was solved first-win: a win turned into a draw
+// or a loss, or a draw into a loss, is large either way. Static-analysis
+// turns (no win% available) are always MISTAKE_NONE, and are not graded.
 typedef enum {
   MISTAKE_NONE,
   MISTAKE_SMALL,
@@ -81,9 +96,31 @@ typedef enum {
   MISTAKE_LARGE,
 } mistake_size_t;
 
-#define MISTAKE_WPL_SMALL_MIN 0.5
-#define MISTAKE_WPL_MEDIUM_MIN 3.0
-#define MISTAKE_WPL_LARGE_MIN 7.0
+// WPL below which a turn is optimal (within the sims' noise), and up to which
+// a mistake is small, and medium; more is large.
+#define MISTAKE_WPL_OPTIMAL_MAX 0.25
+#define MISTAKE_WPL_SMALL_MAX 3.0
+#define MISTAKE_WPL_MEDIUM_MAX 7.0
+// In a decided game (see MISTAKE_DECIDED_MIN_BAG), the equity lost below
+// which a turn is optimal, and up to which a mistake is small, and medium;
+// more is large. Macondo doubles its spread thresholds here.
+#define MISTAKE_DECIDED_EQUITY_OPTIMAL_MAX 1.0
+#define MISTAKE_DECIDED_EQUITY_SMALL_MAX 15.0
+#define MISTAKE_DECIDED_EQUITY_MEDIUM_MAX 30.0
+#define MISTAKE_DECIDED_WIN_PCT 0.5
+
+// An optimal sim turn whose play was far down the plain static ranking (score
+// and leave, without PAT, the pool shift or pre-endgame adjustments): its
+// plain static equity at least GREAT_PLAY_STATIC_GAP points behind the best
+// play's is great (!), at least BRILLIANT_PLAY_STATIC_GAP brilliant (!!).
+typedef enum {
+  PLAY_MARK_NONE,
+  PLAY_MARK_GREAT,
+  PLAY_MARK_BRILLIANT,
+} play_mark_t;
+
+#define GREAT_PLAY_STATIC_GAP 10.0
+#define BRILLIANT_PLAY_STATIC_GAP 20.0
 
 // Per-move data for best or actual play, used to print them side by side.
 // rank_idx is the 0-based rank in the final sorted move list; -1 when
@@ -122,6 +159,12 @@ typedef struct TurnResult {
   // An endgame turn solved first-win: its endgame_spread fields hold only the
   // sign of the result (+1 win, 0 draw, -1 loss), not the spread.
   bool spread_unknown;
+  // The tiles in the bag as the player on turn counts them: those unseen to
+  // them less a rack.
+  int bag_size;
+  // A sim turn's play that simmed best from far down the plain static
+  // ranking (see play_mark_t).
+  play_mark_t play_mark;
 } TurnResult;
 
 // Result of analyze_gen_moves_with_actual: the effective actual move and its
@@ -172,22 +215,56 @@ static mistake_size_t compute_mistake_size(const TurnResult *tr) {
     const int actual_spread = tr->actual.endgame_spread;
     const int best_result = (best_spread > 0) - (best_spread < 0);
     const int actual_result = (actual_spread > 0) - (actual_spread < 0);
-    return actual_result < best_result ? MISTAKE_LARGE : MISTAKE_NONE;
+    if (actual_result < best_result) {
+      return MISTAKE_LARGE;
+    }
+    const int spread_lost = best_spread - actual_spread;
+    if (tr->spread_unknown || spread_lost <= 0) {
+      return MISTAKE_NONE;
+    }
+    if (spread_lost <= MISTAKE_SPREAD_SMALL_MAX) {
+      return MISTAKE_SMALL;
+    }
+    if (spread_lost <= MISTAKE_SPREAD_MEDIUM_MAX) {
+      return MISTAKE_MEDIUM;
+    }
+    return MISTAKE_LARGE;
   }
   if (tr->actual.win_pct < 0.0) {
     return MISTAKE_NONE; // static analysis: no meaningful win% difference
   }
+  const bool decided = tr->bag_size >= MISTAKE_DECIDED_MIN_BAG &&
+                       (tr->best.win_pct < MISTAKE_DECIDED_WIN_PCT ||
+                        tr->best.win_pct > 100.0 - MISTAKE_DECIDED_WIN_PCT);
+  if (decided) {
+    const double equity_lost = tr->best.equity - tr->actual.equity;
+    if (equity_lost < MISTAKE_DECIDED_EQUITY_OPTIMAL_MAX) {
+      return MISTAKE_NONE;
+    }
+    if (equity_lost <= MISTAKE_DECIDED_EQUITY_SMALL_MAX) {
+      return MISTAKE_SMALL;
+    }
+    if (equity_lost <= MISTAKE_DECIDED_EQUITY_MEDIUM_MAX) {
+      return MISTAKE_MEDIUM;
+    }
+    return MISTAKE_LARGE;
+  }
   const double win_pct_lost = compute_win_pct_lost(tr);
-  if (win_pct_lost < MISTAKE_WPL_SMALL_MIN) {
+  if (win_pct_lost < MISTAKE_WPL_OPTIMAL_MAX) {
     return MISTAKE_NONE;
   }
-  if (win_pct_lost < MISTAKE_WPL_MEDIUM_MIN) {
+  if (win_pct_lost <= MISTAKE_WPL_SMALL_MAX) {
     return MISTAKE_SMALL;
   }
-  if (win_pct_lost < MISTAKE_WPL_LARGE_MIN) {
+  if (win_pct_lost <= MISTAKE_WPL_MEDIUM_MAX) {
     return MISTAKE_MEDIUM;
   }
   return MISTAKE_LARGE;
+}
+
+// Whether a turn can be graded: static analysis has no win% to grade on.
+static bool turn_is_graded(const TurnResult *tr) {
+  return tr->was_endgame || tr->actual.win_pct >= 0.0;
 }
 
 static double mistake_size_to_index(mistake_size_t size) {
@@ -204,7 +281,13 @@ static double mistake_size_to_index(mistake_size_t size) {
   }
 }
 
-static const char *mistake_size_to_label(mistake_size_t size) {
+// The turn's grade as the report's Mist column writes it: !! or ! for a
+// brilliant or great play, Opt for another optimal one, Sm, Med or Lg for a
+// mistake, and - for a turn that isn't graded.
+static const char *turn_grade_label(const TurnResult *tr, mistake_size_t size) {
+  if (!turn_is_graded(tr)) {
+    return "-";
+  }
   switch (size) {
   case MISTAKE_SMALL:
     return "Sm";
@@ -214,11 +297,26 @@ static const char *mistake_size_to_label(mistake_size_t size) {
     return "Lg";
   case MISTAKE_NONE:
   default:
-    return "-";
+    break;
+  }
+  switch (tr->play_mark) {
+  case PLAY_MARK_BRILLIANT:
+    return "!!";
+  case PLAY_MARK_GREAT:
+    return "!";
+  case PLAY_MARK_NONE:
+  default:
+    return "Opt";
   }
 }
 
-static const char *mistake_size_to_csv_label(mistake_size_t size) {
+// The turn's grade as the CSV writes it: brilliant, great, optimal, small,
+// medium or large, and none for a turn that isn't graded.
+static const char *turn_grade_csv_label(const TurnResult *tr,
+                                        mistake_size_t size) {
+  if (!turn_is_graded(tr)) {
+    return "none";
+  }
   switch (size) {
   case MISTAKE_SMALL:
     return "small";
@@ -228,7 +326,16 @@ static const char *mistake_size_to_csv_label(mistake_size_t size) {
     return "large";
   case MISTAKE_NONE:
   default:
-    return "none";
+    break;
+  }
+  switch (tr->play_mark) {
+  case PLAY_MARK_BRILLIANT:
+    return "brilliant";
+  case PLAY_MARK_GREAT:
+    return "great";
+  case PLAY_MARK_NONE:
+  default:
+    return "optimal";
   }
 }
 
@@ -288,6 +395,11 @@ struct AnalyzeCtx {
   PegResult peg_result;
   InferenceResults *inference_results;
   SimCtx *sim_ctx; // NULL initially; persisted across sim calls
+  // A copy of the game without PAT, the pool shift or pre-endgame
+  // adjustments, and its plays, for the plain static ranking; NULL until a
+  // sim turn needs them.
+  Game *plain_game;
+  MoveList *plain_move_list;
   TurnResult *turn_results;
   int turn_results_count;
   int turn_results_capacity;
@@ -309,6 +421,8 @@ void analyze_ctx_destroy(AnalyzeCtx *ctx) {
   peg_result_destroy(&ctx->peg_result);
   inference_results_destroy(ctx->inference_results);
   sim_ctx_destroy(ctx->sim_ctx);
+  game_destroy(ctx->plain_game);
+  move_list_destroy(ctx->plain_move_list);
   free(ctx->turn_results);
   free(ctx);
 }
@@ -529,7 +643,7 @@ static void add_move_comparison_rows(StringGrid *move_sg, const TurnResult *tr,
       get_formatted_string("%.2f", equity_lost),
       is_endgame ? string_duplicate("-")
                  : get_formatted_string("%.2f", best_st_eq - actual_st_eq),
-      get_formatted_string("%s (%.2f)", mistake_size_to_label(mistake_size),
+      get_formatted_string("%s (%.2f)", turn_grade_label(tr, mistake_size),
                            mistake_size_to_index(mistake_size)),
       wp_col, is_endgame, show_mistakes);
 
@@ -720,9 +834,9 @@ static void write_per_turn_csv(const TurnResult *turn_result,
       equity_lost, win_pct_lost, adjusted_equity_lost);
   if (show_mistakes) {
     const mistake_size_t mistake_size = compute_mistake_size(turn_result);
-    string_builder_add_formatted_string(sb, ",%s,%.2f",
-                                        mistake_size_to_csv_label(mistake_size),
-                                        mistake_size_to_index(mistake_size));
+    string_builder_add_formatted_string(
+        sb, ",%s,%.2f", turn_grade_csv_label(turn_result, mistake_size),
+        mistake_size_to_index(mistake_size));
   }
   string_builder_add_string(sb, "\n");
 
@@ -868,6 +982,7 @@ write_analysis_summary(GameHistory *game_history, const LetterDistribution *ld,
   double total_adjusted_equity_lost = 0.0;
   double total_mistake_index = 0.0;
   int mistake_counts[4] = {0, 0, 0, 0}; // indexed by mistake_size_t
+  int play_mark_counts[3] = {0, 0, 0};  // indexed by play_mark_t
   int grid_row = 1;
   int player_turn_counts[2] = {0, 0};
 
@@ -879,6 +994,7 @@ write_analysis_summary(GameHistory *game_history, const LetterDistribution *ld,
     }
     if (show_mistakes) {
       mistake_counts[compute_mistake_size(tr)]++;
+      play_mark_counts[tr->play_mark]++;
     }
     add_summary_event_row(sg, grid_row, tr, game_history, game, ld,
                           player_turn_counts[tr->player_index],
@@ -941,9 +1057,13 @@ write_analysis_summary(GameHistory *game_history, const LetterDistribution *ld,
   string_builder_add_string_grid(sb, sg, false);
   if (show_mistakes) {
     string_builder_add_formatted_string(
-        sb, "\nMistakes: %d small, %d medium, %d large (MI %.2f)\n",
+        sb,
+        "\nMistakes: %d small, %d medium, %d large (MI %.2f); %d brilliant "
+        "(!!), %d great (!)\n",
         mistake_counts[MISTAKE_SMALL], mistake_counts[MISTAKE_MEDIUM],
-        mistake_counts[MISTAKE_LARGE], total_mistake_index);
+        mistake_counts[MISTAKE_LARGE], total_mistake_index,
+        play_mark_counts[PLAY_MARK_BRILLIANT],
+        play_mark_counts[PLAY_MARK_GREAT]);
   }
   char *section = string_builder_dump_and_destroy(sb, NULL);
   append_string_to_file(report_path, section, error_stack);
@@ -1095,6 +1215,46 @@ static void analyze_with_static(const GameEvent *event, TurnResult *turn_result,
   }
 }
 
+// How far the actual play is behind the best by plain static equity (score
+// and leave, without PAT, the pool shift or pre-endgame adjustments), in
+// points.
+static double analyze_plain_static_gap(AnalyzeCtx *ctx, const Move *actual,
+                                       bool vertical_opening_is_transposable) {
+  if (!ctx->plain_game) {
+    ctx->plain_game = game_duplicate(ctx->game);
+    ctx->plain_move_list = move_list_create(ANALYZE_PLAIN_STATIC_MOVES);
+  }
+  plain_static_generate(ctx->game, ctx->plain_game, ctx->plain_move_list);
+  const bool opening = vertical_opening_is_transposable &&
+                       board_get_tiles_played(game_get_board(ctx->game)) == 0;
+  return plain_static_gap(ctx->plain_move_list, actual, opening);
+}
+
+// The mark a sim turn's play earns when it simmed best: great or brilliant
+// when it was far enough down the plain static ranking.
+static play_mark_t analyze_play_mark(AnalyzeCtx *ctx, const Move *actual,
+                                     bool vertical_opening_is_transposable) {
+  const double gap =
+      analyze_plain_static_gap(ctx, actual, vertical_opening_is_transposable);
+  if (gap >= BRILLIANT_PLAY_STATIC_GAP) {
+    return PLAY_MARK_BRILLIANT;
+  }
+  if (gap >= GREAT_PLAY_STATIC_GAP) {
+    return PLAY_MARK_GREAT;
+  }
+  return PLAY_MARK_NONE;
+}
+
+// Gives the sim the settings of a sim with RLAMC or without.
+static void analyze_set_sim_settings(SimArgs *sim_args,
+                                     const AnalyzeSimSettings *settings) {
+  sim_args->rlamc_args = settings->rlamc_args;
+  sim_args->lamc_args.max_evaluated = settings->lamc_max_evaluated;
+  sim_args->lamc_args.max_rounds = settings->lamc_max_rounds;
+  sim_args->bai_options.sample_minimum = settings->sample_minimum;
+  sim_args->bai_options.time_limit_seconds = settings->time_limit_seconds;
+}
+
 // Analyzes a single turn using simulation. The sim_args in analyze_args must
 // already be partially filled (thread_control, win_pcts, num_plays, etc.);
 // this function sets the per-turn fields (game, move_list, known_opp_rack,
@@ -1188,6 +1348,12 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
               &turn_result->rack);
   }
 
+  // RLAMC from -arlamcbag tiles in the bag down.
+  analyze_set_sim_settings(&args->sim_args,
+                           turn_result->bag_size <= args->rlamc_max_bag
+                               ? &args->rlamc_sim
+                               : &args->rlamc_off_sim);
+
   // Designate the player's actual move as not prunable so BAI always fully
   // simulates it.
   args->sim_args.bai_options.arm_avoid_prune = &actual_move_heap_idx;
@@ -1198,6 +1364,7 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   args->sim_args.bai_options.arm_avoid_prune = NULL;
   args->sim_args.bai_options.num_arm_avoid_prune = 0;
   args->sim_args.use_inference = original_infer_arg;
+  analyze_set_sim_settings(&args->sim_args, &args->rlamc_off_sim);
 
   // Reset inference racks so they do not carry over to the next turn.
   if (use_inference_for_this_turn) {
@@ -1263,6 +1430,9 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   if (best_sp == actual_sp) {
     // Actual is the best move; best is a copy of actual.
     turn_result->best = turn_result->actual;
+    turn_result->play_mark =
+        analyze_play_mark(ctx, &gmr.actual_move_or_pass_if_phony,
+                          vertical_opening_is_transposable);
   } else {
     turn_result->best.move = *simmed_play_get_move(best_sp);
     turn_result->best.win_pct =
@@ -1659,6 +1829,8 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
     // and only when the mover currently has a full rack to draw back up to.
     const int unseen_for_peg = bag_letters + off_turn_rack_in_live_game;
     const int mover_rack_size = rack_get_total_letters(event_rack);
+    turn_result.bag_size =
+        unseen_for_peg > RACK_SIZE ? unseen_for_peg - RACK_SIZE : 0;
     if (analyze_args->sim_args.num_plies == 0) {
       analyze_with_static(event, &turn_result, game_history, ld, report_path,
                           ctx, analyze_args->max_num_display_plays,

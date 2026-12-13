@@ -158,6 +158,7 @@ static const HelpOptionRow pat_rows[] = {
 static const HelpOptionRow analyze_rows[] = {
     HELP_ROW(ANALYZE_PEG_MAX_BAG),
     HELP_ROW(ANALYZE_ENDGAME_SPREAD),
+    HELP_ROW(ANALYZE_RLAMC_MAX_BAG),
     HELP_ROW(SHOW_MISTAKES),
 };
 

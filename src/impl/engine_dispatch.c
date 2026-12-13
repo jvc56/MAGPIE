@@ -16,6 +16,7 @@
 #include "../ent/bag.h"
 #include "../ent/bit_rack.h"
 #include "../ent/board.h"
+#include "../ent/conversion_results.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
@@ -26,6 +27,7 @@
 #include "../ent/kwg.h"
 #include "../ent/leave_rack.h"
 #include "../ent/letter_distribution.h"
+#include "../ent/lexicon_languages.h"
 #include "../ent/move.h"
 #include "../ent/opening_book.h"
 #include "../ent/player.h"
@@ -41,6 +43,7 @@
 #include "../str/letter_distribution_string.h"
 #include "../str/move_string.h"
 #include "../str/rack_string.h"
+#include "../util/fileproxy.h"
 #include "../util/io_util.h"
 #include "../util/json.h"
 #include "../util/string_util.h"
@@ -48,6 +51,7 @@
 #include "cmd_api.h"
 #include "cmd_api_internal.h"
 #include "config.h"
+#include "convert.h"
 #include "data_fetch.h"
 #include "endgame.h"
 #include "exec.h"
@@ -55,6 +59,7 @@
 #include "get_gcg.h"
 #include "move_gen_threats.h"
 #include "peg.h"
+#include "plain_static.h"
 #include "rack_draw.h"
 #include "rack_info_table_maker.h"
 #include "wmp_maker.h"
@@ -79,6 +84,11 @@ enum {
   MAGPIE_ENGINE_MAX_THREADS = 512,
   MAGPIE_ENGINE_MAX_PLIES = 50,
   MAGPIE_ENGINE_MAX_NUM_PLAYS = 1000,
+  // The plays ranked by plain static equity for a finished sim's
+  // plainStaticGap: well past the plays a sim takes.
+  MAGPIE_ENGINE_PLAIN_STATIC_MOVES = 1000,
+  // The most challenge bonus points a sim's play may be simmed with.
+  MAGPIE_ENGINE_MAX_SIM_BONUS = 1000,
   MAGPIE_ENGINE_MAX_RACK_LENGTH = 128,
   MAGPIE_ENGINE_DEFAULT_ENDGAME_LINES = 5,
   // An analysis option's value is a plain word or number, no longer than this.
@@ -419,6 +429,124 @@ static void write_move_fields(StringBuilder *sb, const Move *move,
   string_builder_destroy(text);
 }
 
+// Writes "inference": what the opponent played (their tiles and score, or how
+// many they exchanged), the leaves they most likely kept, best first (with
+// what they exchanged, for an exchange), and each letter's chance to be among
+// them against its chance in a random draw.
+static void write_inference_results(StringBuilder *sb, const Config *config,
+                                    bool *first) {
+  InferenceResults *results = config_get_inference_results(config);
+  const LetterDistribution *ld = config_get_ld(config);
+  const int ld_size = ld_get_size(ld);
+  const int exchanged =
+      inference_results_get_target_number_of_tiles_exchanged(results);
+  const Rack *played = inference_results_get_target_played_tiles(results);
+  const Rack *known =
+      inference_results_get_target_known_unplayed_tiles(results);
+  const Rack *bag = inference_results_get_bag_as_rack(results);
+  const inference_stat_t type =
+      exchanged > 0 ? INFERENCE_TYPE_RACK : INFERENCE_TYPE_LEAVE;
+  const Stat *equity_values =
+      inference_results_get_equity_values(results, type);
+  const double total_weight = stat_get_total_weight(equity_values);
+  StringBuilder *text = string_builder_create();
+  json_write_raw_key(sb, "inference", first);
+  bool inner = true;
+  json_write_object_start(sb);
+  string_builder_add_rack(text, played, ld, false);
+  json_write_string_field(sb, "played", string_builder_peek(text), &inner);
+  string_builder_clear(text);
+  json_write_int_field(sb, "exchanged", exchanged, &inner);
+  json_write_int_field(
+      sb, "score", equity_to_int(inference_results_get_target_score(results)),
+      &inner);
+  json_write_int_field(sb, "racks",
+                       (int64_t)stat_get_num_samples(equity_values), &inner);
+  json_write_array_start(sb, "leaves", &inner);
+  const LeaveRackList *leaves = inference_results_get_leave_rack_list(results);
+  const int leave_count = leaves ? leave_rack_list_get_count(leaves) : 0;
+  Rack rack;
+  rack_set_dist_size(&rack, ld_size);
+  for (int leave_idx = 0;
+       leave_idx < leave_count && leave_idx < MAGPIE_ENGINE_MAX_INFERRED_LEAVES;
+       leave_idx++) {
+    const LeaveRack *leave = leave_rack_list_get_rack(leaves, leave_idx);
+    if (leave_idx > 0) {
+      string_builder_add_char(sb, ',');
+    }
+    bool leave_first = true;
+    json_write_object_start(sb);
+    leave_rack_get_leave(leave, &rack);
+    string_builder_add_rack(text, &rack, ld, false);
+    json_write_string_field(sb, "leave", string_builder_peek(text),
+                            &leave_first);
+    string_builder_clear(text);
+    if (exchanged > 0) {
+      leave_rack_get_exchanged(leave, &rack);
+      string_builder_add_rack(text, &rack, ld, false);
+      json_write_string_field(sb, "exchanged", string_builder_peek(text),
+                              &leave_first);
+      string_builder_clear(text);
+    }
+    json_write_double_field(
+        sb, "pct",
+        total_weight > 0 ? 100.0 * leave_rack_get_weight(leave) / total_weight
+                         : 0.0,
+        &leave_first);
+    json_write_int_field(sb, "draws", leave_rack_get_draws(leave),
+                         &leave_first);
+    json_write_double_field(sb, "equity",
+                            equity_to_double(leave_rack_get_equity(leave)),
+                            &leave_first);
+    json_write_object_end(sb);
+  }
+  json_write_array_end(sb);
+  json_write_array_start(sb, "letters", &inner);
+  const int tiles_played =
+      exchanged > 0 ? exchanged : rack_get_total_letters(played);
+  bool letter_written = false;
+  for (MachineLetter ml = 0; ml < ld_size; ml++) {
+    if (rack_get_letter(bag, ml) + rack_get_letter(known, ml) == 0) {
+      continue;
+    }
+    if (letter_written) {
+      string_builder_add_char(sb, ',');
+    }
+    letter_written = true;
+    bool letter_first = true;
+    json_write_object_start(sb);
+    string_builder_add_user_visible_letter(text, ld, ml);
+    json_write_string_field(sb, "letter", string_builder_peek(text),
+                            &letter_first);
+    string_builder_clear(text);
+    const double weight =
+        inference_results_get_weight_subtotal_sum_with_minimum(results, type,
+                                                               ml, 1);
+    json_write_double_field(
+        sb, "pct", total_weight > 0 ? 100.0 * weight / total_weight : 0.0,
+        &letter_first);
+    json_write_double_field(sb, "randomPct",
+                            100.0 * get_probability_for_random_minimum_draw(
+                                        bag, known, ml, 1, tiles_played),
+                            &letter_first);
+    json_write_object_end(sb);
+  }
+  json_write_array_end(sb);
+  json_write_object_end(sb);
+  string_builder_destroy(text);
+}
+
+// Writes "seconds" and, once the inference has finished, "inference".
+static void write_inference(StringBuilder *sb, const Config *config,
+                            double seconds, bool done, bool *first) {
+  json_write_double_field(sb, "seconds", seconds, first);
+  const InferenceResults *results = config_get_inference_results(config);
+  if (!done || !inference_results_get_valid_for_current_game_state(results)) {
+    return;
+  }
+  write_inference_results(sb, config, first);
+}
+
 // Writes "plays":[...] from the sim's display copy, sorted best first.
 // The opening book's plays for the rack, in its order, as a sim's (D20).
 static void write_book_plays(StringBuilder *sb, const Config *config,
@@ -487,9 +615,13 @@ static void write_sim_play_plies(StringBuilder *sb, const SimmedPlay *play,
 }
 
 // Writes a sim's plays, with "seconds" the time since the request: the sim's
-// own clock starts only once it samples, after it sets up.
+// own clock starts only once it samples, after it sets up. A finished sim's
+// plays also give "plainStaticGap": how far each is behind the best play by
+// plain static equity (score and leave, without PAT, the pool shift or
+// pre-endgame adjustments), in points, which grades a play that sims best
+// though it looked worse.
 static void write_sim_plays(StringBuilder *sb, const Config *config,
-                            double seconds, bool *first) {
+                            double seconds, bool finished, bool *first) {
   const OpeningBookRecord *record = config_get_opening_book_record(config);
   if (record) {
     write_book_plays(sb, config, record, first);
@@ -507,14 +639,31 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
     json_write_double_field(sb, "inferenceSeconds",
                             inference_results_get_elapsed_seconds(inference),
                             first);
+    // The inference the sim drew the opponent's racks from, so the Infer
+    // tab shows it rather than inferring again. Its own valid flag is left
+    // as an explicit infer set it (config.c), so what says it is this sim's
+    // is the sim having drawn from it, which it does only once it finished.
+    if (!inference_results_get_interrupted(inference)) {
+      write_inference_results(sb, config, first);
+    }
   }
   json_write_array_start(sb, "plays", first);
   if (sim_results_lock_and_sort_display_simmed_plays(sim_results)) {
-    const Board *board = game_get_board(config_get_game(config));
+    const Game *game = config_get_game(config);
+    const Board *board = game_get_board(game);
     const LetterDistribution *ld = config_get_ld(config);
     const Rack *rack = sim_results_get_rack(sim_results);
     const int count = sim_results_get_number_of_plays(sim_results);
     const int num_plies = sim_results_get_num_plies(sim_results);
+    Game *plain_game = NULL;
+    MoveList *plain_moves = NULL;
+    if (finished) {
+      plain_game = game_duplicate(game);
+      plain_moves = move_list_create(MAGPIE_ENGINE_PLAIN_STATIC_MOVES);
+      plain_static_generate(game, plain_game, plain_moves);
+    }
+    const bool opening = board_is_vertical_opening_transposable(board) &&
+                         board_get_tiles_played(board) == 0;
     for (int play_idx = 0; play_idx < count; play_idx++) {
       const SimmedPlay *play =
           sim_results_get_display_simmed_play(sim_results, play_idx);
@@ -538,10 +687,18 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
       json_write_int_field(sb, "rollouts",
                            (int64_t)simmed_play_get_num_rollouts(play),
                            &play_first);
+      if (plain_moves) {
+        json_write_double_field(
+            sb, "plainStaticGap",
+            plain_static_gap(plain_moves, simmed_play_get_move(play), opening),
+            &play_first);
+      }
       write_sim_play_plies(sb, play, num_plies, &play_first);
       json_write_object_end(sb);
     }
     sim_results_unlock_display_infos(sim_results);
+    move_list_destroy(plain_moves);
+    game_destroy(plain_game);
   }
   json_write_array_end(sb);
 }
@@ -820,118 +977,6 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
   free(snapshot);
 }
 
-// Writes "seconds" and, once the inference has finished, "inference": what
-// the opponent played (their tiles and score, or how many they exchanged),
-// the leaves they most likely kept, best first (with what they exchanged, for
-// an exchange), and each letter's chance to be among them against its chance
-// in a random draw.
-static void write_inference(StringBuilder *sb, const Config *config,
-                            double seconds, bool done, bool *first) {
-  json_write_double_field(sb, "seconds", seconds, first);
-  InferenceResults *results = config_get_inference_results(config);
-  if (!done || !inference_results_get_valid_for_current_game_state(results)) {
-    return;
-  }
-  const LetterDistribution *ld = config_get_ld(config);
-  const int ld_size = ld_get_size(ld);
-  const int exchanged =
-      inference_results_get_target_number_of_tiles_exchanged(results);
-  const Rack *played = inference_results_get_target_played_tiles(results);
-  const Rack *known =
-      inference_results_get_target_known_unplayed_tiles(results);
-  const Rack *bag = inference_results_get_bag_as_rack(results);
-  const inference_stat_t type =
-      exchanged > 0 ? INFERENCE_TYPE_RACK : INFERENCE_TYPE_LEAVE;
-  const Stat *equity_values =
-      inference_results_get_equity_values(results, type);
-  const double total_weight = stat_get_total_weight(equity_values);
-  StringBuilder *text = string_builder_create();
-  json_write_raw_key(sb, "inference", first);
-  bool inner = true;
-  json_write_object_start(sb);
-  string_builder_add_rack(text, played, ld, false);
-  json_write_string_field(sb, "played", string_builder_peek(text), &inner);
-  string_builder_clear(text);
-  json_write_int_field(sb, "exchanged", exchanged, &inner);
-  json_write_int_field(
-      sb, "score", equity_to_int(inference_results_get_target_score(results)),
-      &inner);
-  json_write_int_field(sb, "racks",
-                       (int64_t)stat_get_num_samples(equity_values), &inner);
-  json_write_array_start(sb, "leaves", &inner);
-  const LeaveRackList *leaves = inference_results_get_leave_rack_list(results);
-  const int leave_count = leaves ? leave_rack_list_get_count(leaves) : 0;
-  Rack rack;
-  rack_set_dist_size(&rack, ld_size);
-  for (int leave_idx = 0;
-       leave_idx < leave_count && leave_idx < MAGPIE_ENGINE_MAX_INFERRED_LEAVES;
-       leave_idx++) {
-    const LeaveRack *leave = leave_rack_list_get_rack(leaves, leave_idx);
-    if (leave_idx > 0) {
-      string_builder_add_char(sb, ',');
-    }
-    bool leave_first = true;
-    json_write_object_start(sb);
-    leave_rack_get_leave(leave, &rack);
-    string_builder_add_rack(text, &rack, ld, false);
-    json_write_string_field(sb, "leave", string_builder_peek(text),
-                            &leave_first);
-    string_builder_clear(text);
-    if (exchanged > 0) {
-      leave_rack_get_exchanged(leave, &rack);
-      string_builder_add_rack(text, &rack, ld, false);
-      json_write_string_field(sb, "exchanged", string_builder_peek(text),
-                              &leave_first);
-      string_builder_clear(text);
-    }
-    json_write_double_field(
-        sb, "pct",
-        total_weight > 0 ? 100.0 * leave_rack_get_weight(leave) / total_weight
-                         : 0.0,
-        &leave_first);
-    json_write_int_field(sb, "draws", leave_rack_get_draws(leave),
-                         &leave_first);
-    json_write_double_field(sb, "equity",
-                            equity_to_double(leave_rack_get_equity(leave)),
-                            &leave_first);
-    json_write_object_end(sb);
-  }
-  json_write_array_end(sb);
-  json_write_array_start(sb, "letters", &inner);
-  const int tiles_played =
-      exchanged > 0 ? exchanged : rack_get_total_letters(played);
-  bool letter_written = false;
-  for (MachineLetter ml = 0; ml < ld_size; ml++) {
-    if (rack_get_letter(bag, ml) + rack_get_letter(known, ml) == 0) {
-      continue;
-    }
-    if (letter_written) {
-      string_builder_add_char(sb, ',');
-    }
-    letter_written = true;
-    bool letter_first = true;
-    json_write_object_start(sb);
-    string_builder_add_user_visible_letter(text, ld, ml);
-    json_write_string_field(sb, "letter", string_builder_peek(text),
-                            &letter_first);
-    string_builder_clear(text);
-    const double weight =
-        inference_results_get_weight_subtotal_sum_with_minimum(results, type,
-                                                               ml, 1);
-    json_write_double_field(
-        sb, "pct", total_weight > 0 ? 100.0 * weight / total_weight : 0.0,
-        &letter_first);
-    json_write_double_field(sb, "randomPct",
-                            100.0 * get_probability_for_random_minimum_draw(
-                                        bag, known, ml, 1, tiles_played),
-                            &letter_first);
-    json_write_object_end(sb);
-  }
-  json_write_array_end(sb);
-  json_write_object_end(sb);
-  string_builder_destroy(text);
-}
-
 // --- Validation ------------------------------------------------------------
 
 // A rack goes into a command line, so it may hold letters, blanks and the
@@ -1038,8 +1083,36 @@ static char *lexicon_name_from_path(const char *path) {
   return result;
 }
 
+// Registers the language of each lexicon imported from a word list, from
+// the <lexicon>.language files in the data folders (lexicon_languages.h).
+static void load_lexicon_languages(const char *data_paths) {
+  ErrorStack *errors = error_stack_create();
+  StringList *paths = data_filepaths_get_all_data_path_names(
+      data_paths, DATA_FILEPATH_TYPE_LEXICON_LANGUAGE, errors);
+  error_stack_reset(errors);
+  const int count = paths ? string_list_get_count(paths) : 0;
+  for (int path_idx = 0; path_idx < count; path_idx++) {
+    const char *path = string_list_get_string(paths, path_idx);
+    char *name = lexicon_name_from_path(path);
+    char *text = get_string_from_file(path, errors);
+    if (error_stack_is_empty(errors) && text) {
+      trim_whitespace(text);
+      const ld_t ld_type = ld_get_type_from_ld_name(text, errors);
+      if (error_stack_is_empty(errors)) {
+        lexicon_languages_set(name, ld_type);
+      }
+    }
+    error_stack_reset(errors);
+    free(text);
+    free(name);
+  }
+  string_list_destroy(paths);
+  error_stack_destroy(errors);
+}
+
 static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
                            int64_t id) {
+  load_lexicon_languages(engine->data_paths);
   ErrorStack *errors = error_stack_create();
   StringList *paths = data_filepaths_get_all_data_path_names(
       engine->data_paths, DATA_FILEPATH_TYPE_KWG, errors);
@@ -1706,14 +1779,87 @@ static char *joined_moves(const JsonValue *request, const char *key,
   return string_builder_dump_and_destroy(sb, NULL);
 }
 
+// Whether the request's "adjustments" are well formed, or absent: an array of
+// {"move": "8D WORD", "bonus": 5, "challengedOff": false}, how the sim treats
+// those of its plays besides playing them (set_sim_adjustments).
+static bool sim_adjustments_are_safe(const JsonValue *request) {
+  const JsonValue *array = json_object_get(request, "adjustments");
+  if (!array || json_is_null(array)) {
+    return true;
+  }
+  if (!json_is_array(array) ||
+      json_array_length(array) > MAGPIE_ENGINE_MAX_NUM_PLAYS) {
+    return false;
+  }
+  for (int adjustment_idx = 0; adjustment_idx < json_array_length(array);
+       adjustment_idx++) {
+    const JsonValue *item = json_array_get(array, adjustment_idx);
+    if (!item || !json_is_object(item)) {
+      return false;
+    }
+    const char *move = json_get_string_or_null(item, "move");
+    const int bonus = json_get_int_or(item, "bonus", 0);
+    if (!move || !*move || !played_move_is_safe(move) || bonus < 0 ||
+        bonus > MAGPIE_ENGINE_MAX_SIM_BONUS) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Sets the request's "adjustments" on config for the sim it is set up for: a
+// play's challenge bonus, added to its score in each rollout, and whether it
+// is simmed as challenged off, a pass that shows its tiles to the opponent.
+// False, setting none, when a move isn't a play here.
+static bool set_sim_adjustments(Config *config, const JsonValue *request) {
+  const JsonValue *array = json_object_get(request, "adjustments");
+  const int count =
+      array && json_is_array(array) ? json_array_length(array) : 0;
+  config_set_sim_candidate_adjustments(config, NULL, 0);
+  if (count == 0) {
+    return true;
+  }
+  const Game *game = config_get_game(config);
+  const int on_turn = game_get_player_on_turn_index(game);
+  SimCandidateAdjustment *adjustments =
+      malloc_or_die(sizeof(SimCandidateAdjustment) * (size_t)count);
+  bool valid = true;
+  for (int adjustment_idx = 0; adjustment_idx < count && valid;
+       adjustment_idx++) {
+    const JsonValue *item = json_array_get(array, adjustment_idx);
+    ErrorStack *errors = error_stack_create();
+    ValidatedMoves *vms = validated_moves_create(
+        game, on_turn, json_get_string_or_null(item, "move"), true, true,
+        errors);
+    valid = error_stack_is_empty(errors) &&
+            validated_moves_get_number_of_moves(vms) == 1;
+    if (valid) {
+      SimCandidateAdjustment *adjustment = &adjustments[adjustment_idx];
+      move_copy(&adjustment->move, validated_moves_get_move(vms, 0));
+      adjustment->score_bonus =
+          int_to_equity(json_get_int_or(item, "bonus", 0));
+      adjustment->challenged_off =
+          json_get_bool_or(item, "challengedOff", false);
+    }
+    validated_moves_destroy(vms);
+    error_stack_destroy(errors);
+  }
+  if (valid) {
+    config_set_sim_candidate_adjustments(config, adjustments, count);
+  }
+  free(adjustments);
+  return valid;
+}
+
 // A sim's command. Over `moves` when given, else the generated candidates,
 // with `keep`'s moves added and never pruned (snoprune); a plain generate and
 // sim when both are empty. NULL when a move isn't valid here.
 static char *sim_command(MagpieEngine *engine, Config *config,
-                         const char *moves, const char *keep, int plies,
-                         int num_plays, long long iterations, int64_t seconds,
-                         int64_t seed) {
+                         const JsonValue *request, const char *moves,
+                         const char *keep, int plies, int num_plays,
+                         long long iterations, int64_t seconds, int64_t seed) {
   if (!*moves && !*keep) {
+    config_set_sim_candidate_adjustments(config, NULL, 0);
     return get_formatted_string(
         "gsimulate -plies %d -numplays %d -iterations %lld -tlim %lld "
         "-seed %lld",
@@ -1741,6 +1887,8 @@ static char *sim_command(MagpieEngine *engine, Config *config,
   ready =
       ready && magpie_run_sync(engine->analysis, settings) == MAGPIE_SUCCESS;
   free(settings);
+  // Set once the move list holds the plays, which resetting it clears.
+  ready = ready && set_sim_adjustments(config, request);
   if (!ready) {
     return NULL;
   }
@@ -2008,6 +2156,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   bool moves_valid = played_move_is_safe(played);
   free(joined_moves(request, "moves", NULL, &moves_valid));
   free(joined_moves(request, "keep", NULL, &moves_valid));
+  moves_valid = moves_valid && sim_adjustments_are_safe(request);
   char *option_arguments = analysis_option_arguments(request, kind);
   if (!option_arguments) {
     write_error_reply(reply, id, "An analysis setting isn't allowed.");
@@ -2156,8 +2305,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   default: {
     char *moves = joined_moves(request, "moves", NULL, &moves_valid);
     char *keep = joined_moves(request, "keep", played, &moves_valid);
-    command = sim_command(engine, config, moves, keep, plies, num_plays,
-                          sim_iterations, seconds, seed);
+    command = sim_command(engine, config, request, moves, keep, plies,
+                          num_plays, sim_iterations, seconds, seed);
     free(moves);
     free(keep);
     if (!command) {
@@ -2852,6 +3001,220 @@ static void request_cancel_wordmap(const MagpieEngine *engine,
   json_write_object_end(reply);
 }
 
+// Copies the word list at `source` to `target` for the converter: a word a
+// line, the first of each line's words (so a list with a definition after
+// each word gives its words), in upper case, without blank lines or lines
+// starting with '#'. Returns how many words, or -1 with `errors` set.
+static int import_lexicon_copy_words(const char *source, const char *target,
+                                     ErrorStack *errors) {
+  FILE *input = stream_from_filename(source, errors);
+  if (!error_stack_is_empty(errors)) {
+    return -1;
+  }
+  FILE *output = fopen_safe(target, "w", errors);
+  if (!error_stack_is_empty(errors)) {
+    fclose_or_die(input);
+    return -1;
+  }
+  int words = 0;
+  char *line = NULL;
+  size_t capacity = 0;
+  int64_t read;
+  while ((read = getline_ignore_carriage_return(&line, &capacity, input)) !=
+         -1) {
+    char *word = line;
+    while (*word == ' ' || *word == '\t') {
+      word++;
+    }
+    if (*word == '\0' || *word == '\n' || *word == '#') {
+      continue;
+    }
+    // A UTF-8 byte order mark, at the start of the file.
+    if (words == 0 && (unsigned char)word[0] == 0xEF &&
+        (unsigned char)word[1] == 0xBB && (unsigned char)word[2] == 0xBF) {
+      word += 3;
+    }
+    size_t length = 0;
+    while (word[length] != '\0' && word[length] != '\n' &&
+           word[length] != ' ' && word[length] != '\t' && word[length] != ',' &&
+           word[length] != ';') {
+      if (word[length] >= 'a' && word[length] <= 'z') {
+        word[length] = (char)(word[length] - 'a' + 'A');
+      }
+      length++;
+    }
+    if (length == 0) {
+      continue;
+    }
+    word[length] = '\0';
+    fprintf_or_die(output, "%s\n", word);
+    words++;
+  }
+  free(line);
+  fclose_or_die(input);
+  fclose_or_die(output);
+  return words;
+}
+
+// The message for a failed import, from `errors`, which it resets.
+static char *import_lexicon_failure(const char *name, ErrorStack *errors) {
+  char *detail = error_stack_get_string_and_reset(errors);
+  char *message = get_formatted_string("Couldn't import %s: %s", name,
+                                       detail ? detail : "unknown error");
+  free(detail);
+  return message;
+}
+
+// "importLexicon": name, distribution ("english"...), source (the word
+// list's path), leaves (a lexicon in that language, whose leaves it plays
+// with) -> words. Builds <data dir>/lexica/<name>.kwg from the list, copies
+// the leaves as <name>.klv2, and writes <name>.language, which registers
+// its letter distribution (lexicon_languages.h). Runs to the end: a word
+// list of a few hundred thousand words takes a few seconds.
+static void request_import_lexicon(MagpieEngine *engine,
+                                   const JsonValue *request,
+                                   StringBuilder *reply, int64_t id) {
+  const char *name = json_get_string_or_null(request, "name");
+  const char *distribution = json_get_string_or_null(request, "distribution");
+  const char *source = json_get_string_or_null(request, "source");
+  const char *leaves = json_get_string_or_null(request, "leaves");
+  if (!name || !data_filepaths_is_safe_name(name) || strchr(name, '.') ||
+      strlen(name) > 40) {
+    write_error_reply(reply, id,
+                      "A lexicon's name is letters, digits, - and _, at most "
+                      "40 of them.");
+    return;
+  }
+  if (!distribution || !source || !*source || !leaves ||
+      !data_filepaths_is_safe_name(leaves)) {
+    write_error_reply(reply, id,
+                      "Importing a lexicon needs its language, its word list "
+                      "and the leaves it plays with.");
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  char *existing = data_filepaths_get_readable_filename(
+      engine->data_paths, name, DATA_FILEPATH_TYPE_KWG, errors);
+  const bool exists = existing != NULL && error_stack_is_empty(errors);
+  free(existing);
+  error_stack_reset(errors);
+  if (exists) {
+    char *message =
+        get_formatted_string("There is already a lexicon named %s.", name);
+    write_error_reply(reply, id, message);
+    free(message);
+    error_stack_destroy(errors);
+    return;
+  }
+  const ld_t ld_type = ld_get_type_from_ld_name(distribution, errors);
+  const ld_t leaves_type = error_stack_is_empty(errors)
+                               ? ld_get_type_from_lex_name(leaves, errors)
+                               : LD_TYPE_UNKNOWN;
+  char *ld_name = error_stack_is_empty(errors)
+                      ? ld_get_default_name_from_type(ld_type, errors)
+                      : NULL;
+  char *message = NULL;
+  if (!error_stack_is_empty(errors)) {
+    message = import_lexicon_failure(name, errors);
+  } else if (leaves_type != ld_type) {
+    message = get_formatted_string(
+        "Couldn't import %s: %s's leaves are for another language.", name,
+        leaves);
+  }
+  char *data_dir = cpath_list_first(engine->data_paths);
+  if (!message) {
+    char *folder = get_formatted_string("%s/lexica", data_dir);
+    if (!data_fetch_make_directories(folder)) {
+      message = get_formatted_string("Couldn't create %s.", folder);
+    }
+    free(folder);
+  }
+  // The words, as the converter reads them: <name>.txt in the data folder.
+  char *word_file =
+      message ? NULL
+              : data_filepaths_get_writable_filename(
+                    data_dir, name, DATA_FILEPATH_TYPE_LEXICON, errors);
+  int words = 0;
+  if (!message && error_stack_is_empty(errors)) {
+    words = import_lexicon_copy_words(source, word_file, errors);
+  }
+  if (!message && !error_stack_is_empty(errors)) {
+    message = import_lexicon_failure(name, errors);
+  } else if (!message && words == 0) {
+    message = get_formatted_string("Couldn't import %s: the file has no words.",
+                                   name);
+  }
+  if (!message) {
+    // The converter finds the letter distribution in the app's data, and
+    // writes the word graph to the first data folder, the user's.
+    ConversionArgs args = {
+        .conversion_type_string = "text2kwg",
+        .data_paths = engine->data_paths,
+        .input_and_output_name = name,
+        .ld_name = ld_name,
+        .klv_name = NULL,
+        .wmp_name = NULL,
+        .num_threads = engine->threads,
+    };
+    ConversionResults *results = conversion_results_create();
+    convert(&args, results, errors);
+    conversion_results_destroy(results);
+    if (!error_stack_is_empty(errors)) {
+      message = import_lexicon_failure(name, errors);
+    }
+  }
+  if (word_file) {
+    (void)remove(word_file);
+  }
+  free(word_file);
+  if (!message) {
+    KLV *klv = klv_create(engine->data_paths, leaves, errors);
+    if (error_stack_is_empty(errors)) {
+      klv_write(klv, data_dir, name, errors);
+    }
+    klv_destroy(klv);
+    if (!error_stack_is_empty(errors)) {
+      message = import_lexicon_failure(name, errors);
+    }
+  }
+  if (!message) {
+    char *language_file = data_filepaths_get_writable_filename(
+        data_dir, name, DATA_FILEPATH_TYPE_LEXICON_LANGUAGE, errors);
+    if (error_stack_is_empty(errors)) {
+      char *text = get_formatted_string("%s\n", distribution);
+      write_string_to_file(language_file, "w", text, errors);
+      free(text);
+    }
+    free(language_file);
+    if (!error_stack_is_empty(errors)) {
+      message = import_lexicon_failure(name, errors);
+    } else {
+      lexicon_languages_set(name, ld_type);
+    }
+  }
+  if (message) {
+    // What was written goes: a word graph alone would list as a lexicon.
+    const data_filepath_t written[] = {DATA_FILEPATH_TYPE_KWG,
+                                       DATA_FILEPATH_TYPE_KLV};
+    for (int type_idx = 0; type_idx < 2; type_idx++) {
+      char *path = get_filepath(data_dir, name, written[type_idx]);
+      (void)remove(path);
+      free(path);
+    }
+    write_error_reply(reply, id, message);
+  } else {
+    bool first = true;
+    json_write_object_start(reply);
+    json_write_int_field(reply, "id", id, &first);
+    json_write_int_field(reply, "words", words, &first);
+    json_write_object_end(reply);
+  }
+  free(message);
+  free(data_dir);
+  free(ld_name);
+  error_stack_destroy(errors);
+}
+
 // How long the running analysis has run, its pauses left out.
 static double analysis_seconds(const MagpieEngine *engine) {
   const int64_t now_ns = ctimer_monotonic_ns();
@@ -3047,6 +3410,8 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_wordmap_status(engine, reply, id);
     } else if (strings_equal(type, "cancelWordmap")) {
       request_cancel_wordmap(engine, reply, id);
+    } else if (strings_equal(type, "importLexicon")) {
+      request_import_lexicon(engine, request, reply, id);
     } else if (strings_equal(type, "command")) {
       request_command(engine, request, reply, id);
     } else if (strings_equal(type, "commandStatus")) {
@@ -3090,7 +3455,8 @@ static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
     write_peg_plays(sb, config, analysis_seconds(engine), &first);
     break;
   default:
-    write_sim_plays(sb, config, analysis_seconds(engine), &first);
+    write_sim_plays(sb, config, analysis_seconds(engine),
+                    strings_equal(event, "finished"), &first);
     break;
   }
 }

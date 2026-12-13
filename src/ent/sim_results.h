@@ -49,6 +49,15 @@ typedef struct SimmedPlaySampleRecord {
 } SimmedPlaySampleRecord;
 
 const Move *simmed_play_get_move(const SimmedPlay *simmed_play);
+// How the play is simmed, apart from its move: score_bonus is added to the
+// player's score after the play in each rollout (a challenge bonus, as if the
+// play scored that much more), and a play challenged_off is rolled out as a
+// pass that shows the play's tiles to the opponent (see the player's known
+// rack from phonies). Both are cleared when the play is created or reset.
+void simmed_play_set_adjustment(SimmedPlay *simmed_play, Equity score_bonus,
+                                bool challenged_off);
+Equity simmed_play_get_score_bonus(const SimmedPlay *simmed_play);
+bool simmed_play_get_challenged_off(const SimmedPlay *simmed_play);
 const Stat *simmed_play_get_score_stat(const SimmedPlay *simmed_play,
                                        int ply_index);
 const Stat *simmed_play_get_bingo_stat(const SimmedPlay *simmed_play,

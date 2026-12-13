@@ -3,6 +3,7 @@
 //! the engine's heat maps (`Engine::heat_map`). It is shown when asked for,
 //! from the settings under a sim's plays, for the play selected.
 
+use crate::appearance::ColorSlot;
 use crate::state::{AnalysisKind, AppState};
 use dioxus::prelude::*;
 use magpie_client::types::HeatMap;
@@ -42,14 +43,9 @@ pub fn heat_levels(map: &HeatMap, view: HeatView) -> Option<Vec<Heat>> {
     )
 }
 
-/// The least share of the rollouts a square shows as a number; a square
-/// with less shows a dot.
-pub const NUMBER_SHARE: f64 = 0.03;
-
-/// The per cent a square at `share` shows, or `None` for a dot.
-pub fn heat_number(share: f64) -> Option<String> {
-    (share >= NUMBER_SHARE).then(|| format!("{:.0}", share * 100.0))
-}
+/// The least level, against the hottest square, a square shows heat at:
+/// below it, the square is left as it is, so the board isn't speckled.
+pub const HEAT_FLOOR: f64 = 0.04;
 
 /// The sim play whose heat map the board would show: the play selected,
 /// in a sim, the engine's last, that kept heat maps.
@@ -138,6 +134,14 @@ pub fn HeatMapChips() -> Element {
     } else {
         None
     };
+    let (low, high) = crate::appearance::heat_ends(&settings.read().colors);
+    let ramp = (0..=4)
+        .map(|stop| crate::appearance::heat_ramp(&low, &high, f64::from(stop) / 4.0))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let custom = ColorSlot::HEAT
+        .iter()
+        .any(|slot| settings.read().colors.contains_key(slot.key()));
     let mut open = use_signal(|| false);
     let expanded = *open.read();
     rsx! {
@@ -159,7 +163,7 @@ pub fn HeatMapChips() -> Element {
                 r#type: "button",
                 "aria-label": "Heat map settings",
                 "aria-expanded": expanded,
-                title: "The heat map's ply, and whether it counts only bingos",
+                title: "The heat map's ply, whether it counts only bingos, and its colors",
                 onclick: move |_| {
                     if !*open.read() {
                         settings.write().show_heat_map = true;
@@ -203,11 +207,49 @@ pub fn HeatMapChips() -> Element {
                         "Bingos only"
                     }
                 }
-                if hottest.is_some() {
+                // The ramp, from its low color to its high, each end a
+                // picker; under it, what the hottest square's share is.
+                div { class: "popover-row",
+                    span { class: "muted small", "Colors" }
+                    for (slot, end) in [(ColorSlot::HeatLow, low.clone()), (ColorSlot::HeatHigh, high.clone())] {
+                        input {
+                            key: "{slot.key()}",
+                            r#type: "color",
+                            class: "heat-end",
+                            "aria-label": "{slot.label()}",
+                            title: "{slot.about()}",
+                            value: "{end}",
+                            oninput: move |event| {
+                                settings.write().colors.insert(slot.key().to_string(), event.value());
+                            },
+                        }
+                        if slot == ColorSlot::HeatLow {
+                            span {
+                                class: "heat-legend",
+                                title: "Squares the rollouts seldom put tiles on, to the one they did most",
+                                style: "background: linear-gradient(90deg, {ramp});",
+                            }
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "small",
+                        disabled: !custom,
+                        title: "The heat map's colors back to navy and yellow",
+                        onclick: move |_| {
+                            let mut current = settings.write();
+                            for slot in ColorSlot::HEAT {
+                                current.colors.remove(slot.key());
+                            }
+                        },
+                        "Default"
+                    }
+                }
+                if let Some(hottest) = hottest {
                     span {
                         class: "muted small",
                         title: "The share of the rollouts that put a tile on a square",
-                        "Per cent of rollouts on each square from {NUMBER_SHARE * 100.0:.0}%; a dot below"
+                        "The hottest square: {hottest * 100.0:.0}% of rollouts. Squares under {HEAT_FLOOR * 100.0:.0}% of it are left plain."
                     }
                 }
                 if let Some(note) = note {
@@ -261,8 +303,5 @@ mod tests {
             }
         )
         .is_none());
-        assert_eq!(heat_number(0.5).as_deref(), Some("50"));
-        assert_eq!(heat_number(0.034).as_deref(), Some("3"));
-        assert_eq!(heat_number(0.02), None);
     }
 }

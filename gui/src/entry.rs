@@ -4,8 +4,9 @@
 //! Commit records it like a typed move.
 
 use crate::state::{AppState, Dialog};
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use magpie_client::types::{join_letters, placement_text, split_letters, Direction};
+use magpie_client::types::{join_letters, placement_text, split_letters, Direction, Distribution};
 use serde::Deserialize;
 
 /// The tiles a rack holds.
@@ -32,6 +33,43 @@ pub fn limit_rack(text: &str) -> (String, bool) {
         inside = letter == '[';
     }
     (text.to_string(), false)
+}
+
+/// A rack typed as `text`, with only what a rack can hold: the letters of
+/// `distribution` (in either case), `?` or `.` for a blank, brackets around
+/// a letter of several characters when it has one, and spaces. With no
+/// distribution known, any letter.
+pub fn rack_characters(text: &str, distribution: Option<&Distribution>) -> String {
+    let Some(distribution) = distribution else {
+        return text
+            .chars()
+            .filter(|letter| {
+                letter.is_alphabetic()
+                    || letter.is_whitespace()
+                    || matches!(letter, '?' | '.' | '[' | ']')
+            })
+            .collect();
+    };
+    let mut allowed: std::collections::HashSet<char> = std::collections::HashSet::new();
+    let mut brackets = false;
+    for entry in &distribution.letters {
+        let letter = magpie_client::types::display_letter(&entry.letter);
+        brackets |= letter.chars().count() > 1;
+        for form in [letter, entry.blank.as_str()] {
+            for character in form.chars() {
+                allowed.extend(character.to_uppercase());
+                allowed.extend(character.to_lowercase());
+            }
+        }
+    }
+    text.chars()
+        .filter(|letter| {
+            letter.is_whitespace()
+                || matches!(letter, '?' | '.')
+                || (brackets && matches!(letter, '[' | ']'))
+                || allowed.contains(letter)
+        })
+        .collect()
 }
 
 /// `count` different indices below `len` (all of them, when there are
@@ -197,7 +235,12 @@ impl AppState {
     /// Types `text` as the rack of the player on turn: a different rack
     /// ends the analysis of the old one, and takes back any tiles put down.
     pub fn edit_rack(mut self, text: &str) {
-        let rack: String = text.split_whitespace().collect::<String>().to_uppercase();
+        // `.` is a blank too, as `?`.
+        let rack: String = text
+            .split_whitespace()
+            .collect::<String>()
+            .to_uppercase()
+            .replace('.', "?");
         if *self.rack.read() == rack {
             return;
         }
@@ -218,6 +261,21 @@ impl AppState {
         self.clear_tabs();
         // Its analysis kept from before, if any.
         self.restore_saved();
+    }
+
+    /// Puts the keyboard in the rack's box, to type the rack of the turn
+    /// shown at once: when it has none yet, outside a game against MAGPIE
+    /// (which deals the racks).
+    pub(crate) fn focus_rack_box(mut self) {
+        if self.session().is_some() || !self.rack.peek().is_empty() || self.game_over_here() {
+            return;
+        }
+        self.rack_typing.set(true);
+        spawn_forever(async move {
+            // Once the box is drawn.
+            crate::platform::sleep_ms(30).await;
+            document::eval("document.getElementById('rack-input')?.focus();");
+        });
     }
 
     /// Whether Draw a random rack can draw: a game not against MAGPIE (whose
@@ -287,12 +345,12 @@ impl AppState {
     /// (tapping the typing square again turns its direction across to down,
     /// and once more stops typing).
     pub fn tap_square(mut self, row: usize, col: usize) {
-        if self
-            .record
-            .read()
-            .as_ref()
-            .is_some_and(|record| record.ended)
-        {
+        // A played tile shows its words' definitions, when they are shown.
+        if self.show_definitions(row, col) {
+            return;
+        }
+        // A finished game takes moves at its earlier turns, not its end.
+        if self.game_over_here() {
             return;
         }
         let draft_index = self
@@ -463,6 +521,29 @@ impl AppState {
         }
     }
 
+    /// Moves the typing cursor back to the open square before it, over
+    /// any tiles already played; at the board's edge it stays.
+    fn retreat_typing(mut self) {
+        let Some(cursor) = *self.typing.read() else {
+            return;
+        };
+        let (mut row, mut col) = (cursor.row, cursor.col);
+        loop {
+            let back = match cursor.direction {
+                Direction::Horizontal => col.checked_sub(1).map(|back| (row, back)),
+                Direction::Vertical => row.checked_sub(1).map(|back| (back, col)),
+            };
+            let Some((back_row, back_col)) = back else {
+                return;
+            };
+            (row, col) = (back_row, back_col);
+            if self.square_is_open(row, col) {
+                self.typing.set(Some(TypingCursor { row, col, ..cursor }));
+                return;
+            }
+        }
+    }
+
     /// A key typed on the board. Returns whether it was used.
     pub fn type_key(mut self, key: &str) -> bool {
         match key {
@@ -473,6 +554,11 @@ impl AppState {
             }
             "Backspace" => {
                 let removed = self.draft.write().pop();
+                // With nothing put down, the cursor backs up past where
+                // typing started, to start the play sooner.
+                if removed.is_none() {
+                    self.retreat_typing();
+                }
                 if let Some(tile) = removed {
                     let direction = self
                         .typing

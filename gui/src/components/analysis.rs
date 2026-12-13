@@ -10,6 +10,19 @@ use crate::state::AppState;
 use crate::tabs::EngineTab;
 use dioxus::prelude::*;
 
+/// ↓ from a tab's title: the tab's list of plays takes the keyboard and
+/// its own ↓, which goes to its first play; a tab without one (Infer) gives
+/// the keyboard to the first thing in it that takes it.
+const FIRST_PLAY: &str = r#"
+const table = document.getElementById('choices-table');
+if (table) {
+  table.focus({preventScroll: true});
+  table.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', code: 'ArrowDown', bubbles: true}));
+} else {
+  document.querySelector('.analysis-results :is(button, [tabindex="0"], input, select)')?.focus();
+}
+"#;
+
 #[component]
 pub fn EnginePanel() -> Element {
     let state = use_context::<AppState>();
@@ -30,15 +43,60 @@ pub fn EnginePanel() -> Element {
             spawn(async move { state.show_tab(EngineTab::Moves) });
         }
     });
+    let offered: Vec<EngineTab> = EngineTab::ALL
+        .into_iter()
+        .filter(|tab| *tab != EngineTab::Solve || solve_offered)
+        .collect();
     rsx! {
         div { class: "subtabs", role: "tablist", "aria-label": "Analyses",
-            for tab in EngineTab::ALL.into_iter().filter(|tab| *tab != EngineTab::Solve || solve_offered) {
+            for tab in offered.iter().copied() {
                 button {
                     key: "{tab:?}",
+                    id: "subtab-{tab:?}",
                     role: "tab",
                     class: if shown == tab { "subtab active" } else { "subtab" },
                     "aria-selected": shown == tab,
-                    onclick: move |_| state.show_tab(tab),
+                    // A click keeps the keyboard on the titles, for ← and →
+                    // (↓ goes on to the plays); the tab shortcuts go
+                    // straight to the plays (open_tab).
+                    onclick: move |_| {
+                        state.show_tab(tab);
+                        document::eval(&format!(
+                            "requestAnimationFrame(() => document.getElementById('subtab-{tab:?}')?.focus({{preventScroll: true}}));"
+                        ));
+                    },
+                    // On a tab's title, ← and → show the tab beside it, the
+                    // keyboard staying on the titles; ↓ goes to the first
+                    // play in the tab's list.
+                    onkeydown: {
+                        let offered = offered.clone();
+                        move |event: KeyboardEvent| {
+                            if event.modifiers().ctrl() || event.modifiers().alt() || event.modifiers().meta() {
+                                return;
+                            }
+                            let at = offered.iter().position(|offer| *offer == tab).unwrap_or(0);
+                            let beside = match event.key() {
+                                Key::ArrowLeft => Some((at + offered.len() - 1) % offered.len()),
+                                Key::ArrowRight => Some((at + 1) % offered.len()),
+                                Key::ArrowDown => {
+                                    event.prevent_default();
+                                    event.stop_propagation();
+                                    document::eval(FIRST_PLAY);
+                                    None
+                                }
+                                _ => None,
+                            };
+                            if let Some(beside) = beside {
+                                event.prevent_default();
+                                event.stop_propagation();
+                                let next = offered[beside];
+                                state.show_tab(next);
+                                document::eval(&format!(
+                                    "requestAnimationFrame(() => document.getElementById('subtab-{next:?}')?.focus());"
+                                ));
+                            }
+                        }
+                    },
                     match tab {
                         EngineTab::Moves => "Moves",
                         EngineTab::Sim => "Sim",
@@ -64,7 +122,20 @@ pub fn EnginePanel() -> Element {
     }
 }
 
-/// Why the tab's analysis can't run here, when the turn can't have it.
+/// A tab's name, as its title says it.
+fn tab_name(state: &AppState, tab: EngineTab) -> &'static str {
+    match tab {
+        EngineTab::Moves => "Moves",
+        EngineTab::Sim => "Sim",
+        EngineTab::Infer => "Infer",
+        EngineTab::Threats => "Threats",
+        EngineTab::Solve if state.bag_tiles() == Some(0) => "Endgame",
+        EngineTab::Solve => "PEG",
+    }
+}
+
+/// Why the tab's analysis can't run here, when the turn can't have it, or
+/// why the tab is empty.
 #[component]
 fn ActionBar(tab: EngineTab) -> Element {
     let state = use_context::<AppState>();
@@ -86,11 +157,70 @@ fn ActionBar(tab: EngineTab) -> Element {
     let whole_rack = (tab == EngineTab::Infer && over.is_none())
         .then(|| state.played_whole_rack())
         .flatten()
-        .map(|who| format!("{who} played all seven of their tiles, so they kept none: there is nothing to infer."));
-    let note = note.map(str::to_string).or(whole_rack);
+        .map(|who| format!("{who} played all of their tiles, so there is nothing to infer."));
+    let note = note.map(str::to_string);
+    // A tab with nothing in it says why: another analysis running (one
+    // runs at a time, and this tab's starts by itself once it ends), MAGPIE
+    // choosing its move, or no rack to analyze.
+    let empty = {
+        let sim = state.sim.read();
+        state.choices.read().is_empty()
+            && !sim.running
+            && sim.ended.is_none()
+            && !(tab == EngineTab::Infer && state.inference.read().is_some())
+    };
+    let running = *state.running_tab.read();
+    let quiet = !empty || over.is_some() || whole_rack.is_some() || note.is_some();
+    // What the tab needs that the turn hasn't got, first: waiting for
+    // another analysis to end would change nothing.
+    let idle_reason = if quiet {
+        None
+    } else if !has_rack && matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve) {
+        Some("No rack yet: type or draw one to see its plays.")
+    } else if tab == EngineTab::Infer && *state.cursor.read() == 0 {
+        Some("Nothing to infer yet: there is no play before this turn.")
+    } else if running.is_none() && *state.thinking.read() {
+        Some("MAGPIE is choosing its move; analysis waits until it has played.")
+    } else {
+        None
+    };
+    let waiting = running
+        .filter(|other| !quiet && idle_reason.is_none() && *other != tab)
+        .map(|other| {
+            (
+                other,
+                format!(
+                    "{} is running, so {} waits: it starts here when that ends.",
+                    tab_name(&state, other),
+                    tab_name(&state, tab)
+                ),
+            )
+        });
     rsx! {
+        if let Some((other, text)) = waiting {
+            div { class: "action-bar tab-waiting", role: "status",
+                span { class: "muted", "{text}" }
+                button {
+                    title: "Show the analysis that is running",
+                    onclick: move |_| state.show_tab(other),
+                    "Show {tab_name(&state, other)}"
+                }
+                button {
+                    title: "Stop it; this tab's analysis then starts",
+                    onclick: move |_| state.stop(),
+                    "Stop it"
+                }
+            }
+        }
+        if let Some(reason) = idle_reason {
+            // Centered and bold, as the tabs' other notes on why they can't run.
+            div { class: "action-bar game-over", role: "status", "{reason}" }
+        }
         if let Some(over) = over {
             div { class: "action-bar game-over", role: "status", "{over}" }
+        }
+        if let Some(whole_rack) = whole_rack {
+            div { class: "action-bar game-over strong", role: "status", "{whole_rack}" }
         }
         if let Some(note) = note {
             div { class: "action-bar muted small", "{note}" }

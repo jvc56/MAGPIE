@@ -2,11 +2,15 @@
 
 #include "../src/compat/ctime.h"
 #include "../src/def/board_defs.h"
+#include "../src/def/letter_distribution_defs.h"
+#include "../src/ent/lexicon_languages.h"
 #include "../src/impl/engine_dispatch.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
+#include "test_platform.h"
 #include "test_util.h"
 #include <assert.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -268,6 +272,9 @@ static void test_engine_sim(MagpieEngine *engine) {
   assert(has_substring(finished, "\"id\":20"));
   assert(has_substring(finished, "\"stopped\":false"));
   assert(has_substring(finished, "\"winPct\":"));
+  // A finished sim gives each play's gap from the best play by plain static
+  // equity, which grades a play that sims best though it looked worse.
+  assert(has_substring(finished, "\"plainStaticGap\":"));
   assert(!has_substring(finished, "\"error\":"));
   // The sim kept its plays' heat maps: the top play's, two plies of them.
   char *top_ucgi = json_string_after(finished, "\"ucgi\":\"");
@@ -315,6 +322,13 @@ static void test_engine_sim(MagpieEngine *engine) {
   if (sim_seconds > 1.5 || inference_seconds > sim_seconds) {
     log_fatal("inference %.2f s within %.2f s overran a 1 s limit: %s",
               inference_seconds, sim_seconds, finished);
+  }
+  // The sim carries the inference it drew from, for the Infer tab: the
+  // bingo before this turn played AEINRST. An inference the limit cut short
+  // has none to show.
+  if (inference_seconds < 0.9 &&
+      !has_substring(finished, "\"inference\":{\"played\":\"AEINRST\",")) {
+    log_fatal("a sim that inferred lacks its inference: %s", finished);
   }
   // Each play carries its rollouts' plies: a 2-ply sim, two of them.
   const char *plies_field = strstr(finished, "\"plies\":[{\"score\":");
@@ -530,6 +544,113 @@ static void test_engine_opponent_rack(MagpieEngine *engine) {
   assert(has_substring(finished, "\"id\":42"));
   assert(!has_substring(finished, "\"error\":"));
   free(finished);
+}
+
+// The sim equity of the first play of type `type` ("place" or "pass") in a
+// finished sim's plays.
+static double sim_equity_of_type(const char *finished, const char *type) {
+  char *field = get_formatted_string("\"type\":\"%s\"", type);
+  const char *play = strstr(finished, field);
+  free(field);
+  const char *equity = play ? strstr(play, "\"simEquity\":") : NULL;
+  if (!equity) {
+    log_fatal("no %s play's sim equity in %s", type, finished);
+  }
+  return strtod(equity + strlen("\"simEquity\":"), NULL);
+}
+
+// Sims 9C OUTSIDE and a pass, round robin with each play's least rollouts
+// half the limit, so both have the same rollouts,
+// with the adjustments given (JSON, or empty for none), and returns the
+// finished event.
+static char *sim_outside_and_pass(MagpieEngine *engine,
+                                  const char *adjustments) {
+  char *before = get_formatted_string(
+      "{\"id\":45,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+      "\"CSW21\",\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,"
+      "\"numPlays\":2,\"iterations\":400,\"seed\":7,\"moves\":[\"9C "
+      "OUTSIDE\",\"pass\"],\"options\":{\"sr\":\"rr\","
+      "\"minplayiterations\":\"200\"}%s",
+      adjustments);
+  char *analyze = request_with_game(before, "}");
+  assert_reply_has(engine, analyze, "{\"id\":45,\"started\":true}");
+  free(analyze);
+  free(before);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (has_substring(finished, "\"error\":")) {
+    log_fatal("unexpected sim result: %s", finished);
+  }
+  return finished;
+}
+
+// A sim's plays simmed with a challenge bonus score that much more in every
+// rollout, and a play challenged off is rolled out as a pass.
+static void test_engine_sim_adjustments(MagpieEngine *engine) {
+  char *plain = sim_outside_and_pass(engine, "");
+  const double plain_outside = sim_equity_of_type(plain, "place");
+  const double plain_pass = sim_equity_of_type(plain, "pass");
+  free(plain);
+  char *bonus = sim_outside_and_pass(
+      engine, ",\"adjustments\":[{\"move\":\"9C OUTSIDE\",\"bonus\":50}]");
+  const double bonus_outside = sim_equity_of_type(bonus, "place");
+  free(bonus);
+  if (fabs(bonus_outside - plain_outside - 50.0) > 0.01) {
+    log_fatal("a 50-point bonus took OUTSIDE from %.3f to %.3f", plain_outside,
+              bonus_outside);
+  }
+  char *off =
+      sim_outside_and_pass(engine, ",\"adjustments\":[{\"move\":\"9C OUTSIDE\","
+                                   "\"challengedOff\":true}]");
+  const double off_outside = sim_equity_of_type(off, "place");
+  free(off);
+  if (fabs(off_outside - plain_pass) > 0.01) {
+    log_fatal("OUTSIDE challenged off simmed %.3f, the pass %.3f", off_outside,
+              plain_pass);
+  }
+  // With RLAMC, the opponent's searches deal the player the tiles shown. A
+  // small search, to keep the test quick.
+  char *searched = request_with_game(
+      "{\"id\":48,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+      "\"CSW21\",\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,"
+      "\"numPlays\":2,\"iterations\":4,\"seed\":7,\"moves\":[\"9C "
+      "OUTSIDE\",\"pass\"],\"options\":{\"rlamc\":\"true\","
+      "\"minplayiterations\":\"1\",\"rlamcsearch\":\"topk\",\"rlamck\":"
+      "\"2\",\"rlamcsamples\":\"1\",\"rlamchorizon\":\"1\","
+      "\"rlamcfinish\":\"false\"},"
+      "\"adjustments\":[{\"move\":\"9C OUTSIDE\",\"challengedOff\":true}]",
+      "}");
+  assert_reply_has(engine, searched, "{\"id\":48,\"started\":true}");
+  free(searched);
+  bool searched_snapshot = false;
+  char *searched_finished = poll_until_finished(engine, &searched_snapshot);
+  if (has_substring(searched_finished, "\"error\":")) {
+    log_fatal("unexpected RLAMC sim result: %s", searched_finished);
+  }
+  free(searched_finished);
+  // A move that isn't a play here is refused.
+  char *invalid = request_with_game(
+      "{\"id\":46,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+      "\"CSW21\",\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,"
+      "\"numPlays\":2,\"iterations\":10,\"seed\":7,\"moves\":[\"9C "
+      "OUTSIDE\"],\"adjustments\":[{\"move\":\"9C OUTSIDE\","
+      "\"bonus\":-5}]",
+      "}");
+  assert_reply_has(engine, invalid, "\"error\":");
+  free(invalid);
+  // Back to MAGPIE's defaults, which later sims keep.
+  char *defaults = request_with_game(
+      "{\"id\":47,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+      "\"CSW21\",\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,"
+      "\"numPlays\":2,\"iterations\":10,\"seed\":7,\"options\":{"
+      "\"sr\":\"tt\",\"minplayiterations\":\"500\",\"rlamc\":\"false\","
+      "\"rlamcsearch\":\"lamc\",\"rlamck\":\"6\",\"rlamcsamples\":\"4\","
+      "\"rlamchorizon\":\"5\",\"rlamcfinish\":\"true\"}",
+      "}");
+  assert_reply_has(engine, defaults, "{\"id\":47,\"started\":true}");
+  free(defaults);
+  bool saw_snapshot = false;
+  free(poll_until_finished(engine, &saw_snapshot));
 }
 
 static void test_engine_endgame(MagpieEngine *engine) {
@@ -1057,12 +1178,72 @@ static void test_engine_command(MagpieEngine *engine) {
   assert_reply_has(engine, "{\"id\":7,\"type\":\"hello\"}", "\"protocol\":1");
 }
 
+// A word list imported as a lexicon (importLexicon): its words, a word a
+// line with anything after the first dropped, become a lexicon in English
+// that lists, plays its words and its words alone, and keeps its language
+// for another engine on the same data.
+static void test_engine_import_lexicon(void) {
+  char *directory = test_platform_make_temporary_directory("import_lexicon");
+  char *data_paths =
+      get_formatted_string("%s:%s", directory, DEFAULT_TEST_DATA_PATH);
+  char *list_path = get_formatted_string("%s/words.txt", directory);
+  ErrorStack *errors = error_stack_create();
+  write_string_to_file(list_path, "w",
+                       "# a comment\nzax a sword\n\nQI\tdefinition\nAA\n",
+                       errors);
+  assert(error_stack_is_empty(errors));
+  MagpieEngine *engine = magpie_engine_create(data_paths);
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(sb, "{\"id\":1,\"type\":\"importLexicon\","
+                                "\"name\":\"MYWORDS\",\"distribution\":"
+                                "\"english\",\"leaves\":\"CSW21\",\"source\":");
+  string_builder_add_json_string(sb, list_path);
+  string_builder_add_string(sb, "}");
+  char *import = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, import, "\"words\":3");
+  // Again: the name is taken.
+  assert_reply_has(engine, import, "already a lexicon named MYWORDS");
+  free(import);
+  // Leaves of another language are refused.
+  assert_reply_has(engine,
+                   "{\"id\":2,\"type\":\"importLexicon\",\"name\":"
+                   "\"OTHER\",\"distribution\":\"german\",\"leaves\":"
+                   "\"CSW21\",\"source\":\"/nowhere\"}",
+                   "for another language");
+  magpie_engine_destroy(engine);
+  lexicon_languages_set("MYWORDS", LD_TYPE_UNKNOWN);
+  // A new engine finds its language from the data alone.
+  engine = magpie_engine_create(data_paths);
+  assert_reply_has(engine, "{\"id\":3,\"type\":\"lexica\"}",
+                   "\"name\":\"MYWORDS\",\"distribution\":\"english\"");
+  char *generate = get_formatted_string(
+      "{\"id\":4,\"type\":\"generate\",\"lexicon\":\"MYWORDS\","
+      "\"eventIndex\":0,\"rack\":\"AAQIZXE\",\"count\":100,\"gcg\":"
+      "\"#character-encoding UTF-8\\n#lexicon MYWORDS\\n#player1 a A\\n"
+      "#player2 b B\\n\"}");
+  char *moves = engine_request(engine, generate);
+  free(generate);
+  if (!has_substring(moves, "ZAX") || !has_substring(moves, "QI") ||
+      has_substring(moves, "AXE")) {
+    log_fatal("the imported lexicon plays other words: %s", moves);
+  }
+  free(moves);
+  magpie_engine_destroy(engine);
+  lexicon_languages_set("MYWORDS", LD_TYPE_UNKNOWN);
+  error_stack_destroy(errors);
+  test_platform_remove_directory_tree(directory);
+  free(list_path);
+  free(data_paths);
+  free(directory);
+}
+
 void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
     test_engine_requests(engine);
     test_engine_sim(engine);
     test_engine_opponent_rack(engine);
+    test_engine_sim_adjustments(engine);
     test_engine_endgame(engine);
     test_engine_peg(engine);
     test_engine_infer(engine);
@@ -1071,6 +1252,7 @@ void test_engine_dispatch(void) {
     test_engine_pause(engine);
     test_engine_late_game_wordmap(engine);
     test_engine_command(engine);
+    test_engine_import_lexicon();
   } else {
     assert_reply_has(engine, "{\"id\":1,\"type\":\"hello\"}", "\"protocol\":1");
   }

@@ -17,6 +17,7 @@
 #define LEXICON_EXTENSION ".txt"
 #define POOLED_OPENINGS_EXTENSION ".pooled.jsonl"
 #define OPENING_BOOK_EXTENSION ".obk"
+#define LEXICON_LANGUAGE_EXTENSION ".language"
 
 typedef enum {
   DATA_FILEPATH_TYPE_KWG,
@@ -38,6 +39,9 @@ typedef enum {
   DATA_FILEPATH_TYPE_POOLED_OPENINGS,
   // The opening book built from them, in books/ (opening_book.h).
   DATA_FILEPATH_TYPE_OPENING_BOOK,
+  // The letter distribution of a lexicon imported from a word list, beside
+  // its word graph (lexicon_languages.h).
+  DATA_FILEPATH_TYPE_LEXICON_LANGUAGE,
 } data_filepath_t;
 
 char *get_filepath(const char *data_path, const char *data_name,

@@ -50,8 +50,33 @@ pub struct SimParams {
     /// reads; they cost the sim about 2% of its speed.
     #[serde(default)]
     pub heat_map: bool,
+    /// How some candidates are simmed besides being played: with a
+    /// challenge bonus, or challenged off.
+    #[serde(default)]
+    pub adjustments: Vec<SimAdjustment>,
     #[serde(default)]
     pub options: EngineOptions,
+}
+
+/// How a sim treats one of its candidates besides playing it: `bonus`
+/// points added to its score in every rollout (a challenge bonus, as if
+/// it scored that much more), or, `challenged_off`, rolled out as a pass
+/// that shows its tiles to the opponent, whose searches (RLAMC's) then
+/// deal them to the player.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimAdjustment {
+    /// The candidate, in engine notation.
+    #[serde(rename = "move")]
+    pub mv: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bonus: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub challenged_off: bool,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 impl Default for SimParams {
@@ -70,6 +95,7 @@ impl Default for SimParams {
             keep: Vec::new(),
             time_limit_includes_inference: false,
             heat_map: false,
+            adjustments: Vec::new(),
             options: EngineOptions::new(),
         }
     }
@@ -360,6 +386,11 @@ pub struct SimPlay {
     pub sim_equity: f64,
     pub sim_equity_error: f64,
     pub rollouts: u64,
+    /// How far it is behind the best play by plain static equity (score and
+    /// leave, without PAT or dynamic leave adjustments), in points: given
+    /// once the sim finishes.
+    #[serde(default)]
+    pub plain_static_gap: Option<f64>,
     /// Each ply of its rollouts, from the reply to it on.
     #[serde(default)]
     pub plies: Vec<PlyStat>,

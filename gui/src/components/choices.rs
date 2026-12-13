@@ -1,4 +1,4 @@
-use crate::bonus::BonusChip;
+use crate::bonus::{BonusBadge, BonusStepper};
 use crate::components::peg_outcomes::PegOutcomesView;
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
 use crate::state::{AnalysisKind, AppState, EndgameChoice};
@@ -36,7 +36,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let can_resume = state.can_resume_peg() && state.review.read().is_none();
     let provisional_title = if sim.depth > 0 {
         format!(
-            "The best so far, {} moves deep; it may change as the search goes deeper",
+            "The best so far, at {} depth; it may change as the search goes deeper",
             sim.depth
         )
     } else {
@@ -97,6 +97,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         vec![(None, (0..choices.len()).collect())]
     };
+    // The plays in the order shown, for ↑ and ↓.
+    let order: std::rc::Rc<Vec<usize>> = std::rc::Rc::new(
+        tiers
+            .iter()
+            .flat_map(|(_, indices)| indices.iter().copied())
+            .collect(),
+    );
+    let table_order = order.clone();
     // While a pre-endgame solve runs, the depth it is solving to: plays
     // ranked shallower are not yet solved that deep.
     let peg_depth = (pre_endgame && sim.running && sim.kind == AnalysisKind::Peg && sim.stage > 0)
@@ -132,6 +140,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         })
         .flatten()
         .filter(|_| state.review.read().is_none());
+    // The lone play picked's challenge bonuses, in the Moves tab, which
+    // marks plays to commit with them.
+    let lone_bonus = lone_pick
+        .as_ref()
+        .filter(|_| moves_tab && bonus_points > 0)
+        .and_then(|ucgi| choices.iter().find(|choice| &choice.mv.ucgi == ucgi))
+        .filter(|choice| state.can_mark_bonus(&choice.mv))
+        .map(|choice| (choice.mv.ucgi.clone(), state.bonus_count(&choice.mv.ucgi)));
     let can_remove = state.can_remove_picked();
     let can_sim = state.can_sim_picked();
     // With the bag empty or nearly, the plays picked can be solved alone:
@@ -177,12 +193,6 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         && sim.infers
         && sim.iterations == 0
         && sim.inference_seconds.is_none();
-    // The opponent's tiles sims and pre-endgame solves deal them, when any.
-    let opponent_name = state.opponent_name();
-    let opponent_known = matches!(sim.kind, AnalysisKind::Sim | AnalysisKind::Peg)
-        .then(|| state.opponent_rack())
-        .filter(|rack| !rack.is_empty())
-        .map(|rack| magpie_client::types::split_letters(&rack).join(", "));
     // The row a drag started on, and where the right-click menu is.
     let mut drag = use_signal(|| None::<usize>);
     let mut menu = use_signal(|| None::<(f64, f64)>);
@@ -234,28 +244,16 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                         } else if sim.searched_out {
                             "Searched to the end · {endgame_clock:.1} s"
                         } else if sim.depth > 0 {
-                            "{sim.depth} moves deep · {endgame_clock:.1} s"
+                            "{sim.depth} depth · {endgame_clock:.1} s"
                         } else {
                             "Starting · {endgame_clock:.1} s"
                         }
                     } else if sim.from_book {
                         "Results from simulations made ahead of time"
                     } else if inferring_first {
-                        "Inferring what {opponent_name} kept with their last play, to sim against · {sim.seconds:.1} s"
+                        "{sim.seconds:.1} s"
                     } else {
                         "{sim_plies} · {sim.iterations} iterations · {sim.seconds:.1} s"
-                    }
-                }
-                if let Some(known) = opponent_known.clone() {
-                    span { class: "opp-badge", title: "Sims and pre-endgame solves deal these tiles to {opponent_name} (their settings below)",
-                        "{opponent_name} known rack: {known}"
-                        button {
-                            r#type: "button",
-                            "aria-label": "Forget {opponent_name}'s known tiles",
-                            title: "Forget {opponent_name}'s known tiles: deal them any",
-                            onclick: move |_| state.set_opponent_rack(Some(String::new())),
-                            "×"
-                        }
                     }
                 }
                 if can_continue {
@@ -324,13 +322,25 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         if tab != EngineTab::Infer && !choices.is_empty() {
             div { class: "table-scroll",
                 table {
+                    id: "choices-table",
                     class: if plain { "choices plays" } else { "choices" },
                     "aria-multiselectable": pick_tab,
+                    // Focused when its tab is chosen: ↓ then goes to the
+                    // first play, and on from there.
+                    tabindex: "-1",
                     onmouseup: move |_| drag.set(None),
                     onkeydown: move |event| {
                         if moves_tab && matches!(event.key(), Key::Delete | Key::Backspace) {
                             event.prevent_default();
                             state.remove_picked();
+                            return;
+                        }
+                        // From the table itself (a row takes its own arrows).
+                        if let Some(&first) = table_order.first() {
+                            if event.key() == Key::ArrowDown && !has_modifier(&event) {
+                                event.prevent_default();
+                                step_to_play(state, first);
+                            }
                         }
                     },
                     thead {
@@ -393,11 +403,19 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 let choice = choices[index].clone();
                                 // A play marked to commit with challenge bonuses
                                 // counts them in its score and equity (bonus.rs).
-                                let bonus_count = if moves_tab { state.bonus_count(&choice.mv.ucgi) } else { 0 };
+                                // The Sim tab's plays count them too: a sim plays them
+                                // with their bonuses.
+                                let bonus_count = if moves_tab || tab == EngineTab::Sim { state.bonus_count(&choice.mv.ucgi) } else { 0 };
                                 let can_bonus = moves_tab && plain && bonus_points > 0 && state.can_mark_bonus(&choice.mv);
                                 let bonus = (bonus_count * bonus_points) as i32;
-                                let valuation = choice.sim_equity.unwrap_or(choice.mv.equity) + f64::from(bonus);
-                                let score = choice.mv.score + bonus;
+                                // A sim's equity counts the bonus already.
+                                let valuation = match choice.sim_equity {
+                                    Some(equity) => equity,
+                                    None => choice.mv.equity + f64::from(bonus),
+                                };
+                                // A phony challenged off scores nothing: it acts as a pass.
+                                let challenged_off = state.is_challenged_off(&choice.mv.ucgi);
+                                let score = if challenged_off { 0 } else { choice.mv.score + bonus };
                                 let ucgi = choice.mv.ucgi.clone();
                                 let commit_ucgi = choice.mv.ucgi.clone();
                                 let bonus_ucgi = choice.mv.ucgi.clone();
@@ -442,6 +460,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 // Moves and Sim give every play its rank, in a column
                                 // of its own; elsewhere a played move shown below the
                                 // ranking carries its rank.
+                                let row_order = order.clone();
                                 let rank_cell = choice.rank.map_or("—".to_string(), |rank| rank.to_string());
                                 let rank = match choice.rank {
                                     _ if plain || peg_row || threats_tab => None,
@@ -507,7 +526,46 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         // Enter commits the play; Space picks it, as a
                                         // click does.
                                         onkeydown: move |event| {
-                                            if pick_tab && event.key() == Key::Enter && !event.modifiers().shift() && !event.modifiers().ctrl() {
+                                            // ↑ and ↓ go to the play above or below, as shown.
+                                            if matches!(event.key(), Key::ArrowUp | Key::ArrowDown) && !has_modifier(&event) {
+                                                event.prevent_default();
+                                                event.stop_propagation();
+                                                let at = row_order.iter().position(|shown| *shown == index);
+                                                let next = match (at, event.key() == Key::ArrowDown) {
+                                                    (Some(at), true) => row_order.get(at + 1),
+                                                    (Some(at), false) => at.checked_sub(1).and_then(|above| row_order.get(above)),
+                                                    (None, _) => row_order.first(),
+                                                };
+                                                if let Some(&next) = next {
+                                                    step_to_play(state, next);
+                                                }
+                                                return;
+                                            }
+                                            // + and − add a challenge bonus to the play and
+                                            // take one off, as the stepper beside Commit does.
+                                            if can_bonus && !event.modifiers().ctrl() && !event.modifiers().alt() && !event.modifiers().meta() {
+                                                if let Key::Character(key) = event.key() {
+                                                    let count = match key.as_str() {
+                                                        "+" | "=" => Some(bonus_count + 1),
+                                                        "-" | "_" => bonus_count.checked_sub(1),
+                                                        _ => None,
+                                                    };
+                                                    if let Some(count) = count {
+                                                        event.prevent_default();
+                                                        event.stop_propagation();
+                                                        state.set_bonus_count(&bonus_ucgi, count);
+                                                        return;
+                                                    }
+                                                }
+                                            }
+                                            let modified = event.modifiers().shift() || event.modifiers().ctrl() || event.modifiers().meta();
+                                            // Ctrl+Enter (or Shift+Enter) commits the selected
+                                            // play through the shortcut (assets/shortcuts.js):
+                                            // the row leaves it selected.
+                                            if event.key() == Key::Enter && modified {
+                                                return;
+                                            }
+                                            if pick_tab && event.key() == Key::Enter {
                                                 event.prevent_default();
                                                 event.stop_propagation();
                                                 state.clear_draft();
@@ -576,16 +634,16 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     if state.is_phony(&choice.mv.ucgi) {
                                                         span { class: "phony-mark", title: "Forms a phony", "*" }
                                                     }
-                                                }
-                                                if bonus_count > 0 || can_bonus {
-                                                    BonusChip {
-                                                        total: bonus_count * bonus_points,
-                                                        step: bonus_points,
-                                                        shown: current == Some(index),
-                                                        onchange: move |points: u32| {
-                                                            state.set_bonus_count(&bonus_ucgi, points / bonus_points.max(1));
-                                                        },
+                                                    if challenged_off {
+                                                        span {
+                                                            class: "off-chip small",
+                                                            title: "Challenged off: a pass, except the opponent saw these tiles",
+                                                            "off"
+                                                        }
                                                     }
+                                                }
+                                                if bonus_count > 0 {
+                                                    BonusBadge { total: bonus_count * bonus_points }
                                                 }
                                             }
                                         }
@@ -639,7 +697,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                             }
                                         } else if !threats_tab {
-                                            td { class: "num mono", "{choice.mv.leave}" }
+                                            td { class: "num mono",
+                                                if challenged_off { "{state.rack}" } else { "{choice.mv.leave}" }
+                                            }
                                             td { class: "num", "{valuation:.1}" }
                                             td { class: "num strong",
                                                 if let Some(win) = choice.win_pct { "{win:.1}%" }
@@ -668,7 +728,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         } else if peg_row {
                                             tr { class: "line-row",
                                                 td { colspan: "{columns}",
-                                                    PegOutcomesView { key: "{draws_text}", move_text: draws_text, cut: draws_cut, ucgi: line_first, index }
+                                                    // Keyed by its move, which it fetches once: a key
+                                                    // counts only on a list's items.
+                                                    for move_text in std::iter::once(draws_text) {
+                                                        PegOutcomesView { key: "{move_text}", move_text: move_text.clone(), cut: draws_cut, ucgi: line_first.clone(), index }
+                                                    }
                                                 }
                                             }
                                         }
@@ -685,6 +749,15 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         if pick_tab && picked_count > 0 {
             div { class: "picked-bar", role: "toolbar", "aria-label": "Picked plays",
                 span { class: "strong grow", "{plays}" }
+                if let Some((bonus_ucgi, count)) = lone_bonus.clone() {
+                    BonusStepper {
+                        total: count * bonus_points,
+                        step: bonus_points,
+                        onchange: move |points: u32| {
+                            state.set_bonus_count(&bonus_ucgi, points / bonus_points.max(1));
+                        },
+                    }
+                }
                 if let Some(ucgi) = lone_pick.clone() {
                     button {
                         class: "primary",
@@ -838,6 +911,21 @@ pub(crate) fn SortHeader<T: Copy + PartialEq + 'static>(
 }
 
 /// A count in at most five characters: 7670, 16.2k, 182k, 1.4M.
+/// Whether a key came with Ctrl, Cmd, Alt or Shift.
+fn has_modifier(event: &KeyboardEvent) -> bool {
+    let modifiers = event.modifiers();
+    modifiers.ctrl() || modifiers.meta() || modifiers.alt() || modifiers.shift()
+}
+
+/// Picks the play at `index` alone and puts the keyboard on its row, as
+/// ↑ and ↓ do.
+fn step_to_play(state: AppState, index: usize) {
+    state.pick_only(index);
+    document::eval(&format!(
+        "requestAnimationFrame(() => {{ const row = document.getElementById('choice-{index}'); if (row) {{ row.focus({{preventScroll: true}}); row.scrollIntoView({{block: 'nearest'}}); }} }});"
+    ));
+}
+
 fn short_count(count: u64) -> String {
     match count {
         0..=9_999 => count.to_string(),

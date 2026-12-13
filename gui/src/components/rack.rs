@@ -2,16 +2,20 @@ use crate::components::toolbar::NavButtons;
 use crate::state::AppState;
 use dioxus::prelude::*;
 
-/// The rack, between Return tiles and Shuffle, between Start and Back and
-/// Forward and End. The rack is typed in its place (RackBar).
+/// The rack, in the order Start, Back, Shuffle, Return tiles, the rack,
+/// Type the rack, Random rack, Forward, End. The rack is typed in its place
+/// (RackBar). The row is in a room that dock.js centers on the board's
+/// squares when the panel is right over or under the board.
 #[component]
 pub fn RackPanel() -> Element {
     rsx! {
         div { class: "rack-panel",
-            div { class: "rack-row",
-                NavButtons { forward: false }
-                RackBar {}
-                NavButtons { forward: true }
+            div { class: "rack-room",
+                div { class: "rack-row",
+                    NavButtons { forward: false }
+                    RackBar {}
+                    NavButtons { forward: true }
+                }
             }
         }
     }
@@ -42,6 +46,7 @@ fn RackBar() -> Element {
     let state = use_context::<AppState>();
     let mut typing = state.rack_typing;
     let rack = state.rack.read().clone();
+    let cursor = *state.cursor.read();
     let ended = game_over_here(&state);
     let show_input = !ended && (*typing.read() || rack.is_empty());
     let letters = state.remaining_rack();
@@ -67,25 +72,70 @@ fn RackBar() -> Element {
             class: "rack-bar",
             role: "group",
             "aria-label": "{on_turn_name}'s rack",
-            button {
-                class: "icon-button",
-                title: "Return the tiles to the rack",
-                "aria-label": "Return the tiles to the rack",
-                disabled: !placed,
-                onclick: move |_| state.return_tiles(),
-                svg {
-                    view_box: "0 0 24 24",
-                    width: "22",
-                    height: "22",
-                    "aria-hidden": "true",
-                    fill: "none",
-                    stroke: "currentColor",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                    path { d: "M12 3v12" }
-                    path { d: "M7 10l5 5 5-5" }
-                    path { d: "M4 17v3h16v-3" }
+            // Clicked, the bar takes the keys: Left and Right, here or on
+            // anything in it, go to the event before and the next (Alt with
+            // them moves a rack tile).
+            tabindex: "-1",
+            onkeydown: move |event| {
+                let modifiers = event.modifiers();
+                if matches!(event.key(), Key::ArrowLeft | Key::ArrowRight)
+                    && !modifiers.shift()
+                    && !modifiers.ctrl()
+                    && !modifiers.alt()
+                    && !modifiers.meta()
+                {
+                    event.prevent_default();
+                    state.step_event(event.key() == Key::ArrowRight);
+                }
+            },
+            // Two buttons either side of the rack (Shuffle and Return
+            // tiles, then Type the rack and Random rack), with Start and
+            // Back and Forward and End beyond them: four a side, so the
+            // rack is the row's middle.
+            div { class: "rack-side rack-left",
+                button {
+                    class: "icon-button",
+                    title: "Shuffle (Ctrl+J); Ctrl+K sorts",
+                    "aria-label": "Shuffle",
+                    disabled: letters.len() < 2,
+                    onclick: move |_| state.shuffle_rack(),
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "22",
+                        height: "22",
+                        "aria-hidden": "true",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        path { d: "M16 3h5v5" }
+                        path { d: "M4 20L21 3" }
+                        path { d: "M21 16v5h-5" }
+                        path { d: "M15 15l6 6" }
+                        path { d: "M4 4l5 5" }
+                    }
+                }
+                button {
+                    class: "icon-button",
+                    title: "Return the tiles to the rack",
+                    "aria-label": "Return the tiles to the rack",
+                    disabled: !placed,
+                    onclick: move |_| state.return_tiles(),
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "22",
+                        height: "22",
+                        "aria-hidden": "true",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        path { d: "M12 3v12" }
+                        path { d: "M7 10l5 5 5-5" }
+                        path { d: "M4 17v3h16v-3" }
+                    }
                 }
             }
             if show_input {
@@ -98,48 +148,61 @@ fn RackBar() -> Element {
                             state.generate();
                         }
                     },
-                    input {
-                        id: "rack-input",
-                        class: "mono",
-                        "aria-label": "Rack",
-                        autocomplete: "off",
-                        spellcheck: "false",
-                        title: "The rack: letters, ? for a blank. Enter generates its moves.",
-                        value: "{rack}",
-                        onmounted: move |element| async move {
-                            // Opened to type in: the box takes the keys.
-                            if *typing.peek() {
-                                let _ = element.data().set_focus(true).await;
-                            }
-                        },
-                        onfocus: move |_| typing.set(true),
-                        onblur: move |_| typing.set(false),
-                        // Left and right go to the event before and the next.
-                        onkeydown: move |event| {
-                            match event.key() {
-                                Key::Escape => typing.set(false),
-                                Key::ArrowLeft | Key::ArrowRight
-                                    if !event.modifiers().shift() && !event.modifiers().ctrl() && !event.modifiers().alt() =>
-                                {
-                                    event.prevent_default();
-                                    state.step_event(event.key() == Key::ArrowRight);
+                    // A new box for each turn, so it starts with that turn's
+                    // rack: a key counts only on a list's items, so the box
+                    // is the one item of a list keyed by the turn.
+                    for turn in std::iter::once(cursor) {
+                        input {
+                            // Not bound to the rack as it is typed, which would
+                            // put back a rack a keystroke behind and lose the
+                            // letters typed since.
+                            key: "{turn}",
+                            id: "rack-input",
+                            class: "mono",
+                            "aria-label": "Rack",
+                            autocomplete: "off",
+                            spellcheck: "false",
+                            title: "The rack: letters, ? or . for a blank. Enter generates its moves.",
+                            initial_value: "{rack}",
+                            onmounted: move |element| async move {
+                                // Opened to type in: the box takes the keys.
+                                if *typing.peek() {
+                                    let _ = element.data().set_focus(true).await;
                                 }
-                                _ => {}
-                            }
-                        },
-                        // A rack holds seven tiles: more are cut, in the box too.
-                        oninput: move |event| {
-                            let (text, cut) = crate::entry::limit_rack(&event.value());
-                            state.edit_rack(&text);
-                            if cut {
-                                let shown = state.rack.peek().clone();
-                                document::eval(&format!(
-                                    "const box = document.getElementById('rack-input'); if (box) {{ box.value = {}; }}",
-                                    serde_json::to_string(&shown).unwrap_or_default()
-                                ));
-                                state.note(format!("A rack holds {} tiles.", crate::entry::RACK_TILES));
-                            }
-                        },
+                            },
+                            onfocus: move |_| typing.set(true),
+                            onblur: move |_| typing.set(false),
+                            // Left and right go to the event before and the next
+                            // (the rack bar's handler).
+                            onkeydown: move |event| {
+                                if event.key() == Key::Escape {
+                                    typing.set(false);
+                                }
+                            },
+                            // Only the distribution's letters and the blank (? or
+                            // .), and seven tiles: what else is typed goes, from
+                            // the box too.
+                            oninput: move |event| {
+                                let typed = event.value();
+                                let allowed = crate::entry::rack_characters(
+                                    &typed,
+                                    state.distribution.peek().as_ref(),
+                                );
+                                let (text, cut) = crate::entry::limit_rack(&allowed);
+                                state.edit_rack(&text);
+                                if text != typed {
+                                    document::eval(
+                                        &format!(
+                                            "const box = document.getElementById('rack-input'); if (box) {{ box.value = {}; }}",
+                                            serde_json::to_string(&text).unwrap_or_default(),
+                                        ),
+                                    );
+                                }
+                                if cut {
+                                    state.note(format!("A rack holds {} tiles.", crate::entry::RACK_TILES));
+                                }
+                            },
+                        }
                     }
                 }
             } else {
@@ -198,7 +261,9 @@ fn RackBar() -> Element {
                                     }
                                     // A blank tile shows blank, as it is.
                                     span { class: "letter", "aria-hidden": "true",
-                                        if !blank { "{letter}" }
+                                        if !blank {
+                                            "{letter}"
+                                        }
                                     }
                                     span { class: "value", "aria-hidden": "true", "{value}" }
                                 }
@@ -207,94 +272,73 @@ fn RackBar() -> Element {
                     }
                 }
             }
-            button {
-                class: "icon-button",
-                title: "Shuffle (Ctrl+J); Ctrl+K sorts",
-                "aria-label": "Shuffle",
-                disabled: letters.len() < 2,
-                onclick: move |_| state.shuffle_rack(),
-                svg {
-                    view_box: "0 0 24 24",
-                    width: "22",
-                    height: "22",
-                    "aria-hidden": "true",
-                    fill: "none",
-                    stroke: "currentColor",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                    path { d: "M16 3h5v5" }
-                    path { d: "M4 20L21 3" }
-                    path { d: "M21 16v5h-5" }
-                    path { d: "M15 15l6 6" }
-                    path { d: "M4 4l5 5" }
-                }
-            }
-            button {
-                class: "icon-button",
-                title: "Draw a random rack (Ctrl+R)",
-                "aria-label": "Draw a random rack",
-                disabled: !state.can_draw_rack(),
-                onclick: move |_| state.draw_random_rack(),
-                svg {
-                    view_box: "0 0 24 24",
-                    width: "22",
-                    height: "22",
-                    "aria-hidden": "true",
-                    fill: "none",
-                    stroke: "currentColor",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                    rect {
-                        x: "3.5",
-                        y: "3.5",
-                        width: "17",
-                        height: "17",
-                        rx: "3.5",
-                    }
-                    circle {
-                        cx: "8.5",
-                        cy: "8.5",
-                        r: "1.2",
-                        fill: "currentColor",
-                    }
-                    circle {
-                        cx: "12",
-                        cy: "12",
-                        r: "1.2",
-                        fill: "currentColor",
-                    }
-                    circle {
-                        cx: "15.5",
-                        cy: "15.5",
-                        r: "1.2",
-                        fill: "currentColor",
+            div { class: "rack-side rack-right",
+                button {
+                    class: "icon-button",
+                    title: "Type the rack",
+                    "aria-label": "Type the rack",
+                    "aria-pressed": show_input,
+                    disabled: ended,
+                    onclick: move |_| {
+                        let open = *typing.read();
+                        typing.set(!open);
+                    },
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "20",
+                        height: "20",
+                        "aria-hidden": "true",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        path { d: "M4 20h4L19 9l-4-4L4 16v4z" }
+                        path { d: "M13.5 6.5l4 4" }
                     }
                 }
-            }
-            button {
-                class: "icon-button",
-                title: "Type the rack",
-                "aria-label": "Type the rack",
-                "aria-pressed": show_input,
-                disabled: ended,
-                onclick: move |_| {
-                    let open = *typing.read();
-                    typing.set(!open);
-                },
-                svg {
-                    view_box: "0 0 24 24",
-                    width: "20",
-                    height: "20",
-                    "aria-hidden": "true",
-                    fill: "none",
-                    stroke: "currentColor",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                    path { d: "M4 20h4L19 9l-4-4L4 16v4z" }
-                    path { d: "M13.5 6.5l4 4" }
+                button {
+                    class: "icon-button",
+                    title: "Draw a random rack (Ctrl+R)",
+                    "aria-label": "Draw a random rack",
+                    disabled: !state.can_draw_rack(),
+                    onclick: move |_| state.draw_random_rack(),
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "22",
+                        height: "22",
+                        "aria-hidden": "true",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        rect {
+                            x: "3.5",
+                            y: "3.5",
+                            width: "17",
+                            height: "17",
+                            rx: "3.5",
+                        }
+                        circle {
+                            cx: "8.5",
+                            cy: "8.5",
+                            r: "1.2",
+                            fill: "currentColor",
+                        }
+                        circle {
+                            cx: "12",
+                            cy: "12",
+                            r: "1.2",
+                            fill: "currentColor",
+                        }
+                        circle {
+                            cx: "15.5",
+                            cy: "15.5",
+                            r: "1.2",
+                            fill: "currentColor",
+                        }
+                    }
                 }
             }
         }

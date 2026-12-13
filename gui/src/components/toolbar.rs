@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 /// available, and what it does.
 struct Item {
     label: String,
-    keys: &'static str,
+    keys: String,
     enabled: bool,
     action: Callback<()>,
 }
@@ -21,44 +21,50 @@ pub fn TopBar() -> Element {
     let state = use_context::<AppState>();
     let mut open = use_signal(|| None::<&'static str>);
     let mut dialog = state.dialog;
-    let ready = state.can_act();
-    let cursor = *state.cursor.read();
     let has_game = state.record.read().is_some();
     let show = move |opened: Dialog| Callback::new(move |()| dialog.set(Some(opened.clone())));
-    let item = |label: &str, keys: &'static str, enabled: bool, action: Callback<()>| Item {
+    // The key each action has now (Help ▸ Keyboard shortcuts).
+    let settings = state.settings.read().clone();
+    let key = |action: &str| {
+        settings
+            .shortcut_key(action)
+            .map(|written| crate::shortcuts::display_key(&written))
+            .unwrap_or_default()
+    };
+    let item = |label: &str, keys: String, enabled: bool, action: Callback<()>| Item {
         label: label.to_string(),
         keys,
         enabled,
         action,
     };
     let mut game_items = vec![
-        item("New game…", "Ctrl+N", true, show(Dialog::NewGame)),
-        item("Open GCG…", "Ctrl+O", true, show(Dialog::OpenGcg)),
+        item("New game…", key("newGame"), true, show(Dialog::NewGame)),
+        item("Open GCG…", key("open"), true, show(Dialog::OpenGcg)),
         item(
-            "Save GCG…",
-            "Ctrl+S",
+            "Save GCG",
+            key("save"),
             has_game,
             Callback::new(move |()| state.save_gcg()),
         ),
         item(
+            "Save GCG as…",
+            key("saveAs"),
+            has_game,
+            Callback::new(move |()| state.save_gcg_as()),
+        ),
+        item(
             "Copy GCG",
-            "",
+            String::new(),
             has_game,
             Callback::new(move |()| state.copy_gcg()),
         ),
-        item("Share…", "", true, show(Dialog::Share)),
-        item(
-            "Challenge last move",
-            "",
-            ready && cursor > 0,
-            Callback::new(move |()| state.challenge()),
-        ),
-        item("Lexicons…", "", true, show(Dialog::Lexicons)),
+        item("Share…", String::new(), true, show(Dialog::Share)),
+        item("Lexicons…", String::new(), true, show(Dialog::Lexicons)),
     ];
     if crate::platform::FOLLOW_WOOGLES {
         game_items.push(item(
             "Follow Woogles game…",
-            "",
+            String::new(),
             true,
             show(Dialog::FollowWoogles),
         ));
@@ -66,7 +72,7 @@ pub fn TopBar() -> Element {
     if crate::platform::ANNOTATION {
         game_items.push(item(
             "Annotation mode…",
-            "",
+            String::new(),
             true,
             show(Dialog::Settings(SettingsSection::Annotation)),
         ));
@@ -74,14 +80,19 @@ pub fn TopBar() -> Element {
     if !crate::platform::WEB {
         game_items.push(item(
             "Quit",
-            "Ctrl+Q",
+            key("quit"),
             true,
             Callback::new(|()| crate::platform::quit()),
         ));
     }
     let help_items = vec![
-        item("Keyboard shortcuts", "", true, show(Dialog::Shortcuts)),
-        item("About MAGPIE", "", true, show(Dialog::About)),
+        item(
+            "Keyboard shortcuts",
+            String::new(),
+            true,
+            show(Dialog::Shortcuts),
+        ),
+        item("About MAGPIE", String::new(), true, show(Dialog::About)),
     ];
     let menus: Vec<(&'static str, Vec<Item>)> = vec![
         ("Game", game_items),

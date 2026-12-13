@@ -42,6 +42,23 @@ pub fn load_text(name: &str) -> Option<String> {
         .flatten()
 }
 
+/// Whether local storage holds anything under a name.
+pub fn has_text(name: &str) -> bool {
+    load_text(name).is_some_and(|text| !text.is_empty())
+}
+
+/// The size of what local storage holds under a name: 0 for nothing.
+pub fn text_bytes(name: &str) -> u64 {
+    load_text(name).map_or(0, |text| text.len() as u64)
+}
+
+/// Removes a name from local storage; failures are silent.
+pub fn remove_text(name: &str) {
+    if let Some(storage) = local_storage() {
+        let _ = storage.remove_item(&format!("{STORAGE_PREFIX}{name}"));
+    }
+}
+
 thread_local! {
     static PERSISTENCE_REQUESTED: Cell<bool> = const { Cell::new(false) };
 }
@@ -62,13 +79,13 @@ pub fn save_text(name: &str, text: &str) {
 }
 
 /// Saves a text file: the share sheet on a phone that can share files,
-/// otherwise a download named `name`. Always `Ok(true)`: the browser
-/// doesn't say whether the user went through with it.
+/// otherwise a download named `name`. Always `Ok(None)`: the browser
+/// doesn't say whether the user went through with it, nor where to.
 pub async fn save_text_file(
     name: &str,
     _extension: &str,
     contents: String,
-) -> Result<bool, String> {
+) -> Result<Option<String>, String> {
     let eval = document::eval(
         r#"
         const [name, text] = await dioxus.recv();
@@ -90,7 +107,12 @@ pub async fn save_text_file(
     );
     eval.send((name, contents))
         .map_err(|error| error.to_string())?;
-    Ok(true)
+    Ok(None)
+}
+
+/// The web saves no file to write over again.
+pub fn write_text_file(_: &str, _: &str) -> Result<(), String> {
+    Err("Saving over a file needs the desktop app.".into())
 }
 
 /// Opens the site's IndexedDB database for a store of records.
@@ -180,3 +202,6 @@ pub fn forget_startup_link() {
 
 /// A page can't close its own tab: Ctrl+Q is the browser's.
 pub fn quit() {}
+
+/// The browser's own scrolling is left as it is.
+pub fn tune_webview() {}

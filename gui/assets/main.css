@@ -28,8 +28,8 @@
   --tile-text: #14110c;
   --tile-value: #4d3f24;
   --tile-last: #f5c96a;
-  --tile-preview: #9fd3a8;
   --blank-text: #b4441a;
+  --blank-mark: var(--blank-text);
   /* Bonus squares: quiet fills with colored labels, so the tiles lead. */
   --tw: #4a2a2f;
   --tw-text: #ff9e9e;
@@ -432,6 +432,113 @@ tr[tabindex]:focus-visible,
   flex-direction: column;
 }
 
+.dock-stack {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* A column the window has no room for (assets/dock.js) folds into a rail
+   of its panels' names; a name slides the column out over the board, and
+   Keep open unfolds it (with Fold on top to fold it again). */
+.dock-rail,
+.dock-fold {
+  display: none;
+}
+
+.dock-column[data-folded] {
+  flex: 0 0 34px !important;
+  min-width: 0;
+  position: relative;
+}
+
+.dock-column[data-folded] > .dock-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rail-item {
+  flex: none;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+  padding: 12px 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: var(--label-font);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rail-label {
+  writing-mode: vertical-rl;
+}
+
+.rail-item:hover {
+  background: var(--panel-hover);
+}
+
+.rail-item.rail-pin {
+  margin-top: auto;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.dock-column[data-open] .rail-item:not(.rail-pin) {
+  border-color: var(--accent);
+}
+
+.dock-column[data-folded] > .dock-stack {
+  display: none;
+}
+
+.dock-column[data-folded][data-open] {
+  z-index: 25;
+}
+
+.dock-column[data-folded][data-open] > .dock-stack {
+  display: flex;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: min(380px, 70vw);
+  z-index: 25;
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+.dock-column[data-folded][data-side="left"] > .dock-stack {
+  left: calc(100% + 6px);
+}
+
+.dock-column[data-folded][data-side="right"] > .dock-stack {
+  right: calc(100% + 6px);
+}
+
+.dock-column[data-pinned]:not([data-folded]) > .dock-fold {
+  display: block;
+  flex: none;
+  align-self: flex-end;
+  margin-bottom: 6px;
+  padding: 2px 10px;
+  font-size: 11px;
+}
+
+/* The divider beside a folded column has nothing to size. */
+.dock-column[data-folded] + .splitter-columns,
+.splitter-columns:has(+ .dock-column[data-folded]) {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .dock-panel {
   position: relative;
   min-height: 48px;
@@ -444,8 +551,14 @@ tr[tabindex]:focus-visible,
   container-type: inline-size;
 }
 
-.dock-panel.dock-dragging {
+.dock-panel.dock-dragging,
+.tab.dock-dragging {
   opacity: 0.5;
+}
+
+/* A tab is dragged by its name: out of its box, or into another box. */
+.panel-header .tab {
+  cursor: grab;
 }
 
 .panel-header {
@@ -940,30 +1053,6 @@ body.dock-moving * {
   flex-basis: 100%;
 }
 
-/* "Bob known rack: E, Q": the opponent's tiles the analysis deals them. */
-.opp-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 4px 2px 9px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.sim-status .opp-badge button {
-  min-height: 0;
-  padding: 0 5px;
-  border: none;
-  background: none;
-  color: inherit;
-  font-size: 14px;
-  line-height: 1;
-}
-
 /* The plays picked in Moves or Sim, and what can be done with them: a bar
    at the foot of the results, as a mail app's selection bar. */
 .picked-bar {
@@ -1375,7 +1464,6 @@ tbody tr.selected {
   text-overflow: ellipsis;
 }
 
-.play-line .bonus-chip,
 .play-line .bonus-add {
   flex: none;
 }
@@ -1456,22 +1544,53 @@ tbody tr.played td:first-child {
 }
 
 
-/* The rack, Start and Back left of it and Forward and End right; on a
-   narrow panel, the arrows under it. Everything in the row grows with the
-   panel: each size is a share of --rack-tile, the tile's size, as big as
-   the panel's width and height let it be. The rack with its four buttons
-   is about 12.3 tiles wide, and the arrows under it make it 2.09 tiles
-   tall; in one row with the arrows, it is about 16 tiles wide. */
+/* The rack, Start, Back, Shuffle and Return tiles left of it and Type the
+   rack, Random rack, Forward and End right; in a narrow room, Start, Back,
+   Forward and End under it. The row is in a room (.rack-room) that dock.js
+   centers on the board's squares when the panel is right over or under
+   the board, as wide as the room on the narrower side of their middle;
+   anywhere else the room is the panel. dock.js gives the panel the room's
+   width (--rack-room), its left edge (--rack-left), and data-rows, 1 or
+   2, as the room is at least 700 px wide or not, for the panel's height.
+   Everything in the row grows with the room: each size is a share of
+   --rack-tile, the tile's size, as big as the room's width and height let
+   it be. The rack with its four buttons is about 12.3 tiles wide, and the
+   arrows under it make it 2.09 tiles tall; in one row with the arrows, it
+   is about 16 tiles wide. */
 .rack-panel {
   container-type: size;
   flex: 1 0 auto;
+  display: flex;
   min-height: calc(clamp(30px, (100cqw - 24px) / 12.3, 120px) * 2.09 + 20px);
-  --rack-tile: calc(clamp(30px, min((100cqw - 24px) / 12.3, (100cqh - 20px) / 2.09), 120px) * var(--rack-scale, 1));
 }
 
 @container (min-width: 700px) {
   .rack-panel {
     min-height: calc(clamp(44px, (100cqw - 24px) / 16, 120px) + 20px);
+  }
+}
+
+.rack-panel[data-rows="1"] {
+  min-height: calc(clamp(44px, (var(--rack-room) - 24px) / 16, 120px) + 20px);
+}
+
+.rack-panel[data-rows="2"] {
+  min-height: calc(clamp(30px, (var(--rack-room) - 24px) / 12.3, 120px) * 2.09 + 20px);
+}
+
+.rack-room {
+  container-type: size;
+  flex: none;
+  width: var(--rack-room, 100%);
+  margin-left: var(--rack-left, 0px);
+}
+
+.rack-row {
+  --rack-tile: calc(clamp(30px, min((100cqw - 24px) / 12.3, (100cqh - 20px) / 2.09), 120px) * var(--rack-scale, 1));
+}
+
+@container (min-width: 700px) {
+  .rack-row {
     --rack-tile: calc(clamp(44px, min((100cqw - 24px) / 16, 100cqh - 20px), 120px) * var(--rack-scale, 1));
   }
 }
@@ -1483,7 +1602,7 @@ tbody tr.played td:first-child {
   grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
   align-items: center;
   gap: calc(var(--rack-tile) * 0.18);
-  padding: 10px 12px;
+  padding: 4px 8px;
 }
 
 .rack-row .nav-bar {
@@ -1544,7 +1663,9 @@ tbody tr.played td:first-child {
 
 .rack-row .rack.rack-typing input {
   height: var(--rack-tile);
-  font-size: calc(var(--rack-tile) * 0.45);
+  min-height: 0;
+  padding: 0 calc(var(--rack-tile) * 0.14);
+  font-size: calc(var(--rack-tile) * 0.55);
 }
 
 /* A narrow panel puts the rack on a row of its own, with the four
@@ -1742,8 +1863,14 @@ tbody tr.played td:first-child {
   background-color: var(--tile-last);
 }
 
-.square.tile.preview {
-  background-color: var(--tile-preview);
+/* A play not yet made (picked in a list, or being placed) takes the light
+   tint of the player to move, as their tiles in a line do. */
+.board.turn-0 .square.tile:is(.preview, .draft) {
+  background-color: var(--tile-owner-0);
+}
+
+.board.turn-1 .square.tile:is(.preview, .draft) {
+  background-color: var(--tile-owner-1);
 }
 
 .square.tile.blank {
@@ -1756,20 +1883,52 @@ tbody tr.played td:first-child {
   text-transform: uppercase;
 }
 
-.app.blank-mark-box .square.tile.blank .letter,
-.app.blank-mark-circle .square.tile.blank .letter {
+/* How a blank is marked (appearance.rs BlankMark), in --blank-mark, the
+   blank letters' color until one of its own is chosen: a thin circle
+   round a smaller letter, a square frame inside the tile's edge, a soft
+   disc behind the letter, or the whole face tinted. */
+.app.blank-mark-circle .square.tile.blank .letter,
+.app.blank-mark-disc .square.tile.blank .letter {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 1.15em;
-  height: 1.15em;
+  font-size: 0.78em;
+  width: 1.45em;
+  height: 1.45em;
   line-height: 1;
-  box-shadow: inset 0 0 0 max(1px, 0.07em) currentColor;
-  border-radius: 0.12em;
+  border-radius: 50%;
 }
 
 .app.blank-mark-circle .square.tile.blank .letter {
-  border-radius: 50%;
+  box-shadow: inset 0 0 0 max(1px, 0.075em) var(--blank-mark);
+}
+
+.app.blank-mark-disc .square.tile.blank .letter {
+  width: 1.5em;
+  height: 1.5em;
+  background: color-mix(in srgb, var(--blank-mark) 22%, transparent);
+}
+
+.app.blank-mark-inset .square.tile.blank,
+.app.blank-mark-tint .square.tile.blank {
+  color: var(--tile-text);
+}
+
+.app.blank-mark-inset .square.tile.blank::after {
+  content: "";
+  position: absolute;
+  inset: 9%;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 max(1px, 0.04em) var(--blank-mark);
+  pointer-events: none;
+}
+
+.app.blank-mark-tint .square.tile.blank:not(.preview, .draft) {
+  background-color: color-mix(in srgb, var(--tile) 74%, var(--blank-mark));
+}
+
+.app.blank-mark-tint .square.tile.blank.last:not(.preview, .draft) {
+  background-color: color-mix(in srgb, var(--tile-last) 74%, var(--blank-mark));
 }
 
 .square .value,
@@ -1784,13 +1943,31 @@ tbody tr.played td:first-child {
   color: var(--tile-value);
 }
 
+/* The rack between its buttons, in side columns as wide as each other
+   (the wider side's width), so the rack is in the bar's middle. */
+.rack-bar:focus { outline: none; }
+
 .rack-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: center;
   gap: 8px;
   max-width: 100%;
   min-width: 0;
+}
+
+.rack-side {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+
+.rack-left {
+  justify-content: flex-end;
+}
+
+.rack-right {
+  justify-content: flex-start;
 }
 
 .icon-button {
@@ -1825,7 +2002,7 @@ tbody tr.played td:first-child {
   font-size: 20px;
   font-weight: 700;
   letter-spacing: 0.12em;
-  text-align: center;
+  text-align: left;
   text-transform: uppercase;
 }
 
@@ -1874,6 +2051,42 @@ tbody tr.played td:first-child {
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 8px;
   padding: 8px 28px 8px 8px;
+}
+
+/* Swap names: a round button in the gap between the two cards, in the
+   middle of the cards' room (the padding is 8px left and 28px right), so
+   it sits between them side by side and stacked alike; the gap is wide
+   enough to hold it. */
+.scores {
+  position: relative;
+  gap: 30px;
+}
+
+.scores .swap-names {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: calc(50% - 10px);
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.scores .swap-names:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.scores .swap-names:disabled {
+  opacity: 0.45;
 }
 
 /* A score card: a band and the name in the player's color, the score
@@ -1946,8 +2159,230 @@ input.player-name {
   font-variant-numeric: tabular-nums;
 }
 
-.unseen-panel {
-  padding: 10px 14px;
+/* The board with the unseen tiles' strip on one of its sides
+   (Settings ▸ Appearance, or dragged there by the strip's grip). */
+.board-unseen {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  padding: 4px;
+}
+
+/* Between the strip and the board: dragged, it sizes the strip. */
+.unseen-splitter {
+  flex: none;
+  position: relative;
+}
+
+.unseen-splitter.across {
+  height: 8px;
+  cursor: row-resize;
+}
+
+.unseen-splitter.down {
+  width: 8px;
+  cursor: col-resize;
+}
+
+.unseen-splitter::after {
+  content: "";
+  position: absolute;
+  border-radius: 2px;
+}
+
+.unseen-splitter.across::after {
+  inset: 3px 30%;
+}
+
+.unseen-splitter.down::after {
+  inset: 30% 3px;
+}
+
+.unseen-splitter:hover::after {
+  background: var(--accent);
+}
+
+.board-unseen.side-top { flex-direction: column; }
+.board-unseen.side-bottom { flex-direction: column-reverse; }
+.board-unseen.side-left { flex-direction: row; }
+.board-unseen.side-right { flex-direction: row-reverse; }
+
+.board-unseen .board-area {
+  min-width: 0;
+  padding: 0;
+}
+
+.unseen-strip {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 12px 9px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: auto;
+}
+
+/* The tiles shown over a hidden copy of the whole bag's (when the strip
+   fits itself), each in the same grid cell: the strip is as big as the
+   bigger, the whole bag, so its size stays put as tiles are played. */
+.unseen-stack {
+  display: grid;
+}
+
+.unseen-sizer,
+.unseen-shown {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.unseen-sizer {
+  visibility: hidden;
+}
+
+.unseen-grip-space {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.unseen-strip.across {
+  max-height: 40%;
+}
+
+.unseen-strip.down {
+  max-width: 45%;
+}
+
+.unseen-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  font-size: 13px;
+}
+
+.unseen-strip.across .unseen-split {
+  margin-left: auto;
+}
+
+/* Beside the board, the head is three short lines by the grip: the total,
+   the bag, and the split as "5 V · 9 C · 1 ?", none of them wrapping; the
+   full words are on hover. Across the board, the words in one line. */
+.unseen-strip.down .unseen-head {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  justify-items: start;
+  column-gap: 6px;
+  row-gap: 1px;
+  white-space: nowrap;
+}
+
+.unseen-strip.down .unseen-head > :not(.unseen-grip, .unseen-grip-space) {
+  grid-column: 2;
+}
+
+.unseen-strip.down .unseen-head > .unseen-grip,
+.unseen-strip.down .unseen-head > .unseen-grip-space {
+  grid-row: 1;
+}
+
+.unseen-strip.down .unseen-long,
+.unseen-strip.across .unseen-short {
+  display: none;
+}
+
+.unseen-grip {
+  color: var(--coord);
+  font-size: 14px;
+  line-height: 1;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.unseen-strip.across .unseen {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 2px 0.6em;
+}
+
+/* Each letter with its count: E 7. */
+.unseen.unseen-counts {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 2px 0.75em;
+  letter-spacing: normal;
+  word-break: normal;
+}
+
+.unseen-strip.down .unseen.unseen-counts {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  column-gap: 1.2em;
+}
+
+.unseen-count {
+  white-space: nowrap;
+}
+
+.unseen-count .count-number {
+  margin-left: 0.2em;
+  font-size: 0.7em;
+  color: var(--muted);
+}
+
+.unseen-count.blank .count-letter {
+  color: var(--blank-text);
+}
+
+/* The whole tile set: the unseen tiles lit, the tiles seen greyed out. A
+   letter's tiles keep together across the board; down its side, the set
+   runs in rows of seven. */
+.unseen-set {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 0.5em;
+}
+
+.unseen-set .set-letter {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.unseen-strip.down .unseen-set {
+  display: grid;
+  grid-template-columns: repeat(7, max-content);
+  gap: 2px;
+}
+
+.unseen-strip.down .unseen-set .set-letter {
+  display: contents;
+}
+
+.set-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.05em;
+  height: 1.05em;
+  border-radius: 3px;
+  background: var(--tile);
+  color: var(--tile-text);
+  font-size: 0.8em;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.set-tile.seen {
+  background: transparent;
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--border);
+  opacity: 0.55;
 }
 
 /* History: a column per player. */
@@ -1992,9 +2427,8 @@ table.history tbody tr:hover {
   align-items: baseline;
 }
 
-/* A play's challenge bonus, beside its word (bonus.rs): a faint chip on
-   the play shown (and any pointed at) that adds one, then a green stepper.
-   In Moves and Sim the chip marks a play to commit with the bonuses. */
+/* Double challenge's chip beside a play's word (bonus.rs): a faint chip
+   on the play shown (and any pointed at) that marks the turn after it lost. */
 .bonus-add {
   min-height: 0;
   padding: 2px 6px;
@@ -2008,19 +2442,14 @@ table.history tbody tr:hover {
   align-self: center;
 }
 
-/* A bonus on: a green chip with its total, which adds another; pointed at,
-   a × on it takes one off. */
-.bonus-chip {
-  position: relative;
+/* A play's challenge bonus: a green badge beside its word, set with the
+   stepper beside Commit (bonus.rs). */
+.bonus-badge {
+  flex: none;
+  align-self: center;
   display: inline-flex;
   align-items: center;
-  align-self: center;
-}
-
-.bonus-chip .bonus-total {
-  min-height: 0;
   padding: 3px 7px;
-  border: 0;
   border-radius: 9px;
   background: #277a4a;
   color: #ffffff;
@@ -2030,38 +2459,46 @@ table.history tbody tr:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.bonus-chip .bonus-total:hover:not(:disabled) {
-  background: #2f8f58;
+.bonus-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
 }
 
-.bonus-chip .bonus-remove {
-  position: absolute;
-  top: -6px;
-  right: -7px;
+.bonus-stepper .muted {
+  margin-right: 4px;
+}
+
+.picked-bar .bonus-stepper button.step {
   min-height: 0;
-  width: 14px;
-  height: 14px;
+  width: 22px;
+  height: 22px;
   padding: 0;
-  border: 1px solid var(--panel);
-  border-radius: 7px;
-  background: var(--muted);
-  color: var(--bg);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  visibility: hidden;
+  font-size: 14px;
+  line-height: 1;
 }
 
-.bonus-chip:hover .bonus-remove,
-.bonus-chip:focus-within .bonus-remove {
-  visibility: visible;
+.bonus-stepper .bonus-value {
+  min-width: 34px;
+  text-align: center;
+  font-weight: 700;
+  color: var(--win);
+  font-variant-numeric: tabular-nums;
 }
 
-.bonus-chip .bonus-remove:hover:not(:disabled) {
-  background: var(--text);
+.bonus-stepper .bonus-value.muted {
+  color: var(--muted);
+  font-weight: 400;
+  margin: 0;
+}
+
+/* The history's bar for the turn shown's challenge bonus. */
+.history-bonus-bar {
+  margin-top: 0;
 }
 
 .bonus-add {
@@ -2097,6 +2534,27 @@ table.choices tr.shown .bonus-add,
   font-style: italic;
 }
 
+/* A phony that was challenged off: struck through, with a tag after it. */
+.phony-off {
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+
+.off-tag {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* A phony listed as challenged off, after its play in Moves and Sim. */
+.off-chip {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: #a33a3a;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
 .move-line .mono {
   flex: 0 1 auto;
   min-width: 0;
@@ -2105,10 +2563,19 @@ table.choices tr.shown .bonus-add,
   white-space: nowrap;
 }
 
-/* The play's score and the running total follow the play, left-aligned,
-   so the history's columns can be narrow. */
+/* The play's score and the running total at the cell's right, each
+   right-aligned in a column of its own width, so they line up down the
+   history. */
 .move-line .move-score {
-  margin-left: 4px;
+  margin-left: auto;
+  padding-left: 4px;
+  min-width: 4ch;
+  text-align: right;
+}
+
+.move-line .move-total {
+  min-width: 3.5ch;
+  text-align: right;
 }
 
 td[tabindex]:focus-visible {
@@ -2153,7 +2620,6 @@ table.shortcuts td:first-child {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 10px;
   font-size: 20px;
   letter-spacing: 0.12em;
   word-break: break-all;
@@ -2183,71 +2649,29 @@ table.shortcuts td:first-child {
   white-space: nowrap;
 }
 
-/* Messages (toasts.rs): cards in the lower right corner, over the panels.
-   An error stays until closed; a warning or a note goes after a while. */
-.toasts {
-  position: fixed;
-  right: 12px;
-  bottom: 36px;
-  z-index: 900;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(400px, calc(100vw - 24px));
-  pointer-events: none;
+/* An error or a warning (toasts.rs): a message box over everything, the
+   dialogs too. */
+.scrim.message-scrim {
+  z-index: 1000;
 }
 
-.toast {
-  pointer-events: auto;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 14px 16px;
-  border-radius: 8px;
-  border: 2px solid var(--border-strong);
-  background: var(--panel);
-  color: var(--text);
-  font-size: 15px;
+.message-box h2 {
+  margin: 0;
+}
+
+.message-box.error h2 {
+  color: var(--danger);
+}
+
+.message-text {
+  margin: 0;
   line-height: 1.45;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-}
-
-.toast.error {
-  border-color: var(--danger);
-}
-
-.toast.warning {
-  border-color: var(--accent);
-}
-
-.toast-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
-.toast-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-
-.toast-actions .link {
-  font-size: 14px;
-}
-
-.toast-close {
-  min-height: 0;
-  padding: 0 6px;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-size: 20px;
-  line-height: 1;
+.message-waiting {
+  margin-right: auto;
 }
 
 .scrim {
@@ -2312,8 +2736,14 @@ table.shortcuts td:first-child {
     padding: 8px;
   }
 
-  .dock-column {
+  .dock-column,
+  .dock-stack {
     display: contents;
+  }
+
+  .dock-rail,
+  .dock-fold {
+    display: none !important;
   }
 
   .splitter,
@@ -2337,8 +2767,32 @@ table.shortcuts td:first-child {
   .panel-scores { order: 1; }
   .panel-board { order: 2; }
   .panel-rack { order: 3; }
-  .panel-analysis { order: 4; }
-  .panel-unseen { order: 5; }
+  .panel-tabs { order: 4; }
+
+  /* The unseen tiles' strip always above or below the board, as wide as
+     it; it doesn't move. */
+  .board-unseen {
+    flex: none;
+  }
+
+  .board-unseen.side-left,
+  .board-unseen.side-right {
+    flex-direction: column;
+  }
+
+  .unseen-strip.down {
+    max-width: none;
+  }
+
+  .unseen-grip,
+  .unseen-splitter {
+    display: none;
+  }
+
+  .unseen-strip {
+    flex: none !important;
+    max-height: none !important;
+  }
 
   .board-area {
     flex: none;
@@ -2384,19 +2838,15 @@ table.shortcuts td:first-child {
 }
 
 /* Reached by the keyboard, the board is outlined; not while a move is
-   typed on it, whose arrow and tiles show where the typing is. */
-.board-frame:focus-visible:not(:has(.square.typing, .square.draft)) {
+   typed on it, whose arrow and tiles show where the typing is, nor after
+   a click (shortcuts.js says which input was last). */
+html:not([data-input="pointer"]) .board-frame:focus-visible:not(:has(.square.typing, .square.draft)) {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
 }
 
 .square {
   cursor: pointer;
-}
-
-.square.tile.draft {
-  background-color: var(--tile-preview);
-  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 /* The candidate move's score, on its last tile across or first down. */
@@ -2955,6 +3405,252 @@ pre.log {
 .lexicon-row progress {
   width: 8rem;
 }
+
+/* Lexicons by language (components/lexicons.rs): a heading for each, its
+   lexica under it, older editions folded; on each row four badges in the
+   same places, for the word map, rack info table, book and definitions. */
+.dialog.lexicons-dialog {
+  width: min(720px, 100%);
+}
+
+.language-group + .language-group {
+  margin-top: 6px;
+}
+
+.language-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+
+.language-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.lexicon-name {
+  flex: none;
+  width: 6.5em;
+  font-size: 13px;
+}
+
+.lexicon-about {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lexicon-badges {
+  flex: none;
+  display: grid;
+  grid-template-columns: 96px 92px 76px 72px;
+  gap: 4px;
+  align-items: center;
+}
+
+.lexicon-badges progress {
+  grid-column: 1 / 4;
+  width: 100%;
+}
+
+.lexicon-download {
+  flex: none;
+  width: calc(96px + 92px + 76px + 72px + 12px);
+}
+
+.lexicon-badge {
+  box-sizing: border-box;
+  min-height: 0;
+  height: 24px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.lexicon-badge.ok {
+  color: var(--win);
+  background: color-mix(in srgb, var(--win) 13%, transparent);
+}
+
+button.lexicon-badge.get {
+  color: var(--muted);
+  border: 1px dashed var(--border-strong);
+}
+
+button.lexicon-badge.get:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--text);
+}
+
+.lexicon-badge.stale {
+  color: #c99a2e;
+  background: color-mix(in srgb, #f5c96a 14%, transparent);
+}
+
+.lexicon-badge.running {
+  color: var(--text);
+  border-color: var(--accent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 35%, transparent) var(--done, 0%), transparent var(--done, 0%));
+}
+
+.lexicon-badge.running.pulse {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  animation: badge-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes badge-pulse {
+  50% {
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+  }
+}
+
+.lexicon-badge.need,
+.lexicon-badge.none {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.lexicon-badge.need {
+  border-color: var(--border);
+}
+
+/* The × on a badge that stops its download or build: shown when the
+   badge is pointed at. */
+.lexicon-badge .badge-x {
+  min-height: 0;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  line-height: 1;
+  visibility: hidden;
+}
+
+.lexicon-badge:hover .badge-x,
+.lexicon-badge .badge-x:focus-visible,
+.lexicon-badge.running .badge-x {
+  visibility: visible;
+}
+
+.lexicon-badge .badge-x:hover:not(:disabled) {
+  background: var(--border-strong);
+}
+
+/* The ⋯ at a row's end and its menu (components/lexicons.rs): the
+   lexicon's files with their sizes, each to remove, and all of them. The
+   menu is fixed to the window, placed by script under the button. */
+.lexicon-menu-slot {
+  flex: none;
+  width: 28px;
+  margin-left: auto;
+}
+
+.lexicon-menu-button {
+  min-height: 0;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.lexicon-menu-button:hover,
+.lexicon-menu-button[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.lexicon-menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+
+.lexicon-menu {
+  position: fixed;
+  z-index: 21;
+  visibility: hidden;
+  min-width: 280px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.lexicon-menu-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+button.lexicon-menu-item:not(.danger):hover:not(:disabled),
+button.lexicon-menu-item:not(.danger):focus-visible {
+  background: var(--panel-hover);
+}
+
+.lexicon-menu-item.installed {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.lexicon-menu-item.remove-all {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+/* Its second click: the app's danger button. */
+.lexicon-menu-item.remove-all.danger {
+  color: #fff;
+}
+
+.lexicon-menu-rule {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+
+.older-editions {
+  margin-top: 4px;
+}
+
+.older-editions summary {
+  cursor: pointer;
+  padding: 4px 0 4px 10px;
+}
+
+.older-editions .lexicon-list {
+  margin-top: 4px;
+}
 .notice {
   padding: 0.5rem 0.75rem;
   border-left: 3px solid var(--accent);
@@ -3077,8 +3773,9 @@ button.danger {
   padding: 6px 8px;
 }
 
-/* Game analysis (Analyze game): each move's grade, as chess annotators
-   mark them, beside it in the history and in the Analysis tab. */
+/* Game analysis (Analyze game): each move's grade on Macondo's scale, as
+   chess annotators mark them, beside it in the history and in the turn's
+   pane under it. */
 .grade-mark {
   display: inline-flex;
   align-items: center;
@@ -3092,11 +3789,11 @@ button.danger {
   color: #ffffff;
 }
 .grade-brilliant { background: #1c9aa0; }
-.grade-best { background: #2e9e5b; }
-.grade-strong { background: #5e8f62; }
-.grade-inaccuracy { background: #c99a17; }
-.grade-mistake { background: #df7a24; }
-.grade-blunder { background: #cf3b3b; }
+.grade-great { background: #2f7fc1; }
+.grade-optimal { background: #2e9e5b; }
+.grade-small { background: #c99a17; }
+.grade-medium { background: #df7a24; }
+.grade-large { background: #cf3b3b; }
 
 .turn-mark {
   flex: 0 0 auto;
@@ -3122,87 +3819,81 @@ button.danger {
   .turn-mark.running { animation-duration: 3s; }
 }
 
-/* The Analysis tab. */
-.game-analysis {
-  display: grid;
-  gap: 10px;
-  padding: 10px 12px;
-  align-content: start;
-}
-.game-analysis-bar,
-.game-analysis-filters {
+/* The History tab's analysis: the bar over the moves, each player's
+   accuracy and marks, and the turn shown's pane under them. */
+.analysis-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 6px 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
 }
-.game-analysis-filters label {
+.analysis-bar select {
+  max-width: 11em;
+}
+.analysis-report {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.analysis-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  padding: 5px 8px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.analysis-player {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-.game-analysis-empty {
-  margin: 0;
-}
-.grade-summary th,
-.grade-summary td {
+  gap: 5px;
   white-space: nowrap;
+}
+.analysis-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 .owner-text-0 { color: var(--owner-0); font-weight: 600; }
 .owner-text-1 { color: var(--owner-1); font-weight: 600; }
-.graded-turns tbody tr {
-  cursor: pointer;
+.turn-details {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
+  flex: none;
 }
-.graded-turns tbody tr.shown td {
+.turn-verdict {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.turn-verdict .turn-loss {
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.turn-verdict button {
+  margin-left: auto;
+}
+.turn-plays td,
+.turn-plays th {
+  white-space: nowrap;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.turn-plays tr.played td {
   background: var(--selected);
 }
-.win-chart {
-  margin: 0;
-  display: grid;
-  gap: 4px;
-}
-.win-chart svg {
-  width: 100%;
-  height: auto;
-  max-height: 140px;
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.win-chart-mid {
-  stroke: var(--border-strong);
-  stroke-dasharray: 3 3;
-  stroke-width: 1;
-}
-.win-chart-line {
-  fill: none;
-  stroke: var(--owner-0);
-  stroke-width: 1.6;
-}
-.win-point {
-  cursor: pointer;
-  stroke: var(--bg);
-  stroke-width: 0.8;
-}
-.win-point.grade-brilliant { fill: #1c9aa0; }
-.win-point.grade-best { fill: #2e9e5b; }
-.win-point.grade-strong { fill: #5e8f62; }
-.win-point.grade-inaccuracy { fill: #c99a17; }
-.win-point.grade-mistake { fill: #df7a24; }
-.win-point.grade-blunder { fill: #cf3b3b; }
-.win-point.shown {
-  stroke: var(--text);
-  stroke-width: 1.5;
-}
-.game-analysis-actions {
+.turn-actions {
   justify-content: flex-start;
-}
-.graded-turns td,
-.graded-turns th {
-  white-space: nowrap;
-}
-.graded-turns td .grade-mark {
-  margin-right: 4px;
 }
 
 /* The pre-endgame table, as shpeg lays it out: tiers by the depth each
@@ -3324,12 +4015,16 @@ th button.sort-header:hover {
 }
 
 /* A woogles.io game followed live (live.rs). */
+/* As tall as the menus beside it, so it doesn't grow the top bar. */
 .topbar .live-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  box-sizing: border-box;
+  height: 26px;
   margin-left: auto;
   padding: 0 4px 0 10px;
+  white-space: nowrap;
   border: 1px solid var(--border);
   border-radius: 999px;
   font-size: 12px;
@@ -3340,8 +4035,13 @@ th button.sort-header:hover {
 }
 
 .topbar .live-chip button {
-  padding: 2px 6px;
+  min-height: 0;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
   font-size: 12px;
+  line-height: 1;
 }
 
 .live-dot {
@@ -3399,6 +4099,24 @@ th button.sort-header:hover {
   height: 6px;
 }
 
+/* A finished game (components/side.rs): the winner's box lit as the
+   player to move's, "Winner" in its corner, and the loser's faded; a tie
+   lights both. The label is out of the flow, so the box keeps its size. */
+.scores .card .result-label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  pointer-events: none;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.scores .card.lost {
+  opacity: 0.45;
+}
+
 .color-controls {
   display: inline-flex;
   align-items: center;
@@ -3439,41 +4157,58 @@ th button.sort-header:hover {
 }
 
 /* The selected sim play's heat map (heat_map.rs): a square the rollouts
-   often put tiles on shows its per cent in an amber outline, over its
-   label; a square they seldom do, a dot. Bingos in violet. */
+   put tiles on takes the color ramp's color for how often, against the
+   hottest square, from the low color to the high (Settings ▸ Appearance,
+   or the heat map's settings), laid over the square's own fill at 75%, so
+   a premium square stays a shade apart. Its bonus label stays as it is,
+   in black or white, whichever reads on it. The board gives each heated
+   square both themes' colors. */
 .square .heat {
   position: absolute;
-  pointer-events: none;
-  --heat: #ffc861;
-  --heat-text: #ffd98f;
-  --heat-fill: #2e2617;
-}
-
-.square .heat.bingo {
-  --heat: #c79bff;
-  --heat-text: #dcc2ff;
-  --heat-fill: #261d33;
-}
-
-.square .heat.number {
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   border-radius: inherit;
-  background: var(--heat-fill);
-  box-shadow: inset 0 0 0 2px var(--heat);
-  color: var(--heat-text);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  background: var(--heat-dark);
 }
 
-.square .heat.dot {
-  width: 14%;
-  height: 14%;
-  border-radius: 50%;
-  background: var(--heat);
-  opacity: 0.6;
+.square.heated .letter {
+  color: var(--heat-label-dark);
+}
+
+:root[data-theme="light"] .square .heat {
+  background: var(--heat-light);
+}
+
+:root[data-theme="light"] .square.heated .letter {
+  color: var(--heat-label-light);
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] .square .heat {
+    background: var(--heat-light);
+  }
+
+  :root[data-theme="system"] .square.heated .letter {
+    color: var(--heat-label-light);
+  }
+}
+
+table.choices:focus {
+  outline: none;
+}
+
+.heat-legend {
+  display: inline-block;
+  width: 72px;
+  height: 10px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+}
+
+input[type="color"].heat-end {
+  width: 28px;
+  height: 22px;
+  padding: 0;
 }
 
 .square .letter {
@@ -3500,7 +4235,21 @@ th button.sort-header:hover {
 }
 
 /* At the game's end, why the Engine tabs have nothing to analyze. */
+/* Why a tab is empty, with Show and Stop for the analysis it waits on. */
+.action-bar.tab-waiting {
+  padding-top: 16px;
+}
+
+.action-bar.tab-waiting button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .action-bar.game-over {
+  justify-content: center;
+  padding-top: 24px;
+  padding-bottom: 24px;
+  text-align: center;
   font-weight: 600;
 }
 
@@ -3541,4 +4290,214 @@ th button.sort-header:hover {
     font-size: clamp(12px, min(40cqh, 14cqw), 80px);
     line-height: 1.1;
   }
+}
+
+/* Lexicons ▸ Import a word list: its form, under the lexica. */
+.word-list-import {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+/* What the field above it does, as the New game dialog's challenge rule. */
+.dialog-form .field-note {
+  margin: -4px 0 0;
+}
+
+/* The definitions of the words through a clicked tile (definitions.rs): a
+   card beside the square, pointing at it, the words outlined. */
+.square.tile.defined {
+  box-shadow: var(--tile-relief), 0 0 0 2px var(--accent);
+  z-index: 1;
+}
+
+.square.tile.defined.clicked {
+  box-shadow: var(--tile-relief), 0 0 0 3px var(--accent);
+  z-index: 45;
+}
+
+.definitions-popover {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: -4px;
+  z-index: 41;
+  width: max-content;
+  max-width: 280px;
+  min-width: 160px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+  cursor: text;
+  user-select: text;
+}
+
+.definitions-popover:focus {
+  outline: none;
+}
+
+.definitions-popover.flip {
+  left: auto;
+  right: calc(100% + 10px);
+}
+
+.definitions-popover.low {
+  top: auto;
+  bottom: -4px;
+}
+
+.definitions-popover .popover-pointer {
+  position: absolute;
+  left: -6px;
+  top: 14px;
+  width: 10px;
+  height: 10px;
+  background: var(--panel);
+  border-left: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+  transform: rotate(45deg);
+}
+
+.definitions-popover.flip .popover-pointer {
+  left: auto;
+  right: -6px;
+  transform: rotate(225deg);
+}
+
+.definitions-popover.low .popover-pointer {
+  top: auto;
+  bottom: 14px;
+}
+
+.definitions-popover .definition-word {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.definitions-popover .definition-text {
+  color: var(--muted);
+}
+
+.definitions-popover .definition-text.muted {
+  font-style: italic;
+}
+
+/* Open a game: most of it a drop zone that also opens the file chooser,
+   then one box for a link, an id or pasted text. */
+.drop-zone {
+  box-sizing: border-box;
+  height: 200px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 2px dashed var(--border-strong);
+  border-radius: 10px;
+  text-align: center;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.drop-zone:hover,
+.drop-zone:focus-within,
+.drop-zone.dragging {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.drop-zone .drop-icon {
+  width: 40px;
+  height: 40px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.drop-zone .drop-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.or-rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.or-rule span {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+textarea.open-text {
+  resize: none;
+  min-height: 36px;
+  font-size: 13px;
+}
+
+/* Share (components/dialogs.rs): the position or the whole game, its link
+   made already with Copy link, then the text formats. */
+.segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 3px;
+  padding: 3px;
+  background: var(--control);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.segmented button {
+  min-height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+}
+
+.segmented button.active {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.share-link-row {
+  display: flex;
+  gap: 8px;
+}
+
+.share-link-row input {
+  min-width: 0;
+  font-size: 12px;
+}
+
+.share-formats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.actions .share-open {
+  margin-right: auto;
 }

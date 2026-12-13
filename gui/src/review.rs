@@ -110,7 +110,9 @@ impl AppState {
     pub(crate) fn save_analysis(mut self, key: String) {
         let choices = self.choices.read().clone();
         let mut status = self.sim.read().clone();
-        let inference = if status.kind == AnalysisKind::Infer {
+        // An inference's own, or the one a sim inferred first, kept with
+        // the sim for the Infer tab.
+        let inference = if status.kind == AnalysisKind::Infer || status.infers {
             self.inference.read().clone()
         } else {
             None

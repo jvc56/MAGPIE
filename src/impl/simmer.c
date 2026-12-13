@@ -212,6 +212,29 @@ static const MoveList *sim_protect_plays(SimArgs *sim_args, SimCtx *sim_ctx,
   return protected_plays;
 }
 
+// Marks the simmed plays sim_args adjusts (a challenge bonus, or challenged
+// off), each found by its move; a play the sim doesn't hold is left out.
+static void sim_apply_candidate_adjustments(const SimArgs *sim_args,
+                                            const SimResults *sim_results) {
+  const int num_plays = sim_results_get_number_of_plays(sim_results);
+  for (int adjustment_idx = 0;
+       adjustment_idx < sim_args->num_candidate_adjustments; adjustment_idx++) {
+    const SimCandidateAdjustment *adjustment =
+        &sim_args->candidate_adjustments[adjustment_idx];
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      SimmedPlay *simmed_play =
+          sim_results_get_simmed_play(sim_results, play_idx);
+      if (compare_moves_without_equity(&adjustment->move,
+                                       simmed_play_get_move(simmed_play),
+                                       true) == -1) {
+        simmed_play_set_adjustment(simmed_play, adjustment->score_bonus,
+                                   adjustment->challenged_off);
+        break;
+      }
+    }
+  }
+}
+
 void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
               ErrorStack *error_stack) {
   if (!sim_args->move_list || move_list_get_count(sim_args->move_list) == 0) {
@@ -408,6 +431,7 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
   } else {
     (*sim_ctx)->rvs = rvs_create(&rv_sim_args);
   }
+  sim_apply_candidate_adjustments(sim_args, sim_results);
 
   sim_results_set_cutoff(sim_results, sim_args->bai_options.cutoff);
   sim_results_set_utility_w_spread(sim_results, sim_args->utility_w_spread);

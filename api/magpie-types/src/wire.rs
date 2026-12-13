@@ -128,6 +128,9 @@ pub enum Request {
         moves: Vec<String>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         keep: Vec<String>,
+        /// A sim's: how some candidates are simmed besides being played.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        adjustments: Vec<crate::SimAdjustment>,
         /// A pre-endgame solve's: keep draw outcomes, and resume.
         #[serde(skip_serializing_if = "Option::is_none")]
         outcomes: Option<bool>,
@@ -168,6 +171,14 @@ pub enum Request {
     },
     WordmapStatus,
     CancelWordmap,
+    /// Builds a lexicon from a word list (a word a line) at `source`, in
+    /// `distribution`'s language, playing with `leaves`' leaves.
+    ImportLexicon {
+        name: String,
+        distribution: String,
+        source: String,
+        leaves: String,
+    },
     /// Fetches the release list at `url` for the update check (D37).
     CheckReleases {
         url: String,

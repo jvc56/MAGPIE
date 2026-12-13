@@ -26,10 +26,16 @@ pub enum ColorSlot {
     TileText,
     TileBorder,
     Blank,
+    /// The circle, frame, disc or tint that marks a blank on the board.
+    BlankMark,
+    /// The ends of the heat map's color ramp: the coolest square shown,
+    /// and the hottest.
+    HeatLow,
+    HeatHigh,
 }
 
 impl ColorSlot {
-    pub const ALL: [ColorSlot; 7] = [
+    pub const ALL: [ColorSlot; 10] = [
         ColorSlot::Accent,
         ColorSlot::Player1,
         ColorSlot::Player2,
@@ -37,15 +43,20 @@ impl ColorSlot {
         ColorSlot::TileText,
         ColorSlot::TileBorder,
         ColorSlot::Blank,
+        ColorSlot::BlankMark,
+        ColorSlot::HeatLow,
+        ColorSlot::HeatHigh,
     ];
-    /// Those under Colors, and those under Tiles.
+    /// Those under Colors, under Tiles, and the heat map's.
     pub const APP: [ColorSlot; 3] = [ColorSlot::Accent, ColorSlot::Player1, ColorSlot::Player2];
-    pub const TILES: [ColorSlot; 4] = [
+    pub const TILES: [ColorSlot; 5] = [
         ColorSlot::Tile,
         ColorSlot::TileText,
         ColorSlot::TileBorder,
         ColorSlot::Blank,
+        ColorSlot::BlankMark,
     ];
+    pub const HEAT: [ColorSlot; 2] = [ColorSlot::HeatLow, ColorSlot::HeatHigh];
 
     /// Its key in `Settings::colors`.
     pub fn key(self) -> &'static str {
@@ -57,6 +68,9 @@ impl ColorSlot {
             ColorSlot::TileText => "tileText",
             ColorSlot::TileBorder => "tileBorder",
             ColorSlot::Blank => "blank",
+            ColorSlot::BlankMark => "blankMark",
+            ColorSlot::HeatLow => "heatLow",
+            ColorSlot::HeatHigh => "heatHigh",
         }
     }
 
@@ -69,6 +83,9 @@ impl ColorSlot {
             ColorSlot::TileText => "Tile letters",
             ColorSlot::TileBorder => "Tile border",
             ColorSlot::Blank => "Blank letters",
+            ColorSlot::BlankMark => "Blank mark",
+            ColorSlot::HeatLow => "Heat map, low",
+            ColorSlot::HeatHigh => "Heat map, high",
         }
     }
 
@@ -84,6 +101,15 @@ impl ColorSlot {
             ColorSlot::TileText => "The tiles' letters and values",
             ColorSlot::TileBorder => "A border around each tile; none at first",
             ColorSlot::Blank => "The letter of a blank on the board",
+            ColorSlot::BlankMark => {
+                "The circle, frame, disc or tint that marks a blank on the board; the blank letters' color until one is chosen"
+            }
+            ColorSlot::HeatLow => {
+                "The heat map's color for the squares the rollouts put tiles on least"
+            }
+            ColorSlot::HeatHigh => {
+                "The heat map's color for the square the rollouts put tiles on most"
+            }
         }
     }
 
@@ -95,7 +121,9 @@ impl ColorSlot {
             ColorSlot::Tile => "#efe3c8",
             ColorSlot::TileText => "#14110c",
             ColorSlot::TileBorder => "#000000",
-            ColorSlot::Blank => "#b4441a",
+            ColorSlot::Blank | ColorSlot::BlankMark => "#b4441a",
+            ColorSlot::HeatLow => HEAT_LOW,
+            ColorSlot::HeatHigh => HEAT_HIGH,
             ColorSlot::Accent if light => "#1f5fbf",
             ColorSlot::Accent => "#4f8fea",
         }
@@ -116,6 +144,9 @@ impl ColorSlot {
             ColorSlot::TileText => &["--tile-text", "--tile-value"],
             ColorSlot::TileBorder => &["--tile-border"],
             ColorSlot::Blank => &["--blank-text"],
+            ColorSlot::BlankMark => &["--blank-mark"],
+            // The board blends between them square by square (heat_ramp).
+            ColorSlot::HeatLow | ColorSlot::HeatHigh => &[],
         }
     }
 }
@@ -124,14 +155,122 @@ impl ColorSlot {
 /// blue for the first, green for the second.
 pub const PLAYER_COLORS: [&str; 2] = ["#5b9bd5", "#3fa96b"];
 
+/// The heat map's ramp until other ends are chosen: navy to yellow.
+pub const HEAT_LOW: &str = "#2f3f73";
+pub const HEAT_HIGH: &str = "#f2d14b";
+
+/// The heat map's ends: those chosen, else navy and yellow.
+pub fn heat_ends(colors: &BTreeMap<String, String>) -> (String, String) {
+    (
+        chosen(colors, ColorSlot::HeatLow)
+            .unwrap_or(HEAT_LOW)
+            .to_string(),
+        chosen(colors, ColorSlot::HeatHigh)
+            .unwrap_or(HEAT_HIGH)
+            .to_string(),
+    )
+}
+
+/// The board's empty squares' fills, by bonus class (none, tw, dw, tl, dl),
+/// in the dark theme and then the light: assets/main.css's `--square`,
+/// `--tw`, `--dw`, `--tl` and `--dl`, which a test holds these to.
+pub const SQUARE_FILLS: [(&str, [&str; 2]); 5] = [
+    ("", ["#262a34", "#e3e6ec"]),
+    ("tw", ["#4a2a2f", "#f6d9d9"]),
+    ("dw", ["#43283b", "#f2dbe5"]),
+    ("tl", ["#22344f", "#d9e4f5"]),
+    ("dl", ["#213e4b", "#d5e8ef"]),
+];
+
+/// How much of a heated square's color is the heat's: the rest is its own
+/// fill, so a premium square stays a shade apart from a plain one.
+pub const HEAT_SHARE: f64 = 0.75;
+
+/// A heated square's colors, in the dark theme and then the light: the
+/// heat laid over the square's own fill (by its classes, as `square tw`)
+/// at `HEAT_SHARE`, and the black or white its label reads in on that.
+pub fn heated_square(classes: &str, heat: &str) -> [(String, &'static str); 2] {
+    let fills = SQUARE_FILLS
+        .iter()
+        .find(|(class, _)| {
+            !class.is_empty() && classes.split_whitespace().any(|token| token == *class)
+        })
+        .map_or(SQUARE_FILLS[0].1, |(_, fills)| *fills);
+    fills.map(|fill| {
+        let blended = heat_ramp(fill, heat, HEAT_SHARE);
+        let label = contrast_text(&blended);
+        (blended, label)
+    })
+}
+
+/// The color `level` (0 to 1) of the way from `low` to `high`, blended in
+/// Oklab, so the middle stays as bright and as saturated as the ends.
+pub fn heat_ramp(low: &str, high: &str, level: f64) -> String {
+    let (Some(from), Some(to)) = (channels(low), channels(high)) else {
+        return high.to_string();
+    };
+    let level = level.clamp(0.0, 1.0);
+    let from = oklab(from);
+    let to = oklab(to);
+    let mixed = [0, 1, 2].map(|index| from[index] + (to[index] - from[index]) * level);
+    let rgb = srgb(mixed);
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        (rgb[0] * 255.0).round() as u8,
+        (rgb[1] * 255.0).round() as u8,
+        (rgb[2] * 255.0).round() as u8
+    )
+}
+
+/// An sRGB color (channels 0 to 1) in Oklab.
+fn oklab(rgb: [f64; 3]) -> [f64; 3] {
+    let linear = rgb.map(|value| {
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let [red, green, blue] = linear;
+    let long = (0.412_221_470_8 * red + 0.536_332_536_3 * green + 0.051_445_992_9 * blue).cbrt();
+    let medium = (0.211_903_498_2 * red + 0.680_699_545_1 * green + 0.107_396_956_6 * blue).cbrt();
+    let short = (0.088_302_461_9 * red + 0.281_718_837_6 * green + 0.629_978_700_5 * blue).cbrt();
+    [
+        0.210_454_255_3 * long + 0.793_617_785_0 * medium - 0.004_072_046_8 * short,
+        1.977_998_495_1 * long - 2.428_592_205_0 * medium + 0.450_593_709_9 * short,
+        0.025_904_037_1 * long + 0.782_771_766_2 * medium - 0.808_675_766_0 * short,
+    ]
+}
+
+/// An Oklab color in sRGB, channels clamped to 0 to 1.
+fn srgb(lab: [f64; 3]) -> [f64; 3] {
+    let [lightness, green_red, blue_yellow] = lab;
+    let long = (lightness + 0.396_337_777_4 * green_red + 0.215_803_757_3 * blue_yellow).powi(3);
+    let medium = (lightness - 0.105_561_345_8 * green_red - 0.063_854_172_8 * blue_yellow).powi(3);
+    let short = (lightness - 0.089_484_177_5 * green_red - 1.291_485_548_0 * blue_yellow).powi(3);
+    let linear = [
+        4.076_741_662_1 * long - 3.307_711_591_3 * medium + 0.230_969_929_2 * short,
+        -1.268_438_004_6 * long + 2.609_757_401_1 * medium - 0.341_319_396_5 * short,
+        -0.004_196_086_3 * long - 0.703_418_614_7 * medium + 1.707_614_701_0 * short,
+    ];
+    linear.map(|value| {
+        let value = value.clamp(0.0, 1.0);
+        if value <= 0.003_130_8 {
+            value * 12.92
+        } else {
+            1.055 * value.powf(1.0 / 2.4) - 0.055
+        }
+    })
+}
+
 /// How tiles are drawn, on the board and the rack.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TileStyle {
-    /// Raised, with a sheen: the look the app has always had.
-    #[default]
+    /// Raised, with a sheen: the look the app had at first.
     Raised,
-    /// Styles since dropped are flat.
+    /// Flat: the default. Styles since dropped are flat.
+    #[default]
     #[serde(alias = "outlined", alias = "highContrast")]
     Flat,
 }
@@ -155,34 +294,56 @@ impl TileStyle {
     }
 }
 
-/// How a blank on the board is marked, beyond its color.
+/// How a blank on the board is marked: its letter in the blank letters'
+/// color, and the mark in the blank mark's (both in Settings ▸ Appearance
+/// ▸ Tiles).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BlankMark {
+    /// The letter's color alone.
+    #[serde(rename = "none")]
+    ColorOnly,
+    /// The letter, a little smaller, in a hairline circle: the default.
     #[default]
-    None,
-    /// Its letter in a square.
-    Box,
-    /// Its letter in a circle.
-    Circle,
+    #[serde(alias = "circle")]
+    ThinCircle,
+    /// A thin square frame just inside the tile's edge, the letter in the
+    /// tiles' own color.
+    #[serde(alias = "box")]
+    InsetSquare,
+    /// A soft disc of the mark's color behind the letter.
+    TintedDisc,
+    /// The whole face tinted with the mark's color, the letter in the
+    /// tiles' own.
+    TintedTile,
 }
 
 impl BlankMark {
-    pub const ALL: [BlankMark; 3] = [BlankMark::None, BlankMark::Box, BlankMark::Circle];
+    pub const ALL: [BlankMark; 5] = [
+        BlankMark::ThinCircle,
+        BlankMark::ColorOnly,
+        BlankMark::InsetSquare,
+        BlankMark::TintedDisc,
+        BlankMark::TintedTile,
+    ];
 
     pub fn attribute(self) -> &'static str {
         match self {
-            BlankMark::None => "none",
-            BlankMark::Box => "box",
-            BlankMark::Circle => "circle",
+            BlankMark::ColorOnly => "none",
+            BlankMark::ThinCircle => "circle",
+            BlankMark::InsetSquare => "inset",
+            BlankMark::TintedDisc => "disc",
+            BlankMark::TintedTile => "tint",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            BlankMark::None => "Color only",
-            BlankMark::Box => "In a square",
-            BlankMark::Circle => "In a circle",
+            BlankMark::ColorOnly => "Color only",
+            BlankMark::ThinCircle => "Thin circle",
+            BlankMark::InsetSquare => "Inset square",
+            BlankMark::TintedDisc => "Tinted disc",
+            BlankMark::TintedTile => "Tinted tile",
         }
     }
 }
@@ -227,8 +388,157 @@ impl UnseenFont {
     }
 }
 
+/// The side of the board the unseen tiles' strip is on; dragging the
+/// strip by its grip moves it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UnseenSide {
+    Top,
+    Bottom,
+    Left,
+    #[default]
+    Right,
+}
+
+impl UnseenSide {
+    pub const ALL: [UnseenSide; 4] = [
+        UnseenSide::Top,
+        UnseenSide::Bottom,
+        UnseenSide::Left,
+        UnseenSide::Right,
+    ];
+
+    /// Its name in the page, and from assets/dock.js.
+    pub fn attribute(self) -> &'static str {
+        match self {
+            UnseenSide::Top => "top",
+            UnseenSide::Bottom => "bottom",
+            UnseenSide::Left => "left",
+            UnseenSide::Right => "right",
+        }
+    }
+
+    pub fn from_attribute(value: &str) -> Option<UnseenSide> {
+        UnseenSide::ALL
+            .into_iter()
+            .find(|side| side.attribute() == value)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            UnseenSide::Top => "Above the board",
+            UnseenSide::Bottom => "Below the board",
+            UnseenSide::Left => "Left of the board",
+            UnseenSide::Right => "Right of the board",
+        }
+    }
+
+    /// Whether the strip runs across the board (above or below it) rather
+    /// than down its side.
+    pub fn across(self) -> bool {
+        matches!(self, UnseenSide::Top | UnseenSide::Bottom)
+    }
+}
+
+/// How the unseen tiles show: their letters written out (EEEEEEE), each
+/// letter with its count (E 7), or the whole tile set with the tiles seen
+/// greyed out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UnseenView {
+    #[default]
+    Letters,
+    Counts,
+    TileSet,
+}
+
+impl UnseenView {
+    pub const ALL: [UnseenView; 3] = [UnseenView::Letters, UnseenView::Counts, UnseenView::TileSet];
+
+    pub fn attribute(self) -> &'static str {
+        match self {
+            UnseenView::Letters => "letters",
+            UnseenView::Counts => "counts",
+            UnseenView::TileSet => "set",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            UnseenView::Letters => "Letters (EEEEEEE)",
+            UnseenView::Counts => "Counts (E 7)",
+            UnseenView::TileSet => "The whole tile set",
+        }
+    }
+}
+
+/// How the board looks in the picture annotation mode saves: the app's
+/// own (`BoardLook::of`), or the image's own (Settings ▸ Annotation mode).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BoardLook {
+    pub light: bool,
+    /// Whether empty premium squares say TW, DW, TL and DL.
+    pub premium_labels: bool,
+    /// Whether the rows' numbers and the columns' letters are shown.
+    pub coordinates: bool,
+    pub tile_style: TileStyle,
+    /// The size of the tiles' letters, in percent of their first.
+    pub tile_text_size: u32,
+    pub blank_lowercase: bool,
+    pub blank_mark: BlankMark,
+    pub tile_owner: crate::state::TileOwner,
+    /// Colors of its own, by `ColorSlot::key`, as `#rrggbb`.
+    pub colors: BTreeMap<String, String>,
+}
+
+impl Default for BoardLook {
+    fn default() -> Self {
+        BoardLook {
+            light: false,
+            premium_labels: true,
+            coordinates: true,
+            tile_style: TileStyle::default(),
+            tile_text_size: 100,
+            blank_lowercase: true,
+            blank_mark: BlankMark::default(),
+            tile_owner: crate::state::TileOwner::None,
+            colors: BTreeMap::new(),
+        }
+    }
+}
+
+impl BoardLook {
+    /// The board as the app shows it, in the light theme or the dark.
+    pub fn of(settings: &crate::state::Settings, light: bool) -> BoardLook {
+        BoardLook {
+            light,
+            premium_labels: settings.premium_labels,
+            coordinates: true,
+            tile_style: settings.tile_style,
+            tile_text_size: settings.tile_text_size,
+            blank_lowercase: settings.blank_lowercase,
+            blank_mark: settings.blank_mark,
+            tile_owner: settings.tile_owner,
+            colors: settings.colors.clone(),
+        }
+    }
+
+    /// The color for `slot`: the one chosen, else the theme's; `None` for
+    /// a tile border none was chosen for.
+    pub fn color(&self, slot: ColorSlot) -> Option<String> {
+        match chosen(&self.colors, slot) {
+            Some(color) => Some(color.to_string()),
+            None if slot.none_by_default() => None,
+            // The blank mark is the blank letters' color until it has one.
+            None if slot == ColorSlot::BlankMark => self.color(ColorSlot::Blank),
+            None => Some(slot.theme_default(self.light).to_string()),
+        }
+    }
+}
+
 /// A `#rrggbb` color's channels, 0 to 1.
-fn channels(color: &str) -> Option<[f64; 3]> {
+pub(crate) fn channels(color: &str) -> Option<[f64; 3]> {
     let hex = color.trim().strip_prefix('#')?;
     if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
@@ -309,6 +619,64 @@ pub fn custom_style(colors: &BTreeMap<String, String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_square_fills_are_the_stylesheets() {
+        let css = include_str!("../assets/main.css");
+        // The dark theme's block comes first, then the light theme's.
+        for (theme, start) in [
+            (0, ":root[data-theme=\"dark\"]"),
+            (1, ":root[data-theme=\"light\"]"),
+        ] {
+            let block = &css[css.find(start).unwrap()..];
+            let block = &block[..block.find('}').unwrap()];
+            for (class, fills) in SQUARE_FILLS {
+                let variable = if class.is_empty() {
+                    "--square".to_string()
+                } else {
+                    format!("--{class}")
+                };
+                let line = block
+                    .lines()
+                    .find(|line| line.trim_start().starts_with(&format!("{variable}:")))
+                    .unwrap();
+                assert!(
+                    line.contains(fills[theme]),
+                    "{variable} in theme {theme}: {line}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_heated_premium_square_keeps_a_shade_of_its_own() {
+        let heat = "#f2d14b";
+        let plain = heated_square("square", heat);
+        let triple = heated_square("square tw", heat);
+        assert_ne!(plain[0].0, triple[0].0);
+        assert_ne!(plain[1].0, triple[1].0);
+        // Mostly the heat's: bright yellow takes black labels.
+        assert_eq!(triple[0].1, "#000000");
+        assert_eq!(
+            heated_square("square dw start", heat)[1].0,
+            heated_square("square dw", heat)[1].0
+        );
+    }
+
+    #[test]
+    fn the_heat_ramp_runs_from_low_to_high() {
+        assert_eq!(heat_ramp(HEAT_LOW, HEAT_HIGH, 0.0), HEAT_LOW);
+        assert_eq!(heat_ramp(HEAT_LOW, HEAT_HIGH, 1.0), HEAT_HIGH);
+        assert_eq!(heat_ramp("#000000", "#ffffff", 2.0), "#ffffff");
+        let middle = heat_ramp("#000000", "#ffffff", 0.5);
+        assert!(middle > "#555555".to_string() && middle < "#777777".to_string());
+        let mut colors = BTreeMap::new();
+        colors.insert("heatHigh".to_string(), "#ff0000".to_string());
+        assert_eq!(
+            heat_ends(&colors),
+            (HEAT_LOW.to_string(), "#ff0000".to_string())
+        );
+    }
 
     #[test]
     fn text_contrasts_with_its_color() {

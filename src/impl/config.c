@@ -142,6 +142,10 @@ enum {
   // by up to 12.5 points; the end of the game agreed with 3 plies on every
   // one it could check. 3 plies took a median 2.7 times as long.
   CONFIG_DEFAULT_PEG_PLIES = 3,
+  // The largest bag at which analyze's sim turns use RLAMC (-arlamcbag), and
+  // the most the option takes: more than any bag holds.
+  CONFIG_DEFAULT_ANALYZE_RLAMC_MAX_BAG = 14,
+  CONFIG_ANALYZE_RLAMC_MAX_BAG_LIMIT = 1000,
   // The format -savesettings writes as -fileversion. Raise it whenever a
   // default that settings files record changes, and list the setting in
   // config_stale_settings.
@@ -290,6 +294,11 @@ struct Config {
   bool *added_moves_new;
   int num_added_moves;
   int added_moves_capacity;
+  // How the next sims treat some of their plays besides playing them (a
+  // challenge bonus, or challenged off): SimArgs.candidate_adjustments.
+  // Cleared with the move list.
+  SimCandidateAdjustment *sim_adjustments;
+  int num_sim_adjustments;
   EndgameCtx *endgame_ctx;
   // The bingo bonus the entries in endgame_ctx's TT were found under.
   int endgame_tt_bingo_bonus;
@@ -417,6 +426,9 @@ struct Config {
   // Whether analyze's endgame turns are solved with a full window, for their
   // exact spreads (-aegspread), rather than first-win.
   bool analyze_endgame_spread;
+  // The largest bag at which analyze's sim turns use RLAMC (-arlamcbag); 0 =
+  // none.
+  int analyze_rlamc_max_bag;
   bool use_small_plays;
   bool sim_with_inference;
   bool sim_margin_forecast;
@@ -885,8 +897,25 @@ void config_init_game(Config *config) {
   }
 }
 
+void config_set_sim_candidate_adjustments(
+    Config *config, const SimCandidateAdjustment *adjustments,
+    const int num_adjustments) {
+  free(config->sim_adjustments);
+  config->sim_adjustments = NULL;
+  config->num_sim_adjustments = 0;
+  if (num_adjustments <= 0) {
+    return;
+  }
+  config->sim_adjustments =
+      malloc_or_die(sizeof(SimCandidateAdjustment) * (size_t)num_adjustments);
+  memcpy(config->sim_adjustments, adjustments,
+         sizeof(SimCandidateAdjustment) * (size_t)num_adjustments);
+  config->num_sim_adjustments = num_adjustments;
+}
+
 void config_reset_move_list_and_invalidate_sim_results(Config *config) {
   config->num_added_moves = 0;
+  config_set_sim_candidate_adjustments(config, NULL, 0);
   if (config->move_list) {
     move_list_reset(config->move_list);
     Rack new_move_list_rack;
@@ -1506,6 +1535,15 @@ static void add_analyze_and_settings_help_arg(arg_token_t arg_token,
             "by default: they are solved first-win, which proves each play's "
             "result -- win, draw or loss -- and grades a turn on the result "
             "alone, much faster.";
+    break;
+  case ARG_TOKEN_ANALYZE_RLAMC_MAX_BAG:
+    usages[0] = "<bag_size>";
+    examples[0] = "14";
+    examples[1] = "0";
+    *text = "The largest bag at which analyze simulates a turn with RLAMC "
+            "(see rlamc), with the -rlamc* settings. Turns with more tiles in "
+            "the bag are simulated without it, and 0 never uses it; with "
+            "-rlamc on, every simulated turn uses it. Defaults to 14.";
     break;
   case ARG_TOKEN_ANALYZE_PEG_MAX_BAG:
     usages[0] = "<bag_size>";
@@ -3533,12 +3571,23 @@ static void help_entry_fill(const Config *config, int token,
       usages[0] = "<true_or_false>";
       examples[0] = "true";
       examples[1] = "false";
-      text = "Specifies whether analyze grades each turn into a discrete "
-             "mistake size (small/medium/large). Its output then includes "
-             "mistake counts and the mistake index (MI). Off by default.";
+      text =
+          "Specifies whether analyze grades each turn on Macondo's mistake "
+          "scale. A turn is optimal under 0.25 win% lost, or a small (up to "
+          "3), medium (up to 7) or large mistake; endgames go by spread lost "
+          "(up to 7, up to 15, more, and large for a lost result), and a "
+          "game decided with more than 7 tiles in the bag by equity lost (up "
+          "to 15, up to 30, more). An optimal simulated play that simmed "
+          "best though its plain static equity (score and leave, without "
+          "PAT, the pool shift or pre-endgame adjustments) was 10 or 20 "
+          "points behind the best is marked great (!) or brilliant (!!). Its "
+          "output then includes the grade counts and the mistake index (MI: "
+          "0.2, 0.5 and 1 a small, medium and large mistake). Off by "
+          "default.";
       break;
     case ARG_TOKEN_ANALYZE_ENDGAME_SPREAD:
     case ARG_TOKEN_ANALYZE_PEG_MAX_BAG:
+    case ARG_TOKEN_ANALYZE_RLAMC_MAX_BAG:
     case ARG_TOKEN_SETTINGS_VERSION:
       add_analyze_and_settings_help_arg(arg_token, usages, examples, &text);
       break;
@@ -5154,6 +5203,8 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
   args.added_play_indices = added_play_indices;
   args.num_added_plays = num_added_plays;
   args.num_new_added_plays = num_new_added_plays;
+  args.candidate_adjustments = config->sim_adjustments;
+  args.num_candidate_adjustments = config->num_sim_adjustments;
   if (game_history_get_most_recent_move_event_index(config->game_history) < 0) {
     args.use_inference = false;
   }
@@ -5466,9 +5517,9 @@ void impl_snoprune(Config *config, ErrorStack *error_stack) {
            unpruned_vm_idx++) {
         const Move *unpruned_move =
             validated_moves_get_move(unpruned_vms, unpruned_vm_idx);
+        // A move given twice matches each time it is given.
         if (compare_moves_without_equity(move, unpruned_move, true) == -1) {
           unpruned_move_idxs[unpruned_vm_idx] = move_idx;
-          break;
         }
       }
     }
@@ -5494,6 +5545,21 @@ void impl_snoprune(Config *config, ErrorStack *error_stack) {
       free(unpruned_move_idxs);
       return;
     }
+    // Each move once, however often it was given.
+    int num_distinct = 0;
+    for (int unpruned_idx = 0; unpruned_idx < num_unpruned_moves;
+         unpruned_idx++) {
+      bool seen = false;
+      for (int distinct_idx = 0; distinct_idx < num_distinct && !seen;
+           distinct_idx++) {
+        seen = unpruned_move_idxs[distinct_idx] ==
+               unpruned_move_idxs[unpruned_idx];
+      }
+      if (!seen) {
+        unpruned_move_idxs[num_distinct++] = unpruned_move_idxs[unpruned_idx];
+      }
+    }
+    num_unpruned_moves = num_distinct;
   }
 
   const bool prev_inference_valid_snoprune =
@@ -16866,6 +16932,12 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
+  config_load_int(config, ARG_TOKEN_ANALYZE_RLAMC_MAX_BAG, 0,
+                  CONFIG_ANALYZE_RLAMC_MAX_BAG_LIMIT,
+                  &config->analyze_rlamc_max_bag, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
 
   // Print boards
 
@@ -18202,6 +18274,37 @@ static void resolve_analyze_players(const GameHistory *game_history,
   }
 }
 
+// The sim settings that differ between a sim with RLAMC and one without.
+static AnalyzeSimSettings analyze_sim_settings(const SimArgs *sim_args) {
+  return (AnalyzeSimSettings){
+      .rlamc_args = sim_args->rlamc_args,
+      .lamc_max_evaluated = sim_args->lamc_args.max_evaluated,
+      .lamc_max_rounds = sim_args->lamc_args.max_rounds,
+      .sample_minimum = sim_args->bai_options.sample_minimum,
+      .time_limit_seconds = sim_args->bai_options.time_limit_seconds,
+  };
+}
+
+// Fills analyze's two sets of sim settings: the sim as filled, for bags
+// larger than -arlamcbag, and the same sim with RLAMC on, for the bags up to
+// it. With -rlamc on, both are the sim as filled.
+static void config_fill_analyze_rlamc(const Config *config,
+                                      AnalyzeArgs *analyze_args) {
+  analyze_args->rlamc_max_bag = config->analyze_rlamc_max_bag;
+  analyze_args->rlamc_off_sim = analyze_sim_settings(&analyze_args->sim_args);
+  if (config->sim_rlamc.enabled) {
+    analyze_args->rlamc_sim = analyze_args->rlamc_off_sim;
+    return;
+  }
+  SimArgs rlamc_sim_args = analyze_args->sim_args;
+  RlamcArgs rlamc_args = config->sim_rlamc;
+  rlamc_args.enabled = true;
+  config_set_sim_args_rlamc(config, &rlamc_args,
+                            config->min_play_iterations_set,
+                            config->time_limit_set, &rlamc_sim_args);
+  analyze_args->rlamc_sim = analyze_sim_settings(&rlamc_sim_args);
+}
+
 // Fills the AnalyzeArgs fields that depend on the current Config state. Called
 // once before analyzing; the per-turn game/move_list/rack fields in sim_args
 // and endgame_args are set later inside analyze.c.
@@ -18226,6 +18329,7 @@ static void config_fill_analyze_args(Config *config, AnalyzeArgs *analyze_args,
   analyze_args->human_readable = config->human_readable;
   analyze_args->show_mistakes = config->show_mistakes;
   analyze_args->peg_max_bag = config->analyze_peg_max_bag;
+  config_fill_analyze_rlamc(config, analyze_args);
   analyze_args->max_num_display_plays = config->max_num_display_plays;
 }
 
@@ -19291,6 +19395,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_SHOW_MISTAKES, "mistakes", 1, 1);
   arg(ARG_TOKEN_ANALYZE_PEG_MAX_BAG, "apegmaxbag", 1, 1);
   arg(ARG_TOKEN_ANALYZE_ENDGAME_SPREAD, "aegspread", 1, 1);
+  arg(ARG_TOKEN_ANALYZE_RLAMC_MAX_BAG, "arlamcbag", 1, 1);
   arg(ARG_TOKEN_WRITE_BUFFER_SIZE, "wb", 1, 1);
   arg(ARG_TOKEN_RANDOM_SEED, "seed", 1, 1);
   arg(ARG_TOKEN_NUMBER_OF_THREADS, "threads", 1, 1);
@@ -19518,6 +19623,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   // the bag even 2 plies ran past 5 minutes in 13 of 30, so analyze solves
   // only 1-in-bag turns with PEG unless told otherwise.
   config->analyze_peg_max_bag = 1;
+  config->analyze_rlamc_max_bag = CONFIG_DEFAULT_ANALYZE_RLAMC_MAX_BAG;
   config->sim_with_inference = true;
   config->pat_label_plies = 1;
   config->sim_margin_forecast = false;
@@ -19613,6 +19719,8 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->added_moves_new = NULL;
   config->num_added_moves = 0;
   config->added_moves_capacity = 0;
+  config->sim_adjustments = NULL;
+  config->num_sim_adjustments = 0;
   config->game_history = game_history_create();
   config->game_history_backup = NULL;
   config->endgame_ctx = NULL;
@@ -19656,6 +19764,7 @@ void config_destroy(Config *config) {
   move_list_destroy(config->move_list);
   free(config->added_moves);
   free(config->added_moves_new);
+  free(config->sim_adjustments);
   sim_results_destroy(config->sim_results);
   inference_results_destroy(config->inference_results);
   inference_carry_destroy(config->inference_carry_tables);
@@ -20590,6 +20699,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_ANALYZE_ENDGAME_SPREAD:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->analyze_endgame_spread);
+      break;
+    case ARG_TOKEN_ANALYZE_RLAMC_MAX_BAG:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->analyze_rlamc_max_bag);
       break;
     case ARG_TOKEN_RANDOM_SEED:
       // Do not save the seed in the settings.

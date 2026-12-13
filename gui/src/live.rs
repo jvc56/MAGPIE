@@ -25,6 +25,25 @@ pub struct LiveGame {
     pub challenge_rule: Option<ChallengeRule>,
 }
 
+impl LiveGame {
+    /// The players' ratings added up; a rating's digits are read up to
+    /// anything else (a provisional "1500?" is 1500), and none counts 0.
+    pub fn combined_rating(&self) -> u32 {
+        self.players
+            .iter()
+            .map(|(_, rating)| {
+                rating
+                    .trim()
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+                    .parse::<u32>()
+                    .unwrap_or(0)
+            })
+            .sum()
+    }
+}
+
 /// The game followed, if any, and the lobby's games.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiveStatus {
@@ -150,7 +169,9 @@ impl AppState {
             let mut failed = None;
             while let Some(update) = updates.next().await {
                 match update {
-                    LiveUpdate::Lobby(found) => {
+                    LiveUpdate::Lobby(mut found) => {
+                        // The strongest games first.
+                        found.sort_by_key(|game| std::cmp::Reverse(game.combined_rating()));
                         games = found;
                         break;
                     }
@@ -370,5 +391,22 @@ mod tests {
         assert_eq!(woogles_game_id(" AbC123xy ").as_deref(), Some("AbC123xy"));
         assert_eq!(woogles_game_id("https://woogles.io/profile/someone"), None);
         assert_eq!(woogles_game_id(""), None);
+    }
+
+    #[test]
+    fn a_games_ratings_add_up() {
+        let game = LiveGame {
+            id: "x".into(),
+            players: vec![("a".into(), "1850".into()), ("b".into(), "1500?".into())],
+            lexicon: "CSW24".into(),
+            time_control: String::new(),
+            challenge_rule: None,
+        };
+        assert_eq!(game.combined_rating(), 3350);
+        let unrated = LiveGame {
+            players: vec![("a".into(), String::new())],
+            ..game
+        };
+        assert_eq!(unrated.combined_rating(), 0);
     }
 }

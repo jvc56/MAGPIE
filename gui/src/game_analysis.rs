@@ -15,63 +15,106 @@ use magpie_client::types::{
     SimParams,
 };
 use magpie_client::AnalysisHandle;
+use serde::{Deserialize, Serialize};
 
-/// Win % lost at which a move is an inaccuracy, a mistake and a blunder
-/// (analyze.c's MISTAKE_WPL_SMALL_MIN, _MEDIUM_MIN and _LARGE_MIN).
-const WIN_INACCURACY: f64 = 0.5;
-const WIN_MISTAKE: f64 = 3.0;
-const WIN_BLUNDER: f64 = 7.0;
-/// Win % lost under which a move is as good as the best: within the sim's
-/// noise.
-const WIN_TIED: f64 = 0.1;
-/// How far ahead of the second best the best play must be, in win %, to be
-/// brilliant, and how far down the static ranking it must start.
-const BRILLIANT_MARGIN: f64 = 3.0;
-const BRILLIANT_STATIC_RANK: usize = 3;
-/// With both moves' win chances past these, the game is decided and equity
-/// lost grades the move instead: points at which it is an inaccuracy, a
-/// mistake and a blunder.
-const DECIDED_HIGH: f64 = 99.0;
-const DECIDED_LOW: f64 = 1.0;
-const EQUITY_INACCURACY: f64 = 3.0;
-const EQUITY_MISTAKE: f64 = 8.0;
-const EQUITY_BLUNDER: f64 = 15.0;
-/// Endgame spread lost at which a move is an inaccuracy, a mistake and a
-/// blunder; a move that changes the result is a blunder however few points
-/// it costs.
-const SPREAD_INACCURACY: i32 = 1;
-const SPREAD_MISTAKE: i32 = 5;
-const SPREAD_BLUNDER: i32 = 15;
+/// Macondo's mistake scale (domino14/macondo, gameanalysis), as the
+/// engine's analyze grades (analyze.c, compute_mistake_size): win % lost
+/// under which a move is optimal, and up to which it is a small and a
+/// medium mistake; more is a large one.
+const WIN_OPTIMAL: f64 = 0.25;
+const WIN_SMALL: f64 = 3.0;
+const WIN_MEDIUM: f64 = 7.0;
+/// A game is decided with more than DECIDED_BAG - 1 tiles in the bag and the
+/// best play's win chance within DECIDED_WIN of 0 or 100: equity lost grades
+/// the move instead, in points. Under EQUITY_OPTIMAL is the sim's noise.
+const DECIDED_BAG: u32 = 8;
+const DECIDED_WIN: f64 = 0.5;
+const EQUITY_OPTIMAL: f64 = 1.0;
+const EQUITY_SMALL: f64 = 15.0;
+const EQUITY_MEDIUM: f64 = 30.0;
+/// Endgame spread lost up to which a move is a small and a medium mistake,
+/// when endgames are graded on spread; a move that loses the result (a win
+/// to a tie or a loss, a tie to a loss) is a large one either way.
+const SPREAD_SMALL: i32 = 7;
+const SPREAD_MEDIUM: i32 = 15;
+/// How far behind the best play by plain static equity (no PAT or dynamic
+/// leaves) a play that sims best must be to be great (!) and brilliant
+/// (!!), in points.
+const GREAT_GAP: f64 = 10.0;
+const BRILLIANT_GAP: f64 = 20.0;
+/// The most tiles in the bag the pre-endgame solver takes.
+pub const PEG_MAX_BAG: u32 = 4;
+
+/// When Analyze game's sims use RLAMC.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AnalysisRlamc {
+    Off,
+    /// With `Settings::analysis_rlamc_bag` tiles or fewer in the bag.
+    #[default]
+    Late,
+    Always,
+}
+
+impl AnalysisRlamc {
+    pub const ALL: [AnalysisRlamc; 3] = [
+        AnalysisRlamc::Off,
+        AnalysisRlamc::Late,
+        AnalysisRlamc::Always,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            AnalysisRlamc::Off => "Off",
+            AnalysisRlamc::Late => "Late game",
+            AnalysisRlamc::Always => "Always",
+        }
+    }
+
+    /// Whether a sim with `bag` tiles in the bag uses RLAMC, with `late` the
+    /// most a late game has.
+    pub fn uses(self, bag: u32, late: u32) -> bool {
+        match self {
+            AnalysisRlamc::Off => false,
+            AnalysisRlamc::Late => bag <= late,
+            AnalysisRlamc::Always => true,
+        }
+    }
+}
 
 /// How good a move was, best first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Grade {
     Brilliant,
-    Best,
-    Strong,
-    Inaccuracy,
+    Great,
+    Optimal,
+    Small,
+    Medium,
+    Large,
+    /// A mistake not sized: Settings ▸ Analysis has mistakes unsized.
     Mistake,
-    Blunder,
 }
 
 impl Grade {
-    pub const ALL: [Grade; 6] = [
+    pub const ALL: [Grade; 7] = [
         Grade::Brilliant,
-        Grade::Best,
-        Grade::Strong,
-        Grade::Inaccuracy,
+        Grade::Great,
+        Grade::Optimal,
+        Grade::Small,
+        Grade::Medium,
+        Grade::Large,
         Grade::Mistake,
-        Grade::Blunder,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
             Grade::Brilliant => "Brilliant",
-            Grade::Best => "Best",
-            Grade::Strong => "Strong",
-            Grade::Inaccuracy => "Inaccuracy",
+            Grade::Great => "Great",
+            Grade::Optimal => "Optimal",
+            Grade::Small => "Small mistake",
+            Grade::Medium => "Medium mistake",
+            Grade::Large => "Large mistake",
             Grade::Mistake => "Mistake",
-            Grade::Blunder => "Blunder",
         }
     }
 
@@ -79,11 +122,11 @@ impl Grade {
     pub fn icon(self) -> &'static str {
         match self {
             Grade::Brilliant => "!!",
-            Grade::Best => "★",
-            Grade::Strong => "✓",
-            Grade::Inaccuracy => "?!",
-            Grade::Mistake => "?",
-            Grade::Blunder => "??",
+            Grade::Great => "!",
+            Grade::Optimal => "✓",
+            Grade::Small => "?!",
+            Grade::Medium | Grade::Mistake => "?",
+            Grade::Large => "??",
         }
     }
 
@@ -91,18 +134,48 @@ impl Grade {
     pub fn class(self) -> &'static str {
         match self {
             Grade::Brilliant => "grade-brilliant",
-            Grade::Best => "grade-best",
-            Grade::Strong => "grade-strong",
-            Grade::Inaccuracy => "grade-inaccuracy",
-            Grade::Mistake => "grade-mistake",
-            Grade::Blunder => "grade-blunder",
+            Grade::Great => "grade-great",
+            Grade::Optimal => "grade-optimal",
+            Grade::Small => "grade-small",
+            Grade::Medium | Grade::Mistake => "grade-medium",
+            Grade::Large => "grade-large",
         }
     }
 
     /// Whether the move lost something worth looking at.
     pub fn is_error(self) -> bool {
-        self >= Grade::Inaccuracy
+        self >= Grade::Small
     }
+
+    /// Whether the history marks it: the mistakes, and the great and
+    /// brilliant plays; an optimal move goes unmarked.
+    pub fn is_marked(self) -> bool {
+        self != Grade::Optimal
+    }
+
+    /// Its points in the mistake index: Macondo's 0.2, 0.5 and 1 for a
+    /// small, medium and large mistake.
+    pub fn mistake_points(self) -> f64 {
+        match self {
+            Grade::Small => 0.2,
+            Grade::Medium => 0.5,
+            Grade::Large => 1.0,
+            _ => 0.0,
+        }
+    }
+}
+
+/// How a turn is graded, beyond its analysis: the mover's lead before it
+/// (for an endgame's result), the tiles in the bag, and Settings ▸
+/// Analysis's choices.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GradeRules {
+    pub spread: i32,
+    pub bag: u32,
+    /// Endgames graded on spread lost, not only on the result.
+    pub endgame_spread: bool,
+    /// Mistakes sized small, medium and large; otherwise just mistakes.
+    pub sized: bool,
 }
 
 /// A turn's move, graded against the best one its analysis found.
@@ -121,6 +194,9 @@ pub struct TurnGrade {
     pub win_lost: Option<f64>,
     pub equity_lost: Option<f64>,
     pub spread_lost: Option<i32>,
+    /// For a play that sims best, how far behind the best play it was by
+    /// plain static equity, in points.
+    pub plain_gap: Option<f64>,
 }
 
 impl TurnGrade {
@@ -140,11 +216,18 @@ impl TurnGrade {
         }
     }
 
-    /// The hover text: "Mistake: lost 4.2% win. Best was 8D RETAINS (61.5%)".
+    /// The hover text: "Medium mistake: 4.2% win lost. Best was 8D RETAINS
+    /// (61.5%)", or for a great play how far static equity had it behind.
     pub fn summary(&self) -> String {
         let name = self.grade.name();
-        if self.grade <= Grade::Best {
-            return format!("{name}: {} was the best move", self.played);
+        if self.grade <= Grade::Optimal {
+            return match self.plain_gap.filter(|_| self.grade < Grade::Optimal) {
+                Some(gap) => format!(
+                    "{name}: {} simmed best, {gap:.1} behind the best play by static equity",
+                    self.played
+                ),
+                None => format!("{name}: {} was as good as the best move", self.played),
+            };
         }
         let best = match self.best_win {
             Some(win) => format!("{} ({win:.1}%)", self.best),
@@ -154,19 +237,35 @@ impl TurnGrade {
     }
 }
 
+/// The size of a mistake that lost `lost`, with the limits of a small and a
+/// medium one; under `optimal` it is no mistake.
+fn sized(lost: f64, optimal: f64, small: f64, medium: f64) -> Grade {
+    if lost < optimal {
+        Grade::Optimal
+    } else if lost <= small {
+        Grade::Small
+    } else if lost <= medium {
+        Grade::Medium
+    } else {
+        Grade::Large
+    }
+}
+
 /// Grades the move `played` by a turn's analysis, `choices` (best first),
-/// with `spread` the mover's lead before it (for an endgame's result).
-/// `None` when the analysis doesn't have the move.
-pub fn grade_turn(choices: &[Choice], played: &MoveKey, spread: i32) -> Option<TurnGrade> {
-    let ranked: Vec<&Choice> = choices
-        .iter()
-        .filter(|choice| choice.rank.is_some())
-        .collect();
-    let best = *ranked.first()?;
+/// on Macondo's scale. `None` when the analysis doesn't have the move.
+pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Option<TurnGrade> {
+    let best = choices.iter().find(|choice| choice.rank.is_some())?;
     let mine = choices.iter().find(|choice| &choice.mv.key() == played)?;
     let is_best = &best.mv.key() == played;
+    let without_sizes = |grade: Grade| {
+        if grade.is_error() && !rules.sized {
+            Grade::Mistake
+        } else {
+            grade
+        }
+    };
     let base = |grade: Grade, kind: AnalysisKind| TurnGrade {
-        grade,
+        grade: without_sizes(grade),
         kind,
         played: mine.mv.text.clone(),
         best: best.mv.text.clone(),
@@ -175,21 +274,23 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, spread: i32) -> Option<T
         win_lost: None,
         equity_lost: None,
         spread_lost: None,
+        plain_gap: None,
     };
-    // An endgame: spread lost, and whether the result changed.
+    // An endgame: whether the result changed, and spread lost.
     if let (Some(best_line), Some(my_line)) = (&best.endgame, &mine.endgame) {
         let lost = (best_line.value - my_line.value).max(0);
-        let result = |value: i32| (spread + value).signum();
-        let grade = if is_best || lost == 0 {
-            Grade::Best
-        } else if result(best_line.value) != result(my_line.value) || lost >= SPREAD_BLUNDER {
-            Grade::Blunder
-        } else if lost >= SPREAD_MISTAKE {
-            Grade::Mistake
-        } else if lost >= SPREAD_INACCURACY {
-            Grade::Inaccuracy
+        let result = |value: i32| (rules.spread + value).signum();
+        let grade = if result(my_line.value) < result(best_line.value) {
+            Grade::Large
+        } else if !rules.endgame_spread || lost == 0 {
+            Grade::Optimal
         } else {
-            Grade::Strong
+            sized(
+                f64::from(lost),
+                1.0,
+                f64::from(SPREAD_SMALL),
+                f64::from(SPREAD_MEDIUM),
+            )
         };
         return Some(TurnGrade {
             spread_lost: Some(lost),
@@ -209,55 +310,29 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, spread: i32) -> Option<T
         (Some(best_equity), Some(my_equity)) => Some((best_equity - my_equity).max(0.0)),
         _ => None,
     };
-    let decided = (best_win >= DECIDED_HIGH && my_win >= DECIDED_HIGH)
-        || (best_win <= DECIDED_LOW && my_win <= DECIDED_LOW);
-    let grade = if is_best || win_lost < WIN_TIED {
-        if is_best && brilliant(&ranked, best_win) {
-            Grade::Brilliant
-        } else {
-            Grade::Best
+    let decided =
+        rules.bag >= DECIDED_BAG && (best_win < DECIDED_WIN || best_win > 100.0 - DECIDED_WIN);
+    // The play that sims best, far down the plain static ranking.
+    let plain_gap = mine
+        .plain_gap
+        .filter(|_| is_best && kind == AnalysisKind::Sim);
+    let grade = if is_best {
+        match plain_gap {
+            Some(gap) if gap >= BRILLIANT_GAP => Grade::Brilliant,
+            Some(gap) if gap >= GREAT_GAP => Grade::Great,
+            _ => Grade::Optimal,
         }
     } else if let (true, Some(equity)) = (decided, equity_lost) {
-        if equity >= EQUITY_BLUNDER {
-            Grade::Blunder
-        } else if equity >= EQUITY_MISTAKE {
-            Grade::Mistake
-        } else if equity >= EQUITY_INACCURACY {
-            Grade::Inaccuracy
-        } else {
-            Grade::Strong
-        }
-    } else if win_lost >= WIN_BLUNDER {
-        Grade::Blunder
-    } else if win_lost >= WIN_MISTAKE {
-        Grade::Mistake
-    } else if win_lost >= WIN_INACCURACY {
-        Grade::Inaccuracy
+        sized(equity, EQUITY_OPTIMAL, EQUITY_SMALL, EQUITY_MEDIUM)
     } else {
-        Grade::Strong
+        sized(win_lost, WIN_OPTIMAL, WIN_SMALL, WIN_MEDIUM)
     };
     Some(TurnGrade {
         win_lost: Some(win_lost),
         equity_lost,
+        plain_gap,
         ..base(grade, kind)
     })
-}
-
-/// Whether the best play, played, was brilliant: well ahead of the second
-/// best, and not among the plays static equity ranks highest.
-fn brilliant(ranked: &[&Choice], best_win: f64) -> bool {
-    let Some(second) = ranked.get(1).and_then(|choice| choice.win_pct) else {
-        return false;
-    };
-    if best_win - second < BRILLIANT_MARGIN {
-        return false;
-    }
-    let best_equity = ranked[0].mv.equity;
-    let above = ranked
-        .iter()
-        .filter(|choice| choice.mv.equity > best_equity)
-        .count();
-    above >= BRILLIANT_STATIC_RANK
 }
 
 /// Where Analyze game stands: the turns still to analyze, the one being
@@ -286,10 +361,16 @@ struct TurnRequest {
 }
 
 impl AppState {
-    /// The kind of search a turn needs, and its key: by the tiles left in
-    /// the bag with the rack recorded there. `None` without a recorded rack
-    /// and move, or the distribution.
-    fn turn_slot(&self, record: &GameRecord, at: usize) -> Option<(AnalysisKind, String, MoveKey)> {
+    /// The kind of search a turn needs, its key, the move played and the
+    /// tiles in the bag: an endgame with the bag empty, a pre-endgame solve
+    /// with as many tiles as Settings ▸ Analysis solves exactly, and a sim
+    /// otherwise. `None` without a recorded rack and move, or the
+    /// distribution.
+    fn turn_slot(
+        &self,
+        record: &GameRecord,
+        at: usize,
+    ) -> Option<(AnalysisKind, String, MoveKey, u32)> {
         let played = record.played_move(at)?;
         let position = record.position(at).ok()?;
         let rack = position.racks[position.on_turn].clone();
@@ -302,9 +383,11 @@ impl AppState {
             .iter()
             .map(|(_, count)| count)
             .sum();
-        let kind = match unseen.saturating_sub(7) {
+        let bag = unseen.saturating_sub(7);
+        let peg_max = self.settings.read().analysis_peg_max_bag.min(PEG_MAX_BAG);
+        let kind = match bag {
             0 => AnalysisKind::Endgame,
-            1..=4 => AnalysisKind::Peg,
+            bag if bag <= peg_max => AnalysisKind::Peg,
             _ => AnalysisKind::Sim,
         };
         let mut letters = rack;
@@ -313,7 +396,7 @@ impl AppState {
         let slot = slot(kind, &self.settings.read());
         // Spoilers shown: the played move is part of a game's analysis.
         let key = format!("{}|{cgp}|{}|{slot}|", record.lexicon, letters.concat());
-        Some((kind, key, move_key(&position, &played)?))
+        Some((kind, key, move_key(&position, &played)?, bag))
     }
 
     /// The grade of the move played at event `at`, from the turn's kept
@@ -322,15 +405,35 @@ impl AppState {
     pub fn turn_grade(&self, at: usize) -> Option<TurnGrade> {
         let record = self.record.read();
         let record = record.as_ref()?;
-        let (_, key, played) = self.turn_slot(record, at)?;
+        let (_, key, played, bag) = self.turn_slot(record, at)?;
         if !self.ran_analyses.read().contains(&key) {
             return None;
         }
         let saved = self.saved.read();
         let analysis = saved.get(&key)?;
         let position = record.position(at).ok()?;
-        let spread = position.scores[position.on_turn] - position.scores[1 - position.on_turn];
-        grade_turn(&analysis.choices, &played, spread)
+        let settings = self.settings.read();
+        let rules = GradeRules {
+            spread: position.scores[position.on_turn] - position.scores[1 - position.on_turn],
+            bag,
+            endgame_spread: settings.analysis_endgame_spread,
+            sized: settings.analysis_sized,
+        };
+        grade_turn(&analysis.choices, &played, rules)
+    }
+
+    /// The kept analysis of the turn at event `at`, once one has run for it
+    /// since the app started: its kind, its choices (best first), and the
+    /// move played.
+    pub fn turn_analysis(&self, at: usize) -> Option<(AnalysisKind, Vec<Choice>, MoveKey)> {
+        let record = self.record.read();
+        let record = record.as_ref()?;
+        let (kind, key, played, _) = self.turn_slot(record, at)?;
+        if !self.ran_analyses.read().contains(&key) {
+            return None;
+        }
+        let choices = self.saved.read().get(&key)?.choices.clone();
+        Some((kind, choices, played))
     }
 
     /// What the history shows beside the move at event `at`.
@@ -350,31 +453,35 @@ impl AppState {
         self.turn_grade(at).map(TurnStatus::Graded)
     }
 
-    /// The search Analyze game runs at event `at`: sims stop after the
-    /// review's seconds per turn; solves keep their own limits, but a
-    /// pre-endgame solve with none, which can take many minutes, stops
-    /// after the review's seconds too.
+    /// The search Analyze game runs at event `at`, with Settings ▸
+    /// Analysis's time for its kind (0 for an endgame: no limit), and RLAMC
+    /// in a sim when the bag is small enough, with its own longer time.
     fn turn_request(&self, record: &GameRecord, at: usize) -> Option<TurnRequest> {
-        let (kind, key, _) = self.turn_slot(record, at)?;
+        let (kind, key, _, bag) = self.turn_slot(record, at)?;
         let position = record.position(at).ok()?;
         let rack = Some(position.racks[position.on_turn].concat());
         let played = record.played_move(at);
-        let settings = self.settings.read().clone();
+        let mut settings = self.settings.read().clone();
+        settings.sim_rlamc = settings
+            .analysis_rlamc
+            .uses(bag, settings.analysis_rlamc_bag);
+        let sim_seconds = if settings.sim_rlamc {
+            settings.analysis_rlamc_seconds
+        } else {
+            settings.review_seconds
+        };
         let request = match kind {
             AnalysisKind::Endgame => AnalysisRequest::Endgame(EndgameParams {
                 plies: settings.endgame_plies.clamp(1, 25),
                 lines: settings.endgame_lines.clamp(1, 10),
-                seconds: settings.endgame_seconds,
+                seconds: settings.analysis_endgame_seconds,
                 rack,
                 played,
                 moves: Vec::new(),
                 options: settings.engine_options(kind),
             }),
             AnalysisKind::Peg => AnalysisRequest::Peg(PegParams {
-                seconds: match settings.peg_seconds {
-                    0 => settings.review_seconds.max(1),
-                    seconds => seconds,
-                },
+                seconds: settings.analysis_peg_seconds.max(1),
                 rack,
                 played,
                 options: settings.engine_options(kind),
@@ -382,7 +489,7 @@ impl AppState {
             }),
             _ => AnalysisRequest::Sim(SimParams {
                 plies: settings.plies,
-                seconds: settings.review_seconds.max(1),
+                seconds: sim_seconds.max(1),
                 num_plays: settings.num_plays,
                 seed: crate::state::next_seed(self.sim_seed),
                 rack,
@@ -396,11 +503,22 @@ impl AppState {
         Some(TurnRequest { kind, key, request })
     }
 
-    /// Analyzes every turn with a recorded move and rack that has no
-    /// analysis kept, in order, each at its own position: the turn shown
-    /// stays, and can change meanwhile. Each turn's grade shows as it is
-    /// done.
-    pub fn analyze_game(mut self) {
+    /// Analyzes every turn of the players Settings ▸ Analysis picks with a
+    /// recorded move and rack that has no analysis kept, in order, each at
+    /// its own position: the turn shown stays, and can change meanwhile.
+    /// Each turn's grade shows as it is done.
+    pub fn analyze_game(self) {
+        self.analyze_turns(None);
+    }
+
+    /// Analyzes the turn at event `at` as Analyze game does, whoever's it
+    /// is.
+    pub fn analyze_turn(self, at: usize) {
+        self.analyze_turns(Some(at));
+    }
+
+    /// Analyze game, over every turn or only the one at `only`.
+    fn analyze_turns(mut self, only: Option<usize>) {
         if self.review.read().is_some() || self.session().is_some() {
             return;
         }
@@ -412,21 +530,28 @@ impl AppState {
             self.report("The letter distribution isn't loaded yet: try again in a moment.");
             return;
         }
+        let events = record.events();
+        let player = self.settings.read().analysis_player;
         let turns: Vec<usize> = (0..record.event_count())
             .filter(|at| record.played_move(*at).is_some())
+            .filter(|at| match only {
+                Some(only) => *at == only,
+                None => player
+                    .is_none_or(|seat| events.get(*at).is_some_and(|event| event.player == seat)),
+            })
             .collect();
         let todo: Vec<usize> = turns
             .iter()
             .copied()
             .filter(|at| {
                 self.turn_slot(&record, *at)
-                    .is_some_and(|(_, key, _)| !self.saved.read().contains_key(&key))
+                    .is_some_and(|(_, key, _, _)| !self.saved.read().contains_key(&key))
             })
             .collect();
         // The turns analyzed before count as run now, and grade too.
         let kept: Vec<String> = turns
             .iter()
-            .filter_map(|at| self.turn_slot(&record, *at).map(|(_, key, _)| key))
+            .filter_map(|at| self.turn_slot(&record, *at).map(|(_, key, _, _)| key))
             .filter(|key| self.saved.read().contains_key(key))
             .collect();
         self.ran_analyses.write().extend(kept);
@@ -510,6 +635,7 @@ impl AppState {
             }
             match (completed, failed) {
                 (false, _) => self.note("Analysis stopped."),
+                (true, 0) if only.is_some() => self.note("The turn is graded."),
                 (true, 0) => self.note("Analysis complete: every turn is graded."),
                 (true, failed) => self.warn(format!(
                     "Analysis complete; {failed} turns could not be analyzed."
@@ -589,19 +715,27 @@ mod tests {
             win_pct: Some(win),
             sim_equity: Some(win),
             rollouts: 100,
+            plain_gap: None,
             plies: Vec::new(),
             endgame: None,
             peg: None,
         }
     }
 
+    const RULES: GradeRules = GradeRules {
+        spread: 0,
+        bag: 20,
+        endgame_spread: false,
+        sized: true,
+    };
+
     fn grade_of(choices: &[Choice], played: usize) -> Grade {
         let key = choices[played].mv.key();
-        grade_turn(choices, &key, 0).unwrap().grade
+        grade_turn(choices, &key, RULES).unwrap().grade
     }
 
     #[test]
-    fn win_lost_grades_the_move() {
+    fn win_lost_grades_the_move_on_macondos_scale() {
         let choices = vec![
             play("A", 30.0, 60.0, 1),
             play("B", 29.0, 59.8, 2),
@@ -609,39 +743,60 @@ mod tests {
             play("D", 27.0, 55.0, 4),
             play("E", 26.0, 50.0, 5),
         ];
-        assert_eq!(grade_of(&choices, 0), Grade::Best);
-        assert_eq!(grade_of(&choices, 1), Grade::Strong);
-        assert_eq!(grade_of(&choices, 2), Grade::Inaccuracy);
-        assert_eq!(grade_of(&choices, 3), Grade::Mistake);
-        assert_eq!(grade_of(&choices, 4), Grade::Blunder);
+        assert_eq!(grade_of(&choices, 0), Grade::Optimal);
+        // Under 0.25% is optimal; up to 3 small, up to 7 medium.
+        assert_eq!(grade_of(&choices, 1), Grade::Optimal);
+        assert_eq!(grade_of(&choices, 2), Grade::Small);
+        assert_eq!(grade_of(&choices, 3), Grade::Medium);
+        assert_eq!(grade_of(&choices, 4), Grade::Large);
+        let without_sizes = GradeRules {
+            sized: false,
+            ..RULES
+        };
+        let key = choices[3].mv.key();
+        assert_eq!(
+            grade_turn(&choices, &key, without_sizes).unwrap().grade,
+            Grade::Mistake
+        );
     }
 
     #[test]
-    fn a_best_play_far_ahead_and_low_in_static_equity_is_brilliant() {
-        let choices = vec![
-            play("A", 10.0, 70.0, 1),
-            play("B", 40.0, 60.0, 2),
-            play("C", 35.0, 59.0, 3),
-            play("D", 30.0, 58.0, 4),
-        ];
+    fn a_play_that_sims_best_far_down_the_plain_static_ranking_is_great_or_brilliant() {
+        let mut choices = vec![play("A", 10.0, 70.0, 1), play("B", 40.0, 60.0, 2)];
+        choices[0].plain_gap = Some(12.0);
+        assert_eq!(grade_of(&choices, 0), Grade::Great);
+        choices[0].plain_gap = Some(20.0);
         assert_eq!(grade_of(&choices, 0), Grade::Brilliant);
-        // The static favourite, as far ahead, is only best.
-        let obvious = vec![play("A", 50.0, 70.0, 1), play("B", 40.0, 60.0, 2)];
-        assert_eq!(grade_of(&obvious, 0), Grade::Best);
+        choices[0].plain_gap = Some(9.9);
+        assert_eq!(grade_of(&choices, 0), Grade::Optimal);
+        // Only the play that sims best earns a mark.
+        choices[1].plain_gap = Some(30.0);
+        assert_eq!(grade_of(&choices, 1), Grade::Large);
     }
 
     #[test]
     fn a_decided_game_grades_by_equity() {
         let mut choices = vec![play("A", 30.0, 99.9, 1), play("B", 29.0, 99.5, 2)];
         choices[0].sim_equity = Some(40.0);
+        choices[1].sim_equity = Some(5.0);
+        assert_eq!(grade_of(&choices, 1), Grade::Large);
         choices[1].sim_equity = Some(20.0);
-        assert_eq!(grade_of(&choices, 1), Grade::Blunder);
+        assert_eq!(grade_of(&choices, 1), Grade::Medium);
         choices[1].sim_equity = Some(35.0);
-        assert_eq!(grade_of(&choices, 1), Grade::Inaccuracy);
+        assert_eq!(grade_of(&choices, 1), Grade::Small);
+        choices[1].sim_equity = Some(39.5);
+        assert_eq!(grade_of(&choices, 1), Grade::Optimal);
+        // With a small bag the game isn't decided: win % lost grades it.
+        let key = choices[1].mv.key();
+        let late = GradeRules { bag: 5, ..RULES };
+        assert_eq!(
+            grade_turn(&choices, &key, late).unwrap().grade,
+            Grade::Small
+        );
     }
 
     #[test]
-    fn an_endgame_grades_by_spread_and_result() {
+    fn an_endgame_grades_by_result_and_with_spread_on_by_spread() {
         let line = |value| EndgameChoice {
             value,
             line: Vec::new(),
@@ -651,24 +806,41 @@ mod tests {
         };
         let mut best = play("A", 0.0, 0.0, 1);
         best.win_pct = None;
-        best.endgame = Some(line(10));
+        best.endgame = Some(line(20));
         let mut close = play("B", 0.0, 0.0, 2);
         close.win_pct = None;
-        close.endgame = Some(line(7));
+        close.endgame = Some(line(10));
         let mut losing = play("C", 0.0, 0.0, 3);
         losing.win_pct = None;
         losing.endgame = Some(line(-2));
         let choices = vec![best, close, losing];
-        let grade = |index: usize, spread: i32| {
-            grade_turn(&choices, &choices[index].mv.key(), spread)
+        let grade = |index: usize, spread: i32, endgame_spread: bool| {
+            let rules = GradeRules {
+                spread,
+                bag: 0,
+                endgame_spread,
+                sized: true,
+            };
+            grade_turn(&choices, &choices[index].mv.key(), rules)
                 .unwrap()
                 .grade
         };
-        assert_eq!(grade(0, 0), Grade::Best);
-        assert_eq!(grade(1, 0), Grade::Inaccuracy);
+        assert_eq!(grade(0, 0, false), Grade::Optimal);
+        // On the result alone, B keeps the win.
+        assert_eq!(grade(1, 0, false), Grade::Optimal);
+        assert_eq!(grade(1, 0, true), Grade::Medium);
         // From 0, C loses the game that A wins.
-        assert_eq!(grade(2, 0), Grade::Blunder);
-        // Far ahead, C still wins: graded by the 12 points it costs.
-        assert_eq!(grade(2, 100), Grade::Mistake);
+        assert_eq!(grade(2, 0, false), Grade::Large);
+        // Far ahead, C still wins: graded by the 22 points it costs.
+        assert_eq!(grade(2, 100, false), Grade::Optimal);
+        assert_eq!(grade(2, 100, true), Grade::Large);
+    }
+
+    #[test]
+    fn late_game_rlamc_follows_the_bag() {
+        assert!(AnalysisRlamc::Late.uses(14, 14));
+        assert!(!AnalysisRlamc::Late.uses(15, 14));
+        assert!(AnalysisRlamc::Always.uses(80, 14));
+        assert!(!AnalysisRlamc::Off.uses(0, 14));
     }
 }

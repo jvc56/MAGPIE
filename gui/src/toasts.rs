@@ -1,16 +1,28 @@
-//! Messages as toasts: cards stacked in the window's corner. An error stays
-//! until it is closed, or until what caused it is put right (a toast's
-//! tag); a warning or a note goes after a while.
+//! Messages: an error, a warning or a note opens a message box over the
+//! app, one at a time, the oldest first, until it is closed (OK, Enter or
+//! Escape) or what caused it is put right (its tag). The keyboard then goes
+//! back where it was.
 
 use crate::state::AppState;
-use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// How long a warning or a note stays, in milliseconds.
-const FADE_MS: u64 = 10_000;
-/// The most toasts shown at once: past it, the oldest goes.
-const MOST_TOASTS: usize = 4;
+/// Keeps what had the keyboard when the first message box opened, and
+/// gives it back when the last one closes.
+const REMEMBER_FOCUS: &str = r#"
+const active = document.activeElement;
+if (active && active !== document.body && !active.closest('.message-box')) {
+  window.magpieMessageFocus = active;
+}
+"#;
+const RESTORE_FOCUS: &str = r#"
+setTimeout(() => {
+  if (document.querySelector('.message-box')) return;
+  const element = window.magpieMessageFocus;
+  window.magpieMessageFocus = null;
+  if (element && element.isConnected) element.focus({preventScroll: true});
+}, 0);
+"#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToastKind {
@@ -22,14 +34,18 @@ pub enum ToastKind {
 impl ToastKind {
     fn class(self) -> &'static str {
         match self {
-            ToastKind::Error => "toast error",
-            ToastKind::Warning => "toast warning",
-            ToastKind::Note => "toast note",
+            ToastKind::Error => "dialog message-box error",
+            ToastKind::Warning => "dialog message-box warning",
+            ToastKind::Note => "dialog message-box note",
         }
     }
 
-    fn fades(self) -> bool {
-        self != ToastKind::Error
+    fn heading(self) -> &'static str {
+        match self {
+            ToastKind::Error => "Error",
+            ToastKind::Warning => "Warning",
+            ToastKind::Note => "Note",
+        }
     }
 }
 
@@ -61,12 +77,12 @@ impl AppState {
         self.toast(ToastKind::Error, error.to_string(), Some(tag));
     }
 
-    /// Shows a warning for a while.
+    /// Shows a warning, until it is closed.
     pub(crate) fn warn(self, warning: impl ToString) {
         self.toast(ToastKind::Warning, warning.to_string(), None);
     }
 
-    /// Shows a note for a while.
+    /// Shows a note, until it is closed.
     pub(crate) fn note(self, note: impl ToString) {
         self.toast(ToastKind::Note, note.to_string(), None);
     }
@@ -103,99 +119,122 @@ impl AppState {
                 text,
                 tag,
             });
-            while toasts.len() > MOST_TOASTS {
-                toasts.remove(0);
-            }
-        }
-        if kind.fades() {
-            spawn_forever(async move {
-                crate::platform::sleep_ms(FADE_MS).await;
-                self.dismiss_toast(id);
-            });
         }
     }
 }
 
-/// The toasts, newest at the foot, over the window's lower right corner.
-/// The engine failing to start shows first, for as long as it lasts.
+/// The first message in a box over the app, the others waiting their
+/// turn. The engine failing to start shows first, for as long as it lasts,
+/// until its box is closed.
 #[component]
 pub fn Toasts() -> Element {
     let state = use_context::<AppState>();
     let toasts = state.toasts.read().clone();
     let engine_error = state.engine_error.read().clone();
-    if toasts.is_empty() && engine_error.is_none() {
-        return rsx! {};
-    }
+    let mut engine_seen = use_signal(|| None::<String>);
+    let engine_error = engine_error.filter(|error| engine_seen.read().as_ref() != Some(error));
+    let first = toasts.first().cloned();
+    let waiting = toasts.len().saturating_sub(1);
     rsx! {
-        section { class: "toasts", "aria-label": "Messages",
-            if let Some(error) = engine_error {
-                ToastCard {
-                    kind: ToastKind::Error,
-                    title: "The engine couldn't start".to_string(),
-                    text: error,
-                    id: None,
-                }
+        if let Some(error) = engine_error {
+            MessageBox {
+                kind: ToastKind::Error,
+                title: "The engine couldn't start".to_string(),
+                text: error.clone(),
+                waiting: 0,
+                onclose: move |_| engine_seen.set(Some(error.clone())),
             }
-            for toast in toasts {
-                ToastCard {
+        } else {
+            // Keyed, so each message's box is its own, and takes focus.
+            for toast in first {
+                MessageBox {
                     key: "{toast.id}",
                     kind: toast.kind,
                     title: String::new(),
                     text: toast.text,
-                    id: Some(toast.id),
+                    waiting,
+                    onclose: move |_| state.dismiss_toast(toast.id),
                 }
             }
         }
     }
 }
 
-/// One toast: its message, Copy for an error (to paste into a report), and
-/// Close.
+/// A message in a box over the app: its text, Copy for an error or a
+/// warning (to paste into a report), and OK, which Enter and Escape press
+/// too. How many more wait after it.
 #[component]
-fn ToastCard(kind: ToastKind, title: String, text: String, id: Option<u64>) -> Element {
-    let state = use_context::<AppState>();
+fn MessageBox(
+    kind: ToastKind,
+    title: String,
+    text: String,
+    waiting: usize,
+    onclose: EventHandler<()>,
+) -> Element {
     let mut copied = use_signal(|| false);
-    let role = if kind == ToastKind::Error {
-        "alert"
+    let heading = if title.is_empty() {
+        kind.heading().to_string()
     } else {
-        "status"
+        title.clone()
+    };
+    let close = move || {
+        onclose.call(());
+        document::eval(RESTORE_FOCUS);
+    };
+    let copy_text = if title.is_empty() {
+        text.clone()
+    } else {
+        format!("{title}: {text}")
     };
     rsx! {
-        div { class: kind.class(), role,
-            div { class: "toast-text",
-                if !title.is_empty() {
-                    strong { "{title}" }
-                }
-                span { "{text}" }
-            }
-            div { class: "toast-actions",
-                if kind == ToastKind::Error {
+        div {
+            class: "scrim message-scrim",
+            onclick: move |_| close(),
+            div {
+                class: kind.class(),
+                role: "alertdialog",
+                "aria-modal": "true",
+                "aria-label": "{heading}",
+                onclick: move |event| event.stop_propagation(),
+                onkeydown: move |event| {
+                    if matches!(event.key(), Key::Escape | Key::Enter) {
+                        event.prevent_default();
+                        event.stop_propagation();
+                        close();
+                    }
+                },
+                h2 { "{heading}" }
+                p { class: "message-text", "{text}" }
+                div { class: "actions",
+                    if waiting > 0 {
+                        span { class: "muted small message-waiting",
+                            if waiting == 1 { "1 more message" } else { "{waiting} more messages" }
+                        }
+                    }
+                    if kind != ToastKind::Note {
                     button {
                         r#type: "button",
-                        class: "link",
                         title: "Copy the message, to paste into a report",
-                        onclick: {
-                            let text = if title.is_empty() { text.clone() } else { format!("{title}: {text}") };
-                            move |_| {
-                                let text = text.clone();
-                                spawn(async move {
-                                    if crate::platform::copy_text(text).await {
-                                        copied.set(true);
-                                    }
-                                });
-                            }
+                        onclick: move |_| {
+                            let text = copy_text.clone();
+                            spawn(async move {
+                                if crate::platform::copy_text(text).await {
+                                    copied.set(true);
+                                }
+                            });
                         },
                         if *copied.read() { "Copied" } else { "Copy" }
                     }
-                }
-                if let Some(id) = id {
+                    }
                     button {
                         r#type: "button",
-                        class: "toast-close",
-                        "aria-label": "Close",
-                        title: "Close",
-                        onclick: move |_| state.dismiss_toast(id),
-                        "×"
+                        class: "primary",
+                        onmounted: move |element| async move {
+                            document::eval(REMEMBER_FOCUS);
+                            let _ = element.data().set_focus(true).await;
+                        },
+                        onclick: move |_| close(),
+                        "OK"
                     }
                 }
             }

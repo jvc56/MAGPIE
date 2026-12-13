@@ -1,5 +1,6 @@
 use crate::play::Seat;
 use crate::state::{AppState, Dialog};
+use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 use magpie_client::types::{ChallengeRule, ShareKind};
 
@@ -19,11 +20,11 @@ pub fn ChallengeRuleSelect(lexicon: String) -> Element {
     let chosen = current.challenge_rule_chosen
         && CHALLENGE_RULES
             .iter()
-            .any(|(rule, _, _)| *rule == current.challenge_rule);
+            .any(|(rule, _, _, _)| *rule == current.challenge_rule);
     let default_text = CHALLENGE_RULES
         .iter()
-        .find(|(rule, _, _)| *rule == default_rule)
-        .map_or("", |(_, _, text)| text.split(':').next().unwrap_or(text));
+        .find(|(rule, _, _, _)| *rule == default_rule)
+        .map_or("", |(_, _, name, _)| name);
     rsx! {
         select {
             onchange: move |event| {
@@ -31,7 +32,7 @@ pub fn ChallengeRuleSelect(lexicon: String) -> Element {
                 let mut settings = settings.write();
                 if value == "default" {
                     settings.challenge_rule_chosen = false;
-                } else if let Some((rule, _, _)) = CHALLENGE_RULES.iter().find(|(_, name, _)| *name == value) {
+                } else if let Some((rule, _, _, _)) = CHALLENGE_RULES.iter().find(|(_, name, _, _)| *name == value) {
                     settings.challenge_rule = *rule;
                     settings.challenge_rule_chosen = true;
                 }
@@ -39,27 +40,61 @@ pub fn ChallengeRuleSelect(lexicon: String) -> Element {
             option { value: "default", selected: !chosen,
                 "Default for lexicon ({lexicon}: {default_text})"
             }
-            for (rule, value, text) in CHALLENGE_RULES {
-                option { value: value, selected: chosen && rule == current.challenge_rule, "{text}" }
+            for (rule, value, name, _) in CHALLENGE_RULES {
+                option { value: value, selected: chosen && rule == current.challenge_rule, "{name}" }
             }
         }
     }
 }
 
-/// The challenge rules, as the New game dialog offers them.
-const CHALLENGE_RULES: [(ChallengeRule, &str, &str); 3] = [
-    (ChallengeRule::Void, "void", "Void: phonies can't be played"),
+/// What the challenge rule in effect for new games in `lexicon` does: the
+/// one picked, else the lexicon's own. Shown under the rule's select.
+pub fn challenge_rule_note(settings: &crate::state::Settings, lexicon: &str) -> &'static str {
+    let rule = if settings.challenge_rule_chosen
+        && CHALLENGE_RULES
+            .iter()
+            .any(|(rule, _, _, _)| *rule == settings.challenge_rule)
+    {
+        settings.challenge_rule
+    } else {
+        crate::state::default_challenge_rule(lexicon)
+    };
+    CHALLENGE_RULES
+        .iter()
+        .find(|(known, _, _, _)| *known == rule)
+        .map_or("", |(_, _, _, about)| about)
+}
+
+/// The challenge rules, as the New game dialog offers them: the rule, its
+/// value, its name, and what it does.
+const CHALLENGE_RULES: [(ChallengeRule, &str, &str, &str); 3] = [
+    (
+        ChallengeRule::Void,
+        "void",
+        "Void",
+        "Phonies can't be played.",
+    ),
     (
         ChallengeRule::Single,
         "single",
-        "Challenge bonus: a phony comes off; a valid play stands, with the bonus",
+        "Challenge bonus",
+        "A phony comes off; a valid play stands, with the challenge bonus.",
     ),
     (
         ChallengeRule::Double,
         "double",
-        "Double challenge: the loser of a challenge loses a turn",
+        "Double challenge",
+        "The loser of a challenge loses a turn.",
     ),
 ];
+
+/// Focuses a dialog's first field once the dialog has taken focus, its
+/// text selected to be typed over.
+async fn focus_after_dialog(element: MountedEvent) {
+    crate::platform::sleep_ms(30).await;
+    let _ = element.data().set_focus(true).await;
+    let _ = document::eval("document.activeElement?.select?.()");
+}
 
 fn seat_value(seat: Seat) -> &'static str {
     match seat {
@@ -88,7 +123,11 @@ pub fn Dialogs() -> Element {
                 }
             },
             div {
-                class: if matches!(dialog, Dialog::Settings(_)) { "dialog wide" } else { "dialog" },
+                class: match dialog {
+                    Dialog::Settings(_) => "dialog wide",
+                    Dialog::Lexicons => "dialog lexicons-dialog",
+                    _ => "dialog",
+                },
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": dialog.label(),
@@ -150,8 +189,9 @@ fn PositionsDialog(positions: Vec<String>) -> Element {
     }
 }
 
-/// Committing a play that forms a phony: was it challenged off, or did it
-/// stay on the board? Asked every time; Cancel commits nothing.
+/// A play that forms a phony, being listed in Moves or committed: was it
+/// challenged off, or did it stay on the board? Asked once for each play
+/// and turn; Cancel lists and commits nothing.
 #[component]
 fn PhonyDialog(phony: crate::state::PhonyCommit) -> Element {
     let state = use_context::<AppState>();
@@ -172,27 +212,39 @@ fn PhonyDialog(phony: crate::state::PhonyCommit) -> Element {
     } else {
         (format!("{words} are phonies"), "which aren't")
     };
-    let stayed = phony.ucgi.clone();
-    let off = phony.ucgi.clone();
+    let listing = phony.listing.is_some();
+    let (stayed_title, off_title) = if listing {
+        (
+            "List the play as it stands: unchallenged, or challenged and kept",
+            "List the play as challenged off: it acts as a pass, except the opponent saw its tiles",
+        )
+    } else {
+        (
+            "Commit the play as it stands: unchallenged, or challenged and kept",
+            "Commit the play, then take it back as challenged off: the player keeps the tiles and loses the turn",
+        )
+    };
+    let stayed = phony.clone();
+    let off = phony.clone();
     rsx! {
         h2 { "{heading}" }
         p { "{phony.text} forms {words}, {which} in {lexicon}. Was it challenged off, or did it stay on the board?" }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), "Cancel" }
             button {
-                title: "Commit the play as it stands: unchallenged, or challenged and kept",
+                title: stayed_title,
                 onclick: move |_| {
                     dialog.set(None);
-                    state.commit_move_as(stayed.clone(), false);
+                    state.decide_phony(stayed.clone(), false);
                 },
                 "It stayed"
             }
             button {
                 class: "primary",
-                title: "Commit the play, then take it back as challenged off: the player keeps the tiles and loses the turn",
+                title: off_title,
                 onclick: move |_| {
                     dialog.set(None);
-                    state.commit_move_as(off.clone(), true);
+                    state.decide_phony(off.clone(), true);
                 },
                 "Challenged off"
             }
@@ -205,6 +257,31 @@ fn NewGameDialog() -> Element {
     let state = use_context::<AppState>();
     let mut settings = state.settings;
     let mut dialog = state.dialog;
+    // The game before's players, swapped: who went second goes first. Put
+    // back if the dialog closes without starting a game.
+    let mut started = use_signal(|| false);
+    let before = use_hook(move || {
+        let before = settings.peek().players.clone();
+        let last = state
+            .record
+            .peek()
+            .as_ref()
+            .map(|record| record.players.clone());
+        if let Some([first, second]) = last {
+            let same = |one: &str, other: &str| crate::state::same_player_names(one, other);
+            let these_two = (same(&first, &before[0]) && same(&second, &before[1]))
+                || (same(&first, &before[1]) && same(&second, &before[0]));
+            if !settings.peek().against_magpie && these_two {
+                settings.write().players = [second, first];
+            }
+        }
+        before
+    });
+    use_drop(move || {
+        if !*started.peek() {
+            settings.write().players = before.clone();
+        }
+    });
     let current = settings.read().clone();
     let lexica = state.lexica.read().clone();
     // A game's players need different names; MAGPIE plays as MAGPIE.
@@ -226,6 +303,7 @@ fn NewGameDialog() -> Element {
             class: "dialog-form",
             onsubmit: move |event| {
                 event.prevent_default();
+                started.set(true);
                 dialog.set(None);
                 state.new_game();
             },
@@ -243,18 +321,23 @@ fn NewGameDialog() -> Element {
                 "Challenge rule"
                 ChallengeRuleSelect { lexicon: current.lexicon.clone() }
             }
+            p { class: "muted small field-note", "{challenge_rule_note(&current, &current.lexicon)}" }
             label {
                 "Opponent"
                 select {
                     onchange: move |event| settings.write().against_magpie = event.value() == "magpie",
-                    option { value: "player", selected: !current.against_magpie, "Another player (record and analyze)" }
+                    option { value: "player", selected: !current.against_magpie, "Another player" }
                     option { value: "magpie", selected: current.against_magpie, "MAGPIE" }
                 }
             }
             if current.against_magpie {
                 label {
                     "Your name"
-                    input { value: "{current.players[0]}", oninput: move |event| settings.write().players[0] = event.value() }
+                    input {
+                        value: "{current.players[0]}",
+                        onmounted: focus_after_dialog,
+                        oninput: move |event| settings.write().players[0] = event.value(),
+                    }
                 }
                 label {
                     "You move"
@@ -289,7 +372,11 @@ fn NewGameDialog() -> Element {
             } else {
                 label {
                     "First player"
-                    input { value: "{current.players[0]}", oninput: move |event| settings.write().players[0] = event.value() }
+                    input {
+                        value: "{current.players[0]}",
+                        onmounted: focus_after_dialog,
+                        oninput: move |event| settings.write().players[0] = event.value(),
+                    }
                 }
                 label {
                     "Second player"
@@ -301,7 +388,12 @@ fn NewGameDialog() -> Element {
             }
             div { class: "actions",
                 button { r#type: "button", onclick: move |_| dialog.set(None), "Cancel" }
-                button { class: "primary", r#type: "submit", disabled: names_clash, "Start" }
+                button {
+                    class: "primary",
+                    r#type: "submit",
+                    disabled: names_clash,
+                    "Start"
+                }
             }
         }
     }
@@ -313,9 +405,8 @@ fn OpenGcgDialog() -> Element {
     let mut dialog = state.dialog;
     let mut gcg_error = state.gcg_error;
     let mut text = use_signal(String::new);
-    // A file's name, or "pasted".
-    let mut source = use_signal(|| "pasted".to_string());
-    let mut copied = use_signal(String::new);
+    // A file being dragged over the drop zone.
+    let mut dragging = use_signal(|| false);
     use_hook(move || {
         gcg_error.set(None);
         state.log_gcg(
@@ -325,56 +416,105 @@ fn OpenGcgDialog() -> Element {
     });
     let error = gcg_error.read().clone();
     let busy = *state.busy.read();
-    let log = state.gcg_log.read().join("\n");
-    let recent = state.recent.read().clone();
+    // A file chosen or dropped opens at once.
+    let open_file = move |file: dioxus::html::FileData| async move {
+        let name = file.name();
+        state.log_gcg(
+            "chooser.selection",
+            serde_json::json!({ "name": name, "bytes": file.size() }),
+        );
+        let started = crate::platform::now_ms();
+        match file.read_string().await {
+            Ok(contents) => {
+                state.log_gcg(
+                    "file.read",
+                    serde_json::json!({
+                        "bytes": contents.len(),
+                        "elapsedMs": (crate::platform::now_ms() - started).round(),
+                    }),
+                );
+                state.open_gcg(contents, name);
+            }
+            Err(failure) => {
+                let message = failure.to_string();
+                state.log_gcg("file.error", serde_json::json!({ "message": message }));
+                gcg_error.set(Some(format!("Couldn't read {name}: {message}")));
+            }
+        }
+    };
+    // Pasted GCG text (it has lines, or starts as a GCG does) opens as it
+    // is; a link, a game's id, a path or a CGP is imported.
+    let open_text = move || {
+        let typed = text.read().clone();
+        let trimmed = typed.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if trimmed.contains('\n') || trimmed.starts_with('#') || trimmed.starts_with('>') {
+            state.open_gcg(typed, "pasted".into());
+        } else {
+            state.import_game(trimmed.to_string());
+        }
+    };
+    let typed_lines = text.read().lines().count().clamp(1, 6);
     rsx! {
         h2 { "Open a game" }
-        p { class: "muted small", "Choose a GCG file, or paste a GCG or a CGP position." }
-        input {
-            r#type: "file",
-            accept: ".gcg,text/plain",
-            "aria-label": "GCG file",
-            onchange: move |event| async move {
-                let files = event.files();
-                let Some(file) = files.into_iter().next() else {
-                    state.log_gcg("chooser.cancel", serde_json::Value::Null);
-                    return;
-                };
-                let name = file.name();
-                state.log_gcg(
-                    "chooser.selection",
-                    serde_json::json!({ "name": name, "bytes": file.size() }),
-                );
-                let started = crate::platform::now_ms();
-                match file.read_string().await {
-                    Ok(contents) => {
-                        state.log_gcg(
-                            "file.read",
-                            serde_json::json!({
-                                "bytes": contents.len(),
-                                "elapsedMs": (crate::platform::now_ms() - started).round(),
-                            }),
-                        );
-                        text.set(contents);
-                        source.set(name);
-                    }
-                    Err(failure) => {
-                        let message = failure.to_string();
-                        state.log_gcg("file.error", serde_json::json!({ "message": message }));
-                        gcg_error.set(Some(format!("Couldn't read {name}: {message}")));
-                    }
+        label {
+            class: if *dragging.read() { "drop-zone dragging" } else { "drop-zone" },
+            ondragover: move |event| {
+                event.prevent_default();
+                dragging.set(true);
+            },
+            ondragleave: move |_| dragging.set(false),
+            ondrop: move |event| async move {
+                event.prevent_default();
+                dragging.set(false);
+                if let Some(file) = event.files().into_iter().next() {
+                    open_file(file).await;
                 }
             },
+            input {
+                class: "visually-hidden",
+                r#type: "file",
+                accept: ".gcg,.cgp,text/plain",
+                "aria-label": "GCG file",
+                disabled: busy,
+                onchange: move |event| async move {
+                    let Some(file) = event.files().into_iter().next() else {
+                        state.log_gcg("chooser.cancel", serde_json::Value::Null);
+                        return;
+                    };
+                    open_file(file).await;
+                },
+            }
+            svg {
+                class: "drop-icon",
+                view_box: "0 0 24 24",
+                "aria-hidden": "true",
+                path { d: "M12 15V4" }
+                path { d: "M7 9l5-5 5 5" }
+                path { d: "M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" }
+            }
+            span { class: "drop-title",
+                if *dragging.read() { "Drop to open the game" } else { "Drop a GCG file here" }
+            }
+            span { class: "muted small", "or click to choose one" }
         }
+        div { class: "or-rule muted small", span {} "or" span {} }
         textarea {
-            class: "mono",
-            rows: "12",
-            placeholder: "#player1 …",
-            "aria-label": "GCG or CGP text",
+            class: "open-text",
+            rows: "{typed_lines}",
+            placeholder: "A link, a game id, or a pasted GCG or CGP",
+            "aria-label": "A link, a game id, or GCG or CGP text",
+            spellcheck: "false",
             value: "{text}",
-            oninput: move |event| {
-                text.set(event.value());
-                source.set("pasted".into());
+            oninput: move |event| text.set(event.value()),
+            onkeydown: move |event| {
+                // Enter opens a link or id; Shift+Enter starts a line.
+                if event.key() == Key::Enter && !event.modifiers().shift() && !text.read().contains('\n') {
+                    event.prevent_default();
+                    open_text();
+                }
             },
         }
         if let Some(error) = error.as_ref() {
@@ -382,56 +522,12 @@ fn OpenGcgDialog() -> Element {
         } else if busy {
             p { class: "muted small", role: "status", "Opening…" }
         }
-        div { class: "library",
-            if !recent.is_empty() {
-                section {
-                    h3 { "Recent games" }
-                    ul {
-                        for (index, game) in recent.into_iter().enumerate() {
-                            li { key: "{index}",
-                                button {
-                                    class: "library-item",
-                                    disabled: busy,
-                                    onclick: {
-                                        let game = game.clone();
-                                        move |_| state.open_recent(game.clone())
-                                    },
-                                    span { class: "strong", "{game.title()}" }
-                                    span { class: "muted small", "{game.detail()}" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        details { open: error.is_some(),
-            summary { "Diagnostics" }
-            p { class: "muted small",
-                "Each step of opening a game, kept on this device. If a game won't open, copy the log into a report."
-            }
-            pre { class: "mono small log", "{log}" }
-            button {
-                onclick: move |_| {
-                    let text = state.gcg_log.read().join("\n");
-                    async move {
-                        copied.set(if crate::platform::copy_text(text).await {
-                            "Copied.".into()
-                        } else {
-                            "Couldn't copy: select the log and copy it.".into()
-                        });
-                    }
-                },
-                "Copy log"
-            }
-            span { class: "muted small", role: "status", " {copied}" }
-        }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), "Cancel" }
             button {
                 class: "primary",
                 disabled: text.read().trim().is_empty() || busy,
-                onclick: move |_| state.open_gcg(text.read().clone(), source.read().clone()),
+                onclick: move |_| open_text(),
                 "Open"
             }
         }
@@ -443,130 +539,313 @@ fn OpenGcgDialog() -> Element {
 fn ShareDialog() -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
+    let mut kind = use_signal(|| ShareKind::Position);
     let mut link = use_signal(String::new);
     let mut status = use_signal(String::new);
     let mut pasted = use_signal(String::new);
+    let mut opening = use_signal(|| false);
     let mut making = use_signal(|| false);
     let can_share = state.can_share();
+    let has_game = state.record.read().is_some();
     let busy = *state.busy.read() || *making.read();
-    let make = move |kind: ShareKind| {
+    // The link, made as the dialog opens and each time the choice changes.
+    use_effect(move || {
+        let chosen = *kind.read();
+        if !can_share {
+            return;
+        }
         spawn(async move {
             making.set(true);
-            status.set("Making the link…".into());
-            match state.make_share_link(kind).await {
-                Ok(url) => {
-                    link.set(url.clone());
-                    status.set(if crate::platform::copy_text(url).await {
-                        "Link copied.".into()
-                    } else {
-                        "Couldn't copy: select the link and copy it.".into()
-                    });
-                }
-                Err(error) => {
-                    link.set(String::new());
-                    status.set(error);
-                }
+            link.set(String::new());
+            status.set(String::new());
+            match state.make_share_link(chosen).await {
+                Ok(url) => link.set(url),
+                Err(error) => status.set(error),
             }
             making.set(false);
         });
+    });
+    let copy = move |text: String, what: &'static str| {
+        spawn(async move {
+            status.set(if crate::platform::copy_text(text).await {
+                format!("{what} copied.")
+            } else {
+                "Couldn't copy: select the text and copy it.".into()
+            });
+        });
     };
+    // What the link opens.
+    let about = {
+        let record = state.record.read();
+        let cursor = *state.cursor.read();
+        match (record.as_ref(), *kind.read()) {
+            (Some(record), ShareKind::Game) => format!(
+                "{} vs {}, {} moves. Opens anywhere, without an account.",
+                record.players[0],
+                record.players[1],
+                record.event_count()
+            ),
+            (Some(record), _) => {
+                let on_turn = state
+                    .position()
+                    .map_or(0, |position| position.on_turn.min(1));
+                let rack = state.rack.read().clone();
+                let with = if rack.is_empty() {
+                    String::new()
+                } else {
+                    format!(" with {rack}")
+                };
+                format!(
+                    "Turn {}, {} to move{with}. Opens anywhere, without an account.",
+                    cursor + 1,
+                    record.players[on_turn]
+                )
+            }
+            (None, _) => "Opens anywhere, without an account.".to_string(),
+        }
+    };
+    let shown_link = link.read().clone();
     rsx! {
         h2 { "Share" }
         if can_share {
-            p { class: "muted small",
-                "A link holds the whole position or game, so it opens anywhere without an account."
+            div { class: "segmented", role: "radiogroup", "aria-label": "What to share",
+                for (choice, label) in [(ShareKind::Position, "This position"), (ShareKind::Game, "Whole game")] {
+                    button {
+                        key: "{label}",
+                        r#type: "button",
+                        role: "radio",
+                        class: if *kind.read() == choice { "active" } else { "" },
+                        "aria-checked": *kind.read() == choice,
+                        onclick: move |_| kind.set(choice),
+                        "{label}"
+                    }
+                }
             }
-            div { class: "actions start",
-                button { disabled: busy, onclick: move |_| make(ShareKind::Position), "Copy position link" }
-                button { disabled: busy, onclick: move |_| make(ShareKind::Game), "Copy game link" }
+            div { class: "share-link-row",
+                input {
+                    class: "mono grow",
+                    readonly: true,
+                    "aria-label": "Share link",
+                    placeholder: if *making.read() { "Making the link…" } else { "" },
+                    value: "{shown_link}",
+                    onfocus: move |_| {
+                        document::eval("document.activeElement?.select?.()");
+                    },
+                }
+                button {
+                    class: "primary",
+                    disabled: shown_link.is_empty(),
+                    onclick: move |_| copy(link.read().clone(), "Link"),
+                    "Copy link"
+                }
             }
+            p { class: "muted small", "{about}" }
         } else {
             p { class: "muted small", "Share links work for English lexica only." }
         }
-        div { class: "actions start",
+        div { class: "share-formats",
+            span { class: "muted small", "Copy as" }
             button {
                 title: "The position as CGP text; who played each tile isn't part of it",
-                onclick: move |_| async move {
-                    let Some(position) = state.position() else { return };
+                disabled: !has_game,
+                onclick: move |_| {
+                    let Some(mut position) = state.position() else { return };
                     let lexicon = state
                         .record
                         .read()
                         .as_ref()
                         .map(|record| record.lexicon.clone())
                         .unwrap_or_default();
-                    let mut position = position;
                     let rack = magpie_client::types::split_letters(&state.rack.read());
                     if !rack.is_empty() {
                         position.racks[position.on_turn] = rack;
                     }
-                    let cgp = format!("{} lex {lexicon};", position.to_cgp());
-                    link.set(cgp.clone());
-                    status.set(if crate::platform::copy_text(cgp).await {
-                        "CGP copied.".into()
-                    } else {
-                        "Couldn't copy: select the text and copy it.".into()
-                    });
+                    copy(format!("{} lex {lexicon};", position.to_cgp()), "CGP");
                 },
-                "Copy CGP"
+                "CGP"
             }
-        }
-        if !link.read().is_empty() {
-            input {
-                class: "mono",
-                readonly: true,
-                "aria-label": "Share link or CGP",
-                value: "{link}",
-                onfocus: move |_| {
-                    document::eval("document.activeElement?.select?.()");
+            button {
+                title: "The whole game as GCG text",
+                disabled: !has_game,
+                onclick: move |_| {
+                    let Some(gcg) = state.record.read().as_ref().map(|record| record.gcg.clone()) else {
+                        return;
+                    };
+                    copy(gcg, "GCG");
                 },
+                "GCG"
+            }
+            button {
+                disabled: !has_game,
+                onclick: move |_| state.save_gcg_as(),
+                "Save GCG…"
             }
         }
         p { class: "muted small", role: "status", "{status}" }
-        h3 { "Open a link" }
-        form {
-            class: "inline",
-            onsubmit: move |event| {
-                event.prevent_default();
-                let text = pasted.read().clone();
-                match state.open_link_text(&text) {
-                    // Opening goes on behind; its outcome shows in the banner.
-                    Ok(()) => dialog.set(None),
-                    Err(error) => status.set(error),
+        if *opening.read() {
+            form {
+                class: "inline",
+                onsubmit: move |event| {
+                    event.prevent_default();
+                    let text = pasted.read().clone();
+                    match state.open_link_text(&text) {
+                        // Opening goes on behind; its outcome shows in the banner.
+                        Ok(()) => dialog.set(None),
+                        Err(error) => status.set(error),
+                    }
+                },
+                input {
+                    class: "mono grow",
+                    "aria-label": "Link to open",
+                    placeholder: "https://…?xsp=… or ?xsg=…",
+                    value: "{pasted}",
+                    onmounted: move |element| async move {
+                        let _ = element.data().set_focus(true).await;
+                    },
+                    oninput: move |event| pasted.set(event.value()),
                 }
-            },
-            input {
-                class: "mono grow",
-                "aria-label": "Link to open",
-                placeholder: "https://…?xsp=… or ?xsg=…",
-                value: "{pasted}",
-                oninput: move |event| pasted.set(event.value()),
+                button { r#type: "submit", disabled: busy || pasted.read().trim().is_empty(), "Open" }
             }
-            button { r#type: "submit", disabled: busy || pasted.read().trim().is_empty(), "Open" }
         }
         div { class: "actions",
+            if !*opening.read() {
+                button { class: "link share-open", onclick: move |_| opening.set(true), "Open a link…" }
+            }
             button { class: "primary", onclick: move |_| dialog.set(None), "Done" }
         }
     }
 }
 
+/// The keyboard shortcuts: those that can be given other keys, each a
+/// button that takes the next key pressed (Escape to keep the key it has,
+/// Backspace for none), then those that can't.
 #[component]
 fn ShortcutsDialog() -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
+    let mut settings = state.settings;
+    let current = settings.read().clone();
+    // The action whose key is being chosen.
+    let mut choosing = use_signal(|| None::<&'static str>);
+    let customized = !current.shortcuts.is_empty();
     rsx! {
         h2 { "Keyboard shortcuts" }
-        p { class: "muted small", "Cmd works for Ctrl on a Mac." }
+        p { class: "muted small",
+            "Cmd works for Ctrl on a Mac. Click a key to give the shortcut another: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the one it has."
+        }
         table { class: "shortcuts",
             tbody {
-                for (keys, action) in crate::shortcuts::SHORTCUTS {
+                for binding in crate::shortcuts::BINDINGS.iter().copied().filter(|binding| binding.action != "quit" || !crate::platform::WEB) {
+                    {
+                        let key = current.shortcut_key(binding.action);
+                        let shown = key.as_deref().map(crate::shortcuts::display_key).unwrap_or_else(|| "none".to_string());
+                        let clashes = current.shortcut_clashes(binding.action);
+                        let chosen = current.shortcuts.contains_key(binding.action);
+                        let is_choosing = *choosing.read() == Some(binding.action);
+                        rsx! {
+                            tr { key: "{binding.action}",
+                                td {
+                                    button {
+                                        r#type: "button",
+                                        class: if is_choosing { "shortcut-key mono choosing" } else if chosen { "shortcut-key mono chosen" } else { "shortcut-key mono" },
+                                        title: "Click, then press the key this shortcut should have",
+                                        onclick: move |_| choosing.set(Some(binding.action)),
+                                        onblur: move |_| {
+                                            if *choosing.peek() == Some(binding.action) {
+                                                choosing.set(None);
+                                            }
+                                        },
+                                        onkeydown: move |event| {
+                                            if *choosing.peek() != Some(binding.action) {
+                                                return;
+                                            }
+                                            let key = event.key();
+                                            match key {
+                                                Key::Escape => {
+                                                    event.stop_propagation();
+                                                    event.prevent_default();
+                                                    choosing.set(None);
+                                                    return;
+                                                }
+                                                Key::Backspace | Key::Delete => {
+                                                    event.prevent_default();
+                                                    settings.write().shortcuts.insert(binding.action.to_string(), String::new());
+                                                    choosing.set(None);
+                                                    return;
+                                                }
+                                                Key::Control | Key::Alt | Key::Shift | Key::Meta | Key::Tab => return,
+                                                _ => {}
+                                            }
+                                            event.prevent_default();
+                                            event.stop_propagation();
+                                            let modifiers = event.modifiers();
+                                            let code = format!("{:?}", event.code());
+                                            // With Alt, a letter or digit is its key's own.
+                                            let name = if modifiers.alt() && code.len() == 4 && code.starts_with("Key") {
+                                                code[3..].to_string()
+                                            } else if modifiers.alt() && code.len() == 6 && code.starts_with("Digit") {
+                                                code[5..].to_string()
+                                            } else {
+                                                key.to_string()
+                                            };
+                                            let mut written = String::new();
+                                            if modifiers.ctrl() || modifiers.meta() {
+                                                written.push_str("Ctrl+");
+                                            }
+                                            if modifiers.alt() {
+                                                written.push_str("Alt+");
+                                            }
+                                            if modifiers.shift() {
+                                                written.push_str("Shift+");
+                                            }
+                                            written.push_str(&name);
+                                            if crate::shortcuts::normalize_key(&written).is_some() {
+                                                settings.write().shortcuts.insert(binding.action.to_string(), written);
+                                                choosing.set(None);
+                                            }
+                                        },
+                                        if is_choosing { "Press a key…" } else { "{shown}" }
+                                    }
+                                }
+                                td {
+                                    "{binding.about}"
+                                    if !clashes.is_empty() {
+                                        span { class: "shortcut-clash small", " Same key as: {clashes.join(\", \")}" }
+                                    }
+                                }
+                                td {
+                                    if chosen {
+                                        button {
+                                            r#type: "button",
+                                            class: "link small",
+                                            title: "Back to {binding.default}",
+                                            onclick: move |_| {
+                                                settings.write().shortcuts.remove(binding.action);
+                                            },
+                                            "Default"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                for (keys, action) in crate::shortcuts::FIXED_KEYS {
                     tr { key: "{keys}",
-                        td { class: "mono", "{keys}" }
-                        td { "{action}" }
+                        td { class: "mono fixed-key", "{keys}" }
+                        td { colspan: "2", "{action}" }
                     }
                 }
             }
         }
         div { class: "actions",
+            button {
+                r#type: "button",
+                disabled: !customized,
+                title: "Every shortcut back to its first key",
+                onclick: move |_| settings.write().shortcuts.clear(),
+                "Default keys"
+            }
             button { class: "primary", onclick: move |_| dialog.set(None), "Close" }
         }
     }
@@ -576,9 +855,21 @@ fn ShortcutsDialog() -> Element {
 fn AboutDialog() -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
+    // The engine's version is MAGPIE's (config.c's MAGPIE_VERSION); the
+    // GUI's crate has a version of its own that isn't released.
+    let version = use_resource(move || async move {
+        let engine = state.engine()?;
+        engine.engine_version().await.ok()
+    });
+    let version = version.read().clone().flatten();
     rsx! {
         h2 { "MAGPIE" }
-        p { class: "muted small", "Version {env!(\"CARGO_PKG_VERSION\")}. Free software under the GNU GPL, version 3." }
+        p { class: "muted small",
+            if let Some(version) = version {
+                "Version {version}. "
+            }
+            "Free software under the GNU GPL, version 3."
+        }
         ul { class: "about-links",
             li {
                 a { href: "{REPO_URL}", target: "_blank", rel: "noopener", "MAGPIE on GitHub" }

@@ -62,6 +62,21 @@ fn styled_head(theme: Theme) -> String {
     )
 }
 
+/// WebKitGTK's smooth scrolling off: wheel turns that come faster than its
+/// animation pile up, so a fast scroll goes on crawling after the wheel
+/// stops. Run once, from the app's first render (the webview's thread).
+pub fn tune_webview() {
+    #[cfg(target_os = "linux")]
+    {
+        use dioxus::desktop::wry::WebViewExtUnix;
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        let view = dioxus::desktop::window().webview.webview();
+        if let Some(settings) = WebViewExt::settings(&view) {
+            settings.set_enable_smooth_scrolling(false);
+        }
+    }
+}
+
 /// Closes the window, which ends the app (Ctrl+Q).
 pub fn quit() {
     dioxus::desktop::window().close();
@@ -138,6 +153,27 @@ pub fn remove_downloaded_data() -> Result<(), String> {
 /// A file under the root folder, by its relative path.
 pub fn load_text(name: &str) -> Option<String> {
     std::fs::read_to_string(root_dir()?.join(name)).ok()
+}
+
+/// Whether a file under the root folder holds anything.
+pub fn has_text(name: &str) -> bool {
+    root_dir()
+        .and_then(|root| std::fs::metadata(root.join(name)).ok())
+        .is_some_and(|metadata| metadata.len() > 0)
+}
+
+/// The size of a file under the root folder: 0 when there is none.
+pub fn text_bytes(name: &str) -> u64 {
+    root_dir()
+        .and_then(|root| std::fs::metadata(root.join(name)).ok())
+        .map_or(0, |metadata| metadata.len())
+}
+
+/// Removes a file under the root folder; failures are silent.
+pub fn remove_text(name: &str) {
+    if let Some(root) = root_dir() {
+        let _ = std::fs::remove_file(root.join(name));
+    }
 }
 
 /// Replaces a file under the root folder whole: written beside it, then
@@ -231,8 +267,12 @@ pub fn engine_config() -> EngineConfig {
 }
 
 /// Asks where to save a text file, with `name` suggested, and saves it
-/// there. `Ok(false)` when the user cancels.
-pub async fn save_text_file(name: &str, extension: &str, contents: String) -> Result<bool, String> {
+/// there: the file's path, or `None` when the user cancels.
+pub async fn save_text_file(
+    name: &str,
+    extension: &str,
+    contents: String,
+) -> Result<Option<String>, String> {
     let mut chooser = rfd::AsyncFileDialog::new()
         .set_file_name(name)
         .add_filter(extension.to_uppercase(), &[extension]);
@@ -244,14 +284,19 @@ pub async fn save_text_file(name: &str, extension: &str, contents: String) -> Re
         chooser = chooser.set_directory(folder);
     }
     let Some(handle) = chooser.save_file().await else {
-        return Ok(false);
+        return Ok(None);
     };
     std::fs::write(handle.path(), contents)
         .map_err(|error| format!("Couldn't save {}: {error}", handle.path().display()))?;
     if let Some(folder) = handle.path().parent() {
         save_text(LAST_SAVE_FOLDER, &folder.to_string_lossy());
     }
-    Ok(true)
+    Ok(Some(handle.path().to_string_lossy().to_string()))
+}
+
+/// Writes a text file saved before over again.
+pub fn write_text_file(path: &str, contents: &str) -> Result<(), String> {
+    std::fs::write(path, contents).map_err(|error| format!("Couldn't save {path}: {error}"))
 }
 
 /// Where the folder files were last saved to is kept, under the root.

@@ -6,10 +6,15 @@
 //! and Sim, the same chip marks a play to be committed with as many
 //! bonuses as it shows.
 
-use crate::state::AppState;
+use crate::state::{AnalysisKind, AppState};
+use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use magpie_client::types::{EventSummary, GameAction, Move, MoveKind};
+use magpie_client::types::{EventSummary, GameAction, Move, MoveKind, SimAdjustment};
+
+/// The most points of bonus a sim takes for a play (the engine's
+/// MAGPIE_ENGINE_MAX_SIM_BONUS).
+const MAX_SIM_BONUS: u32 = 1000;
 
 /// How a GCG records a challenge bonus.
 pub const CHALLENGE: &str = "(challenge)";
@@ -76,6 +81,15 @@ pub fn challenge_bonus(events: &[EventSummary], index: usize) -> Option<&EventSu
         .filter(|next| next.description == CHALLENGE && next.player == event.player)
 }
 
+/// The withdrawal of the play at `index`, when it was a phony challenged
+/// off: the event after it, by the same player, taking its tiles back.
+pub fn phony_withdrawal(events: &[EventSummary], index: usize) -> Option<&EventSummary> {
+    let event = events.get(index)?;
+    events
+        .get(index + 1)
+        .filter(|next| next.description == "--" && next.player == event.player)
+}
+
 /// Whether the event at `index` can take a challenge bonus: a play of
 /// tiles (not an exchange, a pass, or tiles left at the end) that wasn't
 /// taken off.
@@ -86,10 +100,7 @@ pub fn takes_bonus(events: &[EventSummary], index: usize) -> bool {
     let description = event.description.as_str();
     let tile_play =
         description.contains(' ') && !description.starts_with('(') && !description.starts_with('-');
-    let taken_off = events
-        .get(index + 1)
-        .is_some_and(|next| next.description == "--" && next.player == event.player);
-    tile_play && !taken_off
+    tile_play && phony_withdrawal(events, index).is_none()
 }
 
 /// The last number on an event line: the player's total.
@@ -170,7 +181,60 @@ impl AppState {
     /// challenge bonus: a play of tiles, outside a game against MAGPIE (whose
     /// challenges happen live).
     pub fn can_mark_bonus(&self, mv: &Move) -> bool {
-        mv.kind == MoveKind::Place && self.play.read().is_none()
+        mv.kind == MoveKind::Place
+            && self.play.read().is_none()
+            && !self.is_challenged_off(&mv.ucgi)
+    }
+
+    /// What the plays of the turn shown are simmed with: the challenge
+    /// bonuses marked (as if they scored that much more), and the phonies
+    /// challenged off (a pass whose tiles the opponent saw). In the
+    /// engine's notation, sorted, so two sets compare.
+    pub fn sim_adjustments(&self) -> Vec<SimAdjustment> {
+        let points = self.challenge_bonus_points();
+        let mut adjustments: Vec<SimAdjustment> = Vec::new();
+        if points > 0 {
+            for (ucgi, count) in self.commit_bonus.read().iter() {
+                if self.is_challenged_off(ucgi) {
+                    continue;
+                }
+                adjustments.push(SimAdjustment {
+                    mv: ucgi.clone(),
+                    bonus: (count * points).min(MAX_SIM_BONUS),
+                    challenged_off: false,
+                });
+            }
+        }
+        for ucgi in self.challenged_off_plays() {
+            adjustments.push(SimAdjustment {
+                mv: ucgi,
+                bonus: 0,
+                challenged_off: true,
+            });
+        }
+        adjustments.sort_by(|first, second| first.mv.cmp(&second.mv));
+        adjustments
+    }
+
+    /// Whether the Sim tab's sim was of plays whose challenge bonuses or
+    /// challenged-off phonies have changed since: a new sim replaces it.
+    pub fn sim_is_stale(&self) -> bool {
+        let shown = *self.analysis_tab.read() == EngineTab::Sim;
+        let status = if shown {
+            self.sim.read().clone()
+        } else {
+            match self.stored_tabs.read().get(&EngineTab::Sim) {
+                Some(results) if !results.choices.is_empty() => results.sim.clone(),
+                _ => return false,
+            }
+        };
+        if shown && self.choices.read().is_empty() {
+            return false;
+        }
+        status.kind == AnalysisKind::Sim
+            && !status.running
+            && !status.from_book
+            && status.adjustments != self.sim_adjustments()
     }
 
     /// How many challenge bonuses the play `ucgi` is marked to commit with.
@@ -235,7 +299,7 @@ impl AppState {
     }
 
     /// The lexicon of the game shown, else of new games.
-    fn game_lexicon(&self) -> String {
+    pub(crate) fn game_lexicon(&self) -> String {
         self.record
             .read()
             .as_ref()
@@ -350,79 +414,71 @@ impl AppState {
     }
 }
 
-/// A play's challenge bonus chip, `total` points on: off, a faint chip
-/// that adds a bonus of `step` points (shown on the play pointed at, or
-/// with `shown`); on, a green chip showing the total that adds another
-/// when clicked, with a × on it, when pointed at, that takes one off
-/// (taking the only one off clears it). The + and − keys step it too.
-/// Clicks on it don't reach the row or cell beneath.
+/// A play's challenge bonus, `total` points, as a green badge beside its
+/// word: shown only, set with the stepper beside Commit (`BonusStepper`).
 #[component]
-pub fn BonusChip(
+pub fn BonusBadge(total: u32) -> Element {
+    rsx! {
+        span { class: "bonus-badge", title: "Challenge bonus of {total}", "+{total}" }
+    }
+}
+
+/// The challenge bonus of the play picked or the turn shown, in the bar
+/// with Commit: − and + take one bonus of `step` points off and add one.
+/// The + and − keys do the same while it has the focus.
+#[component]
+pub fn BonusStepper(
     total: u32,
     step: u32,
-    #[props(default)] shown: bool,
     #[props(default)] disabled: bool,
     onchange: EventHandler<u32>,
 ) -> Element {
     let down = total.saturating_sub(step);
     let up = total + step;
-    let keys = move |event: KeyboardEvent| {
-        event.stop_propagation();
-        match event.key() {
-            Key::Character(key) if (key == "+" || key == "=") && !disabled => {
-                event.prevent_default();
-                onchange.call(up);
-            }
-            Key::Character(key) if (key == "-" || key == "_") && !disabled && total > 0 => {
-                event.prevent_default();
-                onchange.call(down);
-            }
-            _ => {}
-        }
+    let shown = if total == 0 {
+        "none".to_string()
+    } else {
+        format!("+{total}")
     };
-    if total == 0 {
-        return rsx! {
-            button {
-                class: if shown { "bonus-add shown" } else { "bonus-add" },
-                r#type: "button",
-                disabled,
-                title: "The play was challenged and stood: add a {step}-point challenge bonus (+ and − keys)",
-                "aria-label": "Add a challenge bonus of {step}",
-                onmousedown: move |event| event.stop_propagation(),
-                ondoubleclick: move |event| event.stop_propagation(),
-                onkeydown: keys,
-                onclick: move |event| {
-                    event.stop_propagation();
-                    onchange.call(step);
-                },
-                "+{step}"
-            }
-        };
-    }
     rsx! {
         span {
-            class: "bonus-chip",
-            onmousedown: move |event| event.stop_propagation(),
-            ondoubleclick: move |event| event.stop_propagation(),
-            onclick: move |event| event.stop_propagation(),
-            onkeydown: keys,
+            class: "bonus-stepper",
+            role: "group",
+            "aria-label": "Challenge bonus",
+            onkeydown: move |event| {
+                match event.key() {
+                    Key::Character(key) if (key == "+" || key == "=") && !disabled => {
+                        event.prevent_default();
+                        event.stop_propagation();
+                        onchange.call(up);
+                    }
+                    Key::Character(key) if (key == "-" || key == "_") && !disabled && total > 0 => {
+                        event.prevent_default();
+                        event.stop_propagation();
+                        onchange.call(down);
+                    }
+                    _ => {}
+                }
+            },
+            span { class: "muted", "Challenge bonus" }
             button {
-                class: "bonus-total",
+                class: "step",
                 r#type: "button",
-                disabled,
-                title: "Challenge bonus of {total}: click to add another {step} (+ and − keys)",
-                "aria-label": "Challenge bonus {total}: add another",
-                onclick: move |_| onchange.call(up),
-                "+{total}"
-            }
-            button {
-                class: "bonus-remove",
-                r#type: "button",
-                disabled,
-                title: if down == 0 { "Take the challenge bonus off" } else { "Take one challenge bonus off" },
+                disabled: disabled || total == 0,
+                title: "One challenge bonus fewer",
                 "aria-label": "One challenge bonus fewer",
                 onclick: move |_| onchange.call(down),
-                "×"
+                "−"
+            }
+            span { class: if total == 0 { "bonus-value muted" } else { "bonus-value" }, "aria-live": "polite", "{shown}" }
+            button {
+                class: "step",
+                r#type: "button",
+                disabled,
+                title: "The play was challenged and stood: add a {step}-point challenge bonus",
+                "aria-label": "Add a challenge bonus of {step}",
+                onclick: move |_| onchange.call(up),
+                "+"
             }
         }
     }

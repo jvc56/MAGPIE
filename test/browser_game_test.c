@@ -163,6 +163,22 @@ static void test_played_out(void) {
   loaded = browser_game_import_gcg(gcg, "CSW24");
   assert(has_substring(loaded, "\"ended\":false,\"playedOut\":true"));
   assert_success(loaded);
+  // A pass committed after the outplay, with no rack, records the rack
+  // points and ends the game, as the GUI does once an outplay stands.
+  int event_count = 0;
+  for (const char *cursor = gcg; *cursor; cursor++) {
+    if (*cursor == '>' && (cursor == gcg || cursor[-1] == '\n')) {
+      event_count++;
+    }
+  }
+  char *finished = browser_game_action(gcg, "CSW24", event_count, "", "pass",
+                                       "", BROWSER_GAME_COMMIT, "", 0, 0, 0);
+  if (!has_substring(finished, "\"ended\":true,\"playedOut\":false") ||
+      !has_substring(finished, "(ACEHLRT) +24 539")) {
+    log_fatal("an outplay followed by a pass didn't end the game: %s",
+              finished);
+  }
+  assert_success(finished);
   free(gcg);
 }
 

@@ -288,8 +288,10 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
                     }
                 }
                 tbody {
-                    for (index, (row, moves)) in shown.into_iter().enumerate() {
-                        tr { key: "{index}-{row.sequence}",
+                    // `row_index` and not `index`, which is the play's place
+                    // among the choices, which a move of the line picks.
+                    for (row_index, (row, moves)) in shown.into_iter().enumerate() {
+                        tr { key: "{row_index}-{row.sequence}",
                             td { class: "mono", title: "The tiles drawn, in order: / separates the draws, and letters together are drawn in any order",
                                 if row.sequence.is_empty() { "—" } else { "{row.sequence}" }
                             }

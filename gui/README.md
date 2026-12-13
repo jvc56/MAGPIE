@@ -19,43 +19,95 @@ repository's `data/`.
 To build natively and launch, `python3 gui/launch.py` does what is needed:
 it downloads `data/`, installs the pinned Rust and `dx`, and runs
 `dx build --release` when a source changed since its last build, then
-starts the app. `--help` lists its options.
+starts the app. `--help` lists its options. On Linux, WebKit's smooth scrolling is off: wheel turns faster than its
+animation piled up, and a fast scroll went on crawling after the wheel
+stopped.
 
 The panels can be dragged by the grip in their corner (⠿) to another place
 and resized by the dividers between them; Settings ▸ Appearance ▸ Reset
-layout puts them back. The History, Engine and Analysis tabs each have a
+layout puts them back. Until a divider between columns is dragged, the
+columns follow the window: the board's column is as wide as the board is
+tall, so the board is as big as the window's height lets it be, and the
+other columns share the rest. A tab (History or Engine) is dragged
+by its name: dropped beside a panel it becomes a box of its own there (at a
+panel's left or right edge, a new column), and dropped on a box's tabs it
+joins them, where the line shows; a box dragged by its grip onto another
+box's tabs joins them too. So History can sit left of the board and Engine
+right of it. Each box shows the one of its tabs picked last.
+When the window is too narrow for every column beside the board (about 400
+pixels of squares, plus the unseen tiles beside it, and 340 pixels a
+column), the columns farthest from the board fold into rails at the window's
+edges, their panels' names written down them; a name slides its column out
+over the board (Escape or a click elsewhere puts it back), and Keep open
+unfolds it, making the board smaller, until Fold, or a window wide enough for
+it. The History and Engine tabs each have a
 text size of their own (Settings ▸ Appearance, or Ctrl+=, Ctrl+− and Ctrl+0
-for the tab shown). Settings ▸ Appearance ▸ Column spacing sets the space
+for the tab picked last). Settings ▸ Appearance ▸ Column spacing sets the space
 between the columns of the Moves, Sim, Infer and PEG tables, and Unseen
-tiles the size of the unseen tiles' letters. The rack and its buttons grow
-to fill their panel, and the score boxes fill theirs once it is resized,
-their names and scores growing and shrinking with it. Help ▸ Keyboard shortcuts lists the
-shortcuts, Quackle's where it has one, and Help ▸ About gives the version,
+tiles the size of the unseen tiles' letters. The unseen tiles are in a
+strip right of the board, with their total, how many are in the bag, and the
+vowels, consonants and blanks among them (beside the board, three short
+lines, "15 unseen", "8 in bag" and "5 V · 9 C · 1 ?", the words in full on
+hover); dragging the strip by its grip
+(⠿) puts it on another side of the board (Settings ▸ Appearance ▸ Unseen
+tiles' place does too), and dragging the divider between it and the board
+sizes it, scrolling what doesn't fit; a double click on the divider fits
+it to its tiles again. A fitted strip is sized for the whole bag, so it
+keeps one size, and the board and rack theirs, all game long. Reset layout
+puts the strip back right of the board, fitted to its tiles. Unseen tiles show as says how: the letters written
+out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
+the tiles seen greyed out. The rack has four buttons either side: Start,
+Back, Shuffle and Return tiles, then Type the rack, Random rack, Forward
+and End. With its panel right over or under the board, the rack is
+centered on the board's squares, whatever is beside them (the unseen
+tiles), sliding off their middle only when the panel has no room to
+center it; anywhere else it is centered in its panel. The rack and its
+buttons grow to fill the room they have, going to two rows (Start, Back,
+Forward and End under the rack) when it is under 700 px wide, and the score boxes fill theirs once it is resized,
+their names and scores growing and shrinking with it. The round ⇄ button
+between them swaps the players' names, the moves staying where they are
+(not in a game against MAGPIE, which keeps its seats). Help ▸ Keyboard shortcuts lists the
+shortcuts, Quackle's where it has one, and sets them: a key's button takes
+the next key pressed (with Ctrl or Alt, or an F key; Backspace for none),
+a key two shortcuts share is flagged, and Default puts one or all back.
+Alt+S, Alt+E, Alt+P and Alt+I run a sim, an endgame, a PEG solve and an
+inference, and Alt+1, Alt+2 and Alt+3 show the Moves, Sim and Endgame or
+PEG tab. Help ▸ About gives the version,
 with links to MAGPIE on GitHub and to this README.
 
-The History and engine panel has three tabs: History, the game's moves;
-Engine, the analyses of the turn shown; and Analysis, the whole game's.
-Analyze game (in the Analysis tab) analyzes each
-turn that has a recorded rack and no analysis kept, a sim (or the PEG or
-endgame solve, as the bag calls for) of Settings ▸ Analyze game's seconds a
-turn, each at its own position: the turn shown stays, and the turns can be
-visited meanwhile. Beside each move in the history a hollow dot marks it
-waiting, a spinner while it is analyzed, then its grade (a turn's grade
-shows once an analysis of it has run since the app started: Analyze game
-or the turn's own), against the best
-move found: !! brilliant (the best by 3% win or more, and not among static
-equity's top 3), ★ best, ✓ strong (under 0.5% win lost), ?! inaccuracy
-(0.5 to 3%), ? mistake (3 to 7%) and ?? blunder (7% or more), the
-command line's `analyze` thresholds. When both moves are past 99% or under
-1% to win, equity lost grades instead (3, 8 and 15 points), and in an
-endgame spread lost does (1, 5 and 15 points; changing the result is a
-blunder). Pointing at a grade says what was lost and the best move. The
-Analysis tab counts each player's grades, with the win % and equity they
-lost and their accuracy (the mean win % kept a turn); charts the first
-player's win chance over the game; and lists every graded turn, filtered
-by player and grade, each going to its turn. Copy report, Save CSV and
-Write grades to notes (as `[Mistake: …]` at the start of each turn's note)
-keep it.
+There are two tabs, in one box until dragged apart: History, the game's
+moves and its analysis; and Engine, the analyses of the turn shown.
+Analyze game (in the bar over the history) analyzes each turn of the
+players picked beside it (both, or one) that has a recorded rack and no
+analysis kept, each at its own position: the turn shown stays, and the
+turns can be visited meanwhile. A turn with tiles in the bag is simulated,
+with RLAMC late in the game, and one with the bag empty solved; a
+pre-endgame is solved exactly with a tile in the bag, and simulated with
+more, as Settings ▸ Analysis sets (the chips under the history have the
+times and how far pre-endgames are solved; More opens the rest). Beside
+each move in the history a hollow dot marks it waiting, a spinner while it
+is analyzed, then its mark (a turn's grade shows once an analysis of it
+has run since the app started: Analyze game or the turn's own). Moves are
+graded on Macondo's scale, against the best move found, as the command
+line's `analyze -mistakes true` grades them: optimal under 0.25% win lost
+(unmarked), ?! a small mistake (up to 3%), ? a medium one (up to 7%) and
+?? a large one (more). With more than 7 tiles in the bag and the best move
+under 0.5% or over 99.5% to win, equity lost grades instead (under 1 point
+optimal, then up to 15 and 30 points). In an endgame a move that loses the
+result is a large mistake; one that keeps it is optimal, or with Grade
+endgames on Exact spread is sized by the spread it costs (up to 7 and 15
+points). A move that sims best though it was 10 or more points behind the
+best by plain static equity (score and leave, without PAT or dynamic
+leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
+every mistake is just ? a mistake. Pointing at a mark says what was lost
+and the best move. The line under the bar gives each player's accuracy (the
+mean win % kept a turn), how many of each mark their moves have, and their
+mistake index (0.2 a small mistake, 0.5 a medium one, 1 a large one).
+Under the history, the turn shown has its grade and what it lost, its top
+plays with the one played, Open in Engine (its analysis in the Engine tab)
+and Write to note (as `[Medium mistake: …]` at the start of its note); a
+turn not analyzed can be, on its own. Copy, CSV… and To notes in the bar
+keep the whole game's.
 
 The Engine tab has a tab for each analysis (Moves, Sim, Infer, Threats,
 and Endgame or PEG), each with its own results and its most used settings;
@@ -63,14 +115,28 @@ More opens the Settings window (the Settings button in the top row), which
 has every setting, a section at a time. A tab runs its analysis when it is
 opened and the position allows it, once a turn: results kept for the turn
 show instead, and Rerun (in Sim) or Run again runs it again. An analysis
-keeps running when another tab is shown. Moves lists the best plays, as
+keeps running when another tab is shown. A sim that infers first keeps its
+inference for the Infer tab, which shows it rather than inferring again.
+Clicking a tab's title leaves the keyboard on the titles: ← and → show
+the tab beside it and ↓ goes to the first play in its list (the tabs'
+shortcuts go straight to the plays). One analysis runs at a time: a tab
+with nothing in it says why, such as another tab's analysis running (with
+Show and Stop it; the tab's own starts once that ends), no rack yet, or
+no play before the turn to infer from. Nothing is analyzed once the game
+is over. Moves lists the best plays, as
 many as Plays says, ranked in the # column, with the Move box and Add Move
 at its foot: Add Move, or Enter in the Move box or after putting a play on
 the board, puts the move in the list (at its rank, if the list didn't have
 it) and selects it; only Ctrl+Enter commits it. A phony can be added
-too: a note names the phonies it forms, and the list marks it with `*`
-after the move, but it is otherwise a move like any other. Enter on a play in either
-list commits it. A candidate's score shows on the first square of its word.
+too: a dialog names the phonies it forms and asks, once for the play and
+turn, whether it was challenged off or stayed. One that stayed is a move
+like any other, marked `*`; one challenged off is listed below the pass,
+tagged "off", with no score and the pass's equity, and sims as a pass whose
+tiles the opponent saw (which RLAMC's searches deal them); committed, it is
+the play and its withdrawal, one row in the history. Enter on a play in either
+list commits it; a play that goes out ends the game, with the other rack
+counted, and Ctrl+T commits the top play: the endgame or PEG solve's, else
+the sim's, else the move list's. A candidate's score shows on the first square of its word.
 Moves' and Sim's settings are small fields under the results
 (Plies, Plays, and the time limit in seconds, 0 for none), each kept on
 Enter or when left, with Escape putting it back; RLAMC is a switch, green
@@ -80,37 +146,51 @@ picks more, and Shift+click or a drag picks a run. A bar above the status
 then offers what can be done with them, as a right-click does: with one
 play picked, Commit; in Moves, Endgame and PEG, Sim (a new sim of just
 those plays) and Clear, and in Moves Remove (or Delete); only the move
-list removes plays, and only it marks a play with a challenge bonus. With
+list removes plays, and only it marks a play with a challenge bonus: with
+one play picked, the bar's Challenge bonus stepper beside Commit (or the −
+and + keys) sets how many bonuses it is committed with. With
 the bag empty, Endgame takes Sim's place and solves the endgame over just
 the plays picked; with 1 to 4 tiles in the bag, PEG beside Sim solves the
 pre-endgame over just them.
 The Sim tab's plays are the move list's, simmed: its bar sims the picked
 plays on to the iterations a play its field says (1000), taking them in
-turn. A sim's table shows each play's iterations (Settings ▸ Simulation
+turn. Clicking the Moves, Sim, Endgame or PEG tab puts the keyboard in
+its list: ↓ goes to the first play, then ↑ and ↓ move through the list.
+A sim's table shows each play's iterations (Settings ▸ Simulation
 can hide them), and two columns for each of its first plies (Show plies,
 under the statistics: 2 at first, 0 for none): the mean score and bingo
 chance of whoever moves then. The columns' headings are short (Sc, Lv, Eq,
 W%, It, P1S, P1B, ...); pointing at one gives its full name, as Ply 1
-average score. A small dot before a play marks the move played. In the move
-list, the faint +5 beside a play, as it is pointed at, marks it to be committed with the
-challenge bonus, and becomes a stepper: − and + (or the − and + keys) set
-how many bonuses, and its score and equity count them. Clicking a move in
+average score. A small dot before a play marks the move played. A play
+with bonuses has a green +5 badge beside it, and its score and equity count
+them; a sim plays it as if it scored that much more, and a sim run before
+its bonuses changed runs again when the Sim tab is opened (or its Sim
+pressed). Clicking a move in
 the History tab goes to the position it was played from, with its rack and
 every analysis kept for it (each tab's, kept by position and rack, so a
 rack typed at the turn to play is kept too). In the history, ↓ or → goes
 to the next move and ↑ or ← to the one before; in the box the rack is
 typed in, ← and → do the same. The box takes at most 7 tiles (a bracketed
-tile counts as one), and a blank on the rack is an empty tile. The same chip beside a play's
-word sets its challenge bonus there. The challenge rule is the default for
+tile counts as one), only the lexicon's letters and ? or . for a blank,
+and a blank on the rack is an empty tile. After a new game or a move the
+keyboard goes to the box, when the rack is still to be typed. Clicking a
+square on the board and typing puts a play down from there; Backspace takes
+back the last tile, and with none put down moves the start back a square,
+over any tiles already played. The New game
+dialog starts in the first player's name, with the last game's players
+swapped, so the one who went second goes first. Game ▸ Save GCG (Ctrl+S)
+writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
+asks for a new one. The window's title names the players, "Ann vs Bob",
+with a * after it while the game has moves not yet saved. In the History tab, a bar under the moves has the same
+stepper for the play at the cursor (or the one before it, when that has a
+bonus). The challenge rule is the default for
 the lexicon unless one is picked (New game, or Settings ▸ History): double
 challenge for NWL and TWL, the challenge bonus for the rest; void is the
-other choice. A bonus of 0 turns the chip
+other choice. A bonus of 0 turns the stepper
 off. Under double challenge there is no bonus: the chip beside a play
 (✗ turn) marks the turn after it as lost to challenging it, a pass with
 Macondo's `#note #unsuccessful-challenge` in the GCG, shown in the history
-as "lost turn", and Move ▸ Challenge last move records one when the play
-stands. Stop analysis (while Analyze game runs) and Swap names are under
-the history, below the Note box, which keeps a note on the
+as "lost turn". The Note box, under the history, keeps a note on the
 move at the cursor (or the last move) in the game's GCG, saved as it is
 typed. With no moves, as for a position opened from a CGP, the History tab
 says so instead. Settings ▸ Appearance ▸ Hide upcoming moves hides the moves
@@ -119,8 +199,9 @@ pointed at, and the two players can't share a name; the
 dice beside the rack (Ctrl+R) draws a random rack from the tiles not on the
 board. The Import box in the top row, right of Help, loads a game as the
 command line's `load` does, from a cross-tables or Woogles game's id or
-link, a GCG's link, or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position. A file or paste of several CGPs, one a line (in the Import box as a file's path, or in Game ▸ Open GCG…), lists them to choose one. Errors show as cards in the lower right corner until closed;
-warnings and notes go by themselves. The Settings window's RLAMC section has
+link, a GCG's link, or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position. A file or paste of several CGPs, one a line (in the Import box as a file's path, or in Game ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
+of the window, one at a time, until closed (OK, Enter or Escape), and the
+keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search, and the Sim tab turns it
 on. [SETTINGS.md](SETTINGS.md) lists every MAGPIE setting and where the GUI
 has it.
@@ -157,10 +238,15 @@ a play cut short has none.
 
 A sim keeps its plays' heat maps (Settings ▸ Simulation ▸ Keep heat maps,
 about 2% of its speed). The Heat map switch, under the Sim tab's plays
-with its other settings, tints the board where the selected play's
-rollouts put tiles: Ply says which turn after the play (1, the reply), and
-Bingos counts only bingos. The scale gives the hottest square's share of
-the rollouts. The Infer tab's Letters kept table has a Diff column, the chance kept less a
+with its other settings, colors the board where the selected play's
+rollouts put tiles, on a ramp from a low color (navy at first) for the
+squares they seldom did to a high one (yellow) for the one they did most,
+laid over the square's own color at 75% so a premium square stays a shade
+apart, and a square's bonus label staying as it is, in black or white to
+read on it: Ply says which turn after the
+play (1, the reply), and Bingos counts only bingos. Its settings pick the
+ramp's two colors (Settings ▸ Appearance ▸ Colors has them too) and give
+the hottest square's share of the rollouts. The Infer tab's Letters kept table has a Diff column, the chance kept less a
 random draw's, and its headings sort it by their column; choosing the
 column sorted by turns its order around. The Threats tab lists the
 opponent's highest-scoring plays from the tiles the player to move can't
@@ -172,30 +258,65 @@ the last position. Settings ▸
 Session ▸ Threads sets how many threads the engine uses. The rack's tiles can be dragged into another order,
 or moved with Alt+← and Alt+→. Ctrl+J shuffles them and Ctrl+K sorts them,
 and the order lasts from turn to turn, with new tiles at the end. Settings ▸
-Appearance sets how tiles look (raised or flat), their color, letters'
+Appearance sets how tiles look (flat at first, or raised), their color, letters'
 color, border (none at first) and letter size, the rack's size, and how a
-blank on the board shows (its letter's case and color, and a box or
-circle around it). Colors of your own: the accent, blue at first, of every
+blank on the board shows: its letter's case and color, and its mark, a
+thin circle at first, or none (the color only), an inset square, a tinted
+disc or a tinted tile, in the Blank mark color. Colors of your own: the accent, blue at first, of every
 outline, tab, button and link; and each player's color, blue and green at
 first, which fills their tiles in an endgame line or a threat (as a light
-tint), marks who played each tile, and tints the score box of the player
+tint), and the tiles of a play not yet made, picked or being placed, for
+the player to move; marks who played each tile; and tints the score box of the player
 to move. Each has Default, and Default colors puts them all back. The
 unseen tiles list the letters in order, then the blanks, in a font of
-your choice. The note under
+your choice. A finished game lights the winner's score box, with Winner
+in its corner, and dims the loser's, with Lost by and the spread there (a
+tie lights both). The note under
 the history grows upward: drag the grip along its top edge.
 
 On desktop, Game ▸ Follow Woogles game… follows a woogles.io game, from its
-link or from the lobby's list, turn by turn. The Live chip in the top row
+link or from the lobby's list (the highest combined rating first), turn by turn. The Live chip in the top row
 shows it, offers the new turns when you have gone back, and × stops it.
 Game ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
-it on, for streams. While it is on, each change to the game on the board
-is saved as game.gcg in the output folder, with the scores, unseen tiles
-and their count, the last play with its definition, the blanks, the
-players' statistics and, if asked, a picture of the board. It can also
-analyse each new position into the analysis file. The Lexicons window's Import opening
-book… copies a book file (`.obk`, or the releases' `.obk.gz`) into the
-user data folder, for a lexicon MAGPIE has, and Remove book takes a book
-away again.
+it on, for streams. While it is on, the game is saved as game.gcg in the
+output folder each time a move is committed, or, with Publish on: Each
+save, each time it is saved, with the scores, unseen tiles and their
+count, the last play with its definition (from the game's lexicon's
+definitions, from its Defs badge in Lexicons), the blanks, the players'
+statistics and a picture of the board (board.png at first; a name ending
+.jpg saves a JPEG). The picture looks as the board does in the app, or has
+a look of its own, set under Board image. Every few seconds (2 at first)
+the analysis file gets what the engine is working on: the best plays of
+the sim, pre-endgame or endgame running, else of the one shown. The Lexicons window
+lists the lexica by language, the newest editions first and older ones
+folded away under them. A lexicon not yet downloaded has its download
+button and size; a downloaded one has four badges: Word map, Rack info,
+Book and Defs. A badge is green when its file is there, a dashed button
+that builds, downloads or imports it when not, amber when out of date,
+and filled as it builds or downloads, with × to stop that. The ⋯ at a
+row's end lists the lexicon's files in your data folder with their sizes,
+each with Remove: word map, rack info table, opening book, definitions;
+those that came with MAGPIE are greyed. Under them, Remove all of them
+(and with them the lexicon itself, when you downloaded it) takes a second
+click to confirm, and is off for a downloaded lexicon the game shown is
+in. On the web only definitions can be removed. Import a word list… builds a lexicon from a text file of a
+word a line (anything after a line's first word is left out): it is given
+a name, a language, and the lexicon of that language whose leaves it plays
+with, and then has a row like any lexicon's, to build its word map and
+rack info table. The Defs badge imports a TSV of a word and its
+definition a line, a tab between them, as a lexicon's definitions; then
+clicking a played tile outlines the words through it, across and down, and
+shows their definitions in a popover at that square, once the game is
+over, or during it too, as Settings ▸ Game setup ▸ Show definitions says
+(or never). Escape or a click elsewhere closes it; the row's ⋯ forgets
+the definitions.
+
+Game ▸ Open GCG… takes a GCG file dropped on its drop zone or chosen
+from it, which opens at once, or GCG text, a CGP or a share link pasted
+into the box under it (Enter opens it). Game ▸ Share… makes a link to the
+position shown, or to the whole game, with Copy link beside it, then
+copies the position as a CGP or the game as GCG, or saves the GCG; Open a
+link… takes a link someone shared.
 
 ## Web
 
