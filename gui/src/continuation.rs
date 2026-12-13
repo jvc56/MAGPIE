@@ -168,6 +168,27 @@ impl AppState {
         });
     }
 
+    /// Carries the sim shown on: the plays it simmed, simmed again under
+    /// the sim's settings, the new rollouts pooled with the old.
+    pub fn continue_sim(self) {
+        self.in_tab(EngineTab::Sim, || {
+            if !self.can_continue_sim() {
+                return;
+            }
+            let choices = self.choices.read().clone();
+            let moves: Vec<String> = choices
+                .iter()
+                .filter(|choice| choice.rollouts > 0)
+                .map(|choice| choice.mv.ucgi.clone())
+                .collect();
+            if moves.is_empty() {
+                return;
+            }
+            let params = self.continuation_params(moves, Vec::new());
+            self.continue_run(choices, params);
+        });
+    }
+
     /// A continuation's sim of `moves`, with `keep` never pruned, under
     /// the sim's settings.
     fn continuation_params(&self, moves: Vec<String>, keep: Vec<String>) -> SimParams {

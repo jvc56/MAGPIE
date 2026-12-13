@@ -167,8 +167,15 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         0
     };
-    // The plies shown: as many as the setting asks for, of the sim's.
-    let ply_count = num_plies.min(settings.show_plies as usize);
+    // The plies shown: as many as the setting asks for, of the sim's, in
+    // columns of their own, or else every ply under the play shown.
+    let plies_on_click = settings.plies_on_click;
+    let ply_count = if plies_on_click {
+        0
+    } else {
+        num_plies.min(settings.show_plies as usize)
+    };
+    let ply_span = columns + usize::from(show_iterations) + 2 * ply_count;
     // The sim's own plies, which the settings may have changed since.
     let sim_plies = match if num_plies > 0 {
         num_plies as u32
@@ -254,6 +261,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                         "{sim.seconds:.1} s"
                     } else {
                         "{sim_plies} · {sim.iterations} iterations · {sim.seconds:.1} s"
+                    }
+                }
+                if can_continue && sim.left_paused {
+                    button {
+                        class: "primary",
+                        title: "Carry the sim on from where it was when you went to another game, adding to these results",
+                        onclick: move |_| state.continue_paused_sim(),
+                        "Continue"
                     }
                 }
                 if can_continue {
@@ -719,6 +734,21 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                         }
                                                         td { class: "num muted ply",
                                                             if let Some(stat) = stat { "{stat.bingo:.0}%" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if plies_on_click && plain && current == Some(index) && !choice.plies.is_empty() {
+                                        tr { class: "line-row ply-row",
+                                            td { colspan: "{ply_span}",
+                                                div { class: "ply-detail",
+                                                    for (ply, stat) in choice.plies.iter().enumerate() {
+                                                        span { key: "{ply}", class: "ply-stat", title: "Ply {ply + 1}: {ply_title(ply)}, its mean score and bingo chance",
+                                                            span { class: "muted", "P{ply + 1}" }
+                                                            span { class: "num", "{stat.score:.1}" }
+                                                            span { class: "num muted", "{stat.bingo:.0}%" }
                                                         }
                                                     }
                                                 }

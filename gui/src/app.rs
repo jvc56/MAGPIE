@@ -30,6 +30,8 @@ const LABEL_FONT: Asset = asset!("/assets/fonts/inter-labels-600.woff2");
 pub fn App() -> Element {
     let state = use_context_provider(AppState::new);
     use_hook(crate::platform::tune_webview);
+    // The tabs the last run left, before anything saves them again.
+    use_hook(move || state.restore_tabs());
     use_hook(move || state.connect());
     use_hook(move || state.load_saved_analysis());
     use_hook(move || crate::entry::run_tile_drag(state));
@@ -52,6 +54,8 @@ pub fn App() -> Element {
             crate::persist::save_autosave(record, cursor, play, start_owners);
         }
     });
+    // The game tabs, kept for the next run (T5).
+    use_effect(move || crate::persist::save_tabs(&state.stored_tabs()));
     use_effect(move || {
         let theme = state.settings.read().theme.attribute();
         document::eval(&format!(
@@ -85,6 +89,12 @@ pub fn App() -> Element {
         "upper"
     };
     let blank_mark = settings.blank_mark.attribute();
+    // A Summary tab shown covers the panels (components/summary.rs).
+    let summary_class = if crate::components::summary::shown_run(&state).is_some() {
+        "summary-shown"
+    } else {
+        ""
+    };
     let tile_scale = f64::from(settings.tile_text_size.clamp(50, 200)) / 100.0;
     let rack_scale = f64::from(settings.rack_size.clamp(30, 100)) / 100.0;
     rsx! {
@@ -93,11 +103,12 @@ pub fn App() -> Element {
         document::Stylesheet { href: MAIN_CSS }
         Fonts {}
         div {
-            class: "app tiles-{tile_style} blanks-{blanks} blank-mark-{blank_mark}",
+            class: "app tiles-{tile_style} blanks-{blanks} blank-mark-{blank_mark} {summary_class}",
             style: "--column-gap: {column_gap}px; --tile-text-scale: {tile_scale}; --rack-scale: {rack_scale};",
             TopBar {}
             crate::update::UpdateBanner {}
             Dock {}
+            crate::components::summary::SummaryView {}
             StatusBar {}
             crate::toasts::Toasts {}
             Dialogs {}

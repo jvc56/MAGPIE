@@ -34,6 +34,25 @@ pub struct SavedAnalysis {
     pub inference: Option<Inference>,
 }
 
+/// How many of a sim's plays are saved, best first: the rest, never or
+/// barely simmed, are generated again by Moves or a rerun.
+pub const KEPT_SIM_PLAYS: usize = 30;
+
+impl SavedAnalysis {
+    /// A sim's best `KEPT_SIM_PLAYS` plays, and the move played (to grade
+    /// it) wherever it ranked; any other analysis whole.
+    pub fn trimmed(mut self, played: Option<&MoveKey>) -> SavedAnalysis {
+        if self.status.kind == AnalysisKind::Sim && self.choices.len() > KEPT_SIM_PLAYS {
+            let mut index = 0;
+            self.choices.retain(|choice| {
+                index += 1;
+                index <= KEPT_SIM_PLAYS || played.is_some_and(|played| &choice.mv.key() == played)
+            });
+        }
+        self
+    }
+}
+
 /// The most sim plies a kept sim is looked for at.
 const MOST_SIM_PLIES: u32 = 10;
 
@@ -122,14 +141,23 @@ impl AppState {
         }
         status.running = false;
         status.paused = false;
+        let played = self.played().map(|played| played.key);
         let analysis = SavedAnalysis {
             choices,
             status,
             inference,
-        };
+        }
+        .trimmed(played.as_ref());
         crate::persist::save_analysis(&key, &analysis);
         self.ran_analyses.write().insert(key.clone());
         self.saved.write().insert(key, analysis);
+    }
+
+    /// The analysis kept under `key`: saved this run (or, on the web, read
+    /// at the start), or read from disk as it is needed.
+    pub fn saved_analysis(&self, key: &str) -> Option<SavedAnalysis> {
+        let kept = self.saved.read().get(key).cloned();
+        kept.or_else(|| crate::persist::read_analysis(key))
     }
 
     /// Forgets the analysis kept under `key`, as when every play it had is
@@ -191,8 +219,7 @@ impl AppState {
             let Some(key) = self.analysis_key(&slot) else {
                 continue;
             };
-            let saved = self.saved.read().get(&key).cloned();
-            if let Some(saved) = saved {
+            if let Some(saved) = self.saved_analysis(&key) {
                 if saved.inference.is_some() {
                     self.inference.set(saved.inference);
                 }
@@ -287,5 +314,79 @@ impl AppState {
         } else {
             self.stop_analysis();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use magpie_client::types::{Move, MoveKind};
+
+    fn exchange(tiles: &str, rank: usize) -> Choice {
+        Choice {
+            mv: Move {
+                text: format!("ex {tiles}"),
+                ucgi: format!("ex.{tiles}"),
+                kind: MoveKind::Exchange,
+                score: 0,
+                equity: 0.0,
+                leave: String::new(),
+                row: None,
+                col: None,
+                dir: None,
+                tiles: tiles.chars().map(|tile| tile.to_string()).collect(),
+            },
+            rank: Some(rank),
+            win_pct: None,
+            sim_equity: None,
+            rollouts: 0,
+            plain_gap: None,
+            plies: Vec::new(),
+            endgame: None,
+            peg: None,
+        }
+    }
+
+    fn analysis(kind: AnalysisKind, count: usize) -> SavedAnalysis {
+        let letters = ["A", "B", "C", "D", "E", "F", "G"];
+        SavedAnalysis {
+            // Every play a different exchange, so each has its own key.
+            choices: (0..count)
+                .map(|index| {
+                    let tiles: String = (0..7)
+                        .filter(|bit| index & (1 << bit) != 0)
+                        .map(|bit| letters[bit])
+                        .collect();
+                    exchange(&tiles, index + 1)
+                })
+                .collect(),
+            status: SimStatus {
+                kind,
+                ..SimStatus::default()
+            },
+            inference: None,
+        }
+    }
+
+    #[test]
+    fn a_saved_sim_keeps_its_best_plays_and_the_move_played() {
+        let sim = analysis(AnalysisKind::Sim, 100);
+        let played = sim.choices[80].mv.key();
+        let kept = sim.clone().trimmed(Some(&played));
+        assert_eq!(kept.choices.len(), KEPT_SIM_PLAYS + 1);
+        assert_eq!(
+            kept.choices[..KEPT_SIM_PLAYS],
+            sim.choices[..KEPT_SIM_PLAYS]
+        );
+        assert_eq!(kept.choices[KEPT_SIM_PLAYS].mv.key(), played);
+        // The move played among the best adds nothing.
+        let best = sim.choices[3].mv.key();
+        assert_eq!(
+            sim.clone().trimmed(Some(&best)).choices.len(),
+            KEPT_SIM_PLAYS
+        );
+        // Other analyses are kept whole.
+        let moves = analysis(AnalysisKind::Endgame, 100);
+        assert_eq!(moves.clone().trimmed(None).choices.len(), 100);
     }
 }

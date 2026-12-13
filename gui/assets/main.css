@@ -363,6 +363,298 @@ tr[tabindex]:focus-visible,
   min-height: 32px;
 }
 
+/* The game tabs (components/game_tabs.rs), in the top bar's room after
+   Load: each shrinks to 90 px, and ⌄ lists those with no room. */
+.game-tabs {
+  flex: 1 1 200px;
+  min-width: 120px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+}
+
+.game-tab {
+  flex: 0 1 190px;
+  min-width: 90px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.game-tab:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.game-tab.on {
+  background: var(--bg);
+  border-color: var(--border-strong);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.game-tab.summary {
+  flex: none;
+  min-width: 0;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text);
+}
+
+.game-tab.summary.on {
+  background: color-mix(in srgb, var(--accent) 26%, var(--bg));
+}
+
+.game-tab.grouped {
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.game-tab.grouped.on {
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 60%, transparent), inset 0 -2px 0 var(--accent);
+}
+
+.game-tab .tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.game-tab .tab-sigma {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.game-tab .tab-unsaved {
+  color: var(--accent);
+  font-size: 9px;
+}
+
+.game-tab .tab-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: turn-spin 1.4s linear infinite;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.game-tab .tab-close,
+.game-tab .tab-fold {
+  flex: none;
+  min-height: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.game-tab .tab-close {
+  opacity: 0;
+}
+
+.game-tab:hover .tab-close,
+.game-tab.on .tab-close,
+.game-tab:focus-within .tab-close {
+  opacity: 1;
+}
+
+.game-tab .tab-close:hover,
+.game-tab .tab-fold:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.game-tabs .tab-more,
+.game-tabs .tab-new {
+  flex: none;
+  min-height: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+}
+
+.game-tabs .tab-new {
+  border-color: transparent;
+  font-size: 18px;
+}
+
+.game-tabs .tab-more:hover,
+.game-tabs .tab-more.open,
+.game-tabs .tab-new:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.tab-list {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.tab-list button.on {
+  background: var(--selected);
+}
+
+.tab-list button.grouped span:first-child {
+  padding-left: 14px;
+}
+
+/* A folder run's Summary tab (components/summary.rs), in place of the
+   panels, which stay as they were under it. */
+.app.summary-shown > .dock {
+  display: none;
+}
+
+.summary-view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px 24px;
+}
+
+.summary-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.summary-head h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.summary-head p {
+  margin: 0;
+}
+
+.summary-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.summary-progress {
+  width: 100%;
+  height: 6px;
+  margin: 12px 0 4px;
+  accent-color: var(--accent);
+}
+
+.summary-section {
+  margin-top: 20px;
+}
+
+.summary-section h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+table.summary-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+table.summary-table th,
+table.summary-table td {
+  padding: 6px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+table.summary-table th {
+  font-weight: 600;
+  color: var(--muted);
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+
+table.summary-table .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+table.summary-table tr.openable {
+  cursor: pointer;
+}
+
+table.summary-table tr.openable:hover td {
+  background: var(--panel-hover);
+}
+
+table.summary-table td.state.running {
+  color: var(--accent);
+}
+
+table.summary-table td.state.failed {
+  color: #cf3b3b;
+  white-space: normal;
+}
+
+.accuracy-bars {
+  display: block;
+}
+
+.accuracy-bars .bar {
+  fill: var(--accent);
+}
+
+.accuracy-bars .bar.empty {
+  fill: var(--border);
+}
+
+.folder-path {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.folder-path input {
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-players {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 12px 0;
+}
+
+.folder-players label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* The game import box, right of Help. */
 .import-box {
   position: relative;
@@ -1337,6 +1629,19 @@ button.value-chip:hover {
   color: var(--text);
 }
 
+/* A sim's plies under the play shown, when they have no columns. */
+.ply-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 12px;
+}
+.ply-stat {
+  display: inline-flex;
+  gap: 5px;
+  align-items: baseline;
+}
+
 /* In a sim, the plays picked are simmed to a number of iterations each. */
 .sim-to {
   display: inline-flex;
@@ -2055,27 +2360,27 @@ tbody tr.played td:first-child {
 }
 
 
+/* The two score cards always side by side, however narrow the panel:
+   the names ellipsize and the scores shrink with the room. */
 .scores {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 8px;
-  padding: 8px 28px 8px 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  padding: 8px;
+  container-type: inline-size;
 }
 
 /* Swap names: a round button in the gap between the two cards, in the
-   middle of the cards' room (the padding is 8px left and 28px right), so
-   it sits between them side by side and stacked alike; the gap is wide
-   enough to hold it. */
+   middle of the panel; the gap is wide enough to hold it. */
 .scores {
   position: relative;
-  gap: 30px;
+  gap: 28px;
 }
 
 .scores .swap-names {
   position: absolute;
   z-index: 2;
   top: 50%;
-  left: calc(50% - 10px);
+  left: 50%;
   transform: translate(-50%, -50%);
   width: 24px;
   height: 24px;
@@ -2102,7 +2407,7 @@ tbody tr.played td:first-child {
    large under it, so name and score differ in color, size and weight. */
 .scores .card {
   position: relative;
-  padding: 12px 12px 8px;
+  padding: 12px 8px 8px;
   text-align: center;
   overflow: hidden;
 }
@@ -2162,7 +2467,7 @@ input.player-name {
 }
 
 .score-value {
-  font-size: 32px;
+  font-size: clamp(18px, 14cqw, 32px);
   font-weight: 700;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
@@ -2184,6 +2489,7 @@ input.player-name {
    bigger, the whole bag, so its size stays put as tiles are played. */
 .unseen-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .unseen-sizer,
@@ -2197,6 +2503,7 @@ input.player-name {
 
 .unseen-sizer {
   visibility: hidden;
+  overflow: hidden;
 }
 
 /* Narrow, the head is three short lines: the total, the bag, and the
@@ -2207,7 +2514,7 @@ input.player-name {
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
-  font-size: 13px;
+  font-size: calc(13px * var(--unseen-scale, 1));
   white-space: nowrap;
   padding-right: 18px;
 }
@@ -2761,11 +3068,6 @@ table.shortcuts td:first-child {
 
   .table-scroll {
     max-height: 70vh;
-  }
-
-  .scores {
-    grid-template-columns: 1fr 1fr;
-    padding: 8px;
   }
 
   .score-value {
@@ -3594,18 +3896,6 @@ button.lexicon-menu-item:not(.danger):focus-visible {
   background: var(--border);
 }
 
-.older-editions {
-  margin-top: 4px;
-}
-
-.older-editions summary {
-  cursor: pointer;
-  padding: 4px 0 4px 10px;
-}
-
-.older-editions .lexicon-list {
-  margin-top: 4px;
-}
 .notice {
   padding: 0.5rem 0.75rem;
   border-left: 3px solid var(--accent);
@@ -3744,8 +4034,9 @@ button.danger {
   .turn-mark.running { animation-duration: 3s; }
 }
 
-/* The History tab's analysis, at its foot: the bar, then each player's
-   accuracy, marks and losses. */
+/* The History tab's analysis: the bar at its foot (Analyze…, its menu
+   opening upward, and links to the settings), and each player's summary
+   in the history's own foot, under their column, kept in view. */
 .analysis-bar {
   display: flex;
   flex-wrap: wrap;
@@ -3755,32 +4046,59 @@ button.danger {
   border-top: 1px solid var(--border);
   flex: none;
 }
-.analysis-bar select {
-  max-width: 11em;
+.menu-list.up {
+  top: auto;
+  bottom: calc(100% + 2px);
+  min-width: 180px;
 }
-.analysis-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 0 8px 6px;
+.analysis-links {
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.link-button {
+  border: none;
+  background: none;
   font-size: 12px;
-  flex: none;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 4px 2px;
+  min-height: 0;
+}
+.link-button:hover {
+  color: var(--text);
+}
+table.history tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  vertical-align: top;
+  font-size: 12px;
 }
 .analysis-player {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  cursor: default;
 }
 .analysis-marks {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 5px;
+  gap: 2px 6px;
 }
 .analysis-losses {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 10px;
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 0 8px;
+  margin-top: 2px;
+}
+.analysis-loss {
+  display: contents;
+}
+.analysis-loss .num {
+  text-align: right;
 }
 .analysis-count {
   display: inline-flex;

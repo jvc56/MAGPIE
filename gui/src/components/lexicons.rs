@@ -547,7 +547,7 @@ pub fn LexiconsDialog() -> Element {
         }
     }
     // A heading for each language, English first, then as the lexica
-    // come; its current editions, then its older ones folded (D53).
+    // come; its current editions, then its older ones (D53).
     let (current_names, _) = current_and_older(rows.iter().map(|row| row.name.as_str()));
     let current_names: Vec<String> = current_names.into_iter().map(str::to_string).collect();
     let mut languages: Vec<String> = Vec::new();
@@ -602,12 +602,6 @@ pub fn LexiconsDialog() -> Element {
                     } else {
                         "Not downloaded".to_string()
                     };
-                    let older_names = group
-                        .older
-                        .iter()
-                        .map(|row| if row.ready { row.name.clone() } else { format!("{} (not downloaded)", row.name) })
-                        .collect::<Vec<_>>()
-                        .join(", ");
                     rsx! {
                         div { key: "{group.language}", class: "language-group",
                             div { class: "language-head",
@@ -615,18 +609,8 @@ pub fn LexiconsDialog() -> Element {
                                 span { class: "muted small", "{count}" }
                             }
                             div { class: "lexicon-list", role: "list", "aria-label": "{group.language}",
-                                for row in group.current {
+                                for row in group.current.into_iter().chain(group.older) {
                                     LexiconRow { key: "{row.name}", row, busy, definitions_revision }
-                                }
-                            }
-                            if !group.older.is_empty() {
-                                details { class: "older-editions",
-                                    summary { class: "muted small", "Older editions: {older_names}" }
-                                    div { class: "lexicon-list", role: "list", "aria-label": "Older {group.language} editions",
-                                        for row in group.older {
-                                            LexiconRow { key: "{row.name}", row, busy, definitions_revision }
-                                        }
-                                    }
                                 }
                             }
                         }

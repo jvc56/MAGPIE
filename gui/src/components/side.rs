@@ -272,7 +272,7 @@ fn unseen_body(
             div {
                 class: "unseen unseen-letters mono {font_class}",
                 // Settings ▸ Appearance ▸ Unseen tiles sets their size.
-                style: "font-size: {letter_pixels:.1}px;",
+                style: "font-size: calc({letter_pixels:.1}px * var(--unseen-scale, 1));",
                 for (letter, left, ..) in letters.iter().filter(|(_, left, ..)| *left > 0) {
                     span { key: "{letter}",
                         span { class: "visually-hidden", "{letter}: {left}" }
@@ -284,7 +284,7 @@ fn unseen_body(
         UnseenView::Counts => rsx! {
             div {
                 class: "unseen unseen-counts {font_class}",
-                style: "font-size: {letter_pixels:.1}px;",
+                style: "font-size: calc({letter_pixels:.1}px * var(--unseen-scale, 1));",
                 for (letter, left, _, vowel) in letters.iter().filter(|(_, left, ..)| *left > 0) {
                     span {
                         key: "{letter}",
@@ -298,7 +298,7 @@ fn unseen_body(
         UnseenView::TileSet => rsx! {
             div {
                 class: "unseen-set {font_class}",
-                style: "font-size: {letter_pixels:.1}px;",
+                style: "font-size: calc({letter_pixels:.1}px * var(--unseen-scale, 1));",
                 for (letter, left, count, _) in letters.iter().filter(|(_, _, count, _)| *count > 0) {
                     span { key: "{letter}", class: "set-letter",
                         span { class: "visually-hidden", "{letter}: {left} of {count} unseen" }

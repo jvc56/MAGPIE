@@ -31,7 +31,10 @@ pub fn EnginePanel() -> Element {
     let shown = *state.analysis_tab.read();
     let running = *state.running_tab.read();
     // The tab Analyze game's search shows in, at the turn it is analyzing.
-    let review_tab = state.game_analysis.read().tab_at(*state.cursor.read());
+    let review_tab = state
+        .game_analysis
+        .read()
+        .tab_at(state.game_tabs.read().live, *state.cursor.read());
     use_effect(move || {
         state.watch_auto_start();
         // Started apart from the effect, which then watches only the above.
@@ -190,7 +193,10 @@ fn ActionBar(tab: EngineTab) -> Element {
     };
     // Analyze game has the engine: the tab its search shows in has it, and
     // the others wait for it to end.
-    let review_tab = state.game_analysis.read().tab_at(*state.cursor.read());
+    let review_tab = state
+        .game_analysis
+        .read()
+        .tab_at(state.game_tabs.read().live, *state.cursor.read());
     let review_waits =
         state.review.read().is_some() && !quiet && idle_reason.is_none() && review_tab != Some(tab);
     let waiting = running

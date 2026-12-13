@@ -370,14 +370,16 @@ pub struct GameAnalysisQueue {
     /// The kind of search the turn being analyzed has.
     pub running_kind: Option<AnalysisKind>,
     pub failed: Vec<usize>,
+    /// The game tab it analyzes (game_tabs.rs).
+    pub tab: Option<crate::game_tabs::TabId>,
 }
 
 impl GameAnalysisQueue {
     /// The Engine tab the turn being analyzed shows in, when the turn shown
     /// (`cursor`) is that turn.
-    pub fn tab_at(&self, cursor: usize) -> Option<EngineTab> {
+    pub fn tab_at(&self, live: crate::game_tabs::TabId, cursor: usize) -> Option<EngineTab> {
         self.running_kind
-            .filter(|_| self.running == Some(cursor))
+            .filter(|_| self.running == Some(cursor) && self.tab == Some(live))
             .map(EngineTab::of)
     }
 }
@@ -395,6 +397,8 @@ pub enum TurnStatus {
 struct TurnRequest {
     kind: AnalysisKind,
     key: String,
+    /// The move played, kept with the analysis however it ranks.
+    played: MoveKey,
     request: AnalysisRequest,
 }
 
@@ -404,7 +408,7 @@ impl AppState {
     /// with as many tiles as Settings ▸ Analysis solves exactly, and a sim
     /// otherwise. `None` without a recorded rack and move, or the
     /// distribution.
-    fn turn_slot(
+    pub(crate) fn turn_slot(
         &self,
         record: &GameRecord,
         at: usize,
@@ -441,14 +445,18 @@ impl AppState {
     /// analysis, once one has run for it since the app started: Analyze
     /// game, or the turn's own.
     pub fn turn_grade(&self, at: usize) -> Option<TurnGrade> {
+        let from_report = || self.report_grades.read().get(&at).cloned();
         let record = self.record.read();
         let record = record.as_ref()?;
-        let (_, key, played, bag) = self.turn_slot(record, at)?;
+        let Some((_, key, played, bag)) = self.turn_slot(record, at) else {
+            return from_report();
+        };
         if !self.ran_analyses.read().contains(&key) {
-            return None;
+            return from_report();
         }
-        let saved = self.saved.read();
-        let analysis = saved.get(&key)?;
+        let Some(analysis) = self.saved_analysis(&key) else {
+            return from_report();
+        };
         let position = record.position(at).ok()?;
         let settings = self.settings.read();
         let rules = GradeRules {
@@ -462,8 +470,12 @@ impl AppState {
 
     /// What the history shows beside the move at event `at`.
     pub fn turn_status(&self, at: usize) -> Option<TurnStatus> {
+        let live = self.game_tabs.read().live;
         {
             let queue = self.game_analysis.read();
+            if queue.tab != Some(live) {
+                return self.turn_grade(at).map(TurnStatus::Graded);
+            }
             if queue.running == Some(at) {
                 return Some(TurnStatus::Running);
             }
@@ -481,7 +493,7 @@ impl AppState {
     /// Analysis's time for its kind (0 for an endgame: no limit), and RLAMC
     /// in a sim when the bag is small enough, with its own longer time.
     fn turn_request(&self, record: &GameRecord, at: usize) -> Option<TurnRequest> {
-        let (kind, key, _, bag) = self.turn_slot(record, at)?;
+        let (kind, key, played_key, bag) = self.turn_slot(record, at)?;
         let position = record.position(at).ok()?;
         let rack = Some(position.racks[position.on_turn].concat());
         let played = record.played_move(at);
@@ -524,18 +536,22 @@ impl AppState {
                 ..SimParams::default()
             }),
         };
-        Some(TurnRequest { kind, key, request })
+        Some(TurnRequest {
+            kind,
+            key,
+            played: played_key,
+            request,
+        })
     }
 
     /// Analyzes every turn of the players Settings ▸ Analysis picks with a
     /// recorded move and rack that has no analysis kept, in order, each at
     /// its own position: the turn shown stays, and can change meanwhile.
     /// Each turn's grade shows as it is done.
-    pub fn analyze_game(mut self) {
-        if self.review.read().is_some() || self.session().is_some() {
+    pub fn analyze_game(self) {
+        if self.review.read().is_some() || self.session().is_some() || self.engine().is_none() {
             return;
         }
-        let Some(engine) = self.engine() else { return };
         let Some(record) = self.record.read().clone() else {
             return;
         };
@@ -543,12 +559,47 @@ impl AppState {
             self.report("The letter distribution isn't loaded yet: try again in a moment.");
             return;
         }
+        let analyzed = match self.settings.read().analysis_player {
+            Some(seat) => [seat == 0, seat == 1],
+            None => [true, true],
+        };
+        self.stop_analysis();
+        // It analyzes this tab's game, and goes on while others are shown.
+        let tab_id = self.game_tabs.peek().live;
+        spawn_forever(async move {
+            let Some((completed, failed)) = self.review_record(tab_id, record, analyzed).await
+            else {
+                return;
+            };
+            match (completed, failed) {
+                (false, _) => self.note("Analysis stopped."),
+                (true, 0) => self.note("Analysis complete: every turn is graded."),
+                (true, failed) => self.warn(format!(
+                    "Analysis complete; {failed} turns could not be analyzed."
+                )),
+            }
+        });
+    }
+
+    /// Analyzes the turns of the players `analyzed` of `record`, the game of
+    /// tab `tab_id`, that have no analysis kept, in order, each at its own
+    /// position, grading each as it is done; then keeps the game's report
+    /// (report.rs). Returns whether it ran to its end, and how many turns
+    /// couldn't be analyzed; `None` when it couldn't start.
+    pub(crate) async fn review_record(
+        mut self,
+        tab_id: crate::game_tabs::TabId,
+        record: GameRecord,
+        analyzed: [bool; 2],
+    ) -> Option<(bool, usize)> {
+        let engine = self.engine()?;
         let events = record.events();
-        let player = self.settings.read().analysis_player;
         let turns: Vec<usize> = (0..record.event_count())
             .filter(|at| record.played_move(*at).is_some())
             .filter(|at| {
-                player.is_none_or(|seat| events.get(*at).is_some_and(|event| event.player == seat))
+                events
+                    .get(*at)
+                    .is_some_and(|event| analyzed.get(event.player).copied().unwrap_or(false))
             })
             .collect();
         let todo: Vec<usize> = turns
@@ -556,17 +607,17 @@ impl AppState {
             .copied()
             .filter(|at| {
                 self.turn_slot(&record, *at)
-                    .is_some_and(|(_, key, _, _)| !self.saved.read().contains_key(&key))
+                    .is_some_and(|(_, key, _, _)| self.saved_analysis(&key).is_none())
             })
             .collect();
         // The turns analyzed before count as run now, and grade too.
         let kept: Vec<String> = turns
             .iter()
             .filter_map(|at| self.turn_slot(&record, *at).map(|(_, key, _, _)| key))
-            .filter(|key| self.saved.read().contains_key(key))
+            .filter(|key| self.saved_analysis(key).is_some())
             .collect();
         self.ran_analyses.write().extend(kept);
-        self.stop_analysis();
+        self.review_tab.set(Some(tab_id));
         let total = turns.len();
         let already = total - todo.len();
         self.review.set(Some(crate::review::ReviewProgress {
@@ -576,20 +627,16 @@ impl AppState {
         }));
         self.game_analysis.set(GameAnalysisQueue {
             queued: todo.clone(),
+            tab: Some(tab_id),
             ..GameAnalysisQueue::default()
         });
-        spawn_forever(async move {
+        {
             let mut failed = 0;
             // The turn the board went to last, which it follows from while
             // the user leaves it there.
             let mut followed: Option<usize> = None;
             for (step, at) in todo.into_iter().enumerate() {
-                let same_game = self
-                    .record
-                    .read()
-                    .as_ref()
-                    .is_some_and(|shown| shown.gcg == record.gcg);
-                if self.review.read().is_none() || !same_game {
+                if self.review.read().is_none() || !self.tab_has_game(tab_id, &record.gcg) {
                     break;
                 }
                 {
@@ -605,9 +652,11 @@ impl AppState {
                 let analyzed = match self.turn_request(&record, at) {
                     Some(turn) => {
                         self.game_analysis.write().running_kind = Some(turn.kind);
-                        let apart = self.settings.read().layout.clone().sanitized().tabs_apart();
+                        let apart = self.settings.read().analysis_follow
+                            && self.settings.read().layout.clone().sanitized().tabs_apart();
+                        let here = self.game_tabs.peek().shown == tab_id;
                         let left_alone = followed.is_none_or(|last| last == *self.cursor.peek());
-                        if apart && left_alone {
+                        if apart && here && left_alone {
                             self.navigate(at);
                             self.show_tab(EngineTab::of(turn.kind));
                             followed = Some(at);
@@ -615,7 +664,9 @@ impl AppState {
                         self.heat_source.set(None);
                         let handle = std::rc::Rc::new(engine.analyze(&record, at, &turn.request));
                         self.review_handle.set(Some(std::rc::Rc::clone(&handle)));
-                        let result = self.follow_turn(handle, at, turn.kind, &turn.request).await;
+                        let result = self
+                            .follow_turn(handle, tab_id, at, turn.kind, &turn.request)
+                            .await;
                         self.review_handle.set(None);
                         match result {
                             Some((choices, status)) if !choices.is_empty() => {
@@ -626,7 +677,8 @@ impl AppState {
                                         ..status
                                     },
                                     inference: None,
-                                };
+                                }
+                                .trimmed(Some(&turn.played));
                                 crate::persist::save_analysis(&turn.key, &analysis);
                                 self.ran_analyses.write().insert(turn.key.clone());
                                 self.saved.write().insert(turn.key, analysis);
@@ -655,18 +707,41 @@ impl AppState {
                 queue.running = None;
                 queue.running_kind = None;
             }
+            self.review_tab.set(None);
+            self.keep_game_report(tab_id, &record, &turns, analyzed);
             // The turn shown gets its analysis, now kept.
-            if !self.has_results() {
+            if self.game_tabs.peek().live == tab_id && !self.has_results() {
                 self.restore_saved();
             }
-            match (completed, failed) {
-                (false, _) => self.note("Analysis stopped."),
-                (true, 0) => self.note("Analysis complete: every turn is graded."),
-                (true, failed) => self.warn(format!(
-                    "Analysis complete; {failed} turns could not be analyzed."
-                )),
+            Some((completed, failed))
+        }
+    }
+
+    /// Keeps the report of Analyze game's run over `turns` of `record`, the
+    /// game of tab `tab_id`: beside its GCG file when it has one (report.rs).
+    fn keep_game_report(
+        &self,
+        tab_id: crate::game_tabs::TabId,
+        record: &GameRecord,
+        turns: &[usize],
+        analyzed: [bool; 2],
+    ) {
+        let path = if self.game_tabs.peek().live == tab_id {
+            self.saved_path.peek().clone()
+        } else {
+            match self.game_tabs.peek().get(tab_id).map(|tab| &tab.kind) {
+                Some(crate::game_tabs::TabKind::Game(Some(snapshot))) => {
+                    snapshot.saved_path.clone()
+                }
+                _ => None,
             }
-        });
+        };
+        let mut report = self.game_report(record, turns, analyzed);
+        if report.turns.is_empty() {
+            return;
+        }
+        report.gcg = path.clone().unwrap_or_default();
+        crate::report::write_report(path.as_deref(), &record.gcg, &report);
     }
 
     /// Stops Analyze game, keeping the grades done.
@@ -676,7 +751,31 @@ impl AppState {
             handle.stop();
         }
         self.game_analysis.write().queued.clear();
-        self.stop_analysis();
+        if self.reviewing_live() {
+            self.stop_analysis();
+        }
+    }
+
+    /// Whether Analyze game runs on the game live in the app's signals.
+    pub fn reviewing_live(&self) -> bool {
+        let live = self.game_tabs.read().live;
+        self.review.read().is_some() && *self.review_tab.read() == Some(live)
+    }
+
+    /// Whether tab `id` still holds the game whose GCG is `gcg`.
+    fn tab_has_game(&self, id: crate::game_tabs::TabId, gcg: &str) -> bool {
+        let tabs = self.game_tabs.peek();
+        if tabs.live == id {
+            return self
+                .record
+                .peek()
+                .as_ref()
+                .is_some_and(|shown| shown.gcg == gcg);
+        }
+        matches!(
+            tabs.get(id).map(|tab| &tab.kind),
+            Some(crate::game_tabs::TabKind::Game(Some(snapshot))) if snapshot.gcg == gcg
+        )
     }
 }
 
@@ -688,6 +787,7 @@ impl AppState {
     async fn follow_turn(
         mut self,
         handle: std::rc::Rc<AnalysisHandle>,
+        tab_id: crate::game_tabs::TabId,
         at: usize,
         kind: AnalysisKind,
         request: &AnalysisRequest,
@@ -702,7 +802,9 @@ impl AppState {
         let mut showing = false;
         let events = handle.events();
         while let Ok(event) = events.recv().await {
-            let here = *self.cursor.peek() == at && self.review.peek().is_some();
+            let here = *self.cursor.peek() == at
+                && self.review.peek().is_some()
+                && self.game_tabs.peek().live == tab_id;
             if here {
                 let fresh = !showing;
                 self.in_tab(tab, || {

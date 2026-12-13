@@ -38,8 +38,30 @@ pub fn TopBar() -> Element {
         action,
     };
     let mut game_items = vec![
-        item("New game…", key("newGame"), true, show(Dialog::NewGame)),
-        item("Open GCG…", key("open"), true, show(Dialog::OpenGcg)),
+        item(
+            "New game…",
+            key("newGame"),
+            true,
+            Callback::new(move |()| state.open_game_dialog(Dialog::NewGame, false)),
+        ),
+        item(
+            "New game in new tab…",
+            key("newGameTab"),
+            true,
+            Callback::new(move |()| state.open_game_dialog(Dialog::NewGame, true)),
+        ),
+        item(
+            "Open GCG…",
+            key("open"),
+            true,
+            Callback::new(move |()| state.open_game_dialog(Dialog::OpenGcg, false)),
+        ),
+        item(
+            "Open GCG in new tab…",
+            key("openTab"),
+            true,
+            Callback::new(move |()| state.open_game_dialog(Dialog::OpenGcg, true)),
+        ),
         item(
             "Save GCG",
             key("save"),
@@ -67,6 +89,14 @@ pub fn TopBar() -> Element {
             String::new(),
             true,
             show(Dialog::FollowWoogles),
+        ));
+    }
+    if !crate::platform::WEB {
+        game_items.push(item(
+            "Analyze folder…",
+            String::new(),
+            true,
+            Callback::new(move |()| state.analyze_folder()),
         ));
     }
     if crate::platform::ANNOTATION {
@@ -174,6 +204,7 @@ pub fn TopBar() -> Element {
                 span { class: "topbar-divider", "aria-hidden": "true" }
                 ImportBox {}
             }
+            crate::components::game_tabs::TabStrip {}
             crate::live::LiveChip {}
             // Annotation mode's watch, while it runs.
             if watching {
@@ -189,8 +220,9 @@ pub fn TopBar() -> Element {
     }
 }
 
-/// A cross-tables or Woogles game, or a GCG file's link, imported as it is
-/// entered. A failure shows under the box until the text changes.
+/// Load, then the box for a cross-tables or Woogles game, a GCG file's
+/// link or a CGP, loaded as it is entered. A failure shows under the box
+/// until the text changes.
 #[component]
 fn ImportBox() -> Element {
     let state = use_context::<AppState>();
@@ -217,7 +249,7 @@ fn ImportBox() -> Element {
         form {
             class: "import-box",
             role: "search",
-            "aria-label": "Import a game",
+            "aria-label": "Load a game",
             onsubmit: move |event| {
                 event.prevent_default();
                 let text = source.read().trim().to_string();
@@ -227,12 +259,42 @@ fn ImportBox() -> Element {
                 sent.set(Some(text.clone()));
                 state.import_game(text);
             },
+            button {
+                class: "primary",
+                r#type: "submit",
+                title: "Load the game entered (Ctrl+click: in a new tab)",
+                onclick: move |event| {
+                    let modifiers = event.modifiers();
+                    if modifiers.ctrl() || modifiers.meta() {
+                        event.prevent_default();
+                        let text = source.read().trim().to_string();
+                        if text.is_empty() || *state.busy.peek() {
+                            return;
+                        }
+                        sent.set(Some(text.clone()));
+                        state.import_game_in(text, true);
+                    }
+                },
+                disabled: source.read().trim().is_empty() || busy,
+                if importing { "Loading…" } else { "Load" }
+            }
             input {
                 r#type: "text",
                 autocomplete: "off",
                 spellcheck: "false",
-                "aria-label": "Game to import",
-                title: "A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. Enter imports it.",
+                "aria-label": "Game to load",
+                title: "A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. Enter loads it; Alt+Enter loads it in a new tab.",
+                onkeydown: move |event| {
+                    if event.key() == Key::Enter && event.modifiers().alt() {
+                        event.prevent_default();
+                        let text = source.read().trim().to_string();
+                        if text.is_empty() || *state.busy.peek() {
+                            return;
+                        }
+                        sent.set(Some(text.clone()));
+                        state.import_game_in(text, true);
+                    }
+                },
                 placeholder: "Enter a game ID, URL, or CGP",
                 value: "{source}",
                 oninput: move |event| {
@@ -242,11 +304,6 @@ fn ImportBox() -> Element {
                         gcg_error.set(None);
                     }
                 },
-            }
-            button {
-                r#type: "submit",
-                disabled: source.read().trim().is_empty() || busy,
-                if importing { "Importing…" } else { "Import" }
             }
             if let Some(error) = failed {
                 p { class: "import-error error", role: "alert", "{error}" }

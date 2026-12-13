@@ -19,10 +19,11 @@ The GUI's own: not MAGPIE settings.
 | Theme | — | Yes | Settings | Theme | Dark | Dark, light, or the system's. |
 | Who played each tile | — | Yes | Settings | Who played each tile | Not shown | A strip along the foot or the top, a corner tab, a tile color, or a ring. |
 | Premium square labels | — | Yes | Settings | Label premium squares (TW, DW, TL, DL) | on | |
-| Hiding the moves to come | — | Yes | Settings ▸ Appearance | Hide upcoming moves | off | |
+| Hiding the moves to come | — | Yes | Settings ▸ History | Hide upcoming moves | off | |
+| History scores | — | Yes | Settings ▸ History | Scores and running totals | Off | Each play's score and its player's total after it. |
 | Panel layout | — | Yes | Settings | Reset layout | Scores over History; Engine; Board over Rack; Unseen tiles over Notes | Panels are moved and resized in place, and the History and Engine tabs dragged into boxes of their own or together; Reset layout puts them back, each tab in a box of its own. A layout saved with the Analysis tab, now part of History, loses it; one saved before the unseen tiles and the note had panels of their own is replaced by the default. Which columns fold into rails on a narrow window isn't kept. |
-| History racks | — | Yes | Settings ▸ Appearance | Racks under the plays in the history | Off | Off, a play's rack shows on pointing at it. |
-| Text sizes | — | Yes | Settings | History text, Engine text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the tab shown. |
+| History racks | — | Yes | Settings ▸ History | Racks under the plays | Off | Off, a play's rack shows on pointing at it. |
+| Text sizes | — | Yes | Settings ▸ History, Settings ▸ Appearance | History text, Engine text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the tab shown. |
 | Unseen tiles | — | Yes | Settings | Unseen tiles | 100% | 70% to 200% of the unseen tiles' letters (20 px at 100%). |
 | Unseen tiles' font | — | Yes | Settings ▸ Appearance | Unseen tiles' font, Unseen tiles in bold | Monospaced, off | Monospaced, sans serif, serif, or the tiles' own letters. |
 | Unseen tiles' view | — | Yes | Settings ▸ Appearance | Unseen tiles show as | Letters | Letters written out (EEEEEEE), each letter with its count (E 7), or the whole tile set with the tiles seen greyed out. |
@@ -38,6 +39,7 @@ The GUI's own: not MAGPIE settings.
 | Heat map on the board | — | Yes | The Sim tab, with its settings | Heat map (a switch), Ply, Bingos, Colors | off, 1, off, navy to yellow | Colors the squares the selected play's rollouts put tiles on, from the low color to the high by how often against the hottest square, at a ply after the play (1, the reply), counting all plays or only bingos. The heat is laid over the square's own color at 75%, so premium squares stay a shade apart, and the TW, DW, TL and DL labels keep their size and place, in black or white to stay readable. |
 | A sim's iterations per play | — | Yes | Settings | Show each play's iterations | on | An It (iterations) column in the Sim tab's table. |
 | A sim's statistics per ply | — | Yes | Settings, and Show plies under the Sim tab's statistics | Plies shown in the table | 2 | How many plies the table shows (0: none), two columns a ply, headed P1S, P1B, ... (the full name on hover): the mean score and bingo chance of whoever moves then. |
+| Where a sim's plies show | — | Yes | Settings ▸ Simulation | Plies' statistics | In columns of their own | Or under the play clicked: a row under the play shown with every ply's mean score and bingo chance. |
 | Iterations a play when simming picked plays | — | Yes | The Sim tab's bar for picked plays | Sim to … iterations per play | 1000 | The picked plays are simmed in turn (`-sr rr`, with no stopping condition) until each has as many. |
 
 ## Annotation mode
@@ -223,13 +225,15 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
-| `-apegmaxbag` | 1 | Yes, as the GUI's own | Settings ▸ Analysis, and the History tab | Solve pre-endgames exactly up to (tiles in the bag) | 2 | Analyze game (in the History tab) sends each turn as its own sim, PEG or endgame request rather than running `analyze`, so it keeps this setting itself: 0 to 4. Settings saved when the default was 1 and still at 1 move to 2. |
+| `-apegmaxbag` | 1 | Yes, as the GUI's own | Settings ▸ Analysis | Solve pre-endgames exactly up to (tiles in the bag) | 2 | Analyze game (in the History tab) sends each turn as its own sim, PEG or endgame request rather than running `analyze`, so it keeps this setting itself: 0 to 4. Settings saved when the default was 1 and still at 1 move to 2. |
 | `-aegspread` | false | Yes, as the GUI's own | Settings ▸ Analysis | Grade endgames on | Win or loss | Exact spread sizes a mistake that keeps the result by the spread it costs. The GUI's endgame solve always finds the spread, so this changes the grading only, not the time. |
 | `-mistakes` | false | Yes, as the GUI's own | Settings ▸ Analysis | Size each mistake: small, medium, large | on | Macondo's scale: optimal, small, medium and large, and the mistake index. Off, each mistake is just a mistake. |
 | `-arlamcbag` | 14 | Yes, as the GUI's own | Settings ▸ Analysis | Deeper rollouts (RLAMC), Late game: tiles in the bag at most | Late game, 14 | The largest bag at which analyze simulates a turn with RLAMC, which the GUI turns on in its sim of such a turn. Off and Always are the GUI's own. RLAMC's own settings are Settings ▸ RLAMC's. |
 | Going to a turn with no analysis | — (the GUI's own) | Yes | Settings ▸ Analysis | On going to a turn with no analysis | Do nothing | Or generate moves, or simulate or solve. |
-| Analyze game's players | — (the GUI's own) | Yes | Settings ▸ Analysis, and the History tab | Whose moves | Both players | |
-| Analyze game's times | — (the GUI's own) | Yes | Settings ▸ Analysis, and the History tab's chips | Seconds a simulated turn without RLAMC, a simulated turn with RLAMC, a pre-endgame, an endgame | 10, 300, 600, 300 | An endgame's 0 is no limit. Settings from before these defaults keep their times but a pre-endgame's 60 and an endgame's 30, which become 600 and 300. |
+| Analyze game's players | — (the GUI's own) | Yes | The History tab's Analyze… | Both players, or a player's moves | — | Asked each time it starts. |
+| Analyze folder's players | — (the GUI's own) | Yes | Game ▸ Analyze folder… | Both, or a player's name | Both | Asked each time it starts. A game is skipped when its report beside the GCG was made with the same settings. |
+| Following Analyze game | — (the GUI's own) | Yes | Settings ▸ Analysis | Show each turn as it is analyzed | on | With the History and Engine tabs apart, the board goes to each turn as it is analyzed, and the Engine panel to its tab. |
+| Analyze game's times | — (the GUI's own) | Yes | Settings ▸ Analysis | Seconds a simulated turn without RLAMC, a simulated turn with RLAMC, a pre-endgame, an endgame | 10, 300, 600, 300 | An endgame's 0 is no limit. Settings from before these defaults keep their times but a pre-endgame's 60 and an endgame's 30, which become 600 and 300. |
 
 ## Autoplay options
 
@@ -279,5 +283,6 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | `-fgrequired` | true | No | — | — | — | For the command line. |
 | `-savesettings` | true | No | — | — | — | For the command line. |
 | `-fileversion` | 3 | No | — | — | — | For the command line. |
+| Game tabs in memory | — (the GUI's own) | Yes | Settings (desktop) | Game tabs whose analyses stay in memory | 3 | The game tabs shown last keep their turns' analyses in memory; the others' are read from disk as their turns are shown. |
 | Pausing while hidden | — (the GUI's own) | Yes | Settings (browser) | Pause analysis while this tab is hidden | on for phones | |
 | Update check | — (the GUI's own) | Yes | Settings (desktop) | Check for a new version at startup | on | |

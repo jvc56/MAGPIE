@@ -261,6 +261,7 @@ function installDock(report) {
       fold();
       fit();
       centerRack();
+      fitUnseen();
     }, FIT_DELAY_MS);
   }
   function watch(dock, area) {
@@ -349,6 +350,60 @@ function installDock(report) {
     if (rack.style.getPropertyValue("--rack-left") !== leftText) rack.style.setProperty("--rack-left", leftText);
     const rows = room >= ONE_ROW_ROOM ? "1" : "2";
     if (rack.dataset.rows !== rows) rack.dataset.rows = rows;
+  }
+
+  // The unseen tiles (components/side.rs) fit their panel: their letters
+  // and head scale by --unseen-scale, the largest that leaves the strip
+  // inside the panel's body (found by halving), at most 1 in a panel as
+  // tall as its content, and up to UNSEEN_MOST in one the user has sized
+  // (.shared), so a panel made smaller, or bigger, resizes its tiles. The
+  // strip is as tall as the whole bag's (its hidden sizer), so the scale
+  // stays put as tiles are played; its width is the tiles shown. Narrow screens scroll, at 1.
+  const UNSEEN_LEAST = 0.35, UNSEEN_MOST = 2.5, UNSEEN_STEPS = 8;
+  const unseenWatched = new WeakSet();
+  let unseenFrame = 0;
+  const unseenObserver = typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => {
+      cancelAnimationFrame(unseenFrame);
+      unseenFrame = requestAnimationFrame(fitUnseen);
+    })
+    : null;
+  function fitUnseen() {
+    const narrow = window.matchMedia("(max-width: 760px)").matches;
+    for (const strip of document.querySelectorAll(".unseen-strip")) {
+      const body = strip.closest(".dock-body");
+      const panel = strip.closest(".dock-panel");
+      if (!body || !panel) continue;
+      if (unseenObserver && !unseenWatched.has(body)) {
+        unseenWatched.add(body);
+        unseenObserver.observe(body);
+        const sizer = strip.querySelector(".unseen-sizer");
+        if (sizer) unseenObserver.observe(sizer);
+      }
+      // The whole bag's copy sets the height; the tiles shown, the width.
+      const shown = strip.querySelector(".unseen-shown") || strip;
+      const fits = (scale) => {
+        strip.style.setProperty("--unseen-scale", String(scale));
+        return strip.offsetHeight <= body.clientHeight + 1
+          && shown.scrollWidth <= shown.clientWidth + 1;
+      };
+      let scale = 1;
+      if (!narrow) {
+        const most = panel.classList.contains("shared") ? UNSEEN_MOST : 1;
+        if (fits(most)) {
+          scale = most;
+        } else {
+          let low = UNSEEN_LEAST, high = most;
+          for (let step = 0; step < UNSEEN_STEPS; step += 1) {
+            const middle = (low + high) / 2;
+            if (fits(middle)) low = middle;
+            else high = middle;
+          }
+          scale = low;
+        }
+      }
+      strip.style.setProperty("--unseen-scale", scale.toFixed(3));
+    }
   }
 
   // Narrow windows: when the board's column would be left less than

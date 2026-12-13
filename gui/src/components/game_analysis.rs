@@ -1,12 +1,12 @@
-//! The History tab's analysis (game_analysis.rs), at its foot: Analyze
-//! game, its progress and whose moves it grades, and each player's
+//! The History tab's analysis: at its foot, Analyze… (whose moves it
+//! grades chosen as it starts) or its progress, with links to the
+//! settings; in the history's own foot, under each player's column, their
 //! accuracy, marks and what their moves lost. The grades' marks are in the
-//! history's cells (history.rs), and Analyze game's settings in the chips
-//! under it (settings.rs, AnalysisChips). While it runs, the turn it is on
-//! shows in the Engine panel (game_analysis.rs).
+//! history's cells (history.rs). While it runs, the turn it is on shows in
+//! the Engine panel (game_analysis.rs).
 
 use crate::game_analysis::{Grade, TurnGrade};
-use crate::state::AppState;
+use crate::state::{AppState, Dialog, SettingsSection};
 use dioxus::prelude::*;
 
 /// A graded turn: whose move it was, and its grade.
@@ -35,25 +35,46 @@ impl AppState {
     }
 }
 
-/// The bar at the history's foot: Analyze game (or Stop, with its
-/// progress) and whose moves it grades; under it, each player's accuracy,
-/// marks and losses.
+/// The bar at the history's foot: Analyze…, which asks whose moves to
+/// grade, both players' or one's (or Stop, with its progress), and links
+/// to Settings ▸ Analysis and Settings ▸ History.
 #[component]
 pub fn AnalysisBar() -> Element {
     let state = use_context::<AppState>();
     let mut settings = state.settings;
+    let mut dialog = state.dialog;
+    let mut open = use_signal(|| false);
     let Some(record) = state.record.read().clone() else {
         return rsx! {};
     };
     let players = record.players.clone();
-    let review = *state.review.read();
+    // Analyze game in this tab, or in another, which this one waits for.
+    let here = state.reviewing_live();
+    let review = if here { *state.review.read() } else { None };
+    let elsewhere = state.review.read().is_some() && !here;
+    let review_tab = *state.review_tab.read();
     let playing = state.session().is_some();
     let has_moves = (0..record.event_count()).any(|at| record.played_move(at).is_some());
     let busy = *state.busy.read() || *state.thinking.read();
-    let player = settings.read().analysis_player;
     let seconds = settings.read().review_seconds;
-    let turns = state.graded_turns();
-    let failed = state.game_analysis.read().failed.len();
+    let failed = {
+        let queue = state.game_analysis.read();
+        if queue.tab == Some(state.game_tabs.read().live) {
+            queue.failed.len()
+        } else {
+            0
+        }
+    };
+    let shown = *open.read() && review.is_none();
+    // Both players', then each player's.
+    let choices: Vec<(Option<usize>, String)> = std::iter::once((None, "Both players".to_string()))
+        .chain(
+            players
+                .iter()
+                .enumerate()
+                .map(|(seat, name)| (Some(seat), name.clone())),
+        )
+        .collect();
     rsx! {
         div { class: "analysis-bar", role: "toolbar", "aria-label": "Game analysis",
             if let Some(progress) = review {
@@ -65,80 +86,144 @@ pub fn AnalysisBar() -> Element {
                 span { class: "muted small", role: "status",
                     "Analyzing {progress.done} of {progress.total}"
                 }
-            } else {
-                button {
-                    class: "primary",
-                    r#type: "button",
-                    disabled: playing || busy || !has_moves,
-                    title: "Analyze each turn with no analysis kept, and grade the move played: {seconds} s a simulated turn (Settings ▸ Analysis)",
-                    onclick: move |_| state.analyze_game(),
-                    "Analyze game"
+            } else if elsewhere {
+                span { class: "muted small", role: "status", "Analyze game is running in another tab." }
+                if let Some(tab) = review_tab {
+                    button {
+                        r#type: "button",
+                        onclick: move |_| state.switch_tab(tab),
+                        "Show it"
+                    }
                 }
-            }
-            select {
-                "aria-label": "Whose moves",
-                title: "Whose moves Analyze game grades",
-                disabled: review.is_some(),
-                onchange: move |event| settings.write().analysis_player = event.value().parse::<usize>().ok(),
-                option { value: "both", selected: player.is_none(), "Both players" }
-                for (seat, name) in players.iter().enumerate() {
-                    option { value: "{seat}", selected: player == Some(seat), "{name}" }
+            } else {
+                div {
+                    class: "menu",
+                    onkeydown: move |event| {
+                        if event.key() == Key::Escape {
+                            event.stop_propagation();
+                            open.set(false);
+                        }
+                    },
+                    if shown {
+                        div { class: "menu-scrim", onclick: move |_| open.set(false) }
+                    }
+                    button {
+                        class: "primary",
+                        r#type: "button",
+                        "aria-haspopup": "menu",
+                        "aria-expanded": shown,
+                        disabled: playing || busy || !has_moves,
+                        title: "Analyze each turn with no analysis kept, and grade the move played: both players' moves, or one's. {seconds} s a simulated turn (Settings ▸ Analysis)",
+                        onclick: move |_| {
+                            let was = *open.read();
+                            open.set(!was);
+                        },
+                        "Analyze…"
+                    }
+                    if shown {
+                        div {
+                            class: "menu-list up",
+                            role: "menu",
+                            "aria-label": "Whose moves to analyze",
+                            tabindex: "-1",
+                            onmounted: move |element| async move {
+                                let _ = element.data().set_focus(true).await;
+                            },
+                            for (seat, name) in choices {
+                                button {
+                                    key: "{name}",
+                                    role: "menuitem",
+                                    onclick: move |_| {
+                                        open.set(false);
+                                        settings.write().analysis_player = seat;
+                                        state.analyze_game();
+                                    },
+                                    span {
+                                        if seat.is_some() { "{name}'s moves" } else { "{name}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if failed > 0 {
                 span { class: "muted small", title: "Turns need their racks recorded", "{failed} not analyzed" }
             }
-        }
-        if !turns.is_empty() {
-            AnalysisSummary { players, turns }
+            span { class: "analysis-links",
+                button {
+                    class: "link-button",
+                    r#type: "button",
+                    "aria-haspopup": "dialog",
+                    title: "Analyze game's times, how it grades endgames, RLAMC and mistake sizes",
+                    onclick: move |_| dialog.set(Some(Dialog::Settings(SettingsSection::Analyze))),
+                    "Analysis settings"
+                }
+                button {
+                    class: "link-button",
+                    r#type: "button",
+                    "aria-haspopup": "dialog",
+                    title: "What the history shows of each move: scores, racks, upcoming moves",
+                    onclick: move |_| dialog.set(Some(Dialog::Settings(SettingsSection::History))),
+                    "History settings"
+                }
+            }
         }
     }
 }
 
-/// Each player's accuracy (the mean win % kept a turn), how many of each
-/// mark their moves have, with the mistake index when mistakes are sized,
-/// and what their moves lost in all: win %, equity, and equity adjusted
+/// The history's foot, once a turn is graded: under each player's column,
+/// their accuracy (the mean win % kept a turn), how many of each mark
+/// their moves have, with the mistake index when mistakes are sized, and
+/// what their moves lost in all: win %, equity, and equity adjusted
 /// (analyze.c's WPL, EqL and AEqL).
 #[component]
-fn AnalysisSummary(players: [String; 2], turns: Vec<GradedTurn>) -> Element {
+pub fn AnalysisFoot() -> Element {
     let state = use_context::<AppState>();
     let sized = state.settings.read().analysis_sized;
+    let turns = state.graded_turns();
+    if turns.is_empty() {
+        return rsx! {};
+    }
     rsx! {
-        div { class: "analysis-summary",
-            for (seat, name) in players.iter().enumerate() {
-                {
-                    let mine: Vec<&GradedTurn> = turns.iter().filter(|turn| turn.player == seat).collect();
-                    let summary = player_summary(&mine, sized);
-                    let losses = [
-                        ("W% lost", "Win % lost", summary.win_lost),
-                        ("Eq lost", "Equity lost", summary.equity_lost),
-                        ("Adj eq lost", "Adjusted equity lost: equity lost, or where the move kept more equity than the best but less win %, the win % lost at 2.26 points a percent", summary.adjusted_lost),
-                    ];
-                    rsx! {
-                        div { key: "{seat}", class: "analysis-player",
-                            div { class: "analysis-marks",
-                                span { class: "strong owner-text-{seat}", "{name}" }
-                                if let Some(accuracy) = summary.accuracy {
-                                    span { title: "Accuracy: the mean win % kept a turn, 100 less the mean win % lost", " {accuracy:.1}%" }
-                                }
-                                for (grade, count) in summary.counts.iter().copied() {
-                                    span { class: "analysis-count", title: "{grade.name()}: {count}",
-                                        span { class: "grade-mark {grade.class()}", "{grade.icon()}" }
-                                        "{count}"
+        tfoot { class: "analysis-foot",
+            tr {
+                td { class: "turn muted small", title: "Analyze game's summary of each player's moves", "Σ" }
+                for seat in 0..2 {
+                    {
+                        let mine: Vec<&GradedTurn> = turns.iter().filter(|turn| turn.player == seat).collect();
+                        let summary = player_summary(&mine, sized);
+                        let losses = [
+                            ("W% lost", "Win % lost", summary.win_lost),
+                            ("Eq lost", "Equity lost", summary.equity_lost),
+                            ("Adj eq lost", "Adjusted equity lost: equity lost, or where the move kept more equity than the best but less win %, the win % lost at 2.26 points a percent", summary.adjusted_lost),
+                        ];
+                        rsx! {
+                            td { key: "{seat}", class: "analysis-player",
+                                div { class: "analysis-marks",
+                                    if let Some(accuracy) = summary.accuracy {
+                                        span { class: "strong owner-text-{seat}", title: "Accuracy: the mean win % kept a turn, 100 less the mean win % lost", "{accuracy:.1}%" }
+                                    }
+                                    for (grade, count) in summary.counts.iter().copied() {
+                                        span { class: "analysis-count", title: "{grade.name()}: {count}",
+                                            span { class: "grade-mark {grade.class()}", "{grade.icon()}" }
+                                            "{count}"
+                                        }
+                                    }
+                                    if let Some(index) = summary.mistake_index {
+                                        span { class: "muted", title: "Mistake index: 0.2 a small mistake, 0.5 a medium one, 1 a large one", "MI {index:.1}" }
                                     }
                                 }
-                                if let Some(index) = summary.mistake_index {
-                                    span { class: "muted", title: "Mistake index: 0.2 a small mistake, 0.5 a medium one, 1 a large one", " MI {index:.1}" }
-                                }
-                            }
-                            div { class: "analysis-losses muted small",
-                                for (label, about, loss) in losses {
-                                    if let Some(loss) = loss {
-                                        span {
-                                            key: "{label}",
-                                            title: "{about}: {loss.total:.1} in all over {loss.turns} turns, {loss.mean():.2} a turn",
-                                            "{label} "
-                                            span { class: "num", "{loss.total:.1}" }
+                                div { class: "analysis-losses small",
+                                    for (label, about, loss) in losses {
+                                        if let Some(loss) = loss {
+                                            span {
+                                                key: "{label}",
+                                                class: "analysis-loss",
+                                                title: "{about}: {loss.total:.1} in all over {loss.turns} turns, {loss.mean():.2} a turn",
+                                                span { class: "muted", "{label}" }
+                                                span { class: "num", "{loss.total:.1}" }
+                                            }
                                         }
                                     }
                                 }

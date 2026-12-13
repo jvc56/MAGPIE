@@ -215,14 +215,28 @@ pub async fn load_records(store: &str) -> Vec<String> {
         .collect()
 }
 
-/// Saves a record in its store, as a file named for its key.
-pub fn save_record(store: &str, key: &str, text: &str) {
-    // FNV-1a: a stable file name for any key.
+/// The file a record is kept in: named for its key by FNV-1a, a stable
+/// name for any key.
+fn record_file(store: &str, key: &str) -> String {
     let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     });
-    save_text(&format!("{store}/{hash:016x}.json"), text);
+    format!("{store}/{hash:016x}.json")
 }
+
+/// Saves a record in its store, as a file named for its key.
+pub fn save_record(store: &str, key: &str, text: &str) {
+    save_text(&record_file(store, key), text);
+}
+
+/// Reads one record of a store, by its key, as it is needed.
+pub fn load_record(store: &str, key: &str) -> Option<String> {
+    load_text(&record_file(store, key))
+}
+
+/// Whether a store's records are read one at a time as they are needed
+/// (`load_record`), rather than all at once (`load_records`).
+pub const RECORDS_ON_DEMAND: bool = true;
 
 /// The data that ships with the app, read-only.
 fn installed_data_dir() -> Option<PathBuf> {
@@ -297,6 +311,41 @@ pub async fn save_text_file(
 /// Writes a text file saved before over again.
 pub fn write_text_file(path: &str, contents: &str) -> Result<(), String> {
     std::fs::write(path, contents).map_err(|error| format!("Couldn't save {path}: {error}"))
+}
+
+/// A file's text, by its path; `None` when it can't be read.
+pub fn read_file(path: &str) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
+/// The full paths of a folder's files with `extension` (any case), in name
+/// order; none when it can't be read.
+pub fn folder_files(folder: &str, extension: &str) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut files: Vec<String> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|each| each.to_string_lossy().eq_ignore_ascii_case(extension))
+        })
+        .map(|path| path.to_string_lossy().to_string())
+        .collect();
+    files.sort();
+    files
+}
+
+/// The full path of the file at `path`, when there is a file there.
+pub fn existing_file(path: &str) -> Option<String> {
+    let path = std::path::Path::new(path);
+    if !path.is_file() {
+        return None;
+    }
+    let full = std::fs::canonicalize(path).ok()?;
+    Some(full.to_string_lossy().to_string())
 }
 
 /// Where the folder files were last saved to is kept, under the root.

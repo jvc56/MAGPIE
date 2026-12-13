@@ -50,6 +50,10 @@ pub enum Dialog {
     /// A play forming a phony, being listed in Moves or committed: was it
     /// challenged off, or did it stay? Asked once for each play and turn.
     Phony(PhonyCommit),
+    /// Closing a game tab with changes not saved: its id and name.
+    CloseTab(crate::game_tabs::TabId, String),
+    /// A folder picked to analyze: whose moves (folder_run.rs).
+    AnalyzeFolder(crate::folder_run::FolderChoice),
 }
 
 /// A pre-endgame draw's line on the board: the play (`ucgi`), the line's
@@ -105,6 +109,8 @@ impl Dialog {
             Dialog::FollowWoogles => "Follow a Woogles game",
             Dialog::Positions(_) => "Choose a position",
             Dialog::Phony(_) => "A phony",
+            Dialog::CloseTab(..) => "Close the tab",
+            Dialog::AnalyzeFolder(_) => "Analyze a folder",
         }
     }
 }
@@ -115,6 +121,7 @@ impl Dialog {
 pub enum SettingsSection {
     #[default]
     Appearance,
+    History,
     GameSetup,
     LookupTables,
     MoveGeneration,
@@ -130,8 +137,9 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 13] = [
+    pub const ALL: [SettingsSection; 14] = [
         SettingsSection::Appearance,
+        SettingsSection::History,
         SettingsSection::GameSetup,
         SettingsSection::LookupTables,
         SettingsSection::MoveGeneration,
@@ -149,6 +157,7 @@ impl SettingsSection {
     pub fn name(self) -> &'static str {
         match self {
             SettingsSection::Appearance => "Appearance",
+            SettingsSection::History => "History",
             SettingsSection::GameSetup => "Game setup",
             SettingsSection::LookupTables => "Lookup tables",
             SettingsSection::MoveGeneration => "Move generation",
@@ -169,6 +178,9 @@ impl SettingsSection {
         match self {
             SettingsSection::Appearance => {
                 "How the board, its tiles and colors look, and the panels' text and layout."
+            }
+            SettingsSection::History => {
+                "What the game's history shows of each move, and its text's size."
             }
             SettingsSection::GameSetup => "What a new game starts with.",
             SettingsSection::LookupTables => {
@@ -331,6 +343,9 @@ pub struct SimStatus {
     /// The challenge bonuses and challenged-off phonies a sim's plays were
     /// simmed with: when the Moves tab's marks differ, the sim is stale.
     pub adjustments: Vec<SimAdjustment>,
+    /// A sim stopped by leaving its game tab, which Continue carries on.
+    #[serde(skip)]
+    pub left_paused: bool,
 }
 
 /// The color theme (D39).
@@ -463,6 +478,13 @@ pub struct Settings {
     pub analysis_rlamc: crate::game_analysis::AnalysisRlamc,
     pub analysis_rlamc_bag: u32,
     pub analysis_sized: bool,
+    /// Whether Analyze game goes to each turn as it reaches it, showing its
+    /// analysis in the Engine panel, while the history and Engine panels
+    /// are apart and you haven't gone elsewhere.
+    pub analysis_follow: bool,
+    /// How many game tabs, the ones shown last, keep their analyses in
+    /// memory; the others' are read from disk as their turns are shown.
+    pub tabs_in_memory: u32,
     pub players: [String; 2],
     /// Whether empty premium squares say TW, DW, TL and DL, or show only
     /// their color.
@@ -493,6 +515,8 @@ pub struct Settings {
     pub column_spacing: u32,
     /// Whether the history shows each play's rack under it.
     pub history_racks: bool,
+    /// Whether the history shows each play's score and the running total.
+    pub history_scores: bool,
     /// The size of the History tab's text, in percent.
     pub history_text_size: u32,
     /// The size of the Engine tab's text, in percent.
@@ -554,6 +578,9 @@ pub struct Settings {
     pub show_iterations: bool,
     #[serde(deserialize_with = "plies_shown")]
     pub show_plies: u32,
+    /// Whether a sim's plies show under the play shown, on clicking it,
+    /// rather than in columns of their own.
+    pub plies_on_click: bool,
     /// The iterations each play picked in a sim is simmed to (the bar
     /// above a sim's status).
     pub sim_to_iterations: u64,
@@ -811,6 +838,8 @@ impl Default for Settings {
             analysis_rlamc: crate::game_analysis::AnalysisRlamc::Late,
             analysis_rlamc_bag: 14,
             analysis_sized: true,
+            analysis_follow: true,
+            tabs_in_memory: 3,
             players: ["Player 1".into(), "Player 2".into()],
             premium_labels: true,
             tile_owner: TileOwner::None,
@@ -822,6 +851,7 @@ impl Default for Settings {
             layout: crate::layout::Layout::default(),
             column_spacing: DEFAULT_COLUMN_SPACING,
             history_racks: false,
+            history_scores: false,
             history_text_size: 100,
             engine_text_size: 100,
             unseen_text_size: 100,
@@ -851,6 +881,7 @@ impl Default for Settings {
             sim_cutoff: 0.005,
             show_iterations: true,
             show_plies: 2,
+            plies_on_click: false,
             sim_to_iterations: 1000,
             sim_rlamc: false,
             rlamc_depth: 1,
@@ -1266,6 +1297,12 @@ pub struct AppState {
     /// The keys of the analyses run since the app started, which the
     /// history grades turns by; analyses kept from earlier runs don't.
     pub ran_analyses: Signal<std::collections::HashSet<String>>,
+    /// The grades of the game shown from its kept report (report.rs), by
+    /// event: an analysis made before, by the engine or an earlier run.
+    pub report_grades: Signal<std::collections::HashMap<usize, crate::game_analysis::TurnGrade>>,
+    /// The folders being analyzed, or analyzed, whose Summary tabs are open
+    /// (folder_run.rs).
+    pub folder_runs: Signal<Vec<crate::folder_run::FolderRun>>,
     /// Racks typed at turns whose rack isn't recorded (the turn to play),
     /// by `position_key`, for coming back to them.
     pub typed_racks: Signal<std::collections::HashMap<String, String>>,
@@ -1344,6 +1381,9 @@ pub struct AppState {
     /// The woogles.io game followed, if any, and the lobby (live.rs).
     pub live: Signal<crate::live::LiveStatus>,
     pub live_follow: Signal<Option<std::rc::Rc<crate::platform::woogles::FollowHandle>>>,
+    /// The game tabs (game_tabs.rs), and the one Analyze game runs in.
+    pub game_tabs: Signal<crate::game_tabs::GameTabs>,
+    pub review_tab: Signal<Option<crate::game_tabs::TabId>>,
 }
 
 /// The most moves a list holds (the Plays setting's most).
@@ -1426,9 +1466,13 @@ impl AppState {
             annotation: Signal::new(Default::default()),
             live: Signal::new(Default::default()),
             live_follow: Signal::new(None),
+            game_tabs: Signal::new(Default::default()),
+            review_tab: Signal::new(None),
             peg_resumable: Signal::new(None),
             saved: Signal::new(std::collections::HashMap::new()),
             ran_analyses: Signal::new(std::collections::HashSet::new()),
+            report_grades: Signal::new(std::collections::HashMap::new()),
+            folder_runs: Signal::new(Vec::new()),
             review: Signal::new(None),
             game_analysis: Signal::new(Default::default()),
             review_handle: Signal::new(None),
@@ -1591,6 +1635,7 @@ impl AppState {
     pub(crate) fn show_record_fresh(mut self, record: GameRecord, cursor: usize) {
         self.start_owners.set(None);
         self.saved_path.set(None);
+        self.report_grades.write().clear();
         self.set_record(record, cursor);
         let shown = self.record.peek().clone();
         self.saved_game.set(shown);
@@ -1679,8 +1724,16 @@ impl AppState {
         });
     }
 
-    pub fn new_game(mut self) {
+    pub fn new_game(self) {
+        self.new_game_in(false);
+    }
+
+    /// Starts a new game, in a new tab or in place of the one shown.
+    pub fn new_game_in(mut self, new_tab: bool) {
         let Some(engine) = self.engine() else { return };
+        if new_tab && !self.new_game_tab() {
+            return;
+        }
         let settings = self.settings.read().clone();
         if settings.against_magpie {
             self.start_play();
@@ -1750,7 +1803,12 @@ impl AppState {
     /// or woogles.io game id or link, a GCG's link, or a file (desktop: the
     /// web engine makes no downloads), then opens it as Open GCG does. A
     /// pasted CGP opens as it is.
-    pub fn import_game(mut self, source: String) {
+    pub fn import_game(self, source: String) {
+        self.import_game_in(source, false);
+    }
+
+    /// Imports a game, into a new tab or in place of the one shown.
+    pub fn import_game_in(mut self, source: String, new_tab: bool) {
         let source = source.trim().to_string();
         if source.is_empty() {
             return;
@@ -1763,7 +1821,7 @@ impl AppState {
                 ));
                 return;
             }
-            self.open_gcg(source, "pasted".into());
+            self.open_gcg_in(source, "pasted".into(), new_tab);
             return;
         }
         let Some(engine) = self.engine() else {
@@ -1781,7 +1839,7 @@ impl AppState {
             match fetched {
                 Ok(text) => {
                     self.log_gcg("import.fetched", serde_json::json!({ "bytes": text.len() }));
-                    self.open_gcg(text, source);
+                    self.open_gcg_in(text, source, new_tab);
                 }
                 Err(error) => {
                     self.log_gcg(
@@ -1797,7 +1855,13 @@ impl AppState {
 
     /// Opens a game from its GCG text, from `source` (a file's name, or
     /// pasted), logging each step (diagnostics.rs).
-    pub fn open_gcg(mut self, text: String, source: String) {
+    pub fn open_gcg(self, text: String, source: String) {
+        self.open_gcg_in(text, source, false);
+    }
+
+    /// Opens a game from its GCG text, into a new tab or in place of the
+    /// one shown.
+    pub fn open_gcg_in(mut self, text: String, source: String, new_tab: bool) {
         // Several CGPs, one a line: choose which to open.
         let positions = crate::editor::cgp_lines(&text);
         if positions.len() > 1 {
@@ -1868,9 +1932,18 @@ impl AppState {
                             "elapsedMs": elapsed(),
                         }),
                     );
+                    if new_tab {
+                        self.new_game_tab_now();
+                    }
                     self.play.set(None);
                     let end = record.event_count();
                     self.show_new_record(record, end);
+                    // A game read from a file on disk is that file's: Save
+                    // writes to it, and its analysis report is beside it.
+                    if let Some(path) = crate::platform::existing_file(&source) {
+                        self.saved_path.set(Some(path));
+                    }
+                    self.load_report_grades();
                     self.dialog.set(None);
                 }
                 Err(error) => {

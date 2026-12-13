@@ -45,8 +45,8 @@ edges, their panels' names written down them; a name slides its column out
 over the board (Escape or a click elsewhere puts it back), and Keep open
 unfolds it, making the board smaller, until Fold, or a window wide enough for
 it. The History and Engine tabs each have a
-text size of their own (Settings ▸ Appearance, or Ctrl+=, Ctrl+− and Ctrl+0
-for the tab picked last). Settings ▸ Appearance ▸ Column spacing sets the space
+text size of their own (Settings ▸ History and Settings ▸ Appearance, or
+Ctrl+=, Ctrl+− and Ctrl+0 for the tab picked last). Settings ▸ Appearance ▸ Column spacing sets the space
 between the columns of the Moves, Sim, Infer and PEG tables, and Unseen
 tiles the size of the unseen tiles' letters. The unseen tiles have a panel
 of their own, with their total, how many are in the bag, and the vowels,
@@ -54,7 +54,9 @@ consonants and blanks among them: in a narrow panel three short lines,
 "15 unseen", "8 in bag" and "5 V · 9 C · 1 ?" (the words in full on hover),
 over a letter a line; in a panel 420 pixels wide or more, the words in one
 line over the letters running across. The panel is sized for the whole
-bag, so it keeps one size all game long. Unseen tiles show as says how: the letters written
+bag, so it keeps one size all game long, and its letters shrink to fit a
+panel too small for them (as when the Notes panel under it is made
+taller); a panel you have resized also grows them to fill it. Unseen tiles show as says how: the letters written
 out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
 the tiles seen greyed out. The rack has four buttons either side: Start,
 Back, Shuffle and Return tiles, then Type the rack, Random rack, Forward
@@ -63,7 +65,8 @@ centered on the board's squares, not their row numbers, sliding off their
 middle only when the panel has no room to
 center it; anywhere else it is centered in its panel. The rack and its
 buttons grow to fill the room they have, going to two rows (Start, Back,
-Forward and End under the rack) when it is under 700 px wide, and the score boxes fill theirs once it is resized,
+Forward and End under the rack) when it is under 700 px wide. The two
+score boxes stay side by side however narrow their panel, and fill it once it is resized,
 their names and scores growing and shrinking with it. The round ⇄ button
 between them swaps the players' names, the moves staying where they are
 (not in a game against MAGPIE, which keeps its seats). Help ▸ Keyboard shortcuts lists the
@@ -77,24 +80,26 @@ with links to MAGPIE on GitHub and to this README.
 
 There are two tabs, each in a box of its own until dragged together:
 History, the game's moves and its analysis; and Engine, the analyses of the
-turn shown. Analyze game (in the bar at the history's foot) analyzes each
-turn of the players picked beside it (both, or one) that has a recorded
-rack and no analysis kept, each at its own position, and the turns can be
+turn shown. Analyze… (in the bar at the history's foot) asks whose moves to
+analyze, both players' or one's, and analyzes each of their turns that has
+a recorded rack and no analysis kept, each at its own position, and the turns can be
 visited meanwhile. A turn with tiles in the bag is simulated, with RLAMC
 late in the game, and one with the bag empty solved; a pre-endgame is
 solved exactly with up to 2 tiles in the bag, and simulated with more, as
-Settings ▸ Analysis sets (the chips under the bar have the times and how
-far pre-endgames are solved; More opens the rest). While the turn shown is
+Settings ▸ Analysis sets (Analysis settings, in the bar, opens it, and
+History settings opens Settings ▸ History). While the turn shown is
 the one being analyzed, its sim, PEG or endgame runs in the Engine panel as
 any analysis does (with a dot on its tab), Stop there stopping Analyze
 game; the other tabs say they wait for it, with Show and Stop analysis.
 With History and Engine in boxes of their own, the board goes to each turn
 as its analysis starts and the Engine panel to its tab, for as long as the
-turn shown is left on the turn analyzed last; with the two in one box, the
-turn shown stays. Beside
+turn shown is left on the turn analyzed last; with the two in one box, or
+Settings ▸ Analysis ▸ Show each turn as it is analyzed off, the turn shown
+stays. Beside
 each move in the history a hollow dot marks it waiting, a spinner while it
 is analyzed, then its mark (a turn's grade shows once an analysis of it
-has run since the app started: Analyze game or the turn's own). Moves are
+has run since the app started: Analyze game or the turn's own, or a report
+of the game's analysis, below, beside its file). Moves are
 graded on Macondo's scale, against the best move found, as the command
 line's `analyze -mistakes true` grades them: optimal under 0.25% win lost
 (unmarked), ?! a small mistake (up to 3%), ? a medium one (up to 7%) and
@@ -107,14 +112,57 @@ points). A move that sims best though it was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
 leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
 every mistake is just ? a mistake. Pointing at a mark says what was lost
-and the best move. Under the bar, each player has their accuracy (the mean
-win % kept a turn), how many of each mark their moves have, and their
-mistake index (0.2 a small mistake, 0.5 a medium one, 1 a large one), and
-on the line under, what their moves lost in all, as the command line's
+and the best move. In the history's foot, under their column, each player
+has their accuracy (the mean win % kept a turn), how many of each mark
+their moves have, and their mistake index (0.2 a small mistake, 0.5 a
+medium one, 1 a large one), and under those, what their moves lost in all, as the command line's
 `analyze` reports it: W% lost, Eq lost, and Adj eq lost (equity lost, or
 where a move kept more equity than the best but less win %, the win % it
 lost at 2.26 points a percent); pointing at one gives the turns it covers
 and its mean a turn.
+
+Analyze game also writes a report of its analysis: one JSON file per game,
+`game.analysis.json` beside `game.gcg` (a game never saved goes to the
+app's data folder instead), with each turn analyzed (its rack, kind,
+grade, what it lost, and the best 30 plays found and the move played) and
+each player's totals. The command line's `analyze` of a directory writes
+the same file. Opening a GCG with a report beside it grades its history
+from the report, with nothing run. A report names the settings it was made
+with; the GUI's and the command line's differ, so each analyzes a game the
+other reported on again rather than mixing the two.
+
+Each game is in a tab of its own in the top bar, as a browser's pages are,
+named for its players (pointing at it gives the file, the lexicon and the
+turn). Game ▸ New game in new tab… (Ctrl+Shift+N) and Open GCG in new tab…
+(Ctrl+Shift+O) open one, as do Ctrl+click on Load and the + at the strip's
+end; Ctrl+W closes the tab shown (asking first when its game has changes not
+saved), and Ctrl+Tab and Ctrl+Shift+Tab go through them. Tabs shrink as
+there are more of them, then the strip's ⌄ lists every tab. Going to
+another tab pauses a running sim, which Continue carries on on return; any
+other analysis stops, keeping what it found. Analyze game goes on in its
+own tab. The tabs come back when the app starts again, each game imported
+again when its tab is first shown. The tabs shown last (3, Settings ▸
+Game tabs whose analyses stay in memory) keep their analyses in memory;
+the others' are read back from disk as their turns are shown, a sim's best
+30 plays and the move played.
+
+Game ▸ Analyze folder… (desktop) analyzes every GCG in a folder, one game at
+a time, as Analyze game does. Its dialog takes the folder (typed, or
+Choose…) and lists the players its games name, with how many games each is
+in: Both analyzes both players of each game; a name analyzes that player's
+moves only, skipping the games they aren't in. Each game opens in a tab
+grouped under the run's Summary tab, and its report goes beside its GCG; a
+game whose report was made with the same settings isn't analyzed again.
+The Summary tab follows the run: each player's games, turns, accuracy (the
+share of their graded turns that weren't mistakes) and a bar for it game by
+game, what they lost a turn, their mistakes by size and their mistake index
+a game; a row per game; and the biggest mistakes, worst first. A game's row
+opens its tab, and a mistake's opens the game at that turn, at its
+analysis. Copy as text and Copy as CSV copy the summary; Stop stops the run,
+and the game being analyzed with it. Names are as the GCGs write them. One
+analysis runs at a time, so analyzing in another tab meanwhile interrupts
+the turn the run is analyzing. A Summary tab isn't kept when the app
+closes; its games' tabs are.
 
 The Engine tab has a tab for each analysis (Moves, Sim, Infer, Threats,
 and Endgame or PEG), each with its own results and its most used settings;
@@ -203,13 +251,15 @@ Macondo's `#note #unsuccessful-challenge` in the GCG, shown in the history
 as "lost turn". The Notes panel, under the unseen tiles, keeps a note on
 the move at the cursor (or the last move) in the game's GCG, saved as it is
 typed. With no moves, as for a position opened from a CGP, the History tab
-says so instead. Settings ▸ Appearance ▸ Hide upcoming moves hides the moves
-after the position shown. A move with a note has a bubble beside it that shows the note when
+says so instead. Settings ▸ History has what the history shows: each play's
+score and the running totals (off at first), the racks under the plays
+(off), and Hide upcoming moves, which hides the moves after the position
+shown. A move with a note has a bubble beside it that shows the note when
 pointed at, and the two players can't share a name; the
 dice beside the rack (Ctrl+R) draws a random rack from the tiles not on the
-board. The Import box in the top row, right of Help, loads a game as the
+board. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
-link, a GCG's link, or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position. A file or paste of several CGPs, one a line (in the Import box as a file's path, or in Game ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
+link, a GCG's link, or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in Game ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search, and the Sim tab turns it
@@ -298,8 +348,8 @@ statistics and a picture of the board (board.png at first; a name ending
 a look of its own, set under Board image. Every few seconds (2 at first)
 the analysis file gets what the engine is working on: the best plays of
 the sim, pre-endgame or endgame running, else of the one shown. The Lexicons window
-lists the lexica by language, the newest editions first and older ones
-folded away under them. A lexicon not yet downloaded has its download
+lists the lexica by language, the newest editions first and the older ones
+after them. A lexicon not yet downloaded has its download
 button and size; a downloaded one has four badges: Word map, Rack info,
 Book and Defs. A badge is green when its file is there, a dashed button
 that builds, downloads or imports it when not, amber when out of date,

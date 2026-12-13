@@ -418,77 +418,6 @@ fn CheckSetting(
     }
 }
 
-/// Analyze game's settings under the History tab's moves, as chips, as
-/// the Engine tabs have theirs: the time for each kind of turn and how far
-/// pre-endgames are solved exactly. More opens Settings ▸ Analysis for the
-/// rest.
-#[component]
-pub fn AnalysisChips() -> Element {
-    let state = use_context::<AppState>();
-    let mut dialog = state.dialog;
-    let mut settings = state.settings;
-    let current = settings.read().clone();
-    rsx! {
-        div { class: "setting-chips", role: "group", "aria-label": "Analysis settings",
-            ValueChip {
-                name: "Simulated turns",
-                title: "Analyze game's time for each simulated turn, in seconds",
-                value: current.review_seconds as f64,
-                unit: ("s a sim", "s a sim"),
-                min: 1.0,
-                max: 3600.0,
-                onset: move |seconds: f64| settings.write().review_seconds = seconds as u64,
-            }
-            ValueChip {
-                name: "Simulated turns with RLAMC",
-                title: "Analyze game's time for each simulated turn that uses RLAMC (Settings ▸ Analysis says when), in seconds",
-                value: current.analysis_rlamc_seconds as f64,
-                unit: ("s an RLAMC sim", "s an RLAMC sim"),
-                min: 1.0,
-                max: 86400.0,
-                onset: move |seconds: f64| settings.write().analysis_rlamc_seconds = seconds as u64,
-            }
-            ValueChip {
-                name: "Pre-endgames",
-                title: "Analyze game's time for each pre-endgame it solves exactly, in seconds",
-                value: current.analysis_peg_seconds as f64,
-                unit: ("s a pre-endgame", "s a pre-endgame"),
-                min: 1.0,
-                max: 86400.0,
-                onset: move |seconds: f64| settings.write().analysis_peg_seconds = seconds as u64,
-            }
-            ValueChip {
-                name: "Endgames",
-                title: "Analyze game's time for each endgame, with the bag empty, in seconds; 0: no limit",
-                value: current.analysis_endgame_seconds as f64,
-                unit: ("s an endgame", "s an endgame"),
-                zero: ("No", "endgame limit"),
-                min: 0.0,
-                max: 86400.0,
-                onset: move |seconds: f64| settings.write().analysis_endgame_seconds = seconds as u64,
-            }
-            ValueChip {
-                name: "Solve pre-endgames exactly",
-                title: "Solve pre-endgames exactly with up to this many tiles in the bag; bigger bags are simulated. Each tile more makes a solve slower, up to its time; 0 simulates them all",
-                value: current.analysis_peg_max_bag as f64,
-                unit: ("in bag solved", "in bag solved"),
-                zero: ("None", "solved"),
-                min: 0.0,
-                max: crate::game_analysis::PEG_MAX_BAG as f64,
-                onset: move |tiles: f64| settings.write().analysis_peg_max_bag = tiles as u32,
-            }
-            button {
-                class: "more-settings",
-                r#type: "button",
-                "aria-haspopup": "dialog",
-                title: "Every Analysis setting, in the Settings window: endgame grading, RLAMC and mistake sizes",
-                onclick: move |_| dialog.set(Some(Dialog::Settings(SettingsSection::Analyze))),
-                "More"
-            }
-        }
-    }
-}
-
 /// The Settings window: its sections down the left, and the settings of
 /// the one chosen beside them.
 #[component]
@@ -533,6 +462,7 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
     let current = settings.read().clone();
     match section {
         SettingsSection::Appearance => appearance_settings(state, &current),
+        SettingsSection::History => history_settings(state, &current),
         SettingsSection::GameSetup => game_settings(state, &current),
         SettingsSection::LookupTables => lookup_settings(state, &current),
         SettingsSection::MoveGeneration => rsx! {
@@ -695,17 +625,6 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             checked: current.premium_labels,
             onchange: move |checked| settings.write().premium_labels = checked,
         }
-        CheckSetting {
-            label: "Hide upcoming moves",
-            title: "Hide the moves after the position shown, and the racks after them",
-            checked: current.hide_spoilers,
-            onchange: move |checked| {
-                settings.write().hide_spoilers = checked;
-                // The turn's analysis is kept apart with spoilers hidden.
-                let at = *state.cursor.read();
-                state.go_to(at);
-            },
-        }
         h4 { class: "settings-subhead", "Tiles" }
         label { class: "setting-row",
             span { class: "setting-label", "Tiles:" }
@@ -793,36 +712,7 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             "Default colors"
         }
         h4 { class: "settings-subhead", "Text and panels" }
-        for (tab, name) in [
-            (Tab::History, "History text"),
-            (Tab::Engine, "Engine text"),
-        ]
-        {
-            label { class: "setting-row", key: "{name}",
-                span { class: "setting-label", "{name}:" }
-                select {
-                    title: "Ctrl+= and Ctrl+− change the size of the tab shown, Ctrl+0 puts it back",
-                    onchange: move |event| {
-                        if let Ok(size) = event.value().parse::<u32>() {
-                            settings.write().set_text_size(tab, size);
-                        }
-                    },
-                    for size in (PANEL_TEXT_SIZES.0..=PANEL_TEXT_SIZES.1).step_by(10) {
-                        option {
-                            value: "{size}",
-                            selected: size == current.text_size(tab),
-                            if size == 100 { "100% (normal)" } else { "{size}%" }
-                        }
-                    }
-                }
-            }
-        }
-        CheckSetting {
-            label: "Racks under the plays in the history",
-            title: "Each play's rack on a line under it; off, the history is more compact, and a play's rack shows on pointing at it",
-            checked: current.history_racks,
-            onchange: move |checked| settings.write().history_racks = checked,
-        }
+        {text_size_select(settings, current, Tab::Engine, "Engine text")}
         label { class: "setting-row",
             span { class: "setting-label", "Unseen tiles show as:" }
             select {
@@ -910,6 +800,67 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             title: "The panels back where they were at first, at their first sizes",
             onclick: move |_| settings.write().layout = crate::layout::Layout::default(),
             "Reset layout"
+        }
+    }
+}
+
+/// A panel's text size, as a row of its own.
+fn text_size_select(
+    mut settings: Signal<Settings>,
+    current: &Settings,
+    tab: Tab,
+    name: &str,
+) -> Element {
+    let shown = current.text_size(tab);
+    rsx! {
+        label { class: "setting-row",
+            span { class: "setting-label", "{name}:" }
+            select {
+                title: "Ctrl+= and Ctrl+− change the size of the tab shown, Ctrl+0 puts it back",
+                onchange: move |event| {
+                    if let Ok(size) = event.value().parse::<u32>() {
+                        settings.write().set_text_size(tab, size);
+                    }
+                },
+                for size in (PANEL_TEXT_SIZES.0..=PANEL_TEXT_SIZES.1).step_by(10) {
+                    option {
+                        value: "{size}",
+                        selected: size == shown,
+                        if size == 100 { "100% (normal)" } else { "{size}%" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Settings ▸ History: what the history shows of each move.
+fn history_settings(state: AppState, current: &Settings) -> Element {
+    let mut settings = state.settings;
+    rsx! {
+        {text_size_select(settings, current, Tab::History, "History text")}
+        CheckSetting {
+            label: "Scores and running totals",
+            title: "Each play's score, and each player's total after it, beside the play",
+            checked: current.history_scores,
+            onchange: move |checked| settings.write().history_scores = checked,
+        }
+        CheckSetting {
+            label: "Racks under the plays",
+            title: "Each play's rack on a line under it; off, the history is more compact, and a play's rack shows on pointing at it",
+            checked: current.history_racks,
+            onchange: move |checked| settings.write().history_racks = checked,
+        }
+        CheckSetting {
+            label: "Hide upcoming moves",
+            title: "Hide the moves after the position shown, and the racks after them",
+            checked: current.hide_spoilers,
+            onchange: move |checked| {
+                settings.write().hide_spoilers = checked;
+                // The turn's analysis is kept apart with spoilers hidden.
+                let at = *state.cursor.read();
+                state.go_to(at);
+            },
         }
     }
 }
@@ -1010,7 +961,6 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
 }
 
 fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
-    let players = current.players.clone();
     let rlamc_bag = current.analysis_rlamc_bag;
     let rlamc_modes: Vec<(AnalysisRlamc, String)> = AnalysisRlamc::ALL
         .into_iter()
@@ -1041,16 +991,11 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             }
         }
         h4 { class: "settings-subhead", "Analyze game" }
-        label { class: "setting-row",
-            span { class: "setting-label", title: "Whose moves Analyze game grades", "Whose moves:" }
-            select {
-                title: "Whose moves Analyze game grades",
-                onchange: move |event| settings.write().analysis_player = event.value().parse::<usize>().ok(),
-                option { value: "both", selected: current.analysis_player.is_none(), "Both players" }
-                for (seat, name) in players.iter().enumerate() {
-                    option { value: "{seat}", selected: current.analysis_player == Some(seat), "{name}" }
-                }
-            }
+        CheckSetting {
+            label: "Show each turn as it is analyzed",
+            title: "Go to each turn as Analyze game reaches it, with its sim or solve in the Engine panel, while the history and Engine panels are apart and you stay on the turn it last showed. Off, the board stays where you leave it",
+            checked: current.analysis_follow,
+            onchange: move |on| settings.write().analysis_follow = on,
         }
         NumberSetting {
             label: "Seconds a simulated turn",
@@ -1141,6 +1086,16 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
         .max(automatic)
         .max(current.threads);
     rsx! {
+        if crate::platform::RECORDS_ON_DEMAND {
+            NumberSetting {
+                label: "Game tabs whose analyses stay in memory",
+                title: "The game tabs shown last keep their turns' analyses in memory, so going back to them is instant; the other tabs' are read from disk as their turns are shown",
+                value: current.tabs_in_memory as f64,
+                min: 1.0,
+                max: 50.0,
+                onchange: move |tabs: f64| settings.write().tabs_in_memory = tabs as u32,
+            }
+        }
         label { class: "setting-row",
             span { class: "setting-label", "Threads:" }
             select {
@@ -1840,6 +1795,14 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             min: 0.0,
             max: 10.0,
             onchange: move |plies: f64| settings.write().show_plies = plies as u32,
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "Each ply's mean score and bingo chance, for whoever moves then", "Plies' statistics:" }
+            select {
+                onchange: move |event| settings.write().plies_on_click = event.value() == "click",
+                option { value: "columns", selected: !current.plies_on_click, "In columns of their own" }
+                option { value: "click", selected: current.plies_on_click, "Under the play clicked" }
+            }
         }
     }
 }

@@ -61,6 +61,12 @@ typedef struct AnalyzeArgs {
   AnalyzeSimSettings rlamc_sim;
   AnalyzeSimSettings rlamc_off_sim;
   const char *config_settings_str; // non-owning; set by caller, freed by caller
+  // Where to write the machine-readable report (<game>.analysis.json), or
+  // NULL for none; non-owning. settings_fingerprint (non-owning) is the
+  // analysis settings it records, which a later run compares with its own to
+  // know whether the report can be reused.
+  const char *json_path;
+  const char *settings_fingerprint;
 } AnalyzeArgs;
 
 AnalyzeCtx *analyze_ctx_create(void);
@@ -72,5 +78,37 @@ void analyze_ctx_destroy(AnalyzeCtx *ctx);
 // preserves internal allocations for efficiency.
 void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
                   ErrorStack *error_stack);
+
+enum {
+  // The version of the .analysis.json format analyze_game writes. A report
+  // of another version is never reused.
+  ANALYSIS_JSON_VERSION = 1,
+  // The most plays a sim or static turn lists in the .analysis.json report,
+  // besides the play made when it ranks lower.
+  ANALYSIS_JSON_MAX_PLAYS = 30,
+};
+
+// One player's totals over the turns of theirs a report analyzed: the losses
+// (each turn's clamped to >= 0) and how many turns were each size of mistake.
+typedef struct AnalyzePlayerTotals {
+  int turn_count;
+  double win_pct_lost;
+  double equity_lost;
+  double adjusted_equity_lost;
+  int small_mistakes;
+  int medium_mistakes;
+  int large_mistakes;
+  double mistake_index;
+} AnalyzePlayerTotals;
+
+// Reads a .analysis.json report's per-player totals when the report can be
+// reused: it is of ANALYSIS_JSON_VERSION, complete, made with
+// settings_fingerprint, and covers every player analyze_players asks for.
+// Then fills totals[player_idx] for those players and returns true;
+// otherwise returns false and leaves totals untouched.
+bool analysis_json_read_totals(const char *json_text,
+                               const char *settings_fingerprint,
+                               const bool analyze_players[2],
+                               AnalyzePlayerTotals totals[2]);
 
 #endif

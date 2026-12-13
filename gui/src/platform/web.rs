@@ -110,6 +110,21 @@ pub async fn save_text_file(
     Ok(None)
 }
 
+/// The web reads no file by its path.
+pub fn read_file(_: &str) -> Option<String> {
+    None
+}
+
+/// The web has no folders to read.
+pub fn folder_files(_: &str, _: &str) -> Vec<String> {
+    Vec::new()
+}
+
+/// The web has no files by path.
+pub fn existing_file(_: &str) -> Option<String> {
+    None
+}
+
 /// The web saves no file to write over again.
 pub fn write_text_file(_: &str, _: &str) -> Result<(), String> {
     Err("Saving over a file needs the desktop app.".into())
@@ -151,6 +166,15 @@ pub async fn load_records(store: &str) -> Vec<String> {
     }
     eval.recv::<Vec<String>>().await.unwrap_or_default()
 }
+
+/// IndexedDB reads only asynchronously, so a store's records are read all
+/// at once (`load_records`) rather than one at a time.
+pub fn load_record(_store: &str, _key: &str) -> Option<String> {
+    None
+}
+
+/// Whether a store's records are read one at a time as they are needed.
+pub const RECORDS_ON_DEMAND: bool = false;
 
 /// Saves a record in its store. Failures are silent.
 pub fn save_record(store: &str, key: &str, text: &str) {

@@ -33,6 +33,7 @@ pub fn HistoryPanel() -> Element {
     }
     let hidden = settings.read().hide_spoilers;
     let show_racks = settings.read().history_racks;
+    let show_scores = settings.read().history_scores;
     let review = *state.review.read();
     let playing = state.session().is_some();
     let busy = *state.busy.read() || *state.thinking.read();
@@ -247,8 +248,10 @@ pub fn HistoryPanel() -> Element {
                                                         }) {
                                                             TurnMark { status }
                                                         }
-                                                        span { class: "num muted move-score", title: "{score_title}", "{score}" }
-                                                        span { class: "num strong move-total", "{total}" }
+                                                        if show_scores {
+                                                            span { class: "num muted move-score", title: "{score_title}", "{score}" }
+                                                            span { class: "num strong move-total", "{total}" }
+                                                        }
                                                     }
                                                 }
                                                 if show_racks {
@@ -282,6 +285,7 @@ pub fn HistoryPanel() -> Element {
                         }
                     }
                 }
+                crate::components::game_analysis::AnalysisFoot {}
             }
         }
         if let Some((index, x, y, total)) = bonus_pill {
@@ -296,7 +300,6 @@ pub fn HistoryPanel() -> Element {
             }
         }
         crate::components::game_analysis::AnalysisBar {}
-        crate::components::settings::AnalysisChips {}
     }
 }
 

@@ -18333,25 +18333,12 @@ static void config_fill_analyze_args(Config *config, AnalyzeArgs *analyze_args,
   analyze_args->max_num_display_plays = config->max_num_display_plays;
 }
 
-// One player's turn count and total losses in one game, as read back from
-// that player's "=== Analysis Complete: player=<idx> ..." trailer line.
-typedef struct PlayerAnalysisStats {
-  int turn_count;
-  double win_pct_lost;
-  double equity_lost;
-  double adjusted_equity_lost;
-  int small_mistakes;
-  int medium_mistakes;
-  int large_mistakes;
-  double mistake_index;
-} PlayerAnalysisStats;
-
 // One player's totals across every game of a directory run in which that
 // player was analyzed, keyed by the player's nickname.
 typedef struct PlayerTournamentStats {
   char *nickname;
   int game_count;
-  PlayerAnalysisStats totals;
+  AnalyzePlayerTotals totals;
 } PlayerTournamentStats;
 
 typedef struct AnalyzeSummary {
@@ -18365,9 +18352,9 @@ typedef struct AnalyzeSummary {
   StringBuilder *error_details;
   // Tournament aggregate accumulated across every game in this directory
   // run (freshly analyzed or skipped), one entry per analyzed player, read
-  // back from the trailer lines of the players each game was asked to
-  // analyze. Losses are already clamped to >= 0 per turn by the trailer
-  // writer in analyze.c.
+  // back from the totals of each game's .analysis.json report for the
+  // players it was asked to analyze. Losses are already clamped to >= 0 per
+  // turn by analyze.c.
   PlayerTournamentStats *player_stats;
   int num_player_stats;
   int player_stats_capacity;
@@ -18459,130 +18446,6 @@ static char *get_string_from_file_if_exists(const char *path) {
   return content;
 }
 
-// Parses one trailer line starting just past its
-// "=== Analysis Complete: player=" prefix: the player index, then the turn
-// count and clamped WPL/EqL/AEqL totals, plus the small/medium/large mistake
-// counts and mistake index (MI) if present. The mistake fields appear only
-// when the report was written with -mistakes true; without them the four
-// mistake outputs are left at 0. Returns the player index (0 or 1) and fills
-// *stats, or returns -1 if the line is malformed.
-static int parse_report_completion_line(const char *pos,
-                                        PlayerAnalysisStats *stats) {
-  ErrorStack *parse_error_stack = error_stack_create();
-  PlayerAnalysisStats parsed = {0};
-  const char *end;
-  const int player_idx = string_to_int_prefix(pos, &end, parse_error_stack);
-  pos = end;
-  bool ok = error_stack_is_empty(parse_error_stack) &&
-            (player_idx == 0 || player_idx == 1) &&
-            consume_literal(&pos, " turns=");
-  if (ok) {
-    parsed.turn_count = string_to_int_prefix(pos, &end, parse_error_stack);
-    pos = end;
-    ok = error_stack_is_empty(parse_error_stack) &&
-         consume_literal(&pos, " wpl=");
-  }
-  if (ok) {
-    parsed.win_pct_lost = string_to_double_prefix(pos, &end, parse_error_stack);
-    pos = end;
-    ok = error_stack_is_empty(parse_error_stack) &&
-         consume_literal(&pos, " eql=");
-  }
-  if (ok) {
-    parsed.equity_lost = string_to_double_prefix(pos, &end, parse_error_stack);
-    pos = end;
-    ok = error_stack_is_empty(parse_error_stack) &&
-         consume_literal(&pos, " aeql=");
-  }
-  if (ok) {
-    parsed.adjusted_equity_lost =
-        string_to_double_prefix(pos, &end, parse_error_stack);
-    pos = end;
-    ok = error_stack_is_empty(parse_error_stack);
-  }
-  if (ok) {
-    const char *mistake_pos = pos;
-    bool has_mistake_fields = consume_literal(&mistake_pos, " small=");
-    if (has_mistake_fields) {
-      parsed.small_mistakes =
-          string_to_int_prefix(mistake_pos, &end, parse_error_stack);
-      mistake_pos = end;
-      has_mistake_fields = error_stack_is_empty(parse_error_stack) &&
-                           consume_literal(&mistake_pos, " medium=");
-    }
-    if (has_mistake_fields) {
-      parsed.medium_mistakes =
-          string_to_int_prefix(mistake_pos, &end, parse_error_stack);
-      mistake_pos = end;
-      has_mistake_fields = error_stack_is_empty(parse_error_stack) &&
-                           consume_literal(&mistake_pos, " large=");
-    }
-    if (has_mistake_fields) {
-      parsed.large_mistakes =
-          string_to_int_prefix(mistake_pos, &end, parse_error_stack);
-      mistake_pos = end;
-      has_mistake_fields = error_stack_is_empty(parse_error_stack) &&
-                           consume_literal(&mistake_pos, " mi=");
-    }
-    if (has_mistake_fields) {
-      parsed.mistake_index =
-          string_to_double_prefix(mistake_pos, &end, parse_error_stack);
-      mistake_pos = end;
-      has_mistake_fields = error_stack_is_empty(parse_error_stack);
-    }
-    // Reports written without -mistakes go straight from aeql to "===";
-    // only advance pos past the mistake fields when they were all present.
-    if (has_mistake_fields) {
-      pos = mistake_pos;
-    }
-    ok = consume_literal(&pos, " ===");
-  }
-  error_stack_destroy(parse_error_stack);
-  if (!ok) {
-    return -1;
-  }
-  *stats = parsed;
-  return player_idx;
-}
-
-// Scans report content for the per-player "=== Analysis Complete: player=..."
-// trailer lines analyze_game writes on a clean run. Returns true and fills
-// player_stats[player_idx] for each player_idx in analyze_players if every
-// one of those players has a trailer line; otherwise returns false and
-// leaves player_stats untouched. A report missing a requested player's line
-// (that player wasn't analyzed, or a previous run crashed or errored partway
-// through) is therefore not complete for this run. Reports written before
-// per-player trailers, whose single "=== Analysis Complete: turns=..." line
-// does not say which players it covers, never count as complete.
-static bool parse_report_completion_stats(const char *content,
-                                          const bool analyze_players[2],
-                                          PlayerAnalysisStats player_stats[2]) {
-  const char *trailer_prefix = "=== Analysis Complete: player=";
-  PlayerAnalysisStats parsed[2] = {{0}, {0}};
-  bool has_line[2] = {false, false};
-  const char *cursor = content;
-  while ((cursor = strstr(cursor, trailer_prefix)) != NULL) {
-    cursor += strlen(trailer_prefix);
-    PlayerAnalysisStats line_stats;
-    const int player_idx = parse_report_completion_line(cursor, &line_stats);
-    if (player_idx >= 0) {
-      parsed[player_idx] = line_stats;
-      has_line[player_idx] = true;
-    }
-  }
-  for (int player_idx = 0; player_idx < 2; player_idx++) {
-    if (analyze_players[player_idx] && !has_line[player_idx]) {
-      return false;
-    }
-  }
-  for (int player_idx = 0; player_idx < 2; player_idx++) {
-    if (analyze_players[player_idx]) {
-      player_stats[player_idx] = parsed[player_idx];
-    }
-  }
-  return true;
-}
-
 // Loads the game to analyze and resolves player_list_str into
 // analyze_args->analyze_players. If gcg_source is NULL the game history is
 // already loaded and parsing is skipped. When gcg_source is non-NULL the GCG
@@ -18624,6 +18487,68 @@ static void load_game_for_analysis(Config *config, AnalyzeArgs *analyze_args,
     resolve_analyze_players(config->game_history, player_list_str,
                             analyze_args->analyze_players, error_stack);
   }
+}
+
+// The settings that change only how analysis results are shown, or how fast
+// they come, not what they are: left out of a .analysis.json report's
+// settings fingerprint, so a run with more threads or other display options
+// still reuses a game's analysis.
+static const char *const ANALYSIS_FINGERPRINT_IGNORED_SETTINGS[] = {
+    "path",        "threads",       "pfrequency",   "mode",
+    "mtmode",      "ttfraction",    "wb",           "hr",
+    "mistakes",    "maxnumdplays",  "showbu",       "shplies",
+    "useheatmap",  "printboards",   "boardcolor",   "boardtiles",
+    "boardborder", "boardcolumns",  "onturnmarker", "onturncolor",
+    "onturnscore", "printonfinish", "shprompt",     "savesettings",
+    "fileversion", "autosavegcg",   "fgrequired",   "shwithmoves",
+    "pegoutwidth", "pegoutlines",
+};
+
+static bool analysis_fingerprint_ignores(const char *flag) {
+  const int num_ignored =
+      (int)(sizeof(ANALYSIS_FINGERPRINT_IGNORED_SETTINGS) /
+            sizeof(ANALYSIS_FINGERPRINT_IGNORED_SETTINGS[0]));
+  for (int ignored_idx = 0; ignored_idx < num_ignored; ignored_idx++) {
+    if (strings_equal(flag,
+                      ANALYSIS_FINGERPRINT_IGNORED_SETTINGS[ignored_idx])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The settings an analysis runs with, as config's settings string gives
+// them less ANALYSIS_FINGERPRINT_IGNORED_SETTINGS: what a game's
+// .analysis.json report records, to be reused only by a run with the same.
+// Each setting there is a "-<name>" token and one value; a value can itself
+// start with '-' (a negative number), but never with "-" and a letter.
+static char *analysis_settings_fingerprint(const Config *config) {
+  StringBuilder *settings_sb = string_builder_create();
+  config_add_settings_to_string_builder(config, settings_sb);
+  StringSplitter *tokens =
+      split_string_by_whitespace(string_builder_peek(settings_sb), true);
+  string_builder_destroy(settings_sb);
+  StringBuilder *fingerprint_sb = string_builder_create();
+  const int num_tokens = string_splitter_get_number_of_items(tokens);
+  bool skipping = false;
+  for (int token_idx = 0; token_idx < num_tokens; token_idx++) {
+    const char *token = string_splitter_get_item(tokens, token_idx);
+    const bool is_flag = token[0] == '-' && token[1] != '\0' &&
+                         !(token[1] >= '0' && token[1] <= '9') &&
+                         token[1] != '.';
+    if (is_flag) {
+      skipping = analysis_fingerprint_ignores(token + 1);
+    }
+    if (skipping) {
+      continue;
+    }
+    if (string_builder_length(fingerprint_sb) > 0) {
+      string_builder_add_string(fingerprint_sb, " ");
+    }
+    string_builder_add_string(fingerprint_sb, token);
+  }
+  string_splitter_destroy(tokens);
+  return string_builder_dump_and_destroy(fingerprint_sb, NULL);
 }
 
 // Analyzes the game load_game_for_analysis loaded, for the players it
@@ -18729,7 +18654,7 @@ static void extract_game_summary_blocks(const char *content, const char *label,
 // e.g. "Tim 11 turns, WPL 14.20, Mistakes S:1 M:0 L:0 (MI 0.60)".
 static void
 string_builder_add_player_game_stats(StringBuilder *sb, const char *nickname,
-                                     const PlayerAnalysisStats *stats,
+                                     const AnalyzePlayerTotals *stats,
                                      bool show_mistakes) {
   string_builder_add_formatted_string(sb, "%s %d turns, WPL %.2f", nickname,
                                       stats->turn_count, stats->win_pct_lost);
@@ -18746,7 +18671,7 @@ string_builder_add_player_game_stats(StringBuilder *sb, const char *nickname,
 // game's progress line, labeled by player.
 static void analyze_summary_add_game(
     AnalyzeSummary *summary, const GameHistory *game_history,
-    const bool analyze_players[2], const PlayerAnalysisStats player_stats[2],
+    const bool analyze_players[2], const AnalyzePlayerTotals player_stats[2],
     const char *report_content, const char *gcg_filename, int file_idx,
     int num_gcg_files, bool skipped, ThreadControl *thread_control) {
   const char *nicknames[2];
@@ -18760,10 +18685,10 @@ static void analyze_summary_add_game(
     }
     const char *nickname =
         game_history_player_get_nickname(game_history, player_idx);
-    const PlayerAnalysisStats *game_stats = &player_stats[player_idx];
+    const AnalyzePlayerTotals *game_stats = &player_stats[player_idx];
     PlayerTournamentStats *tournament_stats =
         analyze_summary_get_player_stats(summary, nickname);
-    PlayerAnalysisStats *totals = &tournament_stats->totals;
+    AnalyzePlayerTotals *totals = &tournament_stats->totals;
     tournament_stats->game_count++;
     totals->turn_count += game_stats->turn_count;
     totals->win_pct_lost += game_stats->win_pct_lost;
@@ -18802,7 +18727,7 @@ static void
 append_player_tournament_averages(StringBuilder *sb,
                                   const PlayerTournamentStats *player_stats,
                                   bool show_mistakes) {
-  const PlayerAnalysisStats *totals = &player_stats->totals;
+  const AnalyzePlayerTotals *totals = &player_stats->totals;
   const int turn_count = totals->turn_count;
   const int game_count = player_stats->game_count;
   const double avg_wpl_per_turn =
@@ -18971,33 +18896,41 @@ void impl_analyze(Config *config, AnalyzeSummary *summary,
     }
     thread_control_print_formatted(analyze_args.sim_args.thread_control,
                                    "Analyzing %d game(s)\n", num_gcg_files);
+    char *fingerprint = analysis_settings_fingerprint(config);
     for (int file_idx = 0; file_idx < num_gcg_files; file_idx++) {
       char *gcg_path = get_formatted_string("%s/%s", arg0, gcg_files[file_idx]);
       char *report_base = cut_off_after_last_char(gcg_path, '.');
       char *report_path = get_formatted_string("%s_report.txt", report_base);
+      char *json_path = get_formatted_string("%s.analysis.json", report_base);
       free(report_base);
 
       // Load the game first so the requested players are known: an
-      // existing report only lets this game be skipped if its trailer
-      // covers every one of them.
+      // existing analysis is reused only if its .analysis.json report is
+      // complete, was made with these settings, and covers every one of
+      // them.
       load_game_for_analysis(config, &analyze_args, gcg_path, player_list_str,
                              analyze_error_stack);
       free(gcg_path);
-      PlayerAnalysisStats player_stats[2] = {{0}, {0}};
+      AnalyzePlayerTotals player_stats[2] = {{0}, {0}};
       char *report_content = NULL;
       bool skipped = false;
       bool report_complete = false;
       if (error_stack_is_empty(analyze_error_stack)) {
-        report_content = get_string_from_file_if_exists(report_path);
-        skipped = report_content &&
-                  parse_report_completion_stats(report_content,
-                                                analyze_args.analyze_players,
-                                                player_stats);
+        char *json_content = get_string_from_file_if_exists(json_path);
+        skipped = json_content &&
+                  analysis_json_read_totals(json_content, fingerprint,
+                                            analyze_args.analyze_players,
+                                            player_stats);
+        free(json_content);
         report_complete = skipped;
-        if (!skipped) {
-          free(report_content);
-          report_content = NULL;
+        if (skipped) {
+          report_content = get_string_from_file_if_exists(report_path);
+        } else {
+          analyze_args.json_path = json_path;
+          analyze_args.settings_fingerprint = fingerprint;
           analyze_loaded_game(config, &analyze_args, &ctx, analyze_error_stack);
+          analyze_args.json_path = NULL;
+          analyze_args.settings_fingerprint = NULL;
         }
       }
       if (!error_stack_is_empty(analyze_error_stack)) {
@@ -19016,20 +18949,24 @@ void impl_analyze(Config *config, AnalyzeSummary *summary,
           summary->skipped_count++;
         } else {
           report_content = get_string_from_file_if_exists(report_path);
+          char *json_content = get_string_from_file_if_exists(json_path);
           report_complete =
-              report_content &&
-              parse_report_completion_stats(
-                  report_content, analyze_args.analyze_players, player_stats);
+              json_content && analysis_json_read_totals(
+                                  json_content, fingerprint,
+                                  analyze_args.analyze_players, player_stats);
+          free(json_content);
         }
         if (report_complete) {
-          analyze_summary_add_game(
-              summary, config->game_history, analyze_args.analyze_players,
-              player_stats, report_content, gcg_files[file_idx], file_idx,
-              num_gcg_files, skipped, thread_control);
+          analyze_summary_add_game(summary, config->game_history,
+                                   analyze_args.analyze_players, player_stats,
+                                   report_content ? report_content : "",
+                                   gcg_files[file_idx], file_idx, num_gcg_files,
+                                   skipped, thread_control);
         }
       }
       free(report_content);
       free(report_path);
+      free(json_path);
       if (!skipped && thread_control_get_status(thread_control) ==
                           THREAD_CONTROL_STATUS_USER_INTERRUPT) {
         summary->interrupted = true;
@@ -19041,6 +18978,7 @@ void impl_analyze(Config *config, AnalyzeSummary *summary,
       qsort(summary->player_stats, (size_t)summary->num_player_stats,
             sizeof(PlayerTournamentStats), compare_player_tournament_stats);
     }
+    free(fingerprint);
     write_tournament_summary(arg0, summary, thread_control);
     for (int file_idx = 0; file_idx < num_gcg_files; file_idx++) {
       free(gcg_files[file_idx]);

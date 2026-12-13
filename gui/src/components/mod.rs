@@ -3,12 +3,14 @@ pub mod board;
 pub mod choices;
 pub mod dialogs;
 pub mod game_analysis;
+pub mod game_tabs;
 pub mod history;
 pub mod lexicons;
 pub mod peg_outcomes;
 pub mod rack;
 pub mod settings;
 pub mod side;
+pub mod summary;
 pub mod toolbar;
 
 use crate::state::AppState;

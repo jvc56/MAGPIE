@@ -25,9 +25,14 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 26] = [
+pub const BINDINGS: [Binding; 31] = [
     binding("newGame", "New game", "Ctrl+N"),
+    binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
     binding("open", "Open a GCG", "Ctrl+O"),
+    binding("openTab", "Open a GCG in a new tab", "Ctrl+Shift+O"),
+    binding("closeTab", "Close the game tab shown", "Ctrl+W"),
+    binding("nextTab", "The next game tab", "Ctrl+Tab"),
+    binding("previousTab", "The game tab before", "Ctrl+Shift+Tab"),
     binding("save", "Save the game, over the file saved to last", "Ctrl+S"),
     binding("saveAs", "Save the game as a new GCG file", "Ctrl+Shift+S"),
     binding("generate", "Generate the moves", "Ctrl+G"),
@@ -300,11 +305,18 @@ impl AppState {
     }
 
     fn shortcut(mut self, action: &str) {
-        let mut dialog = self.dialog;
         let cursor = *self.cursor.read();
         match action {
-            "newGame" => dialog.set(Some(Dialog::NewGame)),
-            "open" => dialog.set(Some(Dialog::OpenGcg)),
+            "newGame" => self.open_game_dialog(Dialog::NewGame, false),
+            "newGameTab" => self.open_game_dialog(Dialog::NewGame, true),
+            "open" => self.open_game_dialog(Dialog::OpenGcg, false),
+            "openTab" => self.open_game_dialog(Dialog::OpenGcg, true),
+            "closeTab" => {
+                let shown = self.game_tabs.peek().shown;
+                self.close_tab(shown, false);
+            }
+            "nextTab" => self.step_game_tab(true),
+            "previousTab" => self.step_game_tab(false),
             "save" => self.save_gcg(),
             "saveAs" => self.save_gcg_as(),
             "textLarger" | "textSmaller" | "textNormal" => {

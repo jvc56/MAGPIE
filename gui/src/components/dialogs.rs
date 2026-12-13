@@ -150,7 +150,142 @@ pub fn Dialogs() -> Element {
                     Dialog::Settings(section) => rsx! { super::settings::SettingsDialog { section } },
                     Dialog::Positions(ref positions) => rsx! { PositionsDialog { positions: positions.clone() } },
                     Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: phony.clone() } },
+                    Dialog::CloseTab(id, ref name) => rsx! { CloseTabDialog { id, name: name.clone() } },
+                    Dialog::AnalyzeFolder(ref choice) => rsx! { AnalyzeFolderDialog { choice: choice.clone() } },
                 }
+            }
+        }
+    }
+}
+
+/// Analyze folder: the folder, typed or chosen, then whose moves: both
+/// players of each game, or one player by name, those who play the most
+/// games first (D3).
+#[component]
+fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
+    let state = use_context::<AppState>();
+    let mut dialog = state.dialog;
+    let mut folder = use_signal(|| choice.folder.clone());
+    let mut found = use_signal(|| choice.clone());
+    // The player picked; `None` for both of each game.
+    let mut player = use_signal(|| None::<String>);
+    let mut look = move |path: String| {
+        let looked = crate::folder_run::folder_choice(&path);
+        folder.set(looked.folder.clone());
+        player.set(None);
+        found.set(looked);
+    };
+    let current = found.read().clone();
+    let count = current.files.len();
+    let games = if count == 1 { "game" } else { "games" };
+    let picked = player.read().clone();
+    let looked = !current.folder.is_empty();
+    rsx! {
+        h2 { "Analyze a folder" }
+        p { "Each game opens in a tab under the folder's summary, and its report goes beside its GCG. A game analyzed before with these settings isn't analyzed again." }
+        div { class: "folder-path",
+            input {
+                r#type: "text",
+                placeholder: "The folder's path",
+                "aria-label": "Folder",
+                value: "{folder}",
+                oninput: move |event| folder.set(event.value()),
+                onchange: move |event| look(event.value()),
+                onkeydown: move |event| {
+                    if event.key() == Key::Enter {
+                        event.prevent_default();
+                        let path = folder.read().clone();
+                        look(path);
+                    }
+                },
+            }
+            button {
+                r#type: "button",
+                onclick: move |_| async move {
+                    if let Some(path) = crate::platform::annotate::pick_path(true, &[]).await {
+                        look(path);
+                    }
+                },
+                "Choose…"
+            }
+        }
+        if looked && count == 0 {
+            p { class: "muted", "No GCG files there." }
+        }
+        if count > 0 {
+            fieldset { class: "folder-players",
+                legend { "Whose moves, in {count} {games}" }
+                label {
+                    input {
+                        r#type: "radio",
+                        name: "folder-player",
+                        checked: picked.is_none(),
+                        onchange: move |_| player.set(None),
+                    }
+                    "Both players of each game"
+                }
+                for (name, played) in current.names.clone() {
+                    label { key: "{name}",
+                        input {
+                            r#type: "radio",
+                            name: "folder-player",
+                            checked: picked.as_deref() == Some(name.as_str()),
+                            onchange: {
+                                let name = name.clone();
+                                move |_| player.set(Some(name.clone()))
+                            },
+                        }
+                        "{name}"
+                        span { class: "muted", " · {played}" }
+                    }
+                }
+            }
+        }
+        div { class: "actions",
+            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button {
+                class: "primary",
+                disabled: count == 0,
+                onclick: move |_| {
+                    let picked = player.read().clone();
+                    let choice = found.read().clone();
+                    dialog.set(None);
+                    state.start_folder_run(choice, picked);
+                },
+                "Analyze"
+            }
+        }
+    }
+}
+
+/// Closing a game tab whose game has changes not saved: save it first,
+/// close it anyway, or keep it.
+#[component]
+fn CloseTabDialog(id: crate::game_tabs::TabId, name: String) -> Element {
+    let state = use_context::<AppState>();
+    let mut dialog = state.dialog;
+    let live = state.game_tabs.read().live == id;
+    rsx! {
+        h2 { "Close {name}?" }
+        p { "This game has changes that aren't saved to a file. They are lost when its tab closes." }
+        div { class: "actions",
+            button { onclick: move |_| dialog.set(None), "Keep it" }
+            if live {
+                button {
+                    onclick: move |_| {
+                        dialog.set(None);
+                        state.save_gcg();
+                    },
+                    "Save…"
+                }
+            }
+            button {
+                class: "primary",
+                onclick: move |_| {
+                    dialog.set(None);
+                    state.close_tab(id, true);
+                },
+                "Close without saving"
             }
         }
     }
@@ -298,14 +433,15 @@ fn NewGameDialog() -> Element {
         )
     };
     rsx! {
-        h2 { "New game" }
+        h2 { if state.game_tabs.read().dialog_new_tab { "New game in a new tab" } else { "New game" } }
         form {
             class: "dialog-form",
             onsubmit: move |event| {
                 event.prevent_default();
                 started.set(true);
                 dialog.set(None);
-                state.new_game();
+                let new_tab = state.game_tabs.peek().dialog_new_tab;
+                state.new_game_in(new_tab);
             },
             label {
                 "Lexicon"
@@ -433,7 +569,8 @@ fn OpenGcgDialog() -> Element {
                         "elapsedMs": (crate::platform::now_ms() - started).round(),
                     }),
                 );
-                state.open_gcg(contents, name);
+                let new_tab = state.game_tabs.peek().dialog_new_tab;
+                state.open_gcg_in(contents, name, new_tab);
             }
             Err(failure) => {
                 let message = failure.to_string();
@@ -451,14 +588,16 @@ fn OpenGcgDialog() -> Element {
             return;
         }
         if trimmed.contains('\n') || trimmed.starts_with('#') || trimmed.starts_with('>') {
-            state.open_gcg(typed, "pasted".into());
+            let new_tab = state.game_tabs.peek().dialog_new_tab;
+            state.open_gcg_in(typed, "pasted".into(), new_tab);
         } else {
-            state.import_game(trimmed.to_string());
+            let new_tab = state.game_tabs.peek().dialog_new_tab;
+            state.import_game_in(trimmed.to_string(), new_tab);
         }
     };
     let typed_lines = text.read().lines().count().clamp(1, 6);
     rsx! {
-        h2 { "Open a game" }
+        h2 { if state.game_tabs.read().dialog_new_tab { "Open a game in a new tab" } else { "Open a game" } }
         label {
             class: if *dragging.read() { "drop-zone dragging" } else { "drop-zone" },
             ondragover: move |event| {
