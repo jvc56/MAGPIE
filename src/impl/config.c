@@ -2283,6 +2283,37 @@ static const char *contribute_help(const char **usages, const char **examples) {
          "birdtest folder, never over the data's own files.";
 }
 
+static const char *simulation_command_help(arg_token_t token,
+                                           const char **usages,
+                                           const char **examples) {
+  if (token == ARG_TOKEN_NESTED_SIM) {
+    usages[0] = "[draws [inner [leaf [width]]]]";
+    examples[0] = "6 128 24 8 -seed 42 -threads 3";
+    return "Judge the current move list on paired draws. Defaults to 6 "
+           "draws, 128 iterations per two-ply search over up to 8 moves "
+           "and 24 independent iterations to value the last choice. "
+           "Each side searches a reply, then the opponent searches once "
+           "more. Known opponent tiles in the position are fixed for the "
+           "draw. Delta and paired standard error are in percentage "
+           "points against the first move. Uses fixed budgets without "
+           "inference, pruning or a time limit.";
+  }
+  usages[0] = "[<opponent_known_rack>]";
+  examples[0] = "";
+  examples[1] = "ABCD";
+  examples[2] = "-";
+  if (token == ARG_TOKEN_RLAMC_SIM) {
+    return "Runs simulate with RLAMC (see -rlamc) on for this simulation "
+           "only, with the -rlamc* settings. A later simulate runs as -rlamc "
+           "says.";
+  }
+  return "Runs a Monte Carlo simulation for the current position using the "
+         "specified opponent rack. If no rack is specified, the opponent "
+         "known rack from the game history is used. If the game history "
+         "has a known rack for the opponent, you can use '-' to force the "
+         "sim to use a completely random rack.";
+}
+
 static const char *census_help(const char **usages, const char **examples) {
   usages[0] = "<recipe> [<output_name>] [null|leaves|table]";
   examples[0] = "3x256,2048";
@@ -2579,36 +2610,9 @@ static void help_entry_fill(const Config *config, int token,
       text = "Generates moves for the current position.";
       break;
     case ARG_TOKEN_SIM:
-      usages[0] = "[<opponent_known_rack>]";
-      examples[0] = "";
-      examples[1] = "ABCD";
-      examples[2] = "-";
-      text = "Runs a Monte Carlo simulation for the current position using the "
-             "specified opponent rack. If no rack is specified, the opponent "
-             "known rack from the game history is used. If the game history "
-             "has a known rack for the opponent, you can use '-' to force the "
-             "sim to use a completely random rack.";
-      break;
     case ARG_TOKEN_NESTED_SIM:
-      usages[0] = "[draws [inner [leaf [width]]]]";
-      examples[0] = "6 128 24 8 -seed 42 -threads 3";
-      text = "Judge the current move list on paired draws. Defaults to 6 "
-             "draws, 128 iterations per two-ply search over up to 8 moves "
-             "and 24 independent iterations to value the last choice. "
-             "Each side searches a reply, then the opponent searches once "
-             "more. Known opponent tiles in the position are fixed for the "
-             "draw. Delta and paired standard error are in percentage "
-             "points against the first move. Uses fixed budgets without "
-             "inference, pruning or a time limit.";
-      break;
     case ARG_TOKEN_RLAMC_SIM:
-      usages[0] = "[<opponent_known_rack>]";
-      examples[0] = "";
-      examples[1] = "ABCD";
-      examples[2] = "-";
-      text = "Runs simulate with RLAMC (see -rlamc) on for this simulation "
-             "only, with the -rlamc* settings. A later simulate runs as -rlamc "
-             "says.";
+      text = simulation_command_help(arg_token, usages, examples);
       break;
     case ARG_TOKEN_SNOPRUNE:
       usages[0] = "[[<opponent_known_rack>], <move1>[,<move2>,...]]";
@@ -17837,7 +17841,7 @@ static char *nested_sim_summary(const SimArgs *root,
     double win = 0;
     double spread = 0;
     for (int draw = 0; draw < options->draws; draw++) {
-      const NestedSimSample *row = &samples[draw * count];
+      const NestedSimSample *row = &samples[(size_t)draw * (size_t)count];
       win += row[idx].win_probability;
       spread += row[idx].spread;
       stat_push(delta,

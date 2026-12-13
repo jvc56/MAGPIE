@@ -116,7 +116,7 @@ static void test_nested_pairing(void) {
   free(forward);
   free(reverse);
   thread_control_stop(root.thread_control);
-  NestedSimSample *stopped = nested_simulate(&root, &options, errors);
+  const NestedSimSample *stopped = nested_simulate(&root, &options, errors);
   assert(!stopped && error_stack_is_empty(errors));
   move_list_destroy(moves);
   error_stack_destroy(errors);
