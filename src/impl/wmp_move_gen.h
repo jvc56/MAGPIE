@@ -298,35 +298,6 @@ wmp_move_gen_playthrough_metadata_init(WMPMoveGen *wmp_move_gen,
   wmp_move_gen->tiles_to_play = anchor->tiles_to_play;
 }
 
-// Preserve the sequential preparation loop for anchors that survive the
-// whole-anchor mask and rack-capacity checks.
-static inline void
-wmp_move_gen_build_playthrough_subracks(WMPMoveGen *wmp_move_gen) {
-  const int subrack_size = wmp_move_gen->tiles_to_play;
-  if (wmp_move_gen->num_tiles_played_through == 0) {
-    // We can use nonplaythrough subracks
-    return;
-  }
-  const int offset = subracks_get_combination_offset(subrack_size);
-  const int count = wmp_move_gen->count_by_size[subrack_size];
-  for (int idx_for_size = 0; idx_for_size < count; idx_for_size++) {
-    const SubrackInfo *nonplaythrough_subrack_info =
-        &wmp_move_gen->nonplaythrough_infos[offset + idx_for_size];
-    SubrackInfo *playthrough_subrack_info =
-        &wmp_move_gen->playthrough_infos[offset + idx_for_size];
-    playthrough_subrack_info->subrack = nonplaythrough_subrack_info->subrack;
-    bit_rack_add_bit_rack(&playthrough_subrack_info->subrack,
-                          &wmp_move_gen->playthrough_bit_rack);
-  }
-}
-
-static inline void
-wmp_move_gen_playthrough_subracks_init(WMPMoveGen *wmp_move_gen,
-                                       const Anchor *anchor) {
-  wmp_move_gen_playthrough_metadata_init(wmp_move_gen, anchor);
-  wmp_move_gen_build_playthrough_subracks(wmp_move_gen);
-}
-
 // Necessary-only prune for a multi-playthrough case. Tests each
 // playthrough letter L against `length_bitvec` (a uint32 with bit L set
 // iff some N-tile subrack of this rack + {L} + (other letters) forms a
@@ -752,29 +723,38 @@ static inline void wmp_move_gen_set_playthrough_bit_rack(
   wmp_move_gen_reset_playthrough(wmp_move_gen);
   wmp_move_gen->playthrough_positions = 0;
   if (anchor->playthrough_blocks == 0) {
+    assert(anchor->word_length == anchor->tiles_to_play);
     return;
   }
-  bool in_block = false;
+  // Every placement of this anchor plays through the same board letters.
+  // Stop at the last one, even when the word ends in several empty squares.
+  const int expected = anchor->word_length - anchor->tiles_to_play;
+  assert(expected > 0);
+#ifndef NDEBUG
   int blocks_found = 0;
+#endif
   for (int col = anchor->rightmost_start_col; col < BOARD_DIM; col++) {
     const MachineLetter ml = row_cache[col].letter;
     if (ml == ALPHABET_EMPTY_SQUARE_MARKER) {
-      if (in_block) {
-        if (blocks_found == anchor->playthrough_blocks) {
-          break;
-        }
-        in_block = false;
-      }
       continue;
     }
-    const MachineLetter unblanked_ml = get_unblanked_machine_letter(ml);
-    wmp_move_gen_add_playthrough_letter(wmp_move_gen, unblanked_ml);
-    wmp_move_gen->playthrough_positions |= 1U << col;
-    if (!in_block) {
-      in_block = true;
+#ifndef NDEBUG
+    if (col == anchor->rightmost_start_col ||
+        row_cache[col - 1].letter == ALPHABET_EMPTY_SQUARE_MARKER) {
       blocks_found++;
     }
+#endif
+    wmp_move_gen_add_playthrough_letter(wmp_move_gen,
+                                        get_unblanked_machine_letter(ml));
+    wmp_move_gen->playthrough_positions |= 1U << col;
+    if (wmp_move_gen->num_tiles_played_through == expected) {
+      // A short tile count could otherwise stop inside the final block.
+      assert(col + 1 == BOARD_DIM ||
+             row_cache[col + 1].letter == ALPHABET_EMPTY_SQUARE_MARKER);
+      break;
+    }
   }
+  assert(wmp_move_gen->num_tiles_played_through == expected);
   assert(blocks_found == anchor->playthrough_blocks);
 }
 
@@ -861,35 +841,23 @@ wmp_move_gen_get_leave_kept_subracks(const Equity *leave_values,
 }
 
 // Bit i of the result marks subrack first_idx + i of the current anchor's size
-// as a candidate, one that might record a play. A clear bit means the subrack
-// would record nothing:
-// - Its lookup would be a blankless miss that the filter rejects. Every
-//   playthrough subrack is looked up, and so is a lazy nonplaythrough subrack
-//   that is still unresolved. A subrack with a blank is always a candidate.
-// - Its nonplaythrough entry is already resolved to NULL.
-// - prune_by_leave is set and its leave plus score_bound is below cutoff. The
-//   caller sets it only when the subrack's own leave check would skip such a
-//   subrack whenever it is reached.
-// Bits of *filter_misses mark the subracks that are still unresolved, kept by
-// the leave check, and rejected by the filter. Looking one up would store
-// NULL, so the caller stores that with wmp_move_gen_resolve_filter_miss. A
-// rejected playthrough subrack keeps its old wmp_entry instead of NULL, which
-// nothing reads: a playthrough entry is written before every read.
+// as a candidate that might record a play. The leave check runs first when
+// prune_by_leave is set. The caller must ensure the cutoff cannot fall.
 //
-// The leave check needs no lookup, so it runs over the subracks first, and
-// only those it keeps are hashed and filtered: in a sim, it drops about a third
-// of them. On the lazy path, a nonplaythrough subrack an earlier anchor
-// resolved is decided by its entry and not filtered either: its filter word
-// would only be loaded to be thrown away. Every subrack filtered gets the same
-// straight-line work with no branch on what it holds, so the filter loads
-// overlap and no branch mispredicts. The eager path looks up every
-// nonplaythrough subrack before generation, so for a nonplaythrough anchor
-// there the entry alone decides and the filter, which would only repeat it, is
-// skipped.
+// For playthroughs, this prepares the combined keys for subracks that pass
+// the leave check. Only call wmp_move_gen_get_subrack_words for set bits in
+// this anchor's mask. Skipped slots can still hold an earlier anchor's keys.
+//
+// The filter tests those combined keys and any unresolved nonplaythrough
+// keys that pass the leave check. It always accepts keys with blanks.
+// Resolved nonplaythroughs use their cached entry and skip the filter.
+//
+// Bits in *filter_misses mark unresolved nonplaythroughs rejected by the
+// filter. The caller records these misses with wmp_move_gen_resolve_filter_miss
+// as it reaches them in the walk.
 static inline __attribute__((always_inline)) uint64_t
-wmp_move_gen_get_candidate_subracks(const WMPMoveGen *wmp_move_gen,
-                                    int first_idx, int count, bool lazy,
-                                    bool prune_by_leave,
+wmp_move_gen_get_candidate_subracks(WMPMoveGen *wmp_move_gen, int first_idx,
+                                    int count, bool lazy, bool prune_by_leave,
                                     const int64_t *score_bounds, Equity cutoff,
                                     uint64_t *filter_misses) {
   assert(count <= WMP_MOVE_GEN_SUBRACKS_PER_MASK);
@@ -919,9 +887,6 @@ wmp_move_gen_get_candidate_subracks(const WMPMoveGen *wmp_move_gen,
     *filter_misses = 0;
     return candidates & leave_kept;
   }
-  const SubrackInfo *lookup_infos =
-      is_playthrough ? &wmp_move_gen->playthrough_infos[offset]
-                     : nonplaythrough_infos;
   const WMPForLength *wfl = &wmp_move_gen->wmp->wfls[wmp_move_gen->word_length];
   // A playthrough anchor's lookup decides alone, so every subrack kept is
   // looked up. On the lazy nonplaythrough path, only the unresolved ones are,
@@ -942,9 +907,17 @@ wmp_move_gen_get_candidate_subracks(const WMPMoveGen *wmp_move_gen,
   for (uint64_t remaining = looked_up; remaining != 0;
        remaining &= remaining - 1) {
     const int bit_idx = wmp_move_gen_get_lowest_set_bit(remaining);
-    // Each test is a 0 or 1 combined with bitwise operators, so the filter
-    // load is not conditional and nothing branches.
-    const BitRack *subrack = &lookup_infos[bit_idx].subrack;
+    // Form the playthrough key only for subracks that survived the leave
+    // cutoff. Keep it for the word lookup if the filter accepts the key.
+    const BitRack *subrack = &nonplaythrough_infos[bit_idx].subrack;
+    if (is_playthrough) {
+      BitRack *combined =
+          &wmp_move_gen->playthrough_infos[offset + bit_idx].subrack;
+      *combined = *subrack;
+      bit_rack_add_bit_rack(combined, &wmp_move_gen->playthrough_bit_rack);
+      subrack = combined;
+    }
+    // Test the filter unconditionally so its loads can overlap.
     const uint64_t has_blank =
         (uint64_t)(bit_rack_get_letter(subrack, BLANK_MACHINE_LETTER) != 0);
     may_have_words_mask |=
