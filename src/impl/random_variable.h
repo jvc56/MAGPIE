@@ -5,6 +5,7 @@
 #include "../ent/game.h"
 #include "../ent/game_history.h"
 #include "../ent/inference_results.h"
+#include "../ent/move.h"
 #include "../ent/rack.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
@@ -75,6 +76,12 @@ typedef struct RandomVariablesArgs {
 RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args);
 void rvs_reset(RandomVariables *rvs, const RandomVariablesArgs *rvs_args);
 void rvs_destroy(RandomVariables *rvs);
+// On an RLAMC simulation worker, play the candidate and search through
+// last_ply. Copy the position before that last choice and the move selected,
+// or just the terminal position when the game ends earlier.
+void rv_sim_rlamc_leaf(const RandomVariables *rvs, int worker_index,
+                       const Move *candidate, uint64_t seed, Game *position,
+                       Move *selected);
 // Sentinel meaning "no seed was reserved for this sample; draw one".
 #define RVS_SEED_UNRESERVED UINT64_MAX
 

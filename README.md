@@ -403,10 +403,10 @@ magpie> threats - 50
 | Command                                          | What it does                                          |
 | ------------------------------------------------ | ----------------------------------------------------- |
 | `simulate` (`sim`) `[<opponent rack>]`           | Simulates the moves in the list.                      |
-| `nsimulate` (`nsim`) `[draws [inner [leaf [width]]]]` | Compares the moves with nested simulations.          |
 | `gsimulate` (`gs`)                               | Generates, then simulates.                            |
 | `rgsimulate` (`rgs`) `<rack>`                    | Sets the rack, generates, then simulates.             |
 | `rsimulate` (`rs`) `[<opponent rack>]`           | Simulates with RLAMC on for this simulation only.     |
+| `rsim paired` `<draws> [leaf_samples] [rows]` | Compares listed moves on shared RLAMC draws. |
 | `snoprune` (`sn`) `<moves>`                      | Simulates without ever pruning the given moves.       |
 | `heatmap` (`hea`) `<play> [<ply>] [all\|bingos]` | Shows where a simulated play's rollouts placed tiles. |
 
@@ -463,43 +463,43 @@ magpie> heatmap 1 3 all
 magpie> heatmap 2 4 b
 ```
 
-#### Nested simulation
+#### Comparing plays with RLAMC
 
-Use `nsim` to compare a small list of moves when both sides get to search
-their replies. Start with `generate` or `addmoves` in a loaded position.
-For example, from a new game with an English lexicon, try
+Use `rsim paired` after `generate` or `addmoves` to give every listed play
+the same opponent racks and bag orders. For example, with an English
+lexicon on an empty board, try
 
 ```
 magpie> rack AAADERW
 magpie> gen -numplays 3
-magpie> nsim 6 128 24 8 -threads 3 -seed 42
+magpie> rsim paired 32 -threads 3 -seed 42
+magpie> rsim paired 32 4 rows -rlamcsearch topk -rlamck 4 -rlamcsamples 4 -rlamcplies 2 -rlamchorizon 2 -seed 42
 ```
 
-Each of the six draws fixes a possible opponent rack and bag order for all
-three plays. Any opponent tiles in the position stay on that rack for the
-initial draw. After each candidate, the opponent searches and plays a reply,
-the original mover does the same, then the opponent searches once more.
-While tiles remain in the bag, each search sees only its own rack. A fresh
-simulation scores the last choice with both sampled racks known, so the
-random draws that helped it win the search do not also score it.
+The first run records 32 ordinary RLAMC rollouts per play. The second
+asks RLAMC to search the opponent's reply, our reply and the opponent's
+next play (ply 2). It then holds that last choice and both sampled racks
+fixed, reshuffles the remaining bag and averages four fresh evaluations.
+Each plays the selected move and up to two static replies. The finish
+uses `-sfinish` and `-rlamcfinish`. A game that already ended contributes
+its final score. An empty bag needs only one evaluation.
 
-The example uses the defaults. Each search divides 128 two-ply rollouts
-round-robin across up to eight moves. The final evaluation spends 24
-two-ply rollouts on just the chosen move. With the bag empty, ordinary
-simulation plays each option to the end once. Budgets must be positive,
-with at least one inner iteration per candidate, width at most 1,024 and
-at most one million draw-move pairs. `-threads` parallelizes draws.
-The command uses the root player's rollout PAT and `-sfinish` settings throughout.
-It skips inference, opening books, pruning and time limits. It leaves
-the move list and ordinary simulation results alone.
+Omit `leaf_samples` or set it to zero for ordinary rollouts using `-plies`.
+A positive value uses the first level's `-rlamcplies` as the last decision
+and `-rlamchorizon` as the number of static replies after it. Both modes
+use the position's known opponent tiles and can share one inference
+calculated from the game history with `-sinfer`. They use fixed draws
+without root pruning, a time limit, bag cycling, census or opening books.
+They leave the move list and prior sim results alone. The limits are
+1,000,000 draw-move pairs and 4,096 evaluations per last choice.
 
-Rows follow the input move order. `win_pct` and projected final `spread`
-are from the original mover's perspective. `delta_pp` is the difference
-in win percentage points from the first move. `paired_se_pp` is the
-standard error of the within-draw differences (`NA` for a single draw).
-It measures sampling noise for this position. Increase the draw count
-for a closer comparison. With a fixed seed the earlier draws are reused
-in the same order, so do not count them twice.
+The summary follows move list order. Win percentage and projected spread
+are from the original mover's perspective. `delta_pp` and `paired_se_pp`
+are the mean and standard error of the within-draw win percentage-point
+differences from the first move. The error is `NA` for one draw. It measures
+sampling uncertainty for this position. Add `rows` to print tab-separated
+win percentage, spread and utility for each draw and move. Resample whole
+draws together across moves. Repeating a seed reuses the earlier draws.
 
 ### Inferring the opponent's rack
 

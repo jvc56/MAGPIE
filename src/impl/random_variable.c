@@ -619,17 +619,9 @@ void simmer_worker_destroy(SimmerWorker *simmer_worker) {
   free(simmer_worker);
 }
 
-// One rollout of simmed_play from seed's shuffled bag, rotated left by
-// rotation * RACK_SIZE letters (see bag_rotate) before the opponent's rack is
-// drawn. When record is non-NULL, the rollout's contributions to its
-// SimmedPlay are written there instead of applied. Returns its utility.
-static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
-                          SimmedPlay *simmed_play, const uint64_t seed,
-                          const int rotation, SimmedPlaySampleRecord *record) {
-  SimResults *sim_results = simmer->sim_results;
+static void sim_draw_opponent(const Simmer *simmer, SimmerWorker *simmer_worker,
+                              uint64_t seed, int rotation) {
   Game *game = simmer_worker->game;
-  MoveList *move_list = simmer_worker->move_list;
-  const int plies = sim_results_get_num_plies(sim_results);
   const int player_off_turn_index = 1 - game_get_player_on_turn_index(game);
   // Canonicalize the bag before seeding it. game_seed alphabetizes and
   // reshuffles whatever the bag currently holds, so the shuffle -- and
@@ -688,6 +680,71 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   if (set_player_off_turn_rack_with_known_opp_rack) {
     set_random_rack(game, player_off_turn_index, simmer->known_opp_rack);
   }
+}
+
+// Returns NULL when this ply falls back to the static rollout policy.
+static const Move *sim_rlamc_reply(const Simmer *simmer, SimmerWorker *worker,
+                                   uint64_t seed, int ply) {
+  Game *game = worker->game;
+  if (simmer->rlamc_args.levels[0].pre_endgame) {
+    const Move *play =
+        rlamc_pre_endgame_play(worker->rlamc_worker, &simmer->rlamc_args,
+                               &simmer->rlamc_eval, game, ply);
+    if (play) {
+      return play;
+    }
+  }
+  if (!rlamc_applies_at(&simmer->rlamc_args, ply,
+                        bag_get_letters(game_get_bag(game)))) {
+    return NULL;
+  }
+  rlamc_worker_set_census(
+      worker->rlamc_worker,
+      simmer->use_census_rollout ? worker->census_rollout_worker : NULL,
+      simmer->use_census_rollout ? simmer->census_rollout : NULL, ply + 1);
+  return rlamc_choose_move(worker->rlamc_worker, &simmer->rlamc_args,
+                           &simmer->rlamc_eval, game,
+                           seed ^ ((uint64_t)(ply + 1) * 0xA24BAED4963EE407ULL),
+                           simmer->best_move_carry);
+}
+
+void rv_sim_rlamc_leaf(const RandomVariables *rvs, int worker_index,
+                       const Move *candidate, uint64_t seed, Game *position,
+                       Move *selected) {
+  const Simmer *simmer = rvs->data;
+  SimmerWorker *worker = simmer->workers[worker_index];
+  Game *game = worker->game;
+  sim_draw_opponent(simmer, worker, seed, 0);
+  game_set_backup_mode(game, BACKUP_MODE_SIMULATION);
+  play_move(candidate, game, NULL);
+  game_set_backup_mode(game, BACKUP_MODE_OFF);
+  const int last_ply = simmer->rlamc_args.levels[0].last_ply;
+  for (int ply = 0; !game_over(game); ply++) {
+    const Move *play = sim_rlamc_reply(simmer, worker, seed, ply);
+    if (ply == last_ply) {
+      move_copy(selected, play);
+      break;
+    }
+    play_move(play, game, NULL);
+  }
+  game_copy(position, game);
+  game_unplay_last_move(game);
+  return_rack_to_bag(game, 1 - game_get_player_on_turn_index(game));
+}
+
+// One rollout of simmed_play from seed's shuffled bag, rotated left by
+// rotation * RACK_SIZE letters (see bag_rotate) before the opponent's rack is
+// drawn. When record is non-NULL, the rollout's contributions to its
+// SimmedPlay are written there instead of applied. Returns its utility.
+static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
+                          SimmedPlay *simmed_play, const uint64_t seed,
+                          const int rotation, SimmedPlaySampleRecord *record) {
+  SimResults *sim_results = simmer->sim_results;
+  Game *game = simmer_worker->game;
+  MoveList *move_list = simmer_worker->move_list;
+  const int plies = sim_results_get_num_plies(sim_results);
+  const int player_off_turn_index = 1 - game_get_player_on_turn_index(game);
+  sim_draw_opponent(simmer, simmer_worker, seed, rotation);
 
   Equity leftover = 0;
   game_set_backup_mode(game, BACKUP_MODE_SIMULATION);
@@ -713,35 +770,17 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
       break;
     }
 
-    const Move *best_play = NULL;
-    if (simmer->rlamc_args.enabled &&
-        simmer->rlamc_args.levels[0].pre_endgame) {
-      // With 1 to RLAMC_PEG_BAG tiles in the bag, RLAMC's pre-endgame rule.
-      best_play = rlamc_pre_endgame_play(simmer_worker->rlamc_worker,
-                                         &simmer->rlamc_args,
-                                         &simmer->rlamc_eval, game, ply);
-    }
-    if (best_play != NULL) {
-      // Chosen by the pre-endgame rule.
-    } else if (simmer->rlamc_args.enabled &&
-               rlamc_applies_at(&simmer->rlamc_args, ply,
-                                bag_get_letters(game_get_bag(game)))) {
-      rlamc_worker_set_census(
-          simmer_worker->rlamc_worker,
-          simmer->use_census_rollout ? simmer_worker->census_rollout_worker
-                                     : NULL,
-          simmer->use_census_rollout ? simmer->census_rollout : NULL, ply + 1);
-      best_play = rlamc_choose_move(
-          simmer_worker->rlamc_worker, &simmer->rlamc_args, &simmer->rlamc_eval,
-          game, seed ^ ((uint64_t)(ply + 1) * 0xA24BAED4963EE407ULL),
-          simmer->best_move_carry);
-    } else if (simmer->use_census_rollout) {
-      best_play = census_rollout_get_best_move(
-          simmer_worker->census_rollout_worker, simmer->census_rollout, game,
-          move_list, ply);
-    } else {
-      best_play = get_top_equity_move_with_carry(game, move_list,
-                                                 simmer->best_move_carry);
+    const Move *best_play =
+        simmer->rlamc_args.enabled
+            ? sim_rlamc_reply(simmer, simmer_worker, seed, ply)
+            : NULL;
+    if (!best_play) {
+      best_play = simmer->use_census_rollout
+                      ? census_rollout_get_best_move(
+                            simmer_worker->census_rollout_worker,
+                            simmer->census_rollout, game, move_list, ply)
+                      : get_top_equity_move_with_carry(game, move_list,
+                                                       simmer->best_move_carry);
     }
     // Each player's last play of the rollout leaves tiles the rollout never
     // plays: their value, read before the play draws from the pool.

@@ -102,13 +102,13 @@
 #include "move_gen.h"
 #include "move_gen_base.h"
 #include "move_gen_threats.h"
-#include "nested_sim.h"
 #include "peg.h"
 #include "peg_fit.h"
 #include "play_chooser.h"
 #include "play_feature_registry.h"
 #include "rack_draw.h"
 #include "rack_info_table_maker.h"
+#include "rlamc_paired.h"
 #include "simmer.h"
 #include <assert.h>
 #include <ctype.h>
@@ -2283,37 +2283,6 @@ static const char *contribute_help(const char **usages, const char **examples) {
          "birdtest folder, never over the data's own files.";
 }
 
-static const char *simulation_command_help(arg_token_t token,
-                                           const char **usages,
-                                           const char **examples) {
-  if (token == ARG_TOKEN_NESTED_SIM) {
-    usages[0] = "[draws [inner [leaf [width]]]]";
-    examples[0] = "6 128 24 8 -seed 42 -threads 3";
-    return "Judge the current move list on paired draws. Defaults to 6 "
-           "draws, 128 iterations per two-ply search over up to 8 moves "
-           "and 24 independent iterations to value the last choice. "
-           "Each side searches a reply, then the opponent searches once "
-           "more. Known opponent tiles in the position are fixed for the "
-           "draw. Delta and paired standard error are in percentage "
-           "points against the first move. Uses fixed budgets without "
-           "inference, pruning or a time limit.";
-  }
-  usages[0] = "[<opponent_known_rack>]";
-  examples[0] = "";
-  examples[1] = "ABCD";
-  examples[2] = "-";
-  if (token == ARG_TOKEN_RLAMC_SIM) {
-    return "Runs simulate with RLAMC (see -rlamc) on for this simulation "
-           "only, with the -rlamc* settings. A later simulate runs as -rlamc "
-           "says.";
-  }
-  return "Runs a Monte Carlo simulation for the current position using the "
-         "specified opponent rack. If no rack is specified, the opponent "
-         "known rack from the game history is used. If the game history "
-         "has a known rack for the opponent, you can use '-' to force the "
-         "sim to use a completely random rack.";
-}
-
 static const char *census_help(const char **usages, const char **examples) {
   usages[0] = "<recipe> [<output_name>] [null|leaves|table]";
   examples[0] = "3x256,2048";
@@ -2610,9 +2579,30 @@ static void help_entry_fill(const Config *config, int token,
       text = "Generates moves for the current position.";
       break;
     case ARG_TOKEN_SIM:
-    case ARG_TOKEN_NESTED_SIM:
+      usages[0] = "[<opponent_known_rack>]";
+      examples[0] = "";
+      examples[1] = "ABCD";
+      examples[2] = "-";
+      text = "Runs a Monte Carlo simulation for the current position using the "
+             "specified opponent rack. If no rack is specified, the opponent "
+             "known rack from the game history is used. If the game history "
+             "has a known rack for the opponent, you can use '-' to force the "
+             "sim to use a completely random rack.";
+      break;
     case ARG_TOKEN_RLAMC_SIM:
-      text = simulation_command_help(arg_token, usages, examples);
+      usages[0] = "[<opponent_known_rack>]";
+      examples[0] = "";
+      examples[1] = "ABCD";
+      examples[2] = "-";
+      usages[1] = "paired <draws> [leaf_samples] [rows]";
+      examples[3] = "paired 32 4 rows -rlamcplies 2 -rlamcsearch topk";
+      text = "Runs simulate with RLAMC on for this simulation only. "
+             "The paired form compares every listed play on the same draws "
+             "with deltas and paired standard errors against the first play. "
+             "With leaf_samples above zero, score the play chosen at "
+             "-rlamcplies on fresh draws with both "
+             "racks fixed and -rlamchorizon static replies. Add rows to print "
+             "each draw. Uses the position's known opponent tiles.";
       break;
     case ARG_TOKEN_SNOPRUNE:
       usages[0] = "[[<opponent_known_rack>], <move1>[,<move2>,...]]";
@@ -17824,95 +17814,6 @@ char *str_api_move_gen(Config *config, ErrorStack *error_stack) {
   return impl_show_moves_or_sim_results(config, error_stack);
 }
 
-static char *nested_sim_summary(const SimArgs *root,
-                                const NestedSimOptions *options,
-                                const NestedSimSample *samples) {
-  StringBuilder *summary = string_builder_create();
-  const int count = move_list_get_count(root->move_list);
-  string_builder_add_formatted_string(
-      summary,
-      "nsim draws %d inner %d leaf %d width %d\n"
-      "move\twin_pct\tspread\tdelta_pp\tpaired_se_pp\n",
-      options->draws, options->inner_iterations, options->leaf_iterations,
-      options->width);
-  Stat *delta = stat_create(true);
-  for (int idx = 0; idx < count; idx++) {
-    stat_reset(delta);
-    double win = 0;
-    double spread = 0;
-    for (int draw = 0; draw < options->draws; draw++) {
-      const NestedSimSample *row = &samples[(size_t)draw * (size_t)count];
-      win += row[idx].win_probability;
-      spread += row[idx].spread;
-      stat_push(delta,
-                100 * (row[idx].win_probability - row[0].win_probability), 1);
-    }
-    string_builder_add_ucgi_move(
-        summary, move_list_get_move(root->move_list, idx),
-        game_get_board(root->game), game_get_ld(root->game));
-    string_builder_add_formatted_string(
-        summary, "\t%.4f\t%.3f\t%+.4f\t", 100 * win / options->draws,
-        spread / options->draws, stat_get_mean(delta));
-    if (options->draws > 1) {
-      string_builder_add_formatted_string(summary, "%.4f\n",
-                                          stat_get_sem(delta));
-    } else {
-      string_builder_add_string(summary, "NA\n");
-    }
-  }
-  stat_destroy(delta);
-  return string_builder_dump_and_destroy(summary, NULL);
-}
-
-char *str_api_nested_sim(Config *config, ErrorStack *error_stack) {
-  if (!config_has_game_data(config)) {
-    error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
-                     string_duplicate("cannot simulate without lexicon"));
-    return empty_string();
-  }
-  NestedSimOptions options = {
-      .draws = 6,
-      .inner_iterations = 128,
-      .leaf_iterations = 24,
-      .width = 8,
-  };
-  int *fields[] = {&options.draws, &options.inner_iterations,
-                   &options.leaf_iterations, &options.width};
-  for (int idx = 0; idx < (int)(sizeof(fields) / sizeof(fields[0])); idx++) {
-    const char *value =
-        config_get_parg_value(config, ARG_TOKEN_NESTED_SIM, idx);
-    if (!value) {
-      break;
-    }
-    *fields[idx] = string_to_int(value, error_stack);
-    if (!error_stack_is_empty(error_stack)) {
-      return empty_string();
-    }
-  }
-  config_init_game(config);
-  config_load_win_pcts(config, error_stack);
-  if (!error_stack_is_empty(error_stack)) {
-    return empty_string();
-  }
-  SimArgs root;
-  config_fill_sim_args(config, NULL, NULL, NULL, NULL, &root);
-  NestedSimSample *samples = nested_simulate(&root, &options, error_stack);
-  if (!samples) {
-    return empty_string();
-  }
-  char *summary = nested_sim_summary(&root, &options, samples);
-  free(samples);
-  return summary;
-}
-
-void execute_nested_sim(Config *config, ErrorStack *error_stack) {
-  char *result = str_api_nested_sim(config, error_stack);
-  if (error_stack_is_empty(error_stack)) {
-    thread_control_print(config->thread_control, result);
-  }
-  free(result);
-}
-
 void execute_sim(Config *config, ErrorStack *error_stack) {
   impl_sim(config, ARG_TOKEN_SIM, 0, error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -17929,6 +17830,130 @@ char *str_api_sim(Config *config, ErrorStack *error_stack) {
   return impl_show_moves_or_sim_results(config, error_stack);
 }
 
+static char *paired_sim_summary(const SimArgs *root, int draws,
+                                int leaf_samples, bool rows,
+                                const RlamcSample *samples) {
+  StringBuilder *summary = string_builder_create();
+  const int count = move_list_get_count(root->move_list);
+  string_builder_add_formatted_string(
+      summary,
+      "rsim paired draws %d leaf %d\n"
+      "move\twin_pct\tspread\tdelta_pp\tpaired_se_pp\n",
+      draws, leaf_samples);
+  Stat *delta = stat_create(true);
+  for (int idx = 0; idx < count; idx++) {
+    stat_reset(delta);
+    double win = 0;
+    double spread = 0;
+    for (int draw = 0; draw < draws; draw++) {
+      const RlamcSample *row = &samples[(size_t)draw * (size_t)count];
+      win += row[idx].win_probability;
+      spread += row[idx].spread;
+      stat_push(delta,
+                100 * (row[idx].win_probability - row[0].win_probability), 1);
+    }
+    string_builder_add_ucgi_move(
+        summary, move_list_get_move(root->move_list, idx),
+        game_get_board(root->game), game_get_ld(root->game));
+    string_builder_add_formatted_string(summary, "\t%.4f\t%.3f\t%+.4f\t",
+                                        100 * win / draws, spread / draws,
+                                        stat_get_mean(delta));
+    if (draws > 1) {
+      string_builder_add_formatted_string(summary, "%.4f\n",
+                                          stat_get_sem(delta));
+    } else {
+      string_builder_add_string(summary, "NA\n");
+    }
+  }
+  stat_destroy(delta);
+  if (rows) {
+    string_builder_add_string(summary,
+                              "draw\tmove\twin_pct\tspread\tutility\n");
+    for (int draw = 0; draw < draws; draw++) {
+      for (int move_idx = 0; move_idx < count; move_idx++) {
+        const RlamcSample *sample = &samples[draw * count + move_idx];
+        string_builder_add_formatted_string(summary, "%d\t", draw + 1);
+        string_builder_add_ucgi_move(
+            summary, move_list_get_move(root->move_list, move_idx),
+            game_get_board(root->game), game_get_ld(root->game));
+        string_builder_add_formatted_string(summary, "\t%.12g\t%.12g\t%.17g\n",
+                                            100 * sample->win_probability,
+                                            sample->spread, sample->utility);
+      }
+    }
+  }
+  return string_builder_dump_and_destroy(summary, NULL);
+}
+
+// The one-argument form always denotes a rack, even for PAIRED.
+static bool is_paired_sim(const Config *config) {
+  return config_get_parg_num_set_values(config, ARG_TOKEN_RLAMC_SIM) > 1;
+}
+
+static char *status_rlamc_sim(Config *config) {
+  return is_paired_sim(config) ? status_generic(config) : status_sim(config);
+}
+
+static char *paired_sim_command(Config *config, ErrorStack *errors) {
+  const int count = config_get_parg_num_set_values(config, ARG_TOKEN_RLAMC_SIM);
+  const char *last =
+      config_get_parg_value(config, ARG_TOKEN_RLAMC_SIM, count - 1);
+  const bool rows = count >= 3 && strings_iequal(last, "rows");
+  if (!strings_iequal(config_get_parg_value(config, ARG_TOKEN_RLAMC_SIM, 0),
+                      "paired") ||
+      (count == 4 && !rows)) {
+    error_stack_push(
+        errors, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG,
+        string_duplicate("expected rsim paired <draws> [leaf_samples] [rows]"));
+    return empty_string();
+  }
+  const int draws = string_to_int(
+      config_get_parg_value(config, ARG_TOKEN_RLAMC_SIM, 1), errors);
+  if (!error_stack_is_empty(errors)) {
+    return empty_string();
+  }
+  const int leaf_samples =
+      count - (int)rows == 3
+          ? string_to_int(config_get_parg_value(config, ARG_TOKEN_RLAMC_SIM, 2),
+                          errors)
+          : 0;
+  if (!error_stack_is_empty(errors)) {
+    return empty_string();
+  }
+  if (!config_has_game_data(config)) {
+    error_stack_push(errors, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
+                     string_duplicate("cannot simulate without lexicon"));
+    return empty_string();
+  }
+  config_init_game(config);
+  config_load_win_pcts(config, errors);
+  if (!error_stack_is_empty(errors)) {
+    return empty_string();
+  }
+  const int opponent = 1 - game_get_player_on_turn_index(config->game);
+  Rack *known = player_get_rack(game_get_player(config->game, opponent));
+  SimArgs root = {0};
+  Rack played;
+  Rack observer;
+  Rack target;
+  const int size = ld_get_size(game_get_ld(config->game));
+  rack_set_dist_size_and_reset(&played, size);
+  rack_set_dist_size_and_reset(&observer, size);
+  rack_set_dist_size_and_reset(&target, size);
+  config_fill_sim_args(config, known, &played, &observer, &target, &root);
+  root.use_inference =
+      root.use_inference && rack_is_empty(known) &&
+      game_history_get_most_recent_move_event_index(config->game_history) >= 0;
+  RlamcSample *samples =
+      rlamc_paired_simulate(&root, draws, leaf_samples, errors);
+  if (!samples) {
+    return empty_string();
+  }
+  char *summary = paired_sim_summary(&root, draws, leaf_samples, rows, samples);
+  free(samples);
+  return summary;
+}
+
 // Simulates as the sim command does with RLAMC on for this simulation only,
 // with the -rlamc* settings; -rlamc is then restored, so that a later sim
 // runs as before.
@@ -17940,6 +17965,14 @@ static void impl_rlamc_sim(Config *config, ErrorStack *error_stack) {
 }
 
 void execute_rlamc_sim(Config *config, ErrorStack *error_stack) {
+  if (is_paired_sim(config)) {
+    char *summary = paired_sim_command(config, error_stack);
+    if (error_stack_is_empty(error_stack)) {
+      thread_control_print(config->thread_control, summary);
+    }
+    free(summary);
+    return;
+  }
   impl_rlamc_sim(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
@@ -17948,6 +17981,9 @@ void execute_rlamc_sim(Config *config, ErrorStack *error_stack) {
 }
 
 char *str_api_rlamc_sim(Config *config, ErrorStack *error_stack) {
+  if (is_paired_sim(config)) {
+    return paired_sim_command(config, error_stack);
+  }
   impl_rlamc_sim(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return empty_string();
@@ -19150,8 +19186,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_RANDOM_RACK, "rrack", 0, 0, set_random_rack, generic, true);
   cmd(ARG_TOKEN_GEN, "generate", 0, 0, move_gen, generic, true);
   cmd(ARG_TOKEN_SIM, "simulate", 0, 1, sim, sim, false);
-  cmd(ARG_TOKEN_NESTED_SIM, "nsimulate", 0, 4, nested_sim, generic, false);
-  cmd(ARG_TOKEN_RLAMC_SIM, "rsimulate", 0, 1, rlamc_sim, sim, false);
+  cmd(ARG_TOKEN_RLAMC_SIM, "rsimulate", 0, 4, rlamc_sim, rlamc_sim, false);
   cmd(ARG_TOKEN_SNOPRUNE, "snoprune", 0, 1, snoprune, snoprune, false);
   cmd(ARG_TOKEN_GEN_AND_SIM, "gsimulate", 0, 1, gen_and_sim, gen_and_sim,
       false);
@@ -19932,7 +19967,6 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_RANDOM_RACK:
     case ARG_TOKEN_GEN:
     case ARG_TOKEN_SIM:
-    case ARG_TOKEN_NESTED_SIM:
     case ARG_TOKEN_RLAMC_SIM:
     case ARG_TOKEN_SNOPRUNE:
     case ARG_TOKEN_GEN_AND_SIM:
