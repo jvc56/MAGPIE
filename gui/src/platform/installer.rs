@@ -1,0 +1,242 @@
+//! Updating the desktop app in place (update.rs): a release's package for
+//! this platform is downloaded into the Downloads folder by a thread, over
+//! HTTPS, following the redirects GitHub's release assets take, and then
+//! opened as the platform opens an installer: Windows runs the setup
+//! program, macOS opens the disk image, and Linux hands the .deb to the
+//! desktop's software installer.
+
+use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// How a download goes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DownloadEvent {
+    /// Bytes downloaded, of how many (0 when not known).
+    Progress(u64, u64),
+    /// Downloaded, to this path.
+    Done(String),
+    Failed(String),
+}
+
+/// The most redirects a download follows.
+const MOST_REDIRECTS: usize = 8;
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// How many bytes pass between progress events.
+const PROGRESS_STEP: u64 = 256 * 1024;
+
+/// Downloads `url` into the Downloads folder as `name`, on a thread.
+pub fn download(url: String, name: String) -> UnboundedReceiver<DownloadEvent> {
+    let (sender, receiver) = unbounded();
+    std::thread::spawn(move || {
+        let event = match fetch_to_file(&url, &name, &sender) {
+            Ok(path) => DownloadEvent::Done(path),
+            Err(message) => DownloadEvent::Failed(message),
+        };
+        let _ = sender.unbounded_send(event);
+    });
+    receiver
+}
+
+/// Opens the installer at `path` as the platform does.
+pub fn open_installer(path: &str) -> Result<(), String> {
+    let spawned = if cfg!(target_os = "windows") {
+        std::process::Command::new(path).spawn()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(path).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(path).spawn()
+    };
+    spawned
+        .map(|_| ())
+        .map_err(|error| format!("Couldn't open {path}: {error}"))
+}
+
+/// Whether opening the installer should quit the app: Windows' setup
+/// replaces the running program's files.
+pub const QUIT_TO_INSTALL: bool = cfg!(target_os = "windows");
+
+/// The user's Downloads folder, or the app's own when there is none.
+fn downloads_folder() -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    home.map(|home| PathBuf::from(home).join("Downloads"))
+        .filter(|folder| folder.is_dir())
+        .or_else(super::desktop::root_dir)
+}
+
+/// A URL's host and path (with its query): only https.
+fn split_url(url: &str) -> Result<(String, String), String> {
+    let rest = url
+        .strip_prefix("https://")
+        .ok_or_else(|| format!("Not an https address: {url}"))?;
+    let (host, path) = match rest.find('/') {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, "/"),
+    };
+    Ok((host.to_string(), path.to_string()))
+}
+
+fn fetch_to_file(
+    url: &str,
+    name: &str,
+    sender: &UnboundedSender<DownloadEvent>,
+) -> Result<String, String> {
+    let folder = downloads_folder().ok_or("There is no folder to download to")?;
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let path = folder.join(name);
+    let mut url = url.to_string();
+    for _ in 0..MOST_REDIRECTS {
+        let (host, request_path) = split_url(&url)?;
+        let connector = native_tls::TlsConnector::new().map_err(|error| error.to_string())?;
+        let stream = TcpStream::connect((host.as_str(), 443)).map_err(|error| error.to_string())?;
+        stream
+            .set_read_timeout(Some(READ_TIMEOUT))
+            .map_err(|error| error.to_string())?;
+        let mut stream = connector
+            .connect(&host, stream)
+            .map_err(|error| error.to_string())?;
+        let request = format!(
+            "GET {request_path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: MAGPIE\r\nAccept: application/octet-stream\r\nConnection: close\r\n\r\n"
+        );
+        stream
+            .write_all(request.as_bytes())
+            .map_err(|error| error.to_string())?;
+        let mut reader = BufReader::new(stream);
+        let mut head = Vec::new();
+        loop {
+            let mut line = String::new();
+            let read = reader
+                .read_line(&mut line)
+                .map_err(|error| error.to_string())?;
+            if read == 0 || line == "\r\n" || line == "\n" {
+                break;
+            }
+            head.push(line.trim_end().to_string());
+        }
+        let status = head
+            .first()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .unwrap_or("")
+            .to_string();
+        let header = |wanted: &str| {
+            head.iter().skip(1).find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                key.trim()
+                    .eq_ignore_ascii_case(wanted)
+                    .then(|| value.trim().to_string())
+            })
+        };
+        if status.starts_with('3') {
+            url = header("location").ok_or("A redirect gave nowhere to go")?;
+            continue;
+        }
+        if status != "200" {
+            return Err(format!("The download answered {status}"));
+        }
+        let total: u64 = header("content-length")
+            .and_then(|length| length.parse().ok())
+            .unwrap_or(0);
+        let chunked = header("transfer-encoding")
+            .is_some_and(|encoding| encoding.eq_ignore_ascii_case("chunked"));
+        let mut partial = path.clone().into_os_string();
+        partial.push(".part");
+        let partial = PathBuf::from(partial);
+        let mut file = std::fs::File::create(&partial).map_err(|error| error.to_string())?;
+        let copied = if chunked {
+            copy_chunked(&mut reader, &mut file, sender)
+        } else {
+            copy_body(&mut reader, &mut file, total, sender)
+        };
+        if let Err(error) = copied {
+            let _ = std::fs::remove_file(&partial);
+            return Err(error);
+        }
+        drop(file);
+        std::fs::rename(&partial, &path).map_err(|error| error.to_string())?;
+        return Ok(path.to_string_lossy().to_string());
+    }
+    Err("The download was redirected too many times".into())
+}
+
+fn copy_body(
+    reader: &mut impl Read,
+    file: &mut std::fs::File,
+    total: u64,
+    sender: &UnboundedSender<DownloadEvent>,
+) -> Result<(), String> {
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut done: u64 = 0;
+    let mut reported: u64 = 0;
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|error| error.to_string())?;
+        if read == 0 {
+            break;
+        }
+        file.write_all(&buffer[..read])
+            .map_err(|error| error.to_string())?;
+        done += read as u64;
+        if done - reported >= PROGRESS_STEP {
+            reported = done;
+            let _ = sender.unbounded_send(DownloadEvent::Progress(done, total));
+        }
+    }
+    if total > 0 && done < total {
+        return Err("The download was cut short".into());
+    }
+    Ok(())
+}
+
+fn copy_chunked(
+    reader: &mut impl BufRead,
+    file: &mut std::fs::File,
+    sender: &UnboundedSender<DownloadEvent>,
+) -> Result<(), String> {
+    let mut done: u64 = 0;
+    loop {
+        let mut line = String::new();
+        reader
+            .read_line(&mut line)
+            .map_err(|error| error.to_string())?;
+        let size = u64::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16)
+            .map_err(|_| "The download was garbled")?;
+        if size == 0 {
+            return Ok(());
+        }
+        let mut chunk = reader.by_ref().take(size);
+        let copied = std::io::copy(&mut chunk, file).map_err(|error| error.to_string())?;
+        if copied < size {
+            return Err("The download was cut short".into());
+        }
+        let mut end = String::new();
+        reader
+            .read_line(&mut end)
+            .map_err(|error| error.to_string())?;
+        done += size;
+        let _ = sender.unbounded_send(DownloadEvent::Progress(done, 0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_splits_into_its_host_and_path() {
+        assert_eq!(
+            split_url("https://github.com/jvc56/MAGPIE/releases/download/v1/x.deb?a=b"),
+            Ok((
+                "github.com".to_string(),
+                "/jvc56/MAGPIE/releases/download/v1/x.deb?a=b".to_string()
+            ))
+        );
+        assert_eq!(
+            split_url("https://example.com"),
+            Ok(("example.com".to_string(), "/".to_string()))
+        );
+        assert!(split_url("http://example.com/x").is_err());
+    }
+}

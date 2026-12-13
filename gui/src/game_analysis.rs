@@ -526,7 +526,7 @@ impl AppState {
             _ => AnalysisRequest::Sim(SimParams {
                 plies: settings.plies,
                 seconds: sim_seconds.max(1),
-                num_plays: settings.num_plays,
+                num_plays: settings.plays_for(Some(bag)),
                 seed: crate::state::next_seed(self.sim_seed),
                 rack,
                 inference: Some(settings.sim_infer),
@@ -753,6 +753,15 @@ impl AppState {
         self.game_analysis.write().queued.clear();
         if self.reviewing_live() {
             self.stop_analysis();
+        }
+    }
+
+    /// Ends the search of the turn Analyze game is on: what it found so far
+    /// is kept as the turn's analysis, and Analyze game goes on with the
+    /// next turn.
+    pub fn stop_review_turn(&self) {
+        if let Some(handle) = self.review_handle.read().as_ref() {
+            handle.stop();
         }
     }
 

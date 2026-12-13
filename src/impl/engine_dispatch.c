@@ -1976,8 +1976,15 @@ static void set_opponent_rack(const Config *config, const JsonValue *request,
             opponent));
     return;
   }
-  // With the bag no bigger than a rack, its tiles are the opponent's.
-  if (bag_get_letters(game_get_bag(game)) <= RACK_SIZE) {
+  // The bag now holds the real bag and the opponent's unknown tiles. Only
+  // when those and the known ones fit on one rack is the real bag empty and
+  // every unseen tile the opponent's; otherwise the rest stay unknown, for
+  // the sim or solve to deal, not drawn here at random.
+  const Rack *opponent_rack =
+      player_get_rack(game_get_player(game, opponent_idx));
+  if (bag_get_letters(game_get_bag(game)) +
+          rack_get_total_letters(opponent_rack) <=
+      RACK_SIZE) {
     draw_to_full_rack(game, opponent_idx);
   }
 }

@@ -234,6 +234,13 @@ pub fn load_record(store: &str, key: &str) -> Option<String> {
     load_text(&record_file(store, key))
 }
 
+/// Removes a store and all its records; failures are silent.
+pub fn remove_store(store: &str) {
+    if let Some(root) = root_dir() {
+        let _ = std::fs::remove_dir_all(root.join(store));
+    }
+}
+
 /// Whether a store's records are read one at a time as they are needed
 /// (`load_record`), rather than all at once (`load_records`).
 pub const RECORDS_ON_DEMAND: bool = true;

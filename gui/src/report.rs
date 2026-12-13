@@ -22,7 +22,7 @@ const REPORT_PLAYS: usize = crate::review::KEPT_SIM_PLAYS;
 
 /// The store a game's report is kept in when it has no GCG file beside
 /// which to write it, or that file's folder can't be written.
-const REPORTS: &str = "reports";
+pub(crate) const REPORTS: &str = "reports";
 
 /// What the app writes as the report's writer.
 const WRITER: &str = "magpie-gui";
@@ -242,7 +242,12 @@ pub fn settings_fingerprint(settings: &Settings) -> String {
         settings.lexicon,
         settings.plies,
         settings.review_seconds,
-        settings.num_plays,
+        settings
+            .play_stages()
+            .iter()
+            .map(|stage| format!("{}@{}", stage.plays, stage.bag))
+            .collect::<Vec<_>>()
+            .join(","),
         settings.sim_infer,
         settings.analysis_peg_max_bag,
         settings.analysis_peg_seconds,

@@ -59,9 +59,33 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
     let build = building.as_ref().filter(|build| build.lexicon == name);
     let wordmap_build = build.filter(|build| build.table != "rit");
     let rit_build = build.filter(|build| build.table == "rit");
+    let mut settings = state.settings;
+    let default = settings.read().lexicon == name;
     rsx! {
         div { class: "lexicon-row", role: "listitem",
-            span { class: "lexicon-name strong", "{row.name}" }
+            // Its name, and under it whether it is the lexicon new games
+            // use, and games and positions that name none; another
+            // downloaded one can be made it.
+            span { class: "lexicon-name-cell",
+                span { class: "lexicon-name strong", "{row.name}" }
+                if default {
+                    span {
+                        class: "lexicon-default",
+                        title: "The default lexicon: new games use it, and games and positions that don't name one",
+                        "Default"
+                    }
+                } else if row.ready {
+                    button {
+                        class: "lexicon-make-default",
+                        title: "Make {name} the default lexicon: new games use it, and games and positions that don't name one",
+                        onclick: {
+                            let name = name.clone();
+                            move |_| settings.write().lexicon = name.clone()
+                        },
+                        "Make default"
+                    }
+                }
+            }
             span { class: "lexicon-about muted small grow", "{row.description}" }
             if let Some(running) = lexicon_download {
                 div { class: "lexicon-badges",
@@ -581,10 +605,25 @@ pub fn LexiconsDialog() -> Element {
     let busy = download.is_some() || building.is_some();
     let rack_info_tables = !web && state.settings.read().rack_info_table;
     let opening_books = !web && state.settings.read().opening_book;
+    let mut settings = state.settings;
+    let default_lexicon = settings.read().lexicon.clone();
     rsx! {
         h2 { "Lexicons" }
         if ready.is_empty() && !web {
             p { class: "notice", "MAGPIE needs a lexicon to play. Choose one to download." }
+        } else {
+            label { class: "default-lexicon",
+                span { "Default lexicon:" }
+                select {
+                    title: "New games use it, and games and positions that don't name a lexicon",
+                    onchange: move |event| settings.write().lexicon = event.value(),
+                    LexiconOptions {
+                        lexica: ready.iter().map(|lexicon| lexicon.name.clone()).collect::<Vec<_>>(),
+                        selected: default_lexicon.clone(),
+                    }
+                }
+                span { class: "muted small", "for new games, and games and positions that don't name one" }
+            }
         }
         if web {
             p { class: "muted small", "Each lexicon downloads the first time a game uses it." }

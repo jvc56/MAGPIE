@@ -764,6 +764,76 @@ static void test_engine_peg(MagpieEngine *engine) {
   free(gcg_text);
 }
 
+// The draw orders a finished pre-endgame solve's first play was solved
+// over: its wins, ties and losses.
+static int peg_first_play_draw_orders(const char *finished) {
+  const char *plays = strstr(finished, "\"plays\":[");
+  const char *wins = plays ? strstr(plays, "\"wins\":") : NULL;
+  const char *ties = wins ? strstr(wins, "\"ties\":") : NULL;
+  const char *losses = ties ? strstr(ties, "\"losses\":") : NULL;
+  if (!losses) {
+    log_fatal("no draw orders in the peg result: %s", finished);
+  }
+  return atoi(wins + strlen("\"wins\":")) + atoi(ties + strlen("\"ties\":")) +
+         atoi(losses + strlen("\"losses\":"));
+}
+
+// Solves success.gcg's pre-endgame after 21 events, passing, with the tiles
+// typed as Tim's (opponentRack), and returns the draw orders it was solved
+// over.
+static int peg_pass_draw_orders(MagpieEngine *engine, const char *gcg, int id,
+                                const char *opponent_rack) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_formatted_string(
+      sb,
+      "{\"id\":%d,\"type\":\"analyze\",\"kind\":\"peg\","
+      "\"lexicon\":\"CSW21\",\"eventIndex\":21,\"seconds\":0,"
+      "\"moves\":[\"pass\"],\"opponentRack\":\"%s\","
+      "\"options\":{\"ttfraction\":\"0.02\"},\"gcg\":",
+      id, opponent_rack);
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  char *analyze = string_builder_dump_and_destroy(sb, NULL);
+  char *started = get_formatted_string("{\"id\":%d,\"started\":true}", id);
+  assert_reply_has(engine, analyze, started);
+  free(started);
+  free(analyze);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"kind\":\"peg\",") ||
+      !has_substring(finished, "\"done\":true") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("unexpected peg result: %s", finished);
+  }
+  const int draw_orders = peg_first_play_draw_orders(finished);
+  free(finished);
+  return draw_orders;
+}
+
+// Tiles typed as the opponent's that leave others unknown: the solve deals
+// the opponent the rest in every way the unseen tiles allow, the same every
+// time, rather than a full rack drawn at random once.
+static void test_engine_peg_partial_opponent_rack(MagpieEngine *engine) {
+  ErrorStack *errors = error_stack_create();
+  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
+  assert(error_stack_is_empty(errors));
+  error_stack_destroy(errors);
+  // After 21 events Josh has EMNORST, and the 8 tiles unseen to him are
+  // Tim's ACEHLRT and the one in the bag. With Tim's A and C known, any of
+  // the other 6 can be the one in the bag.
+  const int first = peg_pass_draw_orders(engine, gcg, 120, "AC");
+  const int second = peg_pass_draw_orders(engine, gcg, 121, "AC");
+  if (first != 6 || second != 6) {
+    log_fatal("expected 6 draw orders each time, got %d and %d", first, second);
+  }
+  // Every one of Tim's tiles known: only the bag's tile is left to draw.
+  const int known = peg_pass_draw_orders(engine, gcg, 122, "ACEHLRT");
+  if (known != 1) {
+    log_fatal("expected 1 draw order with Tim's rack known, got %d", known);
+  }
+  free(gcg);
+}
+
 static void test_engine_infer(MagpieEngine *engine) {
   ErrorStack *errors = error_stack_create();
   char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
@@ -1246,6 +1316,7 @@ void test_engine_dispatch(void) {
     test_engine_sim_adjustments(engine);
     test_engine_endgame(engine);
     test_engine_peg(engine);
+    test_engine_peg_partial_opponent_rack(engine);
     test_engine_infer(engine);
     test_engine_played(engine);
     test_engine_xs(engine);

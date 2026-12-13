@@ -224,11 +224,30 @@ fn DockPanel(slot: Slot, flex: String) -> Element {
     let shown = slot.shown(&order);
     let tabs = slot.is_tabs();
     let lead = slot.lead();
-    // The tab's own text size (Settings ▸ Appearance, or Ctrl+= and Ctrl+−),
+    // The panel shown: the tab shown in a box of tabs.
+    let panel = match shown {
+        Some(Tab::History) => PanelId::History,
+        Some(Tab::Engine) => PanelId::Engine,
+        None => lead,
+    };
+    // The panel's own text size (Settings, or Ctrl+= and Ctrl+− in it),
     // always written out: an empty style leaves the last tab's zoom behind.
-    let body_style = match shown {
-        Some(tab) => format!("zoom: {}%;", state.settings.read().text_size(tab)),
-        None => String::new(),
+    // The score boxes size their text to their room, so theirs scales that.
+    let body_style = match panel {
+        PanelId::History | PanelId::Engine | PanelId::Notes => {
+            format!("zoom: {}%;", state.settings.read().panel_text_size(panel))
+        }
+        PanelId::Scores => format!(
+            "--scores-text-scale: {};",
+            f64::from(state.settings.read().scores_text_size) / 100.0
+        ),
+        _ => String::new(),
+    };
+    let mut text_panel = state.text_panel;
+    let mut mark_text_panel = move || {
+        if *text_panel.peek() != panel {
+            text_panel.set(panel);
+        }
     };
     // A panel given a share of the column, rather than its content's
     // height, may scale its content to the room (the score boxes do).
@@ -254,6 +273,9 @@ fn DockPanel(slot: Slot, flex: String) -> Element {
             style: "flex: {flex};",
             "data-panel": lead.key(),
             "aria-label": "{label}",
+            // The panel Ctrl+=, Ctrl+− and Ctrl+0 size.
+            onpointerdown: move |_| mark_text_panel(),
+            onfocusin: move |_| mark_text_panel(),
             // Panels have no titles: the grip carries one, in its corner, or
             // beside the tabs. A tab is dragged by its name, out of its box
             // or into another's.

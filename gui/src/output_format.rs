@@ -185,6 +185,241 @@ impl OutputFile {
     }
 }
 
+/// The analysis file's kinds of analysis, each with its own columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnalysisOutput {
+    Sim,
+    Peg,
+    Endgame,
+}
+
+/// A part of the analysis file: its heading, a column of its plays' lines,
+/// or (an endgame's) the best line under them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnalysisColumn {
+    pub key: &'static str,
+    pub label: &'static str,
+    /// What it is written as at first: what the analysis file always wrote.
+    pub default: &'static str,
+    pub fields: &'static str,
+}
+
+impl AnalysisOutput {
+    pub const ALL: [AnalysisOutput; 3] = [
+        AnalysisOutput::Sim,
+        AnalysisOutput::Peg,
+        AnalysisOutput::Endgame,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            AnalysisOutput::Sim => "sim",
+            AnalysisOutput::Peg => "peg",
+            AnalysisOutput::Endgame => "endgame",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AnalysisOutput::Sim => "Sim",
+            AnalysisOutput::Peg => "Pre-endgame",
+            AnalysisOutput::Endgame => "Endgame",
+        }
+    }
+
+    /// Its heading, its columns in order, and an endgame's best line.
+    pub fn columns(self) -> &'static [AnalysisColumn] {
+        const SIM: &[AnalysisColumn] = &[
+            AnalysisColumn {
+                key: "heading",
+                label: "Heading",
+                default: "SIM: {iterations} iterations, {seconds}s{done}",
+                fields: "{iterations}; {seconds}; {done}: \", done\" once it ends",
+            },
+            AnalysisColumn {
+                key: "rank",
+                label: "Rank",
+                default: "{rank:2}.",
+                fields: "{rank}",
+            },
+            AnalysisColumn {
+                key: "play",
+                label: "Play",
+                default: "{play}",
+                fields: "{play}, as wide as the widest; {leave}",
+            },
+            AnalysisColumn {
+                key: "score",
+                label: "Score",
+                default: "{score:4}",
+                fields: "{score}",
+            },
+            AnalysisColumn {
+                key: "win",
+                label: "Win %",
+                default: " {win:5}%",
+                fields: "{win}, to a tenth",
+            },
+            AnalysisColumn {
+                key: "equity",
+                label: "Equity",
+                default: " {equity}",
+                fields: "{equity}, signed, to a tenth",
+            },
+            AnalysisColumn {
+                key: "iterations",
+                label: "Iterations",
+                default: "",
+                fields: "{iterations}, the play's",
+            },
+        ];
+        const PEG: &[AnalysisColumn] = &[
+            AnalysisColumn {
+                key: "heading",
+                label: "Heading",
+                default: "PRE-ENDGAME: {completed} of {total} plays solved{done}",
+                fields: "{completed}; {total}; {done}: \", done\" once it ends",
+            },
+            AnalysisColumn {
+                key: "rank",
+                label: "Rank",
+                default: "{rank:2}.",
+                fields: "{rank}",
+            },
+            AnalysisColumn {
+                key: "play",
+                label: "Play",
+                default: "{play}",
+                fields: "{play}, as wide as the widest; {leave}",
+            },
+            AnalysisColumn {
+                key: "score",
+                label: "Score",
+                default: "{score:4}",
+                fields: "{score}",
+            },
+            AnalysisColumn {
+                key: "win",
+                label: "Win %",
+                default: " {win:5}%",
+                fields: "{win}, to a tenth",
+            },
+            AnalysisColumn {
+                key: "record",
+                label: "Record",
+                default: " {record}",
+                fields: "{record}: its wins, draws and losses",
+            },
+            AnalysisColumn {
+                key: "spread",
+                label: "Spread",
+                default: " {spread}",
+                fields: "{spread}, signed, to a tenth",
+            },
+        ];
+        const ENDGAME: &[AnalysisColumn] = &[
+            AnalysisColumn {
+                key: "heading",
+                label: "Heading",
+                default: "ENDGAME: depth {depth}{searched}{done}",
+                fields: "{depth}; {searched}: \", searched out\" once it is; {done}: \", done\" once it ends",
+            },
+            AnalysisColumn {
+                key: "rank",
+                label: "Rank",
+                default: "{rank:2}.",
+                fields: "{rank}",
+            },
+            AnalysisColumn {
+                key: "play",
+                label: "Play",
+                default: "{play}",
+                fields: "{play}, as wide as the widest; {leave}",
+            },
+            AnalysisColumn {
+                key: "score",
+                label: "Score",
+                default: "{score:4}",
+                fields: "{score}",
+            },
+            AnalysisColumn {
+                key: "value",
+                label: "Spread",
+                default: " {value}",
+                fields: "{value}: the final spread it leads to, signed",
+            },
+            AnalysisColumn {
+                key: "line",
+                label: "Best line",
+                default: "Line: {line}",
+                fields: "{line}: the best play's line, move by move",
+            },
+        ];
+        match self {
+            AnalysisOutput::Sim => SIM,
+            AnalysisOutput::Peg => PEG,
+            AnalysisOutput::Endgame => ENDGAME,
+        }
+    }
+
+    /// The format of `column`: the one typed (empty: left out), or its
+    /// default.
+    pub fn format<'a>(
+        self,
+        settings: &'a AnnotationSettings,
+        column: &'a AnalysisColumn,
+    ) -> &'a str {
+        settings
+            .analysis_columns
+            .get(&format!("{}.{}", self.key(), column.key))
+            .map_or(column.default, String::as_str)
+    }
+
+    /// Keeps `format` for `column`: its default goes back to it, and empty
+    /// leaves the column out.
+    pub fn set_format(
+        self,
+        settings: &mut AnnotationSettings,
+        column: &AnalysisColumn,
+        format: &str,
+    ) {
+        let key = format!("{}.{}", self.key(), column.key);
+        if format == column.default {
+            settings.analysis_columns.remove(&key);
+        } else {
+            settings.analysis_columns.insert(key, format.to_string());
+        }
+    }
+}
+
+/// The fields `format` names, without their specs.
+fn fields_in(format: &str) -> Vec<&str> {
+    let mut names = Vec::new();
+    let mut rest = format;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else { break };
+        let inner = &after[..close];
+        names.push(inner.split_once(':').map_or(inner, |(name, _)| name));
+        rest = &after[close + 1..];
+    }
+    names
+}
+
+/// A column's cell: `format` filled in from `values`, or empty when it
+/// names a field the play has no value for (a sim's win % before any
+/// rollouts).
+pub fn render_cell(format: &str, values: &[(&str, String)]) -> String {
+    let known = fields_in(format)
+        .iter()
+        .all(|name| values.iter().any(|(field, _)| field == name));
+    if known {
+        render(format, values)
+    } else {
+        String::new()
+    }
+}
+
 /// `text` padded at the front with `fill` to `width` characters.
 fn pad(text: &str, width: usize, fill: char) -> String {
     let length = text.chars().count();
@@ -254,6 +489,26 @@ mod tests {
         assert_eq!(render("{p1:3}|{p2}", &values), " 22|0");
         assert_eq!(render("a\\nb {p3} {p1:x} {", &values), "a\nb {p3} {p1:x} {");
         assert_eq!(render("{p1:01}", &values), "22");
+    }
+
+    #[test]
+    fn an_analysis_column_is_its_default_until_typed_and_empty_leaves_it_out() {
+        let mut settings = AnnotationSettings::default();
+        let sim = AnalysisOutput::Sim;
+        let win = sim
+            .columns()
+            .iter()
+            .find(|column| column.key == "win")
+            .unwrap();
+        assert_eq!(sim.format(&settings, win), " {win:5}%");
+        sim.set_format(&mut settings, win, "");
+        assert_eq!(sim.format(&settings, win), "");
+        sim.set_format(&mut settings, win, win.default);
+        assert!(settings.analysis_columns.is_empty());
+        // A cell naming a value the play hasn't got is empty.
+        let values = [("win", " 75.9".to_string())];
+        assert_eq!(render_cell(" {win:5}%", &values), "  75.9%");
+        assert_eq!(render_cell(" {equity}", &values), "");
     }
 
     #[test]

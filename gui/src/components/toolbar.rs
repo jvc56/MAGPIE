@@ -93,7 +93,7 @@ pub fn TopBar() -> Element {
     }
     if !crate::platform::WEB {
         game_items.push(item(
-            "Analyze folder…",
+            "Analyze…",
             String::new(),
             true,
             Callback::new(move |()| state.analyze_folder()),
@@ -122,8 +122,23 @@ pub fn TopBar() -> Element {
             true,
             show(Dialog::Shortcuts),
         ),
-        item("About MAGPIE", String::new(), true, show(Dialog::About)),
+        item("Reset MAGPIE…", String::new(), true, show(Dialog::Reset)),
     ];
+    let mut help_items = help_items;
+    if !crate::platform::WEB {
+        help_items.push(item(
+            "Check for updates…",
+            String::new(),
+            true,
+            Callback::new(move |()| state.check_for_update_now()),
+        ));
+    }
+    help_items.push(item(
+        "About MAGPIE",
+        String::new(),
+        true,
+        show(Dialog::About),
+    ));
     let menus: Vec<(&'static str, Vec<Item>)> = vec![
         ("Game", game_items),
         // The Settings window, rather than items (SETTINGS_MENU).
@@ -131,7 +146,6 @@ pub fn TopBar() -> Element {
         ("Help", help_items),
     ];
     let current = *open.read();
-    let watching = state.annotation.read().watching;
     rsx! {
         nav { class: "topbar", "aria-label": "Menu",
             if current.is_some() {
@@ -205,17 +219,6 @@ pub fn TopBar() -> Element {
                 ImportBox {}
             }
             crate::components::game_tabs::TabStrip {}
-            crate::live::LiveChip {}
-            // Annotation mode's watch, while it runs.
-            if watching {
-                button {
-                    class: "annotation-chip",
-                    title: "Annotation mode is writing WatchGCG's files as the GCG changes. Open its settings.",
-                    onclick: move |_| dialog.set(Some(Dialog::Settings(SettingsSection::Annotation))),
-                    span { class: "annotation-dot", "aria-hidden": "true" }
-                    "Annotating"
-                }
-            }
         }
     }
 }

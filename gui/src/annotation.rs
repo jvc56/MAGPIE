@@ -7,7 +7,7 @@
 //! pre-endgame or endgame, to the analysis file.
 
 use crate::appearance::BoardLook;
-use crate::output_format::{render, OutputFile};
+use crate::output_format::{render, render_cell, AnalysisOutput, OutputFile};
 use crate::platform::annotate;
 use crate::platform::BoardPicture;
 use crate::state::{AnalysisKind, AnnotationSettings, AppState, Choice, Publish, SimStatus, Theme};
@@ -208,13 +208,22 @@ impl AppState {
                 None => return String::new(),
             }
         };
-        analysis_text(&choices, &status, running == Some(tab))
+        let settings = self.settings.peek().annotation.clone();
+        analysis_text(&choices, &status, running == Some(tab), &settings)
     }
 }
 
 /// The engine's results as text: a heading, then the best plays, one to a
-/// line, with what the analysis says of each.
-pub fn analysis_text(choices: &[Choice], status: &SimStatus, running: bool) -> String {
+/// line, with what the analysis says of each; an endgame's best line under
+/// them. Each part is written in its format (Settings ▸ Annotation mode ▸
+/// Analysis, output_format.rs): a column with an empty format is left out,
+/// and so is a play's cell naming a value it hasn't got.
+pub fn analysis_text(
+    choices: &[Choice],
+    status: &SimStatus,
+    running: bool,
+    settings: &AnnotationSettings,
+) -> String {
     let ranked: Vec<&Choice> = choices
         .iter()
         .filter(|choice| choice.rank.is_some())
@@ -223,58 +232,102 @@ pub fn analysis_text(choices: &[Choice], status: &SimStatus, running: bool) -> S
     if ranked.is_empty() {
         return String::new();
     }
-    let state = if running { "" } else { ", done" };
-    let heading = match status.kind {
-        AnalysisKind::Endgame => format!(
-            "ENDGAME: depth {}{}{state}",
-            status.depth,
-            if status.searched_out {
-                ", searched out"
-            } else {
-                ""
-            }
-        ),
-        AnalysisKind::Peg if status.total > 0 => format!(
-            "PRE-ENDGAME: {} of {} plays solved{state}",
-            status.completed, status.total
-        ),
-        AnalysisKind::Peg => format!("PRE-ENDGAME{state}"),
-        AnalysisKind::Sim | AnalysisKind::Infer => format!(
-            "SIM: {} iterations, {:.0}s{state}",
-            status.iterations, status.seconds
-        ),
+    let output = match status.kind {
+        AnalysisKind::Endgame => AnalysisOutput::Endgame,
+        AnalysisKind::Peg => AnalysisOutput::Peg,
+        AnalysisKind::Sim | AnalysisKind::Infer => AnalysisOutput::Sim,
     };
-    let width = ranked
+    let format = |key: &str| {
+        output
+            .columns()
+            .iter()
+            .find(|column| column.key == key)
+            .map_or("", |column| output.format(settings, column))
+    };
+    let done = if running { "" } else { ", done" };
+    let heading_values: Vec<(&str, String)> = vec![
+        ("done", done.to_string()),
+        ("iterations", status.iterations.to_string()),
+        ("seconds", format!("{:.0}", status.seconds)),
+        ("completed", status.completed.to_string()),
+        ("total", status.total.to_string()),
+        ("depth", status.depth.to_string()),
+        (
+            "searched",
+            if status.searched_out {
+                ", searched out".to_string()
+            } else {
+                String::new()
+            },
+        ),
+    ];
+    let mut lines = Vec::new();
+    let heading = render_cell(format("heading"), &heading_values);
+    if !heading.is_empty() {
+        lines.push(heading);
+    }
+    // Each play's cells, a column at a time; the play's padded to the
+    // widest.
+    let columns: Vec<&str> = output
+        .columns()
         .iter()
-        .map(|choice| choice.mv.text.chars().count())
+        .map(|column| column.key)
+        .filter(|key| !matches!(*key, "heading" | "line"))
+        .collect();
+    let rows: Vec<Vec<(&str, String)>> = ranked
+        .iter()
+        .map(|choice| {
+            let mut values: Vec<(&str, String)> = vec![
+                ("rank", choice.rank.unwrap_or(0).to_string()),
+                ("play", choice.mv.text.clone()),
+                ("leave", choice.mv.leave.clone()),
+                ("score", choice.mv.score.to_string()),
+            ];
+            if choice.rollouts > 0 {
+                values.push(("iterations", choice.rollouts.to_string()));
+            }
+            if let Some(endgame) = &choice.endgame {
+                values.push(("value", format!("{:+}", endgame.value)));
+            } else {
+                if let Some(win) = choice.win_pct {
+                    values.push(("win", format!("{win:.1}")));
+                }
+                if let Some(peg) = &choice.peg {
+                    if !peg.record.is_empty() {
+                        values.push(("record", peg.record.clone()));
+                    }
+                    if let Some(spread) = peg.spread {
+                        values.push(("spread", format!("{spread:+.1}")));
+                    }
+                } else if let Some(equity) = choice.sim_equity {
+                    values.push(("equity", format!("{equity:+.1}")));
+                }
+            }
+            columns
+                .iter()
+                .map(|key| (*key, render_cell(format(key), &values)))
+                .collect()
+        })
+        .collect();
+    let play_width = rows
+        .iter()
+        .flat_map(|row| row.iter().filter(|(key, _)| *key == "play"))
+        .map(|(_, cell)| cell.chars().count())
         .max()
         .unwrap_or(0);
-    let mut lines = vec![heading];
-    for choice in &ranked {
-        let mut line = format!(
-            "{:>2}. {:<width$} {:>4}",
-            choice.rank.unwrap_or(0),
-            choice.mv.text,
-            choice.mv.score
-        );
-        if let Some(endgame) = &choice.endgame {
-            line.push_str(&format!("  {:+}", endgame.value));
-        } else {
-            if let Some(win) = choice.win_pct {
-                line.push_str(&format!("  {win:5.1}%"));
-            }
-            if let Some(peg) = &choice.peg {
-                if !peg.record.is_empty() {
-                    line.push_str(&format!("  {}", peg.record));
+    for row in rows {
+        let cells: Vec<String> = row
+            .into_iter()
+            .filter(|(_, cell)| !cell.is_empty())
+            .map(|(key, cell)| {
+                if key == "play" {
+                    format!("{cell:<play_width$}")
+                } else {
+                    cell
                 }
-                if let Some(spread) = peg.spread {
-                    line.push_str(&format!("  {spread:+.1}"));
-                }
-            } else if let Some(equity) = choice.sim_equity {
-                line.push_str(&format!("  {equity:+.1}"));
-            }
-        }
-        lines.push(line);
+            })
+            .collect();
+        lines.push(cells.join(" ").trim_end().to_string());
     }
     // The best endgame line, move by move.
     if let Some(endgame) = ranked.first().and_then(|choice| choice.endgame.as_ref()) {
@@ -284,7 +337,10 @@ pub fn analysis_text(choices: &[Choice], status: &SimStatus, running: bool) -> S
             .map(|step| step.mv.text.as_str())
             .collect();
         if !moves.is_empty() {
-            lines.push(format!("Line: {}", moves.join(", ")));
+            let line = render_cell(format("line"), &[("line", moves.join(", "))]);
+            if !line.is_empty() {
+                lines.push(line);
+            }
         }
     }
     lines.join("\n")
@@ -308,4 +364,70 @@ fn clock_time(ms: f64) -> String {
         (seconds / 60) % 60,
         seconds % 60
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use magpie_client::types::{Direction, Move, MoveKind};
+
+    fn sim_play(text: &str, score: i32, win: f64, equity: f64, rank: usize) -> Choice {
+        Choice {
+            mv: Move {
+                text: text.into(),
+                ucgi: text.into(),
+                kind: MoveKind::Place,
+                score,
+                equity,
+                leave: String::new(),
+                row: Some(7),
+                col: Some(rank as u8),
+                dir: Some(Direction::Horizontal),
+                tiles: Vec::new(),
+            },
+            rank: Some(rank),
+            win_pct: Some(win),
+            sim_equity: Some(equity),
+            rollouts: 100,
+            plain_gap: None,
+            plies: Vec::new(),
+            endgame: None,
+            peg: None,
+        }
+    }
+
+    #[test]
+    fn the_analysis_file_writes_its_columns_in_their_formats() {
+        let choices = [
+            sim_play("8H SNOWKED", 90, 75.94, 46.6, 1),
+            sim_play("8E WONK", 22, 60.9, 4.0, 2),
+        ];
+        let status = SimStatus {
+            kind: AnalysisKind::Sim,
+            iterations: 152544,
+            seconds: 7.0,
+            ..SimStatus::default()
+        };
+        let mut settings = AnnotationSettings::default();
+        // The defaults write what the file always held.
+        assert_eq!(
+            analysis_text(&choices, &status, false, &settings),
+            "SIM: 152544 iterations, 7s, done\n 1. 8H SNOWKED   90   75.9%  +46.6\n 2. 8E WONK      22   60.9%  +4.0"
+        );
+        // A column emptied is left out; one typed is used.
+        let sim = AnalysisOutput::Sim;
+        let column = |key: &str| {
+            sim.columns()
+                .iter()
+                .find(|column| column.key == key)
+                .unwrap()
+        };
+        sim.set_format(&mut settings, column("win"), "");
+        sim.set_format(&mut settings, column("heading"), "");
+        sim.set_format(&mut settings, column("iterations"), "({iterations})");
+        assert_eq!(
+            analysis_text(&choices, &status, true, &settings),
+            " 1. 8H SNOWKED   90  +46.6 (100)\n 2. 8E WONK      22  +4.0 (100)"
+        );
+    }
 }

@@ -8,6 +8,8 @@ mod board_image;
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod installer;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod lexicon_files;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -18,15 +20,15 @@ pub mod woogles;
 pub use desktop::{
     downloaded_data_bytes, engine_config, existing_file, folder_files, forget_startup_link,
     has_text, launch, load_record, load_records, load_text, now_ms, quit, random_seed, read_file,
-    remove_downloaded_data, remove_text, save_record, save_text, save_text_file, startup_link,
-    text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
+    remove_downloaded_data, remove_store, remove_text, save_record, save_text, save_text_file,
+    startup_link, text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
 };
 #[cfg(target_arch = "wasm32")]
 pub use web::{
     downloaded_data_bytes, engine_config, existing_file, folder_files, forget_startup_link,
     has_text, launch, load_record, load_records, load_text, now_ms, quit, random_seed, read_file,
-    remove_downloaded_data, remove_text, save_record, save_text, save_text_file, startup_link,
-    text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
+    remove_downloaded_data, remove_store, remove_text, save_record, save_text, save_text_file,
+    startup_link, text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
 };
 
 /// Waits `ms` milliseconds, through the page's timer on every platform.
@@ -153,6 +155,34 @@ pub mod lexicon_files {
 
     pub fn remove(_: &str, _: LexiconFile) -> Result<(), String> {
         Ok(())
+    }
+}
+
+/// Updating the app in place (platform/installer.rs); the web updates
+/// itself.
+#[cfg(target_arch = "wasm32")]
+pub mod installer {
+    use futures::channel::mpsc::{unbounded, UnboundedReceiver};
+
+    // The web's stub only fails; the variants match the desktop's.
+    #[allow(dead_code)]
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum DownloadEvent {
+        Progress(u64, u64),
+        Done(String),
+        Failed(String),
+    }
+
+    pub const QUIT_TO_INSTALL: bool = false;
+
+    pub fn download(_: String, _: String) -> UnboundedReceiver<DownloadEvent> {
+        let (sender, receiver) = unbounded();
+        let _ = sender.unbounded_send(DownloadEvent::Failed("The web app updates itself.".into()));
+        receiver
+    }
+
+    pub fn open_installer(_: &str) -> Result<(), String> {
+        Err("The web app updates itself.".into())
     }
 }
 

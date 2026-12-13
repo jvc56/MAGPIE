@@ -99,11 +99,90 @@ impl Distribution {
         counts.retain(|(_, count)| *count > 0);
         counts
     }
+
+    /// Letters typed (a rack) as the engine reads them: a multi-character
+    /// letter of the distribution typed without its brackets (`QU`, `NY`,
+    /// `L·L` in Catalan) is bracketed, the longest first; what is bracketed
+    /// already, a blank, and any other character stay as they are.
+    pub fn read_typed(&self, typed: &str) -> String {
+        let mut multi: Vec<Vec<char>> = self
+            .letters
+            .iter()
+            .map(|entry| crate::display_letter(&entry.letter).to_uppercase())
+            .filter(|letter| letter.chars().count() > 1)
+            .map(|letter| letter.chars().collect())
+            .collect();
+        multi.sort_by_key(|letter| std::cmp::Reverse(letter.len()));
+        let chars: Vec<char> = typed.chars().collect();
+        let mut text = String::new();
+        let mut at = 0;
+        while at < chars.len() {
+            if chars[at] == '[' {
+                let end = chars[at..]
+                    .iter()
+                    .position(|each| *each == ']')
+                    .map_or(chars.len(), |end| at + end + 1);
+                text.extend(&chars[at..end]);
+                at = end;
+                continue;
+            }
+            let matched = multi.iter().find(|letter| {
+                chars.len() - at >= letter.len()
+                    && letter
+                        .iter()
+                        .zip(&chars[at..])
+                        .all(|(want, got)| got.to_uppercase().eq(want.to_uppercase()))
+            });
+            match matched {
+                Some(letter) => {
+                    text.push('[');
+                    text.extend(&chars[at..at + letter.len()]);
+                    text.push(']');
+                    at += letter.len();
+                }
+                None => {
+                    text.push(chars[at]);
+                    at += 1;
+                }
+            }
+        }
+        text
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn letter(letter: &str) -> DistributionLetter {
+        DistributionLetter {
+            letter: letter.into(),
+            blank: letter.to_lowercase(),
+            count: 1,
+            score: 1,
+            vowel: false,
+        }
+    }
+
+    #[test]
+    fn typed_letters_bracket_the_distributions_multi_character_ones() {
+        let catalan = Distribution {
+            name: "catalan".into(),
+            letters: ["?", "A", "L", "[L·L]", "[NY]", "[QU]", "S", "E", "N"]
+                .into_iter()
+                .map(letter)
+                .collect(),
+        };
+        assert_eq!(catalan.read_typed("AQUENYS"), "A[QU]E[NY]S");
+        assert_eq!(catalan.read_typed("L·LA?"), "[L·L]A?");
+        assert_eq!(catalan.read_typed("A[QU]E"), "A[QU]E");
+        assert_eq!(catalan.read_typed("anys"), "a[ny]s");
+        let english = Distribution {
+            name: "english".into(),
+            letters: ["?", "Q", "U"].into_iter().map(letter).collect(),
+        };
+        assert_eq!(english.read_typed("QU"), "QU");
+    }
 
     #[test]
     fn counts_unseen_tiles() {

@@ -1,4 +1,4 @@
-use crate::letters::{join_letters, split_letters};
+use crate::letters::{display_letter, join_letters, split_letters};
 use crate::position::Position;
 use serde::{Deserialize, Serialize};
 
@@ -60,7 +60,8 @@ pub struct TypedMove {
 
 impl Move {
     /// The squares a placement covers with new tiles, with each tile's
-    /// letter: (row, col, letter).
+    /// letter: (row, col, letter), a multi-character letter without its
+    /// brackets.
     pub fn placed_tiles(&self) -> Vec<(usize, usize, &str)> {
         let (Some(row), Some(col), Some(dir)) = (self.row, self.col, self.dir) else {
             return Vec::new();
@@ -69,9 +70,12 @@ impl Move {
             .iter()
             .enumerate()
             .filter(|(_, letter)| !letter.is_empty())
-            .map(|(offset, letter)| match dir {
-                Direction::Horizontal => (row as usize, col as usize + offset, letter.as_str()),
-                Direction::Vertical => (row as usize + offset, col as usize, letter.as_str()),
+            .map(|(offset, letter)| {
+                let letter = display_letter(letter);
+                match dir {
+                    Direction::Horizontal => (row as usize, col as usize + offset, letter),
+                    Direction::Vertical => (row as usize + offset, col as usize, letter),
+                }
             })
             .collect()
     }
@@ -94,7 +98,11 @@ impl Move {
         match self.kind {
             MoveKind::Pass => MoveKey::Pass,
             MoveKind::Exchange => {
-                let mut tiles = self.tiles.clone();
+                let mut tiles: Vec<String> = self
+                    .tiles
+                    .iter()
+                    .map(|letter| display_letter(letter).to_string())
+                    .collect();
                 tiles.sort();
                 MoveKey::Exchange(tiles)
             }
@@ -553,5 +561,35 @@ mod tests {
         assert_eq!(written, MoveKey::Place(tiles(&[(6, 3, "A"), (8, 3, "T")])));
         assert_eq!(move_key(&board, "ex IEA"), move_key(&board, "exch AEI"));
         assert_eq!(move_key(&board, "pass"), Some(MoveKey::Pass));
+        // The engine brackets a multi-character letter in a move's tiles;
+        // typed, it keys the same with brackets or without.
+        let empty = Position::from_cgp(
+            "15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0",
+            0,
+            None,
+        )
+        .unwrap();
+        let listed = Move {
+            text: "8D [NY]A[QU]ES".to_string(),
+            ucgi: "8d.[NY]A[QU]ES".to_string(),
+            kind: MoveKind::Place,
+            score: 62,
+            equity: 50.7,
+            leave: String::new(),
+            row: Some(7),
+            col: Some(3),
+            dir: Some(Direction::Horizontal),
+            tiles: ["[NY]", "A", "[QU]", "E", "S"].map(str::to_string).to_vec(),
+        };
+        assert_eq!(Some(listed.key()), move_key(&empty, "8D [NY]A[QU]ES"));
+        let exchange = Move {
+            kind: MoveKind::Exchange,
+            row: None,
+            col: None,
+            dir: None,
+            tiles: ["[QU]", "A"].map(str::to_string).to_vec(),
+            ..listed
+        };
+        assert_eq!(Some(exchange.key()), move_key(&empty, "ex A[QU]"));
     }
 }

@@ -1,6 +1,6 @@
-//! Game ▸ Analyze folder…: Analyze game over every GCG of a folder, a game
-//! at a time (D1). Each game gets a tab, grouped under the run's Summary
-//! tab (D2); the players analyzed are both, or one asked for by name (D3);
+//! Game ▸ Analyze…: Analyze game over GCG files dropped or chosen, or every
+//! GCG of a folder, a game at a time (D1). Each game gets a tab, several
+//! grouped under the run's Summary tab (D2); the players analyzed are both, or one asked for by name (D3);
 //! each game's report goes beside its GCG (D4), and a game whose report was
 //! made with the same settings is not analyzed again (D5), which is also
 //! how a stopped run resumes. The Summary tab (components/summary.rs) shows
@@ -13,10 +13,12 @@ use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
-/// A folder to analyze, for the dialog that asks whose moves (D3): empty
-/// until one is typed or chosen.
+/// Games to analyze, for the dialog that asks whose moves (D3): empty
+/// until some are dropped, typed or chosen.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FolderChoice {
+    /// The folder they are in, or the one file: what the Summary tab is
+    /// named after.
     pub folder: String,
     /// Its GCG files' paths, in name order.
     pub files: Vec<String>,
@@ -57,7 +59,8 @@ pub struct RunGame {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FolderRun {
     pub id: RunId,
-    pub tab: TabId,
+    /// Its Summary tab: none for a single game.
+    pub tab: Option<TabId>,
     pub folder: String,
     /// The one player analyzed, by name; `None` for both of each game.
     pub player: Option<String>,
@@ -113,10 +116,34 @@ pub fn seats_of(players: &[String; 2], name: Option<&str>) -> [bool; 2] {
     }
 }
 
-/// The folder at `folder`: its GCG files and their players.
-pub fn folder_choice(folder: &str) -> FolderChoice {
-    let folder = folder.trim().to_string();
-    let files = crate::platform::folder_files(&folder, "gcg");
+/// The games at `paths`, dropped, typed or chosen: each a GCG file, or a
+/// folder of them; with their players.
+pub fn games_choice(paths: &[String]) -> FolderChoice {
+    let mut files: Vec<String> = Vec::new();
+    for path in paths.iter().map(|path| path.trim()) {
+        if path.is_empty() {
+            continue;
+        }
+        match crate::platform::existing_file(path) {
+            Some(file) => {
+                if file.to_lowercase().ends_with(".gcg") {
+                    files.push(file);
+                }
+            }
+            None => files.extend(crate::platform::folder_files(path, "gcg")),
+        }
+    }
+    files.sort();
+    files.dedup();
+    // Named for the one path given, or for the folder the files are in.
+    let folder = match paths {
+        [one] => one.trim().trim_end_matches(['/', '\\']).to_string(),
+        _ => files
+            .first()
+            .and_then(|file| std::path::Path::new(file).parent())
+            .map(|parent| parent.to_string_lossy().to_string())
+            .unwrap_or_default(),
+    };
     let texts: Vec<String> = files
         .iter()
         .filter_map(|path| crate::platform::read_file(path))
@@ -129,28 +156,33 @@ pub fn folder_choice(folder: &str) -> FolderChoice {
 }
 
 impl AppState {
-    /// Game ▸ Analyze folder…: the dialog that takes a folder, typed or
-    /// chosen, and asks whose moves to analyze in its games.
+    /// Game ▸ Analyze…: the dialog that takes games or a folder, dropped,
+    /// typed or chosen, and asks whose moves to analyze in them.
     pub fn analyze_folder(mut self) {
         self.dialog
             .set(Some(Dialog::AnalyzeFolder(FolderChoice::default())));
     }
 
     /// Starts a run over `choice`'s games for `player` (`None`: both of
-    /// each game), its Summary tab shown.
+    /// each game), its Summary tab shown until a game is analyzed, which
+    /// shows instead.
     pub fn start_folder_run(mut self, choice: FolderChoice, player: Option<String>) {
+        // Several games get a Summary tab; one is just its own tab.
+        let summary = choice.files.len() > 1;
         let (run, tab) = {
             let mut tabs = self.game_tabs.write();
             let run = tabs.take_id();
-            let tab = tabs.take_id();
-            tabs.tabs.push(GameTab {
-                id: tab,
-                kind: TabKind::Summary(run),
-                group: Some(run),
-                label: file_name(&choice.folder),
-                hover: choice.folder.clone(),
-                unsaved: false,
-            });
+            let tab = summary.then(|| tabs.take_id());
+            if let Some(tab) = tab {
+                tabs.tabs.push(GameTab {
+                    id: tab,
+                    kind: TabKind::Summary(run),
+                    group: Some(run),
+                    label: file_name(&choice.folder),
+                    hover: choice.folder.clone(),
+                    unsaved: false,
+                });
+            }
             (run, tab)
         };
         let games = choice
@@ -175,7 +207,9 @@ impl AppState {
             running: true,
             stopped: false,
         });
-        self.switch_tab(tab);
+        if let Some(tab) = tab {
+            self.switch_tab(tab);
+        }
         spawn_forever(async move {
             self.run_folder(run).await;
         });
@@ -232,6 +266,15 @@ impl AppState {
         {
             self.stop_review();
         }
+    }
+
+    /// The running run whose game tab `tab` is: its id, and which of its
+    /// games and of how many.
+    pub fn running_run_of(&self, tab: TabId) -> Option<(RunId, usize, usize)> {
+        self.folder_runs.read().iter().find_map(|each| {
+            let at = each.games.iter().position(|game| game.tab == Some(tab))?;
+            (each.running && !each.stopped).then_some((each.id, at + 1, each.games.len()))
+        })
     }
 
     /// Forgets run `run`, whose Summary tab closed: stopped, its games'
@@ -293,6 +336,18 @@ impl AppState {
             };
             let tab = self.add_run_tab(run, &game.path, &text, &lexicon, Some(record.clone()));
             self.update_run_game(run, index, |each| each.tab = Some(tab));
+            // The game analyzed shows, unless the user went to a tab of
+            // another's.
+            let shown = self.game_tabs.peek().shown;
+            let following = first.tab.is_none()
+                || self
+                    .game_tabs
+                    .peek()
+                    .get(shown)
+                    .is_some_and(|each| each.group == Some(run));
+            if following && shown != tab && self.can_change_tabs() {
+                self.switch_tab(tab);
+            }
             // One analysis runs at a time: wait for an Analyze game of the
             // user's own to finish.
             while self.review.peek().is_some() && self.run_goes_on(run) {
@@ -319,11 +374,13 @@ impl AppState {
             .map(|each| each.finished())
             .unwrap_or(0);
         let total = first.games.len();
-        if finished == total {
+        if finished == total && total > 1 {
             self.note(format!(
                 "{}: every game is analyzed.",
                 file_name(&first.folder)
             ));
+        } else if finished == total {
+            self.note("Analysis complete: every turn is graded.");
         }
     }
 
@@ -337,9 +394,14 @@ impl AppState {
         lexicon: &str,
         record: Option<magpie_client::types::GameRecord>,
     ) -> TabId {
+        // A run of one game has no Summary tab to group under.
+        let grouped = self.folder_run(run).is_some_and(|each| each.tab.is_some());
         if let Some(open) =
             self.open_tab_of(path, record.as_ref().map(|record| record.gcg.as_str()))
         {
+            if !grouped {
+                return open;
+            }
             let mut tabs = self.game_tabs.write();
             let at = tabs.tabs.iter().position(|tab| tab.id == open);
             let after = tabs
@@ -381,17 +443,20 @@ impl AppState {
         };
         let mut tabs = self.game_tabs.write();
         let id = tabs.take_id();
-        let at = tabs
-            .tabs
-            .iter()
-            .rposition(|tab| tab.group == Some(run))
-            .map_or(tabs.tabs.len(), |at| at + 1);
+        // After the run's other tabs, or a lone game's after the tab shown.
+        let shown = tabs.shown;
+        let at = if grouped {
+            tabs.tabs.iter().rposition(|tab| tab.group == Some(run))
+        } else {
+            tabs.tabs.iter().position(|tab| tab.id == shown)
+        }
+        .map_or(tabs.tabs.len(), |at| at + 1);
         tabs.tabs.insert(
             at,
             GameTab {
                 id,
                 kind: TabKind::Game(Some(Box::new(snapshot))),
-                group: Some(run),
+                group: grouped.then_some(run),
                 label: tab_label(&players),
                 hover: path.to_string(),
                 unsaved: false,

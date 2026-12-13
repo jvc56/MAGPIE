@@ -152,15 +152,82 @@ pub fn Dialogs() -> Element {
                     Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: phony.clone() } },
                     Dialog::CloseTab(id, ref name) => rsx! { CloseTabDialog { id, name: name.clone() } },
                     Dialog::AnalyzeFolder(ref choice) => rsx! { AnalyzeFolderDialog { choice: choice.clone() } },
+                    Dialog::Reset => rsx! { ResetDialog {} },
                 }
             }
         }
     }
 }
 
-/// Analyze folder: the folder, typed or chosen, then whose moves: both
-/// players of each game, or one player by name, those who play the most
-/// games first (D3).
+/// Help ▸ Reset MAGPIE…: which of its data to put back as it came, each
+/// ticked, then Reset, which asks once more.
+#[component]
+fn ResetDialog() -> Element {
+    let state = use_context::<AppState>();
+    let mut dialog = state.dialog;
+    let mut choice = use_signal(crate::state::ResetChoice::default);
+    let mut sure = use_signal(|| false);
+    let picked = *choice.read();
+    let any = picked.settings || picked.games || picked.analyses || picked.downloads;
+    let web = crate::platform::WEB;
+    let row = move |label: &'static str,
+                    about: &'static str,
+                    on: bool,
+                    set: fn(&mut crate::state::ResetChoice, bool)| {
+        rsx! {
+            label { class: "reset-row",
+                input {
+                    r#type: "checkbox",
+                    checked: on,
+                    onchange: move |event| {
+                        set(&mut choice.write(), event.checked());
+                        sure.set(false);
+                    },
+                }
+                span {
+                    span { class: "strong", "{label}" }
+                    span { class: "muted small", " {about}" }
+                }
+            }
+        }
+    };
+    rsx! {
+        h2 { "Reset MAGPIE" }
+        p { "Put back as they came:" }
+        div { class: "reset-rows",
+            {row("Settings", "Every setting to its default, the layout, colors and shortcuts too.", picked.settings, |choice, on| choice.settings = on)}
+            {row("Games and tabs", "Close every game and tab, leaving a new game. Games saved to files stay.", picked.games, |choice, on| choice.games = on)}
+            {row("Analyses", "Forget the analyses kept for turns, and the reports of games not saved to a file. Reports beside GCG files stay.", picked.analyses, |choice, on| choice.analyses = on)}
+            if !web {
+                {row("Downloaded lexica", "Remove downloaded lexica and the tables built for them. Lexica that came with MAGPIE stay.", picked.downloads, |choice, on| choice.downloads = on)}
+            }
+        }
+        if *sure.read() {
+            p { class: "notice", "This can't be undone. Reset what is ticked?" }
+        }
+        div { class: "actions",
+            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button {
+                class: if *sure.read() { "danger" } else { "primary" },
+                disabled: !any,
+                onclick: move |_| {
+                    if !*sure.read() {
+                        sure.set(true);
+                        return;
+                    }
+                    let picked = *choice.read();
+                    dialog.set(None);
+                    state.reset_data(picked);
+                },
+                if *sure.read() { "Reset" } else { "Reset…" }
+            }
+        }
+    }
+}
+
+/// Analyze…: GCG files or a folder of them, dropped, chosen or typed, then
+/// whose moves: both players of each game, or one player by name, those
+/// who play the most games first (D3).
 #[component]
 fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
     let state = use_context::<AppState>();
@@ -169,11 +236,25 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
     let mut found = use_signal(|| choice.clone());
     // The player picked; `None` for both of each game.
     let mut player = use_signal(|| None::<String>);
-    let mut look = move |path: String| {
-        let looked = crate::folder_run::folder_choice(&path);
+    // Files being dragged over the drop zone.
+    let mut dragging = use_signal(|| false);
+    let mut look = move |paths: Vec<String>| {
+        let looked = crate::folder_run::games_choice(&paths);
         folder.set(looked.folder.clone());
         player.set(None);
         found.set(looked);
+    };
+    // Files dropped or chosen, by their paths: a folder dropped is a path
+    // too.
+    let mut look_files = move |files: Vec<dioxus::html::FileData>| {
+        let paths: Vec<String> = files
+            .iter()
+            .map(|file| file.path().to_string_lossy().to_string())
+            .filter(|path| !path.is_empty())
+            .collect();
+        if !paths.is_empty() {
+            look(paths);
+        }
     };
     let current = found.read().clone();
     let count = current.files.len();
@@ -181,21 +262,55 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
     let picked = player.read().clone();
     let looked = !current.folder.is_empty();
     rsx! {
-        h2 { "Analyze a folder" }
-        p { "Each game opens in a tab under the folder's summary, and its report goes beside its GCG. A game analyzed before with these settings isn't analyzed again." }
+        h2 { "Analyze games" }
+        p { "Each game opens in a tab, several under a summary of them all, and its report goes beside its GCG. A game analyzed before with these settings isn't analyzed again." }
+        label {
+            class: if *dragging.read() { "drop-zone dragging" } else { "drop-zone" },
+            ondragover: move |event| {
+                event.prevent_default();
+                dragging.set(true);
+            },
+            ondragleave: move |_| dragging.set(false),
+            ondrop: move |event| {
+                event.prevent_default();
+                dragging.set(false);
+                look_files(event.files());
+            },
+            input {
+                class: "visually-hidden",
+                r#type: "file",
+                multiple: true,
+                accept: ".gcg",
+                "aria-label": "GCG files",
+                onchange: move |event| look_files(event.files()),
+            }
+            svg {
+                class: "drop-icon",
+                view_box: "0 0 24 24",
+                "aria-hidden": "true",
+                path { d: "M12 15V4" }
+                path { d: "M7 9l5-5 5 5" }
+                path { d: "M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" }
+            }
+            span { class: "drop-title",
+                if *dragging.read() { "Drop to pick them" } else { "Drop GCG files or a folder here" }
+            }
+            span { class: "muted small", "or click to choose games" }
+        }
+        div { class: "or-rule muted small", span {} "or" span {} }
         div { class: "folder-path",
             input {
                 r#type: "text",
-                placeholder: "The folder's path",
-                "aria-label": "Folder",
+                placeholder: "A folder's or a GCG file's path",
+                "aria-label": "Folder or GCG file",
                 value: "{folder}",
                 oninput: move |event| folder.set(event.value()),
-                onchange: move |event| look(event.value()),
+                onchange: move |event| look(vec![event.value()]),
                 onkeydown: move |event| {
                     if event.key() == Key::Enter {
                         event.prevent_default();
                         let path = folder.read().clone();
-                        look(path);
+                        look(vec![path]);
                     }
                 },
             }
@@ -203,14 +318,16 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
                 r#type: "button",
                 onclick: move |_| async move {
                     if let Some(path) = crate::platform::annotate::pick_path(true, &[]).await {
-                        look(path);
+                        look(vec![path]);
                     }
                 },
-                "Choose…"
+                "Choose a folder…"
             }
         }
         if looked && count == 0 {
             p { class: "muted", "No GCG files there." }
+        } else if count == 1 {
+            p { class: "muted small", "{crate::folder_run::file_name(&current.files[0])}" }
         }
         if count > 0 {
             fieldset { class: "folder-players",

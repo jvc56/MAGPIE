@@ -9,7 +9,7 @@ use crate::game_analysis::AnalysisRlamc;
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
-    AppState, Dialog, Publish, RlamcLevel, Settings, SettingsSection, Tab, Theme, TileOwner,
+    AppState, Dialog, Publish, RlamcLevel, Settings, SettingsSection, Theme, TileOwner,
     COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, PANEL_TEXT_SIZES, RACK_SIZES, RLAMC_LEVELS,
     TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
 };
@@ -204,6 +204,40 @@ fn AnnotationSettingsView() -> Element {
             min: 1.0,
             max: 3600.0,
             onchange: move |seconds: f64| settings.write().annotation.analysis_seconds = seconds as u64,
+        }
+        p { class: "grid-note muted",
+            "The analysis file's heading, and each column of its plays, for each kind of analysis: fields in braces, as the files' formats have them, the columns a space apart. Empty a column to leave it out; Default puts one back."
+        }
+        for output in crate::output_format::AnalysisOutput::ALL {
+            div { key: "{output.key()}", class: "output-files analysis-columns", role: "table", "aria-label": "{output.label()} columns",
+                div { class: "output-files-head", role: "row",
+                    span { role: "columnheader", "{output.label()}" }
+                    span { role: "columnheader", "Format" }
+                    span { role: "columnheader" }
+                }
+                for column in output.columns() {
+                    div { class: "output-file", role: "row", key: "{column.key}",
+                        span { class: "setting-label", role: "rowheader", title: "Fields: {column.fields}", "{column.label}" }
+                        input {
+                            r#type: "text",
+                            class: "mono output-format",
+                            "aria-label": "{output.label()} {column.label} format",
+                            title: "Fields: {column.fields}. Empty leaves it out.",
+                            spellcheck: "false",
+                            placeholder: "left out",
+                            value: "{output.format(&current, column)}",
+                            onchange: move |event| output.set_format(&mut settings.write().annotation, column, &event.value()),
+                        }
+                        button {
+                            class: "link",
+                            disabled: output.format(&current, column) == column.default,
+                            title: "Back to {column.default}",
+                            onclick: move |_| output.set_format(&mut settings.write().annotation, column, column.default),
+                            "Default"
+                        }
+                    }
+                }
+            }
         }
         h4 { class: "settings-subhead", "Board image" }
         p { class: "grid-note muted",
@@ -712,7 +746,9 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             "Default colors"
         }
         h4 { class: "settings-subhead", "Text and panels" }
-        {text_size_select(settings, current, Tab::Engine, "Engine text")}
+        {text_size_select(settings, current, crate::layout::PanelId::Engine, "Engine text")}
+        {text_size_select(settings, current, crate::layout::PanelId::Scores, "Score boxes' text")}
+        {text_size_select(settings, current, crate::layout::PanelId::Notes, "Note text")}
         label { class: "setting-row",
             span { class: "setting-label", "Unseen tiles show as:" }
             select {
@@ -808,18 +844,18 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
 fn text_size_select(
     mut settings: Signal<Settings>,
     current: &Settings,
-    tab: Tab,
+    panel: crate::layout::PanelId,
     name: &str,
 ) -> Element {
-    let shown = current.text_size(tab);
+    let shown = current.panel_text_size(panel);
     rsx! {
         label { class: "setting-row",
             span { class: "setting-label", "{name}:" }
             select {
-                title: "Ctrl+= and Ctrl+− change the size of the tab shown, Ctrl+0 puts it back",
+                title: "Ctrl+= and Ctrl+− change the size of the panel clicked last, Ctrl+0 puts it back",
                 onchange: move |event| {
                     if let Ok(size) = event.value().parse::<u32>() {
-                        settings.write().set_text_size(tab, size);
+                        settings.write().set_panel_text_size(panel, size);
                     }
                 },
                 for size in (PANEL_TEXT_SIZES.0..=PANEL_TEXT_SIZES.1).step_by(10) {
@@ -838,7 +874,7 @@ fn text_size_select(
 fn history_settings(state: AppState, current: &Settings) -> Element {
     let mut settings = state.settings;
     rsx! {
-        {text_size_select(settings, current, Tab::History, "History text")}
+        {text_size_select(settings, current, crate::layout::PanelId::History, "History text")}
         CheckSetting {
             label: "Scores and running totals",
             title: "Each play's score, and each player's total after it, beside the play",
@@ -944,7 +980,7 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
             }
             CheckSetting {
                 label: "Use opening books",
-                title: "A sim of a game's first move shows results simulated ahead of time. Download them in Lexicons (CSW24, about 1.3 GB).",
+                title: "A sim of a position the lexicon's opening book has (a game's first move) shows the results simulated ahead of time, when the book is downloaded and was made for the game's lexicon, board and rules. Download books in Lexicons (CSW24, about 1.3 GB).",
                 checked: current.opening_book,
                 onchange: move |checked| state.set_opening_book(checked),
             }
@@ -1151,7 +1187,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
     };
     let chips = match tab {
         EngineTab::Moves => rsx! {
-            {plays_chip(settings, &current)}
+            {plays_chip(state, &current)}
         },
         EngineTab::Sim => rsx! {
             ValueChip {
@@ -1163,7 +1199,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 max: 10.0,
                 onset: move |plies: f64| settings.write().plies = plies as u32,
             }
-            {plays_chip(settings, &current)}
+            {plays_chip(state, &current)}
             ValueChip {
                 name: "Time limit",
                 title: "The sim's time limit, in seconds; 0: no limit",
@@ -1291,17 +1327,34 @@ pub fn TabSettings(tab: EngineTab) -> Element {
     }
 }
 
-/// How many plays Moves lists and a sim simulates, as a chip.
-fn plays_chip(mut settings: Signal<Settings>, current: &Settings) -> Element {
+/// How many plays Moves lists and a sim simulates at the bag's stage
+/// here, as a chip: a change is that stage's.
+fn plays_chip(state: AppState, current: &Settings) -> Element {
+    let mut settings = state.settings;
+    let stages = current.play_stages();
+    let index = current.play_stage_index(state.bag_tiles());
+    let stage = stages[index];
+    let when = if stages.len() == 1 {
+        "at every stage of the game".to_string()
+    } else if stage.bag == 0 {
+        format!("while the bag holds under {} tiles", stages[index - 1].bag)
+    } else {
+        format!("while the bag holds {} tiles or more", stage.bag)
+    };
     rsx! {
         ValueChip {
             name: "Plays",
-            title: "How many plays, best by static equity, Moves lists and a sim simulates",
-            value: current.num_plays as f64,
+            title: "How many plays, best by static equity, Moves lists and a sim simulates {when}; Settings ▸ Move generation sets them for each stage",
+            value: stage.plays as f64,
             unit: ("play", "plays"),
             min: 1.0,
             max: 1000.0,
-            onset: move |count: f64| settings.write().num_plays = count as u32,
+            onset: move |count: f64| {
+                let mut current = settings.write();
+                let mut stages = current.play_stages();
+                stages[index].plays = count as u32;
+                current.play_stages = stages;
+            },
         }
     }
 }
@@ -1487,15 +1540,97 @@ fn plies_setting(mut settings: Signal<Settings>, current: &Settings) -> Element 
     }
 }
 
+/// How many plays Moves lists and a sim simulates, by stage of the bag:
+/// a row for each stage, from the fullest bag, the last from an empty one;
+/// a stage can be added, and any but the last removed.
 fn num_plays_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    let stages = current.play_stages();
+    let count = stages.len();
+    // A change to stage `index`, kept in order.
+    let mut change = move |index: usize, edit: &dyn Fn(&mut crate::state::PlayStage)| {
+        let mut current = settings.write();
+        let mut stages = current.play_stages();
+        if let Some(stage) = stages.get_mut(index) {
+            edit(stage);
+        }
+        current.play_stages = stages;
+    };
     rsx! {
-        NumberSetting {
-            label: "Plays",
-            title: "How many plays, best by static equity, Moves lists and a sim simulates",
-            value: current.num_plays as f64,
-            min: 1.0,
-            max: 1000.0,
-            onchange: move |count: f64| settings.write().num_plays = count as u32,
+        div { class: "setting-row play-stages",
+            span {
+                class: "setting-label",
+                title: "How many plays, best by static equity, Moves lists and a sim simulates, by how many tiles the bag holds",
+                "Plays:"
+            }
+            div { class: "play-stage-list",
+                for (index, stage) in stages.iter().copied().enumerate() {
+                    div { key: "{index}-{stage.bag}", class: "play-stage",
+                        input {
+                            r#type: "number",
+                            "aria-label": "Plays",
+                            min: "1",
+                            max: "1000",
+                            value: "{stage.plays}",
+                            onchange: move |event| {
+                                if let Ok(plays) = event.value().trim().parse::<u32>() {
+                                    change(index, &|stage| stage.plays = plays.clamp(1, 1000));
+                                }
+                            },
+                        }
+                        if index + 1 == count && count > 1 {
+                            span { class: "muted", "plays otherwise" }
+                        } else if index + 1 == count {
+                            span { class: "muted", "plays" }
+                        } else {
+                            span { class: "muted", "plays while the bag holds" }
+                            input {
+                                r#type: "number",
+                                "aria-label": "Tiles in the bag",
+                                min: "1",
+                                max: "200",
+                                value: "{stage.bag}",
+                                onchange: move |event| {
+                                    if let Ok(bag) = event.value().trim().parse::<u32>() {
+                                        change(index, &|stage| stage.bag = bag.clamp(1, 200));
+                                    }
+                                },
+                            }
+                            span { class: "muted", "tiles or more" }
+                            button {
+                                class: "stage-remove",
+                                title: "Remove this stage",
+                                "aria-label": "Remove this stage",
+                                onclick: move |_| {
+                                    let mut current = settings.write();
+                                    let mut stages = current.play_stages();
+                                    stages.remove(index);
+                                    current.play_stages = stages;
+                                },
+                                "×"
+                            }
+                        }
+                    }
+                }
+                div { class: "play-stage-actions",
+                    button {
+                        title: "Add a stage, for a fuller bag than the first",
+                        onclick: move |_| {
+                            let mut current = settings.write();
+                            let mut stages = current.play_stages();
+                            let first = stages[0];
+                            let bag = if stages.len() == 1 { crate::state::LATE_BAG } else { (first.bag + 10).min(200) };
+                            stages.insert(0, crate::state::PlayStage { bag, plays: first.plays });
+                            current.play_stages = stages;
+                        },
+                        "Add a stage"
+                    }
+                    button {
+                        title: "300 plays while the bag holds 43 tiles or more, 100 after",
+                        onclick: move |_| settings.write().play_stages = crate::state::default_play_stages(),
+                        "Default"
+                    }
+                }
+            }
         }
     }
 }

@@ -44,9 +44,10 @@ farthest from the board fold into rails at the window's
 edges, their panels' names written down them; a name slides its column out
 over the board (Escape or a click elsewhere puts it back), and Keep open
 unfolds it, making the board smaller, until Fold, or a window wide enough for
-it. The History and Engine tabs each have a
-text size of their own (Settings ▸ History and Settings ▸ Appearance, or
-Ctrl+=, Ctrl+− and Ctrl+0 for the tab picked last). Settings ▸ Appearance ▸ Column spacing sets the space
+it. Each panel has a text size of its own (Settings ▸ History, and
+Settings ▸ Appearance for the engine, the score boxes, the note and the
+unseen tiles), and Ctrl+=, Ctrl+− and Ctrl+0 change the size of the panel
+clicked last: on the board or the rack, the tiles' letters. Settings ▸ Appearance ▸ Column spacing sets the space
 between the columns of the Moves, Sim, Infer and PEG tables, and Unseen
 tiles the size of the unseen tiles' letters. The unseen tiles have a panel
 of their own, with their total, how many are in the bag, and the vowels,
@@ -75,7 +76,15 @@ the next key pressed (with Ctrl or Alt, or an F key; Backspace for none),
 a key two shortcuts share is flagged, and Default puts one or all back.
 Alt+S, Alt+E, Alt+P and Alt+I run a sim, an endgame, a PEG solve and an
 inference, and Alt+1, Alt+2 and Alt+3 show the Moves, Sim and Endgame or
-PEG tab. Help ▸ About gives the version,
+PEG tab. Help ▸ Reset MAGPIE… puts back as they came whichever of these
+are ticked: the settings, the games and tabs (leaving a new game; games
+saved to files stay), the analyses kept (reports beside GCG files stay) and,
+on desktop, the downloaded lexica; it asks again before it does. Help ▸
+Check for updates… (desktop) looks for a newer release, as the app does at
+start when Settings ▸ Session says to; its banner's Update now downloads
+the installer for this system to Downloads with its progress shown, then
+opens it (on Windows, MAGPIE quits so it can install), and What's new
+opens the release's notes. Help ▸ About gives the version,
 with links to MAGPIE on GitHub and to this README.
 
 There are two tabs, each in a box of its own until dragged together:
@@ -89,8 +98,10 @@ solved exactly with up to 2 tiles in the bag, and simulated with more, as
 Settings ▸ Analysis sets (Analysis settings, in the bar, opens it, and
 History settings opens Settings ▸ History). While the turn shown is
 the one being analyzed, its sim, PEG or endgame runs in the Engine panel as
-any analysis does (with a dot on its tab), Stop there stopping Analyze
-game; the other tabs say they wait for it, with Show and Stop analysis.
+any analysis does (with a dot on its tab), and Stop there ends that turn's
+search: what it found is the turn's analysis, and Analyze game goes on with
+the next turn. The other tabs say they wait for it, with Show and Stop
+analysis, which stops Analyze game.
 With History and Engine in boxes of their own, the board goes to each turn
 as its analysis starts and the Engine panel to its tab, for as long as the
 turn shown is left on the turn analyzed last; with the two in one box, or
@@ -146,13 +157,19 @@ Game tabs whose analyses stay in memory) keep their analyses in memory;
 the others' are read back from disk as their turns are shown, a sim's best
 30 plays and the move played.
 
-Game ▸ Analyze folder… (desktop) analyzes every GCG in a folder, one game at
-a time, as Analyze game does. Its dialog takes the folder (typed, or
-Choose…) and lists the players its games name, with how many games each is
-in: Both analyzes both players of each game; a name analyzes that player's
-moves only, skipping the games they aren't in. Each game opens in a tab
-grouped under the run's Summary tab, and its report goes beside its GCG; a
-game whose report was made with the same settings isn't analyzed again.
+Game ▸ Analyze… (desktop) analyzes GCG files, or every GCG in a folder, one
+game at a time, as Analyze game does. Its dialog takes GCG files or a
+folder dropped on its drop zone or chosen from it, or a path typed (Enter)
+or chosen with Choose a folder…, and lists the players the games name, with
+how many games each is in: Both analyzes both players of each game; a name
+analyzes that player's moves only, skipping the games they aren't in. One
+game opens in a tab of its own; several open in tabs grouped under the
+run's Summary tab. Each game's report goes beside its GCG, and a game whose
+report was made with the same settings isn't analyzed again. The game being
+analyzed is shown as its turn comes, unless you have gone to a tab outside
+the run, and the history's bar says which turn and game it is at, with Stop
+folder, which ends the whole run; Stop in the Engine panel ends only the
+turn's search.
 The Summary tab follows the run: each player's games, turns, accuracy (the
 share of their graded turns that weren't mistakes) and a bar for it game by
 game, what they lost a turn, their mistakes by size and their mistake index
@@ -179,7 +196,9 @@ with nothing in it says why, such as another tab's analysis running (with
 Show and Stop it; the tab's own starts once that ends), no rack yet, or
 no play before the turn to infer from. Nothing is analyzed once the game
 is over. Moves lists the best plays, as
-many as Plays says, ranked in the # column, with the Move box and Add Move
+many as Plays says for the tiles in the bag (Settings ▸ Move generation
+has a stage for each bag size, 300 plays while the bag holds 43 tiles or
+more and 100 after, at first; Add a stage adds one), ranked in the # column, with the Move box and Add Move
 at its foot: Add Move, or Enter in the Move box or after putting a play on
 the board, puts the move in the list (at its rank, if the list didn't have
 it) and selects it; only Ctrl+Enter commits it. A phony can be added
@@ -212,6 +231,10 @@ The Sim tab's plays are the move list's, simmed: its bar sims the picked
 plays on to the iterations a play its field says (1000), taking them in
 turn. Clicking the Moves, Sim, Endgame or PEG tab puts the keyboard in
 its list: ↓ goes to the first play, then ↑ and ↓ move through the list.
+On desktop, a sim of a position the lexicon's opening book has (a game's
+first move) shows the results simulated ahead of time when the book is
+downloaded (Book, in Lexicons) and was made for the game's lexicon, board
+and rules (Settings ▸ Lookup tables ▸ Use opening books, on at first).
 A sim's table shows each play's iterations (Settings ▸ Simulation
 can hide them), and two columns for each of its first plies (Show plies,
 under the statistics: 2 at first, 0 for none): the mean score and bingo
@@ -335,10 +358,11 @@ tie lights both). The note under
 the history grows upward: drag the grip along its top edge.
 
 On desktop, Game ▸ Follow Woogles game… follows a woogles.io game, from its
-link or from the lobby's list (the highest combined rating first), turn by turn. The Live chip in the top row
+link or from the lobby's list (the highest combined rating first), turn by turn. The Live chip at the left of the status bar
 shows it, offers the new turns when you have gone back, and × stops it.
 Game ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
-it on, for streams. While it is on, the game is saved as game.gcg in the
+it on, for streams; an Annotating chip at the left of the status bar says
+so, and opens these settings. While it is on, the game is saved as game.gcg in the
 output folder each time a move is committed, or, with Publish on: Each
 save, each time it is saved, with the scores, unseen tiles and their
 count, the last play with its definition (from the game's lexicon's
@@ -347,9 +371,15 @@ statistics and a picture of the board (board.png at first; a name ending
 .jpg saves a JPEG). The picture looks as the board does in the app, or has
 a look of its own, set under Board image. Every few seconds (2 at first)
 the analysis file gets what the engine is working on: the best plays of
-the sim, pre-endgame or endgame running, else of the one shown. The Lexicons window
+the sim, pre-endgame or endgame running, else of the one shown, in
+columns whose formats Settings ▸ Annotation ▸ Analysis sets for each of
+the three: a heading, rank, play, score, win %, equity, iterations, record,
+spread, value and the endgame's line, each written from fields in braces,
+and left out when its format is empty. The Lexicons window
 lists the lexica by language, the newest editions first and the older ones
-after them. A lexicon not yet downloaded has its download
+after them. Its Default lexicon (Make default under a row's name, or the
+select at the top) is the one new games use, and games and positions
+opened without a lexicon of their own. A lexicon not yet downloaded has its download
 button and size; a downloaded one has four badges: Word map, Rack info,
 Book and Defs. A badge is green when its file is there, a dashed button
 that builds, downloads or imports it when not, amber when out of date,

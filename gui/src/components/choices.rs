@@ -313,8 +313,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 if sim.running {
                     button {
                         class: "icon-button",
-                        "aria-label": if reviewing { "Stop analysis" } else { "Stop" },
-                        title: if reviewing { "Stop analysis" } else { "Stop" },
+                        "aria-label": if reviewing { "Stop this turn's search" } else { "Stop" },
+                        title: if reviewing { "Stop this turn's search: what it found is the turn's analysis, and Analyze game goes on with the next turn" } else { "Stop" },
                         onclick: move |_| state.stop(),
                         svg { view_box: "0 0 24 24", "aria-hidden": "true",
                             rect { x: "6", y: "6", width: "12", height: "12", rx: "2" }

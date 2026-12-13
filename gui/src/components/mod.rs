@@ -80,8 +80,23 @@ pub fn StatusBar() -> Element {
         parts.push("Mock engine".into());
     }
     let text = parts.join(" · ");
+    let watching = state.annotation.read().watching;
+    let mut dialog = state.dialog;
     rsx! {
         footer { class: "status",
+            // Live and Annotating, at the bar's left, leaving the top bar to
+            // the game tabs.
+            crate::live::LiveChip {}
+            // Annotation mode's watch, while it runs.
+            if watching {
+                button {
+                    class: "annotation-chip",
+                    title: "Annotation mode is writing WatchGCG's files as the GCG changes. Open its settings.",
+                    onclick: move |_| dialog.set(Some(crate::state::Dialog::Settings(crate::state::SettingsSection::Annotation))),
+                    span { class: "annotation-dot", "aria-hidden": "true" }
+                    "Annotating"
+                }
+            }
             span { class: "status-text", "{text}" }
         }
     }

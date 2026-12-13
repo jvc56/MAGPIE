@@ -23,7 +23,7 @@ The GUI's own: not MAGPIE settings.
 | History scores | — | Yes | Settings ▸ History | Scores and running totals | Off | Each play's score and its player's total after it. |
 | Panel layout | — | Yes | Settings | Reset layout | Scores over History; Engine; Board over Rack; Unseen tiles over Notes | Panels are moved and resized in place, and the History and Engine tabs dragged into boxes of their own or together; Reset layout puts them back, each tab in a box of its own. A layout saved with the Analysis tab, now part of History, loses it; one saved before the unseen tiles and the note had panels of their own is replaced by the default. Which columns fold into rails on a narrow window isn't kept. |
 | History racks | — | Yes | Settings ▸ History | Racks under the plays | Off | Off, a play's rack shows on pointing at it. |
-| Text sizes | — | Yes | Settings ▸ History, Settings ▸ Appearance | History text, Engine text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the tab shown. |
+| Text sizes | — | Yes | Settings ▸ History, Settings ▸ Appearance | History text, Engine text, Score boxes' text, Note text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the panel clicked last (on the board or the rack, the tiles' letters; on the unseen tiles, their size). |
 | Unseen tiles | — | Yes | Settings | Unseen tiles | 100% | 70% to 200% of the unseen tiles' letters (20 px at 100%). |
 | Unseen tiles' font | — | Yes | Settings ▸ Appearance | Unseen tiles' font, Unseen tiles in bold | Monospaced, off | Monospaced, sans serif, serif, or the tiles' own letters. |
 | Unseen tiles' view | — | Yes | Settings ▸ Appearance | Unseen tiles show as | Letters | Letters written out (EEEEEEE), each letter with its count (E 7), or the whole tile set with the tiles seen greyed out. |
@@ -56,6 +56,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 | Output files | — | Yes | Settings | Score, Unseen tiles, Unseen count, Last play, First and Second blank, Player 1's and 2's stats, Analysis | WatchGCG's names (score.txt, unseentiles.txt, unseencount.txt, lastplay.txt, …) | An empty name writes no such file. |
 | Output formats | — | Yes | Settings | The box right of each file's name | WatchGCG's formats | Fields in braces ({p1}, {play}, …; each box's hover text lists its fields); {p1:03} pads with zeros, {p1:3} with spaces; \n is a new line. An empty box goes back to the default. |
 | Analysis | — | Yes | Settings | Analysis: Write it every (seconds) | 2 | The analysis file gets the best plays (10) of the sim, pre-endgame or endgame running in the app, else of the Sim or Solve tab shown, with their win %, equity, record and spread, or an endgame's value and best line; empty with none. Written only when it changes. |
+| Analysis columns | — | Yes | Settings | Analysis: a table for Sim, PEG and Endgame | a heading, rank, play and score, then win % and equity (Sim), win %, record and spread (PEG), or value and the line (Endgame) | Each column's format, in fields in braces; an empty format leaves the column out, and Default puts one back. Columns are joined by spaces, and the play column is padded to its widest play. |
 | Board image | — | Yes | Settings | Board image: File, Width (pixels) | board.png, 1000 | A picture of the board after the published game's last move, in the output folder: a PNG, or a JPEG for a name ending .jpg or .jpeg. An empty name saves none. |
 | Board image's look | — | Yes | Settings | Look: Same as the app, Its own | Same as the app | Its own starts from the app's and has the theme, premium labels, row numbers and column letters, tile style and letter size, who played each tile, blank letters and marks, and the players' and tiles' colors. |
 
@@ -63,7 +64,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
-| `-lex`, `-l1`, `-l2` | none (set by the game) | Yes | Settings | Lexicon for new games | CSW24 | Each game keeps its own lexicon. |
+| `-lex`, `-l1`, `-l2` | none (set by the game) | Yes | Lexicons, Settings | Default lexicon, Lexicon for new games | CSW24 | New games use it, and so do games and positions opened without a lexicon; each game keeps its own. |
 | `-leaves`, `-k1`, `-k2` | the lexicon's name | No | — | — | — | Comes with the lexicon or the board; the GUI offers no variants. A word list imported as a lexicon (Lexicons ▸ Import a word list…) gets a copy of the leaves of a lexicon of its language. |
 | Showing definitions | — | Yes | Settings ▸ Game setup | Show definitions | Once the game is over | GUI's own: clicking a played tile outlines the words through it and shows their definitions in a popover at the square, for a lexicon whose definitions were imported (Lexicons ▸ the lexicon's Defs badge, a TSV of WORD, tab, definition). During the game, once it is over, or never. |
 | `-pegadjust`, `-pegadjust1`, `-pegadjust2` | auto (none in the browser) | Set by the GUI | — | — | auto | Always auto. |
@@ -83,13 +84,13 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 | `-wmp`, `-w1`, `-w2` | auto (false in the browser) | Yes | Settings | Use word maps | off (browser) | Shown in the browser only; on the desktop the engine's memory budget decides. |
 | `-rit`, `-rit1`, `-rit2` | auto | Yes | Settings | Use rack info tables | off (desktop) | On sends auto. |
 | `-ritmmap` | true | No | — | — | — | Managed by the engine. |
-| `-obook` | none | Yes | Settings | Use opening books | off (desktop) | On loads the lexicon's book when there is one. The Lexicons window's Book badge downloads a book, and a row's ⋯ menu removes one. |
+| `-obook` | none | Yes | Settings | Use opening books | on (desktop) | On loads the lexicon's book when there is one: a sim of a position the book has (a game's first move) shows the book's results, when the book was made for the game's lexicon, board and rules. The Lexicons window's Book badge downloads a book, and a row's ⋯ menu removes one. Settings saved before it was on by default turn it on. |
 
 ## Move generation options
 
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
-| `-numplays`, `-np1`, `-np2` | 300 | Yes | Settings, and the Moves and Sim tabs | Plays | 300 | How many plays, best by static equity, Moves lists and a sim simulates. Settings saved when the default was 15 and still at 15 move to 300. |
+| `-numplays`, `-np1`, `-np2` | 300 | Yes | Settings ▸ Move generation, and the Moves and Sim tabs | Plays | 300 while the bag holds 43 tiles or more, 100 after | How many plays, best by static equity, Moves lists and a sim simulates, by stage of the bag: Settings ▸ Move generation has a row per stage (plays, and the least tiles in the bag it starts from), Add a stage, and Default; the last stage runs to an empty bag. The Plays chip under Moves and Sim sets the stage of the position shown. Analyze game uses each turn's stage. Settings with a count of their own from before stages keep it at every stage; those saved when the default was 15 move to the stages. |
 | — | — | Yes | Settings, and the Threats tab | Threats shown | 30 | How many of the opponent's highest-scoring plays the Threats tab lists; changing it under the tab lists them again. |
 | `-s1`, `-s2` | equity | No | — | — | — | For the command line's move lists. |
 | `-r1`, `-r2` | all | No | — | — | — | For the command line's move lists. |
@@ -233,7 +234,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | Analyze game's players | — (the GUI's own) | Yes | The History tab's Analyze… | Both players, or a player's moves | — | Asked each time it starts. |
 | Analyze folder's players | — (the GUI's own) | Yes | Game ▸ Analyze folder… | Both, or a player's name | Both | Asked each time it starts. A game is skipped when its report beside the GCG was made with the same settings. |
 | Following Analyze game | — (the GUI's own) | Yes | Settings ▸ Analysis | Show each turn as it is analyzed | on | With the History and Engine tabs apart, the board goes to each turn as it is analyzed, and the Engine panel to its tab. |
-| Analyze game's times | — (the GUI's own) | Yes | Settings ▸ Analysis | Seconds a simulated turn without RLAMC, a simulated turn with RLAMC, a pre-endgame, an endgame | 10, 300, 600, 300 | An endgame's 0 is no limit. Settings from before these defaults keep their times but a pre-endgame's 60 and an endgame's 30, which become 600 and 300. |
+| Analyze game's times | — (the GUI's own) | Yes | Settings ▸ Analysis | Seconds a simulated turn without RLAMC, a simulated turn with RLAMC, a pre-endgame, an endgame | 10, 120, 600, 300 | An endgame's 0 is no limit. Settings from before these defaults keep their times but a pre-endgame's 60 and an endgame's 30, which become 600 and 300, and a simulated turn with RLAMC's 300, which becomes 120. |
 
 ## Autoplay options
 
@@ -285,4 +286,5 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | `-fileversion` | 3 | No | — | — | — | For the command line. |
 | Game tabs in memory | — (the GUI's own) | Yes | Settings (desktop) | Game tabs whose analyses stay in memory | 3 | The game tabs shown last keep their turns' analyses in memory; the others' are read from disk as their turns are shown. |
 | Pausing while hidden | — (the GUI's own) | Yes | Settings (browser) | Pause analysis while this tab is hidden | on for phones | |
-| Update check | — (the GUI's own) | Yes | Settings (desktop) | Check for a new version at startup | on | |
+| Update check | — (the GUI's own) | Yes | Settings (desktop) | Check for a new version at startup | on | Help ▸ Check for updates… looks at once; Update now downloads the installer to Downloads and opens it. |
+| Reset | — (the GUI's own) | Yes | Help ▸ Reset MAGPIE… | Settings, Games and tabs, Analyses, Downloaded lexica | — | Puts back as they came those ticked, after asking again; Settings resets every setting here. |

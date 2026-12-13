@@ -247,6 +247,50 @@ impl AppState {
         }
     }
 
+    /// Help ▸ Reset MAGPIE…: puts back as they came the data `choice`
+    /// picks, stopping what runs first.
+    pub fn reset_data(mut self, choice: crate::state::ResetChoice) {
+        if choice.games || choice.analyses {
+            let runs: Vec<RunId> = self.folder_runs.peek().iter().map(|run| run.id).collect();
+            for run in runs {
+                self.stop_folder_run(run);
+            }
+            self.stop_review();
+            self.stop_analysis();
+        }
+        if choice.analyses {
+            crate::persist::forget_analyses();
+            self.saved.write().clear();
+            self.ran_analyses.write().clear();
+            self.report_grades.write().clear();
+        }
+        if choice.games {
+            self.folder_runs.write().clear();
+            crate::persist::forget_games();
+            self.game_tabs.set(GameTabs::default());
+            self.clear_live();
+            self.new_game_in(false);
+        }
+        if choice.settings {
+            // The default lexicon stays when the first default isn't here.
+            let lexicon = self.settings.peek().lexicon.clone();
+            let mut fresh = crate::state::Settings::default();
+            if !self
+                .lexica
+                .peek()
+                .iter()
+                .any(|each| each.name == fresh.lexicon)
+            {
+                fresh.lexicon = lexicon;
+            }
+            self.settings.set(fresh);
+        }
+        if choice.downloads {
+            self.remove_downloaded_data();
+        }
+        self.note("MAGPIE's data you picked is reset.");
+    }
+
     /// The live game's signals emptied, for a new tab's game to come.
     fn clear_live(mut self) {
         self.record.set(None);

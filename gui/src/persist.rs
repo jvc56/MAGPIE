@@ -63,6 +63,20 @@ pub fn save_settings(settings: &Settings) {
     }
 }
 
+/// Forgets the games open and their tabs, which then don't come back when
+/// the app starts again.
+pub fn forget_games() {
+    platform::remove_text(AUTOSAVE);
+    platform::remove_text(TABS);
+}
+
+/// Forgets every turn's analysis kept, and the reports of games not saved
+/// to a file (report.rs); reports beside GCG files stay.
+pub fn forget_analyses() {
+    platform::remove_store(ANALYSIS);
+    platform::remove_store(crate::report::REPORTS);
+}
+
 pub fn load_autosave() -> Option<Autosave> {
     serde_json::from_str(&platform::load_text(AUTOSAVE)?).ok()
 }

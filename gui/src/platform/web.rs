@@ -173,6 +173,22 @@ pub fn load_record(_store: &str, _key: &str) -> Option<String> {
     None
 }
 
+/// Removes all of a store's records. Failures are silent.
+pub fn remove_store(store: &str) {
+    let eval = document::eval(&format!(
+        r#"{OPEN_STORE}
+        const store = await dioxus.recv();
+        try {{
+            const db = await openStore(store);
+            const transaction = db.transaction("records", "readwrite");
+            transaction.objectStore("records").clear();
+            transaction.oncomplete = () => db.close();
+            transaction.onabort = () => db.close();
+        }} catch (error) {{}}"#
+    ));
+    let _ = eval.send(store);
+}
+
 /// Whether a store's records are read one at a time as they are needed.
 pub const RECORDS_ON_DEMAND: bool = false;
 

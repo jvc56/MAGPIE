@@ -306,11 +306,12 @@ impl AppState {
         }
     }
 
-    /// What a Stop button stops: Analyze game while it runs, else the
-    /// analysis.
+    /// What a Stop button stops: while Analyze game runs, the search of
+    /// the turn it is on, whose results so far are then that turn's (it
+    /// goes on with the next turn); else the analysis.
     pub fn stop(self) {
         if self.review.read().is_some() {
-            self.stop_review();
+            self.stop_review_turn();
         } else {
             self.stop_analysis();
         }

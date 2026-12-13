@@ -58,9 +58,9 @@ pub const BINDINGS: [Binding; 31] = [
     binding("back", "Back to the previous position", "Ctrl+B"),
     binding("forward", "Forward to the next position", "Ctrl+F"),
     binding("last", "Last position", "Ctrl+End"),
-    binding("textLarger", "Larger text in the History or Engine tab shown", "Ctrl+="),
-    binding("textSmaller", "Smaller text in the tab shown", "Ctrl+-"),
-    binding("textNormal", "The tab's text back to its normal size", "Ctrl+0"),
+    binding("textLarger", "Larger text in the panel clicked last", "Ctrl+="),
+    binding("textSmaller", "Smaller text in the panel clicked last", "Ctrl+-"),
+    binding("textNormal", "The panel's text back to its normal size", "Ctrl+0"),
     binding("movesTab", "Show the Moves tab", "Alt+1"),
     binding("simTab", "Show the Sim tab", "Alt+2"),
     binding("solveTab", "Show the Endgame or PEG tab", "Alt+3"),
@@ -325,8 +325,8 @@ impl AppState {
                     "textSmaller" => -1,
                     _ => 0,
                 };
-                let tab = *self.tab.read();
-                self.settings.write().step_text(tab, step);
+                let panel = *self.text_panel.peek();
+                self.settings.write().step_panel_text(panel, step);
             }
             "quit" => crate::platform::quit(),
             "generate" => {

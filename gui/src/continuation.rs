@@ -197,7 +197,7 @@ impl AppState {
         SimParams {
             plies: settings.plies,
             seconds: settings.sim_seconds,
-            num_plays: settings.num_plays,
+            num_plays: settings.plays_for(self.bag_tiles()),
             seed: crate::state::next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
             played: self.played().map(|played| played.text),

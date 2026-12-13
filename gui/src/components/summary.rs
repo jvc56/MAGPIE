@@ -686,7 +686,7 @@ mod tests {
     fn run(player: Option<&str>) -> FolderRun {
         FolderRun {
             id: 1,
-            tab: 2,
+            tab: Some(2),
             folder: "/games/club".into(),
             player: player.map(String::from),
             games: vec![

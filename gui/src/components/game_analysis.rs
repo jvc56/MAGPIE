@@ -51,6 +51,8 @@ pub fn AnalysisBar() -> Element {
     // Analyze game in this tab, or in another, which this one waits for.
     let here = state.reviewing_live();
     let review = if here { *state.review.read() } else { None };
+    // A folder's run this game's analysis is part of: Stop stops the run.
+    let run = state.running_run_of(state.game_tabs.read().live);
     let elsewhere = state.review.read().is_some() && !here;
     let review_tab = *state.review_tab.read();
     let playing = state.session().is_some();
@@ -78,13 +80,25 @@ pub fn AnalysisBar() -> Element {
     rsx! {
         div { class: "analysis-bar", role: "toolbar", "aria-label": "Game analysis",
             if let Some(progress) = review {
-                button {
-                    r#type: "button",
-                    onclick: move |_| state.stop_review(),
-                    "Stop"
-                }
-                span { class: "muted small", role: "status",
-                    "Analyzing {progress.done} of {progress.total}"
+                if let Some((run_id, game, games)) = run {
+                    button {
+                        r#type: "button",
+                        title: "Stop analyzing the folder's games, keeping what is done: analyzing the folder again carries on from here",
+                        onclick: move |_| state.stop_folder_run(run_id),
+                        "Stop folder"
+                    }
+                    span { class: "muted small", role: "status",
+                        "Analyzing {progress.done} of {progress.total} · game {game} of {games}"
+                    }
+                } else {
+                    button {
+                        r#type: "button",
+                        onclick: move |_| state.stop_review(),
+                        "Stop"
+                    }
+                    span { class: "muted small", role: "status",
+                        "Analyzing {progress.done} of {progress.total}"
+                    }
                 }
             } else if elsewhere {
                 span { class: "muted small", role: "status", "Analyze game is running in another tab." }

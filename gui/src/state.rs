@@ -54,6 +54,8 @@ pub enum Dialog {
     CloseTab(crate::game_tabs::TabId, String),
     /// A folder picked to analyze: whose moves (folder_run.rs).
     AnalyzeFolder(crate::folder_run::FolderChoice),
+    /// Help ▸ Reset MAGPIE…: which of its data to put back as it came.
+    Reset,
 }
 
 /// A pre-endgame draw's line on the board: the play (`ucgi`), the line's
@@ -110,9 +112,24 @@ impl Dialog {
             Dialog::Positions(_) => "Choose a position",
             Dialog::Phony(_) => "A phony",
             Dialog::CloseTab(..) => "Close the tab",
-            Dialog::AnalyzeFolder(_) => "Analyze a folder",
+            Dialog::AnalyzeFolder(_) => "Analyze games",
+            Dialog::Reset => "Reset MAGPIE",
         }
     }
+}
+
+/// What Help ▸ Reset MAGPIE… puts back as it came (game_tabs.rs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ResetChoice {
+    /// Every setting to its default: the layout, colors and shortcuts too.
+    pub settings: bool,
+    /// The games open and their tabs: one new game is left.
+    pub games: bool,
+    /// The analyses kept for turns, and the reports of games not saved to
+    /// a file.
+    pub analyses: bool,
+    /// Downloaded lexica and the tables built for them.
+    pub downloads: bool,
 }
 
 /// The Settings window's sections, as gui/SETTINGS.md has them: the GUI's
@@ -433,7 +450,12 @@ pub struct Settings {
     pub theme: Theme,
     pub lexicon: String,
     pub plies: u32,
+    /// The one count of plays before they went by the bag's stage, kept to
+    /// bring older settings up to date.
     pub num_plays: u32,
+    /// How many plays Moves lists and a sim simulates, by how full the bag
+    /// is (`play_stages`, `plays_for`).
+    pub play_stages: Vec<PlayStage>,
     /// How many of the opponent's plays the Threats tab lists.
     pub threat_count: u32,
     /// 0: until stopped.
@@ -523,6 +545,11 @@ pub struct Settings {
     pub engine_text_size: u32,
     /// The size of the unseen tiles' letters, in percent of their first.
     pub unseen_text_size: u32,
+    /// The size of the note's text, in percent.
+    pub notes_text_size: u32,
+    /// The size of the score boxes' names and scores, in percent of the
+    /// size they take from their room.
+    pub scores_text_size: u32,
     /// Annotation mode's (annotation.rs).
     pub annotation: AnnotationSettings,
     /// Colors of your own, by part (`ColorSlot::key`), as `#rrggbb`.
@@ -668,7 +695,7 @@ impl Default for RlamcLevel {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 8;
+pub const SETTINGS_VERSION: u32 = 9;
 
 impl Settings {
     /// Settings saved by an older version, brought up to date: version 1
@@ -716,6 +743,22 @@ impl Settings {
         // simmed them.
         if self.version < 8 && self.analysis_peg_max_bag == 1 {
             self.analysis_peg_max_bag = 2;
+        }
+        // Analyze game's RLAMC sims went from 5 minutes to 2.
+        if self.version < 9 && self.analysis_rlamc_seconds == 300 {
+            self.analysis_rlamc_seconds = 120;
+        }
+        // A sim uses the lexicon's opening book whenever one is downloaded.
+        if self.version < 9 {
+            self.opening_book = true;
+        }
+        // Plays went by the bag's stage: a count of one's own stays, for
+        // every stage.
+        if self.version < 9 && self.num_plays != 300 {
+            self.play_stages = vec![PlayStage {
+                bag: 0,
+                plays: self.num_plays,
+            }];
         }
         self.version = SETTINGS_VERSION;
         self
@@ -779,6 +822,10 @@ pub struct AnnotationSettings {
     /// The format each file is written in, by `OutputFile::key`, where it
     /// isn't the default (output_format.rs).
     pub formats: std::collections::BTreeMap<String, String>,
+    /// The analysis file's heading and columns for each kind of analysis,
+    /// by `sim.rank` and so on, where they aren't the default; empty leaves
+    /// one out (output_format.rs's AnalysisOutput).
+    pub analysis_columns: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for AnnotationSettings {
@@ -805,6 +852,7 @@ impl Default for AnnotationSettings {
             image_own_look: false,
             image_look: crate::appearance::BoardLook::default(),
             formats: std::collections::BTreeMap::new(),
+            analysis_columns: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -817,6 +865,7 @@ impl Default for Settings {
             lexicon: "CSW24".into(),
             plies: 2,
             num_plays: 300,
+            play_stages: default_play_stages(),
             threat_count: 30,
             sim_seconds: 0,
             peg_seconds: 0,
@@ -830,7 +879,7 @@ impl Default for Settings {
             auto_analyze: crate::review::AutoAnalyze::Off,
             review_seconds: 10,
             analysis_player: None,
-            analysis_rlamc_seconds: 300,
+            analysis_rlamc_seconds: 120,
             analysis_peg_seconds: 600,
             analysis_endgame_seconds: 300,
             analysis_peg_max_bag: 2,
@@ -844,7 +893,7 @@ impl Default for Settings {
             premium_labels: true,
             tile_owner: TileOwner::None,
             rack_info_table: false,
-            opening_book: false,
+            opening_book: true,
             web_wordmaps: false,
             check_updates: true,
             threads: 0,
@@ -855,6 +904,8 @@ impl Default for Settings {
             history_text_size: 100,
             engine_text_size: 100,
             unseen_text_size: 100,
+            notes_text_size: 100,
+            scores_text_size: 100,
             annotation: AnnotationSettings::default(),
             colors: std::collections::BTreeMap::new(),
             tile_style: crate::appearance::TileStyle::default(),
@@ -995,6 +1046,30 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
     choices
 }
 
+/// How many plays Moves lists and a sim simulates while the bag holds at
+/// least `bag` tiles (Settings::play_stages).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayStage {
+    pub bag: u32,
+    pub plays: u32,
+}
+
+/// The tiles in the bag from which a stage starts by default: a bag more
+/// than half empty (of English's 86 after the racks) is late.
+pub const LATE_BAG: u32 = 43;
+
+/// 300 plays while the bag is at least half full, then 100.
+pub fn default_play_stages() -> Vec<PlayStage> {
+    vec![
+        PlayStage {
+            bag: LATE_BAG,
+            plays: 300,
+        },
+        PlayStage { bag: 0, plays: 100 },
+    ]
+}
+
 /// The room between the analysis tables' columns at first, and the choices
 /// of it, in pixels.
 pub const DEFAULT_COLUMN_SPACING: u32 = 8;
@@ -1022,33 +1097,93 @@ impl Settings {
         }
     }
 
-    /// The text size of `tab`, in percent.
-    pub fn text_size(&self, tab: Tab) -> u32 {
-        match tab {
-            Tab::History => self.history_text_size,
-            Tab::Engine => self.engine_text_size,
-        }
-    }
-
-    /// Sets the text size of `tab`, kept within `PANEL_TEXT_SIZES`.
-    pub fn set_text_size(&mut self, tab: Tab, size: u32) {
+    /// Sets the text size of the History, Engine, Notes or Scores panel,
+    /// kept within `PANEL_TEXT_SIZES`; the others have settings of their
+    /// own.
+    pub fn set_panel_text_size(&mut self, panel: crate::layout::PanelId, size: u32) {
+        use crate::layout::PanelId;
         let (least, most) = PANEL_TEXT_SIZES;
         let size = size.clamp(least, most);
-        match tab {
-            Tab::History => self.history_text_size = size,
-            Tab::Engine => self.engine_text_size = size,
+        match panel {
+            PanelId::History => self.history_text_size = size,
+            PanelId::Engine => self.engine_text_size = size,
+            PanelId::Notes => self.notes_text_size = size,
+            PanelId::Scores => self.scores_text_size = size,
+            PanelId::Unseen | PanelId::Board | PanelId::Rack => {}
         }
     }
 
-    /// The text of `tab` a step (10%) larger or smaller, or back to 100%
-    /// with a step of 0.
-    pub fn step_text(&mut self, tab: Tab, step: i32) {
-        let size = if step == 0 {
+    /// The play stages, fullest bag first, each bag once, the last from an
+    /// empty bag.
+    pub fn play_stages(&self) -> Vec<PlayStage> {
+        let mut stages = self.play_stages.clone();
+        stages.sort_by(|first, second| second.bag.cmp(&first.bag));
+        stages.dedup_by_key(|stage| stage.bag);
+        match stages.last_mut() {
+            Some(last) => last.bag = 0,
+            None => stages = default_play_stages(),
+        }
+        stages
+    }
+
+    /// The stage, of `play_stages`, for a bag of `bag` tiles; the fullest
+    /// stage when the bag isn't known.
+    pub fn play_stage_index(&self, bag: Option<u32>) -> usize {
+        let stages = self.play_stages();
+        let bag = bag.unwrap_or(u32::MAX);
+        stages
+            .iter()
+            .position(|stage| bag >= stage.bag)
+            .unwrap_or(stages.len() - 1)
+    }
+
+    /// How many plays Moves lists and a sim simulates with `bag` tiles in
+    /// the bag.
+    pub fn plays_for(&self, bag: Option<u32>) -> u32 {
+        self.play_stages()[self.play_stage_index(bag)]
+            .plays
+            .clamp(1, 1000)
+    }
+
+    /// The text size of `panel`, in percent: the board's and the rack's
+    /// are the tiles' letters'.
+    pub fn panel_text_size(&self, panel: crate::layout::PanelId) -> u32 {
+        use crate::layout::PanelId;
+        match panel {
+            PanelId::History => self.history_text_size,
+            PanelId::Engine => self.engine_text_size,
+            PanelId::Notes => self.notes_text_size,
+            PanelId::Scores => self.scores_text_size,
+            PanelId::Unseen => self.unseen_text_size,
+            PanelId::Board | PanelId::Rack => self.tile_text_size,
+        }
+    }
+
+    /// The text of `panel` a step larger or smaller (10%, or to the next
+    /// size its setting offers), or back to 100% with a step of 0.
+    pub fn step_panel_text(&mut self, panel: crate::layout::PanelId, step: i32) {
+        use crate::layout::PanelId;
+        let now = self.panel_text_size(panel);
+        let stepped = |sizes: &[u32]| -> u32 {
+            match step.signum() {
+                0 => Some(100),
+                1 => sizes.iter().copied().find(|&size| size > now),
+                _ => sizes.iter().rev().copied().find(|&size| size < now),
+            }
+            .unwrap_or(now)
+        };
+        let even = if step == 0 {
             100
         } else {
-            (self.text_size(tab) as i32 + step * 10).max(0) as u32
+            (now as i32 + step.signum() * 10).max(0) as u32
         };
-        self.set_text_size(tab, size);
+        match panel {
+            PanelId::History | PanelId::Engine | PanelId::Notes | PanelId::Scores => {
+                self.set_panel_text_size(panel, even)
+            }
+            PanelId::Unseen => self.unseen_text_size = stepped(&UNSEEN_TEXT_SIZES),
+            PanelId::Board | PanelId::Rack => self.tile_text_size = stepped(&TILE_TEXT_SIZES),
+        }
     }
 }
 
@@ -1324,8 +1459,11 @@ pub struct AppState {
     pub review_handle: Signal<Option<Rc<AnalysisHandle>>>,
     pub sim: Signal<SimStatus>,
     pub settings: Signal<Settings>,
-    /// The tab picked last: the one Ctrl+= and Ctrl+− size.
+    /// The tab picked last.
     pub tab: Signal<Tab>,
+    /// The panel clicked or focused last: the one Ctrl+=, Ctrl+− and
+    /// Ctrl+0 size.
+    pub text_panel: Signal<crate::layout::PanelId>,
     /// The tabs, the one picked most recently first: each box of tabs
     /// shows the first of its own (layout.rs).
     pub tab_order: Signal<[Tab; 2]>,
@@ -1398,6 +1536,13 @@ impl AppState {
     pub fn select_tab(mut self, tab: Tab) {
         if *self.tab.peek() != tab {
             self.tab.set(tab);
+        }
+        let panel = match tab {
+            Tab::History => crate::layout::PanelId::History,
+            Tab::Engine => crate::layout::PanelId::Engine,
+        };
+        if *self.text_panel.peek() != panel {
+            self.text_panel.set(panel);
         }
         let order = *self.tab_order.peek();
         if order[0] != tab {
@@ -1479,6 +1624,7 @@ impl AppState {
             sim: Signal::new(SimStatus::default()),
             settings: Signal::new(crate::persist::load_settings()),
             tab: Signal::new(Tab::Engine),
+            text_panel: Signal::new(crate::layout::PanelId::Engine),
             tab_order: Signal::new([Tab::Engine, Tab::History]),
             dialog: Signal::new(None),
             shuffle_seed: Signal::new(0),
@@ -1972,8 +2118,13 @@ impl AppState {
         let at = *self.cursor.read();
         let rack = self.rack.read().clone();
         let key = self.analysis_key(crate::review::GENERATE_SLOT);
-        // The best plays by static equity, as many as Plays says.
-        let count = self.settings.read().num_plays.clamp(1, MOST_MOVES);
+        // The best plays by static equity, as many as Plays says for the
+        // bag's stage.
+        let count = self
+            .settings
+            .read()
+            .plays_for(self.bag_tiles())
+            .clamp(1, MOST_MOVES);
         self.show_tab(EngineTab::Moves);
         self.busy.set(true);
         spawn_forever(async move {
@@ -2088,7 +2239,7 @@ impl AppState {
             plies: settings.plies,
             iterations: settings.sim_iterations,
             seconds: settings.sim_seconds,
-            num_plays: settings.num_plays,
+            num_plays: settings.plays_for(self.bag_tiles()),
             seed: next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
             inference: Some(settings.sim_infer),
@@ -2502,8 +2653,19 @@ impl AppState {
     /// Puts the move typed or put on the board in the Moves list (Enter),
     /// and selects it: listing just it, at its rank among every move, when
     /// the list doesn't have it. Only Ctrl+Enter commits.
+    /// A typed move as the engine reads it: `normalize_typed_move`, with
+    /// the game's multi-character letters (Catalan's QU, NY and L·L)
+    /// bracketed when typed without.
+    pub fn read_typed_move(&self, typed: &str) -> String {
+        let typed = normalize_typed_move(typed);
+        match self.distribution.peek().as_ref() {
+            Some(distribution) => distribution.read_typed(&typed),
+            None => typed,
+        }
+    }
+
     pub fn add_typed_move(self) {
-        let typed = normalize_typed_move(self.move_text.read().trim());
+        let typed = self.read_typed_move(self.move_text.read().trim());
         if typed.is_empty() || !self.can_act() || self.engine_busy() {
             return;
         }
@@ -2575,6 +2737,11 @@ impl AppState {
                 .iter()
                 .filter(|mv| mv.equity > typed.mv.equity)
                 .count();
+            // A move the engine found no phony in lists at its rank.
+            if typed.phonies.is_empty() {
+                self.list_move(typed.mv, rank, false, &text);
+                return;
+            }
             let pass_index = moves.iter().position(|mv| mv.kind == MoveKind::Pass);
             let listing = PhonyListing {
                 mv: typed.mv.clone(),
@@ -2752,7 +2919,7 @@ impl AppState {
                 }
             }
         } else {
-            normalize_typed_move(&typed)
+            self.read_typed_move(&typed)
         };
         if typed.is_empty() || self.play.read().is_some() {
             self.commit_move(mv);
@@ -3274,6 +3441,57 @@ mod tests {
     }
 
     #[test]
+    fn plays_go_by_the_bags_stage() {
+        let settings = Settings::default();
+        assert_eq!(settings.plays_for(Some(86)), 300);
+        assert_eq!(settings.plays_for(Some(43)), 300);
+        assert_eq!(settings.plays_for(Some(42)), 100);
+        assert_eq!(settings.plays_for(Some(0)), 100);
+        assert_eq!(settings.plays_for(None), 300);
+        // Stages in any order, sorted; the last always from an empty bag.
+        let mut settings = Settings::default();
+        settings.play_stages = vec![
+            PlayStage { bag: 10, plays: 50 },
+            PlayStage {
+                bag: 60,
+                plays: 400,
+            },
+            PlayStage {
+                bag: 30,
+                plays: 200,
+            },
+        ];
+        assert_eq!(settings.plays_for(Some(70)), 400);
+        assert_eq!(settings.plays_for(Some(45)), 200);
+        assert_eq!(settings.plays_for(Some(5)), 50);
+        assert_eq!(settings.play_stages().last().unwrap().bag, 0);
+        // A count of one's own, from before stages, holds at every stage.
+        let old: Settings = serde_json::from_str(r#"{"version": 8, "numPlays": 40}"#).unwrap();
+        let old = old.upgraded();
+        assert_eq!((old.plays_for(Some(80)), old.plays_for(Some(3))), (40, 40));
+        let old: Settings = serde_json::from_str(r#"{"version": 8, "numPlays": 300}"#).unwrap();
+        assert_eq!(old.upgraded().plays_for(Some(3)), 100);
+    }
+
+    #[test]
+    fn a_panels_text_steps_through_its_sizes() {
+        use crate::layout::PanelId;
+        let mut settings = Settings::default();
+        settings.step_panel_text(PanelId::Notes, 1);
+        assert_eq!(settings.notes_text_size, 110);
+        settings.step_panel_text(PanelId::Board, 1);
+        assert_eq!(settings.tile_text_size, 110);
+        settings.step_panel_text(PanelId::Unseen, 1);
+        assert_eq!(settings.unseen_text_size, 120);
+        for _ in 0..20 {
+            settings.step_panel_text(PanelId::Scores, -1);
+        }
+        assert_eq!(settings.scores_text_size, PANEL_TEXT_SIZES.0);
+        settings.step_panel_text(PanelId::Scores, 0);
+        assert_eq!(settings.scores_text_size, 100);
+    }
+
+    #[test]
     fn older_settings_take_new_defaults_unless_changed() {
         let old: Settings = serde_json::from_str(r#"{"numPlays": 15}"#).unwrap();
         assert_eq!(old.version, 0);
@@ -3336,7 +3554,7 @@ mod tests {
             (times.analysis_peg_seconds, times.analysis_endgame_seconds),
             (600, 300)
         );
-        assert_eq!(times.analysis_rlamc_seconds, 300);
+        assert_eq!(times.analysis_rlamc_seconds, 120);
         let times: Settings = serde_json::from_str(
             r#"{"version": 6, "analysisPegSeconds": 90, "analysisEndgameSeconds": 0}"#,
         )

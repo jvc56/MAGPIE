@@ -235,12 +235,17 @@ impl AppState {
     /// Types `text` as the rack of the player on turn: a different rack
     /// ends the analysis of the old one, and takes back any tiles put down.
     pub fn edit_rack(mut self, text: &str) {
-        // `.` is a blank too, as `?`.
+        // `.` is a blank too, as `?`; a multi-character letter (Catalan's
+        // QU, NY and L·L) can be typed without its brackets.
         let rack: String = text
             .split_whitespace()
             .collect::<String>()
             .to_uppercase()
             .replace('.', "?");
+        let rack = match self.distribution.peek().as_ref() {
+            Some(distribution) => distribution.read_typed(&rack),
+            None => rack,
+        };
         if *self.rack.read() == rack {
             return;
         }
