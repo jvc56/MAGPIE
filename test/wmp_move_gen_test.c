@@ -98,12 +98,17 @@ static void test_playthrough_positions_reset(void) {
   Square row_cache[BOARD_DIM] = {0};
   row_cache[1].letter = 1;
   row_cache[3].letter = get_blanked_machine_letter(2);
-  Anchor anchor = {.playthrough_blocks = 2, .rightmost_start_col = 0};
+  Anchor anchor = {.playthrough_blocks = 2,
+                   .rightmost_start_col = 0,
+                   .word_length = 4,
+                   .tiles_to_play = 2};
   wmp_move_gen_set_playthrough_bit_rack(&wmg, &anchor, row_cache);
   assert(wmg.playthrough_positions == ((1U << 1) | (1U << 3)));
   assert(wmg.num_tiles_played_through == 2);
   anchor.playthrough_blocks = 1;
-  anchor.rightmost_start_col = BOARD_DIM - 1;
+  anchor.rightmost_start_col = BOARD_DIM - 2;
+  anchor.word_length = 2;
+  anchor.tiles_to_play = 1;
   row_cache[BOARD_DIM - 1].letter = 3;
   wmp_move_gen_set_playthrough_bit_rack(&wmg, &anchor, row_cache);
   assert(wmg.playthrough_positions == (1U << (BOARD_DIM - 1)));
@@ -958,8 +963,8 @@ static void test_playthrough_preparation_after_rejection(void) {
     wmg.playthrough_bit_rack = string_to_bit_rack(ld, cases[case_idx].block);
     wmp_move_gen_playthrough_metadata_init(&wmg, &anchor);
     assert(wmp_move_gen_get_num_subrack_combinations(&wmg) == count);
-    wmp_move_gen_build_playthrough_subracks(&wmg);
-    // The candidate mask may drop only subracks that have no words.
+    // The mask must prepare each surviving key, even if the same slot held
+    // a different anchor's letters. It may drop only subracks with no words.
     uint64_t filter_misses = 1;
     const int64_t score_bounds[WMP_SCORE_BOUND_COUNT] = {0};
     const uint64_t candidates = wmp_move_gen_get_candidate_subracks(

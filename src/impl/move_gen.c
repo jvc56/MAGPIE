@@ -1095,7 +1095,7 @@ wordmap_gen_record_subrack(MoveGen *gen, const Anchor *anchor, int subrack_idx,
 // never reaches EQUITY_MAX_VALUE. So wordmap_gen_leave_prunes_subrack would
 // skip the subrack when the walk reaches it.
 static inline __attribute__((always_inline)) uint64_t
-wordmap_gen_candidate_subracks(const MoveGen *gen, int first_idx, int count,
+wordmap_gen_candidate_subracks(MoveGen *gen, int first_idx, int count,
                                bool lazy, const int64_t *score_bounds,
                                uint64_t *filter_misses) {
   const bool prune_by_leave = gen->wmp_prune_subracks_by_leave &&
@@ -1186,9 +1186,6 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
   assert(anchor->rightmost_start_col <= anchor->col);
   const int num_subrack_combinations =
       wmp_move_gen_get_num_subrack_combinations(wgen);
-  // Neither whole-anchor rejection above needs combined subracks. Build
-  // them sequentially once for the subrack walk below.
-  wmp_move_gen_build_playthrough_subracks(wgen);
 
   // Visit only the candidate subracks, in index order; every other subrack
   // would record nothing. A full scan would also have resolved each lazy
