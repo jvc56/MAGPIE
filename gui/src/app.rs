@@ -9,6 +9,7 @@ use crate::components::{
     StatusBar,
 };
 use crate::layout::{Layout, PanelId, Slot};
+use crate::notes::NoteBox;
 use crate::state::{AppState, Tab};
 use dioxus::prelude::*;
 
@@ -143,6 +144,8 @@ fn Dock() -> Element {
                         class: "dock-column",
                         style: "flex: {column.size} {column.size} 0px;",
                         "data-key": column.slots.first().map(|slot| slot.lead().key()).unwrap_or_default(),
+                        // The least width the column keeps (assets/dock.js).
+                        "data-min": column.slots.iter().flat_map(|slot| slot.panels.iter()).map(|panel| panel.min_width()).max().unwrap_or_default(),
                         DockRail { panels: column.slots.iter().flat_map(|slot| slot.panels.clone()).collect::<Vec<_>>() }
                         button {
                             class: "dock-fold",
@@ -224,6 +227,10 @@ fn DockPanel(slot: Slot, flex: String) -> Element {
         ""
     };
     let kind = if tabs { "tabs" } else { lead.key() };
+    // A box of one tab needs no tab to pick: it has a grip, as the other
+    // panels do.
+    let header = tabs && slot.panels.len() > 1;
+    let solo = if tabs && !header { " solo" } else { "" };
     let label = slot
         .panels
         .iter()
@@ -232,14 +239,14 @@ fn DockPanel(slot: Slot, flex: String) -> Element {
         .join(", ");
     rsx! {
         section {
-            class: "dock-panel panel-{kind}{shared}",
+            class: "dock-panel panel-{kind}{shared}{solo}",
             style: "flex: {flex};",
             "data-panel": lead.key(),
             "aria-label": "{label}",
             // Panels have no titles: the grip carries one, in its corner, or
             // beside the tabs. A tab is dragged by its name, out of its box
             // or into another's.
-            if tabs {
+            if header {
                 div { class: "panel-header",
                     span { class: "grip", title: "Drag to move this panel", "aria-hidden": "true", "⠿" }
                     div { class: "tabs", role: "tablist",
@@ -266,35 +273,12 @@ fn DockPanel(slot: Slot, flex: String) -> Element {
                 match (shown, lead) {
                     (Some(Tab::History), _) => rsx! { HistoryPanel {} },
                     (Some(Tab::Engine), _) => rsx! { EnginePanel {} },
-                    (None, PanelId::Board) => {
-                        let (side, size) = {
-                            let settings = state.settings.read();
-                            let side = settings.unseen_side;
-                            let size = if side.across() {
-                                settings.unseen_height
-                            } else {
-                                settings.unseen_width
-                            };
-                            (side, size)
-                        };
-                        rsx! {
-                            div {
-                                class: "board-unseen side-{side.attribute()}",
-                                "data-side": side.attribute(),
-                                UnseenStrip { side, size }
-                                // Dragged to size the strip; a double click
-                                // makes it as big as its tiles again.
-                                div {
-                                    class: if side.across() { "unseen-splitter across" } else { "unseen-splitter down" },
-                                    role: "separator",
-                                    "aria-orientation": if side.across() { "horizontal" } else { "vertical" },
-                                    title: "Drag to resize the unseen tiles; double-click to fit them",
-                                }
-                                div { class: "board-area", Board {} }
-                            }
-                        }
-                    }
+                    (None, PanelId::Board) => rsx! {
+                        div { class: "board-area", Board {} }
+                    },
                     (None, PanelId::Rack) => rsx! { RackPanel {} },
+                    (None, PanelId::Unseen) => rsx! { UnseenStrip {} },
+                    (None, PanelId::Notes) => rsx! { NoteBox {} },
                     (None, _) => rsx! { ScoresPanel {} },
                 }
             }

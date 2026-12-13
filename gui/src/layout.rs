@@ -3,7 +3,9 @@
 //! (assets/dock.js); the layout is saved with the settings, and Settings ▸
 //! Appearance ▸ Reset layout brings the default back. History and Engine
 //! are tabs: a box of them is one panel, and a tab dragged out of
-//! its box becomes a box of its own (or joins another box's tabs).
+//! its box becomes a box of its own (or joins another box's tabs). A box
+//! of one tab has no tab to show: it is dragged by its grip, and dropped
+//! on the middle of another box it joins that box's tabs.
 
 use crate::state::{AppState, Tab};
 use dioxus::prelude::*;
@@ -18,15 +20,21 @@ pub enum PanelId {
     Engine,
     Board,
     Rack,
+    /// The tiles not on the board or the rack (components/side.rs).
+    Unseen,
+    /// The note on the move shown (notes.rs).
+    Notes,
 }
 
 impl PanelId {
-    pub const ALL: [PanelId; 5] = [
+    pub const ALL: [PanelId; 7] = [
         PanelId::Scores,
         PanelId::History,
         PanelId::Engine,
         PanelId::Board,
         PanelId::Rack,
+        PanelId::Unseen,
+        PanelId::Notes,
     ];
 
     /// Its name in the page (`data-panel`, `data-tab`) and from
@@ -38,6 +46,8 @@ impl PanelId {
             PanelId::Engine => "engine",
             PanelId::Board => "board",
             PanelId::Rack => "rack",
+            PanelId::Unseen => "unseen",
+            PanelId::Notes => "notes",
         }
     }
 
@@ -52,6 +62,8 @@ impl PanelId {
             PanelId::Engine => "Engine",
             PanelId::Board => "Board",
             PanelId::Rack => "Rack",
+            PanelId::Unseen => "Unseen tiles",
+            PanelId::Notes => "Notes",
         }
     }
 
@@ -67,7 +79,20 @@ impl PanelId {
     /// Whether it takes the room its column has to spare, by default; the
     /// others are as tall as their content.
     pub fn fills(self) -> bool {
-        !matches!(self, PanelId::Scores | PanelId::Rack)
+        !matches!(self, PanelId::Scores | PanelId::Rack | PanelId::Unseen)
+    }
+
+    /// The least width its column keeps for it, in pixels, before the
+    /// board takes the room or the column folds (assets/dock.js); the
+    /// board's own is the dock's.
+    pub fn min_width(self) -> u32 {
+        match self {
+            PanelId::Scores | PanelId::History => 260,
+            PanelId::Engine => 360,
+            PanelId::Board | PanelId::Rack => 380,
+            PanelId::Unseen => 150,
+            PanelId::Notes => 200,
+        }
     }
 }
 
@@ -147,27 +172,27 @@ fn slot(panel: PanelId) -> Slot {
     }
 }
 
-fn tabs_slot() -> Slot {
-    Slot {
-        panels: vec![PanelId::History, PanelId::Engine],
-        size: None,
-    }
-}
-
 impl Default for Layout {
-    /// The scores over the History and Engine tabs on the left,
-    /// and the board (with the unseen tiles' strip on one side) over the
-    /// rack on the right.
+    /// From the left: the scores over the history, the engine, the board
+    /// over the rack, and the unseen tiles over the note.
     fn default() -> Self {
         Layout {
             columns: vec![
                 Column {
-                    size: 500.0,
-                    slots: vec![slot(PanelId::Scores), tabs_slot()],
+                    size: 300.0,
+                    slots: vec![slot(PanelId::Scores), slot(PanelId::History)],
+                },
+                Column {
+                    size: 440.0,
+                    slots: vec![slot(PanelId::Engine)],
                 },
                 Column {
                     size: 800.0,
                     slots: vec![slot(PanelId::Board), slot(PanelId::Rack)],
+                },
+                Column {
+                    size: 220.0,
+                    slots: vec![slot(PanelId::Unseen), slot(PanelId::Notes)],
                 },
             ],
             fit: true,
@@ -208,6 +233,17 @@ impl Layout {
             self
         } else {
             Layout::default()
+        }
+    }
+
+    /// Whether the History and Engine tabs are in boxes of their own, both
+    /// shown at once.
+    pub fn tabs_apart(&self) -> bool {
+        match (self.find(PanelId::History), self.find(PanelId::Engine)) {
+            (Some((history_column, history_slot, _)), Some((engine_column, engine_slot, _))) => {
+                (history_column, history_slot) != (engine_column, engine_slot)
+            }
+            _ => false,
         }
     }
 
@@ -445,12 +481,12 @@ impl Layout {
 
 /// Reads a saved layout, or the default if it can't be read (one from
 /// another version, naming a panel this one doesn't have), so the rest of
-/// the settings still load. The unseen tiles were a panel of their own
-/// before they became a strip beside the board: a layout that has them
-/// loses that panel, and its column if they were alone in it. A slot named
-/// one panel before boxes of tabs (`"panel"`), and `"engine"` was the box
-/// of all the tabs. The Analysis tab became part of the History tab: a
-/// layout that has it loses it, and its box if it was alone there.
+/// the settings still load. A slot named one panel before boxes of tabs
+/// (`"panel"`), and `"engine"` was the box of all the tabs. The Analysis
+/// tab became part of the History tab: a layout that has it loses it, and
+/// its box if it was alone there. A layout from before the unseen tiles
+/// and the note had panels of their own lacks them, and so reads as the
+/// default (`Layout::sanitized`).
 pub fn lenient<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Layout, D::Error> {
     let mut value = serde_json::Value::deserialize(deserializer)?;
     if let Some(columns) = value
@@ -462,9 +498,6 @@ pub fn lenient<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Layo
                 .get_mut("slots")
                 .and_then(serde_json::Value::as_array_mut)
             {
-                slots.retain(|slot| {
-                    slot.get("panel").and_then(serde_json::Value::as_str) != Some("unseen")
-                });
                 for slot in slots.iter_mut() {
                     let Some(object) = slot.as_object_mut() else {
                         continue;
@@ -504,9 +537,8 @@ pub fn lenient<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Layo
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
-/// What assets/dock.js reports: a panel dropped beside another, the
-/// columns or a column's panels resized (their sizes in pixels), or the
-/// unseen tiles' strip dropped on a side of the board.
+/// What assets/dock.js reports: a panel dropped beside another, or the
+/// columns or a column's panels resized (their sizes in pixels).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum DockEvent {
@@ -532,16 +564,6 @@ enum DockEvent {
         column: usize,
         sizes: Vec<f64>,
     },
-    Unseen {
-        side: String,
-    },
-    /// The strip's divider dragged: its height above or below the board,
-    /// or its width beside it, in pixels; 0 (a double click) for as big as
-    /// its tiles.
-    UnseenSize {
-        across: bool,
-        size: f64,
-    },
 }
 
 /// Starts the dock module; its drags arrive here for as long as the app
@@ -554,28 +576,6 @@ pub fn run_dock(state: AppState) {
         ));
         while let Ok(event) = channel.recv::<DockEvent>().await {
             let mut settings = state.settings;
-            if let DockEvent::Unseen { side } = &event {
-                if let Some(side) = crate::appearance::UnseenSide::from_attribute(side) {
-                    if settings.read().unseen_side != side {
-                        settings.write().unseen_side = side;
-                    }
-                }
-                continue;
-            }
-            if let DockEvent::UnseenSize { across, size } = &event {
-                let size = if size.is_finite() {
-                    size.max(0.0).round() as u32
-                } else {
-                    0
-                };
-                let mut settings = settings.write();
-                if *across {
-                    settings.unseen_height = size;
-                } else {
-                    settings.unseen_width = size;
-                }
-                continue;
-            }
             let mut layout = settings.read().layout.clone().sanitized();
             let changed = match event {
                 DockEvent::Move {
@@ -600,7 +600,6 @@ pub fn run_dock(state: AppState) {
                 DockEvent::Columns { sizes } => layout.resize_columns(&sizes),
                 DockEvent::Fit { sizes } => layout.fit_columns(&sizes),
                 DockEvent::Slots { column, sizes } => layout.resize_slots(column, &sizes),
-                DockEvent::Unseen { .. } | DockEvent::UnseenSize { .. } => false,
             };
             if changed {
                 settings.write().layout = layout;
@@ -632,22 +631,62 @@ mod tests {
         layout.move_panel(panel, false, target, zone, 0)
     }
 
+    /// The scores over a box of both tabs, the board over the rack, and the
+    /// unseen tiles over the note.
+    fn combined() -> Layout {
+        Layout {
+            columns: vec![
+                Column {
+                    size: 500.0,
+                    slots: vec![
+                        slot(Scores),
+                        Slot {
+                            panels: vec![History, Engine],
+                            size: None,
+                        },
+                    ],
+                },
+                Column {
+                    size: 800.0,
+                    slots: vec![slot(Board), slot(Rack)],
+                },
+                Column {
+                    size: 200.0,
+                    slots: vec![slot(Unseen), slot(Notes)],
+                },
+            ],
+            fit: true,
+        }
+    }
+
     #[test]
-    fn the_default_shows_every_panel_once() {
+    fn the_default_shows_every_panel_once_with_the_tabs_apart() {
         let layout = Layout::default();
         assert_eq!(layout.clone().sanitized(), layout);
+        assert_eq!(
+            panels(&layout),
+            vec![
+                vec![vec![Scores], vec![History]],
+                vec![vec![Engine]],
+                vec![vec![Board], vec![Rack]],
+                vec![vec![Unseen], vec![Notes]],
+            ]
+        );
+        assert!(layout.tabs_apart());
+        assert!(!combined().tabs_apart());
+        assert_eq!(combined().sanitized(), combined());
     }
 
     #[test]
     fn a_layout_missing_a_panel_is_replaced_by_the_default() {
-        let mut layout = Layout::default();
+        let mut layout = combined();
         layout.columns[0].slots.pop();
         assert_eq!(layout.sanitized(), Layout::default());
-        let mut doubled = Layout::default();
+        let mut doubled = combined();
         doubled.columns[1].slots.push(slot(Board));
         assert_eq!(doubled.sanitized(), Layout::default());
         // Only tabs share a box.
-        let mut mixed = Layout::default();
+        let mut mixed = combined();
         mixed.columns[1].slots.pop();
         mixed.columns[0].slots[1].panels.push(Rack);
         assert_eq!(mixed.sanitized(), Layout::default());
@@ -661,27 +700,42 @@ mod tests {
             layout: Layout,
             theme: String,
         }
-        let text = r#"{"layout": {"columns": [{"size": 1.0, "slots": [{"panel": "notes"}]}]}, "theme": "light"}"#;
+        let text = r#"{"layout": {"columns": [{"size": 1.0, "slots": [{"panel": "clock"}]}]}, "theme": "light"}"#;
         let saved: Saved = serde_json::from_str(text).unwrap();
         assert_eq!(saved.layout, Layout::default());
         assert_eq!(saved.theme, "light");
     }
 
     #[test]
+    fn a_layout_from_before_the_unseen_and_notes_panels_reads_as_the_default() {
+        #[derive(Deserialize)]
+        struct Saved {
+            #[serde(deserialize_with = "lenient")]
+            layout: Layout,
+        }
+        let text = r#"{"layout": {"columns": [
+            {"size": 500.0, "slots": [{"panels": ["scores"]}, {"panels": ["history", "engine"], "size": 300.0}]},
+            {"size": 800.0, "slots": [{"panels": ["board"]}, {"panels": ["rack"]}]}
+        ]}}"#;
+        let saved: Saved = serde_json::from_str(text).unwrap();
+        assert_eq!(saved.layout.sanitized(), Layout::default());
+    }
+
+    #[test]
     fn panels_move_above_and_below_others() {
-        let mut layout = Layout::default();
+        let mut layout = combined();
         assert!(moved(&mut layout, Rack, Scores, Zone::Above));
         assert_eq!(
-            panels(&layout),
-            vec![
+            panels(&layout)[..2],
+            [
                 vec![vec![Rack], vec![Scores], vec![History, Engine]],
                 vec![vec![Board]]
             ]
         );
         assert!(moved(&mut layout, Scores, Board, Zone::Below));
         assert_eq!(
-            panels(&layout),
-            vec![
+            panels(&layout)[..2],
+            [
                 vec![vec![Rack], vec![History, Engine]],
                 vec![vec![Board], vec![Scores]]
             ]
@@ -690,11 +744,11 @@ mod tests {
 
     #[test]
     fn a_panel_dropped_at_a_side_makes_a_column_and_empty_columns_go() {
-        let mut layout = Layout::default();
+        let mut layout = combined();
         assert!(moved(&mut layout, Rack, Board, Zone::Left));
         assert_eq!(
-            panels(&layout),
-            vec![
+            panels(&layout)[..3],
+            [
                 vec![vec![Scores], vec![History, Engine]],
                 vec![vec![Rack]],
                 vec![vec![Board]]
@@ -704,8 +758,8 @@ mod tests {
         assert_eq!(layout.columns[2].size, 400.0);
         assert!(moved(&mut layout, Scores, Rack, Zone::Below));
         assert_eq!(
-            panels(&layout),
-            vec![
+            panels(&layout)[..3],
+            [
                 vec![vec![History, Engine]],
                 vec![vec![Rack], vec![Scores]],
                 vec![vec![Board]]
@@ -716,22 +770,23 @@ mod tests {
 
     #[test]
     fn a_tab_dragged_out_makes_a_box_of_its_own() {
-        let mut layout = Layout::default();
+        let mut layout = combined();
         // Engine to a new column right of the board.
         assert!(layout.move_panel(Engine, true, Board, Zone::Right, 0));
         assert_eq!(
-            panels(&layout),
-            vec![
+            panels(&layout)[..3],
+            [
                 vec![vec![Scores], vec![History]],
                 vec![vec![Board], vec![Rack]],
                 vec![vec![Engine]]
             ]
         );
+        assert!(layout.tabs_apart());
         // History over it.
         assert!(layout.move_panel(History, true, Engine, Zone::Above, 0));
         assert_eq!(
-            panels(&layout),
-            vec![
+            panels(&layout)[..3],
+            [
                 vec![vec![Scores]],
                 vec![vec![Board], vec![Rack]],
                 vec![vec![History], vec![Engine]]
@@ -742,7 +797,7 @@ mod tests {
 
     #[test]
     fn a_tab_splits_off_its_own_box() {
-        let mut layout = Layout::default();
+        let mut layout = combined();
         assert!(layout.move_panel(History, true, History, Zone::Below, 0));
         assert_eq!(
             panels(&layout)[0],
@@ -754,7 +809,7 @@ mod tests {
 
     #[test]
     fn tabs_join_other_boxes_and_reorder() {
-        let mut layout = Layout::default();
+        let mut layout = combined();
         assert!(layout.move_panel(Engine, true, Board, Zone::Right, 0));
         // Back beside History, first.
         assert!(layout.move_panel(Engine, true, History, Zone::Tabs, 0));
@@ -762,7 +817,7 @@ mod tests {
             panels(&layout)[0],
             vec![vec![Scores], vec![Engine, History]]
         );
-        assert_eq!(layout.columns.len(), 2);
+        assert_eq!(layout.columns.len(), 3);
         // Within its box, to the end.
         assert!(layout.move_panel(Engine, true, Engine, Zone::Tabs, 2));
         assert_eq!(panels(&layout)[0][1], vec![History, Engine]);
@@ -773,7 +828,14 @@ mod tests {
         assert_eq!(panels(&layout)[0][1], vec![Engine, History]);
         assert!(!moved(&mut layout, Rack, History, Zone::Tabs));
         assert!(!moved(&mut layout, History, Board, Zone::Tabs));
+        assert!(!moved(&mut layout, Notes, History, Zone::Tabs));
         assert_eq!(layout.clone().sanitized(), layout);
+        // The default's lone boxes join, the one dropped on the other's
+        // middle going after its tab.
+        let mut apart = Layout::default();
+        assert!(apart.move_panel(Engine, false, History, Zone::Tabs, 1));
+        assert_eq!(panels(&apart)[0], vec![vec![Scores], vec![History, Engine]]);
+        assert_eq!(apart.columns.len(), 3);
     }
 
     #[test]
@@ -785,30 +847,7 @@ mod tests {
         let order = [Tab::Engine, Tab::History];
         assert_eq!(both.shown(&order), Some(Tab::Engine));
         assert_eq!(slot(Scores).shown(&order), None);
-    }
-
-    #[test]
-    fn a_saved_layout_with_the_unseen_panel_loses_it() {
-        #[derive(Deserialize)]
-        struct Saved {
-            #[serde(deserialize_with = "lenient")]
-            layout: Layout,
-        }
-        let text = r#"{"layout": {"columns": [
-            {"size": 500.0, "slots": [{"panel": "scores"}, {"panel": "engine", "size": 300.0}]},
-            {"size": 620.0, "slots": [{"panel": "board"}, {"panel": "unseen"}, {"panel": "rack"}]},
-            {"size": 180.0, "slots": [{"panel": "unseen"}]}
-        ]}}"#;
-        let saved: Saved = serde_json::from_str(text).unwrap();
-        assert_eq!(
-            panels(&saved.layout),
-            vec![
-                vec![vec![Scores], vec![History, Engine]],
-                vec![vec![Board], vec![Rack]]
-            ]
-        );
-        assert_eq!(saved.layout.columns[0].slots[1].size, Some(300.0));
-        assert_eq!(saved.layout.clone().sanitized(), saved.layout);
+        assert_eq!(slot(History).shown(&order), Some(Tab::History));
     }
 
     #[test]
@@ -821,21 +860,24 @@ mod tests {
         let text = r#"{"layout": {"columns": [
             {"size": 500.0, "slots": [{"panels": ["scores"]}, {"panels": ["history", "analysis", "engine"]}]},
             {"size": 620.0, "slots": [{"panels": ["board"]}, {"panels": ["rack"]}]},
-            {"size": 180.0, "slots": [{"panels": ["analysis"]}]}
+            {"size": 180.0, "slots": [{"panels": ["analysis"]}]},
+            {"size": 200.0, "slots": [{"panels": ["unseen"]}, {"panels": ["notes"]}]}
         ]}}"#;
         let saved: Saved = serde_json::from_str(text).unwrap();
         assert_eq!(
             panels(&saved.layout),
             vec![
                 vec![vec![Scores], vec![History, Engine]],
-                vec![vec![Board], vec![Rack]]
+                vec![vec![Board], vec![Rack]],
+                vec![vec![Unseen], vec![Notes]],
             ]
         );
+        assert_eq!(saved.layout.clone().sanitized(), saved.layout);
     }
 
     #[test]
     fn a_layout_saved_with_boxes_reads_back() {
-        let mut layout = Layout::default();
+        let mut layout = combined();
         assert!(layout.move_panel(Engine, true, Board, Zone::Right, 0));
         #[derive(Deserialize)]
         struct Saved {
@@ -852,7 +894,7 @@ mod tests {
 
     #[test]
     fn a_lone_panel_dropped_beside_itself_stays() {
-        let mut layout = Layout::default();
+        let mut layout = combined();
         assert!(moved(&mut layout, Rack, Board, Zone::Right));
         let before = layout.clone();
         assert!(!moved(&mut layout, Rack, Board, Zone::Right));
@@ -862,25 +904,25 @@ mod tests {
 
     #[test]
     fn resizing_sets_every_size_or_none() {
-        let mut layout = Layout::default();
+        let mut layout = combined();
         assert!(layout.resize_slots(0, &[120.0, 600.0]));
         assert_eq!(layout.columns[0].slots[0].size, Some(120.0));
         assert!(!layout.resize_slots(0, &[120.0]));
-        assert!(!layout.resize_columns(&[1.0, f64::NAN]));
-        assert!(layout.resize_columns(&[1.0, 2.0]));
+        assert!(!layout.resize_columns(&[1.0, f64::NAN, 1.0]));
+        assert!(layout.resize_columns(&[1.0, 2.0, 1.0]));
         assert_eq!(layout.columns[1].size, 2.0);
     }
 
     #[test]
     fn columns_follow_the_window_until_a_divider_is_dragged() {
-        let mut layout = Layout::default();
+        let mut layout = combined();
         assert!(layout.fit);
-        assert!(layout.fit_columns(&[640.0, 900.0]));
+        assert!(layout.fit_columns(&[640.0, 900.0, 200.0]));
         assert_eq!(layout.columns[1].size, 900.0);
-        assert!(!layout.fit_columns(&[640.0, 900.0]));
-        assert!(layout.resize_columns(&[700.0, 840.0]));
+        assert!(!layout.fit_columns(&[640.0, 900.0, 200.0]));
+        assert!(layout.resize_columns(&[700.0, 840.0, 200.0]));
         assert!(!layout.fit);
-        assert!(!layout.fit_columns(&[640.0, 900.0]));
+        assert!(!layout.fit_columns(&[640.0, 900.0, 200.0]));
         assert_eq!(layout.columns[0].size, 700.0);
         // A layout saved before it could follow the window does.
         let saved: Layout = serde_json::from_str(
@@ -895,6 +937,11 @@ mod tests {
         let layout = Layout::default();
         assert_eq!(
             Layout::slot_flex(&layout.columns[0]),
+            vec!["0 1 auto", "1 1 0px"]
+        );
+        // The unseen tiles are as tall as they are; the note takes the rest.
+        assert_eq!(
+            Layout::slot_flex(&layout.columns[3]),
             vec!["0 1 auto", "1 1 0px"]
         );
         let lone = Column {

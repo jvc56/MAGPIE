@@ -3,23 +3,22 @@
 // beside another panel (by its grip, or its header's free space). A tab
 // (History, Engine) is dragged by its name: beside a panel it
 // becomes a box of its own, and on a box's tabs it joins them; a box of
-// tabs dragged by its grip onto another's tabs joins them too. Like tile-drag.js, the module owns the pointer while
+// tabs dragged by its grip onto another's tabs, or onto the middle of a box
+// of one tab (which shows no tab), joins them too. Like tile-drag.js, the module owns the pointer while
 // it drags, shows the drop zone in an overlay of its own, and reports only
 // the result, which the app saves and renders:
 //   {kind: "columns", sizes: [px, ...]}            every column's width
 //   {kind: "slots", column: n, sizes: [px, ...]}   a column's panels' heights
 //   {kind: "move", panel, target, zone, tab, index} zone: above|below|left|right|tabs;
 //                                                  tab: just that tab; index: among the tabs
-//   {kind: "unseen", side}                         side: top|bottom|left|right
-//   {kind: "unseenSize", across, size}             the strip's height (across) or width, px; 0 to fit
 //   {kind: "fit", sizes: [px, ...]}                every column's width, fitted to the window
 // While a divider moves, the module sets the flex of the elements beside it;
 // the app's next render sets the same.
 function installDock(report) {
-  const MIN_COLUMN = 160, MIN_PANEL = 48, DRAG_START = 5;
-  // The unseen tiles' strip is at least this big, and leaves the board at
-  // least BOARD_ROOM.
-  const MIN_STRIP = 32, BOARD_ROOM = 120;
+  const MIN_COLUMN = 120, MIN_PANEL = 48, DRAG_START = 5;
+  // The least width a column keeps (src/layout.rs, PanelId::min_width),
+  // or MIN_COLUMN.
+  const columnMin = (column) => Number(column.dataset.min) || MIN_COLUMN;
   const overlay = document.createElement("div");
   overlay.className = "dock-drop";
   overlay.setAttribute("aria-hidden", "true");
@@ -93,6 +92,20 @@ function installDock(report) {
     const box = {left: Math.max(rect.left, edge - 3), top: rect.top, width: 6, height: rect.height};
     return {target: panel.dataset.panel, zone: "tabs", index, box};
   }
+  // On the middle of a box of one tab, which shows no tab, a tab (or a box
+  // of tabs) joins it, after its tab.
+  function middleDrop(panel, across, down) {
+    const tabbed = active.kind === "tab" || active.panel.matches(".panel-tabs");
+    if (!tabbed || panel === active.panel || !panel.matches(".panel-tabs")) return null;
+    if (panel.querySelector(".panel-header .tabs")) return null;
+    if (across < 0.3 || across > 0.7 || down < 0.3 || down > 0.7) return null;
+    const rect = panel.getBoundingClientRect();
+    const box = {
+      left: rect.left + rect.width * 0.15, top: rect.top + rect.height * 0.15,
+      width: rect.width * 0.7, height: rect.height * 0.7,
+    };
+    return {target: panel.dataset.panel, zone: "tabs", index: 1, box};
+  }
   // A panel's header carries it; the zone is the part of the panel under
   // the pointer: its outer fifths at the sides make a new column, else its
   // top or bottom half puts it above or below. A tab can split off beside
@@ -110,6 +123,8 @@ function installDock(report) {
     }
     const rect = panel.getBoundingClientRect();
     const across = (x - rect.left) / rect.width, down = (y - rect.top) / rect.height;
+    const middle = middleDrop(panel, across, down);
+    if (middle) return middle;
     let zone, box;
     if (across < 0.2) {
       zone = "left";
@@ -163,89 +178,12 @@ function installDock(report) {
     }
   }
 
-  // The unseen tiles' strip (src/components/side.rs) goes to the side of
-  // the board nearest the pointer, measured against the board and strip
-  // together, wherever the pointer is.
-  function stripSide(x, y) {
-    const rect = active.area.getBoundingClientRect();
-    const across = (x - rect.left) / rect.width, down = (y - rect.top) / rect.height;
-    const distances = {left: across, right: 1 - across, top: down, bottom: 1 - down};
-    const side = Object.keys(distances).reduce((best, name) =>
-      distances[name] < distances[best] ? name : best, "top");
-    const band = 0.22;
-    const box = {
-      top: {left: rect.left, top: rect.top, width: rect.width, height: rect.height * band},
-      bottom: {left: rect.left, top: rect.bottom - rect.height * band, width: rect.width, height: rect.height * band},
-      left: {left: rect.left, top: rect.top, width: rect.width * band, height: rect.height},
-      right: {left: rect.right - rect.width * band, top: rect.top, width: rect.width * band, height: rect.height},
-    }[side];
-    return {side, box};
-  }
-  function moveStrip(event) {
-    if (!active.dragging) {
-      if (Math.hypot(event.clientX - active.x, event.clientY - active.y) < DRAG_START) return;
-      active.dragging = true;
-      active.dim.classList.add("dock-dragging");
-      document.body.classList.add("dock-moving");
-    }
-    active.drop = stripSide(event.clientX, event.clientY);
-    const box = active.drop.box;
-    Object.assign(overlay.style, {
-      left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`,
-    });
-    overlay.hidden = false;
-  }
-  function endStrip() {
-    if (active.dragging && active.drop && active.drop.side !== active.area.dataset.side) {
-      report({kind: "unseen", side: active.drop.side});
-    }
-  }
-
-  // The divider between the unseen tiles' strip and the board sizes the
-  // strip: its height above or below the board, its width beside it.
-  function startStripSize(splitter, event) {
-    const area = splitter.closest(".board-unseen");
-    const strip = area && area.querySelector(".unseen-strip");
-    if (!strip) return false;
-    const side = area.dataset.side;
-    const across = side === "top" || side === "bottom";
-    const rect = strip.getBoundingClientRect();
-    active = {
-      kind: "stripSize", splitter, area, strip, side, across,
-      original: strip.style.cssText,
-      start: across ? event.clientY : event.clientX,
-      size: across ? rect.height : rect.width,
-    };
-    document.body.classList.add(across ? "dock-resizing-rows" : "dock-resizing-columns");
-    return true;
-  }
-  function moveStripSize(event) {
-    const delta = (active.across ? event.clientY : event.clientX) - active.start;
-    const grows = active.side === "top" || active.side === "left" ? 1 : -1;
-    const room = active.area.getBoundingClientRect();
-    const most = Math.max(MIN_STRIP, (active.across ? room.height : room.width) - BOARD_ROOM);
-    const size = Math.min(Math.max(active.size + grows * delta, MIN_STRIP), most);
-    active.current = size;
-    active.strip.style.flex = `0 0 ${size}px`;
-    active.strip.style[active.across ? "maxHeight" : "maxWidth"] = "none";
-  }
-  function endStripSize() {
-    if (active.current !== undefined) {
-      report({kind: "unseenSize", across: active.across, size: Math.round(active.current)});
-    }
-  }
-
   function finish(event, commit) {
     if (!active) return;
     const previous = active;
     if (commit) {
       if (previous.kind === "resize") endResize();
-      else if (previous.kind === "stripSize") endStripSize();
-      else if (previous.kind === "strip") endStrip();
       else endDrag();
-    }
-    if (previous.kind === "stripSize" && !(commit && previous.current !== undefined)) {
-      previous.strip.style.cssText = previous.original;
     }
     // A divider let go of where it started, or cancelled, leaves the sizes
     // as the app last rendered them.
@@ -278,24 +216,6 @@ function installDock(report) {
       active.capture = splitter;
       return;
     }
-    const stripSplitter = event.target.closest?.(".unseen-splitter");
-    if (stripSplitter) {
-      event.preventDefault();
-      if (startStripSize(stripSplitter, event)) {
-        stripSplitter.setPointerCapture?.(event.pointerId);
-        active.capture = stripSplitter;
-      }
-      return;
-    }
-    const stripGrip = event.target.closest?.(".unseen-grip");
-    if (stripGrip) {
-      const area = stripGrip.closest(".board-unseen");
-      if (!area) return;
-      event.preventDefault();
-      const strip = stripGrip.closest(".unseen-strip");
-      active = {kind: "strip", panel: strip, dim: strip, area, x: event.clientX, y: event.clientY, dragging: false};
-      return;
-    }
     // A tab's name carries the tab; a click without a drag still picks it.
     const tab = event.target.closest?.(".dock-panel .panel-header .tab[data-tab]");
     if (tab && !window.matchMedia("(max-width: 760px)").matches) {
@@ -320,8 +240,6 @@ function installDock(report) {
   document.addEventListener("pointermove", (event) => {
     if (!active) return;
     if (active.kind === "resize") moveResize(event);
-    else if (active.kind === "stripSize") moveStripSize(event);
-    else if (active.kind === "strip") moveStrip(event);
     else moveDrag(event);
   });
   document.addEventListener("pointerup", (event) => finish(event, true));
@@ -330,10 +248,10 @@ function installDock(report) {
   // the board's column is as wide as the board is tall, so the board is as
   // big as the window's height lets it be: the board's area wider than tall
   // gives the difference to the other columns, and narrower takes it from
-  // them, down to MIN_OTHER_COLUMN each. A fit changes what wraps (the
-  // unseen tiles, the rack), so it runs again until nothing moves, at most
-  // MAX_FITS times a resize.
-  const MIN_OTHER_COLUMN = 380, FIT_SLACK = 2, MAX_FITS = 8, FIT_DELAY_MS = 60;
+  // them, down to each one's least width (columnMin). A fit changes what
+  // wraps (the unseen tiles, the rack), so it runs again until nothing
+  // moves, at most MAX_FITS times a resize.
+  const FIT_SLACK = 2, MAX_FITS = 8, FIT_DELAY_MS = 60;
   let fits = 0, fitTimer = 0, observedDock = null, observedArea = null;
   const observer = typeof ResizeObserver === "function"
     ? new ResizeObserver(() => scheduleFit()) : null;
@@ -381,7 +299,8 @@ function installDock(report) {
     const widths = columns.map((each) => each.getBoundingClientRect().width);
     const room = widths.reduce((sum, width) => sum + width, 0);
     const others = room - widths[index];
-    const most = room - (columns.length - 1) * MIN_OTHER_COLUMN;
+    const least = columns.reduce((sum, each, at) => at === index ? sum : sum + columnMin(each), 0);
+    const most = room - least;
     const target = Math.max(MIN_COLUMN, Math.min(widths[index] - excess, most));
     if (Math.abs(target - widths[index]) <= FIT_SLACK || others <= 0) {
       fits = 0;
@@ -397,7 +316,7 @@ function installDock(report) {
     report({kind: "fit", sizes});
   }
   // The rack's room (components/rack.rs): centered on the board's squares
-  // (not its row labels, nor the unseen tiles beside it) when the rack
+  // (not its row labels) when the rack
   // panel is right over or under the board panel, as wide as the room on
   // the narrower side of their middle; it slides off that middle only to
   // stay in the panel when that leaves less than LEAST_ROOM. Anywhere else
@@ -433,13 +352,12 @@ function installDock(report) {
   }
 
   // Narrow windows: when the board's column would be left less than
-  // MIN_BOARD (and the unseen tiles' strip beside the board) beside the
-  // other columns at MIN_SIDE each, the columns
-  // farthest from the board (the narrower first, then the right one) fold
-  // into rails RAIL wide, until it has. A rail's names slide its column out
-  // over the board, toward it; Keep open pins the column unfolded, and the
-  // pin lasts until the window has room for it again.
-  const MIN_BOARD = 400, MIN_SIDE = 340, RAIL = 34, SPLIT = 8;
+  // MIN_BOARD beside the other columns at their least widths (columnMin),
+  // the columns farthest from the board (the narrower first, then the right
+  // one) fold into rails RAIL wide, until it has. A rail's names slide its
+  // column out over the board, toward it; Keep open pins the column
+  // unfolded, and the pin lasts until the window has room for it again.
+  const MIN_BOARD = 400, RAIL = 34, SPLIT = 8;
   const pinned = new Set();
   let observedFolds = null;
   const folds = typeof MutationObserver === "function"
@@ -459,16 +377,13 @@ function installDock(report) {
   }
   function chooseFolds(columns, board, room, keep) {
     const folded = new Set();
-    let open = columns.length - 1;
-    const area = board.querySelector(".board-unseen");
-    const strip = area && area.querySelector(".unseen-strip");
-    const beside = strip && (area.dataset.side === "left" || area.dataset.side === "right");
-    const least = MIN_BOARD + (beside ? strip.getBoundingClientRect().width : 0);
-    const need = () => least + open * MIN_SIDE + folded.size * RAIL + (columns.length - 1) * SPLIT;
+    const others = columns.filter((each) => each !== board);
+    const need = () => MIN_BOARD
+      + others.reduce((sum, each) => sum + (folded.has(each) ? RAIL : columnMin(each)), 0)
+      + (columns.length - 1) * SPLIT;
     for (const each of foldOrder(columns, board, keep)) {
       if (need() <= room) break;
       folded.add(each);
-      open -= 1;
     }
     return folded;
   }
@@ -549,20 +464,12 @@ function installDock(report) {
     fits = 0;
     scheduleFit();
   });
-  // Reset layout turns fitting on without a resize; a moved panel or the
-  // strip's new side changes the board's room, what folds and where the
-  // rack goes. A cheap look now and then catches those.
+  // Reset layout turns fitting on without a resize; a moved panel changes
+  // the board's room, what folds and where the rack goes. A cheap look now
+  // and then catches those.
   setInterval(scheduleFit, 1000);
   scheduleFit();
 
-  // A double click on the strip's divider fits the strip to its tiles.
-  document.addEventListener("dblclick", (event) => {
-    const splitter = event.target.closest?.(".unseen-splitter");
-    const area = splitter && splitter.closest(".board-unseen");
-    if (!area) return;
-    const side = area.dataset.side;
-    report({kind: "unseenSize", across: side === "top" || side === "bottom", size: 0});
-  });
   document.addEventListener("keydown", (event) => {
     if (active && event.key === "Escape") {
       event.stopPropagation();

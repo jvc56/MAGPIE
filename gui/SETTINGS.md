@@ -20,13 +20,12 @@ The GUI's own: not MAGPIE settings.
 | Who played each tile | — | Yes | Settings | Who played each tile | Not shown | A strip along the foot or the top, a corner tab, a tile color, or a ring. |
 | Premium square labels | — | Yes | Settings | Label premium squares (TW, DW, TL, DL) | on | |
 | Hiding the moves to come | — | Yes | Settings ▸ Appearance | Hide upcoming moves | off | |
-| Panel layout | — | Yes | Settings | Reset layout | — | Panels are moved and resized in place, and the History and Engine tabs dragged into boxes of their own or together; Reset layout puts them back, the two tabs in one box. A layout saved with the Analysis tab, now part of History, loses it. Which columns fold into rails on a narrow window isn't kept. |
+| Panel layout | — | Yes | Settings | Reset layout | Scores over History; Engine; Board over Rack; Unseen tiles over Notes | Panels are moved and resized in place, and the History and Engine tabs dragged into boxes of their own or together; Reset layout puts them back, each tab in a box of its own. A layout saved with the Analysis tab, now part of History, loses it; one saved before the unseen tiles and the note had panels of their own is replaced by the default. Which columns fold into rails on a narrow window isn't kept. |
+| History racks | — | Yes | Settings ▸ Appearance | Racks under the plays in the history | Off | Off, a play's rack shows on pointing at it. |
 | Text sizes | — | Yes | Settings | History text, Engine text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the tab shown. |
 | Unseen tiles | — | Yes | Settings | Unseen tiles | 100% | 70% to 200% of the unseen tiles' letters (20 px at 100%). |
 | Unseen tiles' font | — | Yes | Settings ▸ Appearance | Unseen tiles' font, Unseen tiles in bold | Monospaced, off | Monospaced, sans serif, serif, or the tiles' own letters. |
 | Unseen tiles' view | — | Yes | Settings ▸ Appearance | Unseen tiles show as | Letters | Letters written out (EEEEEEE), each letter with its count (E 7), or the whole tile set with the tiles seen greyed out. |
-| Unseen tiles' place | — | Yes | Settings ▸ Appearance, or dragging the strip's grip | Unseen tiles' place | Right of the board | The side of the board the unseen tiles' strip is on: above, below, left or right. Reset layout puts it back on the right. |
-| Unseen tiles' size | — | Yes | The divider between the strip and the board | — | As big as the tiles | Its height above or below the board and its width beside it, each kept; a double click on the divider, or Reset layout, fits it to the tiles again. |
 | Column spacing | — | Yes | Settings | Column spacing | 8 px | 4 to 48 px between the columns of the Moves, Sim, Infer and PEG tables. |
 | Tile style | — | Yes | Settings | Tiles | Flat | Flat or raised; settings from before flat was the default become flat. |
 | Tile colors | — | Yes | Settings ▸ Appearance ▸ Tiles | Tile, Tile letters, Tile border, Blank letters, Blank mark | the theme's; no border | Each with Default (the border's None). |
@@ -71,7 +70,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 | `-bdn` | standard15 | No | — | — | — | Comes with the lexicon or the board; the GUI offers no variants. |
 | `-var` | classic | No | — | — | — | Comes with the lexicon or the board; the GUI offers no variants. |
 | `-bb` | 50 | No | — | — | — | Comes with the lexicon or the board; the GUI offers no variants. |
-| `-cb` | 5 | Yes | Settings | Challenge bonus | 5 | The step of the Challenge bonus stepper beside Commit in Moves and under the history (any number of bonuses), and the points a sim adds for each. |
+| `-cb` | 5 | Yes | Settings | Challenge bonus | 5 | The step of a play's challenge bonus, set from its right-click menu in Moves and in the history (any number of bonuses), and the points a sim adds for each. |
 | Challenge rule | — | Yes | New game, Settings ▸ History | Challenge rule | Default for lexicon | Double challenge for NWL and TWL, the challenge bonus for the rest, until one is picked; the choices are void, challenge bonus and double challenge. Under double challenge the bonus is 0, and a turn lost to a challenge is a pass marked `#note #unsuccessful-challenge`. |
 | Player 1, Player 2 | — (the GUI's own) | Yes | Settings | Player 1, Player 2 | Player 1, Player 2 | Names for new games; the players need different names. |
 
@@ -224,7 +223,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
-| `-apegmaxbag` | 1 | Yes, as the GUI's own | Settings ▸ Analysis, and the History tab | Solve pre-endgames exactly up to (tiles in the bag) | 1 | Analyze game (in the History tab) sends each turn as its own sim, PEG or endgame request rather than running `analyze`, so it keeps this setting itself: 0 to 4. |
+| `-apegmaxbag` | 1 | Yes, as the GUI's own | Settings ▸ Analysis, and the History tab | Solve pre-endgames exactly up to (tiles in the bag) | 2 | Analyze game (in the History tab) sends each turn as its own sim, PEG or endgame request rather than running `analyze`, so it keeps this setting itself: 0 to 4. Settings saved when the default was 1 and still at 1 move to 2. |
 | `-aegspread` | false | Yes, as the GUI's own | Settings ▸ Analysis | Grade endgames on | Win or loss | Exact spread sizes a mistake that keeps the result by the spread it costs. The GUI's endgame solve always finds the spread, so this changes the grading only, not the time. |
 | `-mistakes` | false | Yes, as the GUI's own | Settings ▸ Analysis | Size each mistake: small, medium, large | on | Macondo's scale: optimal, small, medium and large, and the mistake index. Off, each mistake is just a mistake. |
 | `-arlamcbag` | 14 | Yes, as the GUI's own | Settings ▸ Analysis | Deeper rollouts (RLAMC), Late game: tiles in the bag at most | Late game, 14 | The largest bag at which analyze simulates a turn with RLAMC, which the GUI turns on in its sim of such a turn. Off and Always are the GUI's own. RLAMC's own settings are Settings ▸ RLAMC's. |

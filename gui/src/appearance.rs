@@ -388,58 +388,6 @@ impl UnseenFont {
     }
 }
 
-/// The side of the board the unseen tiles' strip is on; dragging the
-/// strip by its grip moves it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum UnseenSide {
-    Top,
-    Bottom,
-    Left,
-    #[default]
-    Right,
-}
-
-impl UnseenSide {
-    pub const ALL: [UnseenSide; 4] = [
-        UnseenSide::Top,
-        UnseenSide::Bottom,
-        UnseenSide::Left,
-        UnseenSide::Right,
-    ];
-
-    /// Its name in the page, and from assets/dock.js.
-    pub fn attribute(self) -> &'static str {
-        match self {
-            UnseenSide::Top => "top",
-            UnseenSide::Bottom => "bottom",
-            UnseenSide::Left => "left",
-            UnseenSide::Right => "right",
-        }
-    }
-
-    pub fn from_attribute(value: &str) -> Option<UnseenSide> {
-        UnseenSide::ALL
-            .into_iter()
-            .find(|side| side.attribute() == value)
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            UnseenSide::Top => "Above the board",
-            UnseenSide::Bottom => "Below the board",
-            UnseenSide::Left => "Left of the board",
-            UnseenSide::Right => "Right of the board",
-        }
-    }
-
-    /// Whether the strip runs across the board (above or below it) rather
-    /// than down its side.
-    pub fn across(self) -> bool {
-        matches!(self, UnseenSide::Top | UnseenSide::Bottom)
-    }
-}
-
 /// How the unseen tiles show: their letters written out (EEEEEEE), each
 /// letter with its count (E 7), or the whole tile set with the tiles seen
 /// greyed out.

@@ -23,20 +23,24 @@ starts the app. `--help` lists its options. On Linux, WebKit's smooth scrolling 
 animation piled up, and a fast scroll went on crawling after the wheel
 stopped.
 
-The panels can be dragged by the grip in their corner (⠿) to another place
-and resized by the dividers between them; Settings ▸ Appearance ▸ Reset
-layout puts them back. Until a divider between columns is dragged, the
+The panels start, from the left, as the scores over the history, the
+engine, the board over the rack, and the unseen tiles over the note. They
+can be dragged by the grip in their corner (⠿) to another place and resized
+by the dividers between them; Settings ▸ Appearance ▸ Reset layout puts them
+back. Until a divider between columns is dragged, the
 columns follow the window: the board's column is as wide as the board is
 tall, so the board is as big as the window's height lets it be, and the
 other columns share the rest. A tab (History or Engine) is dragged
 by its name: dropped beside a panel it becomes a box of its own there (at a
 panel's left or right edge, a new column), and dropped on a box's tabs it
 joins them, where the line shows; a box dragged by its grip onto another
-box's tabs joins them too. So History can sit left of the board and Engine
-right of it. Each box shows the one of its tabs picked last.
+box's tabs, or onto the middle of a box of one tab, joins them too. A box
+of one tab shows no tab, only its grip. Each box shows the one of its tabs
+picked last.
 When the window is too narrow for every column beside the board (about 400
-pixels of squares, plus the unseen tiles beside it, and 340 pixels a
-column), the columns farthest from the board fold into rails at the window's
+pixels of squares, and for each other column the least its panels need:
+360 for the engine, 260 for the history, 200 for the note), the columns
+farthest from the board fold into rails at the window's
 edges, their panels' names written down them; a name slides its column out
 over the board (Escape or a click elsewhere puts it back), and Keep open
 unfolds it, making the board smaller, until Fold, or a window wide enough for
@@ -44,23 +48,19 @@ it. The History and Engine tabs each have a
 text size of their own (Settings ▸ Appearance, or Ctrl+=, Ctrl+− and Ctrl+0
 for the tab picked last). Settings ▸ Appearance ▸ Column spacing sets the space
 between the columns of the Moves, Sim, Infer and PEG tables, and Unseen
-tiles the size of the unseen tiles' letters. The unseen tiles are in a
-strip right of the board, with their total, how many are in the bag, and the
-vowels, consonants and blanks among them (beside the board, three short
-lines, "15 unseen", "8 in bag" and "5 V · 9 C · 1 ?", the words in full on
-hover); dragging the strip by its grip
-(⠿) puts it on another side of the board (Settings ▸ Appearance ▸ Unseen
-tiles' place does too), and dragging the divider between it and the board
-sizes it, scrolling what doesn't fit; a double click on the divider fits
-it to its tiles again. A fitted strip is sized for the whole bag, so it
-keeps one size, and the board and rack theirs, all game long. Reset layout
-puts the strip back right of the board, fitted to its tiles. Unseen tiles show as says how: the letters written
+tiles the size of the unseen tiles' letters. The unseen tiles have a panel
+of their own, with their total, how many are in the bag, and the vowels,
+consonants and blanks among them: in a narrow panel three short lines,
+"15 unseen", "8 in bag" and "5 V · 9 C · 1 ?" (the words in full on hover),
+over a letter a line; in a panel 420 pixels wide or more, the words in one
+line over the letters running across. The panel is sized for the whole
+bag, so it keeps one size all game long. Unseen tiles show as says how: the letters written
 out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
 the tiles seen greyed out. The rack has four buttons either side: Start,
 Back, Shuffle and Return tiles, then Type the rack, Random rack, Forward
 and End. With its panel right over or under the board, the rack is
-centered on the board's squares, whatever is beside them (the unseen
-tiles), sliding off their middle only when the panel has no room to
+centered on the board's squares, not their row numbers, sliding off their
+middle only when the panel has no room to
 center it; anywhere else it is centered in its panel. The rack and its
 buttons grow to fill the room they have, going to two rows (Start, Back,
 Forward and End under the rack) when it is under 700 px wide, and the score boxes fill theirs once it is resized,
@@ -75,16 +75,23 @@ inference, and Alt+1, Alt+2 and Alt+3 show the Moves, Sim and Endgame or
 PEG tab. Help ▸ About gives the version,
 with links to MAGPIE on GitHub and to this README.
 
-There are two tabs, in one box until dragged apart: History, the game's
-moves and its analysis; and Engine, the analyses of the turn shown.
-Analyze game (in the bar over the history) analyzes each turn of the
-players picked beside it (both, or one) that has a recorded rack and no
-analysis kept, each at its own position: the turn shown stays, and the
-turns can be visited meanwhile. A turn with tiles in the bag is simulated,
-with RLAMC late in the game, and one with the bag empty solved; a
-pre-endgame is solved exactly with a tile in the bag, and simulated with
-more, as Settings ▸ Analysis sets (the chips under the history have the
-times and how far pre-endgames are solved; More opens the rest). Beside
+There are two tabs, each in a box of its own until dragged together:
+History, the game's moves and its analysis; and Engine, the analyses of the
+turn shown. Analyze game (in the bar at the history's foot) analyzes each
+turn of the players picked beside it (both, or one) that has a recorded
+rack and no analysis kept, each at its own position, and the turns can be
+visited meanwhile. A turn with tiles in the bag is simulated, with RLAMC
+late in the game, and one with the bag empty solved; a pre-endgame is
+solved exactly with up to 2 tiles in the bag, and simulated with more, as
+Settings ▸ Analysis sets (the chips under the bar have the times and how
+far pre-endgames are solved; More opens the rest). While the turn shown is
+the one being analyzed, its sim, PEG or endgame runs in the Engine panel as
+any analysis does (with a dot on its tab), Stop there stopping Analyze
+game; the other tabs say they wait for it, with Show and Stop analysis.
+With History and Engine in boxes of their own, the board goes to each turn
+as its analysis starts and the Engine panel to its tab, for as long as the
+turn shown is left on the turn analyzed last; with the two in one box, the
+turn shown stays. Beside
 each move in the history a hollow dot marks it waiting, a spinner while it
 is analyzed, then its mark (a turn's grade shows once an analysis of it
 has run since the app started: Analyze game or the turn's own). Moves are
@@ -100,14 +107,14 @@ points). A move that sims best though it was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
 leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
 every mistake is just ? a mistake. Pointing at a mark says what was lost
-and the best move. The line under the bar gives each player's accuracy (the
-mean win % kept a turn), how many of each mark their moves have, and their
-mistake index (0.2 a small mistake, 0.5 a medium one, 1 a large one).
-Under the history, the turn shown has its grade and what it lost, its top
-plays with the one played, Open in Engine (its analysis in the Engine tab)
-and Write to note (as `[Medium mistake: …]` at the start of its note); a
-turn not analyzed can be, on its own. Copy, CSV… and To notes in the bar
-keep the whole game's.
+and the best move. Under the bar, each player has their accuracy (the mean
+win % kept a turn), how many of each mark their moves have, and their
+mistake index (0.2 a small mistake, 0.5 a medium one, 1 a large one), and
+on the line under, what their moves lost in all, as the command line's
+`analyze` reports it: W% lost, Eq lost, and Adj eq lost (equity lost, or
+where a move kept more equity than the best but less win %, the win % it
+lost at 2.26 points a percent); pointing at one gives the turns it covers
+and its mean a turn.
 
 The Engine tab has a tab for each analysis (Moves, Sim, Infer, Threats,
 and Endgame or PEG), each with its own results and its most used settings;
@@ -147,8 +154,9 @@ then offers what can be done with them, as a right-click does: with one
 play picked, Commit; in Moves, Endgame and PEG, Sim (a new sim of just
 those plays) and Clear, and in Moves Remove (or Delete); only the move
 list removes plays, and only it marks a play with a challenge bonus: with
-one play picked, the bar's Challenge bonus stepper beside Commit (or the −
-and + keys) sets how many bonuses it is committed with. With
+one play picked, right-clicking it opens a menu headed by Challenge bonus,
+− +5 +, which stays open while it steps and sets the bonus it is committed
+with (the − and + keys do the same on the play). With
 the bag empty, Endgame takes Sim's place and solves the endgame over just
 the plays picked; with 1 to 4 tiles in the bag, PEG beside Sim solves the
 pre-endgame over just them.
@@ -168,7 +176,9 @@ its bonuses changed runs again when the Sim tab is opened (or its Sim
 pressed). Clicking a move in
 the History tab goes to the position it was played from, with its rack and
 every analysis kept for it (each tab's, kept by position and rack, so a
-rack typed at the turn to play is kept too). In the history, ↓ or → goes
+rack typed at the turn to play is kept too). A play's rack shows on
+pointing at it, or on a line under it with Settings ▸ Appearance ▸ Racks
+under the plays in the history. In the history, ↓ or → goes
 to the next move and ↑ or ← to the one before; in the box the rack is
 typed in, ← and → do the same. The box takes at most 7 tiles (a bracketed
 tile counts as one), only the lexicon's letters and ? or . for a blank,
@@ -181,17 +191,17 @@ dialog starts in the first player's name, with the last game's players
 swapped, so the one who went second goes first. Game ▸ Save GCG (Ctrl+S)
 writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
 asks for a new one. The window's title names the players, "Ann vs Bob",
-with a * after it while the game has moves not yet saved. In the History tab, a bar under the moves has the same
-stepper for the play at the cursor (or the one before it, when that has a
-bonus). The challenge rule is the default for
+with a * after it while the game has moves not yet saved. In the History
+tab, right-clicking a play opens its challenge bonus alone, − +5 + in a
+pill at the pointer, which stays open while it steps; a click elsewhere or
+Esc closes it, and − and + on the turn shown do the same. The challenge rule is the default for
 the lexicon unless one is picked (New game, or Settings ▸ History): double
 challenge for NWL and TWL, the challenge bonus for the rest; void is the
-other choice. A bonus of 0 turns the stepper
-off. Under double challenge there is no bonus: the chip beside a play
+other choice. A bonus of 0 leaves plays without one. Under double challenge there is no bonus: the chip beside a play
 (✗ turn) marks the turn after it as lost to challenging it, a pass with
 Macondo's `#note #unsuccessful-challenge` in the GCG, shown in the history
-as "lost turn". The Note box, under the history, keeps a note on the
-move at the cursor (or the last move) in the game's GCG, saved as it is
+as "lost turn". The Notes panel, under the unseen tiles, keeps a note on
+the move at the cursor (or the last move) in the game's GCG, saved as it is
 typed. With no moves, as for a position opened from a CGP, the History tab
 says so instead. Settings ▸ Appearance ▸ Hide upcoming moves hides the moves
 after the position shown. A move with a note has a bubble beside it that shows the note when

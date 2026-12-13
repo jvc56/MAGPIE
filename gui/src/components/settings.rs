@@ -3,7 +3,7 @@
 //! the window at the tab's section. gui/SETTINGS.md lists every MAGPIE
 //! setting and where the GUI has it.
 
-use crate::appearance::{BlankMark, ColorSlot, TileStyle, UnseenFont, UnseenSide, UnseenView};
+use crate::appearance::{BlankMark, ColorSlot, TileStyle, UnseenFont, UnseenView};
 use crate::definitions::ShowDefinitions;
 use crate::game_analysis::AnalysisRlamc;
 use crate::output_format::OutputFile;
@@ -165,10 +165,16 @@ fn AnnotationSettingsView() -> Element {
         p { class: "grid-note muted",
             "Each file's name, and the format it is written in: fields in braces, {{p1:03}} padding with zeros to three characters, \\n a new line. The formats at first write what WatchGCG writes; empty a format to go back to it. Leave a name empty to write no such file."
         }
-        for file in files {
-            div { class: "setting-row output-file", key: "{file.key()}",
-                span { class: "setting-label", title: "{file.about()}", "{file.label()}:" }
-                span { class: "output-file-controls",
+        // A file a row: its name, and its format, each in a column of its own.
+        div { class: "output-files", role: "table", "aria-label": "Files",
+            div { class: "output-files-head", role: "row",
+                span { role: "columnheader", "File" }
+                span { role: "columnheader", "Name" }
+                span { role: "columnheader", "Format" }
+            }
+            for file in files {
+                div { class: "output-file", role: "row", key: "{file.key()}",
+                    span { class: "setting-label", role: "rowheader", title: "{file.about()}", "{file.label()}" }
                     input {
                         r#type: "text",
                         class: "path-input output-name",
@@ -463,7 +469,7 @@ pub fn AnalysisChips() -> Element {
             }
             ValueChip {
                 name: "Solve pre-endgames exactly",
-                title: "Solve pre-endgames exactly with up to this many tiles in the bag; bigger bags are simulated. 2 or more can take many minutes a turn; 0 simulates them all",
+                title: "Solve pre-endgames exactly with up to this many tiles in the bag; bigger bags are simulated. Each tile more makes a solve slower, up to its time; 0 simulates them all",
                 value: current.analysis_peg_max_bag as f64,
                 unit: ("in bag solved", "in bag solved"),
                 zero: ("None", "solved"),
@@ -811,6 +817,12 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                 }
             }
         }
+        CheckSetting {
+            label: "Racks under the plays in the history",
+            title: "Each play's rack on a line under it; off, the history is more compact, and a play's rack shows on pointing at it",
+            checked: current.history_racks,
+            onchange: move |checked| settings.write().history_racks = checked,
+        }
         label { class: "setting-row",
             span { class: "setting-label", "Unseen tiles show as:" }
             select {
@@ -827,24 +839,6 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                         value: view.attribute(),
                         selected: view == current.unseen_view,
                         "{view.label()}"
-                    }
-                }
-            }
-        }
-        label { class: "setting-row",
-            span { class: "setting-label", "Unseen tiles' place:" }
-            select {
-                title: "The side of the board the unseen tiles' strip is on; dragging the strip by its grip moves it too",
-                onchange: move |event| {
-                    if let Some(side) = UnseenSide::from_attribute(&event.value()) {
-                        settings.write().unseen_side = side;
-                    }
-                },
-                for side in UnseenSide::ALL {
-                    option {
-                        value: side.attribute(),
-                        selected: side == current.unseen_side,
-                        "{side.label()}"
                     }
                 }
             }
@@ -913,14 +907,8 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         button {
             class: "grid-button",
             r#type: "button",
-            title: "The panels and the unseen tiles back where they were at first, at their first sizes",
-            onclick: move |_| {
-                let mut settings = settings.write();
-                settings.layout = crate::layout::Layout::default();
-                settings.unseen_side = crate::appearance::UnseenSide::default();
-                settings.unseen_height = 0;
-                settings.unseen_width = 0;
-            },
+            title: "The panels back where they were at first, at their first sizes",
+            onclick: move |_| settings.write().layout = crate::layout::Layout::default(),
             "Reset layout"
         }
     }
@@ -1098,7 +1086,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         }
         NumberSetting {
             label: "Solve pre-endgames exactly up to (tiles in the bag)",
-            title: "Bigger bags are simulated. 2 or more can take many minutes a turn; 0 simulates every pre-endgame",
+            title: "Bigger bags are simulated. Each tile more makes a solve slower, up to its time; 0 simulates every pre-endgame",
             value: current.analysis_peg_max_bag as f64,
             min: 0.0,
             max: crate::game_analysis::PEG_MAX_BAG as f64,

@@ -1,10 +1,11 @@
-//! The challenge bonus. On any play in the history, the chip beside its
-//! word sets it (D18): off, a faint chip that adds one; on, a stepper with
-//! a button either side of the total, a bonus at a time. The bonus is a
-//! `(challenge)` line after the play in the GCG; changing it moves that
-//! player's later totals, and the engine reads the record again. In Moves
-//! and Sim, the same chip marks a play to be committed with as many
-//! bonuses as it shows.
+//! The challenge bonus. Right-clicking a play in the history opens a pill
+//! with − and + either side of its bonus in points, a bonus at a time
+//! (D18); a green badge on the play shows it. The bonus is a `(challenge)`
+//! line after the play in the GCG; changing it moves that player's later
+//! totals, and the engine reads the record again. In Moves, the same −
+//! and + head the play's right-click menu, and mark it to be committed
+//! with as many bonuses as they show. + and − on the selected
+//! play do the same.
 
 use crate::state::{AnalysisKind, AppState};
 use crate::tabs::EngineTab;
@@ -415,7 +416,7 @@ impl AppState {
 }
 
 /// A play's challenge bonus, `total` points, as a green badge beside its
-/// word: shown only, set with the stepper beside Commit (`BonusStepper`).
+/// word: shown only, set from the play's right-click menu (`BonusPill`).
 #[component]
 pub fn BonusBadge(total: u32) -> Element {
     rsx! {
@@ -423,11 +424,11 @@ pub fn BonusBadge(total: u32) -> Element {
     }
 }
 
-/// The challenge bonus of the play picked or the turn shown, in the bar
-/// with Commit: − and + take one bonus of `step` points off and add one.
-/// The + and − keys do the same while it has the focus.
+/// A challenge bonus's − and + with its total between, in points: − takes
+/// one bonus of `step` points off and + adds one. The + and − keys do the
+/// same while it has the focus.
 #[component]
-pub fn BonusStepper(
+pub fn BonusSteps(
     total: u32,
     step: u32,
     #[props(default)] disabled: bool,
@@ -436,31 +437,30 @@ pub fn BonusStepper(
     let down = total.saturating_sub(step);
     let up = total + step;
     let shown = if total == 0 {
-        "none".to_string()
+        "0".to_string()
     } else {
         format!("+{total}")
     };
     rsx! {
         span {
-            class: "bonus-stepper",
+            class: "bonus-steps",
             role: "group",
             "aria-label": "Challenge bonus",
+            title: "Challenge bonus",
             onkeydown: move |event| {
-                match event.key() {
-                    Key::Character(key) if (key == "+" || key == "=") && !disabled => {
+                if let Key::Character(key) = event.key() {
+                    let points = match key.as_str() {
+                        "+" | "=" if !disabled => Some(up),
+                        "-" | "_" if !disabled && total > 0 => Some(down),
+                        _ => None,
+                    };
+                    if let Some(points) = points {
                         event.prevent_default();
                         event.stop_propagation();
-                        onchange.call(up);
+                        onchange.call(points);
                     }
-                    Key::Character(key) if (key == "-" || key == "_") && !disabled && total > 0 => {
-                        event.prevent_default();
-                        event.stop_propagation();
-                        onchange.call(down);
-                    }
-                    _ => {}
                 }
             },
-            span { class: "muted", "Challenge bonus" }
             button {
                 class: "step",
                 r#type: "button",
@@ -470,9 +470,9 @@ pub fn BonusStepper(
                 onclick: move |_| onchange.call(down),
                 "−"
             }
-            span { class: if total == 0 { "bonus-value muted" } else { "bonus-value" }, "aria-live": "polite", "{shown}" }
+            span { class: if total == 0 { "bonus-value none" } else { "bonus-value" }, "aria-live": "polite", "{shown}" }
             button {
-                class: "step",
+                class: "step add",
                 r#type: "button",
                 disabled,
                 title: "The play was challenged and stood: add a {step}-point challenge bonus",
@@ -480,6 +480,48 @@ pub fn BonusStepper(
                 onclick: move |_| onchange.call(up),
                 "+"
             }
+        }
+    }
+}
+
+/// A play's challenge bonus, opened by right-clicking it: `BonusSteps`
+/// alone in a pill at the pointer (`x`, `y`), which stays open while the
+/// bonus is stepped. A click elsewhere or Esc closes it.
+#[component]
+pub fn BonusPill(
+    x: f64,
+    y: f64,
+    total: u32,
+    step: u32,
+    #[props(default)] disabled: bool,
+    onchange: EventHandler<u32>,
+    onclose: EventHandler<()>,
+) -> Element {
+    rsx! {
+        div {
+            class: "context-scrim",
+            onclick: move |_| onclose.call(()),
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                onclose.call(());
+            },
+        }
+        div {
+            class: "bonus-pill",
+            role: "dialog",
+            "aria-label": "Challenge bonus",
+            tabindex: "-1",
+            style: "left: min({x}px, calc(100vw - 150px)); top: min({y}px, calc(100vh - 50px));",
+            onmounted: move |element| async move {
+                let _ = element.data().set_focus(true).await;
+            },
+            onkeydown: move |event| {
+                if event.key() == Key::Escape {
+                    event.stop_propagation();
+                    onclose.call(());
+                }
+            },
+            BonusSteps { total, step, disabled, onchange }
         }
     }
 }

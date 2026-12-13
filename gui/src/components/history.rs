@@ -1,6 +1,6 @@
 use crate::bonus::{
     answering_pass, challenge_bonus, is_lost_turn, note_text, phony_withdrawal, takes_bonus,
-    BonusBadge, BonusStepper, LostTurnChip,
+    BonusBadge, BonusPill, LostTurnChip,
 };
 use crate::game_analysis::TurnStatus;
 use crate::state::AppState;
@@ -32,6 +32,7 @@ pub fn HistoryPanel() -> Element {
         };
     }
     let hidden = settings.read().hide_spoilers;
+    let show_racks = settings.read().history_racks;
     let review = *state.review.read();
     let playing = state.session().is_some();
     let busy = *state.busy.read() || *state.thinking.read();
@@ -67,26 +68,15 @@ pub fn HistoryPanel() -> Element {
     };
     // The play at the turn shown (or whose bonus is shown), when it can
     // take a challenge bonus, the move to come not hidden.
-    let bonus_bar = {
-        let index = if cursor > 0 && challenge_bonus(&events, cursor - 1).is_some() {
-            cursor - 1
-        } else {
-            cursor
-        };
-        let bonus = challenge_bonus(&events, index).map(|bonus| bonus.score.max(0) as u32);
-        let open = bonus_points > 0
-            && !(hidden && index >= cursor)
-            && (bonus.is_some() || takes_bonus(&events, index));
-        events.get(index).filter(|_| open).map(|event| {
-            let text = record
-                .position(index)
-                .map(|position| display_move_text(&position, &event.description))
-                .unwrap_or_else(|_| event.description.clone());
-            (index, text, bonus.unwrap_or(0))
-        })
-    };
+    // The play whose challenge bonus is open, from right-clicking it, and
+    // where.
+    let mut bonus_menu = use_signal(|| None::<(usize, f64, f64)>);
+    let bonus_pill = (*bonus_menu.read()).and_then(|(index, x, y)| {
+        let total = challenge_bonus(&events, index).map(|bonus| bonus.score.max(0) as u32);
+        (bonus_points > 0 && (total.is_some() || takes_bonus(&events, index)))
+            .then(|| (index, x, y, total.unwrap_or(0)))
+    });
     rsx! {
-        crate::components::game_analysis::AnalysisBar {}
         div { class: "table-scroll",
             table {
                 class: "history",
@@ -180,17 +170,50 @@ pub fn HistoryPanel() -> Element {
                                         let lost = pass.is_some_and(|pass| is_lost_turn(record.note(pass)));
                                         let can_lose = takes_bonus(&events, index)
                                             && (pass.is_some() || (Some(index) == last_event && !ended));
+                                        // Whether its challenge bonus can be set here.
+                                        let bonus_now = bonus_score.map_or(0, |points| points.max(0) as u32);
+                                        let can_bonus = can_edit
+                                            && bonus_points > 0
+                                            && !upcoming
+                                            && (bonus_score.is_some() || takes_bonus(&events, index));
                                         rsx! {
                                             td {
                                                 key: "{seat}",
                                                 class: if current { "move-cell selected" } else { "move-cell" },
                                                 tabindex: "0",
                                                 "aria-current": if current { "step" } else { "false" },
+                                                // The rack, when it has no line of its own.
+                                                title: if show_racks || rack.is_empty() { String::new() } else { format!("Rack: {rack}") },
                                                 onclick: move |_| state.visit(target),
+                                                // Right-clicking a play opens its challenge
+                                                // bonus (bonus.rs).
+                                                oncontextmenu: move |event| {
+                                                    if can_bonus {
+                                                        event.prevent_default();
+                                                        let point = event.client_coordinates();
+                                                        bonus_menu.set(Some((index, point.x, point.y)));
+                                                    }
+                                                },
                                                 onkeydown: move |event| {
                                                     if crate::components::activates(&event) {
                                                         event.prevent_default();
                                                         state.visit(target);
+                                                        return;
+                                                    }
+                                                    // + and − add a challenge bonus to the play and
+                                                    // take one off, as its pill does.
+                                                    let modified = event.modifiers().ctrl() || event.modifiers().alt() || event.modifiers().meta();
+                                                    if let (true, false, Key::Character(key)) = (can_bonus, modified, event.key()) {
+                                                        let points = match key.as_str() {
+                                                            "+" | "=" => Some(bonus_now + bonus_points),
+                                                            "-" | "_" if bonus_now > 0 => Some(bonus_now - bonus_points.min(bonus_now)),
+                                                            _ => None,
+                                                        };
+                                                        if let Some(points) = points {
+                                                            event.prevent_default();
+                                                            event.stop_propagation();
+                                                            state.set_challenge_bonus(index, Some(points));
+                                                        }
                                                     }
                                                 },
                                                 div { class: "move-line",
@@ -228,7 +251,9 @@ pub fn HistoryPanel() -> Element {
                                                         span { class: "num strong move-total", "{total}" }
                                                     }
                                                 }
-                                                div { class: "mono muted small", "{rack}" }
+                                                if show_racks {
+                                                    div { class: "mono muted small", "{rack}" }
+                                                }
                                             }
                                         }
                                     }
@@ -259,21 +284,18 @@ pub fn HistoryPanel() -> Element {
                 }
             }
         }
-        crate::components::game_analysis::TurnDetails {}
-        // The challenge bonus of the turn shown's play, set here rather
-        // than on the play, where a stray click would change it.
-        if let Some((index, text, points)) = bonus_bar {
-            div { class: "picked-bar history-bonus-bar", role: "toolbar", "aria-label": "The play's challenge bonus",
-                span { class: "strong grow mono", "{text}" }
-                BonusStepper {
-                    total: points,
-                    step: bonus_points,
-                    disabled: !can_edit,
-                    onchange: move |points: u32| state.set_challenge_bonus(index, Some(points)),
-                }
+        if let Some((index, x, y, total)) = bonus_pill {
+            BonusPill {
+                x,
+                y,
+                total,
+                step: bonus_points,
+                disabled: !can_edit,
+                onchange: move |points: u32| state.set_challenge_bonus(index, Some(points)),
+                onclose: move |_| bonus_menu.set(None),
             }
         }
-        crate::notes::NoteBox {}
+        crate::components::game_analysis::AnalysisBar {}
         crate::components::settings::AnalysisChips {}
     }
 }

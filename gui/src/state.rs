@@ -491,9 +491,8 @@ pub struct Settings {
     /// The room between the columns of the Moves, Sim, Infer and PEG
     /// tables, in pixels.
     pub column_spacing: u32,
-    /// The height of the note box under the history, in pixels; 0 for its
-    /// first, three lines.
-    pub note_height: u32,
+    /// Whether the history shows each play's rack under it.
+    pub history_racks: bool,
     /// The size of the History tab's text, in percent.
     pub history_text_size: u32,
     /// The size of the Engine tab's text, in percent.
@@ -519,15 +518,8 @@ pub struct Settings {
     /// The unseen tiles' typeface, and whether they are bold.
     pub unseen_font: crate::appearance::UnseenFont,
     pub unseen_bold: bool,
-    /// Which side of the board the unseen tiles' strip is on, and how the
-    /// tiles show in it.
-    pub unseen_side: crate::appearance::UnseenSide,
+    /// How the unseen tiles show.
     pub unseen_view: crate::appearance::UnseenView,
-    /// The strip's height above or below the board, and its width beside
-    /// it, in pixels, as its divider was dragged; 0 for as big as its
-    /// tiles (to at most 40% of the board's panel), until it is dragged.
-    pub unseen_height: u32,
-    pub unseen_width: u32,
     /// The points the +bonus button beside Commit gives a play challenged
     /// off unsuccessfully (MAGPIE's -cb).
     pub challenge_bonus: u32,
@@ -649,7 +641,7 @@ impl Default for RlamcLevel {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 7;
+pub const SETTINGS_VERSION: u32 = 8;
 
 impl Settings {
     /// Settings saved by an older version, brought up to date: version 1
@@ -692,6 +684,11 @@ impl Settings {
             if self.analysis_endgame_seconds == 30 {
                 self.analysis_endgame_seconds = 300;
             }
+        }
+        // Analyze game solves pre-endgames with 2 tiles in the bag, where it
+        // simmed them.
+        if self.version < 8 && self.analysis_peg_max_bag == 1 {
+            self.analysis_peg_max_bag = 2;
         }
         self.version = SETTINGS_VERSION;
         self
@@ -809,7 +806,7 @@ impl Default for Settings {
             analysis_rlamc_seconds: 300,
             analysis_peg_seconds: 600,
             analysis_endgame_seconds: 300,
-            analysis_peg_max_bag: 1,
+            analysis_peg_max_bag: 2,
             analysis_endgame_spread: false,
             analysis_rlamc: crate::game_analysis::AnalysisRlamc::Late,
             analysis_rlamc_bag: 14,
@@ -824,7 +821,7 @@ impl Default for Settings {
             threads: 0,
             layout: crate::layout::Layout::default(),
             column_spacing: DEFAULT_COLUMN_SPACING,
-            note_height: 0,
+            history_racks: false,
             history_text_size: 100,
             engine_text_size: 100,
             unseen_text_size: 100,
@@ -838,10 +835,7 @@ impl Default for Settings {
             blank_mark: crate::appearance::BlankMark::default(),
             unseen_font: crate::appearance::UnseenFont::default(),
             unseen_bold: false,
-            unseen_side: crate::appearance::UnseenSide::default(),
             unseen_view: crate::appearance::UnseenView::default(),
-            unseen_height: 0,
-            unseen_width: 0,
             challenge_bonus: 5,
             show_definitions: crate::definitions::ShowDefinitions::GameOver,
             sim_iterations: 0,
@@ -2264,7 +2258,7 @@ impl AppState {
         false
     }
 
-    fn show_analysis_event(mut self, event: AnalysisEvent) {
+    pub(crate) fn show_analysis_event(mut self, event: AnalysisEvent) {
         let snapshot = match &event {
             AnalysisEvent::Snapshot(snapshot) => Some(snapshot.clone()),
             AnalysisEvent::Finished(result) => Some(result.snapshot.clone()),
@@ -3279,6 +3273,13 @@ mod tests {
             (times.analysis_peg_seconds, times.analysis_endgame_seconds),
             (90, 0)
         );
+        // Version 8: Analyze game's PEG with up to 2 tiles in the bag, not 1.
+        let peg: Settings =
+            serde_json::from_str(r#"{"version": 7, "analysisPegMaxBag": 1}"#).unwrap();
+        assert_eq!(peg.upgraded().analysis_peg_max_bag, 2);
+        let peg: Settings =
+            serde_json::from_str(r#"{"version": 7, "analysisPegMaxBag": 0}"#).unwrap();
+        assert_eq!(peg.upgraded().analysis_peg_max_bag, 0);
         let current: Settings =
             serde_json::from_str(&serde_json::to_string(&Settings::default()).unwrap()).unwrap();
         assert_eq!(current.version, SETTINGS_VERSION);

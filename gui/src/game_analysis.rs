@@ -1,6 +1,10 @@
 //! Game analysis (Analyze game): every turn with a recorded move and rack
 //! analyzed in order, each at its own position so the view stays where the
-//! user leaves it, and each turn's move graded against the best. The
+//! user leaves it, and each turn's move graded against the best. While the
+//! turn shown is the one being analyzed, its sim, pre-endgame or endgame
+//! shows in the Engine panel as it runs; with the Engine panel beside the
+//! history, the board goes to each turn as its analysis starts, unless the
+//! user has gone to another. The
 //! analysis of a turn is kept as the turn's own (review.rs), so its grade
 //! comes back after a restart. The grades' thresholds are the engine's
 //! (`src/impl/analyze.c`, `compute_mistake_size`), with best, strong and
@@ -8,6 +12,7 @@
 
 use crate::review::{slot, SavedAnalysis};
 use crate::state::{snapshot_choices, AnalysisKind, AppState, Choice, SimStatus};
+use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
@@ -30,6 +35,10 @@ const WIN_MEDIUM: f64 = 7.0;
 const DECIDED_BAG: u32 = 8;
 const DECIDED_WIN: f64 = 0.5;
 const EQUITY_OPTIMAL: f64 = 1.0;
+/// The equity a percent of win chance is worth, where a move kept more
+/// equity than the best but less win %: analyze.c's
+/// WPL_TO_EQL_CONVERSION_FACTOR, for adjusted equity lost.
+const WIN_TO_EQUITY: f64 = 2.26;
 const EQUITY_SMALL: f64 = 15.0;
 const EQUITY_MEDIUM: f64 = 30.0;
 /// Endgame spread lost up to which a move is a small and a medium mistake,
@@ -193,6 +202,10 @@ pub struct TurnGrade {
     /// Win % lost, equity lost (points), and for an endgame spread lost.
     pub win_lost: Option<f64>,
     pub equity_lost: Option<f64>,
+    /// Equity lost, or where the move kept more equity than the best (the
+    /// best being the best by win %), the win % it lost as equity
+    /// (`WIN_TO_EQUITY`): analyze.c's AEqL.
+    pub adjusted_equity_lost: Option<f64>,
     pub spread_lost: Option<i32>,
     /// For a play that sims best, how far behind the best play it was by
     /// plain static equity, in points.
@@ -273,6 +286,7 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
         best_win: best.win_pct,
         win_lost: None,
         equity_lost: None,
+        adjusted_equity_lost: None,
         spread_lost: None,
         plain_gap: None,
     };
@@ -305,11 +319,22 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
     let (Some(best_win), Some(my_win)) = (best.win_pct, mine.win_pct) else {
         return None;
     };
-    let win_lost = (best_win - my_win).max(0.0);
-    let equity_lost = match (best.sim_equity, mine.sim_equity) {
-        (Some(best_equity), Some(my_equity)) => Some((best_equity - my_equity).max(0.0)),
+    let raw_win_lost = best_win - my_win;
+    let win_lost = raw_win_lost.max(0.0);
+    let raw_equity_lost = match (best.sim_equity, mine.sim_equity) {
+        (Some(best_equity), Some(my_equity)) => Some(best_equity - my_equity),
         _ => None,
     };
+    let equity_lost = raw_equity_lost.map(|lost| lost.max(0.0));
+    let adjusted_equity_lost = raw_equity_lost.map(|lost| {
+        if is_best || (lost < 0.0 && raw_win_lost < 0.0) {
+            0.0
+        } else if lost < 0.0 {
+            raw_win_lost * WIN_TO_EQUITY
+        } else {
+            lost
+        }
+    });
     let decided =
         rules.bag >= DECIDED_BAG && (best_win < DECIDED_WIN || best_win > 100.0 - DECIDED_WIN);
     // The play that sims best, far down the plain static ranking.
@@ -330,6 +355,7 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
     Some(TurnGrade {
         win_lost: Some(win_lost),
         equity_lost,
+        adjusted_equity_lost,
         plain_gap,
         ..base(grade, kind)
     })
@@ -341,7 +367,19 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
 pub struct GameAnalysisQueue {
     pub queued: Vec<usize>,
     pub running: Option<usize>,
+    /// The kind of search the turn being analyzed has.
+    pub running_kind: Option<AnalysisKind>,
     pub failed: Vec<usize>,
+}
+
+impl GameAnalysisQueue {
+    /// The Engine tab the turn being analyzed shows in, when the turn shown
+    /// (`cursor`) is that turn.
+    pub fn tab_at(&self, cursor: usize) -> Option<EngineTab> {
+        self.running_kind
+            .filter(|_| self.running == Some(cursor))
+            .map(EngineTab::of)
+    }
 }
 
 /// What the history shows beside a turn.
@@ -422,20 +460,6 @@ impl AppState {
         grade_turn(&analysis.choices, &played, rules)
     }
 
-    /// The kept analysis of the turn at event `at`, once one has run for it
-    /// since the app started: its kind, its choices (best first), and the
-    /// move played.
-    pub fn turn_analysis(&self, at: usize) -> Option<(AnalysisKind, Vec<Choice>, MoveKey)> {
-        let record = self.record.read();
-        let record = record.as_ref()?;
-        let (kind, key, played, _) = self.turn_slot(record, at)?;
-        if !self.ran_analyses.read().contains(&key) {
-            return None;
-        }
-        let choices = self.saved.read().get(&key)?.choices.clone();
-        Some((kind, choices, played))
-    }
-
     /// What the history shows beside the move at event `at`.
     pub fn turn_status(&self, at: usize) -> Option<TurnStatus> {
         {
@@ -507,18 +531,7 @@ impl AppState {
     /// recorded move and rack that has no analysis kept, in order, each at
     /// its own position: the turn shown stays, and can change meanwhile.
     /// Each turn's grade shows as it is done.
-    pub fn analyze_game(self) {
-        self.analyze_turns(None);
-    }
-
-    /// Analyzes the turn at event `at` as Analyze game does, whoever's it
-    /// is.
-    pub fn analyze_turn(self, at: usize) {
-        self.analyze_turns(Some(at));
-    }
-
-    /// Analyze game, over every turn or only the one at `only`.
-    fn analyze_turns(mut self, only: Option<usize>) {
+    pub fn analyze_game(mut self) {
         if self.review.read().is_some() || self.session().is_some() {
             return;
         }
@@ -534,10 +547,8 @@ impl AppState {
         let player = self.settings.read().analysis_player;
         let turns: Vec<usize> = (0..record.event_count())
             .filter(|at| record.played_move(*at).is_some())
-            .filter(|at| match only {
-                Some(only) => *at == only,
-                None => player
-                    .is_none_or(|seat| events.get(*at).is_some_and(|event| event.player == seat)),
+            .filter(|at| {
+                player.is_none_or(|seat| events.get(*at).is_some_and(|event| event.player == seat))
             })
             .collect();
         let todo: Vec<usize> = turns
@@ -565,11 +576,13 @@ impl AppState {
         }));
         self.game_analysis.set(GameAnalysisQueue {
             queued: todo.clone(),
-            running: None,
-            failed: Vec::new(),
+            ..GameAnalysisQueue::default()
         });
         spawn_forever(async move {
             let mut failed = 0;
+            // The turn the board went to last, which it follows from while
+            // the user leaves it there.
+            let mut followed: Option<usize> = None;
             for (step, at) in todo.into_iter().enumerate() {
                 let same_game = self
                     .record
@@ -591,10 +604,18 @@ impl AppState {
                 }));
                 let analyzed = match self.turn_request(&record, at) {
                     Some(turn) => {
+                        self.game_analysis.write().running_kind = Some(turn.kind);
+                        let apart = self.settings.read().layout.clone().sanitized().tabs_apart();
+                        let left_alone = followed.is_none_or(|last| last == *self.cursor.peek());
+                        if apart && left_alone {
+                            self.navigate(at);
+                            self.show_tab(EngineTab::of(turn.kind));
+                            followed = Some(at);
+                        }
                         self.heat_source.set(None);
                         let handle = std::rc::Rc::new(engine.analyze(&record, at, &turn.request));
                         self.review_handle.set(Some(std::rc::Rc::clone(&handle)));
-                        let result = follow_turn(handle).await;
+                        let result = self.follow_turn(handle, at, turn.kind, &turn.request).await;
                         self.review_handle.set(None);
                         match result {
                             Some((choices, status)) if !choices.is_empty() => {
@@ -616,7 +637,11 @@ impl AppState {
                     }
                     None => false,
                 };
-                self.game_analysis.write().running = None;
+                {
+                    let mut queue = self.game_analysis.write();
+                    queue.running = None;
+                    queue.running_kind = None;
+                }
                 if !analyzed && self.review.read().is_some() {
                     failed += 1;
                     self.game_analysis.write().failed.push(at);
@@ -628,6 +653,7 @@ impl AppState {
                 let mut queue = self.game_analysis.write();
                 queue.queued.clear();
                 queue.running = None;
+                queue.running_kind = None;
             }
             // The turn shown gets its analysis, now kept.
             if !self.has_results() {
@@ -635,7 +661,6 @@ impl AppState {
             }
             match (completed, failed) {
                 (false, _) => self.note("Analysis stopped."),
-                (true, 0) if only.is_some() => self.note("The turn is graded."),
                 (true, 0) => self.note("Analysis complete: every turn is graded."),
                 (true, failed) => self.warn(format!(
                     "Analysis complete; {failed} turns could not be analyzed."
@@ -655,39 +680,76 @@ impl AppState {
     }
 }
 
-/// Follows a turn's analysis to its end: its ranked choices and how it
-/// ended, or `None` without results.
-async fn follow_turn(handle: std::rc::Rc<AnalysisHandle>) -> Option<(Vec<Choice>, SimStatus)> {
-    let events = handle.events();
-    while let Ok(event) = events.recv().await {
-        let (snapshot, ended) = match event {
-            AnalysisEvent::Finished(result) => (result.snapshot, "finished"),
-            AnalysisEvent::Stopped(Some(result)) => (result.snapshot, "stopped"),
-            AnalysisEvent::Stopped(None) | AnalysisEvent::Failed(_) => return None,
-            _ => continue,
+impl AppState {
+    /// Follows the analysis of the turn at event `at` to its end: its
+    /// ranked choices and how it ended, or `None` without results. While
+    /// the turn shown is `at`, its events show in the tab of its `kind`,
+    /// as an analysis of the turn's own does.
+    async fn follow_turn(
+        mut self,
+        handle: std::rc::Rc<AnalysisHandle>,
+        at: usize,
+        kind: AnalysisKind,
+        request: &AnalysisRequest,
+    ) -> Option<(Vec<Choice>, SimStatus)> {
+        let tab = EngineTab::of(kind);
+        let (limit_seconds, infers) = match request {
+            AnalysisRequest::Sim(params) => (params.seconds, params.inference == Some(true)),
+            _ => (0, false),
         };
-        let choices = snapshot_choices(&snapshot);
-        let mut status = SimStatus {
-            iterations: snapshot.iterations,
-            seconds: snapshot.seconds,
-            ..SimStatus::default()
-        };
-        if let Some(endgame) = &snapshot.endgame {
-            status.depth = endgame.depth;
-            status.searched_out = endgame.status == "finished";
-            status.elapsed = endgame.elapsed;
+        // Whether the tab shows this analysis yet: from its first event
+        // after the turn shown became `at`.
+        let mut showing = false;
+        let events = handle.events();
+        while let Ok(event) = events.recv().await {
+            let here = *self.cursor.peek() == at && self.review.peek().is_some();
+            if here {
+                let fresh = !showing;
+                self.in_tab(tab, || {
+                    if fresh {
+                        self.choices.set(Vec::new());
+                        self.selected.set(None);
+                        self.sim.set(SimStatus {
+                            kind,
+                            running: true,
+                            limit_seconds,
+                            infers,
+                            ..SimStatus::default()
+                        });
+                    }
+                    self.show_analysis_event(event.clone());
+                });
+            }
+            showing = here;
+            let (snapshot, ended) = match event {
+                AnalysisEvent::Finished(result) => (result.snapshot, "finished"),
+                AnalysisEvent::Stopped(Some(result)) => (result.snapshot, "stopped"),
+                AnalysisEvent::Stopped(None) | AnalysisEvent::Failed(_) => return None,
+                _ => continue,
+            };
+            let choices = snapshot_choices(&snapshot);
+            let mut status = SimStatus {
+                iterations: snapshot.iterations,
+                seconds: snapshot.seconds,
+                ..SimStatus::default()
+            };
+            if let Some(endgame) = &snapshot.endgame {
+                status.depth = endgame.depth;
+                status.searched_out = endgame.status == "finished";
+                status.elapsed = endgame.elapsed;
+            }
+            if let Some(peg) = &snapshot.peg {
+                status.depth = peg.depth;
+                status.stage = peg.stage;
+                status.completed = peg.completed;
+                status.total = peg.total;
+                status.searched_out = peg.done;
+            }
+            status.ended = Some(ended.to_string());
+            return Some((choices, status));
         }
-        if let Some(peg) = &snapshot.peg {
-            status.depth = peg.depth;
-            status.stage = peg.stage;
-            status.completed = peg.completed;
-            status.total = peg.total;
-            status.searched_out = peg.done;
-        }
-        status.ended = Some(ended.to_string());
-        return Some((choices, status));
+        None
     }
-    None
 }
 
 #[cfg(test)]
@@ -758,6 +820,29 @@ mod tests {
             grade_turn(&choices, &key, without_sizes).unwrap().grade,
             Grade::Mistake
         );
+    }
+
+    #[test]
+    fn adjusted_equity_lost_counts_win_lost_where_equity_was_kept() {
+        let mut choices = vec![
+            play("A", 0.0, 60.0, 1),
+            play("B", 0.0, 58.0, 2),
+            play("C", 0.0, 55.0, 3),
+        ];
+        choices[0].sim_equity = Some(30.0);
+        // B kept more equity than A, but less win %.
+        choices[1].sim_equity = Some(33.0);
+        choices[2].sim_equity = Some(24.0);
+        let lost = |played: usize| {
+            let key = choices[played].mv.key();
+            let grade = grade_turn(&choices, &key, RULES).unwrap();
+            (grade.equity_lost, grade.adjusted_equity_lost)
+        };
+        assert_eq!(lost(0), (Some(0.0), Some(0.0)));
+        let (equity, adjusted) = lost(1);
+        assert_eq!(equity, Some(0.0));
+        assert!((adjusted.unwrap() - 2.0 * WIN_TO_EQUITY).abs() < 1e-9);
+        assert_eq!(lost(2), (Some(6.0), Some(6.0)));
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! The analysis panel: a tab for each analysis (tabs.rs), each with its
 //! results and settings, and in Moves the move box and Commit at the foot. A tab's analysis starts by itself when the tab is
 //! chosen and the turn has what it needs, once a turn: results kept for the
-//! turn show instead. Rerun runs a sim again.
+//! turn show instead. Rerun runs a sim again. While Analyze game runs, the
+//! turn it is analyzing shows its search in the tab of its kind, and the
+//! other tabs say why they wait.
 
 use crate::components::choices::ChoicesPanel;
 use crate::components::rack::MoveBox;
@@ -28,6 +30,8 @@ pub fn EnginePanel() -> Element {
     let state = use_context::<AppState>();
     let shown = *state.analysis_tab.read();
     let running = *state.running_tab.read();
+    // The tab Analyze game's search shows in, at the turn it is analyzing.
+    let review_tab = state.game_analysis.read().tab_at(*state.cursor.read());
     use_effect(move || {
         state.watch_auto_start();
         // Started apart from the effect, which then watches only the above.
@@ -104,7 +108,7 @@ pub fn EnginePanel() -> Element {
                         EngineTab::Threats => "Threats",
                         EngineTab::Solve => solve_label,
                     }
-                    if running == Some(tab) {
+                    if running == Some(tab) || review_tab == Some(tab) {
                         span { class: "running-dot", title: "Running", "aria-label": "running" }
                     }
                 }
@@ -184,6 +188,11 @@ fn ActionBar(tab: EngineTab) -> Element {
     } else {
         None
     };
+    // Analyze game has the engine: the tab its search shows in has it, and
+    // the others wait for it to end.
+    let review_tab = state.game_analysis.read().tab_at(*state.cursor.read());
+    let review_waits =
+        state.review.read().is_some() && !quiet && idle_reason.is_none() && review_tab != Some(tab);
     let waiting = running
         .filter(|other| !quiet && idle_reason.is_none() && *other != tab)
         .map(|other| {
@@ -197,6 +206,25 @@ fn ActionBar(tab: EngineTab) -> Element {
             )
         });
     rsx! {
+        if review_waits {
+            div { class: "action-bar tab-waiting", role: "status",
+                span { class: "muted",
+                    "Analyze game is running, so {tab_name(&state, tab)} can't run until it ends."
+                }
+                if let Some(other) = review_tab {
+                    button {
+                        title: "Show the search Analyze game is running on this turn",
+                        onclick: move |_| state.show_tab(other),
+                        "Show {tab_name(&state, other)}"
+                    }
+                }
+                button {
+                    title: "Stop Analyze game, keeping the turns it has graded",
+                    onclick: move |_| state.stop_review(),
+                    "Stop analysis"
+                }
+            }
+        }
         if let Some((other, text)) = waiting {
             div { class: "action-bar tab-waiting", role: "status",
                 span { class: "muted", "{text}" }

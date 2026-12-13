@@ -1,7 +1,7 @@
-//! Notes on a game's moves (a GCG's `#note` lines). Under the history, a
-//! box holds the note on the move shown and saves it as it is typed; a
-//! move with a note has a bubble in its cell, and pointing at the bubble
-//! shows the note.
+//! Notes on a game's moves (a GCG's `#note` lines). The Notes panel holds
+//! the note on the move shown and saves it as it is typed; a move with a
+//! note has a bubble in its history cell, and pointing at the bubble shows
+//! the note.
 
 use crate::bonus::{is_lost_turn, note_text, with_lost_turn, CHALLENGE};
 use crate::state::AppState;
@@ -11,14 +11,6 @@ use magpie_client::types::{display_move_text, GameAction};
 
 /// How long typing pauses before the note is saved, in milliseconds.
 const SAVE_PAUSE_MS: u64 = 700;
-
-/// The note's text area's height, in pixels: three lines at first, and the
-/// least and most its grip sets.
-const NOTE_HEIGHT: f64 = 68.0;
-const NOTE_HEIGHTS: (f64, f64) = (40.0, 480.0);
-
-/// How far an arrow key moves the note's grip: a line.
-const NOTE_STEP: f64 = 18.0;
 
 impl AppState {
     /// The event the note box writes on: the move played from the position
@@ -77,33 +69,18 @@ impl AppState {
     }
 }
 
-/// The note on the move shown, under the history: saved after a pause in
-/// typing, and on leaving the box. The box sits at the foot of the panel,
-/// so it grows upward: the grip along its top edge sets its height.
+/// The note on the move shown, in its panel, which the text fills: saved
+/// after a pause in typing, and on leaving the box.
 #[component]
 pub fn NoteBox() -> Element {
     let state = use_context::<AppState>();
-    let mut settings = state.settings;
-    // Where a drag of the grip started: the pointer's height on the page,
-    // and the text area's.
-    let mut drag = use_signal(|| None::<(f64, f64)>);
-    // The height while dragging, saved with the settings as the drag ends.
-    let mut dragged = use_signal(|| None::<f64>);
-    let saved_height = settings.read().note_height;
-    let height = dragged.read().unwrap_or(if saved_height > 0 {
-        f64::from(saved_height)
-    } else {
-        NOTE_HEIGHT
-    });
-    let clamp = |to: f64| to.clamp(NOTE_HEIGHTS.0, NOTE_HEIGHTS.1).round();
-    let mut end_drag = move || {
-        drag.set(None);
-        if let Some(to) = dragged.take() {
-            settings.write().note_height = to as u32;
-        }
-    };
     let Some(index) = state.note_target() else {
-        return rsx! {};
+        return rsx! {
+            div { class: "note-box",
+                span { class: "strong note-label", "Note" }
+                p { class: "muted small", "Notes go on moves, and there are none yet." }
+            }
+        };
     };
     let record = state.record.read().clone();
     let Some(record) = record else {
@@ -125,45 +102,6 @@ pub fn NoteBox() -> Element {
     let can_edit = state.session().is_none() && state.review.read().is_none();
     rsx! {
         div { class: "note-box",
-            div {
-                class: "note-grip",
-                role: "separator",
-                tabindex: "0",
-                "aria-orientation": "horizontal",
-                "aria-label": "Note height",
-                "aria-valuenow": "{height}",
-                "aria-valuemin": "{NOTE_HEIGHTS.0}",
-                "aria-valuemax": "{NOTE_HEIGHTS.1}",
-                title: "Drag up to make the note taller, down to make it shorter",
-                onpointerdown: move |event| {
-                    event.prevent_default();
-                    drag.set(Some((event.client_coordinates().y, height)));
-                },
-                onkeydown: move |event| {
-                    let step = match event.key() {
-                        Key::ArrowUp => NOTE_STEP,
-                        Key::ArrowDown => -NOTE_STEP,
-                        _ => return,
-                    };
-                    event.prevent_default();
-                    event.stop_propagation();
-                    settings.write().note_height = clamp(height + step) as u32;
-                },
-                span { class: "note-grip-bar", "aria-hidden": "true" }
-            }
-            // While the grip is dragged, the whole page follows the pointer.
-            if drag.read().is_some() {
-                div {
-                    class: "resize-scrim",
-                    onpointermove: move |event| {
-                        if let Some((from_y, from_height)) = *drag.peek() {
-                            dragged.set(Some(clamp(from_height + from_y - event.client_coordinates().y)));
-                        }
-                    },
-                    onpointerup: move |_| end_drag(),
-                    onpointerleave: move |_| end_drag(),
-                }
-            }
             label { r#for: "move-note", class: "note-label",
                 span { class: "strong", "Note" }
                 if hidden {
@@ -185,7 +123,6 @@ pub fn NoteBox() -> Element {
                         index,
                         saved: saved.clone(),
                         disabled: !can_edit,
-                        height,
                     }
                 }
             }
@@ -196,7 +133,7 @@ pub fn NoteBox() -> Element {
 /// The note's text area, for event `index`, starting from its `saved`
 /// note.
 #[component]
-fn NoteText(index: usize, saved: String, disabled: bool, height: f64) -> Element {
+fn NoteText(index: usize, saved: String, disabled: bool) -> Element {
     let state = use_context::<AppState>();
     let mut text = use_signal(|| saved.clone());
     // Each edit's number: only the last one's pause saves.
@@ -205,7 +142,6 @@ fn NoteText(index: usize, saved: String, disabled: bool, height: f64) -> Element
         textarea {
             id: "move-note",
             class: "note-text",
-            style: "height: {height}px;",
             disabled,
             placeholder: "A note on this move",
             value: "{text}",

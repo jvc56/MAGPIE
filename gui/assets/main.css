@@ -599,6 +599,15 @@ tr[tabindex]:focus-visible,
   opacity: 1;
 }
 
+/* A box of one tab shows no tab: its first row leaves its grip room. */
+.panel-tabs.solo .subtabs {
+  padding-right: 22px;
+}
+
+.panel-tabs.solo table.history thead th:last-child {
+  padding-right: 22px;
+}
+
 .dock-body {
   flex: 1;
   min-height: 0;
@@ -2159,70 +2168,15 @@ input.player-name {
   font-variant-numeric: tabular-nums;
 }
 
-/* The board with the unseen tiles' strip on one of its sides
-   (Settings ▸ Appearance, or dragged there by the strip's grip). */
-.board-unseen {
-  flex: 1 1 0;
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-  padding: 4px;
-}
-
-/* Between the strip and the board: dragged, it sizes the strip. */
-.unseen-splitter {
-  flex: none;
-  position: relative;
-}
-
-.unseen-splitter.across {
-  height: 8px;
-  cursor: row-resize;
-}
-
-.unseen-splitter.down {
-  width: 8px;
-  cursor: col-resize;
-}
-
-.unseen-splitter::after {
-  content: "";
-  position: absolute;
-  border-radius: 2px;
-}
-
-.unseen-splitter.across::after {
-  inset: 3px 30%;
-}
-
-.unseen-splitter.down::after {
-  inset: 30% 3px;
-}
-
-.unseen-splitter:hover::after {
-  background: var(--accent);
-}
-
-.board-unseen.side-top { flex-direction: column; }
-.board-unseen.side-bottom { flex-direction: column-reverse; }
-.board-unseen.side-left { flex-direction: row; }
-.board-unseen.side-right { flex-direction: row-reverse; }
-
-.board-unseen .board-area {
-  min-width: 0;
-  padding: 0;
-}
-
+/* The unseen tiles' panel: narrow, a letter a line with the head in short
+   lines; at least UNSEEN_ACROSS wide (the container query below), the
+   letters run across and the head is one line of words. */
 .unseen-strip {
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 7px 12px 9px;
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: auto;
+  padding: 8px 12px 10px;
 }
 
 /* The tiles shown over a hidden copy of the whole bag's (when the strip
@@ -2245,70 +2199,53 @@ input.player-name {
   visibility: hidden;
 }
 
-.unseen-grip-space {
-  font-size: 14px;
-  line-height: 1;
-}
-
-.unseen-strip.across {
-  max-height: 40%;
-}
-
-.unseen-strip.down {
-  max-width: 45%;
-}
-
+/* Narrow, the head is three short lines: the total, the bag, and the
+   split as "5 V · 9 C · 1 ?", none of them wrapping; the full words are on
+   hover. Wide, the words in one line. */
 .unseen-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
   font-size: 13px;
-}
-
-.unseen-strip.across .unseen-split {
-  margin-left: auto;
-}
-
-/* Beside the board, the head is three short lines by the grip: the total,
-   the bag, and the split as "5 V · 9 C · 1 ?", none of them wrapping; the
-   full words are on hover. Across the board, the words in one line. */
-.unseen-strip.down .unseen-head {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  justify-items: start;
-  column-gap: 6px;
-  row-gap: 1px;
   white-space: nowrap;
+  padding-right: 18px;
 }
 
-.unseen-strip.down .unseen-head > :not(.unseen-grip, .unseen-grip-space) {
-  grid-column: 2;
-}
-
-.unseen-strip.down .unseen-head > .unseen-grip,
-.unseen-strip.down .unseen-head > .unseen-grip-space {
-  grid-row: 1;
-}
-
-.unseen-strip.down .unseen-long,
-.unseen-strip.across .unseen-short {
+.unseen-long {
   display: none;
 }
 
-.unseen-grip {
-  color: var(--coord);
-  font-size: 14px;
-  line-height: 1;
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
-}
+@container (min-width: 420px) {
+  .unseen-head {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    white-space: normal;
+  }
 
-.unseen-strip.across .unseen {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 2px 0.6em;
+  .unseen-strip .unseen-split {
+    margin-left: auto;
+  }
+
+  .unseen-long {
+    display: inline;
+  }
+
+  .unseen-split.unseen-long {
+    display: inline;
+  }
+
+  .unseen-short {
+    display: none;
+  }
+
+  .unseen-strip .unseen {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 2px 0.6em;
+  }
 }
 
 /* Each letter with its count: E 7. */
@@ -2320,10 +2257,16 @@ input.player-name {
   word-break: normal;
 }
 
-.unseen-strip.down .unseen.unseen-counts {
+.unseen-strip .unseen.unseen-counts {
   display: grid;
   grid-template-columns: repeat(2, max-content);
   column-gap: 1.2em;
+}
+
+@container (min-width: 420px) {
+  .unseen-strip .unseen.unseen-counts {
+    display: flex;
+  }
 }
 
 .unseen-count {
@@ -2340,8 +2283,8 @@ input.player-name {
   color: var(--blank-text);
 }
 
-/* The whole tile set: the unseen tiles lit, the tiles seen greyed out. A
-   letter's tiles keep together across the board; down its side, the set
+/* The whole tile set: the unseen tiles lit, the tiles seen greyed out. In
+   a wide panel a letter's tiles keep together; in a narrow one, the set
    runs in rows of seven. */
 .unseen-set {
   display: flex;
@@ -2354,14 +2297,25 @@ input.player-name {
   gap: 2px;
 }
 
-.unseen-strip.down .unseen-set {
+.unseen-strip .unseen-set {
   display: grid;
   grid-template-columns: repeat(7, max-content);
   gap: 2px;
 }
 
-.unseen-strip.down .unseen-set .set-letter {
+.unseen-strip .unseen-set .set-letter {
   display: contents;
+}
+
+@container (min-width: 420px) {
+  .unseen-strip .unseen-set {
+    display: flex;
+    gap: 3px 0.5em;
+  }
+
+  .unseen-strip .unseen-set .set-letter {
+    display: inline-flex;
+  }
 }
 
 .set-tile {
@@ -2442,8 +2396,8 @@ table.history tbody tr:hover {
   align-self: center;
 }
 
-/* A play's challenge bonus: a green badge beside its word, set with the
-   stepper beside Commit (bonus.rs). */
+/* A play's challenge bonus: a green badge beside its word, set from the
+   play's right-click menu (bonus.rs). */
 .bonus-badge {
   flex: none;
   align-self: center;
@@ -2459,46 +2413,70 @@ table.history tbody tr:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.bonus-stepper {
+/* A challenge bonus's − and + either side of its points (bonus.rs). */
+.bonus-steps {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12.5px;
 }
 
-.bonus-stepper .muted {
-  margin-right: 4px;
-}
-
-.picked-bar .bonus-stepper button.step {
+.bonus-steps button.step {
   min-height: 0;
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  border-radius: 14px;
+  font-size: 15px;
   line-height: 1;
 }
 
-.bonus-stepper .bonus-value {
-  min-width: 34px;
+.bonus-steps button.step.add:not(:disabled) {
+  border-color: color-mix(in srgb, var(--win) 55%, transparent);
+  background: color-mix(in srgb, var(--win) 16%, transparent);
+  color: var(--win);
+}
+
+.bonus-steps .bonus-value {
+  min-width: 40px;
   text-align: center;
+  font-size: 13px;
   font-weight: 700;
   color: var(--win);
   font-variant-numeric: tabular-nums;
 }
 
-.bonus-stepper .bonus-value.muted {
+.bonus-steps .bonus-value.none {
   color: var(--muted);
-  font-weight: 400;
-  margin: 0;
 }
 
-/* The history's bar for the turn shown's challenge bonus. */
-.history-bonus-bar {
-  margin-top: 0;
+/* A play's challenge bonus, opened by right-clicking it: the steps alone
+   in a pill at the pointer. */
+.bonus-pill {
+  position: fixed;
+  z-index: 21;
+  padding: 3px;
+  border-radius: 18px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.bonus-pill:focus {
+  outline: none;
+}
+
+/* The challenge bonus heading the plays' right-click menu. */
+.menu-bonus {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 4px 6px 6px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
 }
 
 .bonus-add {
@@ -2767,32 +2745,9 @@ table.shortcuts td:first-child {
   .panel-scores { order: 1; }
   .panel-board { order: 2; }
   .panel-rack { order: 3; }
-  .panel-tabs { order: 4; }
-
-  /* The unseen tiles' strip always above or below the board, as wide as
-     it; it doesn't move. */
-  .board-unseen {
-    flex: none;
-  }
-
-  .board-unseen.side-left,
-  .board-unseen.side-right {
-    flex-direction: column;
-  }
-
-  .unseen-strip.down {
-    max-width: none;
-  }
-
-  .unseen-grip,
-  .unseen-splitter {
-    display: none;
-  }
-
-  .unseen-strip {
-    flex: none !important;
-    max-height: none !important;
-  }
+  .panel-unseen { order: 4; }
+  .panel-tabs { order: 5; }
+  .panel-notes { order: 6; }
 
   .board-area {
     flex: none;
@@ -3718,54 +3673,24 @@ button.danger {
   margin-bottom: 2px;
 }
 
+/* The note on the move shown, filling its panel. */
 .note-box {
-  flex: none;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 0 14px 8px;
-  border-top: 1px solid var(--border);
-}
-
-/* The note's grip, along its top edge: the box grows upward. */
-.note-grip {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  height: 12px;
-  margin: 0 -14px;
-  cursor: ns-resize;
-  touch-action: none;
-}
-
-.note-grip-bar {
-  width: 36px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--border-strong);
-}
-
-.note-grip:hover .note-grip-bar,
-.note-grip:focus-visible .note-grip-bar {
-  background: var(--accent);
-}
-
-.note-grip:focus-visible {
-  outline: none;
-}
-
-.resize-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  cursor: ns-resize;
+  padding: 8px 12px 10px;
 }
 
 .note-label {
   font-size: 12px;
+  padding-right: 18px;
 }
 
 .note-text {
+  flex: 1;
+  min-height: 40px;
   width: 100%;
   resize: none;
   font-size: 13px;
@@ -3819,39 +3744,43 @@ button.danger {
   .turn-mark.running { animation-duration: 3s; }
 }
 
-/* The History tab's analysis: the bar over the moves, each player's
-   accuracy and marks, and the turn shown's pane under them. */
+/* The History tab's analysis, at its foot: the bar, then each player's
+   accuracy, marks and losses. */
 .analysis-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
   flex: none;
 }
 .analysis-bar select {
   max-width: 11em;
 }
-.analysis-report {
-  display: inline-flex;
-  gap: 2px;
-  margin-left: auto;
-}
 .analysis-summary {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
-  padding: 5px 8px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 8px 6px;
   font-size: 12px;
-  border-bottom: 1px solid var(--border);
   flex: none;
 }
 .analysis-player {
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.analysis-marks {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  white-space: nowrap;
+  gap: 2px 5px;
+}
+.analysis-losses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
 }
 .analysis-count {
   display: inline-flex;
@@ -3860,42 +3789,6 @@ button.danger {
 }
 .owner-text-0 { color: var(--owner-0); font-weight: 600; }
 .owner-text-1 { color: var(--owner-1); font-weight: 600; }
-.turn-details {
-  display: grid;
-  gap: 6px;
-  padding: 8px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-raised);
-  flex: none;
-}
-.turn-verdict {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  font-size: 13px;
-}
-.turn-verdict .turn-loss {
-  text-align: right;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.turn-verdict button {
-  margin-left: auto;
-}
-.turn-plays td,
-.turn-plays th {
-  white-space: nowrap;
-  padding-top: 2px;
-  padding-bottom: 2px;
-}
-.turn-plays tr.played td {
-  background: var(--selected);
-}
-.turn-actions {
-  justify-content: flex-start;
-}
-
 /* The pre-endgame table, as shpeg lays it out: tiers by the depth each
    play was solved to, sortable columns. */
 .choices tbody + tbody {
@@ -3958,18 +3851,45 @@ th button.sort-header:hover {
 }
 
 /* An annotation file: its name, and the format it is written in. */
-.output-file-controls {
-  display: flex;
-  gap: 6px;
+/* Annotation mode's files: a row each, with its name and its format in
+   columns of their own under their headings. */
+.settings-grid .output-files {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: max-content max-content max-content;
+  justify-content: start;
   align-items: center;
-  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 4px;
 }
 
-.setting-row .output-file-controls input.output-name {
+.output-files-head,
+.output-file {
+  display: contents;
+}
+
+.output-files-head span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.output-file .setting-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.output-files input.output-name {
   width: min(160px, 20vw);
+  min-height: 24px;
+  padding: 1px 6px;
+  font-family: var(--mono);
+  font-size: 12px;
 }
 
-.setting-row input.output-format {
+.output-files input.output-format {
   width: min(320px, 32vw);
   min-height: 24px;
   padding: 1px 6px;

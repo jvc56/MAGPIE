@@ -1,4 +1,4 @@
-use crate::appearance::{UnseenSide, UnseenView};
+use crate::appearance::UnseenView;
 use crate::state::AppState;
 use dioxus::prelude::*;
 use magpie_client::types::{display_letter, split_letters};
@@ -147,15 +147,14 @@ fn ScoreCard(
 /// whether it is a vowel.
 type SetLetter = (String, u32, u32, bool);
 
-/// The tiles not on the board or the rack, in a strip on one side of the
-/// board (Settings ▸ Appearance, or dragged there by its grip), `size`
-/// pixels high or wide as its divider was dragged (0 to fit): the total
-/// and how many are in the bag, then the tiles as letters (EEEEEEE), as
-/// counts (E 7), or as the whole tile set with the tiles seen greyed out.
-/// Fitted, it is as big as the whole bag's tiles would make it, under
-/// what it shows: its size stays put as the game goes on.
+/// The tiles not on the board or the rack, in a panel of their own: the
+/// total and how many are in the bag, then the tiles as letters (EEEEEEE),
+/// as counts (E 7), or as the whole tile set with the tiles seen greyed
+/// out. It is as big as the whole bag's tiles would make it, under what it
+/// shows, so its size stays put as the game goes on. A narrow panel has a
+/// letter a line; a wide one runs them across (main.css).
 #[component]
-pub fn UnseenStrip(side: UnseenSide, size: u32) -> Element {
+pub fn UnseenStrip() -> Element {
     let state = use_context::<AppState>();
     let Some(position) = state.position() else {
         return rsx! {};
@@ -201,27 +200,15 @@ pub fn UnseenStrip(side: UnseenSide, size: u32) -> Element {
             ),
         )
     };
-    let shape = if side.across() { "across" } else { "down" };
-    // Its divider's size, or as big as its tiles.
-    let sized = match (size, side.across()) {
-        (0, _) => String::new(),
-        (size, true) => format!("flex: 0 0 {size}px; max-height: none;"),
-        (size, false) => format!("flex: 0 0 {size}px; max-width: none;"),
-    };
     rsx! {
-        aside {
-            class: "unseen-strip {shape}",
-            style: "{sized}",
-            "aria-label": "Unseen tiles",
+        aside { class: "unseen-strip", "aria-label": "Unseen tiles",
             div { class: "unseen-stack",
-                if size == 0 {
-                    div { class: "unseen-sizer", "aria-hidden": "true",
-                        {unseen_head(&full, false)}
-                        {unseen_body(&full, view, letter_pixels, &font_class)}
-                    }
+                div { class: "unseen-sizer", "aria-hidden": "true",
+                    {unseen_head(&full)}
+                    {unseen_body(&full, view, letter_pixels, &font_class)}
                 }
                 div { class: "unseen-shown",
-                    {unseen_head(&letters, true)}
+                    {unseen_head(&letters)}
                     {unseen_body(&letters, view, letter_pixels, &font_class)}
                 }
             }
@@ -229,11 +216,10 @@ pub fn UnseenStrip(side: UnseenSide, size: u32) -> Element {
     }
 }
 
-/// The strip's head: its grip (`grip`; the sizer's copy has none to
-/// drag), the tiles unseen, those in the bag, and their vowels,
-/// consonants and blanks, in words across the board and as "5 V · 9 C ·
-/// 1 ?" beside it.
-fn unseen_head(letters: &[SetLetter], grip: bool) -> Element {
+/// The strip's head: the tiles unseen, those in the bag, and their vowels,
+/// consonants and blanks, in words when the panel is wide and as "5 V · 9
+/// C · 1 ?" when it is narrow.
+fn unseen_head(letters: &[SetLetter]) -> Element {
     let unseen_total: u32 = letters.iter().map(|(_, left, ..)| left).sum();
     let in_bag = unseen_total.saturating_sub(7);
     let blanks: u32 = letters
@@ -260,15 +246,9 @@ fn unseen_head(letters: &[SetLetter], grip: bool) -> Element {
     let short = format!("{vowels} V · {consonants} C · {blanks} ?");
     rsx! {
         div { class: "unseen-head",
-            span {
-                class: if grip { "unseen-grip" } else { "unseen-grip-space" },
-                title: if grip { "Drag to another side of the board" } else { "" },
-                "aria-hidden": "true",
-                "⠿"
-            }
             span { class: "strong", "{unseen_total} unseen" }
-            // Beside the board, each on a line of its own and short, the
-            // full words on hover (main.css).
+            // Narrow, each on a line of its own and short, the full words
+            // on hover (main.css).
             span { class: "muted", title: "{in_bag} in the bag",
                 "{in_bag} in "
                 span { class: "unseen-long", "the " }

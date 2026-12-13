@@ -1,4 +1,4 @@
-use crate::bonus::{BonusBadge, BonusStepper};
+use crate::bonus::{BonusBadge, BonusSteps};
 use crate::components::peg_outcomes::PegOutcomesView;
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
 use crate::state::{AnalysisKind, AppState, EndgameChoice};
@@ -278,7 +278,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                         "Resume solve"
                     }
                 }
-                if sim.running {
+                // Analyze game's search can be stopped, not paused.
+                if sim.running && !reviewing {
                     button {
                         class: "icon-button",
                         "aria-label": if sim.paused { "Resume" } else { "Pause" },
@@ -293,6 +294,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                             }
                         }
                     }
+                }
+                if sim.running {
                     button {
                         class: "icon-button",
                         "aria-label": if reviewing { "Stop analysis" } else { "Stop" },
@@ -542,7 +545,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 return;
                                             }
                                             // + and − add a challenge bonus to the play and
-                                            // take one off, as the stepper beside Commit does.
+                                            // take one off, as its right-click menu does.
                                             if can_bonus && !event.modifiers().ctrl() && !event.modifiers().alt() && !event.modifiers().meta() {
                                                 if let Key::Character(key) = event.key() {
                                                     let count = match key.as_str() {
@@ -749,15 +752,6 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         if pick_tab && picked_count > 0 {
             div { class: "picked-bar", role: "toolbar", "aria-label": "Picked plays",
                 span { class: "strong grow", "{plays}" }
-                if let Some((bonus_ucgi, count)) = lone_bonus.clone() {
-                    BonusStepper {
-                        total: count * bonus_points,
-                        step: bonus_points,
-                        onchange: move |points: u32| {
-                            state.set_bonus_count(&bonus_ucgi, points / bonus_points.max(1));
-                        },
-                    }
-                }
                 if let Some(ucgi) = lone_pick.clone() {
                     button {
                         class: "primary",
@@ -857,6 +851,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 can_remove,
                 count: picked_count,
                 commit: lone_pick.clone(),
+                bonus: lone_bonus.clone(),
+                bonus_points,
                 onclose: move |_| menu.set(None),
             }
         }
@@ -966,6 +962,10 @@ fn PicksMenu(
     count: usize,
     /// The one play picked, to commit.
     commit: Option<String>,
+    /// The one play picked, when it can be marked with challenge bonuses,
+    /// and how many it has; the points of one.
+    bonus: Option<(String, u32)>,
+    bonus_points: u32,
     onclose: EventHandler<()>,
 ) -> Element {
     let mut move_text = use_context::<AppState>().move_text;
@@ -1005,6 +1005,19 @@ fn PicksMenu(
                     onclose.call(());
                 }
             },
+            // The play's challenge bonuses, which stay open as they step.
+            if let Some((bonus_ucgi, count)) = bonus {
+                div { class: "menu-bonus",
+                    span { "Challenge bonus" }
+                    BonusSteps {
+                        total: count * bonus_points,
+                        step: bonus_points,
+                        onchange: move |points: u32| {
+                            state.set_bonus_count(&bonus_ucgi, points / bonus_points.max(1));
+                        },
+                    }
+                }
+            }
             if let Some(ucgi) = commit {
                 button {
                     role: "menuitem",
