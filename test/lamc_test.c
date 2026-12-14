@@ -234,6 +234,54 @@ static void test_gp_fit_by_likelihood(void) {
   gp_destroy(gp);
 }
 
+// Reference the original signal-major search using independent fits. A single
+// point ties every length, and the repeated point exercises the jitter path.
+static void test_gp_trial_reuse(const gp_kernel_t kernel) {
+  const double signals[] = {1e-5, 3e-5, 1e-4, 3e-4, 1e-3,
+                            3e-3, 1e-2, 3e-2, 1e-1};
+  const double multiples[] = {0.5, 1.0, 2.0};
+  const double base_scales[] = {1.2, 0.7};
+  const double points[] = {0.1, 0.3, 0.8, -0.2, 0.2, 0.1, 0.1, 0.3};
+  const double values[] = {0.1, -0.08, 0.06, 0.1};
+  const double noise[] = {0.0, 0.002, 0.001, 0.0};
+  const double probe[] = {0.23, 0.41};
+  GaussianProcess *reference = gp_create(4, 2);
+  GaussianProcess *search = gp_create(4, 2);
+  for (int count = 1; count <= 4; count++) {
+    double best_likelihood = -INFINITY;
+    double best_mean = 0.0;
+    double best_variance = 0.0;
+    for (size_t signal = 0; signal < sizeof(signals) / sizeof(signals[0]);
+         signal++) {
+      for (int length = 0; length < 3; length++) {
+        const double scales[] = {base_scales[0] / multiples[length],
+                                 base_scales[1] / multiples[length]};
+        const GaussianProcessParams params = {.kernel = kernel,
+                                              .inverse_length_scales = scales,
+                                              .signal_variance =
+                                                  signals[signal],
+                                              .prior_mean = 0.0};
+        assert(gp_fit(reference, &params, points, values, noise, count));
+        const double likelihood = gp_get_log_marginal_likelihood(reference);
+        if (likelihood > best_likelihood) {
+          best_likelihood = likelihood;
+          gp_predict(reference, probe, &best_mean, &best_variance);
+        }
+      }
+    }
+    assert(gp_fit_by_likelihood(search, kernel, base_scales, multiples, 3,
+                                points, values, noise, count));
+    double mean;
+    double variance;
+    gp_predict(search, probe, &mean, &variance);
+    assert(gp_get_log_marginal_likelihood(search) == best_likelihood);
+    assert(mean == best_mean);
+    assert(variance == best_variance);
+  }
+  gp_destroy(reference);
+  gp_destroy(search);
+}
+
 // A uniform value in [0, 1) from a linear congruential generator.
 static double lamc_test_uniform(uint64_t *state) {
   *state = *state * 6364136223846793005ULL + 1442695040888963407ULL;
@@ -3025,6 +3073,8 @@ void test_lamc(void) {
   test_gp_kernel(GP_KERNEL_MATERN52);
   test_gp_kernel(GP_KERNEL_SQUARED_EXPONENTIAL);
   test_gp_fit_by_likelihood();
+  test_gp_trial_reuse(GP_KERNEL_MATERN52);
+  test_gp_trial_reuse(GP_KERNEL_SQUARED_EXPONENTIAL);
   test_gp_log_marginal_likelihood();
   test_gp_fit_by_likelihood_on_noise();
   test_gp_bounds();
