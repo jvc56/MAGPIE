@@ -16,6 +16,8 @@
 // also has the tiles thrown back. Its account of the bag the player on turn
 // draws from is the bag a simulation's rollouts are dealt. A turn without an
 // inference has the bag's row all the same, from the tiles unseen.
+// A new game state opens the Console with the data files it loaded, and
+// "/infer" writes a turn's inference to it.
 //
 // Run from the repository root (reads data/ and testdata/).
 // Build and run: make magpie_tui_app_test && ./bin/magpie_tui_app_test
@@ -51,6 +53,8 @@
 #include "../../../src/util/io_util.h"
 #include "../../analysis_rows.h"
 #include "../../bot_worker.h"
+#include "../../console.h"
+#include "../../console_infer.h"
 #include "../../game_state.h"
 #include "../../input_cell_editor.h"
 #include "../../input_load.h"
@@ -1146,6 +1150,76 @@ static void check_turn_bag(const TuiGameState *state, int turn_idx) {
   game_destroy(position);
 }
 
+// Whether a line that "/infer" wrote to the Console, from line
+// `first_line_idx` on, has `text` in it.
+static bool console_has(const TuiGameState *state, int first_line_idx,
+                        const char *text) {
+  for (int line_idx = first_line_idx; line_idx < state->console.count;
+       line_idx++) {
+    const TuiConsoleLine *line = tui_console_line(&state->console, line_idx);
+    if (line != NULL && strstr(line->text, text) != NULL) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// A new game state opens the Console with its lexicon's word count and
+// the data files it loaded, each with its size: the lexicon's, and the PAT
+// weights, pre-endgame adjustments and inference temperatures when the data
+// has them.
+static void test_console_lists_data(const TuiGameState *state) {
+  check(console_has(state, 0, "CSW24 \xc2\xb7 "),
+        "the Console opens with the lexicon and its word count");
+  check(console_has(state, 0, "CSW24.kwg \xc2\xb7 "),
+        "the Console lists the lexicon's KWG with its size");
+  check(console_has(state, 0, "CSW24.klv2 \xc2\xb7 "),
+        "the Console lists the leaves");
+  check((players_data_get_pat(state->players_data, 0) != NULL) ==
+            console_has(state, 0, ".pat"),
+        "the Console lists the PAT weights when they are loaded");
+  check((players_data_get_peg_adjust(state->players_data, 0) != NULL) ==
+            console_has(state, 0, "CSW24_pegadjust"),
+        "the Console lists the pre-endgame adjustments when they are loaded");
+  check((players_data_get_inference_temperatures(state->players_data, 0) !=
+         NULL) == console_has(state, 0, "CSW24_inftemp"),
+        "the Console lists the inference temperatures when they are loaded");
+}
+
+// "/infer" writes turn `turn_idx`'s inference after 13C OI to the Console:
+// the tiles kept and how they compare with random ones, the letters made
+// more likely, and the most likely leaves. A turn with no inference gets a
+// line saying so.
+static void check_console_inference(TuiGameState *state, int turn_idx) {
+  pthread_mutex_lock(&state->mutex);
+  tui_console_clear(&state->console);
+  tui_console_add_inference(state, turn_idx);
+  check(console_has(state, 0, "/infer"), "the Console's heading for /infer");
+  check(console_has(state, 0, "kept 5 after 13C OI"),
+        "the Console says how many tiles were kept, after which move");
+  check(console_has(state, 0, "telegraphed"),
+        "the Console says how much the move told");
+  check(console_has(state, 0, "leave value"),
+        "the Console compares the leave kept with a random one");
+  check(console_has(state, 0, "more likely kept: I "),
+        "the Console lists I first of the letters made more likely");
+  check(console_has(state, 0, "less likely kept: "),
+        "the Console lists the letters made less likely");
+  check(!console_has(state, 0, "thrown"),
+        "a tile placement has no tiles thrown back");
+  check(console_has(state, 0, "Most likely leaves:"),
+        "the Console lists the most likely leaves");
+  check(console_has(state, 0, "  1. ") && !console_has(state, 0, "   0.0%"),
+        "each of the most likely leaves has a share of the racks weighed");
+
+  tui_console_clear(&state->console);
+  tui_console_add_inference(state, 0);
+  check(console_has(state, 0, "No inference"),
+        "the Console says the first turn has no inference");
+  tui_console_clear(&state->console);
+  pthread_mutex_unlock(&state->mutex);
+}
+
 // Simming a turn of a loaded game first infers the leave the opponent kept
 // on the play before it, here Josh's 13C OI for 20 from ADIINOO. The
 // inference is made with the leaves' temperature table where the data has
@@ -1207,6 +1281,7 @@ static void test_loaded_game_inference(TuiGameState *state) {
   }
 
   check_turn_bag(state, turn_idx);
+  check_console_inference(state, turn_idx);
 }
 
 // The opening play is inferred like any other. Josh opened with 8F YGOE
@@ -1341,6 +1416,7 @@ int main(void) {
     free(state);
     return 1;
   }
+  test_console_lists_data(state);
   test_exchange_then_pass(state);
   test_second_player_exchange(state);
   test_placement_position_has_rack(state);

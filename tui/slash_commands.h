@@ -7,10 +7,12 @@
 // completion, and the "/" popup all read, so a command can't exist in
 // one without the others.
 typedef enum {
+  TUI_SLASH_CLEAR,
   TUI_SLASH_COPY,
   TUI_SLASH_COPY_GCG,
   TUI_SLASH_EXCHANGE,
   TUI_SLASH_EXIT,
+  TUI_SLASH_INFER,
   TUI_SLASH_KIBITZ,
   TUI_SLASH_NEW,
   TUI_SLASH_PASS,

@@ -2,6 +2,7 @@
 
 #include "bot_worker.h"
 #include "config.h"
+#include "console.h"
 #include "exchange_dialog.h"
 #include "game_render.h"
 #include "game_state.h"
@@ -14,6 +15,7 @@
 #include "tui_ui_state.h"
 #include "tui_ui_types.h"
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -76,6 +78,9 @@ const char *tui_command_unavailable_reason(const TuiGameState *state,
   case TUI_SLASH_KIBITZ:
     return tui_analysis_unavailable_reason(state, state->history_cursor,
                                            TUI_ANALYSIS_KIBITZ);
+  case TUI_SLASH_INFER:
+    return tui_analysis_unavailable_reason(state, state->history_cursor,
+                                           TUI_ANALYSIS_INFER);
   case TUI_SLASH_STOP:
     return tui_analysis_unavailable_reason(state, state->history_cursor,
                                            TUI_ANALYSIS_STOP);
@@ -176,6 +181,17 @@ void tui_command_run(TuiGameState *state, TuiUiState *ui,
   case TUI_SLASH_KIBITZ:
     pthread_mutex_lock(&state->mutex);
     tui_analysis_kibitz(state, state->history_cursor);
+    pthread_mutex_unlock(&state->mutex);
+    break;
+  case TUI_SLASH_INFER:
+    pthread_mutex_lock(&state->mutex);
+    tui_analysis_worker_start(state, state->history_cursor, TUI_ANALYSIS_INFER);
+    pthread_mutex_unlock(&state->mutex);
+    break;
+  case TUI_SLASH_CLEAR:
+    pthread_mutex_lock(&state->mutex);
+    tui_console_clear(&state->console);
+    atomic_fetch_add(&state->render_version, 1);
     pthread_mutex_unlock(&state->mutex);
     break;
   case TUI_SLASH_STOP:
