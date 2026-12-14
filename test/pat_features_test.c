@@ -16,6 +16,7 @@
 #include "../src/impl/config.h"
 #include "../src/util/io_util.h"
 #include "pat_test_util.h"
+#include "test_constants.h"
 #include "test_util.h"
 #include <assert.h>
 #include <math.h>
@@ -166,6 +167,12 @@ static void test_pat_skip_empty_runs(void) {
                                    .col_end = 8,
                                    .vertical = true,
                                    .hook_flex = hook_flex};
+  PATMoveOverlay exact_across = horizontal;
+  exact_across.kwg = player_get_kwg(game_get_player(game, 0));
+  exact_across.lanes = lanes;
+  PATMoveOverlay exact_down = vertical;
+  exact_down.kwg = exact_across.kwg;
+  exact_down.lanes = lanes;
   PATSquareInfoCache cache = {0};
   for (int premium_class = 0; premium_class < PAT_NUM_PREMIUM_CLASSES;
        premium_class++) {
@@ -179,25 +186,57 @@ static void test_pat_skip_empty_runs(void) {
                                        rack_size, premium_class, &horizontal);
       assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
                                        rack_size, premium_class, &vertical);
+      assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
+                                       rack_size, premium_class, &exact_across);
+      assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
+                                       rack_size, premium_class, &exact_down);
     }
   }
+  // Change the tile and variant while keeping the same cache.
+  move_set_tile(&across, ld_hl_to_ml(ld, "A"), 0);
+  exact_down.woadwage = true;
+  assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache, RACK_SIZE,
+                                   PAT_PREMIUM_DLS, &exact_across);
+  assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache, RACK_SIZE,
+                                   PAT_PREMIUM_DLS, &exact_down);
+  config_destroy(config);
+}
 
-  // Reuse the same cache with exact hooks, including played-through
-  // squares and a different letter in the same place on a later move.
-  PATMoveOverlay exact_across = horizontal;
-  exact_across.kwg = player_get_kwg(game_get_player(game, 0));
-  exact_across.lanes = lanes;
-  PATMoveOverlay exact_down = vertical;
-  exact_down.kwg = exact_across.kwg;
-  exact_down.lanes = lanes;
-  for (int pass = 0; pass < 2; pass++) {
-    assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
-                                     RACK_SIZE, PAT_PREMIUM_DLS, &exact_across);
-    assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
-                                     RACK_SIZE, PAT_PREMIUM_DLS, &exact_down);
-    move_set_tile(&across, ld_hl_to_ml(ld, "A"), 0);
-    exact_down.woadwage = true;
+// A fresh Q on H7 lets only I hook at H8. Reuse the same move, board
+// and lexicon after taking two Is out of the unseen pool.
+static void test_pat_hook_cache_reset(void) {
+  Config *config = config_create_or_die("set -lex CSW21");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+  const Game *game = config_get_game(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  const Square *lanes = board_get_readonly_lanes(game_get_board(game), 0);
+  Move across = {0};
+  move_set_tile(&across, ld_hl_to_ml(ld, "Q"), 0);
+  const PATMoveOverlay candidate = {
+      .move = &across,
+      .row_start = 6,
+      .row_end = 6,
+      .col_start = 7,
+      .col_end = 7,
+      .kwg = player_get_kwg(game_get_player(game, 0)),
+      .lanes = lanes};
+  PATSquareInfoCache cache = {0};
+  Rack *rack = rack_create(ld_get_size(ld));
+  rack_set_to_string(ld, rack, "IIAEORS");
+  for (int rack_idx = 0; rack_idx < 2; rack_idx++) {
+    uint8_t unseen_counts[MAX_ALPHABET_SIZE];
+    pat_compute_unseen_counts(lanes, ld, rack_idx == 0 ? NULL : rack,
+                              unseen_counts);
+    pat_square_info_cache_reset(&cache);
+    for (int scan_idx = 0; scan_idx < 2; scan_idx++) {
+      int32_t features[PAT_NUM_FEATURES] = {0};
+      pat_scan_unit(lanes, ld, unseen_counts, NULL, 7, 7, PAT_PREMIUM_DWS,
+                    BOARD_HORIZONTAL_DIRECTION, &candidate, features, NULL,
+                    NULL, 1, NULL, false, &cache);
+      assert(features[PAT_FEATURE_DWS_HOOK_START] == (rack_idx == 0 ? 9 : 7));
+    }
   }
+  rack_destroy(rack);
   config_destroy(config);
 }
 
@@ -260,5 +299,6 @@ void test_pat_features(void) {
   test_pat_features_q_board();
   test_pat_dls_run();
   test_pat_skip_empty_runs();
+  test_pat_hook_cache_reset();
   test_pat_features_combined_row();
 }

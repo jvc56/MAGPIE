@@ -412,11 +412,7 @@ static void pat_eval_context_load_units(
     return;
   }
   pat_eval_ctx->opponent_rack_size = opponent_rack_size;
-  pat_eval_ctx->square_info.parallel_kwg = NULL;
-  memset(pat_eval_ctx->square_info.states, 0,
-         sizeof(pat_eval_ctx->square_info.states));
-  memset(pat_eval_ctx->square_info.lane_stops, 0,
-         sizeof(pat_eval_ctx->square_info.lane_stops));
+  pat_square_info_cache_reset(&pat_eval_ctx->square_info);
   // One counter for every thread: a context can be loaded by one thread and
   // loaded again later by another, and the two loads must not share a stamp.
   static _Atomic uint64_t cross_rescan_stamp;

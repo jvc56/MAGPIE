@@ -10,7 +10,9 @@
 #include "pat.h"
 #include "rack.h"
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 // Feature extraction: the lane walks that measure the opponent's access to
 // premium squares, shared by evaluation (pat_eval.h) and training
@@ -77,12 +79,13 @@ void pat_class_channel_bases(int premium_class, int *hook_base,
 // of the unit's row stays zero, so a dot product over the group's features
 // alone equals the full one.
 int pat_unit_group_features(int unit_group, uint8_t *feature_indexes);
+
+enum { PAT_PARALLEL_HOOK_BITS = 7 };
+
 // What a board square offers a scan before any move is laid on it (see
 // pat_effective_cross_info), remembered per position so that the many scans
-// that walk the same square work it out once. Clear states, lane_stops
-// and parallel_kwg when loading a new position.
+// that walk the same square work it out once.
 enum {
-  PAT_PARALLEL_HOOK_BITS = 7,
   PAT_SQUARE_INFO_KNOWN = 1,
   PAT_SQUARE_INFO_DEAD = 2,
   PAT_SQUARE_INFO_HOOKY = 4,
@@ -102,6 +105,14 @@ typedef struct PATSquareInfoCache {
   uint32_t parallel_keys[1 << PAT_PARALLEL_HOOK_BITS];
   int parallel_flex[1 << PAT_PARALLEL_HOOK_BITS];
 } PATSquareInfoCache;
+
+// Reset whenever the board or unseen tile counts change. The first exact
+// parallel hook lookup clears the keys when it installs its lexicon.
+static inline void pat_square_info_cache_reset(PATSquareInfoCache *cache) {
+  cache->parallel_kwg = NULL;
+  memset(cache->states, 0, sizeof(cache->states));
+  memset(cache->lane_stops, 0, sizeof(cache->lane_stops));
+}
 
 // Scans one premium square's walk along dir, or one window, adding its
 // features to features; see the definitions for the parameters.
