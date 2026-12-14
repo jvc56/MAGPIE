@@ -3385,6 +3385,25 @@ static void test_config_builds_missing_tables_on_first_use(void) {
   free(dir);
 }
 
+// With the opponent's rack unknown its tiles are counted in the bag, so 13
+// tiles in the game's bag is only 6 in the real bag: commit refuses the
+// exchange, as move generation does not offer one. 14 allows it (issue #1076).
+static void test_config_exchange_unknown_opponent_rack(void) {
+  Config *config = config_create_default_test();
+  assert_config_exec_status(config, "set -lex CSW21", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config,
+                            "cgp " WORMROOT_BOARD " BFQRTTV/ 1000/1000 0",
+                            ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(
+      config, "commit ex BFQ",
+      ERROR_STATUS_MOVE_VALIDATION_EXCHANGE_INSUFFICIENT_TILES);
+  assert_config_exec_status(config,
+                            "cgp " WORMROOT_BOARD " BFQRTT/ 1000/1000 0",
+                            ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "commit ex BFQ", ERROR_STATUS_SUCCESS);
+  config_destroy(config);
+}
+
 void test_config_exchange_blank(void) {
   Config *config = config_create_default_test();
   assert_config_exec_status(config, "set -lex CSW21", ERROR_STATUS_SUCCESS);
@@ -4269,6 +4288,7 @@ void test_config(void) {
   test_config_builds_missing_tables_on_first_use();
   test_config_auto_tables_from_build_to_eviction();
   test_config_exchange_blank();
+  test_config_exchange_unknown_opponent_rack();
   test_config_utility_blend();
   test_config_move_list_saved_to_game_event();
   test_config_commit_by_index_uses_saved_move_list();

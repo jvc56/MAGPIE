@@ -4,6 +4,8 @@
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
+#include "../src/def/move_defs.h"
+#include "../src/ent/bag.h"
 #include "../src/ent/game.h"
 #include "../src/ent/klv.h"
 #include "../src/ent/letter_distribution.h"
@@ -771,6 +773,85 @@ void test_validated_move_many(void) {
   config_destroy(config);
 }
 
+static bool move_gen_offers_exchange(Game *game) {
+  MoveList *move_list = move_list_create(10000);
+  const MoveGenArgs args = {
+      .game = game,
+      .move_list = move_list,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&args);
+  bool offers_exchange = false;
+  for (int move_idx = 0; move_idx < move_list_get_count(move_list);
+       move_idx++) {
+    if (move_get_type(move_list_get_move(move_list, move_idx)) ==
+        GAME_EVENT_EXCHANGE) {
+      offers_exchange = true;
+    }
+  }
+  move_list_destroy(move_list);
+  return offers_exchange;
+}
+
+// Loads the WORMROOT board with the given racks ("mover/opponent", an empty
+// side being an unknown rack whose tiles are counted in the bag) and asserts
+// that validating an exchange for the player on turn and move generation agree
+// with expected_allowed.
+static void assert_exchange_allowed(Game *game, const char *racks,
+                                    int expected_bag_size,
+                                    bool expected_allowed) {
+  char *cgp = get_formatted_string("%s %s 1000/1000 0 lex CSW21;",
+                                   WORMROOT_BOARD, racks);
+  load_cgp_or_die(game, cgp);
+  free(cgp);
+  assert(bag_get_letters(game_get_bag(game)) == expected_bag_size);
+  ValidatedMoves *vms = validated_moves_create_and_assert_status(
+      game, 0, "ex BFQ", false, false,
+      expected_allowed
+          ? ERROR_STATUS_SUCCESS
+          : ERROR_STATUS_MOVE_VALIDATION_EXCHANGE_INSUFFICIENT_TILES);
+  validated_moves_destroy(vms);
+  assert(move_gen_offers_exchange(game) == expected_allowed);
+}
+
+// An exchange needs RACK_SIZE tiles in the real bag. The game's bag also holds
+// the tiles of an unknown rack, so validation counts the opponent's rack along
+// with the bag, as move generation does (issue #1076).
+static void test_validated_move_exchange_bag_size(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
+  Game *game = config_game_create(config);
+
+  // Opponent's rack known: 7 in the bag allows it, 6 does not.
+  assert_exchange_allowed(game, "BFQRTT/EEEIIIN", 7, true);
+  assert_exchange_allowed(game, "BFQRTTV/EEEIIIN", 6, false);
+  // Opponent's rack unknown: 14 in the game's bag is 7 in the real bag and
+  // allows it; 13 is 6 in the real bag and does not.
+  assert_exchange_allowed(game, "BFQRTT/", 14, true);
+  assert_exchange_allowed(game, "BFQRTTV/", 13, false);
+  // Opponent's rack partly known.
+  assert_exchange_allowed(game, "BFQRTT/EEE", 11, true);
+  assert_exchange_allowed(game, "BFQRTTV/EEE", 10, false);
+
+  // The opponent of a mover that is not on turn is player 0.
+  load_cgp_or_die(game, WORMROOT_BOARD " /BFQRTTV 1000/1000 0 lex CSW21;");
+  ValidatedMoves *vms = validated_moves_create_and_assert_status(
+      game, 1, "ex BFQ", false, false,
+      ERROR_STATUS_MOVE_VALIDATION_EXCHANGE_INSUFFICIENT_TILES);
+  validated_moves_destroy(vms);
+  load_cgp_or_die(game, WORMROOT_BOARD " /BFQRTT 1000/1000 0 lex CSW21;");
+  vms = validated_moves_create_and_assert_status(game, 1, "ex BFQ", false,
+                                                 false, ERROR_STATUS_SUCCESS);
+  validated_moves_destroy(vms);
+
+  game_destroy(game);
+  config_destroy(config);
+}
+
 void test_validated_move(void) {
   test_validated_move_errors();
   test_validated_move_success();
@@ -778,4 +859,5 @@ void test_validated_move(void) {
   test_validated_move_distinct_kwg();
   test_validated_move_wordsmog_phonies();
   test_validated_move_many();
+  test_validated_move_exchange_bag_size();
 }
