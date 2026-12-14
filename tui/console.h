@@ -10,6 +10,8 @@
 enum {
   TUI_CONSOLE_MAX_LINES = 400,
   TUI_CONSOLE_LINE_MAX = 240,
+  // Most rows the renderer records the lines of, for clicks.
+  TUI_CONSOLE_VIEW_MAX_ROWS = 160,
 };
 
 typedef enum {
@@ -23,6 +25,9 @@ typedef enum {
 typedef struct {
   char text[TUI_CONSOLE_LINE_MAX];
   TuiConsoleLineKind kind;
+  // The History turn the line links to (choosing the line goes there),
+  // or -1.
+  int turn_idx;
 } TuiConsoleLine;
 
 typedef struct {
@@ -33,6 +38,15 @@ typedef struct {
   // How many lines the view is scrolled back from the newest; 0 follows
   // new output.
   int scroll;
+  // The selected linked line, or -1; reveal_selected asks the renderer
+  // to scroll it into view.
+  int selected;
+  bool reveal_selected;
+  // The line on each row of the panel at the last render (-1 for none),
+  // from screen row view_top_row, for clicks. Written by the renderer.
+  int view_top_row;
+  int view_row_count;
+  int view_lines[TUI_CONSOLE_VIEW_MAX_ROWS];
 } TuiConsole;
 
 void tui_console_clear(TuiConsole *console);
@@ -42,6 +56,23 @@ void tui_console_clear(TuiConsole *console);
 // scrolls the view back to the newest line.
 void tui_console_add(TuiConsole *console, TuiConsoleLineKind kind,
                      const char *text);
+
+// tui_console_add for a line that links to History turn `turn_idx`.
+void tui_console_add_link(TuiConsole *console, TuiConsoleLineKind kind,
+                          const char *text, int turn_idx);
+
+// Replaces the text and kind of the newest line (as a progress line
+// updates in place), or adds the line when the log is empty.
+void tui_console_set_last(TuiConsole *console, TuiConsoleLineKind kind,
+                          const char *text);
+
+// Moves the selection to the next linked line `delta` (1 or -1) lines
+// newer (or older), from the newest (or oldest) linked line when none is
+// selected. Returns false, leaving it, when there's none that way.
+bool tui_console_select_link(TuiConsole *console, int delta);
+
+// The History turn the selected line links to, or -1.
+int tui_console_selected_turn(const TuiConsole *console);
 
 // Line `line_idx` of the log, 0 being the oldest; NULL past the end.
 const TuiConsoleLine *tui_console_line(const TuiConsole *console, int line_idx);

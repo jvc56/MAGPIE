@@ -44,6 +44,10 @@ static void test_log(void) {
   check(tui_console_line(&console, 0)->kind == TUI_CONSOLE_LINE_HEADING,
         "heading kind");
   check_str(tui_console_line(&console, 2)->text, "two", "newest line");
+  tui_console_set_last(&console, TUI_CONSOLE_LINE_DIM, "2 of 12");
+  check_int(console.count, 3, "set_last replaces the newest line");
+  check_str(tui_console_line(&console, 2)->text, "2 of 12", "replaced text");
+  tui_console_set_last(&console, TUI_CONSOLE_LINE_TEXT, "two");
   check(tui_console_line(&console, 2)->kind == TUI_CONSOLE_LINE_TEXT,
         "a split line keeps its kind");
   check(tui_console_line(&console, 3) == NULL, "past the end");
@@ -91,9 +95,47 @@ static void test_wrap(void) {
   check_str(row, "a · b", "keeps a multibyte character whole");
 }
 
+static void test_links(void) {
+  tui_console_clear(&console);
+  check_int(tui_console_selected_turn(&console), -1, "nothing selected");
+  tui_console_add(&console, TUI_CONSOLE_LINE_HEADING, "Your mistakes");
+  tui_console_add_link(&console, TUI_CONSOLE_LINE_TEXT, "Turn 4", 3);
+  tui_console_add(&console, TUI_CONSOLE_LINE_DIM, "between");
+  tui_console_add_link(&console, TUI_CONSOLE_LINE_TEXT, "Turn 10", 9);
+  check(tui_console_select_link(&console, 1),
+        "Down with nothing selected selects the oldest link");
+  check_int(tui_console_selected_turn(&console), 3, "oldest link");
+  check(tui_console_select_link(&console, 1), "Down skips unlinked lines");
+  check_int(tui_console_selected_turn(&console), 9, "newer link");
+  check(!tui_console_select_link(&console, 1), "nothing newer than turn 10");
+  check_int(tui_console_selected_turn(&console), 9, "selection stays");
+  check(tui_console_select_link(&console, -1), "Up selects older");
+  check_int(tui_console_selected_turn(&console), 3, "back to turn 4");
+  console.selected = -1;
+  check(tui_console_select_link(&console, -1),
+        "Up with nothing selected selects the newest link");
+  check_int(tui_console_selected_turn(&console), 9, "newest link");
+
+  // When the oldest lines go, the selection follows its line.
+  tui_console_clear(&console);
+  tui_console_add_link(&console, TUI_CONSOLE_LINE_TEXT, "Turn 1", 0);
+  tui_console_add_link(&console, TUI_CONSOLE_LINE_TEXT, "Turn 2", 1);
+  check(tui_console_select_link(&console, -1), "selects turn 2");
+  for (int line_idx = 0; line_idx < TUI_CONSOLE_MAX_LINES - 2; line_idx++) {
+    tui_console_add(&console, TUI_CONSOLE_LINE_TEXT, "filler");
+  }
+  tui_console_add(&console, TUI_CONSOLE_LINE_TEXT, "drops turn 1");
+  check_int(tui_console_selected_turn(&console), 1,
+            "the selection follows its line");
+  tui_console_add(&console, TUI_CONSOLE_LINE_TEXT, "drops turn 2");
+  check_int(tui_console_selected_turn(&console), -1,
+            "a dropped line is no longer selected");
+}
+
 int test_console(void) {
   failures = 0;
   test_log();
+  test_links();
   test_wrap();
   if (failures == 0) {
     (void)printf("console: all tests passed\n");

@@ -243,7 +243,8 @@ static bool badge_opens_menu(const TuiGameState *state, uint32_t key) {
   case TUI_FOCUS_ANALYSIS:
     return state->analysis_cursor < 0;
   case TUI_FOCUS_CONSOLE:
-    return true;
+    // Enter on a selected turn goes to it instead.
+    return space || tui_console_selected_turn(&state->console) < 0;
   default:
     return false;
   }
@@ -401,17 +402,32 @@ bool tui_input_game(TuiGameState *state, TuiUiState *ui, TuiSession *session,
     tui_board_entry_begin_keyboard(state);
     pthread_mutex_unlock(&state->mutex);
   } else if (state->focused_panel == TUI_FOCUS_CONSOLE &&
+             (key == NCKEY_ENTER || key == '\r' || key == '\n')) {
+    // Enter on a turn the Console links to goes to it in History.
+    pthread_mutex_lock(&state->mutex);
+    const int turn_idx = tui_console_selected_turn(&state->console);
+    if (turn_idx >= 0 && turn_idx < state->history_count) {
+      tui_history_select_entry(state, turn_idx);
+      atomic_fetch_add(&state->render_version, 1);
+    }
+    pthread_mutex_unlock(&state->mutex);
+  } else if (state->focused_panel == TUI_FOCUS_CONSOLE &&
              (key == NCKEY_UP || key == NCKEY_DOWN || key == 'k' ||
               key == 'K' || key == 'j' || key == 'J' || key == NCKEY_PGUP ||
               key == NCKEY_PGDOWN || key == NCKEY_HOME || key == NCKEY_END)) {
-    // Console scrollback: Up/k and PageUp go back through the log,
-    // Down/j and PageDown forward, Home to its oldest line and End back
-    // to the newest.
+    // Console scrollback: Up/k and Down/j move between the turns the
+    // log links to, or scroll it a line when there are none that way;
+    // PageUp and PageDown scroll it a page, Home to its oldest line and
+    // End back to the newest.
     pthread_mutex_lock(&state->mutex);
     if (key == NCKEY_UP || key == 'k' || key == 'K') {
-      tui_console_scroll(&state->console, 1);
+      if (!tui_console_select_link(&state->console, -1)) {
+        tui_console_scroll(&state->console, 1);
+      }
     } else if (key == NCKEY_DOWN || key == 'j' || key == 'J') {
-      tui_console_scroll(&state->console, -1);
+      if (!tui_console_select_link(&state->console, 1)) {
+        tui_console_scroll(&state->console, -1);
+      }
     } else if (key == NCKEY_PGUP) {
       tui_console_scroll(&state->console, CONSOLE_PAGE_LINES);
     } else if (key == NCKEY_PGDOWN) {

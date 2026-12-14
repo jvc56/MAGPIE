@@ -7,8 +7,10 @@
 #include <notcurses/notcurses.h>
 
 // The [6] Console panel: the newest lines of state->console at the
-// bottom, wrapped to the panel, scrolled back by state->console.scroll.
+// bottom, wrapped to the panel, scrolled back by state->console.scroll,
+// the selected line highlighted. Scrolls a newly selected line into view
+// and records which line is on each row, for clicks.
 void render_console_panel(struct ncplane *plane, const Theme *theme,
-                          const TuiGameState *state, const Layout *L);
+                          TuiGameState *state, const Layout *L);
 
 #endif
