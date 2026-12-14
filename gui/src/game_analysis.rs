@@ -609,7 +609,8 @@ impl AppState {
                 return;
             };
             match (completed, failed) {
-                (false, _) => self.note("Analysis stopped."),
+                // Stopped by the user, who needs no note to say so.
+                (false, _) => {}
                 (true, 0) => self.note("Analysis complete: every turn is graded."),
                 (true, failed) => self.warn(format!(
                     "Analysis complete; {failed} turns could not be analyzed."

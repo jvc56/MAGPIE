@@ -257,10 +257,14 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
         }
     };
     let current = found.read().clone();
-    let count = current.files.len();
+    let count = current.count();
     let games = if count == 1 { "game" } else { "games" };
     let picked = player.read().clone();
     let looked = !current.folder.is_empty();
+    let open_tabs = !current.tabs.is_empty();
+    // The games open in tabs, which one button picks.
+    let open_games = state.open_games_choice();
+    let open_count = open_games.count();
     rsx! {
         h2 { "Analyze games" }
         p { "Each game opens in a tab, several under a summary of them all, and its report goes beside its GCG. A game analyzed before with these settings isn't analyzed again." }
@@ -298,6 +302,19 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
             span { class: "muted small", "or click to choose games" }
         }
         div { class: "or-rule muted small", span {} "or" span {} }
+        button {
+            r#type: "button",
+            class: if open_tabs { "open-games picked" } else { "open-games" },
+            disabled: open_count == 0,
+            title: "Analyze the game of every tab open, as it is there, saved or not",
+            onclick: move |_| {
+                folder.set(String::new());
+                player.set(None);
+                found.set(state.open_games_choice());
+            },
+            if open_count == 1 { "The game open in a tab" } else { "All {open_count} games open in tabs" }
+        }
+        div { class: "or-rule muted small", span {} "or" span {} }
         div { class: "folder-path",
             input {
                 r#type: "text",
@@ -324,7 +341,11 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
                 "Choose a folder…"
             }
         }
-        if looked && count == 0 {
+        if open_tabs {
+            p { class: "muted small",
+                {current.tabs.iter().map(|(_, name)| name.clone()).collect::<Vec<_>>().join(" · ")}
+            }
+        } else if looked && count == 0 {
             p { class: "muted", "No GCG files there." }
         } else if count == 1 {
             p { class: "muted small", "{crate::folder_run::file_name(&current.files[0])}" }

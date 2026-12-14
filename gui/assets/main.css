@@ -1015,6 +1015,12 @@ body.dock-moving * {
   color: var(--text);
 }
 
+/* Inside the tab: outside it, the plays' table under it covered the
+   ring's foot. */
+.subtab:focus-visible {
+  outline-offset: -2px;
+}
+
 /* An analysis runs in this tab, shown or not. */
 .running-dot {
   display: inline-block;
@@ -1351,7 +1357,8 @@ body.dock-moving * {
 }
 
 /* B5: the status as a strip under the results, its own progress meter:
-   one line, filling toward the limit, a sweep with none, green once done. */
+   one line, filling toward the limit, plain with an accent edge with none
+   (A1), green once done. */
 .sim-status.meter-strip {
   margin-top: auto;
   flex-wrap: nowrap;
@@ -1374,8 +1381,7 @@ body.dock-moving * {
   position: relative;
 }
 
-.meter-strip > .meter-fill,
-.meter-strip > .meter-sweep {
+.meter-strip > .meter-fill {
   position: absolute;
   inset: 0 auto 0 0;
   pointer-events: none;
@@ -1386,7 +1392,8 @@ body.dock-moving * {
    it has no GPU path, so a sweep or a glide running the whole analysis
    long made the window lag, pointing at the plays too. The fill steps to
    each redraw's share with a short ease; with no limit to fill toward,
-   the strip is striped while the analysis runs. */
+   the strip stays plain, an accent edge at its left saying it runs, and
+   the figures changing that it is alive. */
 .meter-strip > .meter-fill {
   width: 100%;
   box-sizing: border-box;
@@ -1400,13 +1407,8 @@ body.dock-moving * {
   background: color-mix(in srgb, var(--win) 12%, var(--bg-raised));
 }
 
-.meter-strip > .meter-sweep {
-  width: 100%;
-  background: repeating-linear-gradient(
-    -45deg,
-    color-mix(in srgb, var(--accent) 14%, transparent) 0 8px,
-    transparent 8px 16px
-  );
+.meter-strip.unbounded {
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 /* The plays' table lays itself out apart from the rest of the window, so
@@ -1418,6 +1420,55 @@ body.dock-moving * {
 
 .meter-strip .status-stats {
   font-variant-numeric: tabular-nums;
+}
+
+/* F3: each figure in a chip, its number bright and its unit muted; the
+   chips that don't fit are cut, never wrapped. */
+.sim-status .status-stats:has(.stat-chip) {
+  display: flex;
+  gap: 5px;
+}
+
+.stat-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 11px;
+  background: var(--bg);
+  white-space: nowrap;
+}
+
+.stat-chip b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.stat-chip .chip-unit {
+  color: var(--muted);
+}
+
+.sim-status .title-short,
+.stat-chip .unit-short {
+  display: none;
+}
+
+/* A narrow panel: the title and the units in short. */
+@container (max-width: 380px) {
+  .sim-status .title-long,
+  .stat-chip .unit-long {
+    display: none;
+  }
+
+  .sim-status .title-short,
+  .stat-chip .unit-short {
+    display: inline;
+  }
+
+  .sim-status .status-stats:has(.stat-chip) {
+    gap: 4px;
+  }
 }
 
 .status-note {
@@ -1855,19 +1906,23 @@ tbody tr.selected {
   flex: none;
 }
 
-/* A play with a challenge bonus, here and in the history: the move is
-   never cut short for the bonus; with too little room the bonus (and in
-   the history the score) goes on a line under it, and the row grows. */
-.play-line.with-bonus,
-.move-line.with-bonus {
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-
+/* A play with a challenge bonus is never cut short for it. In the plays'
+   tables the bonus stays on the play's line, the column as wide as both;
+   in the history, with too little room, the bonus (and the score) goes on
+   a line under the move, and the row grows. */
 .play-line.with-bonus .play-text,
 .move-line.with-bonus .mono {
   flex: none;
   overflow: visible;
+}
+
+.choices.plays td.play-cell:has(.with-bonus) {
+  overflow: visible;
+}
+
+.move-line.with-bonus {
+  flex-wrap: wrap;
+  row-gap: 2px;
 }
 
 /* Picking plays by dragging selects rows, not their text. */
@@ -3338,40 +3393,8 @@ body.tile-dragging * {
   letter-spacing: 0.04em;
 }
 
-/* Every letter, ranked by the chance it was kept: a bar for it, and a tick
-   where a random draw would be. */
-.letter-ranks .bar-col {
-  width: 80px;
-  min-width: 80px;
-}
-
-.odds-bar {
-  position: relative;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--control);
-}
-
-.odds-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 4px;
-  background: var(--muted);
-}
-
-.letter-ranks tr.odds-up .odds-fill {
-  background: var(--accent);
-}
-
-.odds-random {
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--text);
-}
-
+/* Every letter, ranked by the chance it was kept: those kept less often
+   than a random draw would be are dimmed. */
 .letter-ranks tr.odds-down td {
   color: var(--muted);
 }
@@ -4828,6 +4851,14 @@ input[type="color"].heat-end {
   gap: 10px;
 }
 
+/* Game ▸ Analyze…'s button for the games open in tabs. */
+.open-games {
+  width: 100%;
+}
+.open-games.picked {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .or-rule span {
   flex: 1;
   height: 1px;

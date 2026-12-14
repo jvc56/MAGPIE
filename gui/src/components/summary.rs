@@ -557,7 +557,7 @@ pub fn SummaryView() -> Element {
                                 };
                                 rsx! {
                                     tr {
-                                        key: "{game.path}",
+                                        key: "{game.key()}",
                                         class: if tab.is_some() { "openable" } else { "" },
                                         title: if tab.is_some() { "Open this game" } else { "" },
                                         onclick: move |_| {
@@ -610,7 +610,7 @@ pub fn SummaryView() -> Element {
                                     let class = grade.map(|grade| grade.class()).unwrap_or_default();
                                     rsx! {
                                         tr {
-                                            key: "{game.path}-{event}",
+                                            key: "{game.key()}-{event}",
                                             class: if tab.is_some() { "openable" } else { "" },
                                             title: if tab.is_some() { "Open the game at this turn" } else { "" },
                                             onclick: move |_| {
@@ -681,6 +681,7 @@ mod tests {
             players: [players[0].into(), players[1].into()],
             seats: [true, true],
             tab: None,
+            open: false,
             state: RunGameState::Done,
             report: Some(AnalysisReport {
                 version: 1,

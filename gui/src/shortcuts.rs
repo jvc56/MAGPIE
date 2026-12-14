@@ -25,7 +25,7 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 39] = [
+pub const BINDINGS: [Binding; 40] = [
     binding("newGame", "New game", "Ctrl+N"),
     binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
     binding("open", "Open a GCG", "Ctrl+O"),
@@ -87,6 +87,11 @@ pub const BINDINGS: [Binding; 39] = [
         "bonusDown",
         "Take a challenge bonus off the play selected",
         "Ctrl+Shift+Y",
+    ),
+    binding(
+        "analyzeGame",
+        "Analyze the game shown: each turn with no analysis kept, of the players Analyze… picked last",
+        "Ctrl+Shift+A",
     ),
     binding("drawRack", "Draw a random rack from the tiles not on the board", "Ctrl+R"),
     binding("shuffle", "Shuffle the rack", "Ctrl+J"),
@@ -394,6 +399,12 @@ impl AppState {
                 self.settings.write().step_panel_text(panel, step);
             }
             "quit" => crate::platform::quit(),
+            "analyzeGame" => {
+                if self.can_act() && !self.engine_busy() {
+                    self.select_tab(crate::state::Tab::History);
+                    self.analyze_game();
+                }
+            }
             "generate" => {
                 if self.can_act() && !self.engine_busy() {
                     self.generate();

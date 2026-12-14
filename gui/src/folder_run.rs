@@ -25,6 +25,20 @@ pub struct FolderChoice {
     /// The players' names as the games write them, with how many games
     /// each plays in, most first.
     pub names: Vec<(String, usize)>,
+    /// The games open in tabs, in their order, for a run over them instead
+    /// of files: each tab with its game's name.
+    pub tabs: Vec<(TabId, String)>,
+}
+
+impl FolderChoice {
+    /// How many games it has.
+    pub fn count(&self) -> usize {
+        if self.tabs.is_empty() {
+            self.files.len()
+        } else {
+            self.tabs.len()
+        }
+    }
 }
 
 /// How a game of a run stands.
@@ -51,8 +65,21 @@ pub struct RunGame {
     /// The players whose moves are analyzed.
     pub seats: [bool; 2],
     pub tab: Option<TabId>,
+    /// A game already open in its tab (`tab`), analyzed as it is there
+    /// rather than read from `path`, which is its file's if it has one.
+    pub open: bool,
     pub state: RunGameState,
     pub report: Option<AnalysisReport>,
+}
+
+impl RunGame {
+    /// What names it among the run's games.
+    pub fn key(&self) -> String {
+        match (self.open, self.tab) {
+            (true, Some(tab)) => format!("tab-{tab}"),
+            _ => self.path.clone(),
+        }
+    }
 }
 
 /// A folder's run, shown by its Summary tab.
@@ -152,8 +179,20 @@ pub fn games_choice(paths: &[String]) -> FolderChoice {
         names: player_names(&texts),
         files,
         folder,
+        tabs: Vec::new(),
     }
 }
+
+/// A game open in a tab, as `open_game` finds it.
+struct OpenGame {
+    gcg: String,
+    lexicon: String,
+    path: Option<String>,
+    record: Option<magpie_client::types::GameRecord>,
+}
+
+/// What the run over the games open in tabs is named after.
+pub const OPEN_GAMES: &str = "Open games";
 
 impl AppState {
     /// Game ▸ Analyze…: the dialog that takes games or a folder, dropped,
@@ -163,12 +202,68 @@ impl AppState {
             .set(Some(Dialog::AnalyzeFolder(FolderChoice::default())));
     }
 
+    /// The game open in tab `tab`, as it is now: its GCG, its lexicon, its
+    /// file's path, and its record when imported. A game against MAGPIE
+    /// still being played, or one with no moves, has none.
+    fn open_game(&self, tab: TabId) -> Option<OpenGame> {
+        let tabs = self.game_tabs.peek();
+        let game = if tabs.live == tab {
+            if self.session().is_some() {
+                return None;
+            }
+            let record = self.record.peek().clone()?;
+            OpenGame {
+                gcg: record.gcg.clone(),
+                lexicon: record.lexicon.clone(),
+                path: self.saved_path.peek().clone(),
+                record: Some(record),
+            }
+        } else {
+            match &tabs.get(tab)?.kind {
+                TabKind::Game(Some(snapshot)) if snapshot.play.is_none() => OpenGame {
+                    gcg: snapshot.gcg.clone(),
+                    lexicon: snapshot.lexicon.clone(),
+                    path: snapshot.saved_path.clone(),
+                    record: snapshot.record.clone(),
+                },
+                _ => return None,
+            }
+        };
+        crate::game_tabs::gcg_has_moves(&game.gcg).then_some(game)
+    }
+
+    /// The games open in tabs, for Game ▸ Analyze… to analyze them all.
+    pub fn open_games_choice(&self) -> FolderChoice {
+        let tab_ids: Vec<(TabId, String)> = self
+            .game_tabs
+            .peek()
+            .tabs
+            .iter()
+            .map(|tab| (tab.id, tab.label.clone()))
+            .collect();
+        let mut tabs = Vec::new();
+        let mut texts = Vec::new();
+        for (tab, label) in tab_ids {
+            if let Some(game) = self.open_game(tab) {
+                let name = game.path.as_deref().map_or(label, file_name);
+                tabs.push((tab, name));
+                texts.push(game.gcg);
+            }
+        }
+        FolderChoice {
+            folder: OPEN_GAMES.into(),
+            files: Vec::new(),
+            names: player_names(&texts),
+            tabs,
+        }
+    }
+
     /// Starts a run over `choice`'s games for `player` (`None`: both of
     /// each game), its Summary tab shown until a game is analyzed, which
     /// shows instead.
     pub fn start_folder_run(mut self, choice: FolderChoice, player: Option<String>) {
         // Several games get a Summary tab; one is just its own tab.
-        let summary = choice.files.len() > 1;
+        let summary = choice.count() > 1;
         let (run, tab) = {
             let mut tabs = self.game_tabs.write();
             let run = tabs.take_id();
@@ -185,19 +280,37 @@ impl AppState {
             }
             (run, tab)
         };
-        let games = choice
-            .files
-            .iter()
-            .map(|path| RunGame {
-                path: path.clone(),
-                name: file_name(path),
-                players: [String::new(), String::new()],
-                seats: [false, false],
-                tab: None,
-                state: RunGameState::Waiting,
-                report: None,
-            })
-            .collect();
+        let games = if choice.tabs.is_empty() {
+            choice
+                .files
+                .iter()
+                .map(|path| RunGame {
+                    path: path.clone(),
+                    name: file_name(path),
+                    players: [String::new(), String::new()],
+                    seats: [false, false],
+                    tab: None,
+                    open: false,
+                    state: RunGameState::Waiting,
+                    report: None,
+                })
+                .collect()
+        } else {
+            choice
+                .tabs
+                .iter()
+                .map(|(tab, name)| RunGame {
+                    path: String::new(),
+                    name: name.clone(),
+                    players: [String::new(), String::new()],
+                    seats: [false, false],
+                    tab: Some(*tab),
+                    open: true,
+                    state: RunGameState::Waiting,
+                    report: None,
+                })
+                .collect()
+        };
         self.folder_runs.write().push(FolderRun {
             id: run,
             tab,
@@ -295,6 +408,22 @@ impl AppState {
             if !self.run_goes_on(run) {
                 break;
             }
+            if game.open {
+                if !self
+                    .run_open_game(
+                        run,
+                        index,
+                        game,
+                        first.tab,
+                        first.player.as_deref(),
+                        &fingerprint,
+                    )
+                    .await
+                {
+                    break;
+                }
+                continue;
+            }
             let Some(text) = crate::platform::read_file(&game.path) else {
                 self.update_run_game(run, index, |each| {
                     each.state = RunGameState::Failed("Couldn't read the file".into());
@@ -336,37 +465,12 @@ impl AppState {
             };
             let tab = self.add_run_tab(run, &game.path, &text, &lexicon, Some(record.clone()));
             self.update_run_game(run, index, |each| each.tab = Some(tab));
-            // The game analyzed shows, unless the user went to a tab of
-            // another's.
-            let shown = self.game_tabs.peek().shown;
-            let following = first.tab.is_none()
-                || self
-                    .game_tabs
-                    .peek()
-                    .get(shown)
-                    .is_some_and(|each| each.group == Some(run));
-            if following && shown != tab && self.can_change_tabs() {
-                self.switch_tab(tab);
-            }
-            // One analysis runs at a time: wait for an Analyze game of the
-            // user's own to finish.
-            while self.review.peek().is_some() && self.run_goes_on(run) {
-                crate::platform::sleep_ms(500).await;
-            }
-            if !self.run_goes_on(run) {
-                self.update_run_game(run, index, |each| each.state = RunGameState::Waiting);
+            if !self
+                .analyze_run_game(run, index, tab, first.tab, record, seats, Some(&game.path))
+                .await
+            {
                 break;
             }
-            let result = self.review_record(tab, record.clone(), seats).await;
-            let report = read_report(Some(&game.path), &record.gcg);
-            self.update_run_game(run, index, |each| {
-                each.state = match result {
-                    Some((true, _)) => RunGameState::Done,
-                    Some((false, _)) => RunGameState::Waiting,
-                    None => RunGameState::Failed("The engine isn't ready".into()),
-                };
-                each.report = report;
-            });
         }
         self.update_run(run, |each| each.running = false);
         let finished = self
@@ -382,6 +486,137 @@ impl AppState {
         } else if finished == total {
             self.note("Analysis complete: every turn is graded.");
         }
+    }
+
+    /// Shows a run's game `tab` as it is analyzed, unless the user went to a
+    /// tab of another's, then analyzes it, once the user's own Analyze game
+    /// is done. Returns whether the run goes on.
+    #[allow(clippy::too_many_arguments)]
+    async fn analyze_run_game(
+        self,
+        run: RunId,
+        index: usize,
+        tab: TabId,
+        summary: Option<TabId>,
+        record: magpie_client::types::GameRecord,
+        seats: [bool; 2],
+        path: Option<&str>,
+    ) -> bool {
+        let shown = self.game_tabs.peek().shown;
+        let run_tabs: Vec<TabId> = self
+            .folder_run(run)
+            .map(|each| each.games.iter().filter_map(|game| game.tab).collect())
+            .unwrap_or_default();
+        let following = summary.is_none()
+            || run_tabs.contains(&shown)
+            || self
+                .game_tabs
+                .peek()
+                .get(shown)
+                .is_some_and(|each| each.group == Some(run));
+        if following && shown != tab && self.can_change_tabs() {
+            self.switch_tab(tab);
+        }
+        // One analysis runs at a time: wait for an Analyze game of the
+        // user's own to finish.
+        while self.review.peek().is_some() && self.run_goes_on(run) {
+            crate::platform::sleep_ms(500).await;
+        }
+        if !self.run_goes_on(run) {
+            self.update_run_game(run, index, |each| each.state = RunGameState::Waiting);
+            return false;
+        }
+        let result = self.review_record(tab, record.clone(), seats).await;
+        let report = read_report(path, &record.gcg);
+        self.update_run_game(run, index, |each| {
+            each.state = match result {
+                Some((true, _)) => RunGameState::Done,
+                Some((false, _)) => RunGameState::Waiting,
+                None => RunGameState::Failed("The engine isn't ready".into()),
+            };
+            each.report = report;
+        });
+        true
+    }
+
+    /// Analyzes a run's game open in its tab, as it is there now. Returns
+    /// whether the run goes on.
+    async fn run_open_game(
+        mut self,
+        run: RunId,
+        index: usize,
+        game: &RunGame,
+        summary: Option<TabId>,
+        player: Option<&str>,
+        fingerprint: &str,
+    ) -> bool {
+        let Some(tab) = game.tab else { return true };
+        let Some(open) = self.open_game(tab) else {
+            self.update_run_game(run, index, |each| {
+                each.state =
+                    RunGameState::Failed("Its tab was closed, or its game has no moves".into());
+            });
+            return true;
+        };
+        let players = gcg_players(&open.gcg);
+        let seats = seats_of(&players, player);
+        self.update_run_game(run, index, |each| {
+            each.players = players.clone();
+            each.seats = seats;
+            each.path = open.path.clone().unwrap_or_default();
+        });
+        if seats == [false, false] {
+            self.update_run_game(run, index, |each| each.state = RunGameState::Skipped);
+            return true;
+        }
+        if let Some(report) = read_report(open.path.as_deref(), &open.gcg)
+            .filter(|report| report.reusable(fingerprint, seats))
+        {
+            self.update_run_game(run, index, |each| {
+                each.report = Some(report);
+                each.state = RunGameState::Reused;
+            });
+            return true;
+        }
+        let Some(engine) = self.engine() else {
+            return false;
+        };
+        self.update_run_game(run, index, |each| each.state = RunGameState::Running);
+        let record = match open.record {
+            Some(record) => record,
+            None => match engine.import_gcg(&open.gcg, &open.lexicon, None).await {
+                Ok(record) => {
+                    // The tab keeps the game imported, as showing it would.
+                    let mut tabs = self.game_tabs.write();
+                    if let Some(GameTab {
+                        kind: TabKind::Game(Some(snapshot)),
+                        ..
+                    }) = tabs.tabs.iter_mut().find(|each| each.id == tab)
+                    {
+                        if snapshot.gcg == open.gcg {
+                            snapshot.record = Some(record.clone());
+                        }
+                    }
+                    record
+                }
+                Err(error) => {
+                    self.update_run_game(run, index, |each| {
+                        each.state = RunGameState::Failed(error.to_string());
+                    });
+                    return true;
+                }
+            },
+        };
+        self.analyze_run_game(
+            run,
+            index,
+            tab,
+            summary,
+            record,
+            seats,
+            open.path.as_deref(),
+        )
+        .await
     }
 
     /// Adds a tab for a run's game, after the run's other tabs: imported

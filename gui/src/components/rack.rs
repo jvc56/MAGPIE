@@ -174,9 +174,25 @@ fn RackBar() -> Element {
                             onblur: move |_| typing.set(false),
                             // Left and right go to the event before and the next
                             // (the rack bar's handler).
+                            // Down goes to the first play of the Engine tab shown,
+                            // as from its title.
                             onkeydown: move |event| {
+                                let modifiers = event.modifiers();
                                 if event.key() == Key::Escape {
                                     typing.set(false);
+                                } else if event.key() == Key::ArrowDown
+                                    && !modifiers.shift()
+                                    && !modifiers.ctrl()
+                                    && !modifiers.alt()
+                                    && !modifiers.meta()
+                                {
+                                    event.prevent_default();
+                                    event.stop_propagation();
+                                    state.select_tab(crate::state::Tab::Engine);
+                                    document::eval(&format!(
+                                        "requestAnimationFrame(() => {{ {} }});",
+                                        crate::components::analysis::FIRST_PLAY
+                                    ));
                                 }
                             },
                             // Only the distribution's letters and the blank (? or

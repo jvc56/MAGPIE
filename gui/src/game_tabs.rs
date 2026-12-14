@@ -197,6 +197,11 @@ fn tab_hover(path: Option<&str>, lexicon: &str, cursor: usize, events: usize) ->
     format!("{file}\n{lexicon} · turn {} of {}", cursor + 1, events + 1)
 }
 
+/// Whether a GCG has a move (a `>` line).
+pub fn gcg_has_moves(gcg: &str) -> bool {
+    gcg.lines().any(|line| line.starts_with('>'))
+}
+
 /// The players a GCG names (`#player1 nick Full Name`), for a tab's label
 /// before its game is imported again.
 pub fn gcg_players(gcg: &str) -> [String; 2] {

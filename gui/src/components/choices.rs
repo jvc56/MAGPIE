@@ -48,13 +48,18 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     });
     // Whose turn each ply is, for its heading's color: the opponent's first.
     let mover = state.position().map_or(0, |position| position.on_turn);
-    let line_cols = choices
-        .iter()
-        .filter_map(|choice| choice.endgame.as_ref())
-        .map(|endgame| line_cells(endgame).len())
-        .max()
-        .unwrap_or(0)
-        .max(1);
+    // None with the Line column off (Settings ▸ Endgame).
+    let line_cols = if settings.show_endgame_line {
+        choices
+            .iter()
+            .filter_map(|choice| choice.endgame.as_ref())
+            .map(|endgame| line_cells(endgame).len())
+            .max()
+            .unwrap_or(0)
+            .max(1)
+    } else {
+        0
+    };
     // While the solve after the best line goes on: how many lines it solved.
     let listed_lines = choices
         .iter()
@@ -215,7 +220,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     };
     // How far the analysis is toward its limit, for the strip to fill: the
     // time limit's share or the iteration limit's, whichever is further;
-    // with neither, a sweep while it runs.
+    // with neither, a plain strip with an accent edge while it runs.
     let clock = if sim.elapsed > 0.0 {
         sim.elapsed
     } else {
@@ -235,73 +240,77 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else if share.is_some() {
         "filling"
     } else {
-        "sweeping"
+        "unbounded"
     };
     let meter_share = if sim.running {
         share.map(|share| (share * 100.0).clamp(0.0, 100.0))
     } else {
         None
     };
+    // What the strip says it is doing, and in a narrow panel, in short.
+    let (status_title, status_short) = if sim.from_book && !sim.running {
+        ("From the opening book".to_string(), "Book".to_string())
+    } else if sim.running && sim.paused && sim.pause_settled {
+        ("Paused".to_string(), "Paused".to_string())
+    } else if sim.running && sim.paused {
+        ("Pausing…".to_string(), "Pausing…".to_string())
+    } else if sim.running {
+        let (long, short) = match sim.kind {
+            AnalysisKind::Endgame if sim.searched_out => ("Solving the other lines…", "Endgame"),
+            AnalysisKind::Endgame => ("Solving the endgame…", "Endgame"),
+            AnalysisKind::Peg => ("Solving the PEG…", "PEG"),
+            AnalysisKind::Infer => ("Inferring…", "Infer"),
+            AnalysisKind::Sim if inferring_first => ("Simulating: inferring first…", "Inferring"),
+            AnalysisKind::Sim => ("Simulating…", "Sim"),
+        };
+        (long.to_string(), short.to_string())
+    } else {
+        let ended = sim.ended.clone().unwrap_or_default();
+        (ended.clone(), ended)
+    };
+    // Its figures, each in a chip (F3): the iterations shortened, exact on
+    // hover, and a sim's speed.
+    let status_chips = status_chips(
+        &sim,
+        &sim_plies,
+        &lines_progress,
+        endgame_clock,
+        inferring_first,
+    );
     let status_strip = rsx! {
         // The analysis's status on one line under the results, a strip that
         // is its own progress meter (B5): it fills toward the time or
-        // iteration limit, is striped with none, and fills green once done; a
+        // iteration limit, has an accent edge with none (A1), and fills
+        // green once done; a
         // dot, what it is doing, its figures, and Pause and Stop as icons.
         if sim_shown {
             div { class: "sim-status meter-strip {meter_state}", role: "status",
                 if let Some(share) = meter_share {
                     span { class: "meter-fill", style: "--meter-share: {share:.1}%;", "aria-hidden": "true" }
-                } else if meter_state == "sweeping" {
-                    span { class: "meter-sweep", "aria-hidden": "true" }
                 }
                 span { class: "status-dot {dot}", "aria-hidden": "true" }
                 span { class: "status-title strong",
-                    if sim.from_book && !sim.running {
-                        "From the opening book"
-                    } else if sim.running && sim.paused && sim.pause_settled {
-                        "Paused"
-                    } else if sim.running && sim.paused {
-                        "Pausing…"
-                    } else if sim.running {
-                        match sim.kind {
-                            AnalysisKind::Endgame if sim.searched_out => "Solving the other lines…",
-                            AnalysisKind::Endgame => "Solving the endgame…",
-                            AnalysisKind::Peg => "Solving the PEG…",
-                            AnalysisKind::Infer => "Inferring…",
-                            AnalysisKind::Sim if inferring_first => "Simulating: inferring first…",
-                            AnalysisKind::Sim => "Simulating…",
-                        }
-                    } else {
-                        "{sim.ended.clone().unwrap_or_default()}"
-                    }
+                    span { class: "title-long", "{status_title}" }
+                    span { class: "title-short", "aria-hidden": "true", "{status_short}" }
                 }
-                span { class: "status-stats muted small",
-                    if sim.kind == AnalysisKind::Infer {
-                        "{sim.seconds:.1} s"
-                    } else if sim.kind == AnalysisKind::Peg {
-                        if sim.searched_out {
-                            "Solved · {sim.seconds:.1} s"
-                        } else if sim.stage <= 0 {
-                            "Ranking the plays · {sim.seconds:.1} s"
-                        } else {
-                            "Stage {sim.stage} · {sim.depth} moves deep · {sim.completed} of {sim.total} plays · {sim.seconds:.1} s"
+                if sim.from_book && !sim.running {
+                    span { class: "status-stats muted small", "Results from simulations made ahead of time" }
+                } else {
+                    span { class: "status-stats small",
+                        for (index, chip) in status_chips.iter().enumerate() {
+                            span { key: "{index}", class: "stat-chip", title: "{chip.title}",
+                                if !chip.lead.is_empty() {
+                                    span { class: "chip-unit", "{chip.lead}" }
+                                }
+                                if !chip.value.is_empty() {
+                                    b { "{chip.value}" }
+                                }
+                                if !chip.unit.is_empty() {
+                                    span { class: "chip-unit unit-long", "{chip.unit}" }
+                                    span { class: "chip-unit unit-short", "aria-hidden": "true", "{chip.short_unit}" }
+                                }
+                            }
                         }
-                    } else if sim.kind == AnalysisKind::Endgame {
-                        if sim.searched_out && sim.running {
-                            "Best line in {sim.seconds:.1} s · {lines_progress} · {sim.elapsed:.0} s"
-                        } else if sim.searched_out {
-                            "Searched to the end · {endgame_clock:.1} s"
-                        } else if sim.depth > 0 {
-                            "{sim.depth} depth · {endgame_clock:.1} s"
-                        } else {
-                            "Starting · {endgame_clock:.1} s"
-                        }
-                    } else if sim.from_book {
-                        "Results from simulations made ahead of time"
-                    } else if inferring_first {
-                        "{sim.seconds:.1} s"
-                    } else {
-                        "{sim_plies} · {sim.iterations} iterations · {sim.seconds:.1} s"
                     }
                 }
                 if sim.from_book && !sim.running && sim.kind == AnalysisKind::Sim {
@@ -434,7 +443,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 th { class: "num", title: "The spread for the player to move at the end of the line", "Spread" }
                                 th { class: "num", title: "The points of spread the player to move gains by the end of the line", "Value" }
                                 th { class: "num", title: "How many moves deep the search that valued the line went", "Depth" }
-                                th { colspan: "{line_cols}", title: "The best replies, one move a column", "Line" }
+                                if line_cols > 0 {
+                                    th { colspan: "{line_cols}", title: "The best replies, one move a column", "Line" }
+                                }
                             } else if threats_tab {
                                 th { class: "num col-score", "Score" }
                             } else {
@@ -752,7 +763,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             td { class: "wtl mono", "{peg.record}" }
                                         } else if let Some(endgame) = &choice.endgame {
                                             {
-                                                let cells = line_cells(endgame);
+                                                let cells = if line_cols > 0 { line_cells(endgame) } else { Vec::new() };
                                                 let padding = line_cols.saturating_sub(cells.len());
                                                 rsx! {
                                                     td {
@@ -1009,6 +1020,116 @@ fn step_to_play(state: AppState, index: usize) {
     document::eval(&format!(
         "requestAnimationFrame(() => {{ const row = document.getElementById('choice-{index}'); if (row) {{ row.focus({{preventScroll: true}}); row.scrollIntoView({{block: 'nearest'}}); }} }});"
     ));
+}
+
+/// A figure of the status strip, in its chip: a word before it, the
+/// number, and its unit (shorter in a narrow panel).
+struct StatChip {
+    lead: &'static str,
+    value: String,
+    unit: &'static str,
+    short_unit: &'static str,
+    title: String,
+}
+
+impl StatChip {
+    fn new(value: String, unit: &'static str, short_unit: &'static str) -> StatChip {
+        StatChip {
+            lead: "",
+            value,
+            unit,
+            short_unit,
+            title: String::new(),
+        }
+    }
+
+    /// Words alone, with no number.
+    fn words(text: &'static str) -> StatChip {
+        StatChip {
+            lead: text,
+            ..StatChip::new(String::new(), "", "")
+        }
+    }
+
+    fn seconds(seconds: f64) -> StatChip {
+        StatChip::new(format!("{seconds:.1}"), "s", "s")
+    }
+}
+
+/// The status strip's figures for the analysis `sim` shows.
+fn status_chips(
+    sim: &crate::state::SimStatus,
+    sim_plies: &str,
+    lines_progress: &str,
+    endgame_clock: f64,
+    inferring_first: bool,
+) -> Vec<StatChip> {
+    match sim.kind {
+        AnalysisKind::Infer => vec![StatChip::seconds(sim.seconds)],
+        AnalysisKind::Peg if sim.searched_out => {
+            vec![StatChip::words("Solved"), StatChip::seconds(sim.seconds)]
+        }
+        AnalysisKind::Peg if sim.stage <= 0 => vec![
+            StatChip::words("Ranking the plays"),
+            StatChip::seconds(sim.seconds),
+        ],
+        AnalysisKind::Peg => vec![
+            StatChip {
+                lead: "stage",
+                ..StatChip::new(sim.stage.to_string(), "", "")
+            },
+            StatChip::new(sim.depth.to_string(), "deep", "dp"),
+            StatChip::new(format!("{} of {}", sim.completed, sim.total), "plays", "pl"),
+            StatChip::seconds(sim.seconds),
+        ],
+        AnalysisKind::Endgame if sim.searched_out && sim.running => vec![
+            StatChip {
+                lead: "best line in",
+                ..StatChip::seconds(sim.seconds)
+            },
+            StatChip {
+                title: lines_progress.to_string(),
+                ..StatChip::new(lines_progress.to_string(), "", "")
+            },
+            StatChip::new(format!("{:.0}", sim.elapsed), "s", "s"),
+        ],
+        AnalysisKind::Endgame if sim.searched_out => vec![
+            StatChip::words("Searched to the end"),
+            StatChip::seconds(endgame_clock),
+        ],
+        AnalysisKind::Endgame if sim.depth > 0 => vec![
+            StatChip::new(sim.depth.to_string(), "depth", "dp"),
+            StatChip::seconds(endgame_clock),
+        ],
+        AnalysisKind::Endgame => vec![
+            StatChip::words("Starting"),
+            StatChip::seconds(endgame_clock),
+        ],
+        AnalysisKind::Sim if inferring_first => vec![StatChip::seconds(sim.seconds)],
+        AnalysisKind::Sim => {
+            let (plies, _) = sim_plies.split_once(' ').unwrap_or((sim_plies, ""));
+            let mut chips = vec![
+                StatChip::new(
+                    plies.to_string(),
+                    if plies == "1" { "ply" } else { "plies" },
+                    "pl",
+                ),
+                StatChip {
+                    title: format!("{} iterations", sim.iterations),
+                    ..StatChip::new(short_count(sim.iterations), "it", "it")
+                },
+                StatChip::seconds(sim.seconds),
+            ];
+            if sim.seconds >= 0.5 && sim.iterations > 0 {
+                let rate = (sim.iterations as f64 / sim.seconds).round() as u64;
+                chips.push(StatChip {
+                    title: format!("{rate} iterations a second"),
+                    ..StatChip::new(short_count(rate), "/s", "/s")
+                });
+            }
+            chips
+        }
+    }
 }
 
 fn short_count(count: u64) -> String {
@@ -1278,7 +1399,9 @@ fn EndgameStepRows(
                             td { class: "num", "{signed(start_spread + after_move)}" }
                             td { class: "num", "{signed(after_move)}" }
                             td {}
-                            td { colspan: "{line_cols}" }
+                            if line_cols > 0 {
+                                td { colspan: "{line_cols}" }
+                            }
                         }
                     }
                     if let Some(left) = left {
@@ -1297,7 +1420,9 @@ fn EndgameStepRows(
                             td { class: "num", "{signed(start_spread + spreads[step_index])}" }
                             td { class: "num", "{signed(spreads[step_index])}" }
                             td {}
-                            td { colspan: "{line_cols}" }
+                            if line_cols > 0 {
+                                td { colspan: "{line_cols}" }
+                            }
                         }
                     }
                 }
@@ -1419,7 +1544,6 @@ fn InferenceView(inference: Inference) -> Element {
                                 tr {
                                     SortHeader { label: "Letter", column: InferSort::Letter, sort: infer_sort, class: "", title: "" }
                                     SortHeader { label: "Kept", column: InferSort::Kept, sort: infer_sort, class: "num", title: "The chance they kept at least one, given the play", high_first: true }
-                                    th { class: "bar-col", "aria-hidden": "true" }
                                     SortHeader { label: "At random", column: InferSort::Random, sort: infer_sort, class: "num", title: "The same chance for a random draw", high_first: true }
                                     SortHeader { label: "Diff", column: InferSort::Diff, sort: infer_sort, class: "num", title: "Kept less At random: how much likelier they kept one than a random draw would", high_first: true }
                                 }
@@ -1431,12 +1555,6 @@ fn InferenceView(inference: Inference) -> Element {
                                         class: if odds.pct > odds.random_pct + 5.0 { "odds-up" } else if odds.pct + 5.0 < odds.random_pct { "odds-down" } else { "" },
                                         td { class: "mono strong", "{odds.letter}" }
                                         td { class: "num", "{odds.pct:.0}%" }
-                                        td { class: "bar-col", "aria-hidden": "true",
-                                            div { class: "odds-bar",
-                                                span { class: "odds-fill", style: "width: {odds.pct.clamp(0.0, 100.0):.1}%;" }
-                                                span { class: "odds-random", style: "left: {odds.random_pct.clamp(0.0, 100.0):.1}%;" }
-                                            }
-                                        }
                                         td { class: "num muted", "{odds.random_pct:.0}%" }
                                         td { class: "num", "{odds.pct - odds.random_pct:+.0}" }
                                     }

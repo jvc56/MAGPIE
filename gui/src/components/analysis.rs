@@ -15,7 +15,7 @@ use dioxus::prelude::*;
 /// ↓ from a tab's title: the tab's list of plays takes the keyboard and
 /// its own ↓, which goes to its first play; a tab without one (Infer) gives
 /// the keyboard to the first thing in it that takes it.
-const FIRST_PLAY: &str = r#"
+pub(crate) const FIRST_PLAY: &str = r#"
 const table = document.getElementById('choices-table');
 if (table) {
   table.focus({preventScroll: true});

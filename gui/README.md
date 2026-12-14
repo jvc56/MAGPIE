@@ -28,8 +28,10 @@ and a fast scroll went on crawling after the wheel stopped.
 The panels start, from the left, as the scores over the history, the
 engine, the board over the rack, and the unseen tiles over the note. They
 can be dragged by the grip in their corner (⠿) to another place and resized
-by the dividers between them; Settings ▸ Appearance ▸ Reset layout puts them
-back. Until a divider between columns is dragged, the
+by the dividers between them (the rack's panel stays as tall as the rack
+and its arrows, whatever its divider is dragged to); Settings ▸ Appearance ▸
+Reset layout puts them back, and Settings ▸ Appearance ▸ Notes puts the
+Notes panel under the unseen tiles or under the history, or hides it. Until a divider between columns is dragged, the
 columns follow the window: the board's column is as wide as the board is
 tall, so the board is as big as the window's height lets it be, and the
 other columns share the rest. A tab (History or Engine) is dragged
@@ -82,7 +84,9 @@ solve, and Ctrl+L an inference, each going to its tab as clicking it does
 or resumes it, and with Shift (Ctrl+Shift+M, Ctrl+Shift+E, Ctrl+Shift+L)
 starts it anew. Ctrl+Y adds +5 to the challenge bonus of the play selected
 (the history's play at the cursor with the History tab shown, else the one
-play selected in Moves) and Ctrl+Shift+Y takes 5 off; Ctrl+1 to Ctrl+5 show the Moves, Sim,
+play selected in Moves) and Ctrl+Shift+Y takes 5 off; Ctrl+Shift+A
+analyzes the game shown, as Analyze… does, for the players it was last
+asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
 Infer, Threats and Endgame or PEG tabs; Ctrl+, opens Settings and Ctrl+/
 the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
@@ -138,7 +142,8 @@ leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
 every mistake is just ? a mistake. A turn whose best move was a bingo
 when the move played was no bingo at all is a missed bingo, with a purple
 MB after its mark. Pointing at a mark says what was lost
-and the best move. In the history's foot, under their column, each player
+and the best move. Once Analyze game has graded the game (or a report of
+it was read), in the history's foot, under their column, each player
 has their accuracy (the mean win % kept a turn), how many of each mark
 their moves have, their missed bingos (MB), and their mistake index (0.2 a small mistake, 0.5 a
 medium one, 1 a large one), and under those, what their moves lost in all, as the command line's
@@ -177,8 +182,10 @@ the others' are read back from disk as their turns are shown, a sim's best
 
 Game ▸ Analyze… (desktop) analyzes GCG files, or every GCG in a folder, one
 game at a time, as Analyze game does. Its dialog takes GCG files or a
-folder dropped on its drop zone or chosen from it, or a path typed (Enter)
-or chosen with Choose a folder…, and lists the players the games name, with
+folder dropped on its drop zone or chosen from it, a path typed (Enter)
+or chosen with Choose a folder…, or All games open in tabs, which analyzes
+each tab's game as it is there, saved or not (a game against MAGPIE still
+being played, and a game with no moves, are left out), and lists the players the games name, with
 how many games each is in: Both analyzes both players of each game; a name
 analyzes that player's moves only, skipping the games they aren't in. One
 game opens in a tab of its own; several open in tabs grouped under the
@@ -217,7 +224,8 @@ is over. Moves lists the best plays, as
 many as Plays says for the tiles in the bag (Settings ▸ Move generation
 has a stage for each bag size, 100 plays while the bag holds 50 tiles or
 more and 300 after, at first; settings saved with the old default, 300
-then 100 from 43 tiles, move to it; Add a stage adds one), ranked in the # column, with the Move box and Add Move
+then 100 from 43 tiles, or with 300 then 100 (or 100 at both) from 50
+tiles, move to it; Add a stage adds one), ranked in the # column, with the Move box and Add Move
 at its foot: Add Move, or Enter in the Move box or after putting a play on
 the board, puts the move in the list (at its rank, if the list didn't have
 it) and selects it; only Ctrl+Enter commits it. A phony can be added
@@ -285,7 +293,8 @@ under the plays in the history. In the history, ↓ or → goes
 to the next move and ↑ or ← to the one before; in the box the rack is
 typed in, ← and → do the same. The box takes at most 7 tiles (a bracketed
 tile counts as one), only the lexicon's letters and ? or . for a blank,
-and a blank on the rack is an empty tile. A tile with none left unseen
+and a blank on the rack is an empty tile. ↓ in the box goes to the first
+play of the Engine tab shown, as from the tab's name. A tile with none left unseen
 isn't taken: the rack stays as it was, and a note says which letter ran
 out. After a new game or a move the
 keyboard goes to the box, when the rack is still to be typed. Clicking a
@@ -301,9 +310,10 @@ vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
 while the game has moves not yet saved. In the History
 tab, right-clicking a play opens its challenge bonus alone, − +5 + in a
 pill at the pointer, which stays open while it steps; a click elsewhere or
-Esc closes it, and − and + on the turn shown do the same. A play's +5
-badge goes on a line of its own, its row growing, when the row is too
-narrow for it, in the history and the move list alike. The challenge rule is the default for
+Esc closes it, and − and + on the turn shown do the same. In the history a
+play's +5 badge goes on a line of its own, its row growing, when the row
+is too narrow for it; in the plays' tables it stays beside the play, the
+column widening. The challenge rule is the default for
 the lexicon unless one is picked (New game, or Settings ▸ History): double
 challenge for NWL and TWL, the challenge bonus for the rest; void is the
 other choice. A bonus of 0 leaves plays without one. Under double challenge there is no bonus: the chip beside a play
@@ -340,8 +350,8 @@ before solving; a dot between it and the play marks the move played. Each
 line gives its first move's score, the spread at the end of the line and
 the value (the spread the player to move gains), both for the player to
 move; the depth of the search that valued it, which grows as the search
-goes deeper; then the line's moves a column each, and the rack points of
-whoever goes out. Choosing a play opens its line under it, a row a move
+goes deeper; with Settings ▸ Endgame ▸ Line column on (off at first), then
+the line's moves a column each, and the rack points of whoever goes out. Choosing a play opens its line under it, a row a move
 with its score, the spread after it and the value through it, and a row
 for the tiles left on the rack of whoever didn't go out, with the points
 they give and the line's final spread and value; several can be open at
@@ -353,8 +363,12 @@ status line counts them. Its time leaves out the time paused. In Sim,
 Endgame, PEG and Infer the status line is a strip under the plays (and
 under the selected plays' bar, when plays are selected) that is its own progress
 meter: it fills toward the time limit, or a sim's iteration limit, a step
-at each redraw, is striped while an analysis with no limit runs, and turns
-green once it ends, with Pause and Stop, or Rerun, at its right. Nothing in
+at each redraw, stays plain with an accent edge at its left while an
+analysis with no limit runs, and turns green once it ends, with Pause and
+Stop, or Rerun, at its right. Its figures are chips, the number bright and
+the unit muted: a sim's plies, its iterations shortened (163k; the exact
+count on pointing at it), its time and its speed (iterations a second); in
+a narrow Engine panel the title and units are shortened too (Sim, 5 pl). Nothing in
 the window moves on its own while an analysis runs (no sweeps or
 spinners): on Linux every frame of an animation repaints the whole window,
 which made the window slow to answer. The PEG tab
@@ -381,7 +395,7 @@ under it), and a shown bonus label stays as it is, in black or white to
 read on it. Ply says which turn after the
 play (1, the reply), and Bingos counts only bingos. Its settings pick the
 ramp's two colors (Settings ▸ Appearance ▸ Colors has them too) and give
-the hottest square's share of the rollouts. The Infer tab's Letters kept table has a Diff column, the chance kept less a
+the hottest square's share of the rollouts. The Infer tab's Letters kept table gives each letter the chance it was kept, the chance for a random draw, and a Diff column, the chance kept less a
 random draw's, and its headings sort it by their column; choosing the
 column sorted by turns its order around. The Threats tab lists the
 opponent's highest-scoring plays from the tiles the player to move can't
@@ -416,8 +430,7 @@ to move. Each has Default, and Default colors puts them all back. The
 unseen tiles list the letters in order, then the blanks (or the blanks
 first, with Blanks first in the unseen tiles), in a font of your choice. A finished game lights the winner's score box, with Winner
 in its corner, and dims the loser's, with Lost by and the spread there (a
-tie lights both). The note under
-the history grows upward: drag the grip along its top edge.
+tie lights both).
 
 On desktop, Game ▸ Follow Woogles game… follows a woogles.io game, from its
 link or from the lobby's list (the highest combined rating first), turn by turn. The Live chip at the left of the status bar

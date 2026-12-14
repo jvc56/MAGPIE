@@ -649,6 +649,9 @@ pub struct Settings {
     /// and bingo chance of whoever moves then (0: none). Saved settings from
     /// when this was on or off read as 2 or 0.
     pub show_iterations: bool,
+    /// Whether an endgame's table has the Line column, each line's moves
+    /// in columns; off, clicking a play shows its line under it.
+    pub show_endgame_line: bool,
     #[serde(deserialize_with = "plies_shown")]
     pub show_plies: u32,
     /// Whether a sim's plies show under the play shown, on clicking it,
@@ -741,7 +744,7 @@ impl Default for RlamcLevel {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 11;
+pub const SETTINGS_VERSION: u32 = 12;
 
 impl Settings {
     /// Settings saved by an older version, brought up to date: version 1
@@ -819,6 +822,11 @@ impl Settings {
             if self.sim_to_iterations == 1000 {
                 self.sim_to_iterations = DEFAULT_SIM_TO;
             }
+        }
+        // Stages left the wrong way round (300 plays from 50 tiles, then
+        // 100), or half put right (100 at both), take the default.
+        if self.version < 12 && backwards_play_stages().contains(&self.play_stages) {
+            self.play_stages = default_play_stages();
         }
         self.version = SETTINGS_VERSION;
         self
@@ -998,6 +1006,7 @@ impl Default for Settings {
             sim_lamc: false,
             sim_cutoff: 0.005,
             show_iterations: true,
+            show_endgame_line: false,
             show_plies: 2,
             plies_on_click: false,
             sim_to_iterations: DEFAULT_SIM_TO,
@@ -1156,6 +1165,24 @@ fn old_play_stages() -> Vec<PlayStage> {
         },
         PlayStage { bag: 0, plays: 100 },
     ]
+}
+
+/// Stages saved the wrong way round from 50 tiles, which version 12 puts
+/// right.
+fn backwards_play_stages() -> [Vec<PlayStage>; 2] {
+    let stages = |early, late| {
+        vec![
+            PlayStage {
+                bag: LATE_BAG,
+                plays: early,
+            },
+            PlayStage {
+                bag: 0,
+                plays: late,
+            },
+        ]
+    };
+    [stages(300, 100), stages(100, 100)]
 }
 
 /// Sim to's step at first: the iterations a play Sim to sims selected
@@ -1895,6 +1922,13 @@ impl AppState {
         self.start_owners.set(None);
         self.saved_path.set(None);
         self.report_grades.write().clear();
+        // Analyze game's marks were the last game's, unless it is analyzing
+        // this one (a live game followed).
+        if !self.reviewing_live()
+            && self.game_analysis.peek().tab == Some(self.game_tabs.peek().live)
+        {
+            self.game_analysis.set(Default::default());
+        }
         self.set_record(record, cursor);
         let shown = self.record.peek().clone();
         self.saved_game.set(shown);
@@ -3640,6 +3674,20 @@ mod tests {
             (old.play_stages, old.sim_to_iterations),
             (default_play_stages(), DEFAULT_SIM_TO)
         );
+        // Version 12: stages the wrong way round take the default.
+        for stages in [
+            r#"[{"bag": 50, "plays": 300}, {"bag": 0, "plays": 100}]"#,
+            r#"[{"bag": 50, "plays": 100}, {"bag": 0, "plays": 100}]"#,
+        ] {
+            let old: Settings =
+                serde_json::from_str(&format!(r#"{{"version": 11, "playStages": {stages}}}"#))
+                    .unwrap();
+            let old = old.upgraded();
+            assert_eq!(
+                (old.plays_for(Some(80)), old.plays_for(Some(20))),
+                (100, 300)
+            );
+        }
         let chosen: Settings = serde_json::from_str(
             r#"{"version": 10, "playStages": [{"bag": 0, "plays": 40}], "simToIterations": 500}"#,
         )

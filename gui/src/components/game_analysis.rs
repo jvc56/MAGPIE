@@ -186,7 +186,8 @@ pub fn AnalysisBar() -> Element {
     }
 }
 
-/// The history's foot, once a turn is graded: under each player's column,
+/// The history's foot, once Analyze game graded a turn of the game (or a
+/// report of it did): under each player's column,
 /// their accuracy (the mean win % kept a turn), how many of each mark
 /// their moves have, with the mistake index when mistakes are sized, and
 /// what their moves lost in all: win %, equity, and equity adjusted
@@ -195,6 +196,14 @@ pub fn AnalysisBar() -> Element {
 pub fn AnalysisFoot() -> Element {
     let state = use_context::<AppState>();
     let sized = state.settings.read().analysis_sized;
+    // Only a game Analyze game went through, here or in a report kept: the
+    // turns a sim of the user's own graded don't make a summary.
+    let live = state.game_tabs.read().live;
+    let reviewed =
+        state.game_analysis.read().tab == Some(live) || !state.report_grades.read().is_empty();
+    if !reviewed {
+        return rsx! {};
+    }
     let turns = state.graded_turns();
     if turns.is_empty() {
         return rsx! {};

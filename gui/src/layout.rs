@@ -150,6 +150,45 @@ pub struct Layout {
     /// (assets/dock.js). Dragging a divider between columns turns it off;
     /// Reset layout turns it on again.
     pub fit: bool,
+    /// The panels hidden (only the notes can be: Settings ▸ Appearance).
+    pub hidden: Vec<PanelId>,
+}
+
+/// Where the notes are, as Settings ▸ Appearance ▸ Notes picks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotesPlace {
+    /// Under the unseen tiles, as at first.
+    UnderUnseen,
+    UnderHistory,
+    Hidden,
+    /// Wherever they were dragged.
+    Elsewhere,
+}
+
+impl NotesPlace {
+    pub const CHOICES: [NotesPlace; 3] = [
+        NotesPlace::UnderUnseen,
+        NotesPlace::UnderHistory,
+        NotesPlace::Hidden,
+    ];
+
+    pub fn attribute(self) -> &'static str {
+        match self {
+            NotesPlace::UnderUnseen => "unseen",
+            NotesPlace::UnderHistory => "history",
+            NotesPlace::Hidden => "hidden",
+            NotesPlace::Elsewhere => "elsewhere",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            NotesPlace::UnderUnseen => "Under the unseen tiles",
+            NotesPlace::UnderHistory => "Under the history",
+            NotesPlace::Hidden => "Hidden",
+            NotesPlace::Elsewhere => "Where they were dragged",
+        }
+    }
 }
 
 /// Where a dragged panel or tab goes, beside the panel it is dropped on:
@@ -196,6 +235,7 @@ impl Default for Layout {
                 },
             ],
             fit: true,
+            hidden: Vec::new(),
         }
     }
 }
@@ -229,10 +269,64 @@ impl Layout {
                 }
             }
         }
+        for panel in &self.hidden {
+            if seen.contains(panel) || *panel != PanelId::Notes {
+                return Layout::default();
+            }
+            seen.push(*panel);
+        }
         if seen.len() == PanelId::ALL.len() {
             self
         } else {
             Layout::default()
+        }
+    }
+
+    /// Where the notes are: right under the unseen tiles' or the history's
+    /// box, hidden, or elsewhere.
+    pub fn notes_place(&self) -> NotesPlace {
+        if self.hidden.contains(&PanelId::Notes) {
+            return NotesPlace::Hidden;
+        }
+        let under = |panel: PanelId| match (self.find(panel), self.find(PanelId::Notes)) {
+            (Some((column, slot, _)), Some((notes_column, notes_slot, _))) => {
+                column == notes_column && slot + 1 == notes_slot
+            }
+            _ => false,
+        };
+        if under(PanelId::Unseen) {
+            NotesPlace::UnderUnseen
+        } else if under(PanelId::History) {
+            NotesPlace::UnderHistory
+        } else {
+            NotesPlace::Elsewhere
+        }
+    }
+
+    /// Puts the notes under the unseen tiles or the history, or hides
+    /// them; shown again, they start at their default size.
+    pub fn place_notes(&mut self, place: NotesPlace) {
+        let anchor = match place {
+            NotesPlace::UnderUnseen => PanelId::Unseen,
+            NotesPlace::UnderHistory => PanelId::History,
+            NotesPlace::Hidden => {
+                self.take(&[PanelId::Notes]);
+                if !self.hidden.contains(&PanelId::Notes) {
+                    self.hidden.push(PanelId::Notes);
+                }
+                return;
+            }
+            NotesPlace::Elsewhere => return,
+        };
+        if self.notes_place() == place {
+            return;
+        }
+        self.hidden.retain(|panel| *panel != PanelId::Notes);
+        self.take(&[PanelId::Notes]);
+        if let Some((column, slot, _)) = self.find(anchor) {
+            self.columns[column]
+                .slots
+                .insert(slot + 1, self::slot(PanelId::Notes));
         }
     }
 
@@ -448,13 +542,22 @@ impl Layout {
         true
     }
 
-    /// Each slot's CSS `flex` in its column. A panel sized by the user
-    /// keeps its weight; an unsized one that fills takes the mean of the
+    /// Each slot's CSS `flex` in its column. The rack is as tall as its
+    /// content. Another panel sized by the user keeps its weight; an unsized one that fills takes the mean of the
     /// sized ones' weights (or 1), and the rest are as tall as their
     /// content. A column with nothing to fill lets its last panel take the
     /// room left.
     pub fn slot_flex(column: &Column) -> Vec<String> {
-        let sized: Vec<f64> = column.slots.iter().filter_map(|slot| slot.size).collect();
+        // The rack is as tall as its tiles and arrows, whatever its divider
+        // was dragged to: shorter, it cut them off, and taller it only
+        // padded them.
+        let rack = |slot: &Slot| slot.panels == [PanelId::Rack];
+        let sized: Vec<f64> = column
+            .slots
+            .iter()
+            .filter(|slot| !rack(slot))
+            .filter_map(|slot| slot.size)
+            .collect();
         let fill_weight = if sized.is_empty() {
             1.0
         } else {
@@ -463,13 +566,15 @@ impl Layout {
         let any_fills = column
             .slots
             .iter()
-            .any(|slot| slot.size.is_some() || slot.fills());
+            .any(|slot| !rack(slot) && (slot.size.is_some() || slot.fills()));
         let last = column.slots.len().saturating_sub(1);
         column
             .slots
             .iter()
             .enumerate()
             .map(|(slot_idx, slot)| match slot.size {
+                _ if rack(slot) && !any_fills && slot_idx == last => "1 1 auto".to_string(),
+                _ if rack(slot) => "0 0 auto".to_string(),
                 Some(weight) => format!("{weight} {weight} 0px"),
                 None if slot.fills() => format!("{fill_weight} {fill_weight} 0px"),
                 None if !any_fills && slot_idx == last => "1 1 auto".to_string(),
@@ -656,7 +761,38 @@ mod tests {
                 },
             ],
             fit: true,
+            hidden: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_notes_go_under_the_history_or_hide_and_come_back() {
+        let mut layout = Layout::default();
+        assert_eq!(layout.notes_place(), NotesPlace::UnderUnseen);
+        layout.place_notes(NotesPlace::UnderHistory);
+        assert_eq!(layout.notes_place(), NotesPlace::UnderHistory);
+        assert_eq!(
+            panels(&layout),
+            vec![
+                vec![vec![Scores], vec![History], vec![Notes]],
+                vec![vec![Engine]],
+                vec![vec![Board], vec![Rack]],
+                vec![vec![Unseen]],
+            ]
+        );
+        layout.place_notes(NotesPlace::Hidden);
+        assert_eq!(layout.notes_place(), NotesPlace::Hidden);
+        // Hidden, the layout is still whole, and stays as it is.
+        let kept = layout.clone().sanitized();
+        assert_eq!(kept, layout);
+        assert!(layout.find(Notes).is_none());
+        layout.place_notes(NotesPlace::UnderUnseen);
+        assert_eq!(layout, Layout::default());
+        // With the History tab in a box with the Engine's, under that box.
+        let mut layout = combined();
+        layout.place_notes(NotesPlace::UnderHistory);
+        assert_eq!(layout.notes_place(), NotesPlace::UnderHistory);
+        assert_eq!(layout.clone().sanitized(), layout);
     }
 
     #[test]
@@ -963,9 +1099,10 @@ mod tests {
                 },
             ],
         };
+        // The rack keeps to its content, whatever its divider was dragged to.
         assert_eq!(
             Layout::slot_flex(&sized),
-            vec!["100 100 0px", "200 200 0px", "300 300 0px"]
+            vec!["100 100 0px", "100 100 0px", "0 0 auto"]
         );
     }
 }

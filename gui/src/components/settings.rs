@@ -6,6 +6,7 @@
 use crate::appearance::{BlankMark, ColorSlot, PremiumStyle, TileStyle, UnseenFont, UnseenView};
 use crate::definitions::ShowDefinitions;
 use crate::game_analysis::AnalysisRlamc;
+use crate::layout::NotesPlace;
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
@@ -630,6 +631,7 @@ fn percent_select(
 
 fn appearance_settings(state: AppState, current: &Settings) -> Element {
     let mut settings = state.settings;
+    let notes_place = current.layout.clone().sanitized().notes_place();
     rsx! {
         label { class: "setting-row",
             span { class: "setting-label", "Theme:" }
@@ -872,6 +874,30 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                         value: "{spacing}",
                         selected: spacing == current.column_spacing,
                         if spacing == DEFAULT_COLUMN_SPACING { "{spacing} px (normal)" } else { "{spacing} px" }
+                    }
+                }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", "Notes:" }
+            select {
+                title: "Where the Notes panel is, or hide it",
+                onchange: move |event| {
+                    let value = event.value();
+                    if let Some(place) = NotesPlace::CHOICES.into_iter().find(|place| place.attribute() == value) {
+                        let mut layout = settings.read().layout.clone().sanitized();
+                        layout.place_notes(place);
+                        settings.write().layout = layout;
+                    }
+                },
+                if notes_place == NotesPlace::Elsewhere {
+                    option { value: notes_place.attribute(), selected: true, disabled: true, "{notes_place.label()}" }
+                }
+                for place in NotesPlace::CHOICES {
+                    option {
+                        value: place.attribute(),
+                        selected: place == notes_place,
+                        "{place.label()}"
                     }
                 }
             }
@@ -2115,6 +2141,12 @@ fn endgame_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             min: 0.0,
             max: 86400.0,
             onchange: move |seconds: f64| settings.write().endgame_seconds = seconds as u64,
+        }
+        CheckSetting {
+            label: "Line column",
+            title: "Each line's moves in columns of the table; clicking a play shows its line under it either way",
+            checked: current.show_endgame_line,
+            onchange: move |checked| settings.write().show_endgame_line = checked,
         }
     }
 }
