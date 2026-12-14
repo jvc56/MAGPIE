@@ -241,6 +241,9 @@ pub fn forget_startup_link() {
 }
 
 /// A page can't close its own tab: Ctrl+Q is the browser's.
+/// The page's title is the tab's: `document::Title` sets it.
+pub fn set_window_title(_title: &str) {}
+
 pub fn quit() {}
 
 /// The browser's own scrolling is left as it is.

@@ -152,7 +152,8 @@ type SetLetter = (String, u32, u32, bool);
 /// as counts (E 7), or as the whole tile set with the tiles seen greyed
 /// out. The tiles run in groups, a letter's together and a little apart
 /// from the next letter's, wrapping as words do, at the largest size that
-/// fits the panel (assets/dock.js, `--unseen-fit`); the panel's text size
+/// fits the panel (assets/dock.js, `--unseen-fit`), within the least and
+/// most size of Settings ▸ Appearance; the panel's text size
 /// (Ctrl+− and Ctrl+=) sizes the head alone.
 #[component]
 pub fn UnseenStrip() -> Element {
@@ -184,7 +185,7 @@ pub fn UnseenStrip() -> Element {
         .collect();
     let blanks_first = state.settings.read().unseen_blanks_first;
     letters.sort_by_key(|(letter, ..)| (letter == "?") != blanks_first);
-    let (head_scale, view, font_class) = {
+    let (head_scale, view, font_class, min_px, max_px) = {
         let settings = state.settings.read();
         (
             f64::from(settings.unseen_text_size) / 100.0,
@@ -194,6 +195,8 @@ pub fn UnseenStrip() -> Element {
                 settings.unseen_font.attribute(),
                 if settings.unseen_bold { " bold" } else { "" }
             ),
+            settings.unseen_min_px,
+            settings.unseen_max_px.max(settings.unseen_min_px),
         )
     };
     // What the groups' widths depend on, so dock.js measures them again
@@ -212,6 +215,8 @@ pub fn UnseenStrip() -> Element {
             class: "unseen-strip",
             "aria-label": "Unseen tiles",
             style: "--unseen-head-scale: {head_scale};",
+            "data-min-px": "{min_px}",
+            "data-max-px": "{max_px}",
             {unseen_head(&letters)}
             {unseen_body(&letters, view, &font_class, &measure)}
         }

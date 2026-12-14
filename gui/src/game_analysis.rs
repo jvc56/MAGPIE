@@ -16,8 +16,8 @@ use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    move_key, AnalysisEvent, AnalysisRequest, EndgameParams, GameRecord, MoveKey, PegParams,
-    SimParams,
+    move_key, AnalysisEvent, AnalysisRequest, EndgameParams, GameRecord, Inference, MoveKey,
+    PegParams, SimAdjustment, SimParams,
 };
 use magpie_client::AnalysisHandle;
 use serde::{Deserialize, Serialize};
@@ -428,6 +428,18 @@ struct TurnRequest {
     request: AnalysisRequest,
 }
 
+/// The move a turn's analysis keeps and grades: the one played, or for a
+/// phony challenged off, the phony in a sim (rolled out as challenged off)
+/// and a pass in a solve, which can't show its tiles (and needn't in an
+/// endgame, where every tile is known).
+fn played_text(kind: AnalysisKind, text: String, phony: bool) -> String {
+    if phony && kind != AnalysisKind::Sim {
+        "pass".to_string()
+    } else {
+        text
+    }
+}
+
 impl AppState {
     /// The kind of search a turn needs, its key, the move played and the
     /// tiles in the bag: an endgame with the bag empty, a pre-endgame solve
@@ -439,7 +451,7 @@ impl AppState {
         record: &GameRecord,
         at: usize,
     ) -> Option<(AnalysisKind, String, MoveKey, u32)> {
-        let played = record.played_move(at)?;
+        let (text, phony) = record.analyzed_move(at)?;
         let position = record.position(at).ok()?;
         let rack = position.racks[position.on_turn].clone();
         if rack.is_empty() {
@@ -464,6 +476,7 @@ impl AppState {
         let slot = slot(kind, &self.settings.read());
         // Spoilers shown: the played move is part of a game's analysis.
         let key = format!("{}|{cgp}|{}|{slot}|", record.lexicon, letters.concat());
+        let played = played_text(kind, text, phony);
         Some((kind, key, move_key(&position, &played)?, bag))
     }
 
@@ -533,7 +546,20 @@ impl AppState {
         let (kind, key, played_key, bag) = self.turn_slot(record, at)?;
         let position = record.position(at).ok()?;
         let rack = Some(position.racks[position.on_turn].concat());
-        let played = record.played_move(at);
+        let (text, phony) = record.analyzed_move(at)?;
+        let played_move = played_text(kind, text, phony);
+        // A sim rolls a phony out as challenged off: a pass that showed
+        // its tiles, which the opponent's RLAMC searches then deal it.
+        let adjustments = if phony && kind == AnalysisKind::Sim {
+            vec![SimAdjustment {
+                mv: played_move.clone(),
+                bonus: 0,
+                challenged_off: true,
+            }]
+        } else {
+            Vec::new()
+        };
+        let played = Some(played_move);
         let mut settings = self.settings.read().clone();
         settings.sim_rlamc = settings
             .analysis_rlamc
@@ -568,7 +594,8 @@ impl AppState {
                 rack,
                 inference: Some(settings.sim_infer),
                 played,
-                time_limit_includes_inference: true,
+                adjustments,
+                time_limit_includes_inference: settings.sim_time_includes_inference,
                 options: settings.engine_options(AnalysisKind::Sim),
                 ..SimParams::default()
             }),
@@ -701,7 +728,7 @@ impl AppState {
     ) -> Vec<usize> {
         let events = record.events();
         let turns: Vec<usize> = (0..record.event_count())
-            .filter(|at| record.played_move(*at).is_some())
+            .filter(|at| record.analyzed_move(*at).is_some())
             .filter(|at| {
                 events
                     .get(*at)
@@ -738,8 +765,10 @@ impl AppState {
         });
         {
             // The turn the board went to last, which it follows from while
-            // the user leaves it there.
+            // the user leaves it there, and the turn analyzed last: a user
+            // who went back to that one is following again.
             let mut followed: Option<usize> = None;
+            let mut analyzed_last: Option<usize> = None;
             for (step, at) in todo.into_iter().enumerate() {
                 if self.review.read().is_none() || !self.tab_has_game(tab_id, &record.gcg) {
                     break;
@@ -760,7 +789,10 @@ impl AppState {
                         let apart = self.settings.read().analysis_follow
                             && self.settings.read().layout.clone().sanitized().tabs_apart();
                         let here = self.game_tabs.peek().shown == tab_id;
-                        let left_alone = followed.is_none_or(|last| last == *self.cursor.peek());
+                        let cursor = *self.cursor.peek();
+                        let left_alone = followed.is_none_or(|last| last == cursor)
+                            || analyzed_last == Some(cursor);
+                        analyzed_last = Some(at);
                         if apart && here && left_alone {
                             self.navigate(at);
                             self.show_tab(EngineTab::of(turn.kind));
@@ -774,14 +806,16 @@ impl AppState {
                             .await;
                         self.review_handle.set(None);
                         match result {
-                            Some((choices, status)) if !choices.is_empty() => {
+                            Some((choices, status, inference)) if !choices.is_empty() => {
+                                // A sim's inference is kept with it, for the
+                                // Infer tab to show rather than infer again.
                                 let analysis = SavedAnalysis {
                                     choices,
                                     status: SimStatus {
                                         kind: turn.kind,
                                         ..status
                                     },
-                                    inference: None,
+                                    inference,
                                 }
                                 .trimmed(Some(&turn.played));
                                 crate::persist::save_analysis(&turn.key, &analysis);
@@ -934,11 +968,19 @@ impl AppState {
         at: usize,
         kind: AnalysisKind,
         request: &AnalysisRequest,
-    ) -> Option<(Vec<Choice>, SimStatus)> {
+    ) -> Option<(Vec<Choice>, SimStatus, Option<Inference>)> {
         let tab = EngineTab::of(kind);
-        let (limit_seconds, infers) = match request {
-            AnalysisRequest::Sim(params) => (params.seconds, params.inference == Some(true)),
-            _ => (0, false),
+        let (limit_seconds, infers, limit_after_inference) = match request {
+            AnalysisRequest::Sim(params) => {
+                let infers = params.inference == Some(true);
+                let counts = params.time_limit_includes_inference;
+                (
+                    if counts { params.seconds } else { 0 },
+                    infers,
+                    infers && !counts,
+                )
+            }
+            _ => (0, false, false),
         };
         // Whether the tab shows this analysis yet: from its first event
         // after the turn shown became `at`.
@@ -960,6 +1002,7 @@ impl AppState {
                             running: true,
                             limit_seconds,
                             infers,
+                            limit_after_inference,
                             meter_seconds,
                             meter_iterations,
                             ..SimStatus::default()
@@ -979,6 +1022,8 @@ impl AppState {
             let mut status = SimStatus {
                 iterations: snapshot.iterations,
                 seconds: snapshot.seconds,
+                infers,
+                inference_seconds: snapshot.inference_seconds,
                 ..SimStatus::default()
             };
             if let Some(endgame) = &snapshot.endgame {
@@ -994,7 +1039,7 @@ impl AppState {
                 status.searched_out = peg.done;
             }
             status.ended = Some(ended.to_string());
-            return Some((choices, status));
+            return Some((choices, status, snapshot.inference));
         }
         None
     }

@@ -829,6 +829,30 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                 }
             }
         }
+        NumberSetting {
+            label: "Unseen tiles' least size (px)",
+            title: "The unseen tiles shrink to fit their panel down to this size, and scroll past it",
+            value: current.unseen_min_px as f64,
+            min: crate::state::UNSEEN_PX_RANGE.0 as f64,
+            max: crate::state::UNSEEN_PX_RANGE.1 as f64,
+            onchange: move |px: f64| {
+                let mut settings = settings.write();
+                settings.unseen_min_px = px as u32;
+                settings.unseen_max_px = settings.unseen_max_px.max(px as u32);
+            },
+        }
+        NumberSetting {
+            label: "Unseen tiles' most size (px)",
+            title: "The unseen tiles grow to fill their panel up to this size, as the bag empties",
+            value: current.unseen_max_px as f64,
+            min: crate::state::UNSEEN_PX_RANGE.0 as f64,
+            max: crate::state::UNSEEN_PX_RANGE.1 as f64,
+            onchange: move |px: f64| {
+                let mut settings = settings.write();
+                settings.unseen_max_px = px as u32;
+                settings.unseen_min_px = settings.unseen_min_px.min(px as u32);
+            },
+        }
         CheckSetting {
             label: "Blanks first in the unseen tiles",
             title: "The unseen blanks before the letters, rather than after them",
@@ -2023,6 +2047,12 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             label: "Infer the opponent's rack first",
             checked: current.sim_infer,
             onchange: move |checked| settings.write().sim_infer = checked,
+        }
+        CheckSetting {
+            label: "Count the inference in the time limit",
+            title: "Off, the sim gets its whole time limit after inferring the opponent's rack",
+            checked: current.sim_time_includes_inference,
+            onchange: move |checked| settings.write().sim_time_includes_inference = checked,
         }
         CheckSetting {
             label: "Keep heat maps",

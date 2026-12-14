@@ -198,6 +198,13 @@ fn sort_outcomes(rows: &mut [GroupedOutcome]) {
     });
 }
 
+/// Whether a draw's line ends with both players passing: the solver stops
+/// there, the position only repeating, and scores the game as ended by
+/// scoreless turns, each player losing their rack's value.
+fn ends_passing(moves: &[String]) -> bool {
+    moves.len() >= 2 && moves[moves.len() - 2..].iter().all(|text| text == "pass")
+}
+
 /// A draw's line, a move a cell.
 fn line_moves(pv: &str) -> Vec<String> {
     pv.split(" → ")
@@ -274,6 +281,8 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
         .map(|(_, moves)| moves.len())
         .max()
         .unwrap_or(0);
+    let any_passing = shown.iter().any(|(_, moves)| ends_passing(moves));
+    let header_cols = line_cols + usize::from(any_passing);
     rsx! {
         div { class: "peg-outcomes",
             table { "aria-label": "Draws",
@@ -283,7 +292,7 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
                         th { class: "num", title: "Spread: the final spread for the player to move", "S" }
                         th { class: "num", title: "Weight: how many of the possible draws go this way", "W" }
                         if line_cols > 0 {
-                            th { colspan: "{line_cols}", title: "The line played out after the draw", "Line" }
+                            th { colspan: "{header_cols}", title: "The line played out after the draw", "Line" }
                         }
                     }
                 }
@@ -353,6 +362,12 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
                                             }
                                         }
                                     }
+                                }
+                            }
+                            if any_passing {
+                                td { class: "muted small line-end",
+                                    title: if ends_passing(&moves) { "Both players pass: the game ends there, as six scoreless turns end it, each player losing their rack's value" } else { "" },
+                                    if ends_passing(&moves) { "game ends" }
                                 }
                             }
                         }

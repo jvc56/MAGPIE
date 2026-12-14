@@ -25,6 +25,10 @@ wheel turns at once: wheel turns faster than WebKit's animation piled up,
 and a fast scroll went on crawling after the wheel stopped.
 `e2e/tests/wheel.spec.js` checks that a fast scroll stops with the wheel.
 
+The window opens maximized (restored, 1440 by 960), its title the game's
+file and players, with * while it has changes not saved; on Linux under
+Wayland the title bar GTK draws is kept in step too.
+
 The panels start, from the left, as the scores over the history, the
 engine, the board over the rack, and the unseen tiles over the note. They
 can be dragged by the grip in their corner (⠿) to another place and resized
@@ -60,7 +64,9 @@ consonants and blanks among them: in a narrow panel three short lines,
 and in a panel 420 pixels wide or more, the words in one line. Under it the
 tiles run in groups, a letter's tiles close together and the next letter's
 a little apart, wrapping as words do, at the largest size that fits the
-panel: they grow as the bag empties, and with the panel. Unseen tiles show as says how: the letters written
+panel, from 12 to 28 pixels (Settings ▸ Appearance ▸ Unseen tiles' least
+and most size): they grow as the bag empties, and with the panel, and
+scroll when even the least size doesn't fit. Unseen tiles show as says how: the letters written
 out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
 the tiles seen greyed out. The rack has four buttons either side: Start,
 Back, Shuffle and Return tiles, then Type the rack, Random rack, Forward
@@ -106,7 +112,11 @@ History, the game's moves and its analysis; and Engine, the analyses of the
 turn shown. Analyze… (in the bar at the history's foot) asks whose moves to
 analyze, both players' or one's, and analyzes each of their turns that has
 a recorded rack and no analysis kept, each at its own position, and the turns can be
-visited meanwhile. A turn with tiles in the bag is simulated, with RLAMC
+visited meanwhile. A phony challenged off is analyzed too: simulated as a
+pass that showed its tiles, which the opponent's RLAMC searches then deal
+the player, or solved as a pass in a pre-endgame or endgame. A sim's
+inference is kept with it, so the Infer tab shows it at that turn rather
+than inferring again. A turn with tiles in the bag is simulated, with RLAMC
 late in the game, and one with the bag empty solved; a pre-endgame is
 solved exactly with up to 2 tiles in the bag, and simulated with more, as
 Settings ▸ Analysis sets (Analysis settings, in the bar, opens it, and
@@ -121,7 +131,8 @@ changed; a live game's new turns (one followed on Woogles, or played on)
 are analyzed as they come, without stopping it.
 With History and Engine in boxes of their own, the board goes to each turn
 as its analysis starts and the Engine panel to its tab, for as long as the
-turn shown is left on the turn analyzed last; with the two in one box, or
+turn shown is left on the turn analyzed last, or comes back to the turn
+being analyzed; with the two in one box, or
 Settings ▸ Analysis ▸ Show each turn as it is analyzed off, the turn shown
 stays. Beside
 each move in the history a hollow dot marks it waiting, a spinner while it
@@ -203,8 +214,10 @@ opens its tab, and a mistake's opens the game at that turn, at its
 analysis. Copy as text and Copy as CSV copy the summary; Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
 analysis runs at a time, so analyzing in another tab meanwhile interrupts
-the turn the run is analyzing. A Summary tab isn't kept when the app
-closes; its games' tabs are.
+the turn the run is analyzing. Closing a Summary tab stops its run; Game ▸
+Reopen summary (Ctrl+Shift+T for the one closed last) opens it again, with
+its games' tabs still open grouped under it, for the last 8 closed. A
+Summary tab isn't kept when the app closes; its games' tabs are.
 
 The Engine tab has a tab for each analysis (Moves, Sim, Infer, Threats,
 and Endgame or PEG), each with its own results and its most used settings;
@@ -362,7 +375,9 @@ best line is found, the solver solves the others one by one, and the
 status line counts them. Its time leaves out the time paused. In Sim,
 Endgame, PEG and Infer the status line is a strip under the plays (and
 under the selected plays' bar, when plays are selected) that is its own progress
-meter: it fills toward the time limit, or a sim's iteration limit, a step
+meter: it fills toward the time limit (for a sim, from the end of its
+inference, which the limit doesn't count unless Settings ▸ Simulation ▸
+Count the inference in the time limit is on), or a sim's iteration limit, a step
 at each redraw, stays plain with an accent edge at its left while an
 analysis with no limit runs, and turns green once it ends, with Pause and
 Stop, or Rerun, at its right. Its figures are chips, the number bright and
@@ -382,7 +397,10 @@ any order), the final spread, how many of the possible draws go that way
 of how many (and the share), and its line, a move a column, lined up
 across the draws; the best 8 show first, and Show all shows the rest.
 Results kept from an earlier solve have no draws until it runs again, and
-a play cut short has none.
+a play cut short has none. A line that ends with both players passing says
+the game ends there: the position would only repeat, so the solver scores
+it as six scoreless turns end a game, each player losing their rack's
+value.
 
 A sim keeps its plays' heat maps (Settings ▸ Simulation ▸ Keep heat maps,
 about 2% of its speed). The Heat map switch, under the Sim tab's plays

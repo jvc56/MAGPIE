@@ -26,7 +26,8 @@ The GUI's own: not MAGPIE settings.
 | History racks | — | Yes | Settings ▸ History | Racks under the plays | Off | Off, a play's rack shows on pointing at it. |
 | MAGPIE's racks | — | Yes | Settings ▸ History | MAGPIE's racks, playing it | Off | Off, a game against MAGPIE shows none of its racks in the history, on a line or on pointing. |
 | Text sizes | — | Yes | Settings ▸ History, Settings ▸ Appearance | History text, Engine text, Score boxes' text, Note text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the panel clicked last (on the board or the rack, the tiles' letters; on the unseen tiles, their head's). |
-| Unseen tiles | — | Yes | Settings | Unseen tiles | 100% | 70% to 200% of the unseen tiles' head, the "15 unseen, 8 in bag" lines (13 px at 100%). The tiles themselves are as large as fits the panel. |
+| Unseen tiles | — | Yes | Settings | Unseen tiles | 100% | 70% to 200% of the unseen tiles' head, the "15 unseen, 8 in bag" lines (13 px at 100%). The tiles themselves are as large as fits the panel, within the next row's sizes. |
+| Unseen tiles' sizes | — | Yes | Settings ▸ Appearance | Unseen tiles' least size (px), Unseen tiles' most size (px) | 12, 28 | 8 to 64 pixels each; the tiles fit the panel within them, scrolling below the least. Raising one past the other moves the other with it. |
 | Unseen tiles' font | — | Yes | Settings ▸ Appearance | Unseen tiles' font, Unseen tiles in bold | Monospaced, off | Monospaced, sans serif, serif, or the tiles' own letters. |
 | Unseen blanks first | — | Yes | Settings ▸ Appearance | Blanks first in the unseen tiles | Off | Off, the blanks come after the letters. |
 | Unseen tiles' view | — | Yes | Settings ▸ Appearance | Unseen tiles show as | Letters | Letters written out (EEEEEEE), each letter with its count (E 7), or the whole tile set with the tiles seen greyed out. |
@@ -37,7 +38,7 @@ The GUI's own: not MAGPIE settings.
 | Rack size | — | Yes | Settings ▸ Appearance ▸ Tiles | Rack size | 100% | 50% to 200% of the rack's tiles, its typing field and the buttons beside it; Ctrl+= and Ctrl+− on the rack step it. Above 100% the largest a tile may be grows. |
 | Blanks on the board | — | Yes | Settings ▸ Appearance ▸ Tiles | Blanks' letters, Blanks marked, Blank mark | Lower case, inset square, #b41a1a | Lower or upper case; an inset square, a thin circle, color only, a tinted disc or a tinted tile, in the Blank mark color; a thin circle saved before the inset square was the default becomes an inset square. |
 | Colors of your own | — | Yes | Settings | Accent, Player 1, Player 2, Heat map low and high | the theme's; the players blue and green; the heat map olive yellow (#aaaa00) and red (#ff0000) | Each with Default, and Default colors for all (the tiles' too); the text on the accent turns black or white to stay readable. A player's color colors their score box, with a wash while they are to move, fills their tiles in an endgame line or a threat and those of a play not yet made while they are to move (as a light tint), and marks Who played each tile. The heat map's colors are its ramp's ends, also in its own settings. |
-| Keyboard shortcuts | — | Yes | Help ▸ Keyboard shortcuts | each action's key | Quackle's where it has one; the rest on Ctrl: Ctrl+M sim, Ctrl+E endgame or PEG, Ctrl+L infer (each pausing or resuming its analysis while it runs; with Shift, starting it anew), Ctrl+Y and Ctrl+Shift+Y the selected play's challenge bonus up and down, Ctrl+Shift+A Analyze game, Ctrl+1 to 5 the engine tabs | A key needs Ctrl or Alt, or is an F key; Enter, Ctrl+Enter, the arrows and Escape stay fixed. |
+| Keyboard shortcuts | — | Yes | Help ▸ Keyboard shortcuts | each action's key | Quackle's where it has one; the rest on Ctrl: Ctrl+M sim, Ctrl+E endgame or PEG, Ctrl+L infer (each pausing or resuming its analysis while it runs; with Shift, starting it anew), Ctrl+Y and Ctrl+Shift+Y the selected play's challenge bonus up and down, Ctrl+Shift+A Analyze game, Ctrl+Shift+T reopen the Summary tab closed last, Ctrl+1 to 5 the engine tabs | A key needs Ctrl or Alt, or is an F key; Enter, Ctrl+Enter, the arrows and Escape stay fixed. |
 | Rack order | — | No | — | — | — | Set by dragging the rack's tiles, Ctrl+← and Ctrl+→, Shuffle (Ctrl+J) and Sort (Ctrl+K); kept from turn to turn. |
 | Heat map on the board | — | Yes | The Sim tab, with its settings | Heat map (a switch), Ply, Bingos, Colors | off, 1, off, olive yellow to red | Colors the squares the selected play's rollouts put tiles on, from the low color to the high by how often against the hottest square, at a ply after the play (1, the reply), counting all plays or only bingos. The heat is laid over the square's own color at 75%, so premium squares that stay filled under it stay a shade apart (unless set to go plain and unlabelled under it), and the TW, DW, TL and DL labels keep their size and place, in black or white to stay readable. |
 | A sim's iterations per play | — | Yes | Settings | Show each play's iterations | on | An It (iterations) column in the Sim tab's table. |
@@ -110,14 +111,14 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 | `-iterations`, `-i1`, `-i2` | 10^12 (no limit) | Yes | Settings | Iterations | 0 (no limit) | |
 | `-minplayiterations`, `-mi1`, `-mi2` | 500 (50 with rlamc) | Yes | Settings | Least iterations per play | 500 | With RLAMC on, RLAMC's own Least iterations per play (50) is sent instead. |
 | `-scondition`, `-sc1`, `-sc2` | 99 | Yes | Settings | Stop at confidence (%) | 99 | 0 sends none. |
-| `-tlim`, `-tl1`, `-tl2` | 60 (180 with rlamc) | Yes | Settings, and the Sim tab | Time limit | 0 (no limit) | The GUI's time limit counts the inference before the sim (-tliminfer true). |
+| `-tlim`, `-tl1`, `-tl2` | 60 (180 with rlamc) | Yes | Settings, and the Sim tab | Time limit | 0 (no limit) | The GUI's time limit starts after the inference before the sim, unless Settings ▸ Simulation ▸ Count the inference in the time limit is on (-tliminfer). |
 | `-movebudget`, `-mb1`, `-mb2` | 0 | No | — | — | — | For MAGPIE's own play under a budget. |
 | `-threshold`, `-th1`, `-th2` | gk16 | No | — | — | — | For development and tuning. |
 | `-sr`, `-sa1`, `-sa2` | tt | Set by the GUI | — | — | tt | rr when simming selected plays to a number of iterations each. |
 | `-sinfer`, `-si1`, `-si2` | true | Yes | Settings | Infer the opponent's rack first | true | |
 | `-smargin`, `-sm1`, `-sm2` | false | No | — | — | — | For development and tuning. |
 | `-sbagcycle`, `-sbc1`, `-sbc2` | true | No | — | — | — | For development and tuning. |
-| `-tliminfer` | false | Set by the GUI | — | — | true | On for the sims the analysis tabs run. |
+| `-tliminfer` | false | Yes | Settings ▸ Simulation | Count the inference in the time limit | false | Every sim the GUI runs, Analyze game's included. |
 | `-lamc`, `-lamc1`, `-lamc2` | false | Yes | Settings | Pick the plays by LAMC | false | |
 | `-lamcpool` | 16 | No | — | — | — | For development and tuning. |
 | `-lamckeep` | 4 | No | — | — | — | For development and tuning. |
@@ -239,7 +240,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | Analyze game's players | — (the GUI's own) | Yes | The History tab's Analyze… | Both players, or a player's moves | — | Asked each time it starts. |
 | Analyze folder's players | — (the GUI's own) | Yes | Game ▸ Analyze folder… | Both, or a player's name | Both | Asked each time it starts. A game is skipped when its report beside the GCG was made with the same settings. |
 | Following Analyze game | — (the GUI's own) | Yes | Settings ▸ Analysis | Show each turn as it is analyzed | on | With the History and Engine tabs apart, the board goes to each turn as it is analyzed, and the Engine panel to its tab. |
-| Analyze game's times | — (the GUI's own) | Yes | Settings ▸ Analysis | Seconds a simulated turn without RLAMC, a simulated turn with RLAMC, a pre-endgame, an endgame | 10, 120, 600, 300 | An endgame's 0 is no limit. Settings from before these defaults keep their times but a pre-endgame's 60 and an endgame's 30, which become 600 and 300, and a simulated turn with RLAMC's 300, which becomes 120. |
+| Analyze game's times | — (the GUI's own) | Yes | Settings ▸ Analysis | Seconds a simulated turn without RLAMC, a simulated turn with RLAMC, a pre-endgame, an endgame | 10, 180, 600, 300 | An endgame's 0 is no limit. Settings from before these defaults keep their times but a pre-endgame's 60 and an endgame's 30, which become 600 and 300, and a simulated turn with RLAMC's 300 or 120, which becomes 180. |
 
 ## Autoplay options
 

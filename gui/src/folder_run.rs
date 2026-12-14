@@ -94,7 +94,13 @@ pub struct FolderRun {
     pub games: Vec<RunGame>,
     pub running: bool,
     pub stopped: bool,
+    /// Whether its Summary tab was closed: Game ▸ Reopen summary brings it
+    /// back (MAX_CLOSED_RUNS are kept).
+    pub closed: bool,
 }
+
+/// How many runs whose Summary tabs closed are kept to reopen.
+pub const MAX_CLOSED_RUNS: usize = 8;
 
 impl FolderRun {
     /// How many games are finished with, one way or another.
@@ -319,6 +325,7 @@ impl AppState {
             games,
             running: true,
             stopped: false,
+            closed: false,
         });
         if let Some(tab) = tab {
             self.switch_tab(tab);
@@ -390,11 +397,77 @@ impl AppState {
         })
     }
 
-    /// Forgets run `run`, whose Summary tab closed: stopped, its games'
-    /// tabs left open.
-    pub fn forget_folder_run(mut self, run: RunId) {
+    /// Puts run `run` aside, its Summary tab closed: stopped, its games'
+    /// tabs left open, and kept to reopen, as are the last MAX_CLOSED_RUNS
+    /// closed.
+    pub fn close_folder_run(mut self, run: RunId) {
         self.stop_folder_run(run);
-        self.folder_runs.write().retain(|each| each.id != run);
+        let mut runs = self.folder_runs.write();
+        if let Some(each) = runs.iter_mut().find(|each| each.id == run) {
+            each.closed = true;
+            each.tab = None;
+        }
+        // The closed runs in the order they closed: the oldest go.
+        let mut closed = runs.iter().filter(|each| each.closed).count();
+        runs.retain(|each| {
+            if each.closed && each.id != run && closed > MAX_CLOSED_RUNS {
+                closed -= 1;
+                return false;
+            }
+            true
+        });
+        // The run just closed goes last, as the most recent.
+        if let Some(at) = runs.iter().position(|each| each.id == run) {
+            let each = runs.remove(at);
+            runs.push(each);
+        }
+    }
+
+    /// The runs whose Summary tabs closed, the most recent first: their
+    /// ids and folder names.
+    pub fn closed_runs(&self) -> Vec<(RunId, String)> {
+        self.folder_runs
+            .read()
+            .iter()
+            .rev()
+            .filter(|each| each.closed)
+            .map(|each| (each.id, file_name(&each.folder)))
+            .collect()
+    }
+
+    /// Opens run `run`'s Summary tab again (the most recent closed with
+    /// `None`), with the game tabs of its still open grouped under it.
+    pub fn reopen_summary(mut self, run: Option<RunId>) {
+        let Some(run) = run.or_else(|| self.closed_runs().first().map(|(id, _)| *id)) else {
+            return;
+        };
+        let Some(found) = self.folder_run(run).filter(|each| each.closed) else {
+            return;
+        };
+        let games: Vec<TabId> = found.games.iter().filter_map(|game| game.tab).collect();
+        let tab = {
+            let mut tabs = self.game_tabs.write();
+            let tab = tabs.take_id();
+            tabs.tabs.push(GameTab {
+                id: tab,
+                kind: TabKind::Summary(run),
+                group: Some(run),
+                label: file_name(&found.folder),
+                hover: found.folder.clone(),
+                unsaved: false,
+            });
+            for each in tabs.tabs.iter_mut() {
+                if games.contains(&each.id) && each.group.is_none() {
+                    each.group = Some(run);
+                }
+            }
+            tab
+        };
+        self.update_run(run, |each| {
+            each.closed = false;
+            each.tab = Some(tab);
+        });
+        self.switch_tab(tab);
     }
 
     /// Analyzes run `run`'s games in turn.

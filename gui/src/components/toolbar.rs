@@ -98,6 +98,19 @@ pub fn TopBar() -> Element {
             true,
             Callback::new(move |()| state.analyze_folder()),
         ));
+        // A closed Summary tab comes back from here (or Ctrl+Shift+T).
+        for (at, (run, folder)) in state.closed_runs().into_iter().enumerate() {
+            game_items.push(item(
+                &format!("Reopen summary: {folder}"),
+                if at == 0 {
+                    key("reopenSummary")
+                } else {
+                    String::new()
+                },
+                true,
+                Callback::new(move |()| state.reopen_summary(Some(run))),
+            ));
+        }
     }
     if crate::platform::ANNOTATION {
         game_items.push(item(

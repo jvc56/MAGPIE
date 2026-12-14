@@ -128,6 +128,31 @@ impl GameRecord {
         crate::moves::engine_move_text(&position, &event.description)
     }
 
+    /// The phony played at event `at` and challenged off (the next event is
+    /// its player's `--`), as the engine reads it: analysis sims it as a
+    /// pass that showed its tiles. `None` for any other event.
+    pub fn phony_move(&self, at: usize) -> Option<String> {
+        let events = self.events();
+        let event = events.get(at)?;
+        let position = self.position(at).ok()?;
+        if event.player != position.on_turn
+            || !events
+                .get(at + 1)
+                .is_some_and(|next| next.description == "--" && next.player == event.player)
+        {
+            return None;
+        }
+        crate::moves::engine_move_text(&position, &event.description)
+    }
+
+    /// The move analysis grades at event `at`: the one played, or a phony
+    /// challenged off (`true`).
+    pub fn analyzed_move(&self, at: usize) -> Option<(String, bool)> {
+        self.played_move(at)
+            .map(|text| (text, false))
+            .or_else(|| self.phony_move(at).map(|text| (text, true)))
+    }
+
     /// The note on event `index` (counted from 0), if any.
     pub fn note(&self, index: usize) -> &str {
         index

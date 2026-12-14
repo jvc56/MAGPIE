@@ -572,7 +572,7 @@ impl AppState {
             }
         }
         if let TabKind::Summary(run) = target.kind {
-            self.forget_folder_run(run);
+            self.close_folder_run(run);
         }
         let mut tabs = self.game_tabs.write();
         tabs.tabs.retain(|tab| tab.id != id);

@@ -78,6 +78,13 @@ pub fn App() -> Element {
     });
     // The players, and `*` while the game has changes not saved.
     let title = state.window_title();
+    // The window's own title bar too, which on Wayland doesn't follow the
+    // page's title (platform/desktop.rs).
+    let mut shown_title = use_signal(String::new);
+    if *shown_title.peek() != title {
+        shown_title.set(title.clone());
+    }
+    use_effect(move || crate::platform::set_window_title(&shown_title.read()));
     let settings = state.settings.read().clone();
     let tile_style = settings.tile_style.attribute();
     let column_gap = settings.column_spacing;

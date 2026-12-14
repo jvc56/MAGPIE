@@ -717,6 +717,7 @@ mod tests {
             ],
             running: false,
             stopped: false,
+            closed: false,
         }
     }
 

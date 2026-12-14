@@ -45,6 +45,8 @@ pub fn launch(app: fn() -> Element) {
         .with_title("MAGPIE")
         .with_inner_size(LogicalSize::new(1440.0, 960.0))
         .with_min_inner_size(LogicalSize::new(720.0, 560.0))
+        // It opens filling the screen; restored, it is 1440 by 960.
+        .with_maximized(true)
         .with_theme(theme);
     let mut config = Config::new()
         .with_window(window)
@@ -106,6 +108,29 @@ pub fn tune_webview() {
 const WHEEL_SCRIPT: &str = include_str!("../../assets/wheel.js");
 
 /// Closes the window, which ends the app (Ctrl+Q).
+/// Titles the window. On native Wayland tao draws the title bar itself, a
+/// GTK header bar given the window's first title and never told of a new
+/// one, so its title is set here too.
+pub fn set_window_title(title: &str) {
+    let window = dioxus::desktop::window();
+    window.set_title(title);
+    #[cfg(target_os = "linux")]
+    {
+        use dioxus::desktop::tao::platform::unix::WindowExtUnix;
+        use gtk::prelude::*;
+        let header = window
+            .window
+            .gtk_window()
+            .titlebar()
+            .and_then(|bar| bar.downcast::<gtk::Bin>().ok())
+            .and_then(|bar| bar.child())
+            .and_then(|child| child.downcast::<gtk::HeaderBar>().ok());
+        if let Some(header) = header {
+            header.set_title(Some(title));
+        }
+    }
+}
+
 pub fn quit() {
     dioxus::desktop::window().close();
 }

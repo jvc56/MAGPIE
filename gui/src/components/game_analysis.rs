@@ -56,7 +56,7 @@ pub fn AnalysisBar() -> Element {
     let elsewhere = state.review.read().is_some() && !here;
     let review_tab = *state.review_tab.read();
     let playing = state.session().is_some();
-    let has_moves = (0..record.event_count()).any(|at| record.played_move(at).is_some());
+    let has_moves = (0..record.event_count()).any(|at| record.analyzed_move(at).is_some());
     let busy = *state.busy.read() || *state.thinking.read();
     let seconds = settings.read().review_seconds;
     let failed = {

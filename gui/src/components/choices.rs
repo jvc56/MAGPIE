@@ -226,6 +226,12 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         sim.seconds
     };
+    // A limit that starts after the inference fills from there.
+    let clock = if sim.limit_after_inference {
+        (clock - sim.inference_seconds.unwrap_or(clock)).max(0.0)
+    } else {
+        clock
+    };
     let time_share = (sim.meter_seconds > 0).then(|| clock / sim.meter_seconds as f64);
     let iteration_share = (sim.kind == AnalysisKind::Sim && sim.meter_iterations > 0)
         .then(|| sim.iterations as f64 / sim.meter_iterations as f64);
@@ -833,9 +839,6 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                         span { key: "s{ply}", class: "num", title: "Ply {ply + 1}: {ply_title(ply)}, its mean score",
                                                             if let Some(stat) = choice.plies.get(ply) {
                                                                 "{stat.score:.1}"
-                                                                // As wide as the bingo's %, so the
-                                                                // decimal points line up.
-                                                                span { class: "pct-pad", "aria-hidden": "true", "%" }
                                                             }
                                                         }
                                                     }

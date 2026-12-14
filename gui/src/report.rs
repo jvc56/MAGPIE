@@ -357,7 +357,7 @@ impl AppState {
         let events = record.events();
         let settings = self.settings.peek().clone();
         let moves: Vec<usize> = (0..record.event_count())
-            .filter(|at| record.played_move(*at).is_some())
+            .filter(|at| record.analyzed_move(*at).is_some())
             .collect();
         let mut report_turns = Vec::new();
         for &at in turns {

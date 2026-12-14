@@ -81,10 +81,14 @@ pub fn HistoryPanel() -> Element {
         (bonus_points > 0 && (total.is_some() || takes_bonus(&events, index)))
             .then(|| (index, x, y, total.unwrap_or(0)))
     });
+    // The turns' marks (grades, Analyze game's progress) go in a gutter
+    // between the turn's number and the play, kept while any turn has one,
+    // so a play doesn't move when it is marked.
+    let marked = (0..events.len()).any(|index| shown_status(state, index).is_some());
     rsx! {
         div { class: "table-scroll",
             table {
-                class: "history",
+                class: if marked { "history with-marks" } else { "history" },
                 // Down or right goes to the next event, up or left to the
                 // one before, and the current event's cell takes the focus.
                 onkeydown: move |event| {
@@ -236,13 +240,11 @@ pub fn HistoryPanel() -> Element {
                                                     if upcoming {
                                                         span { class: "mono muted", "•••" }
                                                     } else {
-                                                        // The grade goes before the play, clear of its
-                                                        // chips; a phony challenged off is dimmed, with
-                                                        // an ✕ after it.
-                                                        if let Some(status) = state.turn_status(index).filter(|status| match status {
-                                                            TurnStatus::Graded(grade) => grade.grade.is_marked() || grade.missed_bingo,
-                                                            _ => true,
-                                                        }) {
+                                                        // The grade goes in the gutter before the play;
+                                                        // a missed bingo after it, with the play's chips;
+                                                        // a phony challenged off is dimmed, with an ✕
+                                                        // after it.
+                                                        if let Some(status) = shown_status(state, index) {
                                                             span { class: if challenged_off { "turn-mark-slot phony-off" } else { "turn-mark-slot" },
                                                                 TurnMark { status }
                                                             }
@@ -253,6 +255,13 @@ pub fn HistoryPanel() -> Element {
                                                         }
                                                         if challenged_off {
                                                             OffMark {}
+                                                        }
+                                                        if let Some(TurnStatus::Graded(grade)) = state.turn_status(index).filter(|status| matches!(status, TurnStatus::Graded(grade) if grade.missed_bingo)) {
+                                                            span {
+                                                                class: "missed-bingo-mark",
+                                                                title: "Missed bingo: {grade.summary()}",
+                                                                "MB"
+                                                            }
                                                         }
                                                         if !note.is_empty() {
                                                             NoteMark { seat, who: who.clone(), description: description.clone(), note: note.clone() }
@@ -481,6 +490,15 @@ fn OffMark() -> Element {
     }
 }
 
+/// What the gutter before a move shows: Analyze game's progress on it, or
+/// its grade when the grade has a mark.
+fn shown_status(state: AppState, index: usize) -> Option<TurnStatus> {
+    state.turn_status(index).filter(|status| match status {
+        TurnStatus::Graded(grade) => grade.grade.is_marked(),
+        _ => true,
+    })
+}
+
 #[component]
 fn TurnMark(status: TurnStatus) -> Element {
     match status {
@@ -495,15 +513,10 @@ fn TurnMark(status: TurnStatus) -> Element {
         },
         TurnStatus::Graded(grade) => rsx! {
             span {
-                class: if grade.grade.is_marked() { "turn-mark grade-mark {grade.grade.class()}" } else { "turn-mark" },
+                class: "turn-mark grade-mark {grade.grade.class()}",
                 title: "{grade.summary()}",
                 "aria-label": "{grade.summary()}",
-                if grade.grade.is_marked() {
-                    "{grade.grade.icon()}"
-                }
-                if grade.missed_bingo {
-                    span { class: "missed-bingo-mark", "MB" }
-                }
+                "{grade.grade.icon()}"
             }
         },
     }

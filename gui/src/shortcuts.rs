@@ -25,7 +25,7 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 40] = [
+pub const BINDINGS: [Binding; 41] = [
     binding("newGame", "New game", "Ctrl+N"),
     binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
     binding("open", "Open a GCG", "Ctrl+O"),
@@ -33,6 +33,11 @@ pub const BINDINGS: [Binding; 40] = [
     binding("closeTab", "Close the game tab shown", "Ctrl+W"),
     binding("nextTab", "The next game tab", "Ctrl+Tab"),
     binding("previousTab", "The game tab before", "Ctrl+Shift+Tab"),
+    binding(
+        "reopenSummary",
+        "Reopen the Summary tab closed last",
+        "Ctrl+Shift+T",
+    ),
     binding("save", "Save the game, over the file saved to last", "Ctrl+S"),
     binding("saveAs", "Save the game as a new GCG file", "Ctrl+Shift+S"),
     binding("generate", "Generate the moves", "Ctrl+G"),
@@ -387,6 +392,7 @@ impl AppState {
             }
             "nextTab" => self.step_game_tab(true),
             "previousTab" => self.step_game_tab(false),
+            "reopenSummary" => self.reopen_summary(None),
             "save" => self.save_gcg(),
             "saveAs" => self.save_gcg_as(),
             "textLarger" | "textSmaller" | "textNormal" => {

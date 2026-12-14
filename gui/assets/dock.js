@@ -367,13 +367,15 @@ function installDock(report) {
 
   // The unseen tiles (components/side.rs) fit their panel: their groups,
   // a letter's tiles each, wrap as words do, at the largest size
-  // (--unseen-fit) whose lines fit under the head, from UNSEEN_LEAST_PX to
-  // UNSEEN_MOST_PX. Every length in a group is in em, so its width is its
-  // width at one size scaled: the groups are measured once, when the tiles
+  // (--unseen-fit) whose lines fit under the head, from the strip's
+  // data-min-px to its data-max-px (Settings ▸ Appearance; UNSEEN_LEAST_PX
+  // and UNSEEN_MOST_PX without them), scrolling below the least. Every
+  // length in a group is in em, so its width is its width at one size
+  // scaled: the groups are measured once, when the tiles
   // or their font change (data-measure, or a font loading), and the size
   // is then found by arithmetic, so resizing the window forces no layout.
   // Narrow screens scroll, at UNSEEN_NARROW_PX.
-  const UNSEEN_LEAST_PX = 10, UNSEEN_MOST_PX = 64, UNSEEN_NARROW_PX = 20, UNSEEN_STEPS = 12;
+  const UNSEEN_LEAST_PX = 12, UNSEEN_MOST_PX = 28, UNSEEN_NARROW_PX = 20, UNSEEN_STEPS = 12;
   const UNSEEN_WIDTH_SLACK = 0.97, UNSEEN_SHRINKS = 4, UNSEEN_SHRINK = 0.94;
   const unseenWatched = new WeakSet();
   const unseenMeasures = new WeakMap();
@@ -425,7 +427,9 @@ function installDock(report) {
         unseenWatched.add(body);
         unseenObserver.observe(body);
       }
-      let px = UNSEEN_NARROW_PX;
+      const least = parseFloat(strip.dataset.minPx) || UNSEEN_LEAST_PX;
+      const most = Math.max(least, parseFloat(strip.dataset.maxPx) || UNSEEN_MOST_PX);
+      let px = Math.min(most, Math.max(least, UNSEEN_NARROW_PX));
       if (!narrow) {
         // Measured again when the tiles change, or when the first group's
         // width isn't what the measure says at its size: a font that
@@ -448,10 +452,10 @@ function installDock(report) {
         // round at each size), so a full line could otherwise wrap.
         const roomy = width * UNSEEN_WIDTH_SLACK - 2;
         const fits = (size) => unseenHeight(measure, size, roomy) <= height;
-        if (fits(UNSEEN_MOST_PX)) {
-          px = UNSEEN_MOST_PX;
+        if (fits(most)) {
+          px = most;
         } else {
-          let low = UNSEEN_LEAST_PX, high = UNSEEN_MOST_PX;
+          let low = least, high = most;
           for (let step = 0; step < UNSEEN_STEPS; step += 1) {
             const middle = (low + high) / 2;
             if (fits(middle)) low = middle;
@@ -470,8 +474,8 @@ function installDock(report) {
           const head = strip.querySelector(".unseen-head");
           const room = body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
             - (head ? head.offsetHeight + (parseFloat(style.rowGap) || 0) : 0);
-          for (let tries = 0; tries < UNSEEN_SHRINKS && tiles.offsetHeight > room + 1 && px > UNSEEN_LEAST_PX; tries += 1) {
-            px = Math.max(UNSEEN_LEAST_PX, px * UNSEEN_SHRINK);
+          for (let tries = 0; tries < UNSEEN_SHRINKS && tiles.offsetHeight > room + 1 && px > least; tries += 1) {
+            px = Math.max(least, px * UNSEEN_SHRINK);
             strip.style.setProperty("--unseen-fit", `${px.toFixed(1)}px`);
           }
         }
@@ -491,6 +495,11 @@ function installDock(report) {
   const folds = typeof MutationObserver === "function"
     ? new MutationObserver((records) => {
       if (records.some((record) => record.target.matches?.(".dock, .dock-column, .dock-stack"))) scheduleFit();
+      // The unseen tiles changed, or their bounds did: fitted again.
+      else if (records.some((record) => record.type === "attributes")) {
+        cancelAnimationFrame(unseenFrame);
+        unseenFrame = requestAnimationFrame(fitUnseen);
+      }
     })
     : null;
   function foldOrder(columns, board, keep) {
@@ -520,7 +529,8 @@ function installDock(report) {
     if (!dock) return;
     if (folds && dock !== observedFolds) {
       folds.disconnect();
-      folds.observe(dock, {childList: true, subtree: true});
+      folds.observe(dock, {childList: true, subtree: true, attributes: true,
+        attributeFilter: ["data-measure", "data-min-px", "data-max-px"]});
       observedFolds = dock;
     }
     if (active) return;

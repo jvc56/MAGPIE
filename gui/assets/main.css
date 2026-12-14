@@ -1750,14 +1750,14 @@ button.value-chip:hover {
   color: var(--text);
 }
 
-/* A sim's plies under the play shown, when they have no columns. */
 /* The plies under the play clicked: a column each, all as wide, so they
-   line up from play to play; a row label, then mean score and bingo. */
+   line up from play to play; a row label, then mean score and bingo, each
+   figure starting where its P<N> heading does. */
 .ply-detail {
   display: grid;
   grid-template-columns: max-content repeat(var(--plies, 1), 7ch);
   justify-content: start;
-  justify-items: end;
+  justify-items: start;
   gap: 1px 12px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -1767,8 +1767,8 @@ button.value-chip:hover {
   justify-self: start;
 }
 
-.ply-detail .pct-pad {
-  visibility: hidden;
+.ply-detail .num {
+  text-align: left;
 }
 
 /* A ply's heading in the color of the player who moves then. */
@@ -2936,11 +2936,28 @@ table.choices tr.shown .bonus-add,
   color: var(--loss, #cf3b3b);
 }
 
-/* The grade before a play in the history. */
+/* The grade before a play in the history, in a gutter between the turn's
+   number and the play, kept while any turn has a mark: a play doesn't
+   move when it is marked. */
+table.history.with-marks td.move-cell {
+  padding-left: 26px;
+}
+
+.move-line {
+  position: relative;
+}
+
 .turn-mark-slot {
+  position: absolute;
+  top: 1px;
+  right: calc(100% + 3px);
+  display: inline-flex;
+  justify-content: flex-end;
+}
+
+.move-line > .missed-bingo-mark {
   flex: none;
   align-self: center;
-  display: inline-flex;
 }
 
 /* A phony listed as challenged off, after its play in Moves and Sim. */
@@ -4090,9 +4107,6 @@ button.danger {
   font-weight: 700;
   line-height: 14px;
   letter-spacing: 0.02em;
-}
-.grade-mark .missed-bingo-mark {
-  margin-left: 3px;
 }
 
 .turn-mark {

@@ -38,6 +38,15 @@ fn game_over_here(state: &AppState) -> bool {
         .is_some_and(|record| record.ended && *state.cursor.read() >= record.event_count())
 }
 
+/// The Engine tab, its first play taking the keyboard (↓ from the rack).
+fn to_first_play(state: AppState) {
+    state.select_tab(crate::state::Tab::Engine);
+    document::eval(&format!(
+        "requestAnimationFrame(() => {{ {} }});",
+        crate::components::analysis::FIRST_PLAY
+    ));
+}
+
 /// The rack's tiles, or, while it is typed (and while it is empty), the
 /// box it is typed in: Enter generates the moves for it, Escape or leaving
 /// the box shows the tiles again.
@@ -72,20 +81,24 @@ fn RackBar() -> Element {
             class: "rack-bar",
             role: "group",
             "aria-label": "{on_turn_name}'s rack",
-            // Clicked, the bar takes the keys: Left and Right, here or on
-            // anything in it, go to the event before and the next (Ctrl with
-            // them moves a rack tile).
+            // Clicked, or left by Enter in the rack box, the bar takes the
+            // keys: Left and Right, here or on anything in it, go to the
+            // event before and the next (Ctrl with them moves a rack tile),
+            // and Down to the first play of the Engine tab shown.
             tabindex: "-1",
             onkeydown: move |event| {
                 let modifiers = event.modifiers();
-                if matches!(event.key(), Key::ArrowLeft | Key::ArrowRight)
-                    && !modifiers.shift()
+                let plain = !modifiers.shift()
                     && !modifiers.ctrl()
                     && !modifiers.alt()
-                    && !modifiers.meta()
-                {
+                    && !modifiers.meta();
+                if matches!(event.key(), Key::ArrowLeft | Key::ArrowRight) && plain {
                     event.prevent_default();
                     state.step_event(event.key() == Key::ArrowRight);
+                } else if event.key() == Key::ArrowDown && plain {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    to_first_play(state);
                 }
             },
             // Two buttons either side of the rack (Shuffle and Return
@@ -147,6 +160,11 @@ fn RackBar() -> Element {
                         if state.can_act() && !state.engine_busy() {
                             state.generate();
                         }
+                        // The box gives way to the tiles: the bar keeps the
+                        // keys, so Down goes on to the plays.
+                        document::eval(
+                            "requestAnimationFrame(() => document.querySelector('.rack-bar')?.focus({preventScroll: true}));",
+                        );
                     },
                     // A new box for each turn, so it starts with that turn's
                     // rack: a key counts only on a list's items, so the box
@@ -188,11 +206,7 @@ fn RackBar() -> Element {
                                 {
                                     event.prevent_default();
                                     event.stop_propagation();
-                                    state.select_tab(crate::state::Tab::Engine);
-                                    document::eval(&format!(
-                                        "requestAnimationFrame(() => {{ {} }});",
-                                        crate::components::analysis::FIRST_PLAY
-                                    ));
+                                    to_first_play(state);
                                 }
                             },
                             // Only the distribution's letters and the blank (? or

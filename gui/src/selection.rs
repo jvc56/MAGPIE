@@ -259,7 +259,7 @@ impl AppState {
             opponent_rack: self.opponent_rack_override(),
             moves,
             adjustments: self.sim_adjustments(),
-            time_limit_includes_inference: true,
+            time_limit_includes_inference: settings.sim_time_includes_inference,
             heat_map: settings.sim_heat_map,
             options: settings.sim_plays_options(),
             ..SimParams::default()

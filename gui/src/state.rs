@@ -348,10 +348,14 @@ pub struct SimStatus {
     pub pause_settled: bool,
     /// How the last sim ended, when it has.
     pub ended: Option<String>,
-    /// A sim's time limit, which counts its inference, and how long the
+    /// A sim's time limit when it counts its inference, and how long the
     /// inference took (D47).
     pub limit_seconds: u64,
     pub inference_seconds: Option<f64>,
+    /// Whether the sim's time limit starts after its inference, so the
+    /// status strip's time fills from there.
+    #[serde(default)]
+    pub limit_after_inference: bool,
     /// Whether the sim infers the opponent's rack first: until it has
     /// iterations, that is what it is doing.
     pub infers: bool,
@@ -613,6 +617,10 @@ pub struct Settings {
     pub unseen_view: crate::appearance::UnseenView,
     /// Whether the unseen tiles list the blanks first, rather than last.
     pub unseen_blanks_first: bool,
+    /// The least and the most size, in pixels, the unseen tiles' letters
+    /// take as they fit their panel (assets/dock.js).
+    pub unseen_min_px: u32,
+    pub unseen_max_px: u32,
     /// The points the +bonus button beside Commit gives a play challenged
     /// off unsuccessfully (MAGPIE's -cb).
     pub challenge_bonus: u32,
@@ -632,6 +640,9 @@ pub struct Settings {
     pub sim_confidence: f64,
     pub sim_min_iterations: u32,
     pub sim_infer: bool,
+    /// Whether a sim's time limit counts the inference before it
+    /// (-tliminfer); off, the sim gets its whole limit after inferring.
+    pub sim_time_includes_inference: bool,
     pub sim_finish: bool,
     pub sim_lamc: bool,
     pub sim_cutoff: f64,
@@ -744,7 +755,13 @@ impl Default for RlamcLevel {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 12;
+pub const SETTINGS_VERSION: u32 = 13;
+
+/// The unseen tiles' least and most letter size, in pixels, by default, and
+/// the range Settings ▸ Appearance offers for either.
+pub const DEFAULT_UNSEEN_MIN_PX: u32 = 12;
+pub const DEFAULT_UNSEEN_MAX_PX: u32 = 28;
+pub const UNSEEN_PX_RANGE: (u32, u32) = (8, 64);
 
 impl Settings {
     /// Settings saved by an older version, brought up to date: version 1
@@ -827,6 +844,10 @@ impl Settings {
         // 100), or half put right (100 at both), take the default.
         if self.version < 12 && backwards_play_stages().contains(&self.play_stages) {
             self.play_stages = default_play_stages();
+        }
+        // Analyze game's RLAMC sims went from 2 minutes to 3.
+        if self.version < 13 && self.analysis_rlamc_seconds == 120 {
+            self.analysis_rlamc_seconds = 180;
         }
         self.version = SETTINGS_VERSION;
         self
@@ -947,7 +968,7 @@ impl Default for Settings {
             auto_analyze: crate::review::AutoAnalyze::Off,
             review_seconds: 10,
             analysis_player: None,
-            analysis_rlamc_seconds: 120,
+            analysis_rlamc_seconds: 180,
             analysis_peg_seconds: 600,
             analysis_endgame_seconds: 300,
             analysis_peg_max_bag: 2,
@@ -991,6 +1012,8 @@ impl Default for Settings {
             unseen_bold: false,
             unseen_view: crate::appearance::UnseenView::default(),
             unseen_blanks_first: false,
+            unseen_min_px: DEFAULT_UNSEEN_MIN_PX,
+            unseen_max_px: DEFAULT_UNSEEN_MAX_PX,
             challenge_bonus: 5,
             show_definitions: crate::definitions::ShowDefinitions::GameOver,
             definitions_fetched: Vec::new(),
@@ -998,6 +1021,7 @@ impl Default for Settings {
             sim_confidence: 99.0,
             sim_min_iterations: 500,
             sim_infer: true,
+            sim_time_includes_inference: false,
             sim_heat_map: true,
             show_heat_map: false,
             heat_ply: 1,
@@ -2406,7 +2430,7 @@ impl AppState {
             opponent_rack: self.opponent_rack_override(),
             keep,
             adjustments,
-            time_limit_includes_inference: true,
+            time_limit_includes_inference: settings.sim_time_includes_inference,
             heat_map: settings.sim_heat_map,
             options: settings.engine_options(AnalysisKind::Sim),
             ..SimParams::default()
@@ -2592,12 +2616,15 @@ impl AppState {
             AnalysisRequest::Sim(params) => params.adjustments.clone(),
             _ => Vec::new(),
         };
+        let limit_after_inference = infers
+            && matches!(&request, AnalysisRequest::Sim(params) if !params.time_limit_includes_inference);
         let (meter_seconds, meter_iterations) = meter_limits(&request);
         self.sim.set(SimStatus {
             kind,
             running: true,
             limit_seconds,
             infers,
+            limit_after_inference,
             adjustments,
             meter_seconds,
             meter_iterations,
@@ -3792,7 +3819,14 @@ mod tests {
             (times.analysis_peg_seconds, times.analysis_endgame_seconds),
             (600, 300)
         );
-        assert_eq!(times.analysis_rlamc_seconds, 120);
+        assert_eq!(times.analysis_rlamc_seconds, 180);
+        // Version 13: RLAMC sims 180 s, where they were 120.
+        let rlamc: Settings =
+            serde_json::from_str(r#"{"version": 12, "analysisRlamcSeconds": 120}"#).unwrap();
+        assert_eq!(rlamc.upgraded().analysis_rlamc_seconds, 180);
+        let rlamc: Settings =
+            serde_json::from_str(r#"{"version": 12, "analysisRlamcSeconds": 150}"#).unwrap();
+        assert_eq!(rlamc.upgraded().analysis_rlamc_seconds, 150);
         let times: Settings = serde_json::from_str(
             r#"{"version": 6, "analysisPegSeconds": 90, "analysisEndgameSeconds": 0}"#,
         )
