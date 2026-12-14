@@ -51,17 +51,17 @@ enum {
   // The pre-endgame rule's move list: every play of a position, as far as
   // this many.
   RLAMC_PEG_MAX_CANDIDATES = 1024,
-  // The pre-endgame rule's screen, with 2 tiles in the bag: every play is
-  // first valued on every RLAMC_PEG_SCREEN-th of its scenarios, then the
-  // RLAMC_PEG_FINAL best by that on all of them. A play sees only 4 to 6 of
+  // With 2 tiles in the bag, rank plays on every RLAMC_PEG_SCREEN-th
+  // scenario and consider the RLAMC_PEG_FINAL best for full evaluation
+  // (see rlamc_peg_best_play for early exits). A play sees only 4 to 6 of
   // its scenarios, so many tie: with 16 finalists the rule chose below its
   // own exact best in 15 of 100 greedy-game positions (2.0 win% a decision),
   // with 48 in 3 (0.08 win%), for about 1.35 times the rule's work
   // (RLAMC_REVIEW.md L2.2.1; on AEELLNT 16 was already as close to the PEG
   // judge as every play exact, RLAMC.md row 117).
   // With 1 tile in the bag a play has at most one scenario per unseen
-  // letter, 8 at most, so the screen would see one: every play is valued
-  // exactly there (about 6 times the screen's time, and rare: only after a
+  // letter, 8 at most, so the screen would see one. Skip the screen
+  // there (about 6 times the screen's time, and rare: only after a
   // candidate that plays 6 or 7 tiles from a bag of 7 or 8).
   RLAMC_PEG_SCREEN = 8,
   RLAMC_PEG_FINAL = 48,
@@ -858,6 +858,67 @@ double rlamc_pre_endgame_value(RlamcWorker *worker, const RlamcEval *eval,
   return rlamc_peg_value(worker, eval, game, candidate, 1);
 }
 
+// A screen score of 1 cannot be beaten. Such plays are already in
+// finalist order as we visit them (ties go to the earlier play). Score
+// them exactly now and rank only the remaining plays after the screen.
+static int rlamc_peg_best_play(RlamcWorker *worker, const RlamcEval *eval,
+                               const Game *game, const int count,
+                               const int bag_tiles) {
+  const bool screen = bag_tiles > 1 && count > RLAMC_PEG_FINAL;
+  const int num_finalists = screen ? RLAMC_PEG_FINAL : count;
+  double screened[RLAMC_PEG_MAX_CANDIDATES];
+  int order[RLAMC_PEG_MAX_CANDIDATES];
+  int pending_count = 0;
+  int num_evaluated = 0;
+  int best_idx = 0;
+  double best_utility = -INFINITY;
+  for (int cand_idx = 0; cand_idx < count; cand_idx++) {
+    const Move *candidate = move_list_get_move(worker->peg_list, cand_idx);
+    if (screen) {
+      screened[cand_idx] =
+          rlamc_peg_value(worker, eval, game, candidate, RLAMC_PEG_SCREEN);
+      if (screened[cand_idx] < 1.0) {
+        order[pending_count++] = cand_idx;
+        continue;
+      }
+    }
+    const double utility =
+        rlamc_pre_endgame_value(worker, eval, game, candidate);
+    if (utility > best_utility) {
+      best_utility = utility;
+      best_idx = cand_idx;
+    }
+    num_evaluated++;
+    // Only an exact win in every scenario can end the search early.
+    if (best_utility == 1.0 || num_evaluated == num_finalists) {
+      return best_idx;
+    }
+  }
+  // Fill the remaining slots by screen score, breaking ties by candidate
+  // index. Only the unselected suffix of order is read on the next pass.
+  for (int slot_idx = 0; slot_idx < num_finalists - num_evaluated; slot_idx++) {
+    int best_pending_idx = slot_idx;
+    for (int pending_idx = slot_idx + 1; pending_idx < pending_count;
+         pending_idx++) {
+      const double value = screened[order[pending_idx]];
+      const double best = screened[order[best_pending_idx]];
+      if (value > best ||
+          (value == best && order[pending_idx] < order[best_pending_idx])) {
+        best_pending_idx = pending_idx;
+      }
+    }
+    const int cand_idx = order[best_pending_idx];
+    order[best_pending_idx] = order[slot_idx];
+    const double utility = rlamc_pre_endgame_value(
+        worker, eval, game, move_list_get_move(worker->peg_list, cand_idx));
+    if (utility > best_utility) {
+      best_utility = utility;
+      best_idx = cand_idx;
+    }
+  }
+  return best_idx;
+}
+
 const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
                                    const RlamcEval *eval, const Game *game,
                                    const int ply) {
@@ -882,49 +943,8 @@ const Move *rlamc_pre_endgame_play(RlamcWorker *worker, const RlamcArgs *args,
   const int count =
       lamc_generate_plays(game, worker->peg_list, MOVE_SORT_EQUITY);
   lamc_keep_pass(worker->peg_list);
-  // With 2 tiles in the bag, every play by its value on a sample of its
-  // scenarios, best first; only the first RLAMC_PEG_FINAL are valued
-  // exactly. With 1, every play is.
-  int order[RLAMC_PEG_MAX_CANDIDATES];
-  for (int cand_idx = 0; cand_idx < count; cand_idx++) {
-    order[cand_idx] = cand_idx;
-  }
-  int finalists = count;
-  if (bag_tiles > 1 && count > RLAMC_PEG_FINAL) {
-    double screened[RLAMC_PEG_MAX_CANDIDATES];
-    for (int cand_idx = 0; cand_idx < count; cand_idx++) {
-      screened[cand_idx] = rlamc_peg_value(
-          worker, eval, game, move_list_get_move(worker->peg_list, cand_idx),
-          RLAMC_PEG_SCREEN);
-    }
-    // A partial selection sort: the RLAMC_PEG_FINAL best to the front, ties
-    // to the better play by static equity.
-    finalists = RLAMC_PEG_FINAL;
-    for (int rank = 0; rank < finalists; rank++) {
-      int best_at = rank;
-      for (int at = rank + 1; at < count; at++) {
-        const double value = screened[order[at]];
-        const double best = screened[order[best_at]];
-        if (value > best || (value == best && order[at] < order[best_at])) {
-          best_at = at;
-        }
-      }
-      const int swap = order[rank];
-      order[rank] = order[best_at];
-      order[best_at] = swap;
-    }
-  }
-  int best_idx = order[0];
-  double best_utility = -INFINITY;
-  for (int rank = 0; rank < finalists; rank++) {
-    const int cand_idx = order[rank];
-    const double utility = rlamc_pre_endgame_value(
-        worker, eval, game, move_list_get_move(worker->peg_list, cand_idx));
-    if (utility > best_utility) {
-      best_utility = utility;
-      best_idx = cand_idx;
-    }
-  }
+  const int best_idx =
+      rlamc_peg_best_play(worker, eval, game, count, bag_tiles);
   move_copy(&worker->peg_chosen,
             move_list_get_move(worker->peg_list, best_idx));
   worker->peg_keys[slot] = key;
