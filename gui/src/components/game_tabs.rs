@@ -3,7 +3,7 @@
 //! its games grouped after it. Tabs shrink to TAB_LEAST wide; past that, ⌄
 //! lists every tab. + opens a new game in a new tab.
 
-use crate::game_tabs::{tab_label, GameTab, TabId, TabKind};
+use crate::game_tabs::{distinct_labels, tab_label, GameTab, TabId, TabKind};
 use crate::state::{AppState, Dialog};
 use dioxus::prelude::*;
 
@@ -62,7 +62,8 @@ pub fn TabStrip() -> Element {
     });
     let live_unsaved = state.unsaved();
     let games = tabs.game_count();
-    let all: Vec<ShownTab> = tabs
+    let live_path = state.saved_path.read().clone();
+    let mut all: Vec<ShownTab> = tabs
         .tabs
         .iter()
         .map(|tab: &GameTab| {
@@ -94,6 +95,31 @@ pub fn TabStrip() -> Element {
             }
         })
         .collect();
+    // Games with the same players told apart, by file or number.
+    let files: Vec<(String, Option<String>)> = tabs
+        .tabs
+        .iter()
+        .zip(&all)
+        .map(|(tab, shown)| {
+            let file = match &tab.kind {
+                TabKind::Game(_) if tab.id == tabs.live => live_path.clone(),
+                TabKind::Game(Some(snapshot)) => snapshot.saved_path.clone(),
+                _ => None,
+            };
+            // A Σ tab keeps its own label.
+            let key = if shown.summary {
+                format!("Σ{}", shown.id)
+            } else {
+                shown.label.clone()
+            };
+            (key, file)
+        })
+        .collect();
+    for ((shown, label), (key, _)) in all.iter_mut().zip(distinct_labels(&files)).zip(&files) {
+        if !shown.summary && label != *key {
+            shown.label = label;
+        }
+    }
     // The tabs in the strip: a folded run's games are only in the list, as
     // are those past the room, the one shown kept in.
     let unfolded: Vec<ShownTab> = all

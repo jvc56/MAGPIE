@@ -83,7 +83,11 @@ fn styled_head(theme: Theme) -> String {
 
 /// WebKitGTK's smooth scrolling off: wheel turns that come faster than its
 /// animation pile up, so a fast scroll goes on crawling after the wheel
-/// stops. Run once, from the app's first render (the webview's thread).
+/// stops. The setting doesn't reach every renderer (drawn natively on
+/// Wayland, a fast scroll crawled again), so the page also scrolls by the
+/// wheel itself, a frame's turns at once (assets/wheel.js, which
+/// e2e/tests/wheel.spec.js checks). Run once, from the app's first render
+/// (the webview's thread).
 pub fn tune_webview() {
     #[cfg(target_os = "linux")]
     {
@@ -93,8 +97,13 @@ pub fn tune_webview() {
         if let Some(settings) = WebViewExt::settings(&view) {
             settings.set_enable_smooth_scrolling(false);
         }
+        let _ = dioxus::document::eval(WHEEL_SCRIPT);
     }
 }
+
+/// The page's own wheel scrolling (Linux).
+#[cfg(target_os = "linux")]
+const WHEEL_SCRIPT: &str = include_str!("../../assets/wheel.js");
 
 /// Closes the window, which ends the app (Ctrl+Q).
 pub fn quit() {

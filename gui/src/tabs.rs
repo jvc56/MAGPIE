@@ -92,15 +92,17 @@ impl AppState {
         self.analysis_tab.set(tab);
     }
 
-    /// Shows `tab`, as clicking it does: the keyboard goes to its list of
-    /// plays, if it has one, where ↓ takes the first.
+    /// Shows `tab`, as clicking it does: the keyboard goes to its title,
+    /// where ↓ takes its first play once there is one (a search just
+    /// started has none yet, nor a list to focus), and ← and → the tabs
+    /// beside it.
     pub fn open_tab(self, tab: EngineTab) {
         self.show_tab(tab);
         spawn_forever(async move {
             crate::platform::sleep_ms(30).await;
-            document::eval(
-                "document.getElementById('choices-table')?.focus({preventScroll: true});",
-            );
+            document::eval(&format!(
+                "document.getElementById('subtab-{tab:?}')?.focus({{preventScroll: true}});"
+            ));
         });
     }
 

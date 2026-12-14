@@ -150,7 +150,7 @@ impl AppState {
                 return;
             };
             let moves: Vec<String> = short.into_iter().map(|(ucgi, _)| ucgi).collect();
-            let mut options = self.settings.read().engine_options(AnalysisKind::Sim);
+            let mut options = self.settings.read().sim_plays_options();
             options.insert("sr".into(), "rr".into());
             options.insert("scondition".into(), "none".into());
             // Else each play gets its least iterations first, past the round.
@@ -207,7 +207,7 @@ impl AppState {
             adjustments: self.sim_adjustments(),
             inference: Some(settings.sim_infer),
             heat_map: settings.sim_heat_map,
-            options: settings.engine_options(AnalysisKind::Sim),
+            options: settings.sim_plays_options(),
             ..SimParams::default()
         }
     }

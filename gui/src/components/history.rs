@@ -34,15 +34,15 @@ pub fn HistoryPanel() -> Element {
     let hidden = settings.read().hide_spoilers;
     let show_racks = settings.read().history_racks;
     let show_scores = settings.read().history_scores;
-    let review = *state.review.read();
     let playing = state.session().is_some();
     let magpie_seat = state
         .session()
         .filter(|_| !settings.read().magpie_racks)
         .map(|session| session.computer());
     let busy = *state.busy.read() || *state.thinking.read();
-    // The chip on a play adds or takes off its challenge bonus.
-    let can_edit = !playing && !busy && review.is_none();
+    // The chip on a play adds or takes off its challenge bonus; while
+    // Analyze game runs too, which goes on with the game edited.
+    let can_edit = !playing && !busy;
     let bonus_points = state.challenge_bonus_points();
     // Under double challenge a play's chip marks the turn after it lost.
     let double = state.challenge_rule() == ChallengeRule::Double;
@@ -230,13 +230,15 @@ pub fn HistoryPanel() -> Element {
                                                         }
                                                     }
                                                 },
-                                                div { class: "move-line",
+                                                // With a bonus, the word keeps its room and
+                                                // the cell grows a line for the rest.
+                                                div { class: if bonus_score.is_some_and(|points| points > 0) && !upcoming { "move-line with-bonus" } else { "move-line" },
                                                     if upcoming {
                                                         span { class: "mono muted", "•••" }
                                                     } else {
                                                         // The grade goes before the play, clear of its
-                                                        // chips; a phony challenged off is dimmed, after
-                                                        // an ✕.
+                                                        // chips; a phony challenged off is dimmed, with
+                                                        // an ✕ after it.
                                                         if let Some(status) = state.turn_status(index).filter(|status| match status {
                                                             TurnStatus::Graded(grade) => grade.grade.is_marked() || grade.missed_bingo,
                                                             _ => true,
@@ -245,12 +247,12 @@ pub fn HistoryPanel() -> Element {
                                                                 TurnMark { status }
                                                             }
                                                         }
-                                                        if challenged_off {
-                                                            OffMark {}
-                                                        }
                                                         span { class: if lost_here { "mono lost-turn-text" } else if challenged_off { "mono phony-off" } else { "mono" },
                                                             title: if challenged_off { "Challenged off: a phony, taken back" } else { "" },
                                                             "{description}"
+                                                        }
+                                                        if challenged_off {
+                                                            OffMark {}
                                                         }
                                                         if !note.is_empty() {
                                                             NoteMark { seat, who: who.clone(), description: description.clone(), note: note.clone() }

@@ -25,7 +25,7 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 34] = [
+pub const BINDINGS: [Binding; 39] = [
     binding("newGame", "New game", "Ctrl+N"),
     binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
     binding("open", "Open a GCG", "Ctrl+O"),
@@ -36,15 +36,38 @@ pub const BINDINGS: [Binding; 34] = [
     binding("save", "Save the game, over the file saved to last", "Ctrl+S"),
     binding("saveAs", "Save the game as a new GCG file", "Ctrl+Shift+S"),
     binding("generate", "Generate the moves", "Ctrl+G"),
-    binding("sim", "Sim the turn shown", "Ctrl+M"),
+    binding(
+        "sim",
+        "Sim the turn shown; while a sim runs, pause or resume it",
+        "Ctrl+M",
+    ),
+    binding(
+        "simNew",
+        "Sim the turn shown anew, stopping a sim that runs",
+        "Ctrl+Shift+M",
+    ),
     // The endgame needs the bag empty and the PEG 1 to 4 tiles in it, so
     // one key runs whichever fits.
     binding(
         "endgame",
-        "Solve the endgame (the bag empty) or the pre-endgame (1 to 4 tiles in the bag)",
+        "Solve the endgame (the bag empty) or the pre-endgame (1 to 4 tiles in the bag); while one runs, pause or resume it",
         "Ctrl+E",
     ),
-    binding("infer", "Infer what the last play kept", "Ctrl+L"),
+    binding(
+        "endgameNew",
+        "Solve the endgame or pre-endgame anew, stopping a solve that runs",
+        "Ctrl+Shift+E",
+    ),
+    binding(
+        "infer",
+        "Infer what the last play kept; while an inference runs, pause or resume it",
+        "Ctrl+L",
+    ),
+    binding(
+        "inferNew",
+        "Infer anew, stopping an inference that runs",
+        "Ctrl+Shift+L",
+    ),
     binding(
         "commit",
         "Commit the move typed, put on the board or selected (also Ctrl+Enter and Shift+Enter)",
@@ -54,6 +77,16 @@ pub const BINDINGS: [Binding; 34] = [
         "commitTop",
         "Commit the top play: the endgame or PEG solve's, else the sim's, else the move list's, else the best play generated (as tcommit)",
         "Ctrl+T",
+    ),
+    binding(
+        "bonusUp",
+        "Add a challenge bonus to the play selected (in Moves, or shown in the history)",
+        "Ctrl+Y",
+    ),
+    binding(
+        "bonusDown",
+        "Take a challenge bonus off the play selected",
+        "Ctrl+Shift+Y",
     ),
     binding("drawRack", "Draw a random rack from the tiles not on the board", "Ctrl+R"),
     binding("shuffle", "Shuffle the rack", "Ctrl+J"),
@@ -282,8 +315,26 @@ impl AppState {
             .map_or(0, |record| record.event_count())
     }
 
-    /// Runs `kind`'s analysis from its shortcut, in `tab`, or says why it
-    /// can't run at the turn shown.
+    /// `kind`'s shortcut: while its analysis runs in `tab`, pauses or
+    /// resumes it, and shows the tab; otherwise runs it anew
+    /// (`run_tab_shortcut`).
+    fn tab_shortcut(self, tab: EngineTab, kind: AnalysisKind) {
+        let running = *self.running_tab.peek() == Some(tab)
+            && self.analysis.peek().is_some()
+            && self.in_tab(tab, || {
+                let sim = self.sim.peek();
+                sim.running && (sim.kind == kind || tab == EngineTab::Solve)
+            });
+        if running {
+            self.open_tab(tab);
+            self.toggle_pause();
+        } else {
+            self.run_tab_shortcut(tab, kind);
+        }
+    }
+
+    /// Runs `kind`'s analysis from its shortcut, in `tab`, anew (stopping
+    /// one that runs), or says why it can't run at the turn shown.
     fn run_tab_shortcut(self, tab: EngineTab, kind: AnalysisKind) {
         if !self.can_start_any() {
             return;
@@ -346,20 +397,27 @@ impl AppState {
             "generate" => {
                 if self.can_act() && !self.engine_busy() {
                     self.generate();
+                    self.open_tab(EngineTab::Moves);
                 }
             }
-            "sim" => self.run_tab_shortcut(EngineTab::Sim, AnalysisKind::Sim),
+            "sim" => self.tab_shortcut(EngineTab::Sim, AnalysisKind::Sim),
+            "simNew" => self.run_tab_shortcut(EngineTab::Sim, AnalysisKind::Sim),
             // The PEG with tiles in the bag, else the endgame, which says
             // why it can't run when the bag has more than four.
-            "endgame" => {
+            "endgame" | "endgameNew" => {
                 let kind = if matches!(self.bag_tiles(), Some(1..=4)) {
                     AnalysisKind::Peg
                 } else {
                     AnalysisKind::Endgame
                 };
-                self.run_tab_shortcut(EngineTab::Solve, kind);
+                if action == "endgame" {
+                    self.tab_shortcut(EngineTab::Solve, kind);
+                } else {
+                    self.run_tab_shortcut(EngineTab::Solve, kind);
+                }
             }
-            "infer" => self.run_tab_shortcut(EngineTab::Infer, AnalysisKind::Infer),
+            "infer" => self.tab_shortcut(EngineTab::Infer, AnalysisKind::Infer),
+            "inferNew" => self.run_tab_shortcut(EngineTab::Infer, AnalysisKind::Infer),
             "movesTab" => self.open_tab(EngineTab::Moves),
             "simTab" => self.open_tab(EngineTab::Sim),
             "inferTab" => self.open_tab(EngineTab::Infer),
@@ -379,6 +437,8 @@ impl AppState {
                 }
             }
             "commitTop" => self.commit_top(),
+            "bonusUp" => self.step_selected_bonus(true),
+            "bonusDown" => self.step_selected_bonus(false),
             "drawRack" => self.draw_random_rack(),
             "shuffle" => self.shuffle_rack(),
             "sort" => self.sort_rack(),

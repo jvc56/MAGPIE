@@ -19,9 +19,11 @@ repository's `data/`.
 To build natively and launch, `python3 gui/launch.py` does what is needed:
 it downloads `data/`, installs the pinned Rust and `dx`, and runs
 `dx build --release` when a source changed since its last build, then
-starts the app. `--help` lists its options. On Linux, WebKit's smooth scrolling is off: wheel turns faster than its
-animation piled up, and a fast scroll went on crawling after the wheel
-stopped.
+starts the app. `--help` lists its options. On Linux, WebKit's smooth scrolling is off, and the
+app scrolls by the wheel itself (`assets/wheel.js`), applying each frame's
+wheel turns at once: wheel turns faster than WebKit's animation piled up,
+and a fast scroll went on crawling after the wheel stopped.
+`e2e/tests/wheel.spec.js` checks that a fast scroll stops with the wheel.
 
 The panels start, from the left, as the scores over the history, the
 engine, the board over the rack, and the unseen tiles over the note. They
@@ -75,7 +77,12 @@ the next key pressed (with Ctrl or Alt, or an F key; Backspace for none),
 a key two shortcuts share is flagged, and Default puts one or all back.
 Every default key is a Ctrl key (⌘ on a Mac), keeping Quackle's: Ctrl+M
 runs a sim, Ctrl+E an endgame or, with 1 to 4 tiles in the bag, a PEG
-solve, and Ctrl+L an inference; Ctrl+1 to Ctrl+5 show the Moves, Sim,
+solve, and Ctrl+L an inference, each going to its tab as clicking it does
+(↓ then goes to the first play); while that analysis runs, its key pauses
+or resumes it, and with Shift (Ctrl+Shift+M, Ctrl+Shift+E, Ctrl+Shift+L)
+starts it anew. Ctrl+Y adds +5 to the challenge bonus of the play selected
+(the history's play at the cursor with the History tab shown, else the one
+play selected in Moves) and Ctrl+Shift+Y takes 5 off; Ctrl+1 to Ctrl+5 show the Moves, Sim,
 Infer, Threats and Endgame or PEG tabs; Ctrl+, opens Settings and Ctrl+/
 the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
@@ -104,7 +111,10 @@ the one being analyzed, its sim, PEG or endgame runs in the Engine panel as
 any analysis does (with a dot on its tab), and Stop there ends that turn's
 search: what it found is the turn's analysis, and Analyze game goes on with
 the next turn. The other tabs say they wait for it, with Show and Stop
-analysis, which stops Analyze game.
+analysis, which stops Analyze game. A turn's challenge bonus and its note
+can be changed while Analyze game runs, and it goes on with the game as
+changed; a live game's new turns (one followed on Woogles, or played on)
+are analyzed as they come, without stopping it.
 With History and Engine in boxes of their own, the board goes to each turn
 as its analysis starts and the Engine panel to its tab, for as long as the
 turn shown is left on the turn analyzed last; with the two in one box, or
@@ -154,7 +164,8 @@ named for its players (pointing at it gives the file, the lexicon and the
 turn). Game ▸ New game in new tab… (Ctrl+Shift+N) and Open GCG in new tab…
 (Ctrl+Shift+O) open one, as do Ctrl+click on Load and the + at the strip's
 end; Ctrl+W closes the tab shown (asking first when its game has changes not
-saved), and Ctrl+Tab and Ctrl+Shift+Tab go through them. Tabs shrink as
+saved), and Ctrl+Tab and Ctrl+Shift+Tab go through them. Two tabs of the same players
+are told apart by their files' names, or failing that by a number. Tabs shrink as
 there are more of them, then the strip's ⌄ lists every tab. Going to
 another tab pauses a running sim, which Continue carries on on return; any
 other analysis stops, keeping what it found. Analyze game goes on in its
@@ -204,8 +215,9 @@ Show and Stop it; the tab's own starts once that ends), no rack yet, or
 no play before the turn to infer from. Nothing is analyzed once the game
 is over. Moves lists the best plays, as
 many as Plays says for the tiles in the bag (Settings ▸ Move generation
-has a stage for each bag size, 300 plays while the bag holds 43 tiles or
-more and 100 after, at first; Add a stage adds one), ranked in the # column, with the Move box and Add Move
+has a stage for each bag size, 100 plays while the bag holds 50 tiles or
+more and 300 after, at first; settings saved with the old default, 300
+then 100 from 43 tiles, move to it; Add a stage adds one), ranked in the # column, with the Move box and Add Move
 at its foot: Add Move, or Enter in the Move box or after putting a play on
 the board, puts the move in the list (at its rank, if the list didn't have
 it) and selects it; only Ctrl+Enter commits it. A phony can be added
@@ -223,7 +235,9 @@ Moves' and Sim's settings are small fields under the results
 Enter or when left, with Escape putting it back; RLAMC is a switch, green
 when on. Clear list empties the move list until Generate (Ctrl+G) lists it
 again. In Moves, Sim, Endgame and PEG, a click selects a play, Ctrl+click
-selects more, and Shift+click or a drag selects a run. A bar above the status
+selects more, and Shift+click or a drag selects a run; a click on a play
+whose plies, line or draws are open closes them and unselects it at once,
+whichever play was selected before. A bar above the status
 then says how many are selected and offers what can be done with them, as a right-click does: with one
 play selected, Commit; in Moves, Endgame and PEG, Sim (a new sim of just
 those plays) and Clear, and in Moves Remove (or Delete); only the move
@@ -236,21 +250,27 @@ the plays selected; with 1 to 4 tiles in the bag, PEG beside Sim solves the
 pre-endgame over just them.
 The Sim tab's plays are the move list's, simmed: its bar's Sim to button
 sims the plays selected on to the iterations a play Settings ▸ Simulation
-▸ Sim selected plays to says (1000), taking them in turn; when one of them
-has that many already, the button offers the least multiple of it past the
-most any has (Sim to 2000, Sim to 3000, …). Clicking the Moves, Sim, Endgame or PEG tab puts the keyboard in
+▸ Sim selected plays to says (10,000), taking them in turn; when one of
+them has that many already, the button offers the least multiple of it past
+the most any has (Sim to 20k, Sim to 30k, …). Settings saved when the
+default was 1000 and still at 1000 move to 10,000. Clicking the Moves, Sim, Endgame or PEG tab puts the keyboard in
 its list: ↓ goes to the first play, then ↑ and ↓ move through the list.
 On desktop, a sim of a position the lexicon's opening book has (a game's
 first move) shows the results simulated ahead of time when the book is
 downloaded (Book, in Lexicons) and was made for the game's lexicon, board
-and rules (Settings ▸ Lookup tables ▸ Use opening books, on at first).
+and rules (Settings ▸ Lookup tables ▸ Use opening books, on at first). Its
+status strip then has Simulate instead, which runs a sim of the position as
+any other (the command line's `-sbook false`); a sim of selected plays never
+uses the book.
 A sim's table shows each play's iterations (Settings ▸ Simulation
 can hide them), and two columns for each of its first plies (Show plies,
 under the statistics: 2 at first, 0 for none): the mean score and bingo
 chance of whoever moves then (the bingo chance to a tenth of a percent). Settings ▸ Simulation can instead show every
 ply under the play clicked, in a grid of a column a ply, each as wide, so
-the plies line up from play to play; several plays' plies can be open at
-once, and choosing the play shown again closes its own. The columns' headings are short (Sc, Lv, Eq,
+the plies line up from play to play, with their decimal points in a
+column; several plays' plies can be open at once, and choosing the play
+shown again closes its own. A ply's heading, P1, P2, …, is in the color of
+the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Eq,
 W%, It, P1S, P1B, ...); pointing at one gives its full name, as Ply 1
 average score. A small dot before a play marks the move played. A play
 with bonuses has a green +5 badge beside it, and its score and equity count
@@ -265,7 +285,9 @@ under the plays in the history. In the history, ↓ or → goes
 to the next move and ↑ or ← to the one before; in the box the rack is
 typed in, ← and → do the same. The box takes at most 7 tiles (a bracketed
 tile counts as one), only the lexicon's letters and ? or . for a blank,
-and a blank on the rack is an empty tile. After a new game or a move the
+and a blank on the rack is an empty tile. A tile with none left unseen
+isn't taken: the rack stays as it was, and a note says which letter ran
+out. After a new game or a move the
 keyboard goes to the box, when the rack is still to be typed. Clicking a
 square on the board and typing puts a play down from there; Space moves
 the arrow on a square, leaving it empty; Backspace takes
@@ -274,25 +296,31 @@ over any tiles already played. The New game
 dialog starts in the first player's name, with the last game's players
 swapped, so the one who went second goes first. Game ▸ Save GCG (Ctrl+S)
 writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
-asks for a new one. The window's title names the players, "Ann vs Bob",
-with a * after it while the game has moves not yet saved. In the History
+asks for a new one. The window's title names the game's file and the players, "club.gcg - Ann
+vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
+while the game has moves not yet saved. In the History
 tab, right-clicking a play opens its challenge bonus alone, − +5 + in a
 pill at the pointer, which stays open while it steps; a click elsewhere or
-Esc closes it, and − and + on the turn shown do the same. The challenge rule is the default for
+Esc closes it, and − and + on the turn shown do the same. A play's +5
+badge goes on a line of its own, its row growing, when the row is too
+narrow for it, in the history and the move list alike. The challenge rule is the default for
 the lexicon unless one is picked (New game, or Settings ▸ History): double
 challenge for NWL and TWL, the challenge bonus for the rest; void is the
 other choice. A bonus of 0 leaves plays without one. Under double challenge there is no bonus: the chip beside a play
 (✗ turn) marks the turn after it as lost to challenging it, a pass with
 Macondo's `#note #unsuccessful-challenge` in the GCG, shown in the history
-as "lost turn". The Notes panel, under the unseen tiles, keeps a note on
+as "lost turn"; recording it takes the rack typed for that turn (or the
+one recorded there), so type the rack before recording the lost turn. The
+Notes panel, under the unseen tiles, keeps a note on
 the move at the cursor (or the last move) in the game's GCG, saved as it is
-typed. With no moves, as for a position opened from a CGP, the History tab
+typed. A play and its withdrawal or challenge bonus, two lines in the GCG,
+share one note: the play's, or the next line's when the play has none. With no moves, as for a position opened from a CGP, the History tab
 says so instead. Settings ▸ History has what the history shows: each play's
 score and the running totals (off at first), the racks under the plays
 (off), MAGPIE's racks, playing it (off: in a game against MAGPIE its
 racks stay hidden, as across a board), and Hide upcoming moves, which hides the moves after the position
 shown. A move's grade from Analyze game (!!, ?, ...) goes before it; a
-phony challenged off is dimmed, after a red ✕, with — for its score. A move with a note has a bubble beside it that shows the note when
+phony challenged off is dimmed, followed by a red ✕, with — for its score. A move with a note has a bubble beside it that shows the note when
 pointed at, and the two players can't share a name; the
 dice beside the rack (Ctrl+R) draws a random rack from the tiles not on the
 board. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
@@ -411,9 +439,10 @@ the three: a heading, rank, play, score, win %, equity, iterations, record,
 spread, value and the endgame's line, each written from fields in braces,
 and left out when its format is empty. The Lexicons window
 lists the lexica by language, the newest editions first and the older ones
-after them. The radio button by a downloaded lexicon's name chooses the
-default lexicon (as Settings ▸ Game ▸ Default lexicon does), the one new games use, and games and positions
-opened without a lexicon of their own. A lexicon not yet downloaded has its download
+after them. The round button by a downloaded lexicon's name chooses the
+default lexicon, the one new games use, and games and positions
+opened without a lexicon of their own; the default's row says Default, and
+Settings ▸ Game names it, with Change in Lexicons…. A lexicon not yet downloaded has its download
 button and size; a downloaded one has four badges: Word map, Rack info,
 Book and Defs. A badge is green when its file is there, a dashed button
 that builds, downloads or imports it when not, amber when out of date,

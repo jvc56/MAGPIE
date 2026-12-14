@@ -35,6 +35,65 @@ pub fn limit_rack(text: &str) -> (String, bool) {
     (text.to_string(), false)
 }
 
+/// A rack typed as `text` without the tiles the unseen tiles (`pool`, as
+/// Distribution::unseen gives them, by letter) have run out of, and the
+/// note to say so: a rack the bag can't hold is never taken, and the rack
+/// before stays. `letters` are the distribution's (a letter run out of is
+/// in them, not in `pool`); one not among them (a letter of several
+/// characters typed without its brackets, read later) isn't counted.
+pub fn limit_to_unseen(
+    text: &str,
+    pool: &[(String, u32)],
+    letters: &[String],
+) -> (String, Option<String>) {
+    let mut left: Vec<(String, u32)> = pool.to_vec();
+    let mut kept = String::new();
+    let mut note = None;
+    let mut chars = text.char_indices().peekable();
+    while let Some((start, character)) = chars.next() {
+        let mut end = start + character.len_utf8();
+        if character == '[' {
+            while let Some((at, inner)) = chars.next() {
+                end = at + inner.len_utf8();
+                if inner == ']' {
+                    break;
+                }
+            }
+        }
+        let token = &text[start..end];
+        if character.is_whitespace() {
+            kept.push_str(token);
+            continue;
+        }
+        let letter = match character {
+            '?' | '.' => "?".to_string(),
+            '[' => token
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .to_uppercase(),
+            _ => token.to_uppercase(),
+        };
+        match left.iter_mut().find(|(name, _)| *name == letter) {
+            Some((_, count)) if *count > 0 => {
+                *count -= 1;
+                kept.push_str(token);
+            }
+            None if !letters.contains(&letter) => kept.push_str(token),
+            _ => {
+                let what = if letter == "?" {
+                    "blank".to_string()
+                } else {
+                    letter.clone()
+                };
+                note = Some(format!(
+                    "No {what} left to put on the rack: every {what} is on the board or the rack already."
+                ));
+            }
+        }
+    }
+    (kept, note)
+}
+
 /// A rack typed as `text`, with only what a rack can hold: the letters of
 /// `distribution` (in either case), `?` or `.` for a blank, brackets around
 /// a letter of several characters when it has one, and spaces. With no
@@ -682,6 +741,29 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_rack_takes_only_tiles_still_unseen() {
+        let pool = vec![
+            ("A".to_string(), 2),
+            ("Z".to_string(), 1),
+            ("?".to_string(), 1),
+        ];
+        let letters: Vec<String> = ["A", "E", "Z", "?"].map(String::from).to_vec();
+        let limit = |text: &str| super::limit_to_unseen(text, &pool, &letters);
+        assert_eq!(limit("AZ?"), ("AZ?".to_string(), None));
+        let (kept, note) = limit("AZZ");
+        assert_eq!(kept, "AZ");
+        assert!(note.unwrap().contains("No Z left"));
+        let (kept, note) = limit("a.?");
+        assert_eq!(kept, "a.");
+        assert!(note.unwrap().contains("blank"));
+        // A letter run out of (none is left of E) goes, wherever it was typed.
+        let (kept, _) = limit("EAZ");
+        assert_eq!(kept, "AZ");
+        // A letter the distribution doesn't have is left to be read later.
+        assert_eq!(limit("QA").0, "QA");
+    }
+
     #[test]
     fn a_rack_holds_seven_tiles() {
         assert_eq!(limit_rack("AEINRST"), ("AEINRST".to_string(), false));

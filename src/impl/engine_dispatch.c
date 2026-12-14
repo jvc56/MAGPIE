@@ -2041,6 +2041,9 @@ static const AnalysisOption analysis_options[] = {
     {"rlamck", true, false, false, false},
     {"rlamcmargin", true, false, false, false},
     {"cutoff", true, false, false, false},
+    // false: a game's first move is simulated though the opening book has
+    // it (the GUI's Simulate instead).
+    {"sbook", true, false, false, false},
     {"imargin", true, false, false, true},
     {"icarry", true, false, false, true},
     {"isteer", true, false, false, true},

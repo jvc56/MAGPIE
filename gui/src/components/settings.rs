@@ -955,26 +955,17 @@ fn history_settings(state: AppState, current: &Settings) -> Element {
 
 fn game_settings(state: AppState, current: &Settings) -> Element {
     let mut settings = state.settings;
-    let lexica = state.lexica.read().clone();
     let same_names = crate::state::same_player_names(&current.players[0], &current.players[1]);
     rsx! {
-        div { class: "setting-row", role: "radiogroup", "aria-label": "Default lexicon",
+        // The default lexicon is chosen in Lexicons.
+        div { class: "setting-row",
             span { class: "setting-label", title: "New games use it, and games and positions that don't name a lexicon", "Default lexicon:" }
-            div { class: "lexicon-radios",
-                for lexicon in lexica.iter().map(|lexicon| lexicon.name.clone()) {
-                    label { key: "{lexicon}", class: "lexicon-radio",
-                        input {
-                            r#type: "radio",
-                            name: "settings-default-lexicon",
-                            checked: lexicon == current.lexicon,
-                            onchange: {
-                                let lexicon = lexicon.clone();
-                                move |_| settings.write().lexicon = lexicon.clone()
-                            },
-                        }
-                        "{lexicon}"
-                    }
-                }
+            span { class: "strong", "{current.lexicon}" }
+            button {
+                r#type: "button",
+                title: "Choose the default lexicon in the Lexicons window",
+                onclick: move |_| state.open_lexicons(),
+                "Change in Lexicons…"
             }
         }
         for seat in 0..2 {
@@ -1723,7 +1714,7 @@ fn num_plays_setting(mut settings: Signal<Settings>, current: &Settings) -> Elem
                         "Add a stage"
                     }
                     button {
-                        title: "300 plays while the bag holds 43 tiles or more, 100 after",
+                        title: "100 plays while the bag holds 50 tiles or more, 300 after",
                         onclick: move |_| settings.write().play_stages = crate::state::default_play_stages(),
                         "Default"
                     }

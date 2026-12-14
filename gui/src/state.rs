@@ -741,7 +741,7 @@ impl Default for RlamcLevel {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 10;
+pub const SETTINGS_VERSION: u32 = 11;
 
 impl Settings {
     /// Settings saved by an older version, brought up to date: version 1
@@ -809,6 +809,16 @@ impl Settings {
         // Blanks' default mark went from a thin circle to an inset square.
         if self.version < 10 && self.blank_mark == crate::appearance::BlankMark::ThinCircle {
             self.blank_mark = crate::appearance::BlankMark::InsetSquare;
+        }
+        // The play stages went from 300 plays over 100 to 100 over 300, and
+        // Sim to's step from 1000 iterations to 10,000.
+        if self.version < 11 {
+            if self.play_stages == old_play_stages() {
+                self.play_stages = default_play_stages();
+            }
+            if self.sim_to_iterations == 1000 {
+                self.sim_to_iterations = DEFAULT_SIM_TO;
+            }
         }
         self.version = SETTINGS_VERSION;
         self
@@ -990,7 +1000,7 @@ impl Default for Settings {
             show_iterations: true,
             show_plies: 2,
             plies_on_click: false,
-            sim_to_iterations: 1000,
+            sim_to_iterations: DEFAULT_SIM_TO,
             sim_rlamc: false,
             rlamc_depth: 1,
             rlamc_levels: [RlamcLevel::default(); RLAMC_LEVELS],
@@ -1103,6 +1113,17 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
     choices
 }
 
+/// "game.gcg - Ann vs. Bo", with `*` after while unsaved; just the players
+/// for a game with no file.
+pub fn window_title(file: Option<&str>, players: &[String; 2], unsaved: bool) -> String {
+    let mark = if unsaved { "*" } else { "" };
+    let players = format!("{} vs. {}", players[0], players[1]);
+    match file {
+        Some(file) if !file.is_empty() => format!("{file} - {players}{mark}"),
+        _ => format!("{players}{mark}"),
+    }
+}
+
 /// How many plays Moves lists and a sim simulates while the bag holds at
 /// least `bag` tiles (Settings::play_stages).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1112,20 +1133,34 @@ pub struct PlayStage {
     pub plays: u32,
 }
 
-/// The tiles in the bag from which a stage starts by default: a bag more
-/// than half empty (of English's 86 after the racks) is late.
-pub const LATE_BAG: u32 = 43;
+/// The tiles in the bag from which a stage starts by default.
+pub const LATE_BAG: u32 = 50;
 
-/// 300 plays while the bag is at least half full, then 100.
+/// 100 plays while the bag holds 50 tiles or more, then 300.
 pub fn default_play_stages() -> Vec<PlayStage> {
     vec![
         PlayStage {
             bag: LATE_BAG,
+            plays: 100,
+        },
+        PlayStage { bag: 0, plays: 300 },
+    ]
+}
+
+/// The stages before version 11: 300 plays from 43 tiles, then 100.
+fn old_play_stages() -> Vec<PlayStage> {
+    vec![
+        PlayStage {
+            bag: 43,
             plays: 300,
         },
         PlayStage { bag: 0, plays: 100 },
     ]
 }
+
+/// Sim to's step at first: the iterations a play Sim to sims selected
+/// plays to.
+pub const DEFAULT_SIM_TO: u64 = 10_000;
 
 /// The room between the analysis tables' columns at first, and the choices
 /// of it, in pixels.
@@ -1330,6 +1365,9 @@ impl Settings {
                     ("lamc".into(), self.sim_lamc.to_string()),
                     ("cutoff".into(), number(self.sim_cutoff.max(0.0))),
                     ("rlamc".into(), self.sim_rlamc.to_string()),
+                    // A game's first move shows the opening book's results,
+                    // when one is loaded; simulate_without_book sims it.
+                    ("sbook".into(), "true".into()),
                 ]);
                 if self.sim_rlamc {
                     options.extend(self.rlamc_options());
@@ -1353,6 +1391,14 @@ impl Settings {
                 ]);
             }
         }
+        options
+    }
+
+    /// A sim's options for simming plays named, as a continuation or Sim
+    /// to does: never the opening book, which would replace them.
+    pub fn sim_plays_options(&self) -> EngineOptions {
+        let mut options = self.engine_options(AnalysisKind::Sim);
+        options.insert("sbook".into(), "false".into());
         options
     }
 
@@ -1441,6 +1487,9 @@ pub struct AppState {
     pub distribution: Signal<Option<Distribution>>,
     /// The lexicon `distribution` belongs to.
     pub distribution_lexicon: Signal<String>,
+    /// Other lexica's distributions, for Analyze game on a game not shown
+    /// or shown before its lexicon's distribution loads.
+    pub distributions: Signal<std::collections::HashMap<String, Distribution>>,
     pub record: Signal<Option<GameRecord>>,
     /// The position shown: before event `cursor`.
     pub cursor: Signal<usize>,
@@ -1632,6 +1681,7 @@ impl AppState {
             wordmap_build: Signal::new(None),
             distribution: Signal::new(None),
             distribution_lexicon: Signal::new(String::new()),
+            distributions: Signal::new(std::collections::HashMap::new()),
             record: Signal::new(None),
             cursor: Signal::new(0),
             rack: Signal::new(String::new()),
@@ -1859,15 +1909,16 @@ impl AppState {
         }
     }
 
-    /// The window's title: the players, with `*` after while the game has
-    /// changes not saved.
+    /// The window's title: the file's name, then the players, with `*`
+    /// after while the game has changes not saved.
     pub fn window_title(&self) -> String {
         let record = self.record.read();
         let Some(record) = record.as_ref() else {
             return "MAGPIE".into();
         };
-        let mark = if self.unsaved() { "*" } else { "" };
-        format!("{} vs {}{mark}", record.players[0], record.players[1])
+        let path = self.saved_path.read();
+        let file = path.as_deref().map(crate::game_tabs::file_name);
+        window_title(file, &record.players, self.unsaved())
     }
 
     /// Shows `record` at `cursor`; a change to the game shown keeps what it
@@ -2281,9 +2332,19 @@ impl AppState {
         self.simulate_keeping(Vec::new());
     }
 
+    /// A new sim that simulates a game's first move even when the opening
+    /// book has it, as any other position.
+    pub fn simulate_without_book(self) {
+        self.simulate_with(Vec::new(), false);
+    }
+
     /// A new sim of the best plays, with the moves `keep` (engine notation)
     /// among them and never pruned.
-    pub fn simulate_keeping(self, mut keep: Vec<String>) {
+    pub fn simulate_keeping(self, keep: Vec<String>) {
+        self.simulate_with(keep, true);
+    }
+
+    fn simulate_with(self, mut keep: Vec<String>, book: bool) {
         // The game over, there is nothing to sim; the buttons and keys that
         // sim are off then, and this is the last word.
         if self.game_over_here() {
@@ -2316,6 +2377,10 @@ impl AppState {
             options: settings.engine_options(AnalysisKind::Sim),
             ..SimParams::default()
         };
+        let mut params = params;
+        if !book {
+            params.options.insert("sbook".into(), "false".into());
+        }
         self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));
     }
 
@@ -3521,13 +3586,27 @@ mod tests {
     }
 
     #[test]
+    fn the_window_is_titled_by_file_and_players() {
+        let players = ["Ann".to_string(), "Bo".to_string()];
+        assert_eq!(
+            super::window_title(Some("game.gcg"), &players, false),
+            "game.gcg - Ann vs. Bo"
+        );
+        assert_eq!(
+            super::window_title(Some("game.gcg"), &players, true),
+            "game.gcg - Ann vs. Bo*"
+        );
+        assert_eq!(super::window_title(None, &players, true), "Ann vs. Bo*");
+    }
+
+    #[test]
     fn plays_go_by_the_bags_stage() {
         let settings = Settings::default();
-        assert_eq!(settings.plays_for(Some(86)), 300);
-        assert_eq!(settings.plays_for(Some(43)), 300);
-        assert_eq!(settings.plays_for(Some(42)), 100);
-        assert_eq!(settings.plays_for(Some(0)), 100);
-        assert_eq!(settings.plays_for(None), 300);
+        assert_eq!(settings.plays_for(Some(86)), 100);
+        assert_eq!(settings.plays_for(Some(50)), 100);
+        assert_eq!(settings.plays_for(Some(49)), 300);
+        assert_eq!(settings.plays_for(Some(0)), 300);
+        assert_eq!(settings.plays_for(None), 100);
         // Stages in any order, sorted; the last always from an empty bag.
         let mut settings = Settings::default();
         settings.play_stages = vec![
@@ -3550,7 +3629,26 @@ mod tests {
         let old = old.upgraded();
         assert_eq!((old.plays_for(Some(80)), old.plays_for(Some(3))), (40, 40));
         let old: Settings = serde_json::from_str(r#"{"version": 8, "numPlays": 300}"#).unwrap();
-        assert_eq!(old.upgraded().plays_for(Some(3)), 100);
+        assert_eq!(old.upgraded().plays_for(Some(3)), 300);
+        // Version 11: the old default stages and Sim to step take the new.
+        let old: Settings = serde_json::from_str(
+            r#"{"version": 10, "playStages": [{"bag": 43, "plays": 300}, {"bag": 0, "plays": 100}], "simToIterations": 1000}"#,
+        )
+        .unwrap();
+        let old = old.upgraded();
+        assert_eq!(
+            (old.play_stages, old.sim_to_iterations),
+            (default_play_stages(), DEFAULT_SIM_TO)
+        );
+        let chosen: Settings = serde_json::from_str(
+            r#"{"version": 10, "playStages": [{"bag": 0, "plays": 40}], "simToIterations": 500}"#,
+        )
+        .unwrap();
+        let chosen = chosen.upgraded();
+        assert_eq!(
+            (chosen.play_stages[0].plays, chosen.sim_to_iterations),
+            (40, 500)
+        );
     }
 
     #[test]

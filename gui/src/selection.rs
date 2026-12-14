@@ -261,7 +261,7 @@ impl AppState {
             adjustments: self.sim_adjustments(),
             time_limit_includes_inference: true,
             heat_map: settings.sim_heat_map,
-            options: settings.engine_options(AnalysisKind::Sim),
+            options: settings.sim_plays_options(),
             ..SimParams::default()
         };
         self.run_analysis(AnalysisKind::Sim, AnalysisRequest::Sim(params));

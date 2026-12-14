@@ -1704,7 +1704,7 @@ button.value-chip:hover {
    line up from play to play; a row label, then mean score and bingo. */
 .ply-detail {
   display: grid;
-  grid-template-columns: max-content repeat(var(--plies, 1), 6ch);
+  grid-template-columns: max-content repeat(var(--plies, 1), 7ch);
   justify-content: start;
   justify-items: end;
   gap: 1px 12px;
@@ -1714,6 +1714,19 @@ button.value-chip:hover {
 }
 .ply-detail .ply-label {
   justify-self: start;
+}
+
+.ply-detail .pct-pad {
+  visibility: hidden;
+}
+
+/* A ply's heading in the color of the player who moves then. */
+.ply-owner-0 {
+  color: var(--owner-0);
+}
+
+.ply-owner-1 {
+  color: var(--owner-1);
 }
 
 .setting-chips .clear-list {
@@ -1840,6 +1853,21 @@ tbody tr.selected {
 
 .play-line .bonus-add {
   flex: none;
+}
+
+/* A play with a challenge bonus, here and in the history: the move is
+   never cut short for the bonus; with too little room the bonus (and in
+   the history the score) goes on a line under it, and the row grows. */
+.play-line.with-bonus,
+.move-line.with-bonus {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.play-line.with-bonus .play-text,
+.move-line.with-bonus .mono {
+  flex: none;
+  overflow: visible;
 }
 
 /* Picking plays by dragging selects rows, not their text. */
@@ -2622,10 +2650,6 @@ input.player-name {
   letter-spacing: 0.05em;
 }
 
-.unseen-letters .unseen-group.blank {
-  color: var(--blank-text);
-}
-
 /* Each letter with its count: E 7. */
 .unseen-counts {
   column-gap: 0.75em;
@@ -2635,10 +2659,6 @@ input.player-name {
   margin-left: 0.2em;
   font-size: 0.7em;
   color: var(--muted);
-}
-
-.unseen-count.blank .count-letter {
-  color: var(--blank-text);
 }
 
 /* The whole tile set: the unseen tiles lit, the tiles seen greyed out. */
@@ -2847,7 +2867,7 @@ table.choices tr.shown .bonus-add,
   font-style: italic;
 }
 
-/* A phony that was challenged off: dimmed, after an ✕ (off-mark), as if
+/* A phony that was challenged off: dimmed, with an ✕ after it (off-mark), as if
    the turn never happened; the total beside it stays. */
 .phony-off {
   opacity: 0.45;
@@ -4630,7 +4650,7 @@ input[type="color"].heat-end {
 
 .lexicon-name-cell {
   flex: none;
-  width: 8em;
+  width: 11em;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4650,24 +4670,14 @@ input[type="color"].heat-end {
   width: auto;
 }
 
-/* Settings ▸ Game's default lexicon: a radio button each, wrapping. */
-.lexicon-radios {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-}
-
-.lexicon-radio {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+/* The default lexicon's tag, after its name. */
+.default-tag {
+  padding: 0 5px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text);
+  font-size: 11px;
   white-space: nowrap;
-  cursor: pointer;
-}
-
-.lexicon-radio input {
-  margin: 0;
-  accent-color: var(--accent);
 }
 
 /* Lexicons ▸ Import a word list: its form, under the lexica. */

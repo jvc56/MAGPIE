@@ -189,7 +189,23 @@ fn RackBar() -> Element {
                                     state.distribution.peek().as_ref(),
                                 );
                                 let (text, cut) = crate::entry::limit_rack(&allowed);
+                                // Tiles the unseen tiles have run out of aren't taken.
+                                let unseen = state.position().zip(state.distribution.peek().clone()).map(|(position, distribution)| {
+                                    let letters: Vec<String> = distribution
+                                        .letters
+                                        .iter()
+                                        .map(|entry| magpie_client::types::display_letter(&entry.letter).to_uppercase())
+                                        .collect();
+                                    (distribution.unseen(&position, &[]), letters)
+                                });
+                                let (text, gone) = match unseen {
+                                    Some((pool, letters)) => crate::entry::limit_to_unseen(&text, &pool, &letters),
+                                    None => (text, None),
+                                };
                                 state.edit_rack(&text);
+                                if let Some(gone) = gone {
+                                    state.note(gone);
+                                }
                                 if text != typed {
                                     document::eval(
                                         &format!(

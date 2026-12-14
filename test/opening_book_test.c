@@ -665,6 +665,13 @@ static void test_rgs_shows_the_book(const OpeningsDir *openings_dir,
   load_and_exec_config_or_die(config, "newgame");
   assert(shows_book(config, "rgs AAAABBB"));
 
+  // -sbook false simulates the first move with the book still loaded.
+  load_and_exec_config_or_die(config, "set -sbook false");
+  load_and_exec_config_or_die(config, "newgame");
+  assert(!shows_book(config, "rgs AAAABBB"));
+  load_and_exec_config_or_die(config, "set -sbook true");
+  assert(shows_book(config, "rgs AAAABBB"));
+
   // Unloaded, and a book that is not there.
   load_and_exec_config_or_die(config, "set -obook false");
   assert(!shows_book(config, "rgs AAAABBB"));

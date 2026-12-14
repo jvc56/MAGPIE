@@ -256,8 +256,9 @@ struct Config {
   bool p1_use_book;
   bool p2_use_book;
   // The opening book -obook loaded, or NULL. A sim of the game's first move
-  // shows its record instead of simulating.
+  // shows its record instead of simulating, unless -sbook is false.
   OpeningBook *opening_book;
+  bool sim_use_book;
   // The record shown for the current position and moves, or NULL; anything
   // that resets the moves clears it.
   const OpeningBookRecord *opening_book_record;
@@ -2126,6 +2127,15 @@ static void add_book_help_arg(arg_token_t arg_token, const char **usages,
             "The book comes from birdtest's simulations of every full rack "
             "(convert pooled2book). Not loaded by default.";
     break;
+  case ARG_TOKEN_SIM_USE_BOOK:
+    usages[0] = "<true_or_false>";
+    examples[0] = "false";
+    examples[1] = "true";
+    *text = "Specifies whether sim, gsimulate and rgsimulate show the loaded "
+            "opening book's results for the game's first move (see obook). "
+            "false simulates the position as any other, leaving the book "
+            "loaded. On by default.";
+    break;
   default:
     break;
   }
@@ -3883,6 +3893,7 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_P1_BOOK:
     case ARG_TOKEN_P2_BOOK:
     case ARG_TOKEN_OPENING_BOOK:
+    case ARG_TOKEN_SIM_USE_BOOK:
       add_book_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_P1_SIM_BAG_CYCLE:
@@ -5239,8 +5250,9 @@ static bool config_load_opening_book_moves(Config *config,
                                            const Rack *known_opp_rack) {
   const OpeningBook *book = config->opening_book;
   const Game *game = config->game;
-  if (book == NULL || config_get_use_small_plays(config) ||
-      !rack_is_empty(known_opp_rack) || !config_game_is_at_first_move(game)) {
+  if (book == NULL || !config->sim_use_book ||
+      config_get_use_small_plays(config) || !rack_is_empty(known_opp_rack) ||
+      !config_game_is_at_first_move(game)) {
     return false;
   }
   const int player_index = game_get_player_on_turn_index(game);
@@ -6015,6 +6027,11 @@ static void config_load_books(Config *config, ErrorStack *error_stack) {
     return;
   }
   config_load_bool(config, ARG_TOKEN_P2_BOOK, &config->p2_use_book,
+                   error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_bool(config, ARG_TOKEN_SIM_USE_BOOK, &config->sim_use_book,
                    error_stack);
 }
 
@@ -19415,6 +19432,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_P1_BOOK, "book1", 1, 1);
   arg(ARG_TOKEN_P2_BOOK, "book2", 1, 1);
   arg(ARG_TOKEN_OPENING_BOOK, "obook", 1, 1);
+  arg(ARG_TOKEN_SIM_USE_BOOK, "sbook", 1, 1);
   arg(ARG_TOKEN_P1_PLAY_CHOOSER_TIME, "pc1", 1, 1);
   arg(ARG_TOKEN_P2_PLAY_CHOOSER_TIME, "pc2", 1, 1);
   arg(ARG_TOKEN_OVERTIME_PENALTY_POINTS, "otpenalty", 1, 1);
@@ -19542,6 +19560,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->use_book = false;
   config->p1_use_book = false;
   config->p2_use_book = false;
+  config->sim_use_book = true;
   config->stop_cond_pct = CONFIG_DEFAULT_STOP_COND_PCT;
   config->cutoff = convert_user_cutoff_to_cutoff(CONFIG_DEFAULT_USER_CUTOFF);
   config->utility_w_winpct = CONFIG_DEFAULT_UTILITY_W_WINPCT;
@@ -20721,6 +20740,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
           config->opening_book != NULL
               ? opening_book_get_name(config->opening_book)
               : "false");
+      break;
+    case ARG_TOKEN_SIM_USE_BOOK:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->sim_use_book);
       break;
     case ARG_TOKEN_P1_PLAY_CHOOSER_TIME:
       config_add_double_setting_to_string_builder(

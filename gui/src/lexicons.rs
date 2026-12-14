@@ -602,6 +602,11 @@ impl AppState {
         });
     }
 
+    /// Opens the Lexicons window.
+    pub fn open_lexicons(mut self) {
+        self.dialog.set(Some(Dialog::Lexicons));
+    }
+
     /// With no lexicon to play in (a first run with no data), the Lexicons
     /// view opens to get one.
     pub(crate) fn offer_first_lexicon(mut self) {

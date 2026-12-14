@@ -64,8 +64,8 @@ pub fn EnginePanel() -> Element {
                     class: if shown == tab { "subtab active" } else { "subtab" },
                     "aria-selected": shown == tab,
                     // A click keeps the keyboard on the titles, for ← and →
-                    // (↓ goes on to the plays); the tab shortcuts go
-                    // straight to the plays (open_tab).
+                    // (↓ goes on to the plays), as the tab shortcuts do
+                    // (open_tab).
                     onclick: move |_| {
                         state.show_tab(tab);
                         document::eval(&format!(

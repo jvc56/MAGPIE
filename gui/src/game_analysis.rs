@@ -445,7 +445,7 @@ impl AppState {
         if rack.is_empty() {
             return None;
         }
-        let distribution = self.distribution.read().clone()?;
+        let distribution = self.distribution_for(&record.lexicon)?;
         let unseen: u32 = distribution
             .unseen(&position, &rack)
             .iter()
@@ -465,6 +465,17 @@ impl AppState {
         // Spoilers shown: the played move is part of a game's analysis.
         let key = format!("{}|{cgp}|{}|{slot}|", record.lexicon, letters.concat());
         Some((kind, key, move_key(&position, &played)?, bag))
+    }
+
+    /// The letter distribution of `lexicon`: the game shown's, or one
+    /// Analyze game fetched.
+    fn distribution_for(&self, lexicon: &str) -> Option<magpie_client::types::Distribution> {
+        if *self.distribution_lexicon.read() == lexicon {
+            if let Some(distribution) = self.distribution.read().clone() {
+                return Some(distribution);
+            }
+        }
+        self.distributions.read().get(lexicon).cloned()
     }
 
     /// The grade of the move played at event `at`, from the turn's kept
@@ -619,6 +630,74 @@ impl AppState {
         analyzed: [bool; 2],
     ) -> Option<(bool, usize)> {
         let engine = self.engine()?;
+        // The game's own distribution, which the game shown may not have
+        // loaded yet: without it no turn could be queued.
+        if let Ok(distribution) = engine.distribution(&record.lexicon).await {
+            self.distributions
+                .write()
+                .insert(record.lexicon.clone(), distribution);
+        }
+        let mut record = record;
+        let mut failed = 0;
+        let mut turns = self
+            .review_pass(&engine, tab_id, &record, analyzed, &mut failed)
+            .await;
+        // A game that grew meanwhile (a live game's new turns) has its new
+        // turns analyzed too, and one edited (a challenge bonus, a note) is
+        // analyzed as it is now: the turns analyzed already keep their
+        // analysis, kept by position.
+        while self.review.read().is_some() {
+            let Some(grown) = self.tab_record(tab_id) else {
+                break;
+            };
+            if grown.gcg == record.gcg || !same_game(&record.gcg, &grown.gcg) {
+                break;
+            }
+            record = grown;
+            turns = self
+                .review_pass(&engine, tab_id, &record, analyzed, &mut failed)
+                .await;
+        }
+        let completed = self.review.read().is_some();
+        self.review.set(None);
+        {
+            let mut queue = self.game_analysis.write();
+            queue.queued.clear();
+            queue.running = None;
+            queue.running_kind = None;
+        }
+        self.review_tab.set(None);
+        self.keep_game_report(tab_id, &record, &turns, analyzed);
+        // The turn shown gets its analysis, now kept.
+        if self.game_tabs.peek().live == tab_id && !self.has_results() {
+            self.restore_saved();
+        }
+        Some((completed, failed))
+    }
+
+    /// The game tab `id` holds now, when it is loaded.
+    fn tab_record(&self, id: crate::game_tabs::TabId) -> Option<GameRecord> {
+        let tabs = self.game_tabs.peek();
+        if tabs.live == id {
+            return self.record.peek().clone();
+        }
+        match tabs.get(id).map(|tab| &tab.kind) {
+            Some(crate::game_tabs::TabKind::Game(Some(snapshot))) => snapshot.record.clone(),
+            _ => None,
+        }
+    }
+
+    /// One pass of Analyze game over the turns of `record` with no analysis
+    /// kept, counting those that fail in `failed`; returns every turn of
+    /// the players analyzed.
+    async fn review_pass(
+        mut self,
+        engine: &magpie_client::Engine,
+        tab_id: crate::game_tabs::TabId,
+        record: &GameRecord,
+        analyzed: [bool; 2],
+        failed: &mut usize,
+    ) -> Vec<usize> {
         let events = record.events();
         let turns: Vec<usize> = (0..record.event_count())
             .filter(|at| record.played_move(*at).is_some())
@@ -649,7 +728,7 @@ impl AppState {
         self.review.set(Some(crate::review::ReviewProgress {
             done: already,
             total,
-            failed: 0,
+            failed: *failed,
         }));
         self.game_analysis.set(GameAnalysisQueue {
             queued: todo.clone(),
@@ -657,7 +736,6 @@ impl AppState {
             ..GameAnalysisQueue::default()
         });
         {
-            let mut failed = 0;
             // The turn the board went to last, which it follows from while
             // the user leaves it there.
             let mut followed: Option<usize> = None;
@@ -673,9 +751,9 @@ impl AppState {
                 self.review.set(Some(crate::review::ReviewProgress {
                     done: already + step,
                     total,
-                    failed,
+                    failed: *failed,
                 }));
-                let analyzed = match self.turn_request(&record, at) {
+                let analyzed = match self.turn_request(record, at) {
                     Some(turn) => {
                         self.game_analysis.write().running_kind = Some(turn.kind);
                         let apart = self.settings.read().analysis_follow
@@ -688,7 +766,7 @@ impl AppState {
                             followed = Some(at);
                         }
                         self.heat_source.set(None);
-                        let handle = std::rc::Rc::new(engine.analyze(&record, at, &turn.request));
+                        let handle = std::rc::Rc::new(engine.analyze(record, at, &turn.request));
                         self.review_handle.set(Some(std::rc::Rc::clone(&handle)));
                         let result = self
                             .follow_turn(handle, tab_id, at, turn.kind, &turn.request)
@@ -721,26 +799,12 @@ impl AppState {
                     queue.running_kind = None;
                 }
                 if !analyzed && self.review.read().is_some() {
-                    failed += 1;
+                    *failed += 1;
                     self.game_analysis.write().failed.push(at);
                 }
             }
-            let completed = self.review.read().is_some();
-            self.review.set(None);
-            {
-                let mut queue = self.game_analysis.write();
-                queue.queued.clear();
-                queue.running = None;
-                queue.running_kind = None;
-            }
-            self.review_tab.set(None);
-            self.keep_game_report(tab_id, &record, &turns, analyzed);
-            // The turn shown gets its analysis, now kept.
-            if self.game_tabs.peek().live == tab_id && !self.has_results() {
-                self.restore_saved();
-            }
-            Some((completed, failed))
         }
+        turns
     }
 
     /// Keeps the report of Analyze game's run over `turns` of `record`, the
@@ -797,7 +861,9 @@ impl AppState {
         self.review.read().is_some() && *self.review_tab.read() == Some(live)
     }
 
-    /// Whether tab `id` still holds the game whose GCG is `gcg`.
+    /// Whether tab `id` still holds the game whose GCG is `gcg` as it is,
+    /// or grown by turns played since (a live game's): a pass of Analyze
+    /// game goes on through it. An edited game is taken up anew.
     fn tab_has_game(&self, id: crate::game_tabs::TabId, gcg: &str) -> bool {
         let tabs = self.game_tabs.peek();
         if tabs.live == id {
@@ -805,13 +871,54 @@ impl AppState {
                 .record
                 .peek()
                 .as_ref()
-                .is_some_and(|shown| shown.gcg == gcg);
+                .is_some_and(|shown| same_game_grown(gcg, &shown.gcg));
         }
         matches!(
             tabs.get(id).map(|tab| &tab.kind),
-            Some(crate::game_tabs::TabKind::Game(Some(snapshot))) if snapshot.gcg == gcg
+            Some(crate::game_tabs::TabKind::Game(Some(snapshot))) if same_game_grown(gcg, &snapshot.gcg)
         )
     }
+}
+
+/// Whether the game of GCG `grown` is the game of `gcg`, the same or with
+/// turns after: the same players, and `gcg`'s moves the first of its own.
+/// Notes and the like may differ.
+pub fn same_game_grown(gcg: &str, grown: &str) -> bool {
+    if gcg == grown {
+        return true;
+    }
+    let players = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter(|line| line.starts_with("#player1 ") || line.starts_with("#player2 "))
+            .map(|line| line.trim_end().to_string())
+            .collect()
+    };
+    let moves = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter(|line| line.starts_with('>'))
+            .map(|line| line.trim_end().to_string())
+            .collect()
+    };
+    let (before, after) = (moves(gcg), moves(grown));
+    players(gcg) == players(grown)
+        && after.len() >= before.len()
+        && after[..before.len()] == before[..]
+}
+
+/// Whether GCG `edited` is the game of `gcg`, perhaps edited since (a
+/// challenge bonus, a note, a turn): the same players and first move.
+pub fn same_game(gcg: &str, edited: &str) -> bool {
+    let head = |text: &str| -> Vec<String> {
+        let players = text
+            .lines()
+            .filter(|line| line.starts_with("#player1 ") || line.starts_with("#player2 "));
+        let first = text.lines().find(|line| line.starts_with('>'));
+        players
+            .chain(first)
+            .map(|line| line.trim_end().to_string())
+            .collect()
+    };
+    head(gcg) == head(edited)
 }
 
 impl AppState {
@@ -934,6 +1041,25 @@ mod tests {
     fn grade_of(choices: &[Choice], played: usize) -> Grade {
         let key = choices[played].mv.key();
         grade_turn(choices, &key, RULES).unwrap().grade
+    }
+
+    #[test]
+    fn a_live_games_new_turns_keep_it_the_same_game() {
+        let gcg = "#player1 a A\n#player2 b B\n>a: ABC 8H CAB +14 14\n";
+        let grown = format!("{gcg}>b: DEF 9H FED +20 20\n#note good\n");
+        assert!(same_game_grown(gcg, gcg));
+        assert!(same_game_grown(gcg, &grown));
+        assert!(!same_game_grown(&grown, gcg));
+        let other = "#player1 a A\n#player2 b B\n>a: ABC 8G CAB +14 14\n>b: DEF 9H FED +20 20\n";
+        assert!(!same_game_grown(gcg, other));
+        let others = "#player1 c C\n#player2 b B\n>a: ABC 8H CAB +14 14\n";
+        assert!(!same_game_grown(gcg, others));
+        // A challenge bonus put in: the same game, edited, not grown.
+        let bonus = format!("{gcg}>a:  (challenge) +5 19\n>b: DEF 9H FED +20 20\n");
+        let edited = "#player1 a A\n#player2 b B\n>a: ABC 8H CAB +14 14\n>a:  (challenge) +5 19\n";
+        assert!(same_game(&bonus, edited));
+        assert!(!same_game_grown(&bonus, edited));
+        assert!(!same_game(gcg, others));
     }
 
     #[test]

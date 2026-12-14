@@ -257,6 +257,61 @@ impl AppState {
         }
     }
 
+    /// The challenge bonus shortcuts: one bonus more (`up`) or one fewer
+    /// on the play selected. In the history (the panel clicked last) that
+    /// is the play shown; otherwise the play selected alone in Moves, to
+    /// commit with its bonuses.
+    pub fn step_selected_bonus(self, up: bool) {
+        let step = self.challenge_bonus_points();
+        if step == 0 {
+            return;
+        }
+        if *self.text_panel.peek() == crate::layout::PanelId::History {
+            let Some(record) = self.record.read().clone() else {
+                return;
+            };
+            let events = record.events();
+            let cursor = *self.cursor.read();
+            // Between a play and its bonus, the play.
+            let index = if cursor > 0 && challenge_bonus(&events, cursor - 1).is_some() {
+                cursor - 1
+            } else {
+                cursor
+            };
+            let now = challenge_bonus(&events, index).map(|bonus| bonus.score.max(0) as u32);
+            if now.is_none() && !takes_bonus(&events, index) {
+                return;
+            }
+            let now = now.unwrap_or(0);
+            let points = if up {
+                now + step
+            } else {
+                now.saturating_sub(step)
+            };
+            if points != now {
+                self.set_challenge_bonus(index, Some(points));
+            }
+            return;
+        }
+        if *self.analysis_tab.peek() != crate::tabs::EngineTab::Moves {
+            return;
+        }
+        let picked = self.picked_choices();
+        let [choice] = picked.as_slice() else {
+            return;
+        };
+        if !self.can_mark_bonus(&choice.mv) {
+            return;
+        }
+        let count = self.bonus_count(&choice.mv.ucgi);
+        let count = if up {
+            count + 1
+        } else {
+            count.saturating_sub(1)
+        };
+        self.set_bonus_count(&choice.mv.ucgi, count);
+    }
+
     /// The bonus the move about to be committed gets, in points, if it was
     /// marked (by the engine's notation, or as the move is written); the
     /// marks go with the commit.
@@ -313,7 +368,8 @@ impl AppState {
     /// after the play is marked in its note; with the play last in the game,
     /// marking it records that pass. The turn shown stays the same.
     pub fn set_lost_turn(mut self, index: usize, lost: bool) {
-        if self.play.read().is_some() || self.engine_busy() {
+        // Analyze game goes on with the game edited (game_analysis.rs).
+        if self.play.read().is_some() || *self.busy.read() || *self.thinking.read() {
             return;
         }
         let Some(engine) = self.engine() else { return };
@@ -328,9 +384,25 @@ impl AppState {
             }
             GameAction::Note { at: pass + 1, note }
         } else if lost && index + 1 == events.len() && !record.ended {
+            // The pass is the next player's: with the rack typed for that
+            // turn, or the one the game holds, which the engine needs.
+            let end = events.len();
+            let rack = if *self.cursor.read() == end {
+                self.rack.read().clone()
+            } else {
+                String::new()
+            };
+            let rack = if rack.is_empty() {
+                record
+                    .position(end)
+                    .map(|position| position.racks[position.on_turn].concat())
+                    .unwrap_or_default()
+            } else {
+                rack
+            };
             GameAction::Commit {
-                at: events.len(),
-                rack: String::new(),
+                at: end,
+                rack,
                 mv: "pass".into(),
                 note: LOST_TURN.into(),
             }
@@ -358,7 +430,8 @@ impl AppState {
     /// Sets the challenge bonus of the play at `index` to `points`, or
     /// takes its bonus off (`None`). The turn shown stays the same.
     pub fn set_challenge_bonus(mut self, index: usize, points: Option<u32>) {
-        if self.play.read().is_some() || self.engine_busy() {
+        // Analyze game goes on with the game edited (game_analysis.rs).
+        if self.play.read().is_some() || *self.busy.read() || *self.thinking.read() {
             return;
         }
         let Some(engine) = self.engine() else { return };

@@ -3,7 +3,7 @@
 //! note has a bubble in its history cell, and pointing at the bubble shows
 //! the note.
 
-use crate::bonus::{is_lost_turn, note_text, with_lost_turn, CHALLENGE};
+use crate::bonus::{challenge_bonus, is_lost_turn, note_text, phony_withdrawal, with_lost_turn};
 use crate::state::AppState;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -13,22 +13,37 @@ use magpie_client::types::{display_move_text, GameAction};
 const SAVE_PAUSE_MS: u64 = 700;
 
 impl AppState {
-    /// The event the note box writes on: the move played from the position
-    /// shown, or at the end of the game, the last one; a challenge bonus's
-    /// note goes on its play.
-    pub fn note_target(&self) -> Option<usize> {
+    /// The event the note box writes on, and the play it is about: the
+    /// move played from the position shown, or at the end of the game, the
+    /// last one. A play with a challenge bonus or challenged off is one
+    /// turn with the event after it, as in the history: its note is the
+    /// play's, or the other event's when only that one has a note (a GCG
+    /// often puts it after the withdrawal).
+    pub fn note_target(&self) -> Option<(usize, usize)> {
         let record = self.record.read();
-        let events = record.as_ref()?.events();
+        let record = record.as_ref()?;
+        let events = record.events();
         let cursor = *self.cursor.read();
-        let mut index = if cursor < events.len() {
+        let mut play = if cursor < events.len() {
             cursor
         } else {
             events.len().checked_sub(1)?
         };
-        if events[index].description == CHALLENGE && index > 0 {
-            index -= 1;
+        let follows = |play: usize| {
+            challenge_bonus(&events, play).is_some() || phony_withdrawal(&events, play).is_some()
+        };
+        if play > 0 && follows(play - 1) {
+            play -= 1;
         }
-        Some(index)
+        let note_at = if follows(play)
+            && note_text(record.note(play)).is_empty()
+            && !note_text(record.note(play + 1)).is_empty()
+        {
+            play + 1
+        } else {
+            play
+        };
+        Some((note_at, play))
     }
 
     /// Sets the note on event `index`. The record changes in place: the
@@ -74,7 +89,7 @@ impl AppState {
 #[component]
 pub fn NoteBox() -> Element {
     let state = use_context::<AppState>();
-    let Some(index) = state.note_target() else {
+    let Some((index, play)) = state.note_target() else {
         return rsx! {
             div { class: "note-box",
                 span { class: "strong note-label", "Note" }
@@ -87,19 +102,19 @@ pub fn NoteBox() -> Element {
         return rsx! {};
     };
     let events = record.events();
-    let event = &events[index];
+    let event = &events[play];
     let player = record
         .players
         .get(event.player)
         .cloned()
         .unwrap_or_default();
     let description = record
-        .position(index)
+        .position(play)
         .map(|position| display_move_text(&position, &event.description))
         .unwrap_or_else(|_| event.description.clone());
     let saved = note_text(record.note(index));
-    let hidden = state.settings.read().hide_spoilers && index >= *state.cursor.read();
-    let can_edit = state.session().is_none() && state.review.read().is_none();
+    let hidden = state.settings.read().hide_spoilers && play >= *state.cursor.read();
+    let can_edit = state.session().is_none();
     rsx! {
         div { class: "note-box",
             label { r#for: "move-note", class: "note-label",

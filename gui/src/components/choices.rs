@@ -46,6 +46,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let start_spread = state.position().map_or(0, |position| {
         position.scores[position.on_turn] - position.scores[1 - position.on_turn]
     });
+    // Whose turn each ply is, for its heading's color: the opponent's first.
+    let mover = state.position().map_or(0, |position| position.on_turn);
     let line_cols = choices
         .iter()
         .filter_map(|choice| choice.endgame.as_ref())
@@ -302,6 +304,13 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                         "{sim_plies} · {sim.iterations} iterations · {sim.seconds:.1} s"
                     }
                 }
+                if sim.from_book && !sim.running && sim.kind == AnalysisKind::Sim {
+                    button {
+                        title: "Simulate this position as any other, rather than show the opening book's results",
+                        onclick: move |_| state.simulate_without_book(),
+                        "Simulate instead"
+                    }
+                }
                 if can_continue && sim.left_paused {
                     button {
                         class: "primary",
@@ -443,8 +452,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                     th { class: "num col-iters", title: "Iterations: how many rollouts each play got", "It" }
                                 }
                                 for ply in 0..ply_count {
-                                    th { key: "s{ply}", class: "num col-ply", title: "Ply {ply + 1} average score: {ply_title(ply)}", "P{ply + 1}S" }
-                                    th { class: "num col-ply", title: "Ply {ply + 1} bingo percentage: {ply_title(ply)}", "P{ply + 1}B" }
+                                    th { key: "s{ply}", class: "num col-ply ply-owner-{ply_owner(ply, mover)}", title: "Ply {ply + 1} average score: {ply_title(ply)}", "P{ply + 1}S" }
+                                    th { class: "num col-ply ply-owner-{ply_owner(ply, mover)}", title: "Ply {ply + 1} bingo percentage: {ply_title(ply)}", "P{ply + 1}B" }
                                 }
                             }
                             }
@@ -549,6 +558,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             } else if pick_tab && modifiers.shift() {
                                                 event.prevent_default();
                                                 state.pick_range(anchor.unwrap_or(index), index);
+                                            } else if can_open && expanded.read().contains(&open_ucgi) {
+                                                // An open play closes with one click, and is
+                                                // unpicked if picked, the other plays left as
+                                                // they are.
+                                                expanded.write().retain(|shown| *shown != open_ucgi);
+                                                if state.is_picked(index, &state.choices.read()[index]) {
+                                                    state.pick_toggle(index);
+                                                }
                                             } else if anchor == Some(index) && state.picked.read().len() <= 1 {
                                                 // Clicking the one play picked unpicks it,
                                                 // closing its line or draws.
@@ -635,7 +652,12 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 state.commit_move(commit_ucgi.clone());
                                             } else if crate::components::activates(&event) {
                                                 event.prevent_default();
-                                                if *state.selected.read() == Some(index) {
+                                                if can_open && expanded.read().contains(&key_ucgi) {
+                                                    expanded.write().retain(|shown| *shown != key_ucgi);
+                                                    if state.is_picked(index, &state.choices.read()[index]) {
+                                                        state.pick_toggle(index);
+                                                    }
+                                                } else if *state.selected.read() == Some(index) {
                                                     state.clear_picks();
                                                     expanded.write().retain(|shown| *shown != key_ucgi);
                                                 } else {
@@ -684,7 +706,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             }
                                         }
                                         td { class: "mono play-cell",
-                                            div { class: "play-line",
+                                            div { class: if bonus_count > 0 { "play-line with-bonus" } else { "play-line" },
                                                 if let Some(rank) = rank {
                                                     span { class: "rank muted small", "{rank}" }
                                                 }
@@ -793,12 +815,17 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 div { class: "ply-detail", style: "--plies: {num_plies};",
                                                     span { class: "muted ply-head" }
                                                     for ply in 0..num_plies {
-                                                        span { key: "h{ply}", class: "muted ply-head num", title: "Ply {ply + 1}: {ply_title(ply)}", "P{ply + 1}" }
+                                                        span { key: "h{ply}", class: "ply-head num ply-owner-{ply_owner(ply, mover)}", title: "Ply {ply + 1}: {ply_title(ply)}", "P{ply + 1}" }
                                                     }
                                                     span { class: "muted ply-label", "Score" }
                                                     for ply in 0..num_plies {
                                                         span { key: "s{ply}", class: "num", title: "Ply {ply + 1}: {ply_title(ply)}, its mean score",
-                                                            if let Some(stat) = choice.plies.get(ply) { "{stat.score:.1}" }
+                                                            if let Some(stat) = choice.plies.get(ply) {
+                                                                "{stat.score:.1}"
+                                                                // As wide as the bingo's %, so the
+                                                                // decimal points line up.
+                                                                span { class: "pct-pad", "aria-hidden": "true", "%" }
+                                                            }
                                                         }
                                                     }
                                                     span { class: "muted ply-label", "Bingo" }
@@ -985,11 +1012,25 @@ fn step_to_play(state: AppState, index: usize) {
 }
 
 fn short_count(count: u64) -> String {
+    // A round count without its ".0": 10k, not 10.0k.
+    let tenths = |value: f64, unit: &str| {
+        let text = format!("{value:.1}");
+        format!("{}{unit}", text.strip_suffix(".0").unwrap_or(&text))
+    };
     match count {
         0..=9_999 => count.to_string(),
-        10_000..=99_999 => format!("{:.1}k", count as f64 / 1e3),
+        10_000..=99_999 => tenths(count as f64 / 1e3, "k"),
         100_000..=999_999 => format!("{}k", count / 1000),
-        _ => format!("{:.1}M", count as f64 / 1e6),
+        _ => tenths(count as f64 / 1e6, "M"),
+    }
+}
+
+/// Who moves at ply `ply` (0 the reply) after a play by `mover`.
+fn ply_owner(ply: usize, mover: usize) -> usize {
+    if ply.is_multiple_of(2) {
+        1 - mover.min(1)
+    } else {
+        mover.min(1)
     }
 }
 

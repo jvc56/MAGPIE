@@ -155,6 +155,41 @@ pub fn tab_label(players: &[String; 2]) -> String {
     format!("{} – {}", players[0], players[1])
 }
 
+/// A file's name, without its folders.
+pub fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// Tabs' labels told apart: tabs that share a label get their file's name
+/// after it, and those still alike a number, in order. `tabs` holds each
+/// tab's label and file.
+pub fn distinct_labels(tabs: &[(String, Option<String>)]) -> Vec<String> {
+    let count =
+        |labels: &[String], label: &str| labels.iter().filter(|other| *other == label).count();
+    let plain: Vec<String> = tabs.iter().map(|(label, _)| label.clone()).collect();
+    let named: Vec<String> = tabs
+        .iter()
+        .map(|(label, file)| match file {
+            Some(file) if count(&plain, label) > 1 => format!("{label} · {}", file_name(file)),
+            _ => label.clone(),
+        })
+        .collect();
+    let mut seen: Vec<String> = Vec::new();
+    named
+        .iter()
+        .map(|label| {
+            let alike = count(&named, label);
+            let before = count(&seen, label);
+            seen.push(label.clone());
+            if alike > 1 {
+                format!("{label} ({})", before + 1)
+            } else {
+                label.clone()
+            }
+        })
+        .collect()
+}
+
 /// What pointing at a tab says: the file (or that it isn't saved), the
 /// lexicon, and the turn.
 fn tab_hover(path: Option<&str>, lexicon: &str, cursor: usize, events: usize) -> String {
@@ -782,6 +817,33 @@ impl AppState {
         } else {
             self.simulate();
         }
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::distinct_labels;
+
+    #[test]
+    fn tabs_with_the_same_players_are_told_apart() {
+        let tab = |label: &str, file: Option<&str>| (label.to_string(), file.map(str::to_string));
+        let labels = distinct_labels(&[
+            tab("A – B", Some("/games/one.gcg")),
+            tab("A – B", Some("C:\\games\\two.gcg")),
+            tab("A – B", None),
+            tab("A – B", None),
+            tab("C – D", Some("/games/three.gcg")),
+        ]);
+        assert_eq!(
+            labels,
+            [
+                "A – B · one.gcg",
+                "A – B · two.gcg",
+                "A – B (1)",
+                "A – B (2)",
+                "C – D"
+            ]
+        );
     }
 }
 

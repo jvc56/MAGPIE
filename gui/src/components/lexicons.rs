@@ -68,7 +68,7 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
             // downloaded one can be chosen.
             label {
                 class: "lexicon-name-cell",
-                title: if row.ready { "The default lexicon: new games use it, and games and positions that don't name one" } else { "Download it to make it the default" },
+                title: if default { format!("{name} is the default lexicon: new games use it, and games and positions that don't name one") } else if row.ready { format!("Make {name} the default lexicon, for new games and for games and positions that don't name one") } else { "Download it to make it the default".to_string() },
                 input {
                     r#type: "radio",
                     name: "default-lexicon",
@@ -81,6 +81,9 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                     },
                 }
                 span { class: "lexicon-name strong", "{row.name}" }
+                if default {
+                    span { class: "default-tag", "Default" }
+                }
             }
             span { class: "lexicon-about muted small grow", "{row.description}" }
             if let Some(running) = lexicon_download {
@@ -727,7 +730,9 @@ pub fn LexiconsDialog() -> Element {
             p { class: "notice", "MAGPIE needs a lexicon to play. Choose one to download." }
         } else {
             p { class: "default-lexicon muted small",
-                "The lexicon chosen by its button is the default ({default_lexicon}): new games use it, and games and positions that don't name one."
+                "Default lexicon: "
+                span { class: "strong", "{default_lexicon}" }
+                ". New games use it, and games and positions that don't name a lexicon. To change it, choose the round button by another lexicon's name."
             }
         }
         if web {
