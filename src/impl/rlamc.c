@@ -307,6 +307,8 @@ static const Move *rlamc_top_play(RlamcWorker *worker, Game *game,
 
 void rlamc_worker_reset(RlamcWorker *worker, const uint64_t sim_seed) {
   worker->sim_seed = sim_seed;
+  worker->final_fit_pending = false;
+  worker->num_evaluated = 0;
   if (worker->inner != NULL) {
     rlamc_worker_reset(worker->inner, sim_seed);
   }
@@ -1310,6 +1312,8 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
                                      const RlamcEval *eval, const Game *game,
                                      const uint64_t seed,
                                      BestMoveCarry *carry) {
+  worker->final_fit_pending = false;
+  worker->num_evaluated = 0;
   // At an empty bag, RLAMC_EMPTY_BAG_SAMPLES and RLAMC_EMPTY_BAG_POOL_SIZE
   // take the place of the level's rollouts a play and pool size.
   const RlamcSettings *args = level;
@@ -1338,7 +1342,6 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
     worker->play_counts[play_idx] = 0;
     worker->eval_index[play_idx] = -1;
   }
-  worker->num_evaluated = 0;
   for (int play_idx = 0; play_idx < count; play_idx++) {
     worker->equity_order[play_idx].equity = worker->static_equity[play_idx];
     worker->equity_order[play_idx].play_idx = play_idx;
@@ -1358,8 +1361,9 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
     samples += rlamc_sample_pool(worker, args, eval, pool, pool_count,
                                  args->num_samples, seed, carry);
     rlamc_prepare_fit(worker, num_columns);
-    // Earlier rounds use the posterior to propose the next pool. The final
-    // round with an empty bag needs it only if a test asks to inspect it.
+    // Earlier rounds use the posterior to propose the next pool. With an
+    // empty bag the final choice uses exact means, so defer the last fit
+    // until a caller requests the posterior.
     if (exact_means && round == args->rounds - 1) {
       worker->final_fit_pending = true;
       break;

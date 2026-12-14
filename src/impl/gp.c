@@ -3,6 +3,7 @@
 #include "../def/lamc_defs.h"
 #include "../util/dense_linalg.h"
 #include "../util/io_util.h"
+#include "gp_trials.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -12,21 +13,7 @@
 enum {
   // Jitter is tried at most this many times, growing tenfold each time.
   GP_MAX_JITTER_ATTEMPTS = 6,
-  // gp_fit_by_likelihood chooses the signal variance among this many values.
-  GP_NUM_SIGNAL_VARIANCES = 9,
 };
-
-// The signal variances gp_fit_by_likelihood chooses among: standard
-// deviations from 0.3 to 32 percentage points about the prior mean, for
-// values on the scale of win percentages. They are fixed values, not
-// multiples of an estimate from the data: the residuals' variance less the
-// noise comes out negative when the samples are few and noisy, such as a
-// few rollouts a play that each play the game out and score 0 or 1, and a
-// fit on multiples of its floor left every prediction on the prior mean.
-// The smallest values still let a fit fall back on the prior mean when the
-// samples show nothing beyond it.
-static const double gp_signal_variances[GP_NUM_SIGNAL_VARIANCES] = {
-    1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1};
 
 #define GP_INITIAL_JITTER 1e-10
 #define GP_SQRT5 2.23606797749978969641
@@ -277,8 +264,8 @@ bool gp_fit_by_likelihood(GaussianProcess *gp, const gp_kernel_t kernel,
   gp_load_points(gp, points, num_points);
   gp->kernel = kernel;
   gp->prior_mean = 0.0;
-  int best_signal = -1;
-  int best_length = -1;
+  int best_signal_idx = -1;
+  int best_length_idx = -1;
   double best_likelihood = -INFINITY;
   for (int length_idx = 0; length_idx < num_length_multiples; length_idx++) {
     gp_set_trial_length_scales(gp, base_inverse_length_scales,
@@ -291,23 +278,21 @@ bool gp_fit_by_likelihood(GaussianProcess *gp, const gp_kernel_t kernel,
                                  gp->trial_factors)) {
         continue;
       }
-      // Preserve signal-major tie breaking, then prefer the first length.
-      if (gp->log_marginal_likelihood > best_likelihood ||
-          (gp->log_marginal_likelihood == best_likelihood &&
-           signal_idx < best_signal)) {
+      if (gp_trial_is_better(gp->log_marginal_likelihood, signal_idx,
+                             best_likelihood, best_signal_idx)) {
         best_likelihood = gp->log_marginal_likelihood;
-        best_signal = signal_idx;
-        best_length = length_idx;
+        best_signal_idx = signal_idx;
+        best_length_idx = length_idx;
       }
     }
   }
-  if (best_signal < 0) {
+  if (best_signal_idx < 0) {
     gp->num_points = 0;
     return false;
   }
-  gp->signal_variance = gp_signal_variances[best_signal];
+  gp->signal_variance = gp_signal_variances[best_signal_idx];
   gp_set_trial_length_scales(gp, base_inverse_length_scales,
-                             length_multiples[best_length]);
+                             length_multiples[best_length_idx]);
   return gp_finish_fit(gp, values, noise_variances);
 }
 
