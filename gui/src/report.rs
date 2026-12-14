@@ -68,6 +68,9 @@ pub struct ReportTurn {
     pub aeql: f64,
     #[serde(default)]
     pub mi: f64,
+    /// The best move was a bingo and the move played none.
+    #[serde(default)]
+    pub missed_bingo: bool,
     pub best: ReportMove,
     pub played: ReportMove,
     #[serde(default)]
@@ -104,6 +107,8 @@ pub struct ReportTotals {
     pub medium: usize,
     pub large: usize,
     pub mi: f64,
+    #[serde(default)]
+    pub missed_bingos: usize,
 }
 
 impl AnalysisReport {
@@ -154,7 +159,52 @@ fn kind_label(kind: AnalysisKind) -> &'static str {
     }
 }
 
+/// How many tiles a move, as players write it (`8D RE(T)AINS`), places:
+/// its word's letters outside parentheses, a bracketed multi-letter tile
+/// counting once; `None` for an exchange or a pass.
+fn tiles_placed(text: &str) -> Option<usize> {
+    let mut parts = text.split_whitespace();
+    let place = parts.next()?;
+    let word = parts.next()?;
+    let is_square =
+        place.chars().any(|c| c.is_ascii_digit()) && place.chars().any(|c| c.is_ascii_alphabetic());
+    if !is_square {
+        return None;
+    }
+    let mut placed = 0;
+    let mut through = 0usize;
+    let mut in_tile = false;
+    for c in word.chars() {
+        match c {
+            '(' => through += 1,
+            ')' => through = through.saturating_sub(1),
+            '[' => {
+                in_tile = true;
+                if through == 0 {
+                    placed += 1;
+                }
+            }
+            ']' => in_tile = false,
+            _ if in_tile || through > 0 => {}
+            _ => placed += 1,
+        }
+    }
+    Some(placed)
+}
+
+/// Whether a move, as players write it, is a bingo.
+fn text_is_bingo(text: &str) -> bool {
+    tiles_placed(text).is_some_and(|placed| placed >= crate::game_analysis::BINGO_TILES)
+}
+
 impl ReportTurn {
+    /// A missed bingo: the best move a bingo and the move played none, as
+    /// the report says, or else as their moves show it (a report the
+    /// engine wrote doesn't say).
+    pub fn is_missed_bingo(&self) -> bool {
+        self.missed_bingo || (text_is_bingo(&self.best.text) && !text_is_bingo(&self.played.text))
+    }
+
     /// The turn's grade, as the history shows it; `None` for a turn not
     /// graded (a static one).
     pub fn grade(&self) -> Option<TurnGrade> {
@@ -184,6 +234,7 @@ impl ReportTurn {
             adjusted_equity_lost: (!endgame).then_some(self.aeql),
             spread_lost,
             plain_gap: None,
+            missed_bingo: self.is_missed_bingo(),
         })
     }
 }
@@ -221,6 +272,7 @@ fn totals(turns: &[ReportTurn], analyzed: [bool; 2]) -> Vec<ReportTotals> {
                 totals.eql += turn.eql;
                 totals.aeql += turn.aeql;
                 totals.mi += turn.mi;
+                totals.missed_bingos += usize::from(turn.is_missed_bingo());
                 match turn.grade.as_str() {
                     "small" => totals.small += 1,
                     "medium" => totals.medium += 1,
@@ -383,6 +435,7 @@ impl AppState {
             eql: grade.equity_lost.unwrap_or(0.0),
             aeql: grade.adjusted_equity_lost.unwrap_or(0.0),
             mi: grade.grade.mistake_points(),
+            missed_bingo: grade.missed_bingo,
             best: report_move(best),
             played: report_move(mine),
             plays,
@@ -410,6 +463,31 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reports_moves_say_whether_a_bingo_was_missed() {
+        assert_eq!(tiles_placed("8D RETAINS"), Some(7));
+        assert_eq!(tiles_placed("H1 RE(T)AINS"), Some(6));
+        assert_eq!(tiles_placed("8D RET(AINS)"), Some(3));
+        assert_eq!(tiles_placed("8D [CH]ABOLAS"), Some(7));
+        assert_eq!(tiles_placed("exch AEI"), None);
+        assert_eq!(tiles_placed("pass"), None);
+        let turn = |best: &str, played: &str| ReportTurn {
+            best: ReportMove {
+                text: best.into(),
+                ..ReportMove::default()
+            },
+            played: ReportMove {
+                text: played.into(),
+                ..ReportMove::default()
+            },
+            ..ReportTurn::default()
+        };
+        assert!(turn("8D RETAINS", "8D TRAINS").is_missed_bingo());
+        assert!(turn("8D RETAINS", "exch AEI").is_missed_bingo());
+        assert!(!turn("8D RETAINS", "H8 NASTIER").is_missed_bingo());
+        assert!(!turn("8D TRAINS", "8D TRAIN").is_missed_bingo());
+    }
 
     #[test]
     fn a_report_beside_its_game_takes_the_games_name() {

@@ -238,7 +238,7 @@ pub fn HistoryPanel() -> Element {
                                                         // chips; a phony challenged off is dimmed, after
                                                         // an ✕.
                                                         if let Some(status) = state.turn_status(index).filter(|status| match status {
-                                                            TurnStatus::Graded(grade) => grade.grade.is_marked(),
+                                                            TurnStatus::Graded(grade) => grade.grade.is_marked() || grade.missed_bingo,
                                                             _ => true,
                                                         }) {
                                                             span { class: if challenged_off { "turn-mark-slot phony-off" } else { "turn-mark-slot" },
@@ -493,10 +493,15 @@ fn TurnMark(status: TurnStatus) -> Element {
         },
         TurnStatus::Graded(grade) => rsx! {
             span {
-                class: "turn-mark grade-mark {grade.grade.class()}",
+                class: if grade.grade.is_marked() { "turn-mark grade-mark {grade.grade.class()}" } else { "turn-mark" },
                 title: "{grade.summary()}",
                 "aria-label": "{grade.summary()}",
-                "{grade.grade.icon()}"
+                if grade.grade.is_marked() {
+                    "{grade.grade.icon()}"
+                }
+                if grade.missed_bingo {
+                    span { class: "missed-bingo-mark", "MB" }
+                }
             }
         },
     }

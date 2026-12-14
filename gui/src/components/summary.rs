@@ -30,6 +30,7 @@ struct PlayerGame {
     medium: usize,
     large: usize,
     mi: f64,
+    missed_bingos: usize,
 }
 
 impl PlayerGame {
@@ -104,6 +105,9 @@ fn player_games(game: usize, players: &[String; 2], report: &AnalysisReport) -> 
                 medium: totals.medium,
                 large: totals.large,
                 mi: totals.mi,
+                // Counted from the turns: a report the engine wrote
+                // has no count of its own.
+                missed_bingos: turns.iter().filter(|turn| turn.is_missed_bingo()).count(),
             }
         })
         .collect()
@@ -201,19 +205,23 @@ fn percent(value: Option<f64>) -> String {
 /// The summary as plain text, columns aligned with spaces.
 fn summary_text(run: &FolderRun) -> String {
     let mut text = format!("Analysis of {}\n\n", run.folder);
-    text.push_str("Player                Games  Turns  Accuracy  W% lost/turn  Eq lost/turn  Mistakes (S/M/L)\n");
+    text.push_str("Player                Games  Turns  Accuracy  W% lost/turn  Eq lost/turn  Mistakes (S/M/L)  Missed bingos\n");
     for player in players_totals(run) {
         text.push_str(&format!(
-            "{:<20}  {:>5}  {:>5}  {:>8}  {:>12.2}  {:>12.2}  {}/{}/{}\n",
+            "{:<20}  {:>5}  {:>5}  {:>8}  {:>12.2}  {:>12.2}  {:<16}  {}\n",
             player.name,
             player.games.len(),
             player.turns(),
             percent(player.accuracy()),
             player.per_turn(|game| game.wpl),
             player.per_turn(|game| game.eql),
-            player.sum(|game| game.small as f64),
-            player.sum(|game| game.medium as f64),
-            player.sum(|game| game.large as f64),
+            format!(
+                "{}/{}/{}",
+                player.sum(|game| game.small as f64),
+                player.sum(|game| game.medium as f64),
+                player.sum(|game| game.large as f64)
+            ),
+            player.sum(|game| game.missed_bingos as f64),
         ));
     }
     text.push_str("\nGames\n");
@@ -271,7 +279,7 @@ fn csv_field(field: &str) -> String {
 /// The summary as CSV: a row for each player of each game.
 fn summary_csv(run: &FolderRun) -> String {
     let mut csv = String::from(
-        "game,player,turns,accuracy,win_pct_lost,equity_lost,adjusted_equity_lost,small,medium,large,mistake_index\n",
+        "game,player,turns,accuracy,win_pct_lost,equity_lost,adjusted_equity_lost,small,medium,large,mistake_index,missed_bingos\n",
     );
     for (index, game) in run.games.iter().enumerate() {
         let Some(report) = &game.report else { continue };
@@ -280,7 +288,7 @@ fn summary_csv(run: &FolderRun) -> String {
                 continue;
             }
             csv.push_str(&format!(
-                "{},{},{},{},{:.2},{:.2},{:.2},{},{},{},{:.2}\n",
+                "{},{},{},{},{:.2},{:.2},{:.2},{},{},{},{:.2},{}\n",
                 csv_field(&game.name),
                 csv_field(&part.name),
                 part.turns,
@@ -293,6 +301,7 @@ fn summary_csv(run: &FolderRun) -> String {
                 part.medium,
                 part.large,
                 part.mi,
+                part.missed_bingos,
             ));
         }
     }
@@ -464,6 +473,7 @@ pub fn SummaryView() -> Element {
                                 th { class: "number", "Adj eq lost / turn" }
                                 th { class: "number", title: "Small, medium and large mistakes", "Mistakes" }
                                 th { class: "number", title: "Mistake index per game", "MI / game" }
+                                th { class: "number", title: "Turns where the best move was a bingo and they played none", "Missed bingos" }
                             }
                         }
                         tbody {
@@ -494,6 +504,7 @@ pub fn SummaryView() -> Element {
                                             td { class: "number", "{player.per_turn(|game| game.aeql):.2}" }
                                             td { class: "number", "{mistakes}" }
                                             td { class: "number", "{mi:.2}" }
+                                            td { class: "number", "{player.sum(|game| game.missed_bingos as f64)}" }
                                         }
                                     }
                                 }

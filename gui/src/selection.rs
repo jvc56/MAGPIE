@@ -218,13 +218,25 @@ impl AppState {
     /// Simulates the plays picked: from Moves or a solve, a new sim of them
     /// alone, pruned as a sim is; in Sim, each to the iterations set beside
     /// the button, pooled with what they have.
+    /// The iterations Sim to sims the plays selected to: the setting's
+    /// count, or the least multiple of it past the most any of them has.
+    pub fn sim_to_target(&self) -> u64 {
+        let most = self
+            .picked_choices()
+            .iter()
+            .map(|choice| choice.rollouts)
+            .max()
+            .unwrap_or(0);
+        sim_to_target(self.settings.read().sim_to_iterations, most)
+    }
+
     pub fn sim_picked(self) {
         if !self.can_sim_picked() {
             return;
         }
         // A sim whose plays' bonuses changed since sims them anew.
         if *self.analysis_tab.read() == EngineTab::Sim && self.can_continue_sim() {
-            let iterations = self.settings.read().sim_to_iterations;
+            let iterations = self.sim_to_target();
             self.sim_picked_to(iterations);
             return;
         }
@@ -256,7 +268,28 @@ impl AppState {
     }
 }
 
+/// The least multiple of `step` past `most` (`step` itself while no play
+/// has as many).
+pub fn sim_to_target(step: u64, most: u64) -> u64 {
+    let step = step.max(1);
+    step.saturating_mul(most / step + 1)
+}
+
 /// The tiles a placement puts down (none for any other move).
 fn tiles_played(mv: &magpie_client::types::Move) -> u32 {
     mv.tiles.iter().filter(|tile| !tile.is_empty()).count() as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sim_to_target;
+
+    #[test]
+    fn sim_to_goes_past_the_most_iterated_play() {
+        assert_eq!(sim_to_target(1000, 0), 1000);
+        assert_eq!(sim_to_target(1000, 999), 1000);
+        assert_eq!(sim_to_target(1000, 1000), 2000);
+        assert_eq!(sim_to_target(1000, 2500), 3000);
+        assert_eq!(sim_to_target(0, 5), 6);
+    }
 }

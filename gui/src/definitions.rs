@@ -377,6 +377,50 @@ impl AppState {
         });
     }
 
+    /// Gets the crowdsourced definitions of the current CSW edition (an
+    /// older one's are a click away) if it hasn't had them yet, so CSW
+    /// comes with definitions:
+    /// once each, so definitions deleted stay deleted (the Lexicons window
+    /// offers them again, or a file of one's own). Quietly; a download that
+    /// fails is tried again at the next start.
+    pub fn fetch_missing_definitions(mut self) {
+        if crate::platform::WEB || self.definitions_download.peek().is_some() {
+            return;
+        }
+        let fetched = self.settings.peek().definitions_fetched.clone();
+        let (present, missing): (Vec<String>, Vec<String>) = self
+            .lexica
+            .peek()
+            .iter()
+            .map(|lexicon| lexicon.name.clone())
+            .filter(|name| {
+                downloads_definitions(name)
+                    && crate::lexicons::CURRENT_LEXICA.contains(&name.as_str())
+                    && !fetched.contains(name)
+            })
+            .partition(|name| has_definitions(name));
+        if !present.is_empty() {
+            self.settings.write().definitions_fetched.extend(present);
+        }
+        let Some(first) = missing.first().cloned() else {
+            return;
+        };
+        self.definitions_download.set(Some(first));
+        spawn_forever(async move {
+            for lexicon in missing {
+                self.definitions_download.set(Some(lexicon.clone()));
+                // Quietly: the Lexicons window's badge says so.
+                if download_definitions(lexicon.clone()).await.is_ok() {
+                    self.settings
+                        .write()
+                        .definitions_fetched
+                        .push(lexicon.clone());
+                }
+            }
+            self.definitions_download.set(None);
+        });
+    }
+
     /// The definitions shown at the turn shown, if any.
     pub fn shown_definitions(&self) -> Option<ShownDefinitions> {
         let cursor = *self.cursor.read();

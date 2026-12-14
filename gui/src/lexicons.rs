@@ -571,6 +571,7 @@ impl AppState {
                 }
                 let first_lexicon = self.lexica.read().is_empty() && !lexica.is_empty();
                 self.lexica.set(lexica);
+                self.fetch_missing_definitions();
                 if first_lexicon && self.record.read().is_none() {
                     self.new_game();
                 }

@@ -210,6 +210,9 @@ pub struct TurnGrade {
     /// For a play that sims best, how far behind the best play it was by
     /// plain static equity, in points.
     pub plain_gap: Option<f64>,
+    /// A missed bingo: the best move was a bingo and the move played no
+    /// bingo at all.
+    pub missed_bingo: bool,
 }
 
 impl TurnGrade {
@@ -233,6 +236,19 @@ impl TurnGrade {
     /// (61.5%)", or for a great play how far static equity had it behind.
     pub fn summary(&self) -> String {
         let name = self.grade.name();
+        if self.missed_bingo {
+            let best = match self.best_win {
+                Some(win) => format!("{} ({win:.1}%)", self.best),
+                None => self.best.clone(),
+            };
+            let loss = self.loss_text();
+            let loss = if loss.is_empty() {
+                String::new()
+            } else {
+                format!(", {loss}")
+            };
+            return format!("{name}, a missed bingo{loss}. Best was the bingo {best}");
+        }
         if self.grade <= Grade::Optimal {
             return match self.plain_gap.filter(|_| self.grade < Grade::Optimal) {
                 Some(gap) => format!(
@@ -264,6 +280,15 @@ fn sized(lost: f64, optimal: f64, small: f64, medium: f64) -> Grade {
     }
 }
 
+/// The tiles a bingo places: a full rack.
+pub const BINGO_TILES: usize = 7;
+
+/// Whether a move is a bingo: a placement of a full rack's tiles.
+pub fn is_bingo(mv: &magpie_client::types::Move) -> bool {
+    mv.kind == magpie_client::types::MoveKind::Place
+        && mv.tiles.iter().filter(|tile| !tile.is_empty()).count() >= BINGO_TILES
+}
+
 /// Grades the move `played` by a turn's analysis, `choices` (best first),
 /// on Macondo's scale. `None` when the analysis doesn't have the move.
 pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Option<TurnGrade> {
@@ -289,6 +314,7 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
         adjusted_equity_lost: None,
         spread_lost: None,
         plain_gap: None,
+        missed_bingo: is_bingo(&best.mv) && !is_bingo(&mine.mv),
     };
     // An endgame: whether the result changed, and spread lost.
     if let (Some(best_line), Some(my_line)) = (&best.endgame, &mine.endgame) {
@@ -908,6 +934,31 @@ mod tests {
     fn grade_of(choices: &[Choice], played: usize) -> Grade {
         let key = choices[played].mv.key();
         grade_turn(choices, &key, RULES).unwrap().grade
+    }
+
+    #[test]
+    fn a_missed_bingo_is_a_best_bingo_with_no_bingo_played() {
+        // The play's tiles are its text's letters: seven make a bingo.
+        let choices = vec![
+            play("RETAINS", 30.0, 60.0, 1),
+            play("NASTIER", 29.0, 59.9, 2),
+            play("STAIR", 28.0, 55.0, 3),
+        ];
+        let missed = |played: usize| {
+            let key = choices[played].mv.key();
+            grade_turn(&choices, &key, RULES).unwrap().missed_bingo
+        };
+        assert!(!missed(0));
+        // Another bingo is no missed bingo, though not the best.
+        assert!(!missed(1));
+        assert!(missed(2));
+        let key = choices[2].mv.key();
+        let summary = grade_turn(&choices, &key, RULES).unwrap().summary();
+        assert!(summary.contains("missed bingo"), "{summary}");
+        // No bingo best, no missed bingo.
+        let plain = vec![play("STAIR", 30.0, 60.0, 1), play("TARS", 29.0, 50.0, 2)];
+        let key = plain[1].mv.key();
+        assert!(!grade_turn(&plain, &key, RULES).unwrap().missed_bingo);
     }
 
     #[test]

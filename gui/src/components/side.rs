@@ -150,9 +150,10 @@ type SetLetter = (String, u32, u32, bool);
 /// The tiles not on the board or the rack, in a panel of their own: the
 /// total and how many are in the bag, then the tiles as letters (EEEEEEE),
 /// as counts (E 7), or as the whole tile set with the tiles seen greyed
-/// out. It is as big as the whole bag's tiles would make it, under what it
-/// shows, so its size stays put as the game goes on. A narrow panel has a
-/// letter a line; a wide one runs them across (main.css).
+/// out. The tiles run in groups, a letter's together and a little apart
+/// from the next letter's, wrapping as words do, at the largest size that
+/// fits the panel (assets/dock.js, `--unseen-fit`); the panel's text size
+/// (Ctrl+− and Ctrl+=) sizes the head alone.
 #[component]
 pub fn UnseenStrip() -> Element {
     let state = use_context::<AppState>();
@@ -183,16 +184,10 @@ pub fn UnseenStrip() -> Element {
         .collect();
     let blanks_first = state.settings.read().unseen_blanks_first;
     letters.sort_by_key(|(letter, ..)| (letter == "?") != blanks_first);
-    // The whole bag, which sizes a fitted strip.
-    let full: Vec<SetLetter> = letters
-        .iter()
-        .map(|(letter, _, count, vowel)| (letter.clone(), *count, *count, *vowel))
-        .collect();
-    let (letter_pixels, view, font_class) = {
+    let (head_scale, view, font_class) = {
         let settings = state.settings.read();
         (
-            f64::from(crate::state::UNSEEN_LETTER_PIXELS) * f64::from(settings.unseen_text_size)
-                / 100.0,
+            f64::from(settings.unseen_text_size) / 100.0,
             settings.unseen_view,
             format!(
                 "font-{}{}",
@@ -201,18 +196,24 @@ pub fn UnseenStrip() -> Element {
             ),
         )
     };
+    // What the groups' widths depend on, so dock.js measures them again
+    // only when it changes: the view, the font, and the tiles.
+    let measure = format!(
+        "{}|{font_class}|{}",
+        view.attribute(),
+        letters
+            .iter()
+            .map(|(letter, left, count, _)| format!("{letter}{left}/{count}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
     rsx! {
-        aside { class: "unseen-strip", "aria-label": "Unseen tiles",
-            div { class: "unseen-stack",
-                div { class: "unseen-sizer", "aria-hidden": "true",
-                    {unseen_head(&full)}
-                    {unseen_body(&full, view, letter_pixels, &font_class)}
-                }
-                div { class: "unseen-shown",
-                    {unseen_head(&letters)}
-                    {unseen_body(&letters, view, letter_pixels, &font_class)}
-                }
-            }
+        aside {
+            class: "unseen-strip",
+            "aria-label": "Unseen tiles",
+            style: "--unseen-head-scale: {head_scale};",
+            {unseen_head(&letters)}
+            {unseen_body(&letters, view, &font_class, &measure)}
         }
     }
 }
@@ -261,21 +262,18 @@ fn unseen_head(letters: &[SetLetter]) -> Element {
     }
 }
 
-/// The strip's tiles, as `view` shows them.
+/// The strip's tiles, as `view` shows them: a group for each letter.
 fn unseen_body(
     letters: &[SetLetter],
     view: UnseenView,
-    letter_pixels: f64,
     font_class: &str,
+    measure: &str,
 ) -> Element {
     match view {
         UnseenView::Letters => rsx! {
-            div {
-                class: "unseen unseen-letters mono {font_class}",
-                // Settings ▸ Appearance ▸ Unseen tiles sets their size.
-                style: "font-size: max(11px, calc({letter_pixels:.1}px * var(--unseen-scale, 1)));",
+            div { class: "unseen unseen-tiles unseen-letters mono {font_class}", "data-measure": "{measure}",
                 for (letter, left, ..) in letters.iter().filter(|(_, left, ..)| *left > 0) {
-                    span { key: "{letter}",
+                    span { key: "{letter}", class: if letter == "?" { "unseen-group blank" } else { "unseen-group" },
                         span { class: "visually-hidden", "{letter}: {left}" }
                         span { "aria-hidden": "true", "{tile_row(letter, *left)}" }
                     }
@@ -283,13 +281,11 @@ fn unseen_body(
             }
         },
         UnseenView::Counts => rsx! {
-            div {
-                class: "unseen unseen-counts {font_class}",
-                style: "font-size: max(11px, calc({letter_pixels:.1}px * var(--unseen-scale, 1)));",
+            div { class: "unseen unseen-tiles unseen-counts {font_class}", "data-measure": "{measure}",
                 for (letter, left, _, vowel) in letters.iter().filter(|(_, left, ..)| *left > 0) {
                     span {
                         key: "{letter}",
-                        class: if letter == "?" { "unseen-count blank" } else if *vowel { "unseen-count vowel" } else { "unseen-count" },
+                        class: if letter == "?" { "unseen-group unseen-count blank" } else if *vowel { "unseen-group unseen-count vowel" } else { "unseen-group unseen-count" },
                         span { class: "count-letter", "{letter}" }
                         span { class: "count-number", "{left}" }
                     }
@@ -297,11 +293,9 @@ fn unseen_body(
             }
         },
         UnseenView::TileSet => rsx! {
-            div {
-                class: "unseen-set {font_class}",
-                style: "font-size: max(11px, calc({letter_pixels:.1}px * var(--unseen-scale, 1)));",
+            div { class: "unseen unseen-tiles unseen-set {font_class}", "data-measure": "{measure}",
                 for (letter, left, count, _) in letters.iter().filter(|(_, _, count, _)| *count > 0) {
-                    span { key: "{letter}", class: "set-letter",
+                    span { key: "{letter}", class: "unseen-group set-letter",
                         span { class: "visually-hidden", "{letter}: {left} of {count} unseen" }
                         for tile_idx in 0..*count {
                             span {

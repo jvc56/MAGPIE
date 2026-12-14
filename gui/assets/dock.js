@@ -251,18 +251,24 @@ function installDock(report) {
   // them, down to each one's least width (columnMin). A fit changes what
   // wraps (the unseen tiles, the rack), so it runs again until nothing
   // moves, at most MAX_FITS times a resize.
-  const FIT_SLACK = 2, MAX_FITS = 8, FIT_DELAY_MS = 60;
-  let fits = 0, fitTimer = 0, observedDock = null, observedArea = null;
+  // The fit runs on the frame after a change, and sets the columns' flex
+  // itself, round after round within that frame until it settles; the app
+  // hears the sizes once they have stayed put FIT_REPORT_MS, so a resize
+  // isn't a render of the whole app (and a save of the settings) each
+  // round, which made the board lag behind the window and jump about after
+  // the window moved to another monitor.
+  const FIT_SLACK = 2, MAX_FITS = 8, FIT_REPORT_MS = 400;
+  let fits = 0, fitFrame = 0, fitReport = 0, observedDock = null, observedArea = null;
   const observer = typeof ResizeObserver === "function"
     ? new ResizeObserver(() => scheduleFit()) : null;
   function scheduleFit() {
-    clearTimeout(fitTimer);
-    fitTimer = setTimeout(() => {
+    cancelAnimationFrame(fitFrame);
+    fitFrame = requestAnimationFrame(() => {
       fold();
-      fit();
+      for (let round = 0; round < MAX_FITS && fit(); round += 1) { /* again */ }
       centerRack();
       fitUnseen();
-    }, FIT_DELAY_MS);
+    });
   }
   function watch(dock, area) {
     if (!observer) return;
@@ -277,25 +283,26 @@ function installDock(report) {
       observedArea = area;
     }
   }
+  // One round of the fit: true when it moved the columns.
   function fit() {
     const dock = document.querySelector(".dock");
-    if (!dock) return;
+    if (!dock) return false;
     const panel = dock.querySelector('.dock-panel[data-panel="board"]');
     const area = panel && panel.querySelector(".board-area");
     watch(dock, area);
-    if (active || !area || dock.dataset.fit !== "true" || fits >= MAX_FITS) return;
-    if (window.matchMedia("(max-width: 760px)").matches) return;
+    if (active || !area || dock.dataset.fit !== "true" || fits >= MAX_FITS) return false;
+    if (window.matchMedia("(max-width: 760px)").matches) return false;
     // A folded column keeps its share for when it unfolds.
     const all = [...dock.children].filter((child) => child.matches(".dock-column"));
     const columns = all.filter((each) => !each.hasAttribute("data-folded"));
     const column = panel.closest(".dock-column");
     const index = columns.indexOf(column);
-    if (index < 0 || columns.length < 2) return;
+    if (index < 0 || columns.length < 2) return false;
     const excess = area.clientWidth - area.clientHeight;
     // Settled: the next change gets its own fits.
     if (Math.abs(excess) <= FIT_SLACK) {
       fits = 0;
-      return;
+      return false;
     }
     const widths = columns.map((each) => each.getBoundingClientRect().width);
     const room = widths.reduce((sum, width) => sum + width, 0);
@@ -305,7 +312,7 @@ function installDock(report) {
     const target = Math.max(MIN_COLUMN, Math.min(widths[index] - excess, most));
     if (Math.abs(target - widths[index]) <= FIT_SLACK || others <= 0) {
       fits = 0;
-      return;
+      return false;
     }
     const scale = (room - target) / others;
     const fitted = widths.map((width, at) => Math.round(at === index ? target : width * scale));
@@ -314,7 +321,13 @@ function installDock(report) {
       return at < 0 ? (parseFloat(each.style.flexGrow) || MIN_COLUMN) : fitted[at];
     });
     fits += 1;
-    report({kind: "fit", sizes});
+    all.forEach((each, at) => {
+      const flex = `${sizes[at]} ${sizes[at]} 0px`;
+      if (each.style.flex !== flex) each.style.flex = flex;
+    });
+    clearTimeout(fitReport);
+    fitReport = setTimeout(() => report({kind: "fit", sizes}), FIT_REPORT_MS);
+    return true;
   }
   // The rack's room (components/rack.rs): centered on the board's squares
   // (not its row labels) when the rack
@@ -352,22 +365,18 @@ function installDock(report) {
     if (rack.dataset.rows !== rows) rack.dataset.rows = rows;
   }
 
-  // The unseen tiles (components/side.rs) fit their panel: their letters
-  // and head scale by --unseen-scale, the largest that leaves the strip
-  // inside the panel's body (found by halving), at most 1 in a panel as
-  // tall as its content, and up to UNSEEN_MOST in one the user has sized
-  // (.shared), so a panel made smaller, or bigger, resizes its tiles. The
-  // strip is as tall as the whole bag's (its hidden sizer), so the scale
-  // stays put as tiles are played; its width is the tiles shown. Narrow screens scroll, at 1.
-  // A letter a line (a narrow panel's letters) that would shrink below
-  // UNSEEN_COMFORTABLE runs in two or three columns instead (data-columns),
-  // whichever lets it be the biggest; main.css keeps the letters from
-  // shrinking past reading, and the panel scrolls before they do.
-  const UNSEEN_LEAST = 0.35, UNSEEN_MOST = 2.5, UNSEEN_STEPS = 8;
-  const UNSEEN_COMFORTABLE = 0.8, UNSEEN_MOST_COLUMNS = 3;
-  // The width at which the letters run across (main.css's container query).
-  const UNSEEN_ACROSS = 420;
+  // The unseen tiles (components/side.rs) fit their panel: their groups,
+  // a letter's tiles each, wrap as words do, at the largest size
+  // (--unseen-fit) whose lines fit under the head, from UNSEEN_LEAST_PX to
+  // UNSEEN_MOST_PX. Every length in a group is in em, so its width is its
+  // width at one size scaled: the groups are measured once, when the tiles
+  // or their font change (data-measure, or a font loading), and the size
+  // is then found by arithmetic, so resizing the window forces no layout.
+  // Narrow screens scroll, at UNSEEN_NARROW_PX.
+  const UNSEEN_LEAST_PX = 10, UNSEEN_MOST_PX = 64, UNSEEN_NARROW_PX = 20, UNSEEN_STEPS = 12;
+  const UNSEEN_WIDTH_SLACK = 0.97, UNSEEN_SHRINKS = 4, UNSEEN_SHRINK = 0.94;
   const unseenWatched = new WeakSet();
+  const unseenMeasures = new WeakMap();
   let unseenFrame = 0;
   const unseenObserver = typeof ResizeObserver === "function"
     ? new ResizeObserver(() => {
@@ -375,54 +384,98 @@ function installDock(report) {
       unseenFrame = requestAnimationFrame(fitUnseen);
     })
     : null;
+  if (document.fonts && document.fonts.addEventListener) {
+    document.fonts.addEventListener("loadingdone", () => fitUnseen());
+  }
+  function measureUnseen(tiles) {
+    const style = getComputedStyle(tiles);
+    const size = parseFloat(style.fontSize) || UNSEEN_NARROW_PX;
+    const groups = [...tiles.children].map((group) => group.getBoundingClientRect().width / size);
+    const first = tiles.firstElementChild;
+    return {
+      key: tiles.dataset.measure,
+      groups,
+      gap: (parseFloat(style.columnGap) || 0) / size,
+      rowGap: (parseFloat(style.rowGap) || 0) / size,
+      line: first ? first.getBoundingClientRect().height / size : 1.2,
+    };
+  }
+  // The height the groups take at `px` in `width`, wrapping as flex does.
+  function unseenHeight(measure, px, width) {
+    let lines = 0, run = 0;
+    for (const em of measure.groups) {
+      const groupWidth = em * px;
+      if (lines > 0 && run + measure.gap * px + groupWidth <= width + 0.5) {
+        run += measure.gap * px + groupWidth;
+      } else {
+        lines += 1;
+        run = groupWidth;
+        if (groupWidth > width + 0.5) return Infinity;
+      }
+    }
+    return lines === 0 ? 0 : lines * measure.line * px + (lines - 1) * measure.rowGap * px;
+  }
   function fitUnseen() {
     const narrow = window.matchMedia("(max-width: 760px)").matches;
     for (const strip of document.querySelectorAll(".unseen-strip")) {
       const body = strip.closest(".dock-body");
-      const panel = strip.closest(".dock-panel");
-      if (!body || !panel) continue;
+      const tiles = strip.querySelector(".unseen-tiles");
+      if (!body || !tiles) continue;
       if (unseenObserver && !unseenWatched.has(body)) {
         unseenWatched.add(body);
         unseenObserver.observe(body);
-        const sizer = strip.querySelector(".unseen-sizer");
-        if (sizer) unseenObserver.observe(sizer);
       }
-      // The whole bag's copy sets the height; the tiles shown, the width.
-      const shown = strip.querySelector(".unseen-shown") || strip;
-      const fits = (scale) => {
-        strip.style.setProperty("--unseen-scale", String(scale));
-        return strip.offsetHeight <= body.clientHeight + 1
-          && shown.scrollWidth <= shown.clientWidth + 1;
-      };
-      const most = panel.classList.contains("shared") ? UNSEEN_MOST : 1;
-      const largest = () => {
-        if (fits(most)) return most;
-        let low = UNSEEN_LEAST, high = most;
-        for (let step = 0; step < UNSEEN_STEPS; step += 1) {
-          const middle = (low + high) / 2;
-          if (fits(middle)) low = middle;
-          else high = middle;
-        }
-        return low;
-      };
-      // Columns only for a letter a line: the letters view in a narrow
-      // panel (wide, they run across already).
-      const letters = strip.querySelector(".unseen-shown .unseen-letters");
-      const oneALine = letters && body.clientWidth < UNSEEN_ACROSS;
-      let scale = 1, columns = 1;
+      let px = UNSEEN_NARROW_PX;
       if (!narrow) {
-        strip.dataset.columns = "1";
-        scale = largest();
-        for (let more = 2; oneALine && scale < UNSEEN_COMFORTABLE && more <= UNSEEN_MOST_COLUMNS; more += 1) {
-          strip.dataset.columns = String(more);
-          const wider = largest();
-          if (wider <= scale + 0.001) break;
-          scale = wider;
-          columns = more;
+        // Measured again when the tiles change, or when the first group's
+        // width isn't what the measure says at its size: a font that
+        // loaded since, or a zoom.
+        let measure = unseenMeasures.get(tiles);
+        const first = tiles.firstElementChild;
+        const stale = !measure || measure.key !== tiles.dataset.measure
+          || (first && measure.groups.length > 0 && Math.abs(first.getBoundingClientRect().width
+            - measure.groups[0] * (parseFloat(getComputedStyle(tiles).fontSize) || UNSEEN_NARROW_PX)) > 1);
+        if (stale) {
+          measure = measureUnseen(tiles);
+          unseenMeasures.set(tiles, measure);
+        }
+        const style = getComputedStyle(strip);
+        const head = strip.querySelector(".unseen-head");
+        const width = body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const height = body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
+          - (head ? head.offsetHeight + (parseFloat(style.rowGap) || 0) : 0);
+        // A little slack: text doesn't scale quite linearly (its advances
+        // round at each size), so a full line could otherwise wrap.
+        const roomy = width * UNSEEN_WIDTH_SLACK - 2;
+        const fits = (size) => unseenHeight(measure, size, roomy) <= height;
+        if (fits(UNSEEN_MOST_PX)) {
+          px = UNSEEN_MOST_PX;
+        } else {
+          let low = UNSEEN_LEAST_PX, high = UNSEEN_MOST_PX;
+          for (let step = 0; step < UNSEEN_STEPS; step += 1) {
+            const middle = (low + high) / 2;
+            if (fits(middle)) low = middle;
+            else high = middle;
+          }
+          px = low;
         }
       }
-      strip.dataset.columns = String(columns);
-      strip.style.setProperty("--unseen-scale", scale.toFixed(3));
+      const text = `${px.toFixed(1)}px`;
+      if (strip.style.getPropertyValue("--unseen-fit") !== text) {
+        strip.style.setProperty("--unseen-fit", text);
+        // Checked once laid out at the new size, a step smaller while the
+        // tiles still overflow (a layout each, only when the size moved).
+        if (!narrow) {
+          const style = getComputedStyle(strip);
+          const head = strip.querySelector(".unseen-head");
+          const room = body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
+            - (head ? head.offsetHeight + (parseFloat(style.rowGap) || 0) : 0);
+          for (let tries = 0; tries < UNSEEN_SHRINKS && tiles.offsetHeight > room + 1 && px > UNSEEN_LEAST_PX; tries += 1) {
+            px = Math.max(UNSEEN_LEAST_PX, px * UNSEEN_SHRINK);
+            strip.style.setProperty("--unseen-fit", `${px.toFixed(1)}px`);
+          }
+        }
+      }
     }
   }
 

@@ -46,19 +46,17 @@ over the board (Escape or a click elsewhere puts it back), and Keep open
 unfolds it, making the board smaller, until Fold, or a window wide enough for
 it. Each panel has a text size of its own (Settings ▸ History, and
 Settings ▸ Appearance for the engine, the score boxes, the note and the
-unseen tiles), and Ctrl+=, Ctrl+− and Ctrl+0 change the size of the panel
+unseen tiles' head), and Ctrl+=, Ctrl+− and Ctrl+0 change the size of the panel
 clicked last: on the board, the tiles' letters; on the rack, the whole row (its tiles, their letters and the buttons beside them), up to twice its fitted size. Settings ▸ Appearance ▸ Column spacing sets the space
 between the columns of the Moves, Sim, Infer and PEG tables, and Unseen
-tiles the size of the unseen tiles' letters. The unseen tiles have a panel
+tiles the size of the unseen tiles' head. The unseen tiles have a panel
 of their own, with their total, how many are in the bag, and the vowels,
 consonants and blanks among them: in a narrow panel three short lines,
 "15 unseen", "8 in bag" and "5 V · 9 C · 1 ?" (the words in full on hover),
-over a letter a line; in a panel 420 pixels wide or more, the words in one
-line over the letters running across. The panel is sized for the whole
-bag, so it keeps one size all game long, and its letters shrink to fit a
-panel too small for them (as when the Notes panel under it is made
-taller), down to a size still readable: past that, a narrow panel lists
-them in two or three columns; a panel you have resized also grows them to fill it. Unseen tiles show as says how: the letters written
+and in a panel 420 pixels wide or more, the words in one line. Under it the
+tiles run in groups, a letter's tiles close together and the next letter's
+a little apart, wrapping as words do, at the largest size that fits the
+panel: they grow as the bag empties, and with the panel. Unseen tiles show as says how: the letters written
 out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
 the tiles seen greyed out. The rack has four buttons either side: Start,
 Back, Shuffle and Return tiles, then Type the rack, Random rack, Forward
@@ -127,10 +125,12 @@ endgames on Exact spread is sized by the spread it costs (up to 7 and 15
 points). A move that sims best though it was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
 leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
-every mistake is just ? a mistake. Pointing at a mark says what was lost
+every mistake is just ? a mistake. A turn whose best move was a bingo
+when the move played was no bingo at all is a missed bingo, with a purple
+MB after its mark. Pointing at a mark says what was lost
 and the best move. In the history's foot, under their column, each player
 has their accuracy (the mean win % kept a turn), how many of each mark
-their moves have, and their mistake index (0.2 a small mistake, 0.5 a
+their moves have, their missed bingos (MB), and their mistake index (0.2 a small mistake, 0.5 a
 medium one, 1 a large one), and under those, what their moves lost in all, as the command line's
 `analyze` reports it: W% lost, Eq lost, and Adj eq lost (equity lost, or
 where a move kept more equity than the best but less win %, the win % it
@@ -140,8 +140,10 @@ and its mean a turn.
 Analyze game also writes a report of its analysis: one JSON file per game,
 `game.analysis.json` beside `game.gcg` (a game never saved goes to the
 app's data folder instead), with each turn analyzed (its rack, kind,
-grade, what it lost, and the best 30 plays found and the move played) and
-each player's totals. The command line's `analyze` of a directory writes
+grade, what it lost, whether it missed a bingo, and the best 30 plays
+found and the move played) and each player's totals. A report without the
+missed-bingo fields, as the command line's are, has them worked out from
+its moves. The command line's `analyze` of a directory writes
 the same file. Opening a GCG with a report beside it grades its history
 from the report, with nothing run. A report names the settings it was made
 with; the GUI's and the command line's differ, so each analyzes a game the
@@ -177,8 +179,8 @@ folder, which ends the whole run; Stop in the Engine panel ends only the
 turn's search.
 The Summary tab follows the run: each player's games, turns, accuracy (the
 share of their graded turns that weren't mistakes) and a bar for it game by
-game, what they lost a turn, their mistakes by size and their mistake index
-a game; a row per game; and the biggest mistakes, worst first. A game's row
+game, what they lost a turn, their mistakes by size, their mistake index
+a game and their missed bingos; a row per game; and the biggest mistakes, worst first. A game's row
 opens its tab, and a mistake's opens the game at that turn, at its
 analysis. Copy as text and Copy as CSV copy the summary; Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
@@ -220,21 +222,23 @@ Moves' and Sim's settings are small fields under the results
 (Plies, Plays, and the time limit in seconds, 0 for none), each kept on
 Enter or when left, with Escape putting it back; RLAMC is a switch, green
 when on. Clear list empties the move list until Generate (Ctrl+G) lists it
-again. In Moves, Sim, Endgame and PEG, a click picks a play, Ctrl+click
-picks more, and Shift+click or a drag picks a run. A bar above the status
-then offers what can be done with them, as a right-click does: with one
-play picked, Commit; in Moves, Endgame and PEG, Sim (a new sim of just
+again. In Moves, Sim, Endgame and PEG, a click selects a play, Ctrl+click
+selects more, and Shift+click or a drag selects a run. A bar above the status
+then says how many are selected and offers what can be done with them, as a right-click does: with one
+play selected, Commit; in Moves, Endgame and PEG, Sim (a new sim of just
 those plays) and Clear, and in Moves Remove (or Delete); only the move
 list removes plays, and only it marks a play with a challenge bonus: with
-one play picked, right-clicking it opens a menu headed by Challenge bonus,
+one play selected, right-clicking it opens a menu headed by Challenge bonus,
 − +5 +, which stays open while it steps and sets the bonus it is committed
 with (the − and + keys do the same on the play). With
 the bag empty, Endgame takes Sim's place and solves the endgame over just
-the plays picked; with 1 to 4 tiles in the bag, PEG beside Sim solves the
+the plays selected; with 1 to 4 tiles in the bag, PEG beside Sim solves the
 pre-endgame over just them.
-The Sim tab's plays are the move list's, simmed: its bar sims the picked
-plays on to the iterations a play its field says (1000), taking them in
-turn. Clicking the Moves, Sim, Endgame or PEG tab puts the keyboard in
+The Sim tab's plays are the move list's, simmed: its bar's Sim to button
+sims the plays selected on to the iterations a play Settings ▸ Simulation
+▸ Sim selected plays to says (1000), taking them in turn; when one of them
+has that many already, the button offers the least multiple of it past the
+most any has (Sim to 2000, Sim to 3000, …). Clicking the Moves, Sim, Endgame or PEG tab puts the keyboard in
 its list: ↓ goes to the first play, then ↑ and ↓ move through the list.
 On desktop, a sim of a position the lexicon's opening book has (a game's
 first move) shows the results simulated ahead of time when the book is
@@ -243,9 +247,10 @@ and rules (Settings ▸ Lookup tables ▸ Use opening books, on at first).
 A sim's table shows each play's iterations (Settings ▸ Simulation
 can hide them), and two columns for each of its first plies (Show plies,
 under the statistics: 2 at first, 0 for none): the mean score and bingo
-chance of whoever moves then. Settings ▸ Simulation can instead show every
+chance of whoever moves then (the bingo chance to a tenth of a percent). Settings ▸ Simulation can instead show every
 ply under the play clicked, in a grid of a column a ply, each as wide, so
-the plies line up from play to play. The columns' headings are short (Sc, Lv, Eq,
+the plies line up from play to play; several plays' plies can be open at
+once, and choosing the play shown again closes its own. The columns' headings are short (Sc, Lv, Eq,
 W%, It, P1S, P1B, ...); pointing at one gives its full name, as Ply 1
 average score. A small dot before a play marks the move played. A play
 with bonuses has a green +5 badge beside it, and its score and equity count
@@ -318,10 +323,13 @@ on the first square of its word. A value the running search may still change is 
 best line is found, the solver solves the others one by one, and the
 status line counts them. Its time leaves out the time paused. In Sim,
 Endgame, PEG and Infer the status line is a strip under the plays (and
-under the picked plays' bar, when plays are picked) that is its own progress
-meter: it fills toward the time limit, or a sim's iteration limit, sweeps
-while an analysis with no limit runs, and turns green once it ends, with
-Pause and Stop, or Rerun, at its right. The PEG tab
+under the selected plays' bar, when plays are selected) that is its own progress
+meter: it fills toward the time limit, or a sim's iteration limit, a step
+at each redraw, is striped while an analysis with no limit runs, and turns
+green once it ends, with Pause and Stop, or Rerun, at its right. Nothing in
+the window moves on its own while an analysis runs (no sweeps or
+spinners): on Linux every frame of an animation repaints the whole window,
+which made the window slow to answer. The PEG tab
 groups its plays by how deep each is solved, with a heading for each
 depth; its columns sort when their names are chosen, and each play shows
 its wins, ties and losses (and its mean spread, once the solve has one).
@@ -339,9 +347,9 @@ about 2% of its speed). The Heat map switch, under the Sim tab's plays
 with its other settings, colors the board where the selected play's
 rollouts put tiles, on a ramp from a low color (olive yellow at first) for the
 squares they seldom did to a high one (red) for the one they did most,
-laid over the square's own color at 75% (premium squares go plain and
-unlabelled under it at first; if they stay filled, they stay a shade
-apart), and a shown bonus label stays as it is, in black or white to
+laid over the square's own color at 75% (premium squares stay filled
+under it at first, a shade apart, unless set to go plain and unlabelled
+under it), and a shown bonus label stays as it is, in black or white to
 read on it. Ply says which turn after the
 play (1, the reply), and Bingos counts only bingos. Its settings pick the
 ramp's two colors (Settings ▸ Appearance ▸ Colors has them too) and give
@@ -356,12 +364,16 @@ empty), the Engine tabs say so, and who went out, instead of analyzing
 the last position. Settings ▸
 Session ▸ Threads sets how many threads the engine uses, and Redraw a
 running analysis how often a running analysis redraws its plays and status
-(every 500 ms at first; the engine reports every 200 ms). The rack's tiles can be dragged into another order,
+(every 500 ms at first; the engine reports every 200 ms). On Linux the
+window draws with the graphics card, natively on Wayland; Settings ▸
+Session ▸ Compatible graphics draws it in software instead, as through
+XWayland, for a card that shows it wrongly (on from the next start, and
+always with NVIDIA's own driver). The rack's tiles can be dragged into another order,
 or moved with Ctrl+← and Ctrl+→ (⌘ on a Mac). Ctrl+J shuffles them and Ctrl+K sorts them,
 and the order lasts from turn to turn, with new tiles at the end. Settings ▸
 Appearance sets how empty premium squares look (filled with their bonuses'
-colors, but plain, as the other squares, and unlabelled while the heat
-map shows, at first; or always filled, or always plain) and whether they
+colors at first; filled but plain, as the other squares, and unlabelled
+while the heat map shows; or always plain) and whether they
 say TW, DW, TL and DL, how tiles look (flat at first, or raised), their color, letters'
 color, border (none at first) and letter size, the rack's size, and how a
 blank on the board shows: its letter's case and color, and its mark, a
@@ -399,8 +411,8 @@ the three: a heading, rank, play, score, win %, equity, iterations, record,
 spread, value and the endgame's line, each written from fields in braces,
 and left out when its format is empty. The Lexicons window
 lists the lexica by language, the newest editions first and the older ones
-after them. Its Default lexicon (Make default under a row's name, or the
-select at the top) is the one new games use, and games and positions
+after them. The radio button by a downloaded lexicon's name chooses the
+default lexicon (as Settings ▸ Game ▸ Default lexicon does), the one new games use, and games and positions
 opened without a lexicon of their own. A lexicon not yet downloaded has its download
 button and size; a downloaded one has four badges: Word map, Rack info,
 Book and Defs. A badge is green when its file is there, a dashed button
@@ -420,11 +432,15 @@ deleted until built again. Import a word list… builds a lexicon from a text fi
 word a line (anything after a line's first word is left out): it is given
 a name, a language, and the lexicon of that language whose leaves it plays
 with, and then has a row like any lexicon's, to build its word map and
-rack info table. For a CSW lexicon on desktop, the Defs badge downloads
-the latest edition of the crowdsourced CSW definitions
-(github.com/jvc56/CrowdsourcedDefs, about 18 MB), and the row's ⋯ has
-Download the latest definitions to take a newer edition; for any other
-lexicon it imports a TSV of a word and its
+rack info table. On desktop the current CSW edition comes with
+definitions: the latest edition of the crowdsourced CSW definitions
+(github.com/jvc56/CrowdsourcedDefs, about 18 MB) downloads by itself, once,
+when MAGPIE first finds the lexicon (tried again at the next start if it
+couldn't). Deleted, they stay deleted, and a CSW lexicon without definitions
+has + Defs, which offers to download the crowdsourced ones or use a file of
+your own; the row's ⋯ has Download the latest definitions to take a newer
+edition, and Use your own definitions file…. For any other
+lexicon the Defs badge imports a TSV of a word and its
 definition a line, a tab between them, as a lexicon's definitions; then
 clicking a played tile outlines the words through it, across and down, and
 shows their definitions in a popover at that square, once the game is

@@ -19,14 +19,14 @@ The GUI's own: not MAGPIE settings.
 | Theme | — | Yes | Settings | Theme | Dark | Dark, light, or the system's. |
 | Who played each tile | — | Yes | Settings | Who played each tile | Not shown | A strip along the foot or the top, a corner tab, a tile color, or a ring. |
 | Premium square labels | — | Yes | Settings | Label premium squares (TW, DW, TL, DL) | on | The start square's star always shows. Premium squares plain while the heat map shows hide the labels then. |
-| Premium squares | — | Yes | Settings ▸ Appearance | Premium squares | Plain, unlabelled, while the heat map shows | Filled with their bonuses' colors, but plain (the other squares' fill) and unlabelled while the heat map shows; always filled; or always plain, the labels muted. A heated square blends over its fill either way. The board image (no heat map) is filled or plain. |
+| Premium squares | — | Yes | Settings ▸ Appearance | Premium squares | Filled with their colors | Always filled with their bonuses' colors; filled, but plain (the other squares' fill) and unlabelled while the heat map shows; or always plain, the labels muted. A heated square blends over its fill either way. The board image (no heat map) is filled or plain. |
 | Hiding the moves to come | — | Yes | Settings ▸ History | Hide upcoming moves | off | |
 | History scores | — | Yes | Settings ▸ History | Scores and running totals | Off | Each play's score and its player's total after it. |
 | Panel layout | — | Yes | Settings | Reset layout | Scores over History; Engine; Board over Rack; Unseen tiles over Notes | Panels are moved and resized in place, and the History and Engine tabs dragged into boxes of their own or together; Reset layout puts them back, each tab in a box of its own. A layout saved with the Analysis tab, now part of History, loses it; one saved before the unseen tiles and the note had panels of their own is replaced by the default. Which columns fold into rails on a narrow window isn't kept. |
 | History racks | — | Yes | Settings ▸ History | Racks under the plays | Off | Off, a play's rack shows on pointing at it. |
 | MAGPIE's racks | — | Yes | Settings ▸ History | MAGPIE's racks, playing it | Off | Off, a game against MAGPIE shows none of its racks in the history, on a line or on pointing. |
-| Text sizes | — | Yes | Settings ▸ History, Settings ▸ Appearance | History text, Engine text, Score boxes' text, Note text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the panel clicked last (on the board or the rack, the tiles' letters; on the unseen tiles, their size). |
-| Unseen tiles | — | Yes | Settings | Unseen tiles | 100% | 70% to 200% of the unseen tiles' letters (20 px at 100%). |
+| Text sizes | — | Yes | Settings ▸ History, Settings ▸ Appearance | History text, Engine text, Score boxes' text, Note text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the panel clicked last (on the board or the rack, the tiles' letters; on the unseen tiles, their head's). |
+| Unseen tiles | — | Yes | Settings | Unseen tiles | 100% | 70% to 200% of the unseen tiles' head, the "15 unseen, 8 in bag" lines (13 px at 100%). The tiles themselves are as large as fits the panel. |
 | Unseen tiles' font | — | Yes | Settings ▸ Appearance | Unseen tiles' font, Unseen tiles in bold | Monospaced, off | Monospaced, sans serif, serif, or the tiles' own letters. |
 | Unseen blanks first | — | Yes | Settings ▸ Appearance | Blanks first in the unseen tiles | Off | Off, the blanks come after the letters. |
 | Unseen tiles' view | — | Yes | Settings ▸ Appearance | Unseen tiles show as | Letters | Letters written out (EEEEEEE), each letter with its count (E 7), or the whole tile set with the tiles seen greyed out. |
@@ -39,11 +39,11 @@ The GUI's own: not MAGPIE settings.
 | Colors of your own | — | Yes | Settings | Accent, Player 1, Player 2, Heat map low and high | the theme's; the players blue and green; the heat map olive yellow (#aaaa00) and red (#ff0000) | Each with Default, and Default colors for all (the tiles' too); the text on the accent turns black or white to stay readable. A player's color colors their score box, with a wash while they are to move, fills their tiles in an endgame line or a threat and those of a play not yet made while they are to move (as a light tint), and marks Who played each tile. The heat map's colors are its ramp's ends, also in its own settings. |
 | Keyboard shortcuts | — | Yes | Help ▸ Keyboard shortcuts | each action's key | Quackle's where it has one; the rest on Ctrl: Ctrl+M sim, Ctrl+E endgame or PEG, Ctrl+L infer, Ctrl+1 to 5 the engine tabs | A key needs Ctrl or Alt, or is an F key; Enter, Ctrl+Enter, the arrows and Escape stay fixed. |
 | Rack order | — | No | — | — | — | Set by dragging the rack's tiles, Ctrl+← and Ctrl+→, Shuffle (Ctrl+J) and Sort (Ctrl+K); kept from turn to turn. |
-| Heat map on the board | — | Yes | The Sim tab, with its settings | Heat map (a switch), Ply, Bingos, Colors | off, 1, off, olive yellow to red | Colors the squares the selected play's rollouts put tiles on, from the low color to the high by how often against the hottest square, at a ply after the play (1, the reply), counting all plays or only bingos. The heat is laid over the square's own color at 75%, so premium squares that stay filled under it stay a shade apart (they go plain and unlabelled at first), and the TW, DW, TL and DL labels keep their size and place, in black or white to stay readable. |
+| Heat map on the board | — | Yes | The Sim tab, with its settings | Heat map (a switch), Ply, Bingos, Colors | off, 1, off, olive yellow to red | Colors the squares the selected play's rollouts put tiles on, from the low color to the high by how often against the hottest square, at a ply after the play (1, the reply), counting all plays or only bingos. The heat is laid over the square's own color at 75%, so premium squares that stay filled under it stay a shade apart (unless set to go plain and unlabelled under it), and the TW, DW, TL and DL labels keep their size and place, in black or white to stay readable. |
 | A sim's iterations per play | — | Yes | Settings | Show each play's iterations | on | An It (iterations) column in the Sim tab's table. |
 | A sim's statistics per ply | — | Yes | Settings, and Show plies under the Sim tab's statistics | Plies shown in the table | 2 | How many plies the table shows (0: none), two columns a ply, headed P1S, P1B, ... (the full name on hover): the mean score and bingo chance of whoever moves then. |
-| Where a sim's plies show | — | Yes | Settings ▸ Simulation | Plies' statistics | In columns of their own | Or under the play clicked: a row under the play shown with every ply's mean score and bingo chance. |
-| Iterations a play when simming picked plays | — | Yes | The Sim tab's bar for picked plays | Sim to … iterations per play | 1000 | The picked plays are simmed in turn (`-sr rr`, with no stopping condition) until each has as many. |
+| Where a sim's plies show | — | Yes | Settings ▸ Simulation | Plies' statistics | In columns of their own | Or under the play clicked: a row under the play shown with every ply's mean score and bingo chance (to a tenth of a percent); several plays' rows can be open at once. |
+| Iterations a play when simming selected plays | — | Yes | Settings ▸ Simulation | Sim selected plays to | 1000 | The Sim tab's Sim to button, in the bar for selected plays, sims them in turn (`-sr rr`, with no stopping condition) until each has as many; once one has that many already, the least multiple of it past the most any has. |
 
 ## Annotation mode
 
@@ -53,7 +53,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 |---|---|---|---|---|---|---|
 | Annotation mode | — | Yes | Settings | Annotation mode (a switch) | off | On, the game is written to game.gcg in the output folder, with every file below, each time it changes; it stays on from run to run. |
 | Publish on | — | Yes | Settings | Publish on | Each commit | Each commit: the game in the app, as each move is committed. Each save: the game as last saved (Save GCG), or as opened. |
-| Definitions | — | Yes | Lexicons ▸ a lexicon's Defs badge | — | none | The last play's definition comes from the game's lexicon's definitions, a TSV of WORD, tab, definition. |
+| Definitions | — | Yes | Lexicons ▸ a lexicon's Defs badge, + Defs, or ⋯ | — | The current CSW edition's, downloaded once (desktop); none for others | The current CSW edition's crowdsourced definitions download by themselves the first time MAGPIE finds the lexicon, and not again once deleted; a CSW lexicon without them has + Defs: download them, or use your own file. The last play's definition comes from the game's lexicon's definitions, a TSV of WORD, tab, definition. |
 | Output folder | — | Yes | Settings | Output folder | the app's annotation folder | Where game.gcg and file names without a folder go. |
 | Score layout | — | Yes | Settings | Score layout | Single file | Single file (123 - 045), or Two files, one for each player's score, named with p1_ and p2_ before the score file's name unless named. |
 | Output files | — | Yes | Settings | Score, Unseen tiles, Unseen count, Last play, First and Second blank, Player 1's and 2's stats, Analysis | WatchGCG's names (score.txt, unseentiles.txt, unseencount.txt, lastplay.txt, …) | An empty name writes no such file. |
@@ -67,7 +67,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
-| `-lex`, `-l1`, `-l2` | none (set by the game) | Yes | Lexicons, Settings | Default lexicon, Lexicon for new games | CSW24 | New games use it, and so do games and positions opened without a lexicon; each game keeps its own. |
+| `-lex`, `-l1`, `-l2` | none (set by the game) | Yes | Lexicons, Settings ▸ Game | The radio button by a lexicon's name, Default lexicon | CSW24 | One choice among the lexicons downloaded. New games use it, and so do games and positions opened without a lexicon; each game keeps its own. |
 | `-leaves`, `-k1`, `-k2` | the lexicon's name | No | — | — | — | Comes with the lexicon or the board; the GUI offers no variants. A word list imported as a lexicon (Lexicons ▸ Import a word list…) gets a copy of the leaves of a lexicon of its language. |
 | Showing definitions | — | Yes | Settings ▸ Game setup | Show definitions | Once the game is over | GUI's own: clicking a played tile outlines the words through it and shows their definitions in a popover at the square, for a lexicon with definitions: CSW's download from the latest crowdsourced edition (Lexicons ▸ Defs badge, desktop); others' are imported from a TSV of WORD, tab, definition. During the game, once it is over, or never. |
 | `-pegadjust`, `-pegadjust1`, `-pegadjust2` | auto (none in the browser) | Set by the GUI | — | — | auto | Always auto. |
@@ -112,7 +112,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 | `-tlim`, `-tl1`, `-tl2` | 60 (180 with rlamc) | Yes | Settings, and the Sim tab | Time limit | 0 (no limit) | The GUI's time limit counts the inference before the sim (-tliminfer true). |
 | `-movebudget`, `-mb1`, `-mb2` | 0 | No | — | — | — | For MAGPIE's own play under a budget. |
 | `-threshold`, `-th1`, `-th2` | gk16 | No | — | — | — | For development and tuning. |
-| `-sr`, `-sa1`, `-sa2` | tt | Set by the GUI | — | — | tt | rr when simming picked plays to a number of iterations each. |
+| `-sr`, `-sa1`, `-sa2` | tt | Set by the GUI | — | — | tt | rr when simming selected plays to a number of iterations each. |
 | `-sinfer`, `-si1`, `-si2` | true | Yes | Settings | Infer the opponent's rack first | true | |
 | `-smargin`, `-sm1`, `-sm2` | false | No | — | — | — | For development and tuning. |
 | `-sbagcycle`, `-sbc1`, `-sbc2` | true | No | — | — | — | For development and tuning. |
@@ -277,6 +277,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 |---|---|---|---|---|---|---|
 | `-threads` | all CPU cores | Yes | Settings | Threads | Automatic: every core but one (desktop), the device's budget (web) | |
 | Analysis redraw | — | Yes | Settings ▸ Session | Redraw a running analysis | Every 500 ms | GUI's own: how often a running sim, endgame, PEG or inference redraws its plays and status, 200 ms to 2 s; the engine reports every 200 ms. |
+| Compatible graphics | — | Yes | Settings ▸ Session (Linux) | Compatible graphics | off | GUI's own: draws the window in software (WebKit's DMA-BUF renderer off, through XWayland), for a graphics card that shows it wrongly; off draws with the card, natively on Wayland. Takes effect at the next start; always on with NVIDIA's own driver. |
 | `-seed` | the time | Set by the GUI | — | — | random per sim | |
 | `-movegenlimit` | 0 | No | — | — | — | For the command line. |
 | `-path` | ./data | Set by the GUI | — | — | the app's data folders | |

@@ -19,7 +19,6 @@ use magpie_client::types::{EndgameMove, Inference, LetterOdds};
 pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let state = use_context::<AppState>();
     let mut move_text = state.move_text;
-    let mut settings_signal = state.settings;
     let sim = state.sim.read().clone();
     let choices = state.choices.read().clone();
     let simulated = choices.iter().any(|choice| choice.win_pct.is_some());
@@ -203,10 +202,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // The row a drag started on, and where the right-click menu is.
     let mut drag = use_signal(|| None::<usize>);
     let mut menu = use_signal(|| None::<(f64, f64)>);
+    // Sim to: the setting's iterations, or the least multiple of it past
+    // the most any play selected has.
+    let sim_to = state.sim_to_target();
+    let sim_to_label = short_count(sim_to);
     let plays = if picked_count == 1 {
-        "1 play picked".to_string()
+        "1 play selected".to_string()
     } else {
-        format!("{picked_count} plays picked")
+        format!("{picked_count} plays selected")
     };
     // How far the analysis is toward its limit, for the strip to fill: the
     // time limit's share or the iteration limit's, whichever is further;
@@ -237,15 +240,13 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         None
     };
-    let redraw_ms = state.settings.read().analysis_redraw_ms;
     let status_strip = rsx! {
         // The analysis's status on one line under the results, a strip that
         // is its own progress meter (B5): it fills toward the time or
-        // iteration limit, sweeps with none, and fills green once done; a
+        // iteration limit, is striped with none, and fills green once done; a
         // dot, what it is doing, its figures, and Pause and Stop as icons.
         if sim_shown {
             div { class: "sim-status meter-strip {meter_state}", role: "status",
-                style: "--meter-redraw: {redraw_ms}ms;",
                 if let Some(share) = meter_share {
                     span { class: "meter-fill", style: "--meter-share: {share:.1}%;", "aria-hidden": "true" }
                 } else if meter_state == "sweeping" {
@@ -487,7 +488,10 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 let has_line = line.is_some();
                                 // A pre-endgame row opens to its draws.
                                 let peg_row = choice.peg.is_some();
-                                let can_open = has_line || peg_row;
+                                // A sim's play opens to its plies, with Show plies on
+                                // click: several can be open at once.
+                                let ply_row = plies_on_click && plain && !choice.plies.is_empty();
+                                let can_open = has_line || peg_row || ply_row;
                                 let open = can_open && expanded.read().contains(&choice.mv.ucgi);
                                 let draws_text = choice.mv.text.clone();
                                 let draws_cut = choice.peg.as_ref().is_some_and(|peg| peg.cut);
@@ -773,14 +777,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                             if let Some(stat) = stat { "{stat.score:.1}" }
                                                         }
                                                         td { class: "num muted ply",
-                                                            if let Some(stat) = stat { "{stat.bingo:.0}%" }
+                                                            if let Some(stat) = stat { "{stat.bingo:.1}%" }
                                                         }
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                    if plies_on_click && plain && current == Some(index) && !choice.plies.is_empty() {
+                                    if ply_row && open {
                                         tr { class: "line-row ply-row",
                                             td { colspan: "{ply_span}",
                                                 // A column for each ply, as many for every
@@ -800,7 +804,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     span { class: "muted ply-label", "Bingo" }
                                                     for ply in 0..num_plies {
                                                         span { key: "b{ply}", class: "num muted", title: "Ply {ply + 1}: {ply_title(ply)}, its bingo chance",
-                                                            if let Some(stat) = choice.plies.get(ply) { "{stat.bingo:.0}%" }
+                                                            if let Some(stat) = choice.plies.get(ply) { "{stat.bingo:.1}%" }
                                                         }
                                                     }
                                                 }
@@ -832,7 +836,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         }
         // The plays picked, and what can be done with them.
         if pick_tab && picked_count > 0 {
-            div { class: "picked-bar", role: "toolbar", "aria-label": "Picked plays",
+            div { class: "picked-bar", role: "toolbar", "aria-label": "Selected plays",
                 span { class: "strong grow", "{plays}" }
                 if let Some(ucgi) = lone_pick.clone() {
                     button {
@@ -847,36 +851,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     }
                 }
                 if offers_sim && tab == EngineTab::Sim {
-                    label { class: "sim-to",
-                        "Sim to"
-                        input {
-                            r#type: "number",
-                            min: "1",
-                            step: "100",
-                            value: "{settings.sim_to_iterations}",
-                            "aria-label": "Iterations per play",
-                            oninput: move |event| {
-                                if let Ok(count) = event.value().trim().parse::<u64>() {
-                                    if count > 0 {
-                                        settings_signal.write().sim_to_iterations = count;
-                                    }
-                                }
-                            },
-                            onkeydown: move |event| {
-                                if event.key() == Key::Enter {
-                                    event.prevent_default();
-                                    event.stop_propagation();
-                                    state.sim_picked();
-                                }
-                            },
-                        }
-                        "iterations per play"
-                    }
                     button {
                         disabled: !can_sim,
-                        title: "Sim each play picked until it has this many iterations, adding to its statistics; plays that have them already stay as they are",
+                        title: "Sim each play selected until it has {sim_to} iterations, adding to its statistics; plays that have them already stay as they are (Settings ▸ Simulation ▸ Sim selected plays to)",
                         onclick: move |_| state.sim_picked(),
-                        "Sim"
+                        "Sim to {sim_to_label}"
                     }
                 } else if offers_sim {
                     button {
@@ -1059,10 +1038,10 @@ fn PicksMenu(
         format!("{count} plays")
     };
     let sim_label = if tab == EngineTab::Sim {
-        let iterations = state.settings.read().sim_to_iterations;
-        format!("Sim the {plays} picked to {iterations} iterations each")
+        let iterations = state.sim_to_target();
+        format!("Sim the {plays} selected to {iterations} iterations each")
     } else {
-        format!("Sim the {plays} picked")
+        format!("Sim the {plays} selected")
     };
     rsx! {
         div {
@@ -1076,7 +1055,7 @@ fn PicksMenu(
         div {
             class: "menu-list context-menu",
             role: "menu",
-            "aria-label": "Picked plays",
+            "aria-label": "Selected plays",
             tabindex: "-1",
             style: "left: min({x}px, calc(100vw - 300px)); top: min({y}px, calc(100vh - 140px));",
             onmounted: move |element| async move {
@@ -1136,9 +1115,9 @@ fn PicksMenu(
                     },
                     span {
                         if kind == AnalysisKind::Endgame {
-                            "Solve the endgame over the {plays} picked"
+                            "Solve the endgame over the {plays} selected"
                         } else {
-                            "Solve the PEG over the {plays} picked"
+                            "Solve the PEG over the {plays} selected"
                         }
                     }
                 }

@@ -10,17 +10,32 @@ use std::path::{Path, PathBuf};
 const DARK_BACKGROUND: (u8, u8, u8, u8) = (0x14, 0x16, 0x1b, 0xff);
 const LIGHT_BACKGROUND: (u8, u8, u8, u8) = (0xf4, 0xf5, 0xf7, 0xff);
 
+/// Whether the window is drawn the compatible way (Linux): through
+/// XWayland on a Wayland desktop and without WebKitGTK's DMA-BUF renderer,
+/// as Dioxus does by default. That renderer leaves the window blank with
+/// NVIDIA's own driver, so its driver loaded means compatible; so does
+/// Settings ▸ Session ▸ Compatible graphics. Otherwise the window is a
+/// native Wayland one where the desktop is Wayland, drawn by the GPU: the
+/// compatible way composites every frame in software, so animations, and
+/// resizing, lagged, and moving to a monitor of another scale rescaled
+/// the window as a picture first.
+#[cfg(target_os = "linux")]
+fn compatible_graphics(chosen: bool) -> bool {
+    chosen || Path::new("/proc/driver/nvidia").exists()
+}
+
 pub fn launch(app: fn() -> Element) {
-    // WebKitGTK's DMA-BUF renderer leaves the window blank on NVIDIA under
-    // X11 (Dioxus turns it off only on Wayland). Set before any thread
-    // starts; a value the user set is kept.
+    let saved = crate::persist::load_settings();
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+    let compatible = compatible_graphics(saved.compatible_graphics);
+    // Set before any thread starts; a value the user set is kept.
+    #[cfg(target_os = "linux")]
+    if compatible && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
     // The saved theme, read before the window exists. Following the system
     // leaves the window's theme unset, with the dark default behind it.
-    let saved_theme = crate::persist::load_settings().theme;
+    let saved_theme = saved.theme;
     let (theme, background) = match saved_theme {
         Theme::Dark => (Some(WindowTheme::Dark), DARK_BACKGROUND),
         Theme::Light => (Some(WindowTheme::Light), LIGHT_BACKGROUND),
@@ -37,6 +52,10 @@ pub fn launch(app: fn() -> Element) {
         .with_menu(None)
         .with_disable_context_menu(!cfg!(debug_assertions))
         .with_custom_head(styled_head(saved_theme));
+    #[cfg(target_os = "linux")]
+    {
+        config = config.with_disable_dma_buf_on_wayland(compatible);
+    }
     // The webview's own storage under the app's folder too (D45): WebView2
     // would otherwise make %LOCALAPPDATA%\magpie-dioxus.
     if let Some(root) = root_dir() {

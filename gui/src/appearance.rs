@@ -303,11 +303,10 @@ impl TileStyle {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PremiumStyle {
-    /// Plain and unlabelled while the heat map shows, else filled: the
-    /// default.
-    #[default]
+    /// Plain and unlabelled while the heat map shows, else filled.
     PlainUnderHeat,
-    /// Each bonus's own fill, its label in a color to match.
+    /// Each bonus's own fill, its label in a color to match: the default.
+    #[default]
     Filled,
     /// The plain squares' fill, labels muted.
     Plain,
@@ -315,8 +314,8 @@ pub enum PremiumStyle {
 
 impl PremiumStyle {
     pub const ALL: [PremiumStyle; 3] = [
-        PremiumStyle::PlainUnderHeat,
         PremiumStyle::Filled,
+        PremiumStyle::PlainUnderHeat,
         PremiumStyle::Plain,
     ];
     /// The board image's choices: it has no heat map.

@@ -562,6 +562,10 @@ pub struct Settings {
     /// most, in milliseconds: the engine reports every 200 ms, and redrawing
     /// that often can make the window lag on a slower computer.
     pub analysis_redraw_ms: u32,
+    /// Linux: the window drawn the compatible way, through XWayland and
+    /// without GPU buffers, as before; slower, for a window that stays
+    /// blank otherwise. Read at start (platform/desktop.rs).
+    pub compatible_graphics: bool,
     /// Where the panels are, and their sizes (layout.rs).
     #[serde(deserialize_with = "crate::layout::lenient")]
     pub layout: crate::layout::Layout,
@@ -615,6 +619,10 @@ pub struct Settings {
     /// When clicking a played tile shows the definitions of the words
     /// through it, for a lexicon with definitions (definitions.rs).
     pub show_definitions: crate::definitions::ShowDefinitions,
+    /// The CSW lexica whose crowdsourced definitions came by themselves
+    /// (definitions.rs): deleting them doesn't bring them back, and the
+    /// Lexicons window offers them, or a file of one's own.
+    pub definitions_fetched: Vec<String>,
     /// The sim's other settings (SETTINGS.md): its iteration limit (0: none),
     /// the confidence it stops at (-scondition), each play's least
     /// iterations (-minplayiterations), whether it infers first (-sinfer),
@@ -942,6 +950,7 @@ impl Default for Settings {
             check_updates: true,
             threads: 0,
             analysis_redraw_ms: DEFAULT_ANALYSIS_REDRAW_MS,
+            compatible_graphics: false,
             layout: crate::layout::Layout::default(),
             column_spacing: DEFAULT_COLUMN_SPACING,
             history_racks: false,
@@ -966,6 +975,7 @@ impl Default for Settings {
             unseen_blanks_first: false,
             challenge_bonus: 5,
             show_definitions: crate::definitions::ShowDefinitions::GameOver,
+            definitions_fetched: Vec::new(),
             sim_iterations: 0,
             sim_confidence: 99.0,
             sim_min_iterations: 500,
@@ -1126,9 +1136,8 @@ pub const COLUMN_SPACINGS: [u32; 7] = [4, 8, 12, 16, 24, 32, 48];
 /// in percent.
 pub const PANEL_TEXT_SIZES: (u32, u32) = (70, 250);
 
-/// The unseen tiles' letters at 100%, in pixels, and the sizes they can
-/// take, in percent.
-pub const UNSEEN_LETTER_PIXELS: u32 = 20;
+/// The sizes the unseen tiles' head can take, in percent (the tiles fit
+/// their panel).
 pub const UNSEEN_TEXT_SIZES: [u32; 12] = [70, 80, 90, 100, 120, 140, 160, 180, 200, 240, 280, 320];
 /// The sizes the tiles' letters can be, in percent.
 pub const TILE_TEXT_SIZES: [u32; 13] =
@@ -1909,6 +1918,7 @@ impl AppState {
                             }
                             let none = lexica.is_empty();
                             self.lexica.set(lexica);
+                            self.fetch_missing_definitions();
                             if none {
                                 self.offer_first_lexicon();
                             } else if !self.open_startup_link() {

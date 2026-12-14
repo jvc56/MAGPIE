@@ -224,6 +224,12 @@ pub fn AnalysisFoot() -> Element {
                                             "{count}"
                                         }
                                     }
+                                    if summary.missed_bingos > 0 {
+                                        span { class: "analysis-count", title: "Missed bingos: {summary.missed_bingos} turns where the best move was a bingo and they played none",
+                                            span { class: "missed-bingo-mark", "MB" }
+                                            "{summary.missed_bingos}"
+                                        }
+                                    }
                                     if let Some(index) = summary.mistake_index {
                                         span { class: "muted", title: "Mistake index: 0.2 a small mistake, 0.5 a medium one, 1 a large one", "MI {index:.1}" }
                                     }
@@ -279,6 +285,8 @@ struct PlayerSummary {
     counts: Vec<(Grade, usize)>,
     /// With mistakes sized.
     mistake_index: Option<f64>,
+    /// Turns where the best move was a bingo and they played none.
+    missed_bingos: usize,
     win_lost: Option<Loss>,
     equity_lost: Option<Loss>,
     adjusted_lost: Option<Loss>,
@@ -307,6 +315,7 @@ fn player_summary(turns: &[&GradedTurn], sized: bool) -> PlayerSummary {
                 .map(|turn| turn.grade.grade.mistake_points())
                 .sum()
         }),
+        missed_bingos: turns.iter().filter(|turn| turn.grade.missed_bingo).count(),
         win_lost,
         equity_lost: Loss::of(turns.iter().map(|turn| turn.grade.equity_lost)),
         adjusted_lost: Loss::of(turns.iter().map(|turn| turn.grade.adjusted_equity_lost)),
@@ -339,6 +348,7 @@ mod tests {
                 adjusted_equity_lost: adjusted,
                 spread_lost: None,
                 plain_gap: None,
+                missed_bingo: false,
             },
         }
     }

@@ -444,7 +444,6 @@ tr[tabindex]:focus-visible,
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
-  animation: turn-spin 1.4s linear infinite;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
@@ -1382,19 +1381,19 @@ body.dock-moving * {
   pointer-events: none;
 }
 
-/* The fill and the sweep move by transform alone, which the compositor
-   does: animating a width or a background's position lays out or paints
-   the strip every frame, and the plays' table with it, which slowed the
-   sweep and made pointing at the plays lag while an analysis ran. */
+/* Nothing here moves on its own: WebKitGTK (Linux) paints the whole
+   window again for every frame of any animation, and in software where
+   it has no GPU path, so a sweep or a glide running the whole analysis
+   long made the window lag, pointing at the plays too. The fill steps to
+   each redraw's share with a short ease; with no limit to fill toward,
+   the strip is striped while the analysis runs. */
 .meter-strip > .meter-fill {
   width: 100%;
   box-sizing: border-box;
   background: color-mix(in srgb, var(--accent) 20%, transparent);
   border-right: 2px solid var(--accent);
   transform: translateX(calc(var(--meter-share, 0%) - 100%));
-  /* Glides from one redraw to the next (Settings ▸ Session). */
-  transition: transform var(--meter-redraw, 500ms) linear;
-  will-change: transform;
+  transition: transform 0.15s ease-out;
 }
 
 .meter-strip.done {
@@ -1402,26 +1401,12 @@ body.dock-moving * {
 }
 
 .meter-strip > .meter-sweep {
-  width: 40%;
-  background: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--accent) 24%, transparent) 50%, transparent 100%);
-  animation: meter-sweep 1.4s linear infinite;
-  will-change: transform;
-}
-
-@keyframes meter-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(250%);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .meter-strip > .meter-sweep {
-    animation: none;
-    transform: translateX(75%);
-  }
+  width: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--accent) 14%, transparent) 0 8px,
+    transparent 8px 16px
+  );
 }
 
 /* The plays' table lays itself out apart from the rest of the window, so
@@ -1729,20 +1714,6 @@ button.value-chip:hover {
 }
 .ply-detail .ply-label {
   justify-self: start;
-}
-
-/* In a sim, the plays picked are simmed to a number of iterations each. */
-.sim-to {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.sim-to input {
-  width: 76px;
-  min-height: 30px;
 }
 
 .setting-chips .clear-list {
@@ -2572,37 +2543,18 @@ input.player-name {
   font-variant-numeric: tabular-nums;
 }
 
-/* The unseen tiles' panel: narrow, a letter a line with the head in short
-   lines; at least UNSEEN_ACROSS wide (the container query below), the
-   letters run across and the head is one line of words. */
+/* The unseen tiles' panel: the head, then the tiles in a group for each
+   letter, wrapping as words do, at the size dock.js fits to the panel
+   (--unseen-fit); narrow, the head is in short lines, and at least 420px
+   wide (the container query below), one line of words. The panel's text
+   size sizes the head alone (--unseen-head-scale). */
 .unseen-strip {
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 8px 12px 10px;
-}
-
-/* The tiles shown over a hidden copy of the whole bag's (when the strip
-   fits itself), each in the same grid cell: the strip is as big as the
-   bigger, the whole bag, so its size stays put as tiles are played. */
-.unseen-stack {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.unseen-sizer,
-.unseen-shown {
-  grid-area: 1 / 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   min-width: 0;
-}
-
-.unseen-sizer {
-  visibility: hidden;
-  overflow: hidden;
 }
 
 /* Narrow, the head is three short lines: the total, the bag, and the
@@ -2613,36 +2565,9 @@ input.player-name {
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
-  /* Never smaller than a small label, however little room it has. */
-  font-size: max(10px, calc(13px * var(--unseen-scale, 1)));
+  font-size: calc(13px * var(--unseen-head-scale, 1));
   white-space: nowrap;
   padding-right: 18px;
-}
-
-/* A letter a line in two or three columns (dock.js), rather than shrunk
-   past reading. */
-/* Two or three columns, each as wide as its letters and packed to the
-   left a little apart, reading across: CSS columns would stretch each to
-   a share of the panel's width, spreading the letters out. */
-.unseen-strip[data-columns="2"] .unseen.unseen-letters,
-.unseen-strip[data-columns="3"] .unseen.unseen-letters {
-  display: grid;
-  justify-content: start;
-  column-gap: 1.1em;
-  row-gap: 2px;
-}
-
-.unseen-strip[data-columns="2"] .unseen.unseen-letters {
-  grid-template-columns: repeat(2, max-content);
-}
-
-.unseen-strip[data-columns="3"] .unseen.unseen-letters {
-  grid-template-columns: repeat(3, max-content);
-}
-
-.unseen-strip[data-columns="2"] .unseen.unseen-letters > span,
-.unseen-strip[data-columns="3"] .unseen.unseen-letters > span {
-  display: block;
 }
 
 .unseen-long {
@@ -2662,10 +2587,7 @@ input.player-name {
     margin-left: auto;
   }
 
-  .unseen-long {
-    display: inline;
-  }
-
+  .unseen-long,
   .unseen-split.unseen-long {
     display: inline;
   }
@@ -2673,37 +2595,40 @@ input.player-name {
   .unseen-short {
     display: none;
   }
+}
 
-  .unseen-strip .unseen {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 2px 0.6em;
-  }
+/* The tiles: a letter's together, the next letter's a gap apart. Every
+   length inside is in em, so a group's width scales with the size, which
+   lets dock.js fit them by arithmetic on widths it measured once. */
+.unseen-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: 0.55em;
+  row-gap: 0.12em;
+  font-size: var(--unseen-fit, 20px);
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.unseen-group {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+/* Letters: AAAA, a letter's tiles close together. */
+.unseen-letters {
+  letter-spacing: 0.05em;
+}
+
+.unseen-letters .unseen-group.blank {
+  color: var(--blank-text);
 }
 
 /* Each letter with its count: E 7. */
-.unseen.unseen-counts {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 2px 0.75em;
-  letter-spacing: normal;
-  word-break: normal;
-}
-
-.unseen-strip .unseen.unseen-counts {
-  display: grid;
-  grid-template-columns: repeat(2, max-content);
-  column-gap: 1.2em;
-}
-
-@container (min-width: 420px) {
-  .unseen-strip .unseen.unseen-counts {
-    display: flex;
-  }
-}
-
-.unseen-count {
-  white-space: nowrap;
+.unseen-counts {
+  column-gap: 0.75em;
 }
 
 .unseen-count .count-number {
@@ -2716,39 +2641,16 @@ input.player-name {
   color: var(--blank-text);
 }
 
-/* The whole tile set: the unseen tiles lit, the tiles seen greyed out. In
-   a wide panel a letter's tiles keep together; in a narrow one, the set
-   runs in rows of seven. */
+/* The whole tile set: the unseen tiles lit, the tiles seen greyed out. */
 .unseen-set {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px 0.5em;
+  column-gap: 0.45em;
+  row-gap: 0.15em;
+  line-height: 1;
 }
 
 .unseen-set .set-letter {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.unseen-strip .unseen-set {
-  display: grid;
-  grid-template-columns: repeat(7, max-content);
-  gap: 2px;
-}
-
-.unseen-strip .unseen-set .set-letter {
-  display: contents;
-}
-
-@container (min-width: 420px) {
-  .unseen-strip .unseen-set {
-    display: flex;
-    gap: 3px 0.5em;
-  }
-
-  .unseen-strip .unseen-set .set-letter {
-    display: inline-flex;
-  }
+  gap: 0.08em;
+  align-items: center;
 }
 
 .set-tile {
@@ -2757,7 +2659,7 @@ input.player-name {
   justify-content: center;
   width: 1.05em;
   height: 1.05em;
-  border-radius: 3px;
+  border-radius: 0.15em;
   background: var(--tile);
   color: var(--tile-text);
   font-size: 0.8em;
@@ -3036,15 +2938,6 @@ table.shortcuts td:first-child {
   font-weight: 700;
 }
 
-/* A row per letter: AAAAAAAAA. */
-.unseen {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 20px;
-  letter-spacing: 0.12em;
-  word-break: break-all;
-}
 
 .notes textarea {
   color: var(--text);
@@ -3706,11 +3599,10 @@ pre.log {
   border-top-color: var(--accent);
   border-radius: 50%;
   vertical-align: -1px;
-  animation: solving-turn 0.9s linear infinite;
 }
 
 .choices .solving.paused {
-  animation-play-state: paused;
+  border-top-color: var(--muted);
 }
 
 .choices .solved-mark {
@@ -3723,17 +3615,6 @@ pre.log {
   font-size: 11px;
 }
 
-@keyframes solving-turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .choices .solving {
-    animation: none;
-  }
-}
 
 /* An endgame line's moves after its first, a row each under its play. */
 .choices tbody tr.step-row {
@@ -3907,14 +3788,11 @@ button.lexicon-badge.get:hover:not(:disabled) {
 }
 
 .lexicon-badge.running.pulse {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-  animation: badge-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes badge-pulse {
-  50% {
-    background: color-mix(in srgb, var(--accent) 6%, transparent);
-  }
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--accent) 22%, transparent) 0 5px,
+    transparent 5px 10px
+  );
 }
 
 .lexicon-badge.need,
@@ -4156,6 +4034,24 @@ button.danger {
 .grade-medium { background: #df7a24; }
 .grade-large { background: #cf3b3b; }
 
+/* A missed bingo (the best move a bingo, none played): a chip of its own
+   after the move's grade. */
+.missed-bingo-mark {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: #8a4fd0;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+}
+.grade-mark .missed-bingo-mark {
+  margin-left: 3px;
+}
+
 .turn-mark {
   flex: 0 0 auto;
   align-self: center;
@@ -4171,13 +4067,6 @@ button.danger {
   border: 2px solid var(--border-strong);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: turn-spin 0.8s linear infinite;
-}
-@keyframes turn-spin {
-  to { transform: rotate(360deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .turn-mark.running { animation-duration: 3s; }
 }
 
 /* The History tab's analysis: the bar at its foot (Analyze…, its menu
@@ -4733,51 +4622,52 @@ input[type="color"].heat-end {
   margin-top: 3px;
 }
 
-/* The Lexicons window's default lexicon: a picker over the lists, a badge
-   on its row, and Make default on another downloaded row's hover. */
+/* The Lexicons window's default lexicon: a radio button by each
+   lexicon's name, a note over the lists. */
 .default-lexicon {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
   margin: 0 0 10px;
 }
 
 .lexicon-name-cell {
   flex: none;
-  width: 6.5em;
+  width: 8em;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.lexicon-name-cell input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.lexicon-name-cell input:disabled {
+  visibility: hidden;
 }
 
 .lexicon-name-cell .lexicon-name {
   width: auto;
 }
 
-.lexicon-default {
-  padding: 0 6px;
-  border-radius: 999px;
-  background: rgba(80, 140, 255, 0.18);
-  color: var(--accent);
-  font-size: 10px;
-  font-weight: 600;
-  white-space: nowrap;
+/* Settings ▸ Game's default lexicon: a radio button each, wrapping. */
+.lexicon-radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
 }
 
-.lexicon-make-default {
-  min-height: 0;
-  padding: 0 6px;
-  border-radius: 999px;
-  font-size: 10px;
+.lexicon-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   white-space: nowrap;
-  visibility: hidden;
+  cursor: pointer;
 }
 
-.lexicon-row:hover .lexicon-make-default,
-.lexicon-make-default:focus-visible {
-  visibility: visible;
+.lexicon-radio input {
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 /* Lexicons ▸ Import a word list: its form, under the lexica. */

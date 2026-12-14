@@ -958,14 +958,22 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
     let lexica = state.lexica.read().clone();
     let same_names = crate::state::same_player_names(&current.players[0], &current.players[1]);
     rsx! {
-        label { class: "setting-row",
-            span { class: "setting-label", "Lexicon for new games:" }
-            select {
-                value: "{current.lexicon}",
-                onchange: move |event| settings.write().lexicon = event.value(),
-                crate::components::lexicons::LexiconOptions {
-                    lexica: lexica.iter().map(|lexicon| lexicon.name.clone()).collect::<Vec<_>>(),
-                    selected: current.lexicon.clone(),
+        div { class: "setting-row", role: "radiogroup", "aria-label": "Default lexicon",
+            span { class: "setting-label", title: "New games use it, and games and positions that don't name a lexicon", "Default lexicon:" }
+            div { class: "lexicon-radios",
+                for lexicon in lexica.iter().map(|lexicon| lexicon.name.clone()) {
+                    label { key: "{lexicon}", class: "lexicon-radio",
+                        input {
+                            r#type: "radio",
+                            name: "settings-default-lexicon",
+                            checked: lexicon == current.lexicon,
+                            onchange: {
+                                let lexicon = lexicon.clone();
+                                move |_| settings.write().lexicon = lexicon.clone()
+                            },
+                        }
+                        "{lexicon}"
+                    }
                 }
             }
         }
@@ -1231,6 +1239,14 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
                         }
                     }
                 }
+            }
+        }
+        if cfg!(target_os = "linux") && !crate::platform::WEB {
+            CheckSetting {
+                label: "Compatible graphics (takes effect when MAGPIE starts again)",
+                title: "Draw the window through XWayland, without GPU buffers, as MAGPIE did before: slower, and animations, resizing and pointing at plays lag. For a window that stays blank or flickers. Always on with NVIDIA's own driver.",
+                checked: current.compatible_graphics,
+                onchange: move |on: bool| settings.write().compatible_graphics = on,
             }
         }
         if crate::platform::WEB {
@@ -1950,6 +1966,15 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             max: 1e12,
             step: 1000.0,
             onchange: move |count: f64| settings.write().sim_iterations = count as u64,
+        }
+        NumberSetting {
+            label: "Sim selected plays to",
+            title: "The Sim to button sims each play selected to this many iterations, or to the least multiple of it past the most any of them has",
+            value: current.sim_to_iterations as f64,
+            min: 1.0,
+            max: 1e12,
+            step: 100.0,
+            onchange: move |count: f64| settings.write().sim_to_iterations = (count as u64).max(1),
         }
         NumberSetting {
             label: "Stop at confidence (%)",

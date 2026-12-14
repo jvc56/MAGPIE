@@ -63,28 +63,24 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
     let default = settings.read().lexicon == name;
     rsx! {
         div { class: "lexicon-row", role: "listitem",
-            // Its name, and under it whether it is the lexicon new games
-            // use, and games and positions that name none; another
-            // downloaded one can be made it.
-            span { class: "lexicon-name-cell",
-                span { class: "lexicon-name strong", "{row.name}" }
-                if default {
-                    span {
-                        class: "lexicon-default",
-                        title: "The default lexicon: new games use it, and games and positions that don't name one",
-                        "Default"
-                    }
-                } else if row.ready {
-                    button {
-                        class: "lexicon-make-default",
-                        title: "Make {name} the default lexicon: new games use it, and games and positions that don't name one",
-                        onclick: {
-                            let name = name.clone();
-                            move |_| settings.write().lexicon = name.clone()
-                        },
-                        "Make default"
-                    }
+            // Its name, by a radio button saying whether it is the lexicon
+            // new games use, and games and positions that name none; any
+            // downloaded one can be chosen.
+            label {
+                class: "lexicon-name-cell",
+                title: if row.ready { "The default lexicon: new games use it, and games and positions that don't name one" } else { "Download it to make it the default" },
+                input {
+                    r#type: "radio",
+                    name: "default-lexicon",
+                    checked: default,
+                    disabled: !row.ready,
+                    "aria-label": "{name} as the default lexicon",
+                    onchange: {
+                        let name = name.clone();
+                        move |_| settings.write().lexicon = name.clone()
+                    },
                 }
+                span { class: "lexicon-name strong", "{row.name}" }
             }
             span { class: "lexicon-about muted small grow", "{row.description}" }
             if let Some(running) = lexicon_download {
@@ -208,16 +204,7 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                     } else if state.definitions_download.read().as_deref() == Some(row.name.as_str()) {
                         span { class: "lexicon-badge running pulse", title: "Downloading the crowdsourced definitions", "Defs…" }
                     } else if crate::definitions::downloads_definitions(&row.name) {
-                        button {
-                            class: "lexicon-badge get",
-                            disabled: state.definitions_download.read().is_some(),
-                            title: "Download definitions: the latest edition of the crowdsourced CSW definitions (github.com/jvc56/CrowdsourcedDefs), about 18 MB. Clicking a played tile then shows the definitions of the words through it.",
-                            onclick: {
-                                let name = name.clone();
-                                move |_| state.download_definitions(name.clone())
-                            },
-                            "+ Defs"
-                        }
+                        DefinitionsChoice { lexicon: name.clone(), definitions_revision }
                     } else if web {
                         span { class: "lexicon-badge none", "No defs" }
                     } else {
@@ -226,22 +213,7 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                             title: "Import definitions: a TSV file with a word and its definition a line, a tab between them. Clicking a played tile then shows the definitions of the words through it.",
                             onclick: {
                                 let name = name.clone();
-                                let mut definitions_revision = definitions_revision;
-                                move |_| {
-                                    let lexicon = name.clone();
-                                    spawn(async move {
-                                        let Some(path) = crate::platform::annotate::pick_path(false, &["tsv", "txt"]).await else {
-                                            return;
-                                        };
-                                        let imported = crate::platform::annotate::read_file(&path)
-                                            .and_then(|text| crate::definitions::import(&lexicon, &text));
-                                        match imported {
-                                            Ok(count) => state.note(format!("Imported definitions for {lexicon}: {count} words.")),
-                                            Err(error) => state.report(error),
-                                        }
-                                        definitions_revision += 1;
-                                    });
-                                }
+                                move |_| import_definitions_file(state, name.clone(), definitions_revision)
                             },
                             "+ Defs"
                         }
@@ -249,6 +221,120 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                 }
             }
             LexiconMenu { row: row.clone(), busy, definitions_revision }
+        }
+    }
+}
+
+/// Asks for a definitions file, a word and its definition a line with a
+/// tab between them, and keeps it as `lexicon`'s definitions.
+fn import_definitions_file(
+    state: AppState,
+    lexicon: String,
+    mut definitions_revision: Signal<u32>,
+) {
+    spawn(async move {
+        let Some(path) = crate::platform::annotate::pick_path(false, &["tsv", "txt"]).await else {
+            return;
+        };
+        let imported = crate::platform::annotate::read_file(&path)
+            .and_then(|text| crate::definitions::import(&lexicon, &text));
+        match imported {
+            Ok(count) => state.note(format!(
+                "Imported definitions for {lexicon}: {count} words."
+            )),
+            Err(error) => state.report(error),
+        }
+        definitions_revision += 1;
+    });
+}
+
+/// Places the definitions choice under its button, as PLACE_MENU does.
+const PLACE_DEFINITIONS_MENU: &str = r#"
+const menu = document.getElementById('definitions-menu');
+const button = menu && menu.parentElement.querySelector('.definitions-choice-button');
+if (menu && button) {
+  const spot = button.getBoundingClientRect();
+  const height = menu.offsetHeight;
+  let top = spot.bottom + 2;
+  if (top + height > window.innerHeight - 8) {
+    top = Math.max(8, spot.top - 2 - height);
+  }
+  menu.style.top = top + 'px';
+  menu.style.right = Math.max(8, window.innerWidth - spot.right) + 'px';
+  menu.style.visibility = 'visible';
+  menu.querySelector('button:not(:disabled)')?.focus();
+}
+"#;
+
+/// A CSW lexicon without definitions (they came by themselves, so these
+/// were deleted, or couldn't be downloaded): + Defs offers the crowdsourced
+/// definitions' latest edition, or a file of one's own.
+#[component]
+fn DefinitionsChoice(lexicon: String, definitions_revision: Signal<u32>) -> Element {
+    let state = use_context::<AppState>();
+    let mut open = use_signal(|| false);
+    let busy = state.definitions_download.read().is_some();
+    rsx! {
+        span { class: "definitions-choice",
+            button {
+                class: "lexicon-badge get definitions-choice-button",
+                title: "Definitions: download the crowdsourced ones, or use a file of your own. Clicking a played tile then shows the definitions of the words through it.",
+                "aria-haspopup": "menu",
+                "aria-expanded": *open.read(),
+                onclick: move |_| {
+                    let was = *open.read();
+                    open.set(!was);
+                },
+                "+ Defs"
+            }
+            if *open.read() {
+                div { class: "lexicon-menu-scrim", onclick: move |_| open.set(false) }
+                div {
+                    id: "definitions-menu",
+                    class: "lexicon-menu",
+                    role: "menu",
+                    "aria-label": "{lexicon}'s definitions",
+                    onmounted: move |_| {
+                        document::eval(PLACE_DEFINITIONS_MENU);
+                    },
+                    onkeydown: move |event| {
+                        if event.key() == Key::Escape {
+                            event.prevent_default();
+                            event.stop_propagation();
+                            open.set(false);
+                        }
+                    },
+                    button {
+                        class: "lexicon-menu-item",
+                        role: "menuitem",
+                        disabled: busy,
+                        title: "The latest edition of the crowdsourced CSW definitions (github.com/jvc56/CrowdsourcedDefs)",
+                        onclick: {
+                            let lexicon = lexicon.clone();
+                            move |_| {
+                                state.download_definitions(lexicon.clone());
+                                open.set(false);
+                            }
+                        },
+                        span { "Download the crowdsourced definitions" }
+                        span { class: "muted", "about 18 MB" }
+                    }
+                    button {
+                        class: "lexicon-menu-item",
+                        role: "menuitem",
+                        title: "A TSV file with a word and its definition a line, a tab between them",
+                        onclick: {
+                            let lexicon = lexicon.clone();
+                            move |_| {
+                                open.set(false);
+                                import_definitions_file(state, lexicon.clone(), definitions_revision);
+                            }
+                        },
+                        span { "Use your own file…" }
+                        span { class: "muted", "TSV" }
+                    }
+                }
+            }
         }
     }
 }
@@ -457,6 +543,20 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                                         span { class: "muted", "about 18 MB" }
                                     }
                                 }
+                                button {
+                                    class: "lexicon-menu-item",
+                                    role: "menuitem",
+                                    title: "A TSV file with a word and its definition a line, a tab between them, in place of these",
+                                    onclick: {
+                                        let name = name.clone();
+                                        move |_| {
+                                            close();
+                                            import_definitions_file(state, name.clone(), definitions_revision);
+                                        }
+                                    },
+                                    span { "Use your own definitions file…" }
+                                    span { class: "muted", "TSV" }
+                                }
                             },
                         }
                     }
@@ -478,6 +578,12 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                                         return;
                                     }
                                     state.remove_all_lexicon_files(name.clone());
+                                    // A lexicon deleted outright gets its definitions
+                                    // by themselves again if it is downloaded again.
+                                    if downloaded {
+                                        let mut settings = state.settings;
+                                        settings.write().definitions_fetched.retain(|fetched| *fetched != name);
+                                    }
                                     definitions_revision += 1;
                                     close();
                                 }
@@ -614,24 +720,14 @@ pub fn LexiconsDialog() -> Element {
     let busy = download.is_some() || building.is_some();
     let rack_info_tables = !web && state.settings.read().rack_info_table;
     let opening_books = !web && state.settings.read().opening_book;
-    let mut settings = state.settings;
-    let default_lexicon = settings.read().lexicon.clone();
+    let default_lexicon = state.settings.read().lexicon.clone();
     rsx! {
         h2 { "Lexicons" }
         if ready.is_empty() && !web {
             p { class: "notice", "MAGPIE needs a lexicon to play. Choose one to download." }
         } else {
-            label { class: "default-lexicon",
-                span { "Default lexicon:" }
-                select {
-                    title: "New games use it, and games and positions that don't name a lexicon",
-                    onchange: move |event| settings.write().lexicon = event.value(),
-                    LexiconOptions {
-                        lexica: ready.iter().map(|lexicon| lexicon.name.clone()).collect::<Vec<_>>(),
-                        selected: default_lexicon.clone(),
-                    }
-                }
-                span { class: "muted small", "for new games, and games and positions that don't name one" }
+            p { class: "default-lexicon muted small",
+                "The lexicon chosen by its button is the default ({default_lexicon}): new games use it, and games and positions that don't name one."
             }
         }
         if web {
