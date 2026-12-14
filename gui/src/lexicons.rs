@@ -183,6 +183,13 @@ impl AppState {
         if crate::platform::WEB && self.settings.read().web_wordmaps {
             config.budget.wordmap = magpie_client::types::TablePolicy::Auto;
         }
+        if !crate::platform::WEB {
+            config.budget.wordmap = if self.settings.read().wordmaps {
+                magpie_client::types::TablePolicy::On
+            } else {
+                magpie_client::types::TablePolicy::Off
+            };
+        }
         let threads = self.settings.read().threads;
         if threads > 0 {
             config.budget.threads = threads;
@@ -234,6 +241,12 @@ impl AppState {
     /// Turns the rack info table on or off (D13), in the running engine too.
     pub fn set_rack_info_table(mut self, on: bool) {
         self.settings.write().rack_info_table = on;
+        self.reconfigure();
+    }
+
+    /// Turns the desktop's word maps on or off, in the running engine too.
+    pub fn set_wordmaps(mut self, on: bool) {
+        self.settings.write().wordmaps = on;
         self.reconfigure();
     }
 
@@ -348,6 +361,18 @@ impl AppState {
                 }
                 Ok(_) => {
                     self.refresh_lexica().await;
+                    // With word maps on, the new lexicon's is built now,
+                    // as the engine builds none on its own.
+                    let wants_wordmap = !crate::platform::WEB
+                        && self.settings.peek().wordmaps
+                        && self.lexica.peek().iter().any(|lexicon| {
+                            lexicon.name == name
+                                && lexicon.wordmap_supported
+                                && !lexicon.has_wordmap
+                        });
+                    if wants_wordmap {
+                        self.build_table(name.clone(), false);
+                    }
                     let mut ready = name.clone();
                     if let Some(first) = ready.get_mut(0..1) {
                         first.make_ascii_uppercase();
@@ -494,6 +519,23 @@ impl AppState {
         if self.download.read().is_some() || self.wordmap_build.read().is_some() {
             return;
         }
+        let kinds = kinds.to_vec();
+        spawn_forever(async move {
+            // The engine lets go of the tables it holds first: a file still
+            // mapped keeps its space once deleted, and on Windows can't be.
+            if !crate::platform::WEB {
+                if let Some(engine) = self.engine() {
+                    if let Err(error) = engine.release_tables().await {
+                        self.report(format!("Couldn't delete {lexicon}'s files: {error}"));
+                        return;
+                    }
+                }
+            }
+            self.delete_lexicon_files(lexicon, &kinds).await;
+        });
+    }
+
+    async fn delete_lexicon_files(self, lexicon: String, kinds: &[LexiconFile]) {
         for kind in kinds {
             if let Err(error) = crate::platform::lexicon_files::remove(&lexicon, *kind) {
                 self.report(error);
@@ -512,9 +554,7 @@ impl AppState {
                 }
             }
         }
-        spawn_forever(async move {
-            self.refresh_lexica().await;
-        });
+        self.refresh_lexica().await;
     }
 
     /// Lists the lexica the engine has data for again, and starts a game if
@@ -544,11 +584,19 @@ impl AppState {
         if self.download.read().is_some() || self.wordmap_build.read().is_some() {
             return;
         }
-        if let Err(error) = crate::platform::remove_downloaded_data() {
-            self.report(error);
-        }
-        crate::platform::save_text(WORDMAPS_FILE, "{}");
         spawn_forever(async move {
+            // As for one lexicon's files: the engine lets go of its tables
+            // first, so deleting them frees their space.
+            if let Some(engine) = self.engine() {
+                if let Err(error) = engine.release_tables().await {
+                    self.report(format!("Couldn't delete the downloaded data: {error}"));
+                    return;
+                }
+            }
+            if let Err(error) = crate::platform::remove_downloaded_data() {
+                self.report(error);
+            }
+            crate::platform::save_text(WORDMAPS_FILE, "{}");
             self.refresh_lexica().await;
         });
     }

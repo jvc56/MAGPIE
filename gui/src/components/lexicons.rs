@@ -260,43 +260,28 @@ fn megabytes_text(megabytes: f64) -> String {
     }
 }
 
-/// A thing in a lexicon's menu: removable (its files and their size), or
-/// there but not removable, as what came with MAGPIE.
+/// A thing in a lexicon's menu that can be deleted, with the bytes
+/// deleting it frees: one of its files, or its definitions. What came with
+/// MAGPIE can't be, and isn't listed.
 #[derive(Clone, PartialEq)]
 enum MenuItem {
     File(LexiconFile, u64),
     Definitions(u64),
-    Installed(&'static str),
 }
 
 /// What a lexicon's menu lists: each of its files in the user data folder
-/// with its size, those that came with MAGPIE (not removable), and its
-/// definitions.
+/// with its size, and its definitions.
 fn menu_items(row: &Row) -> Vec<MenuItem> {
     let mut items = Vec::new();
     let lexicon_bytes = crate::platform::lexicon_files::bytes(&row.name, LexiconFile::Lexicon);
-    if lexicon_bytes == 0 && !crate::platform::WEB {
-        items.push(MenuItem::Installed("Word graph"));
-    }
-    let tables = [
-        (LexiconFile::Wordmap, row.has_wordmap, "Word map"),
-        (
-            LexiconFile::RackInfoTable,
-            row.has_rack_info_table,
-            "Rack info table",
-        ),
-        (
-            LexiconFile::OpeningBook,
-            row.has_opening_book,
-            "Opening book",
-        ),
-    ];
-    for (kind, there, name) in tables {
+    for kind in [
+        LexiconFile::Wordmap,
+        LexiconFile::RackInfoTable,
+        LexiconFile::OpeningBook,
+    ] {
         let bytes = crate::platform::lexicon_files::bytes(&row.name, kind);
         if bytes > 0 {
             items.push(MenuItem::File(kind, bytes));
-        } else if there {
-            items.push(MenuItem::Installed(name));
         }
     }
     if row.has_definitions {
@@ -330,10 +315,10 @@ if (menu && button) {
 }
 "#;
 
-/// The ⋯ button at a row's end, and its menu: each of the lexicon's files
-/// with its size and Remove, those that came with MAGPIE greyed, and at
-/// the foot the whole lot, which a second click confirms. A downloaded
-/// lexicon goes with its files, unless the game shown is in it.
+/// The ⋯ button at a row's end, and its menu: Delete for each of the
+/// lexicon's files, with the space it frees, and at the foot the whole lot,
+/// which a second click confirms. A downloaded lexicon goes with its files,
+/// unless the game shown is in it.
 #[component]
 fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Element {
     let state = use_context::<AppState>();
@@ -361,13 +346,9 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
         .iter()
         .map(|item| match item {
             MenuItem::File(_, bytes) | MenuItem::Definitions(bytes) => *bytes,
-            MenuItem::Installed(_) => 0,
         })
         .sum();
-    let removable_count = items
-        .iter()
-        .filter(|item| !matches!(item, MenuItem::Installed(_)))
-        .count();
+    let removable_count = items.len();
     let downloaded = items
         .iter()
         .any(|item| matches!(item, MenuItem::File(LexiconFile::Lexicon, _)));
@@ -376,7 +357,7 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
         div { class: "lexicon-menu-slot",
             button {
                 class: "lexicon-menu-button",
-                title: "Its files: their sizes, and removing them",
+                title: "Its files: their sizes, and deleting them to free the space",
                 "aria-label": "{name}'s files",
                 "aria-haspopup": "menu",
                 "aria-expanded": *open.read(),
@@ -406,12 +387,6 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                     },
                     for item in items.iter().cloned() {
                         match item {
-                            MenuItem::Installed(what) => rsx! {
-                                div { class: "lexicon-menu-item installed", role: "menuitem", "aria-disabled": "true",
-                                    span { "{what}" }
-                                    span { class: "muted", "comes with MAGPIE" }
-                                }
-                            },
                             MenuItem::File(kind, bytes) if kind != LexiconFile::Lexicon => rsx! {
                                 button {
                                     class: "lexicon-menu-item",
@@ -424,8 +399,8 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                                             close();
                                         }
                                     },
-                                    span { "Remove {kind.label()}" }
-                                    span { class: "muted", "{size_text(bytes)}" }
+                                    span { "Delete {kind.label()}" }
+                                    span { class: "muted", "frees {size_text(bytes)}" }
                                 }
                             },
                             MenuItem::File(_, bytes) => rsx! {
@@ -447,21 +422,21 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                                             close();
                                         }
                                     },
-                                    span { "Remove definitions" }
-                                    span { class: "muted", "{size_text(bytes)}" }
+                                    span { "Delete definitions" }
+                                    span { class: "muted", "frees {size_text(bytes)}" }
                                 }
                             },
                         }
                     }
                     if removable_count == 0 {
-                        div { class: "lexicon-menu-item installed", "Nothing here to remove" }
+                        div { class: "lexicon-menu-item installed", "Nothing to delete: what came with MAGPIE stays" }
                     } else if removable_count > 1 || downloaded {
                         div { class: "lexicon-menu-rule", role: "separator" }
                         button {
                             class: if *confirm.read() { "lexicon-menu-item remove-all danger" } else { "lexicon-menu-item remove-all" },
                             role: "menuitem",
                             disabled: busy || (downloaded && in_use),
-                            title: if downloaded && in_use { "The game shown is in {name}: start a game in another lexicon to remove it" } else { "" },
+                            title: if downloaded && in_use { "The game shown is in {name}: start a game in another lexicon to delete it" } else { "" },
                             onclick: {
                                 let name = name.clone();
                                 let mut definitions_revision = definitions_revision;
@@ -477,14 +452,14 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                             },
                             span {
                                 if *confirm.read() {
-                                    "Click again to remove"
+                                    "Click again to delete"
                                 } else if downloaded {
-                                    "Remove {name} and all its files"
+                                    "Delete {name}, every file of it"
                                 } else {
-                                    "Remove all of them"
+                                    "Delete all of these"
                                 }
                             }
-                            span { "{size_text(removable)}" }
+                            span { "frees {size_text(removable)}" }
                         }
                     }
                 }
@@ -677,7 +652,7 @@ pub fn LexiconsDialog() -> Element {
             WordListImport { busy }
             if *confirm_remove.read() {
                 p { class: "notice",
-                    "Remove every downloaded lexicon and built table? Lexica that came with MAGPIE stay."
+                    "Delete every downloaded lexicon and built table, freeing their space? Lexica that came with MAGPIE stay."
                 }
                 div { class: "actions",
                     button { onclick: move |_| confirm_remove.set(false), "Keep" }
@@ -687,14 +662,14 @@ pub fn LexiconsDialog() -> Element {
                             confirm_remove.set(false);
                             state.remove_downloaded_data();
                         },
-                        "Remove"
+                        "Delete"
                     }
                 }
             } else {
                 button {
                     disabled: busy || used == 0,
                     onclick: move |_| confirm_remove.set(true),
-                    "Remove all downloaded data…"
+                    "Delete all downloaded data…"
                 }
             }
         }

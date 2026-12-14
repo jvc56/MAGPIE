@@ -787,6 +787,12 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                 }
             }
         }
+        CheckSetting {
+            label: "Blanks first in the unseen tiles",
+            title: "The unseen blanks before the letters, rather than after them",
+            checked: current.unseen_blanks_first,
+            onchange: move |checked| settings.write().unseen_blanks_first = checked,
+        }
         label { class: "setting-row",
             span { class: "setting-label", "Unseen tiles' font:" }
             select {
@@ -888,6 +894,12 @@ fn history_settings(state: AppState, current: &Settings) -> Element {
             onchange: move |checked| settings.write().history_racks = checked,
         }
         CheckSetting {
+            label: "MAGPIE's racks, playing it",
+            title: "In a game against MAGPIE, its racks in the history too; off, as across a board, they stay hidden",
+            checked: current.magpie_racks,
+            onchange: move |checked| settings.write().magpie_racks = checked,
+        }
+        CheckSetting {
             label: "Hide upcoming moves",
             title: "Hide the moves after the position shown, and the racks after them",
             checked: current.hide_spoilers,
@@ -972,6 +984,12 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
 fn lookup_settings(state: AppState, current: &Settings) -> Element {
     rsx! {
         if !crate::platform::WEB {
+            CheckSetting {
+                label: "Use word maps",
+                title: "Faster move generation, for a few hundred MB of disk and memory per lexicon: a lexicon's word map is used whenever it is built. A download builds the new lexicon's; Lexicons builds or deletes them.",
+                checked: current.wordmaps,
+                onchange: move |checked| state.set_wordmaps(checked),
+            }
             CheckSetting {
                 label: "Use rack info tables",
                 title: "Faster analysis, for about 1.9 GB of disk and memory per lexicon. Build them in Lexicons.",

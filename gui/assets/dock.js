@@ -359,7 +359,14 @@ function installDock(report) {
   // (.shared), so a panel made smaller, or bigger, resizes its tiles. The
   // strip is as tall as the whole bag's (its hidden sizer), so the scale
   // stays put as tiles are played; its width is the tiles shown. Narrow screens scroll, at 1.
+  // A letter a line (a narrow panel's letters) that would shrink below
+  // UNSEEN_COMFORTABLE runs in two or three columns instead (data-columns),
+  // whichever lets it be the biggest; main.css keeps the letters from
+  // shrinking past reading, and the panel scrolls before they do.
   const UNSEEN_LEAST = 0.35, UNSEEN_MOST = 2.5, UNSEEN_STEPS = 8;
+  const UNSEEN_COMFORTABLE = 0.8, UNSEEN_MOST_COLUMNS = 3;
+  // The width at which the letters run across (main.css's container query).
+  const UNSEEN_ACROSS = 420;
   const unseenWatched = new WeakSet();
   let unseenFrame = 0;
   const unseenObserver = typeof ResizeObserver === "function"
@@ -387,21 +394,34 @@ function installDock(report) {
         return strip.offsetHeight <= body.clientHeight + 1
           && shown.scrollWidth <= shown.clientWidth + 1;
       };
-      let scale = 1;
+      const most = panel.classList.contains("shared") ? UNSEEN_MOST : 1;
+      const largest = () => {
+        if (fits(most)) return most;
+        let low = UNSEEN_LEAST, high = most;
+        for (let step = 0; step < UNSEEN_STEPS; step += 1) {
+          const middle = (low + high) / 2;
+          if (fits(middle)) low = middle;
+          else high = middle;
+        }
+        return low;
+      };
+      // Columns only for a letter a line: the letters view in a narrow
+      // panel (wide, they run across already).
+      const letters = strip.querySelector(".unseen-shown .unseen-letters");
+      const oneALine = letters && body.clientWidth < UNSEEN_ACROSS;
+      let scale = 1, columns = 1;
       if (!narrow) {
-        const most = panel.classList.contains("shared") ? UNSEEN_MOST : 1;
-        if (fits(most)) {
-          scale = most;
-        } else {
-          let low = UNSEEN_LEAST, high = most;
-          for (let step = 0; step < UNSEEN_STEPS; step += 1) {
-            const middle = (low + high) / 2;
-            if (fits(middle)) low = middle;
-            else high = middle;
-          }
-          scale = low;
+        strip.dataset.columns = "1";
+        scale = largest();
+        for (let more = 2; oneALine && scale < UNSEEN_COMFORTABLE && more <= UNSEEN_MOST_COLUMNS; more += 1) {
+          strip.dataset.columns = String(more);
+          const wider = largest();
+          if (wider <= scale + 0.001) break;
+          scale = wider;
+          columns = more;
         }
       }
+      strip.dataset.columns = String(columns);
       strip.style.setProperty("--unseen-scale", scale.toFixed(3));
     }
   }

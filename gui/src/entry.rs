@@ -526,6 +526,28 @@ impl AppState {
         }
     }
 
+    /// Moves the typing cursor on to the next open square, leaving its
+    /// own empty; at the board's edge it stays.
+    fn skip_typing_square(mut self, cursor: TypingCursor) {
+        let Some(dim) = self.position().map(|position| position.dim()) else {
+            return;
+        };
+        let (mut row, mut col) = (cursor.row, cursor.col);
+        loop {
+            match cursor.direction {
+                Direction::Horizontal => col += 1,
+                Direction::Vertical => row += 1,
+            }
+            if row >= dim || col >= dim {
+                return;
+            }
+            if self.square_is_open(row, col) {
+                self.typing.set(Some(TypingCursor { row, col, ..cursor }));
+                return;
+            }
+        }
+    }
+
     /// Moves the typing cursor back to the open square before it, over
     /// any tiles already played; at the board's edge it stays.
     fn retreat_typing(mut self) {
@@ -576,6 +598,14 @@ impl AppState {
                     }));
                     self.show_draft();
                 }
+                true
+            }
+            // Space moves the arrow on, over the square, as in Macondo.
+            " " => {
+                let Some(cursor) = *self.typing.read() else {
+                    return false;
+                };
+                self.skip_typing_square(cursor);
                 true
             }
             // Enter lists the move put down in Moves; Ctrl+Enter commits

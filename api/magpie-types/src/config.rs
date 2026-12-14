@@ -7,6 +7,9 @@ pub enum TablePolicy {
     /// When it's on disk and memory allows.
     Auto,
     Off,
+    /// Whenever it's on disk, whatever the memory; none is built for it
+    /// (the desktop's word maps, which the GUI builds).
+    On,
 }
 
 impl TablePolicy {
@@ -14,6 +17,7 @@ impl TablePolicy {
         match self {
             TablePolicy::Auto => "auto",
             TablePolicy::Off => "false",
+            TablePolicy::On => "true",
         }
     }
 }

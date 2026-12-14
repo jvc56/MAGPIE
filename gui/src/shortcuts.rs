@@ -25,7 +25,7 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 31] = [
+pub const BINDINGS: [Binding; 34] = [
     binding("newGame", "New game", "Ctrl+N"),
     binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
     binding("open", "Open a GCG", "Ctrl+O"),
@@ -36,10 +36,15 @@ pub const BINDINGS: [Binding; 31] = [
     binding("save", "Save the game, over the file saved to last", "Ctrl+S"),
     binding("saveAs", "Save the game as a new GCG file", "Ctrl+Shift+S"),
     binding("generate", "Generate the moves", "Ctrl+G"),
-    binding("sim", "Sim the turn shown", "Alt+S"),
-    binding("endgame", "Solve the endgame (the bag empty)", "Alt+E"),
-    binding("peg", "Solve the pre-endgame (1 to 4 tiles in the bag)", "Alt+P"),
-    binding("infer", "Infer what the last play kept", "Alt+I"),
+    binding("sim", "Sim the turn shown", "Ctrl+M"),
+    // The endgame needs the bag empty and the PEG 1 to 4 tiles in it, so
+    // one key runs whichever fits.
+    binding(
+        "endgame",
+        "Solve the endgame (the bag empty) or the pre-endgame (1 to 4 tiles in the bag)",
+        "Ctrl+E",
+    ),
+    binding("infer", "Infer what the last play kept", "Ctrl+L"),
     binding(
         "commit",
         "Commit the move typed, put on the board or selected (also Ctrl+Enter and Shift+Enter)",
@@ -54,32 +59,41 @@ pub const BINDINGS: [Binding; 31] = [
     binding("shuffle", "Shuffle the rack", "Ctrl+J"),
     binding("sort", "Sort the rack alphabetically, blanks last", "Ctrl+K"),
     binding("pause", "Pause or resume the analysis", "Ctrl+P"),
-    binding("first", "First position", "Ctrl+Home"),
+    binding("first", "First position (also Ctrl+Shift+B)", "Ctrl+Home"),
     binding("back", "Back to the previous position", "Ctrl+B"),
     binding("forward", "Forward to the next position", "Ctrl+F"),
-    binding("last", "Last position", "Ctrl+End"),
+    binding("last", "Last position (also Ctrl+Shift+F)", "Ctrl+End"),
     binding("textLarger", "Larger text in the panel clicked last", "Ctrl+="),
     binding("textSmaller", "Smaller text in the panel clicked last", "Ctrl+-"),
     binding("textNormal", "The panel's text back to its normal size", "Ctrl+0"),
-    binding("movesTab", "Show the Moves tab", "Alt+1"),
-    binding("simTab", "Show the Sim tab", "Alt+2"),
-    binding("solveTab", "Show the Endgame or PEG tab", "Alt+3"),
+    binding("movesTab", "Show the Moves tab", "Ctrl+1"),
+    binding("simTab", "Show the Sim tab", "Ctrl+2"),
+    binding("inferTab", "Show the Infer tab", "Ctrl+3"),
+    binding("threatsTab", "Show the Threats tab", "Ctrl+4"),
+    binding("solveTab", "Show the Endgame or PEG tab", "Ctrl+5"),
+    binding("settings", "Open Settings", "Ctrl+,"),
+    binding("help", "List the keyboard shortcuts", "Ctrl+/"),
     binding("quit", "Quit (desktop)", "Ctrl+Q"),
 ];
 
 /// The keys that can't be given others, and what they do.
-pub const FIXED_KEYS: [(&str, &str); 5] = [
+pub const FIXED_KEYS: [(&str, &str); 7] = [
     (
         "Enter",
         "In the move box or on the board: put the move in the Moves list, if it is not there, and select it; on a play in a list: commit it",
     ),
     ("Ctrl+Enter", "Commit, as Enter on a play does (also Shift+Enter)"),
     (
+        "Ctrl+Shift+Enter",
+        "In the load box: load the game in a new tab",
+    ),
+    ("Ctrl+Shift+B / Ctrl+Shift+F", "First and last position, as Ctrl+Home and Ctrl+End"),
+    (
         "↑ / ↓",
         "In a list of plays (Moves, Sim, Endgame, PEG): the play above or below; from the tab, the first",
     ),
     (
-        "Alt+← / Alt+→",
+        "Ctrl+← / Ctrl+→",
         "On a rack tile: move it left or right (tiles can also be dragged within the rack)",
     ),
     ("Escape", "Close the dialog or menu open, or stop typing on the board"),
@@ -278,7 +292,7 @@ impl AppState {
         let why_not = match kind {
             _ if self.game_over_here() => Some("The game is over: there is nothing to analyze."),
             AnalysisKind::Endgame if bag != Some(0) => {
-                Some("No endgame here: the bag isn't empty.")
+                Some("No endgame or pre-endgame here: the bag has more than 4 tiles.")
             }
             AnalysisKind::Peg if !matches!(bag, Some(1..=4)) => {
                 Some("No pre-endgame here: it needs 1 to 4 tiles in the bag.")
@@ -335,11 +349,25 @@ impl AppState {
                 }
             }
             "sim" => self.run_tab_shortcut(EngineTab::Sim, AnalysisKind::Sim),
-            "endgame" => self.run_tab_shortcut(EngineTab::Solve, AnalysisKind::Endgame),
-            "peg" => self.run_tab_shortcut(EngineTab::Solve, AnalysisKind::Peg),
+            // The PEG with tiles in the bag, else the endgame, which says
+            // why it can't run when the bag has more than four.
+            "endgame" => {
+                let kind = if matches!(self.bag_tiles(), Some(1..=4)) {
+                    AnalysisKind::Peg
+                } else {
+                    AnalysisKind::Endgame
+                };
+                self.run_tab_shortcut(EngineTab::Solve, kind);
+            }
             "infer" => self.run_tab_shortcut(EngineTab::Infer, AnalysisKind::Infer),
             "movesTab" => self.open_tab(EngineTab::Moves),
             "simTab" => self.open_tab(EngineTab::Sim),
+            "inferTab" => self.open_tab(EngineTab::Infer),
+            "threatsTab" => self.open_tab(EngineTab::Threats),
+            "settings" => self.dialog.set(Some(Dialog::Settings(
+                crate::state::SettingsSection::default(),
+            ))),
+            "help" => self.dialog.set(Some(Dialog::Shortcuts)),
             "solveTab" => {
                 if self.solve_tab_offered() {
                     self.open_tab(EngineTab::Solve);
@@ -365,5 +393,25 @@ impl AppState {
             "last" => self.navigate(self.last_turn()),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{normalize_key, BINDINGS};
+
+    #[test]
+    fn the_default_keys_are_valid_and_distinct() {
+        let mut seen = std::collections::BTreeMap::new();
+        for binding in BINDINGS {
+            let key = normalize_key(binding.default)
+                .unwrap_or_else(|| panic!("{} has no valid key", binding.action));
+            if let Some(other) = seen.insert(key.clone(), binding.action) {
+                panic!("{key} is both {other}'s and {}'s", binding.action);
+            }
+            assert!(!key.contains("alt"), "{} still uses Alt", binding.action);
+        }
+        assert_eq!(normalize_key("Ctrl+,").as_deref(), Some("ctrl+,"));
+        assert_eq!(normalize_key("Ctrl+/").as_deref(), Some("ctrl+/"));
     }
 }

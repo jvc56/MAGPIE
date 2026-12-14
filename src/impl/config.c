@@ -66,6 +66,7 @@
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
+#include "../ent/transposition_table.h"
 #include "../ent/trie.h"
 #include "../ent/validated_move.h"
 #include "../ent/win_pct.h"
@@ -10459,8 +10460,15 @@ static void config_choose_auto_tables(Config *config,
       config_auto_table_disk_reserve(directory, &budget.free_disk_bytes);
   free(directory);
   const int64_t physical = (int64_t)get_search_memory_budget_base();
-  const int64_t search_table =
-      (int64_t)(config->tt_fraction_of_mem * (double)physical);
+  // The search table as it is made: a power of two, which can be as little
+  // as half of -ttfraction of physical memory. Charging the whole fraction
+  // left a 16 GB machine about 2 GB short, so a rack info table that fit was
+  // skipped with "0.0 kB free" (Windows, where little memory is available).
+  const uint64_t search_table_bytes =
+      transposition_table_bytes(config->tt_fraction_of_mem);
+  const int64_t search_table = search_table_bytes > (uint64_t)INT64_MAX / 4
+                                   ? INT64_MAX / 4
+                                   : (int64_t)search_table_bytes;
   int64_t available = INT64_MAX;
   if (!get_available_memory_bytes(&available)) {
     available = INT64_MAX;
@@ -10566,11 +10574,18 @@ static void config_choose_auto_tables(Config *config,
       }
       char *needed = contribute_size_text(table->needed_bytes);
       char *room = contribute_size_text(table->available_bytes);
+      // Free beyond what is kept back, which the line names, so 0 free
+      // isn't read as the machine having no memory at all.
+      const bool disk = table->skip == CONTRIBUTE_TABLE_NO_DISK;
       string_builder_add_formatted_string(
-          skipped, "%s%s skipped: %s %s needed, %s free",
+          skipped, "%s%s skipped: %s %s needed, %s free%s",
           string_builder_length(skipped) > 0 ? "; " : "", what, needed,
-          table->skip == CONTRIBUTE_TABLE_NO_DISK ? "of disk" : "of memory",
-          room);
+          disk ? "of disk" : "of memory", room,
+          disk ? " beyond the disk reserve"
+          : table->skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_HOLD
+              ? " beyond the endgame search table (-ttfraction) and a 1 GB "
+                "reserve"
+              : " beyond a 1 GB reserve");
       free(needed);
       free(room);
     }

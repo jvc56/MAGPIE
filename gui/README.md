@@ -47,7 +47,7 @@ unfolds it, making the board smaller, until Fold, or a window wide enough for
 it. Each panel has a text size of its own (Settings ▸ History, and
 Settings ▸ Appearance for the engine, the score boxes, the note and the
 unseen tiles), and Ctrl+=, Ctrl+− and Ctrl+0 change the size of the panel
-clicked last: on the board or the rack, the tiles' letters. Settings ▸ Appearance ▸ Column spacing sets the space
+clicked last: on the board, the tiles' letters; on the rack, the whole row (its tiles, their letters and the buttons beside them), up to twice its fitted size. Settings ▸ Appearance ▸ Column spacing sets the space
 between the columns of the Moves, Sim, Infer and PEG tables, and Unseen
 tiles the size of the unseen tiles' letters. The unseen tiles have a panel
 of their own, with their total, how many are in the bag, and the vowels,
@@ -57,7 +57,8 @@ over a letter a line; in a panel 420 pixels wide or more, the words in one
 line over the letters running across. The panel is sized for the whole
 bag, so it keeps one size all game long, and its letters shrink to fit a
 panel too small for them (as when the Notes panel under it is made
-taller); a panel you have resized also grows them to fill it. Unseen tiles show as says how: the letters written
+taller), down to a size still readable: past that, a narrow panel lists
+them in two or three columns; a panel you have resized also grows them to fill it. Unseen tiles show as says how: the letters written
 out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
 the tiles seen greyed out. The rack has four buttons either side: Start,
 Back, Shuffle and Return tiles, then Type the rack, Random rack, Forward
@@ -74,9 +75,13 @@ between them swaps the players' names, the moves staying where they are
 shortcuts, Quackle's where it has one, and sets them: a key's button takes
 the next key pressed (with Ctrl or Alt, or an F key; Backspace for none),
 a key two shortcuts share is flagged, and Default puts one or all back.
-Alt+S, Alt+E, Alt+P and Alt+I run a sim, an endgame, a PEG solve and an
-inference, and Alt+1, Alt+2 and Alt+3 show the Moves, Sim and Endgame or
-PEG tab. Help ▸ Reset MAGPIE… puts back as they came whichever of these
+Every default key is a Ctrl key (⌘ on a Mac), keeping Quackle's: Ctrl+M
+runs a sim, Ctrl+E an endgame or, with 1 to 4 tiles in the bag, a PEG
+solve, and Ctrl+L an inference; Ctrl+1 to Ctrl+5 show the Moves, Sim,
+Infer, Threats and Endgame or PEG tabs; Ctrl+, opens Settings and Ctrl+/
+the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
+position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
+loads the game in a new tab. Help ▸ Reset MAGPIE… puts back as they came whichever of these
 are ticked: the settings, the games and tabs (leaving a new game; games
 saved to files stay), the analyses kept (reports beside GCG files stay) and,
 on desktop, the downloaded lexica; it asks again before it does. Help ▸
@@ -238,7 +243,9 @@ and rules (Settings ▸ Lookup tables ▸ Use opening books, on at first).
 A sim's table shows each play's iterations (Settings ▸ Simulation
 can hide them), and two columns for each of its first plies (Show plies,
 under the statistics: 2 at first, 0 for none): the mean score and bingo
-chance of whoever moves then. The columns' headings are short (Sc, Lv, Eq,
+chance of whoever moves then. Settings ▸ Simulation can instead show every
+ply under the play clicked, in a grid of a column a ply, each as wide, so
+the plies line up from play to play. The columns' headings are short (Sc, Lv, Eq,
 W%, It, P1S, P1B, ...); pointing at one gives its full name, as Ply 1
 average score. A small dot before a play marks the move played. A play
 with bonuses has a green +5 badge beside it, and its score and equity count
@@ -255,7 +262,8 @@ typed in, ← and → do the same. The box takes at most 7 tiles (a bracketed
 tile counts as one), only the lexicon's letters and ? or . for a blank,
 and a blank on the rack is an empty tile. After a new game or a move the
 keyboard goes to the box, when the rack is still to be typed. Clicking a
-square on the board and typing puts a play down from there; Backspace takes
+square on the board and typing puts a play down from there; Space moves
+the arrow on a square, leaving it empty; Backspace takes
 back the last tile, and with none put down moves the start back a square,
 over any tiles already played. The New game
 dialog starts in the first player's name, with the last game's players
@@ -276,8 +284,10 @@ the move at the cursor (or the last move) in the game's GCG, saved as it is
 typed. With no moves, as for a position opened from a CGP, the History tab
 says so instead. Settings ▸ History has what the history shows: each play's
 score and the running totals (off at first), the racks under the plays
-(off), and Hide upcoming moves, which hides the moves after the position
-shown. A move with a note has a bubble beside it that shows the note when
+(off), MAGPIE's racks, playing it (off: in a game against MAGPIE its
+racks stay hidden, as across a board), and Hide upcoming moves, which hides the moves after the position
+shown. A move's grade from Analyze game (!!, ?, ...) goes before it; a
+phony challenged off is dimmed, after a red ✕, with — for its score. A move with a note has a bubble beside it that shows the note when
 pointed at, and the two players can't share a name; the
 dice beside the rack (Ctrl+R) draws a random rack from the tiles not on the
 board. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
@@ -306,7 +316,12 @@ once, choosing the play again closes it, and choosing a move shows the
 board through it, its tiles in its players' colors and each move's score
 on the first square of its word. A value the running search may still change is muted; once the
 best line is found, the solver solves the others one by one, and the
-status line counts them. Its time leaves out the time paused. The PEG tab
+status line counts them. Its time leaves out the time paused. In Sim,
+Endgame, PEG and Infer the status line is a strip under the plays (and
+under the picked plays' bar, when plays are picked) that is its own progress
+meter: it fills toward the time limit, or a sim's iteration limit, sweeps
+while an analysis with no limit runs, and turns green once it ends, with
+Pause and Stop, or Rerun, at its right. The PEG tab
 groups its plays by how deep each is solved, with a heading for each
 depth; its columns sort when their names are chosen, and each play shows
 its wins, ties and losses (and its mean spread, once the solve has one).
@@ -339,7 +354,7 @@ color. Once the game is over (a player went out with the bag
 empty), the Engine tabs say so, and who went out, instead of analyzing
 the last position. Settings ▸
 Session ▸ Threads sets how many threads the engine uses. The rack's tiles can be dragged into another order,
-or moved with Alt+← and Alt+→. Ctrl+J shuffles them and Ctrl+K sorts them,
+or moved with Ctrl+← and Ctrl+→ (⌘ on a Mac). Ctrl+J shuffles them and Ctrl+K sorts them,
 and the order lasts from turn to turn, with new tiles at the end. Settings ▸
 Appearance sets how tiles look (flat at first, or raised), their color, letters'
 color, border (none at first) and letter size, the rack's size, and how a
@@ -351,8 +366,8 @@ first, which fills their tiles in an endgame line or a threat (as a light
 tint), and the tiles of a play not yet made, picked or being placed, for
 the player to move; marks who played each tile; and tints the score box of the player
 to move. Each has Default, and Default colors puts them all back. The
-unseen tiles list the letters in order, then the blanks, in a font of
-your choice. A finished game lights the winner's score box, with Winner
+unseen tiles list the letters in order, then the blanks (or the blanks
+first, with Blanks first in the unseen tiles), in a font of your choice. A finished game lights the winner's score box, with Winner
 in its corner, and dims the loser's, with Lost by and the spread there (a
 tie lights both). The note under
 the history grows upward: drag the grip along its top edge.
@@ -385,11 +400,16 @@ Book and Defs. A badge is green when its file is there, a dashed button
 that builds, downloads or imports it when not, amber when out of date,
 and filled as it builds or downloads, with × to stop that. The ⋯ at a
 row's end lists the lexicon's files in your data folder with their sizes,
-each with Remove: word map, rack info table, opening book, definitions;
-those that came with MAGPIE are greyed. Under them, Remove all of them
-(and with them the lexicon itself, when you downloaded it) takes a second
-click to confirm, and is off for a downloaded lexicon the game shown is
-in. On the web only definitions can be removed. Import a word list… builds a lexicon from a text file of a
+each with Delete and the space it frees: word map, rack info table,
+opening book, definitions; what came with MAGPIE isn't listed, since it
+stays. The engine lets go of a file before it is deleted, so its space
+comes back at once. Under them, Delete all of these (and with them the
+lexicon itself, when you downloaded it) takes a second click to confirm,
+and is off for a downloaded lexicon the game shown is in. On the web only
+definitions can be deleted. On desktop, Settings ▸ Lookup tables ▸ Use
+word maps (on at first) uses a lexicon's word map whenever it is built,
+and builds one for each lexicon downloaded; a word map deleted stays
+deleted until built again. Import a word list… builds a lexicon from a text file of a
 word a line (anything after a line's first word is left out): it is given
 a name, a language, and the lexicon of that language whose leaves it plays
 with, and then has a row like any lexicon's, to build its word map and

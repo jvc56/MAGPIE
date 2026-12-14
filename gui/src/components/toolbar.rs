@@ -286,9 +286,11 @@ fn ImportBox() -> Element {
                 autocomplete: "off",
                 spellcheck: "false",
                 "aria-label": "Game to load",
-                title: "A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. Enter loads it; Alt+Enter loads it in a new tab.",
+                title: "A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. Enter loads it; Ctrl+Shift+Enter loads it in a new tab.",
                 onkeydown: move |event| {
-                    if event.key() == Key::Enter && event.modifiers().alt() {
+                    let modifiers = event.modifiers();
+                    let in_new_tab = ((modifiers.ctrl() || modifiers.meta()) && modifiers.shift()) || modifiers.alt();
+                    if event.key() == Key::Enter && in_new_tab {
                         event.prevent_default();
                         let text = source.read().trim().to_string();
                         if text.is_empty() || *state.busy.peek() {

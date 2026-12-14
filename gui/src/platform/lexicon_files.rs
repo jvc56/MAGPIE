@@ -102,7 +102,7 @@ fn bytes_in(data: &Path, lexicon: &str, kind: LexiconFile) -> u64 {
         .sum()
 }
 
-/// Removes the files of `kind`; removing the lexicon removes all of its
+/// Deletes the files of `kind`; deleting the lexicon deletes all of its
 /// files, its word map, rack info table and book with it.
 fn remove_in(data: &Path, lexicon: &str, kind: LexiconFile) -> Result<(), String> {
     if !name_is_safe(lexicon) {
@@ -119,7 +119,7 @@ fn remove_in(data: &Path, lexicon: &str, kind: LexiconFile) -> Result<(), String
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
                 return Err(format!(
-                    "Couldn't remove {}: {error}. Close what uses it (or restart MAGPIE) and try again.",
+                    "Couldn't delete {}: {error}. Close what uses it (or restart MAGPIE) and try again.",
                     path.display()
                 ))
             }
@@ -134,7 +134,7 @@ pub fn bytes(lexicon: &str, kind: LexiconFile) -> u64 {
     super::desktop::user_data_dir().map_or(0, |data| bytes_in(&data, lexicon, kind))
 }
 
-/// Removes the lexicon's files of `kind` from the user data folder.
+/// Deletes the lexicon's files of `kind` from the user data folder.
 pub fn remove(lexicon: &str, kind: LexiconFile) -> Result<(), String> {
     match super::desktop::user_data_dir() {
         Some(data) => remove_in(&data, lexicon, kind),

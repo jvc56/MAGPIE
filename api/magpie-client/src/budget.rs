@@ -2,13 +2,14 @@
 
 use magpie_types::{EngineBudget, EngineConfig, TablePolicy};
 
-/// The desktop defaults: every core but one, the wordmap when it's built,
-/// no rack info table (D13), census rollouts on (D41), and inference (D34).
+/// The desktop defaults: every core but one, the wordmap whenever it's
+/// built, no rack info table (D13), census rollouts on (D41), and inference
+/// (D34).
 pub fn desktop_budget() -> EngineBudget {
     let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get() as u32);
     EngineBudget {
         threads: cores.saturating_sub(1).max(1),
-        wordmap: TablePolicy::Auto,
+        wordmap: TablePolicy::On,
         rack_info_table: TablePolicy::Off,
         census: true,
         inference: true,

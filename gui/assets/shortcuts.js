@@ -43,16 +43,21 @@ function installShortcuts(report) {
     // area keeps its own.
     if (key === "enter" && !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey)) {
       if (target instanceof HTMLElement && target.matches("textarea")) return;
+      // Ctrl+Shift+Enter in the load box loads in a new tab (toolbar.rs).
+      const loadBox = target instanceof HTMLElement && target.matches("input[aria-label='Game to load']");
+      if (loadBox && event.shiftKey && (event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
       report("commit");
       return;
     }
     if (["control", "alt", "shift", "meta"].includes(key)) return;
     const keys = window.magpieShortcutKeys || {};
-    const action = keys[shortcutKey(event)];
+    // Ctrl+Shift+B and Ctrl+Shift+F are First and Last too, fixed: Mac
+    // laptops have no Home or End.
+    const fixed = { "ctrl+shift+b": "first", "ctrl+shift+f": "last" };
+    const action = keys[shortcutKey(event)] || fixed[shortcutKey(event)];
     if (!action) return;
-    // Ctrl+Home and Ctrl+End move within text being typed; Alt+arrows
-    // move a rack tile.
+    // Ctrl+Home and Ctrl+End move within text being typed.
     if (typing && (key === "home" || key === "end")) return;
     event.preventDefault();
     event.stopPropagation();

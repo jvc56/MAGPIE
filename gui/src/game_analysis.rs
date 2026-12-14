@@ -820,11 +820,14 @@ impl AppState {
                     if fresh {
                         self.choices.set(Vec::new());
                         self.selected.set(None);
+                        let (meter_seconds, meter_iterations) = crate::state::meter_limits(request);
                         self.sim.set(SimStatus {
                             kind,
                             running: true,
                             limit_seconds,
                             infers,
+                            meter_seconds,
+                            meter_iterations,
                             ..SimStatus::default()
                         });
                     }

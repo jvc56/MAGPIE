@@ -363,6 +363,23 @@ pub struct SimStatus {
     /// A sim stopped by leaving its game tab, which Continue carries on.
     #[serde(skip)]
     pub left_paused: bool,
+    /// The limits the status strip fills toward: the analysis's time limit
+    /// and a sim's iteration limit, 0 for none.
+    #[serde(default)]
+    pub meter_seconds: u64,
+    #[serde(default)]
+    pub meter_iterations: u64,
+}
+
+/// The time limit and the iteration limit an analysis runs to, 0 for none,
+/// for its status strip to fill toward.
+pub fn meter_limits(request: &AnalysisRequest) -> (u64, u64) {
+    match request {
+        AnalysisRequest::Sim(params) => (params.seconds, params.iterations),
+        AnalysisRequest::Endgame(params) => (params.seconds, 0),
+        AnalysisRequest::Peg(params) => (params.seconds, 0),
+        AnalysisRequest::Infer(_) => (0, 0),
+    }
 }
 
 /// The color theme (D39).
@@ -520,6 +537,10 @@ pub struct Settings {
     /// results, when the lexicon has a book (D20, desktop).
     #[serde(default)]
     pub opening_book: bool,
+    /// Whether the desktop engine uses a lexicon's word map whenever it is
+    /// built (on by default), rather than never; the app builds one after a
+    /// download, and one deleted stays deleted.
+    pub wordmaps: bool,
     /// Whether the browser builds, keeps and uses word maps (D3, web): off
     /// by default, and turned off after a build that stopped the page.
     #[serde(default)]
@@ -537,6 +558,9 @@ pub struct Settings {
     pub column_spacing: u32,
     /// Whether the history shows each play's rack under it.
     pub history_racks: bool,
+    /// Whether, in a game against MAGPIE, the history shows MAGPIE's
+    /// racks: off, as across a board, its plays show none.
+    pub magpie_racks: bool,
     /// Whether the history shows each play's score and the running total.
     pub history_scores: bool,
     /// The size of the History tab's text, in percent.
@@ -571,6 +595,8 @@ pub struct Settings {
     pub unseen_bold: bool,
     /// How the unseen tiles show.
     pub unseen_view: crate::appearance::UnseenView,
+    /// Whether the unseen tiles list the blanks first, rather than last.
+    pub unseen_blanks_first: bool,
     /// The points the +bonus button beside Commit gives a play challenged
     /// off unsuccessfully (MAGPIE's -cb).
     pub challenge_bonus: u32,
@@ -894,12 +920,14 @@ impl Default for Settings {
             tile_owner: TileOwner::None,
             rack_info_table: false,
             opening_book: true,
+            wordmaps: true,
             web_wordmaps: false,
             check_updates: true,
             threads: 0,
             layout: crate::layout::Layout::default(),
             column_spacing: DEFAULT_COLUMN_SPACING,
             history_racks: false,
+            magpie_racks: false,
             history_scores: false,
             history_text_size: 100,
             engine_text_size: 100,
@@ -917,6 +945,7 @@ impl Default for Settings {
             unseen_font: crate::appearance::UnseenFont::default(),
             unseen_bold: false,
             unseen_view: crate::appearance::UnseenView::default(),
+            unseen_blanks_first: false,
             challenge_bonus: 5,
             show_definitions: crate::definitions::ShowDefinitions::GameOver,
             sim_iterations: 0,
@@ -1077,16 +1106,17 @@ pub const COLUMN_SPACINGS: [u32; 7] = [4, 8, 12, 16, 24, 32, 48];
 
 /// The least and most text sizes of the History, Engine and Analysis tabs,
 /// in percent.
-pub const PANEL_TEXT_SIZES: (u32, u32) = (70, 160);
+pub const PANEL_TEXT_SIZES: (u32, u32) = (70, 250);
 
 /// The unseen tiles' letters at 100%, in pixels, and the sizes they can
 /// take, in percent.
 pub const UNSEEN_LETTER_PIXELS: u32 = 20;
-pub const UNSEEN_TEXT_SIZES: [u32; 9] = [70, 80, 90, 100, 120, 140, 160, 180, 200];
+pub const UNSEEN_TEXT_SIZES: [u32; 12] = [70, 80, 90, 100, 120, 140, 160, 180, 200, 240, 280, 320];
 /// The sizes the tiles' letters can be, in percent.
-pub const TILE_TEXT_SIZES: [u32; 9] = [70, 80, 90, 100, 110, 120, 130, 140, 150];
+pub const TILE_TEXT_SIZES: [u32; 13] =
+    [70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 200];
 /// The sizes the rack can be, in percent.
-pub const RACK_SIZES: [u32; 6] = [50, 60, 70, 80, 90, 100];
+pub const RACK_SIZES: [u32; 10] = [50, 60, 70, 80, 90, 100, 120, 140, 170, 200];
 
 impl Settings {
     /// Which of a play's heat maps the board shows.
@@ -1155,7 +1185,8 @@ impl Settings {
             PanelId::Notes => self.notes_text_size,
             PanelId::Scores => self.scores_text_size,
             PanelId::Unseen => self.unseen_text_size,
-            PanelId::Board | PanelId::Rack => self.tile_text_size,
+            PanelId::Board => self.tile_text_size,
+            PanelId::Rack => self.rack_size,
         }
     }
 
@@ -1182,7 +1213,9 @@ impl Settings {
                 self.set_panel_text_size(panel, even)
             }
             PanelId::Unseen => self.unseen_text_size = stepped(&UNSEEN_TEXT_SIZES),
-            PanelId::Board | PanelId::Rack => self.tile_text_size = stepped(&TILE_TEXT_SIZES),
+            PanelId::Board => self.tile_text_size = stepped(&TILE_TEXT_SIZES),
+            // The rack, its field and its buttons together.
+            PanelId::Rack => self.rack_size = stepped(&RACK_SIZES),
         }
     }
 }
@@ -2429,12 +2462,15 @@ impl AppState {
             AnalysisRequest::Sim(params) => params.adjustments.clone(),
             _ => Vec::new(),
         };
+        let (meter_seconds, meter_iterations) = meter_limits(&request);
         self.sim.set(SimStatus {
             kind,
             running: true,
             limit_seconds,
             infers,
             adjustments,
+            meter_seconds,
+            meter_iterations,
             ..SimStatus::default()
         });
         self.select_tab(Tab::Engine);
@@ -3483,6 +3519,9 @@ mod tests {
         assert_eq!(settings.tile_text_size, 110);
         settings.step_panel_text(PanelId::Unseen, 1);
         assert_eq!(settings.unseen_text_size, 120);
+        // The rack's panel sizes the rack, its field and its buttons.
+        settings.step_panel_text(PanelId::Rack, -1);
+        assert_eq!((settings.rack_size, settings.tile_text_size), (90, 110));
         for _ in 0..20 {
             settings.step_panel_text(PanelId::Scores, -1);
         }

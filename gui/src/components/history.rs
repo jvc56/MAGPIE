@@ -36,6 +36,10 @@ pub fn HistoryPanel() -> Element {
     let show_scores = settings.read().history_scores;
     let review = *state.review.read();
     let playing = state.session().is_some();
+    let magpie_seat = state
+        .session()
+        .filter(|_| !settings.read().magpie_racks)
+        .map(|session| session.computer());
     let busy = *state.busy.read() || *state.thinking.read();
     // The chip on a play adds or takes off its challenge bonus.
     let can_edit = !playing && !busy && review.is_none();
@@ -127,7 +131,16 @@ pub fn HistoryPanel() -> Element {
                                         // Spoilers hidden: the move to come is hidden,
                                         // and after it, the racks too.
                                         let upcoming = hidden && index >= cursor;
-                                        let rack = if hidden && index > cursor { "•••".to_string() } else { event.rack.clone() };
+                                        // MAGPIE's racks stay its own in a game against
+                                        // it, unless the settings show them.
+                                        let magpie_rack = magpie_seat == Some(event.player);
+                                        let rack = if magpie_rack {
+                                            String::new()
+                                        } else if hidden && index > cursor {
+                                            "•••".to_string()
+                                        } else {
+                                            event.rack.clone()
+                                        };
                                         // A cell goes to the position the move was
                                         // played from, and is current there (and,
                                         // for a play with a challenge bonus or a
@@ -221,12 +234,23 @@ pub fn HistoryPanel() -> Element {
                                                     if upcoming {
                                                         span { class: "mono muted", "•••" }
                                                     } else {
+                                                        // The grade goes before the play, clear of its
+                                                        // chips; a phony challenged off is dimmed, after
+                                                        // an ✕.
+                                                        if let Some(status) = state.turn_status(index).filter(|status| match status {
+                                                            TurnStatus::Graded(grade) => grade.grade.is_marked(),
+                                                            _ => true,
+                                                        }) {
+                                                            span { class: if challenged_off { "turn-mark-slot phony-off" } else { "turn-mark-slot" },
+                                                                TurnMark { status }
+                                                            }
+                                                        }
+                                                        if challenged_off {
+                                                            OffMark {}
+                                                        }
                                                         span { class: if lost_here { "mono lost-turn-text" } else if challenged_off { "mono phony-off" } else { "mono" },
                                                             title: if challenged_off { "Challenged off: a phony, taken back" } else { "" },
                                                             "{description}"
-                                                        }
-                                                        if challenged_off {
-                                                            span { class: "off-tag muted small", "challenged off" }
                                                         }
                                                         if !note.is_empty() {
                                                             NoteMark { seat, who: who.clone(), description: description.clone(), note: note.clone() }
@@ -242,20 +266,16 @@ pub fn HistoryPanel() -> Element {
                                                         if let Some(points) = bonus_score.filter(|points| *points > 0) {
                                                             BonusBadge { total: points as u32 }
                                                         }
-                                                        if let Some(status) = state.turn_status(index).filter(|status| match status {
-                                                            TurnStatus::Graded(grade) => grade.grade.is_marked(),
-                                                            _ => true,
-                                                        }) {
-                                                            TurnMark { status }
-                                                        }
                                                         if show_scores {
-                                                            span { class: "num muted move-score", title: "{score_title}", "{score}" }
+                                                            span { class: if challenged_off { "num muted move-score phony-off" } else { "num muted move-score" }, title: "{score_title}",
+                                                                if challenged_off { "—" } else { "{score}" }
+                                                            }
                                                             span { class: "num strong move-total", "{total}" }
                                                         }
                                                     }
                                                 }
-                                                if show_racks {
-                                                    div { class: "mono muted small", "{rack}" }
+                                                if show_racks && !rack.is_empty() {
+                                                    div { class: if challenged_off { "mono muted small phony-off" } else { "mono muted small" }, "{rack}" }
                                                 }
                                             }
                                         }
@@ -444,6 +464,21 @@ fn NoteMark(seat: usize, who: String, description: String, note: String) -> Elem
 /// Beside a move: Analyze game's mark for it. Queued, analyzing, couldn't
 /// be analyzed, or its grade (a mistake, or a great or brilliant play; an
 /// optimal move goes unmarked), which says on hover what it lost.
+/// The ✕ before a phony challenged off.
+#[component]
+fn OffMark() -> Element {
+    rsx! {
+        svg {
+            class: "off-mark",
+            view_box: "0 0 16 16",
+            role: "img",
+            "aria-label": "Challenged off",
+            circle { cx: "8", cy: "8", r: "7", fill: "none", stroke: "currentColor", stroke_width: "1.6" }
+            path { d: "M5.4 5.4l5.2 5.2M10.6 5.4l-5.2 5.2", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round" }
+        }
+    }
+}
+
 #[component]
 fn TurnMark(status: TurnStatus) -> Element {
     match status {

@@ -1351,8 +1351,76 @@ body.dock-moving * {
   fill: currentColor;
 }
 
-.sim-status .status-note {
-  flex-basis: 100%;
+/* B5: the status as a strip under the results, its own progress meter:
+   one line, filling toward the limit, a sweep with none, green once done. */
+.sim-status.meter-strip {
+  margin-top: auto;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 4px 6px 4px 14px;
+  min-height: 38px;
+  box-sizing: border-box;
+  border-bottom: 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+
+.picked-bar + .meter-strip {
+  margin-top: 0;
+}
+
+.meter-strip > * {
+  position: relative;
+}
+
+.meter-strip > .meter-fill,
+.meter-strip > .meter-sweep {
+  position: absolute;
+  inset: 0 auto 0 0;
+  pointer-events: none;
+}
+
+.meter-strip > .meter-fill {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-right: 2px solid var(--accent);
+  transition: width 0.4s linear;
+}
+
+.meter-strip.done {
+  background: color-mix(in srgb, var(--win) 12%, var(--bg-raised));
+}
+
+.meter-strip > .meter-sweep {
+  right: 0;
+  background: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--accent) 24%, transparent) 50%, transparent 100%);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: meter-sweep 1.8s linear infinite;
+}
+
+@keyframes meter-sweep {
+  from {
+    background-position: -60% 0;
+  }
+  to {
+    background-position: 160% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meter-strip > .meter-sweep {
+    animation: none;
+    background-position: 50% 0;
+  }
+}
+
+.meter-strip .status-stats {
+  font-variant-numeric: tabular-nums;
+}
+
+.status-note {
+  padding: 4px 14px 6px;
 }
 
 /* The plays picked in Moves or Sim, and what can be done with them: a bar
@@ -1631,16 +1699,20 @@ button.value-chip:hover {
 }
 
 /* A sim's plies under the play shown, when they have no columns. */
+/* The plies under the play clicked: a column each, all as wide, so they
+   line up from play to play; a row label, then mean score and bingo. */
 .ply-detail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
+  display: grid;
+  grid-template-columns: max-content repeat(var(--plies, 1), 6ch);
+  justify-content: start;
+  justify-items: end;
+  gap: 1px 12px;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-x: auto;
 }
-.ply-stat {
-  display: inline-flex;
-  gap: 5px;
-  align-items: baseline;
+.ply-detail .ply-label {
+  justify-self: start;
 }
 
 /* In a sim, the plays picked are simmed to a number of iterations each. */
@@ -1873,24 +1945,26 @@ tbody tr.played td:first-child {
    arrows under it make it 2.09 tiles tall; in one row with the arrows, it
    is about 16 tiles wide. */
 .rack-panel {
+  /* The largest a rack tile may be: Ctrl+ past 100% grows it. */
+  --rack-most: calc(120px * var(--rack-grow, 1));
   container-type: size;
   flex: 1 0 auto;
   display: flex;
-  min-height: calc(clamp(30px, (100cqw - 24px) / 12.3, 120px) * 2.09 + 20px);
+  min-height: calc(clamp(30px, (100cqw - 24px) / 12.3, var(--rack-most)) * 2.09 + 20px);
 }
 
 @container (min-width: 700px) {
   .rack-panel {
-    min-height: calc(clamp(44px, (100cqw - 24px) / 16, 120px) + 20px);
+    min-height: calc(clamp(44px, (100cqw - 24px) / 16, var(--rack-most)) + 20px);
   }
 }
 
 .rack-panel[data-rows="1"] {
-  min-height: calc(clamp(44px, (var(--rack-room) - 24px) / 16, 120px) + 20px);
+  min-height: calc(clamp(44px, (var(--rack-room) - 24px) / 16, var(--rack-most)) + 20px);
 }
 
 .rack-panel[data-rows="2"] {
-  min-height: calc(clamp(30px, (var(--rack-room) - 24px) / 12.3, 120px) * 2.09 + 20px);
+  min-height: calc(clamp(30px, (var(--rack-room) - 24px) / 12.3, var(--rack-most)) * 2.09 + 20px);
 }
 
 .rack-room {
@@ -1901,12 +1975,12 @@ tbody tr.played td:first-child {
 }
 
 .rack-row {
-  --rack-tile: calc(clamp(30px, min((100cqw - 24px) / 12.3, (100cqh - 20px) / 2.09), 120px) * var(--rack-scale, 1));
+  --rack-tile: calc(clamp(30px, min((100cqw - 24px) / 12.3, (100cqh - 20px) / 2.09), var(--rack-most)) * var(--rack-scale, 1));
 }
 
 @container (min-width: 700px) {
   .rack-row {
-    --rack-tile: calc(clamp(44px, min((100cqw - 24px) / 16, 100cqh - 20px), 120px) * var(--rack-scale, 1));
+    --rack-tile: calc(clamp(44px, min((100cqw - 24px) / 16, 100cqh - 20px), var(--rack-most)) * var(--rack-scale, 1));
   }
 }
 
@@ -2515,9 +2589,33 @@ input.player-name {
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
-  font-size: calc(13px * var(--unseen-scale, 1));
+  /* Never smaller than a small label, however little room it has. */
+  font-size: max(10px, calc(13px * var(--unseen-scale, 1)));
   white-space: nowrap;
   padding-right: 18px;
+}
+
+/* A letter a line in two or three columns (dock.js), rather than shrunk
+   past reading. */
+.unseen-strip[data-columns="2"] .unseen.unseen-letters,
+.unseen-strip[data-columns="3"] .unseen.unseen-letters {
+  display: block;
+  column-gap: 1em;
+}
+
+.unseen-strip[data-columns="2"] .unseen.unseen-letters {
+  columns: 2;
+}
+
+.unseen-strip[data-columns="3"] .unseen.unseen-letters {
+  columns: 3;
+}
+
+.unseen-strip[data-columns="2"] .unseen.unseen-letters > span,
+.unseen-strip[data-columns="3"] .unseen.unseen-letters > span {
+  display: block;
+  break-inside: avoid;
+  margin-bottom: 2px;
 }
 
 .unseen-long {
@@ -2820,15 +2918,25 @@ table.choices tr.shown .bonus-add,
   font-style: italic;
 }
 
-/* A phony that was challenged off: struck through, with a tag after it. */
+/* A phony that was challenged off: dimmed, after an ✕ (off-mark), as if
+   the turn never happened; the total beside it stays. */
 .phony-off {
-  text-decoration: line-through;
-  opacity: 0.75;
+  opacity: 0.45;
 }
 
-.off-tag {
+.off-mark {
   flex: none;
-  white-space: nowrap;
+  align-self: center;
+  width: 14px;
+  height: 14px;
+  color: var(--loss, #cf3b3b);
+}
+
+/* The grade before a play in the history. */
+.turn-mark-slot {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
 }
 
 /* A phony listed as challenged off, after its play in Moves and Sim. */
@@ -2924,7 +3032,12 @@ table.shortcuts td:first-child {
   color: var(--muted);
   font-size: 12px;
   background: var(--panel);
-  min-height: 26px;
+  /* A fixed height: a chip coming or going (Live, Annotating) must not
+     move the panels above, the board's size with them. */
+  box-sizing: border-box;
+  height: 29px;
+  padding-block: 0;
+  overflow: hidden;
 }
 
 .status-text {
@@ -2968,7 +3081,12 @@ table.shortcuts td:first-child {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  z-index: 10;
+  /* Over every panel, the dock's opened folded column (25) and the
+     board's popovers (45) included, under only the drag tiles and the
+     message scrim. Its own layer keeps a composited panel's scrollbar,
+     such as Sim's while it runs, from painting over it in WebKitGTK. */
+  z-index: 100;
+  transform: translateZ(0);
 }
 
 .dialog {

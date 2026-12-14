@@ -208,11 +208,47 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         format!("{picked_count} plays picked")
     };
-    rsx! {
-        // The analysis's status on one line over the results: a dot, what
-        // it is doing, its figures, and Pause and Stop as icons.
+    // How far the analysis is toward its limit, for the strip to fill: the
+    // time limit's share or the iteration limit's, whichever is further;
+    // with neither, a sweep while it runs.
+    let clock = if sim.elapsed > 0.0 {
+        sim.elapsed
+    } else {
+        sim.seconds
+    };
+    let time_share = (sim.meter_seconds > 0).then(|| clock / sim.meter_seconds as f64);
+    let iteration_share = (sim.kind == AnalysisKind::Sim && sim.meter_iterations > 0)
+        .then(|| sim.iterations as f64 / sim.meter_iterations as f64);
+    let share = match (time_share, iteration_share) {
+        (Some(time), Some(iterations)) => Some(time.max(iterations)),
+        (time, iterations) => time.or(iterations),
+    };
+    let meter_state = if !sim.running {
+        "done"
+    } else if sim.paused {
+        "held"
+    } else if share.is_some() {
+        "filling"
+    } else {
+        "sweeping"
+    };
+    let meter_share = if sim.running {
+        share.map(|share| (share * 100.0).clamp(0.0, 100.0))
+    } else {
+        None
+    };
+    let status_strip = rsx! {
+        // The analysis's status on one line under the results, a strip that
+        // is its own progress meter (B5): it fills toward the time or
+        // iteration limit, sweeps with none, and fills green once done; a
+        // dot, what it is doing, its figures, and Pause and Stop as icons.
         if sim_shown {
-            div { class: "sim-status",
+            div { class: "sim-status meter-strip {meter_state}", role: "status",
+                if let Some(share) = meter_share {
+                    span { class: "meter-fill", style: "width: {share:.1}%;", "aria-hidden": "true" }
+                } else if meter_state == "sweeping" {
+                    span { class: "meter-sweep", "aria-hidden": "true" }
+                }
                 span { class: "status-dot {dot}", "aria-hidden": "true" }
                 span { class: "status-title strong",
                     if sim.from_book && !sim.running {
@@ -321,17 +357,19 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                         }
                     }
                 }
-                // Inference spends a sim's time limit first (D47).
-                if let Some(inferred) = sim
-                    .inference_seconds
-                    .filter(|inferred| sim.limit_seconds > 0 && *inferred >= sim.limit_seconds as f64)
-                {
-                    div { class: "status-note muted small", role: "status",
-                        "Inference took {inferred:.1} s, past the {sim.limit_seconds} s limit, so the sim had only a moment."
-                    }
+            }
+            // Inference spends a sim's time limit first (D47).
+            if let Some(inferred) = sim
+                .inference_seconds
+                .filter(|inferred| sim.limit_seconds > 0 && *inferred >= sim.limit_seconds as f64)
+            {
+                div { class: "status-note muted small", role: "status",
+                    "Inference took {inferred:.1} s, past the {sim.limit_seconds} s limit, so the sim had only a moment."
                 }
             }
         }
+    };
+    rsx! {
         if tab == EngineTab::Infer {
             if let Some(inference) = state.inference.read().clone() {
                 InferenceView { inference }
@@ -743,12 +781,24 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                     if plies_on_click && plain && current == Some(index) && !choice.plies.is_empty() {
                                         tr { class: "line-row ply-row",
                                             td { colspan: "{ply_span}",
-                                                div { class: "ply-detail",
-                                                    for (ply, stat) in choice.plies.iter().enumerate() {
-                                                        span { key: "{ply}", class: "ply-stat", title: "Ply {ply + 1}: {ply_title(ply)}, its mean score and bingo chance",
-                                                            span { class: "muted", "P{ply + 1}" }
-                                                            span { class: "num", "{stat.score:.1}" }
-                                                            span { class: "num muted", "{stat.bingo:.0}%" }
+                                                // A column for each ply, as many for every
+                                                // play and each as wide, so a ply stays put
+                                                // from one play clicked to the next.
+                                                div { class: "ply-detail", style: "--plies: {num_plies};",
+                                                    span { class: "muted ply-head" }
+                                                    for ply in 0..num_plies {
+                                                        span { key: "h{ply}", class: "muted ply-head num", title: "Ply {ply + 1}: {ply_title(ply)}", "P{ply + 1}" }
+                                                    }
+                                                    span { class: "muted ply-label", "Score" }
+                                                    for ply in 0..num_plies {
+                                                        span { key: "s{ply}", class: "num", title: "Ply {ply + 1}: {ply_title(ply)}, its mean score",
+                                                            if let Some(stat) = choice.plies.get(ply) { "{stat.score:.1}" }
+                                                        }
+                                                    }
+                                                    span { class: "muted ply-label", "Bingo" }
+                                                    for ply in 0..num_plies {
+                                                        span { key: "b{ply}", class: "num muted", title: "Ply {ply + 1}: {ply_title(ply)}, its bingo chance",
+                                                            if let Some(stat) = choice.plies.get(ply) { "{stat.bingo:.0}%" }
                                                         }
                                                     }
                                                 }
@@ -871,6 +921,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 }
             }
         }
+        {status_strip}
         if let Some((x, y)) = *menu.read() {
             PicksMenu {
                 x,

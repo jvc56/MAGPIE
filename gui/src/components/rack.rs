@@ -73,7 +73,7 @@ fn RackBar() -> Element {
             role: "group",
             "aria-label": "{on_turn_name}'s rack",
             // Clicked, the bar takes the keys: Left and Right, here or on
-            // anything in it, go to the event before and the next (Alt with
+            // anything in it, go to the event before and the next (Ctrl with
             // them moves a rack tile).
             tabindex: "-1",
             onkeydown: move |event| {
@@ -239,11 +239,15 @@ fn RackBar() -> Element {
                                     "aria-pressed": is_held,
                                     "data-rack-index": "{index}",
                                     onclick: move |_| state.tap_rack_tile(tapped.clone()),
-                                    // Alt+Left and Alt+Right move the tile.
+                                    // Ctrl+Left and Ctrl+Right move the tile (⌘ on
+                                    // a Mac, where Control+arrows switch Spaces);
+                                    // Alt, the keys before, still do.
                                     onkeydown: move |event| {
+                                        let modifiers = event.modifiers();
+                                        let moving = modifiers.ctrl() || modifiers.meta() || modifiers.alt();
                                         let step = match event.key() {
-                                            Key::ArrowLeft if event.modifiers().alt() => index.checked_sub(1),
-                                            Key::ArrowRight if event.modifiers().alt() => Some(index + 2),
+                                            Key::ArrowLeft if moving => index.checked_sub(1),
+                                            Key::ArrowRight if moving => Some(index + 2),
                                             _ => return,
                                         };
                                         event.prevent_default();

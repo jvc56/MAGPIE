@@ -171,6 +171,9 @@ pub enum Request {
     },
     WordmapStatus,
     CancelWordmap,
+    /// Has the analysis let go of its lexicon's tables, so their files can
+    /// be deleted and their space freed.
+    ReleaseTables,
     /// Builds a lexicon from a word list (a word a line) at `source`, in
     /// `distribution`'s language, playing with `leaves`' leaves.
     ImportLexicon {

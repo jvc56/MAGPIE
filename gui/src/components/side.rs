@@ -170,8 +170,8 @@ pub fn UnseenStrip() -> Element {
             .find(|(name, _)| name == letter)
             .map_or(0, |(_, count)| *count)
     };
-    // Every letter of the set, in order with the blanks last: its unseen
-    // tiles and all of its tiles.
+    // Every letter of the set, in order with the blanks last (or first, as
+    // Settings ▸ Appearance says): its unseen tiles and all of its tiles.
     let mut letters: Vec<SetLetter> = distribution
         .letters
         .iter()
@@ -181,7 +181,8 @@ pub fn UnseenStrip() -> Element {
             (letter, left, entry.count, entry.vowel)
         })
         .collect();
-    letters.sort_by_key(|(letter, ..)| letter == "?");
+    let blanks_first = state.settings.read().unseen_blanks_first;
+    letters.sort_by_key(|(letter, ..)| (letter == "?") != blanks_first);
     // The whole bag, which sizes a fitted strip.
     let full: Vec<SetLetter> = letters
         .iter()
@@ -272,7 +273,7 @@ fn unseen_body(
             div {
                 class: "unseen unseen-letters mono {font_class}",
                 // Settings ▸ Appearance ▸ Unseen tiles sets their size.
-                style: "font-size: calc({letter_pixels:.1}px * var(--unseen-scale, 1));",
+                style: "font-size: max(11px, calc({letter_pixels:.1}px * var(--unseen-scale, 1)));",
                 for (letter, left, ..) in letters.iter().filter(|(_, left, ..)| *left > 0) {
                     span { key: "{letter}",
                         span { class: "visually-hidden", "{letter}: {left}" }
@@ -284,7 +285,7 @@ fn unseen_body(
         UnseenView::Counts => rsx! {
             div {
                 class: "unseen unseen-counts {font_class}",
-                style: "font-size: calc({letter_pixels:.1}px * var(--unseen-scale, 1));",
+                style: "font-size: max(11px, calc({letter_pixels:.1}px * var(--unseen-scale, 1)));",
                 for (letter, left, _, vowel) in letters.iter().filter(|(_, left, ..)| *left > 0) {
                     span {
                         key: "{letter}",
@@ -298,7 +299,7 @@ fn unseen_body(
         UnseenView::TileSet => rsx! {
             div {
                 class: "unseen-set {font_class}",
-                style: "font-size: calc({letter_pixels:.1}px * var(--unseen-scale, 1));",
+                style: "font-size: max(11px, calc({letter_pixels:.1}px * var(--unseen-scale, 1)));",
                 for (letter, left, count, _) in letters.iter().filter(|(_, _, count, _)| *count > 0) {
                     span { key: "{letter}", class: "set-letter",
                         span { class: "visually-hidden", "{letter}: {left} of {count} unseen" }

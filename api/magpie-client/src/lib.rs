@@ -693,6 +693,13 @@ impl Engine {
         self.call(Request::CancelWordmap).await.map(|_| ())
     }
 
+    /// Has the analysis let go of the tables it holds (word map, rack info
+    /// table, opening book), so their files can be deleted and their space
+    /// freed; an error while an analysis runs.
+    pub async fn release_tables(&self) -> Result<(), EngineError> {
+        self.call(Request::ReleaseTables).await.map(|_| ())
+    }
+
     /// Builds the lexicon `name` from the word list at `source` (a word a
     /// line; what follows a line's first word is dropped), in
     /// `distribution`'s language, with the leaves of the lexicon `leaves`;

@@ -142,13 +142,11 @@ static inline void tt_zero_table(void *table, size_t bytes, int num_threads) {
   free(slices);
 }
 
-// Like transposition_table_create_with_minimum, but zeroes a large table on up
-// to zero_threads threads.
-static inline TranspositionTable *transposition_table_create_with_threads(
-    double fraction_of_memory, int minimum_size_power, int zero_threads) {
-  TranspositionTable *tt = malloc_or_die(sizeof(TranspositionTable));
-
-  uint64_t total_memory = get_search_memory_budget_base();
+// The power of two of the entries a table of fraction_of_memory of the
+// search memory budget holds: the largest power of two that fits, before any
+// minimum.
+static inline int transposition_table_size_power(double fraction_of_memory) {
+  const uint64_t total_memory = get_search_memory_budget_base();
   uint64_t desired_n_elems =
       (uint64_t)(fraction_of_memory *
                  ((double)(total_memory) / (double)TTENTRY_SIZE_BYTES));
@@ -157,8 +155,27 @@ static inline TranspositionTable *transposition_table_create_with_threads(
   while (desired_n_elems >>= 1) {
     size_required++;
   }
+  return size_required;
+}
 
-  tt->size_power_of_2 = size_required;
+// The memory a table of fraction_of_memory takes: as little as half that
+// fraction, the table being a power of two. None for no fraction.
+static inline uint64_t transposition_table_bytes(double fraction_of_memory) {
+  if (fraction_of_memory <= 0) {
+    return 0;
+  }
+  return (uint64_t)TTENTRY_SIZE_BYTES
+         << transposition_table_size_power(fraction_of_memory);
+}
+
+// Like transposition_table_create_with_minimum, but zeroes a large table on up
+// to zero_threads threads.
+static inline TranspositionTable *transposition_table_create_with_threads(
+    double fraction_of_memory, int minimum_size_power, int zero_threads) {
+  TranspositionTable *tt = malloc_or_die(sizeof(TranspositionTable));
+
+  uint64_t total_memory = get_search_memory_budget_base();
+  tt->size_power_of_2 = transposition_table_size_power(fraction_of_memory);
 
   // Platform-specific minimum table size
   if (tt->size_power_of_2 < minimum_size_power) {

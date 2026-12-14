@@ -1911,9 +1911,16 @@ static void drop_pending_analyze(MagpieEngine *engine) {
 // map fits, so a word map that is there is named outright: the web worker
 // puts one there only when the user turned word maps on and the device can
 // hold it (D3).
+//
+// The desktop GUI's word maps on (configure's "true") uses a word map
+// whenever one is there, whatever memory auto would weigh, and plays without
+// one that isn't: a lexicon with none (Polish, or one whose word map the
+// user deleted) is no error, and none is built here; the GUI builds them.
 static const char *analysis_wordmap_setting(const MagpieEngine *engine,
                                             const char *lexicon) {
-  if (!search_memory_is_bounded() || !strings_equal(engine->wmp, "auto")) {
+  const bool on = strings_equal(engine->wmp, "true");
+  if (!on &&
+      (!search_memory_is_bounded() || !strings_equal(engine->wmp, "auto"))) {
     return engine->wmp;
   }
   ErrorStack *errors = error_stack_create();
@@ -1922,7 +1929,10 @@ static const char *analysis_wordmap_setting(const MagpieEngine *engine,
   const bool has_wordmap = path != NULL && error_stack_is_empty(errors);
   free(path);
   error_stack_destroy(errors);
-  return has_wordmap ? "true" : engine->wmp;
+  if (has_wordmap) {
+    return "true";
+  }
+  return on ? "false" : engine->wmp;
 }
 
 // Loads the request's game onto the configuration, at the position before
@@ -2997,6 +3007,30 @@ static void request_wordmap_status(const MagpieEngine *engine,
   json_write_object_end(reply);
 }
 
+// Has the analysis let go of its lexicon's tables (word map, rack info table
+// and opening book), so the GUI can delete their files and get the space
+// back: a file still mapped keeps its space after it is unlinked, and can't
+// be deleted at all on Windows. The next analysis loads what is still there.
+static void request_release_tables(MagpieEngine *engine, StringBuilder *reply,
+                                   int64_t id) {
+  if (analysis_is_running(engine)) {
+    write_error_reply(reply, id,
+                      "An analysis is running: stop it to delete files.");
+    return;
+  }
+  if (magpie_run_sync(engine->analysis,
+                      "set -wmp false -rit false -obook false") !=
+      MAGPIE_SUCCESS) {
+    reply_with_handle_error(engine, reply, id,
+                            "Could not set the tables aside.");
+    return;
+  }
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_object_end(reply);
+}
+
 static void request_cancel_wordmap(const MagpieEngine *engine,
                                    StringBuilder *reply, int64_t id) {
   if (engine->wordmap) {
@@ -3415,6 +3449,8 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_build_wordmap(engine, request, reply, id);
     } else if (strings_equal(type, "wordmapStatus")) {
       request_wordmap_status(engine, reply, id);
+    } else if (strings_equal(type, "releaseTables")) {
+      request_release_tables(engine, reply, id);
     } else if (strings_equal(type, "cancelWordmap")) {
       request_cancel_wordmap(engine, reply, id);
     } else if (strings_equal(type, "importLexicon")) {
