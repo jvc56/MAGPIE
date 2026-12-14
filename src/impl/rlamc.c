@@ -186,6 +186,7 @@ struct RlamcWorker {
   double twin_offsets[RLAMC_MAX_EVALUATED];
   GaussianProcess *gp;
   int gp_num_dims;
+  bool final_fit_pending;
 };
 
 static _Atomic uint64_t rlamc_total_searches;
@@ -276,6 +277,7 @@ static RlamcWorker *rlamc_worker_create_level(const Game *game,
   worker->num_evaluated = 0;
   worker->gp = NULL;
   worker->gp_num_dims = 0;
+  worker->final_fit_pending = false;
   return worker;
 }
 
@@ -1151,9 +1153,8 @@ static void rlamc_set_twin_offsets(RlamcWorker *worker, const int num_columns) {
 // (RlamcSettings.lamc_search), as Phase 1's (lamc_fit): a prior mean linear in
 // static equity with a slope of at least 0, fit by least squares weighted by
 // each mean's precision, and a Gaussian process of the residuals whose length
-// scale and signal variance are chosen by marginal likelihood. Returns whether
-// a fit succeeded.
-static bool rlamc_fit(RlamcWorker *worker, const int num_columns) {
+// scale and signal variance are chosen by marginal likelihood.
+static void rlamc_prepare_fit(RlamcWorker *worker, const int num_columns) {
   const int num_evaluated = worker->num_evaluated;
   double pooled_squares = 0.0;
   double pooled_dof = 0.0;
@@ -1187,11 +1188,16 @@ static bool rlamc_fit(RlamcWorker *worker, const int num_columns) {
   for (int column = 0; column < num_columns; column++) {
     worker->inverse_length_scales[column] = 1.0 / RLAMC_LENGTH_SCALE;
   }
+}
+
+static bool rlamc_fit(RlamcWorker *worker) {
+  worker->final_fit_pending = false;
   return gp_fit_by_likelihood(
       worker->gp, GP_KERNEL_MATERN52, worker->inverse_length_scales,
       rlamc_length_multiples,
       (int)(sizeof(rlamc_length_multiples) / sizeof(rlamc_length_multiples[0])),
-      worker->gp_points, worker->gp_values, worker->gp_noise, num_evaluated);
+      worker->gp_points, worker->gp_values, worker->gp_noise,
+      worker->num_evaluated);
 }
 
 // The surrogate's posterior mean and variance at play play_idx, an evaluated
@@ -1308,7 +1314,8 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   // take the place of the level's rollouts a play and pool size.
   const RlamcSettings *args = level;
   RlamcSettings empty_bag_level;
-  if (bag_get_letters(game_get_bag(game)) == 0) {
+  const bool exact_means = bag_get_letters(game_get_bag(game)) == 0;
+  if (exact_means) {
     empty_bag_level = *level;
     empty_bag_level.num_samples = RLAMC_EMPTY_BAG_SAMPLES;
     empty_bag_level.pool_size = RLAMC_EMPTY_BAG_POOL_SIZE;
@@ -1350,7 +1357,14 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   for (int round = 0; round < args->rounds; round++) {
     samples += rlamc_sample_pool(worker, args, eval, pool, pool_count,
                                  args->num_samples, seed, carry);
-    fitted = rlamc_fit(worker, num_columns);
+    rlamc_prepare_fit(worker, num_columns);
+    // Earlier rounds use the posterior to propose the next pool. The final
+    // round with an empty bag needs it only if a test asks to inspect it.
+    if (exact_means && round == args->rounds - 1) {
+      worker->final_fit_pending = true;
+      break;
+    }
+    fitted = rlamc_fit(worker);
     if (round == args->rounds - 1 || !fitted) {
       break;
     }
@@ -1424,7 +1438,6 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   // (every rollout of it is the same game; see rlamc_set_twin_offsets), and
   // the surrogate, whose rollout variance floor counts the small differences
   // between such values as noise, would pull them toward the static line.
-  const bool exact_means = bag_get_letters(game_get_bag(worker->game)) == 0;
   int best = worker->evaluated[0];
   double best_value = -INFINITY;
   for (int eval_idx = 0; eval_idx < worker->num_evaluated; eval_idx++) {
@@ -1476,6 +1489,9 @@ double rlamc_get_noise(const RlamcWorker *worker, const int eval_idx) {
 
 void rlamc_get_posterior(RlamcWorker *worker, const int play_idx, double *mean,
                          double *variance) {
+  if (worker->final_fit_pending) {
+    rlamc_fit(worker);
+  }
   rlamc_posterior(worker, worker->gp_num_dims, play_idx, mean, variance);
 }
 

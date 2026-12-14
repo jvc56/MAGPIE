@@ -3132,6 +3132,8 @@ static void test_rlamc_noisy_twins_ranked_by_surrogate(void) {
   config_destroy(config);
 }
 
+static void rlamc_test_check_empty_fit(const RlamcTestGapProbe *probe);
+
 // The plays a depth 1 LAMC search of 60822's position with the options
 // rlamc_options evaluates, and the most rollouts it gives one, at seed 1; with
 // empty_bag, of the position after static plays from it, the other player's
@@ -3157,6 +3159,9 @@ static int rlamc_test_evaluated_plays(const char *rlamc_options,
   rlamc_choose_move(probe.worker, &probe.args, &probe.eval, game, 1, NULL);
   *num_plays = move_list_get_count(rlamc_get_plays(probe.worker));
   const int num_evaluated = rlamc_get_num_evaluated(probe.worker);
+  if (empty_bag) {
+    rlamc_test_check_empty_fit(&probe);
+  }
   *most_rollouts = 0;
   for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
     int count = 0;
@@ -3185,6 +3190,11 @@ static void test_rlamc_lamc_empty_bag_pool(void) {
       "-rlamc true -rlamcplies 0 -rlamcsearch lamc -rlamccache false", true,
       &most_rollouts, &num_plays);
   assert(num_plays > 42 && empty == 42 && most_rollouts <= 3);
+  const int one_round =
+      rlamc_test_evaluated_plays("-rlamc true -rlamcplies 0 -rlamcsearch lamc "
+                                 "-rlamcrounds 1 -rlamccache false",
+                                 true, &most_rollouts, &num_plays);
+  assert(one_round == RLAMC_EMPTY_BAG_POOL_SIZE && most_rollouts == 1);
   const int other_settings = rlamc_test_evaluated_plays(
       "-rlamc true -rlamcplies 0 -rlamcsearch lamc -rlamcsamples 6 -rlamcpool "
       "4 -rlamccache false",
@@ -3621,6 +3631,18 @@ static double rlamc_test_unsampled_gap(const RlamcTestGapProbe *probe,
     largest = gap > largest ? gap : largest;
   }
   return largest;
+}
+
+// Even when the decision used exact values, inspection must return the
+// final round's posterior. Unsampled plays have no twin offset.
+static void rlamc_test_check_empty_fit(const RlamcTestGapProbe *probe) {
+  const int num_plays = move_list_get_count(rlamc_get_plays(probe->worker));
+  assert(num_plays > rlamc_get_num_evaluated(probe->worker));
+  double *means = malloc_or_die(sizeof(double) * (size_t)num_plays);
+  (void)rlamc_test_refit(probe, rlamc_test_length_multiples,
+                         RLAMC_TEST_LENGTH_MULTIPLES, means);
+  assert(rlamc_test_unsampled_gap(probe, means) < RLAMC_TEST_REFIT_TOLERANCE);
+  free(means);
 }
 
 // Each depth 1 LAMC fit chooses its length scale among multiples of the
