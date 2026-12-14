@@ -700,6 +700,87 @@ static inline int pat_highest_set_bit(uint32_t bits) {
 #endif
 }
 
+// A parallel move contributes only one tile to the perpendicular word.
+// Other moves with that same tile beside the square have the same hook.
+static int pat_parallel_hook_flex(PATSquareInfoCache *square_cache,
+                                  int lane_index, int position, int dir,
+                                  const PATMoveOverlay *beside,
+                                  MachineLetter tile,
+                                  const uint8_t *unseen_counts,
+                                  const LetterDistribution *ld) {
+  if (square_cache->parallel_kwg != beside->kwg) {
+    memset(square_cache->parallel_keys, 0, sizeof(square_cache->parallel_keys));
+    square_cache->parallel_kwg = beside->kwg;
+  }
+  const int move_lane =
+      beside->vertical ? beside->col_start : beside->row_start;
+  // The square and the side identify the neighboring line. A fresh tile
+  // is nonzero, so zero always marks an empty slot.
+  const uint32_t square = (uint32_t)(lane_index * BOARD_DIM + position);
+  const uint32_t key = (square << 11) | ((uint32_t)beside->woadwage << 10) |
+                       ((uint32_t)beside->vertical << 9) |
+                       ((uint32_t)(move_lane > lane_index) << 8) | tile;
+  const uint32_t slot = (key * 0x9E3779B1U) >> (32 - PAT_PARALLEL_HOOK_BITS);
+  if (square_cache->parallel_keys[slot] == key) {
+    return square_cache->parallel_flex[slot];
+  }
+  int cross_score = 0;
+  const uint64_t cross_set = pat_fresh_cross_set(
+      beside->kwg, ld, beside->lanes, dir,
+      pat_unit_row(dir, lane_index, position),
+      pat_unit_col(dir, lane_index, position), beside, &cross_score);
+  int flex = -1;
+  if (cross_set != 0) {
+    flex = cross_set == TRIVIAL_CROSS_SET
+               ? 0
+               : pat_set_flex(unseen_counts, cross_set);
+  }
+  square_cache->parallel_keys[slot] = key;
+  square_cache->parallel_flex[slot] = flex;
+  return flex;
+}
+
+// A score-only walk needs just the number of unseen tiles that fit,
+// or -1 for a dead square. It never reads hook letters or score exposure.
+static inline int pat_score_hook_flex(PATSquareInfoCache *square_cache,
+                                      const Square *lane, int lane_index,
+                                      int position, int dir,
+                                      const PATMoveOverlay *beside,
+                                      const uint8_t *unseen_counts,
+                                      const LetterDistribution *ld) {
+  if (beside == NULL) {
+    const uint64_t cross_set = square_get_cross_set(&lane[position]);
+    if (cross_set == TRIVIAL_CROSS_SET) {
+      return 0;
+    }
+    if (cross_set == 0) {
+      return -1;
+    }
+    const int dir_idx = dir == BOARD_HORIZONTAL_DIRECTION ? 0 : 1;
+    uint8_t *state = &square_cache->states[dir_idx][lane_index][position];
+    int32_t *flex = &square_cache->flexes[dir_idx][lane_index][position];
+    if (!(*state & PAT_SQUARE_INFO_KNOWN)) {
+      *flex = pat_set_flex(unseen_counts, cross_set);
+      square_cache->letter_sets[dir_idx][lane_index][position] = cross_set;
+      *state = PAT_SQUARE_INFO_KNOWN | PAT_SQUARE_INFO_HOOKY;
+    }
+    return *flex;
+  }
+  if (beside->kwg && ld &&
+      beside->vertical == (dir == BOARD_VERTICAL_DIRECTION)) {
+    const int start = beside->vertical ? beside->row_start : beside->col_start;
+    const MachineLetter tile = move_get_tile(beside->move, position - start);
+    if (tile != PLAYED_THROUGH_MARKER) {
+      return pat_parallel_hook_flex(square_cache, lane_index, position, dir,
+                                    beside, tile, unseen_counts, ld);
+    }
+  }
+  const PATCrossInfo info = pat_effective_cross_info(
+      lane, position, dir, beside, pat_unit_row(dir, lane_index, position),
+      pat_unit_col(dir, lane_index, position), unseen_counts, ld, false, 1);
+  return info.dead ? -1 : info.flex;
+}
+
 static inline int
 pat_scan_score_side(const Square *lane, int dir, int lane_index,
                     int premium_idx, int side, int max_reach, uint32_t stops,
@@ -739,14 +820,13 @@ pat_scan_score_side(const Square *lane, int dir, int lane_index,
       if (empties >= max_reach) {
         return position;
       }
-      const PATCrossInfo info =
-          pat_cross_info(square_cache, lane_index, lane, position, dir,
-                         pat_overlay_if_beside(overlay, reach, position), row,
-                         col, unseen_counts, ld, false, 1);
-      if (info.dead) {
+      const int flex = pat_score_hook_flex(
+          square_cache, lane, lane_index, position, dir,
+          pat_overlay_if_beside(overlay, reach, position), unseen_counts, ld);
+      if (flex < 0) {
         return position;
       }
-      hooks[empties] += info.flex;
+      hooks[empties] += flex;
     }
     remaining &= ~(1U << position);
   }
@@ -820,6 +900,37 @@ void pat_scan_unit(const Square *lanes, const LetterDistribution *ld,
     // blocking reward.
     return;
   }
+  if (!full_channels && !hook_letters_out && square_cache) {
+    const PATMoveOverlay *beside =
+        pat_overlay_if_beside(overlay, &reach, premium_idx);
+    if (beside ||
+        square_get_cross_set(&lane[premium_idx]) != TRIVIAL_CROSS_SET) {
+      const int flex =
+          pat_score_hook_flex(square_cache, lane, lane_index, premium_idx, dir,
+                              beside, unseen_counts, ld);
+      if (flex < 0) {
+        return;
+      }
+      features[hook_base] += flex;
+    }
+    const uint32_t stops =
+        pat_scan_stops(square_cache, lane, dir, lane_index, &reach);
+    const int left_extent = pat_scan_score_side(
+        lane, dir, lane_index, premium_idx, -1, max_reach, stops, &reach,
+        overlay, ld, unseen_counts, square_cache, features + hook_base,
+        features + float_score_base);
+    const int right_extent = pat_scan_score_side(
+        lane, dir, lane_index, premium_idx, 1, max_reach, stops, &reach,
+        overlay, ld, unseen_counts, square_cache, features + hook_base,
+        features + float_score_base);
+    if (extent_lo) {
+      *extent_lo = left_extent;
+    }
+    if (extent_hi) {
+      *extent_hi = right_extent;
+    }
+    return;
+  }
   const int premium_word_multiplier = bonus_square_get_word_multiplier(
       square_get_bonus_square(&lane[premium_idx]));
   const PATCrossInfo premium_info = pat_cross_info(
@@ -842,26 +953,6 @@ void pat_scan_unit(const Square *lanes, const LetterDistribution *ld,
     if (hook_letters_out) {
       *hook_letters_out |= premium_info.letter_set;
     }
-  }
-
-  if (!full_channels && !hook_letters_out && square_cache) {
-    const uint32_t stops =
-        pat_scan_stops(square_cache, lane, dir, lane_index, &reach);
-    const int left_extent = pat_scan_score_side(
-        lane, dir, lane_index, premium_idx, -1, max_reach, stops, &reach,
-        overlay, ld, unseen_counts, square_cache, features + hook_base,
-        features + float_score_base);
-    const int right_extent = pat_scan_score_side(
-        lane, dir, lane_index, premium_idx, 1, max_reach, stops, &reach,
-        overlay, ld, unseen_counts, square_cache, features + hook_base,
-        features + float_score_base);
-    if (extent_lo) {
-      *extent_lo = left_extent;
-    }
-    if (extent_hi) {
-      *extent_hi = right_extent;
-    }
-    return;
   }
 
   for (int side = -1; side <= 1; side += 2) {

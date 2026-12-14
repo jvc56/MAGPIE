@@ -11,6 +11,7 @@
 #include "../src/ent/pat.h"
 #include "../src/ent/pat_eval.h"
 #include "../src/ent/pat_features.h"
+#include "../src/ent/player.h"
 #include "../src/ent/rack.h"
 #include "../src/impl/config.h"
 #include "../src/util/io_util.h"
@@ -179,6 +180,23 @@ static void test_pat_skip_empty_runs(void) {
       assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
                                        rack_size, premium_class, &vertical);
     }
+  }
+
+  // Reuse the same cache with exact hooks, including played-through
+  // squares and a different letter in the same place on a later move.
+  PATMoveOverlay exact_across = horizontal;
+  exact_across.kwg = player_get_kwg(game_get_player(game, 0));
+  exact_across.lanes = lanes;
+  PATMoveOverlay exact_down = vertical;
+  exact_down.kwg = exact_across.kwg;
+  exact_down.lanes = lanes;
+  for (int pass = 0; pass < 2; pass++) {
+    assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
+                                     RACK_SIZE, PAT_PREMIUM_DLS, &exact_across);
+    assert_pat_empty_run_scans_match(lanes, ld, unseen_counts, &cache,
+                                     RACK_SIZE, PAT_PREMIUM_DLS, &exact_down);
+    move_set_tile(&across, ld_hl_to_ml(ld, "A"), 0);
+    exact_down.woadwage = true;
   }
   config_destroy(config);
 }

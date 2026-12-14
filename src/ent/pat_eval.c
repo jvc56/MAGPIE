@@ -412,6 +412,7 @@ static void pat_eval_context_load_units(
     return;
   }
   pat_eval_ctx->opponent_rack_size = opponent_rack_size;
+  pat_eval_ctx->square_info.parallel_kwg = NULL;
   memset(pat_eval_ctx->square_info.states, 0,
          sizeof(pat_eval_ctx->square_info.states));
   memset(pat_eval_ctx->square_info.lane_stops, 0,
