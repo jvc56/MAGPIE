@@ -865,11 +865,11 @@ static int rlamc_peg_best_play(RlamcWorker *worker, const RlamcEval *eval,
                                const Game *game, const int count,
                                const int bag_tiles) {
   const bool screen = bag_tiles > 1 && count > RLAMC_PEG_FINAL;
-  const int finalists = screen ? RLAMC_PEG_FINAL : count;
+  const int num_finalists = screen ? RLAMC_PEG_FINAL : count;
   double screened[RLAMC_PEG_MAX_CANDIDATES];
   int order[RLAMC_PEG_MAX_CANDIDATES];
-  int pending = 0;
-  int evaluated = 0;
+  int pending_count = 0;
+  int num_evaluated = 0;
   int best_idx = 0;
   double best_utility = -INFINITY;
   for (int cand_idx = 0; cand_idx < count; cand_idx++) {
@@ -878,7 +878,7 @@ static int rlamc_peg_best_play(RlamcWorker *worker, const RlamcEval *eval,
       screened[cand_idx] =
           rlamc_peg_value(worker, eval, game, candidate, RLAMC_PEG_SCREEN);
       if (screened[cand_idx] < 1.0) {
-        order[pending++] = cand_idx;
+        order[pending_count++] = cand_idx;
         continue;
       }
     }
@@ -888,25 +888,27 @@ static int rlamc_peg_best_play(RlamcWorker *worker, const RlamcEval *eval,
       best_utility = utility;
       best_idx = cand_idx;
     }
-    evaluated++;
+    num_evaluated++;
     // Only an exact win in every scenario can end the search early.
-    if (best_utility == 1.0 || evaluated == finalists) {
+    if (best_utility == 1.0 || num_evaluated == num_finalists) {
       return best_idx;
     }
   }
-  // Partial selection sort for the remaining finalist slots. A score
-  // below 1 on the screen rules out an exact 1 on the full set.
-  for (int rank = 0; rank < finalists - evaluated; rank++) {
-    int best_at = rank;
-    for (int at = rank + 1; at < pending; at++) {
-      const double value = screened[order[at]];
-      const double best = screened[order[best_at]];
-      if (value > best || (value == best && order[at] < order[best_at])) {
-        best_at = at;
+  // Fill the remaining slots by screen score, breaking ties by candidate
+  // index. Only the unselected suffix of order is read on the next pass.
+  for (int slot_idx = 0; slot_idx < num_finalists - num_evaluated; slot_idx++) {
+    int best_pending_idx = slot_idx;
+    for (int pending_idx = slot_idx + 1; pending_idx < pending_count;
+         pending_idx++) {
+      const double value = screened[order[pending_idx]];
+      const double best = screened[order[best_pending_idx]];
+      if (value > best ||
+          (value == best && order[pending_idx] < order[best_pending_idx])) {
+        best_pending_idx = pending_idx;
       }
     }
-    const int cand_idx = order[best_at];
-    order[best_at] = order[rank];
+    const int cand_idx = order[best_pending_idx];
+    order[best_pending_idx] = order[slot_idx];
     const double utility = rlamc_pre_endgame_value(
         worker, eval, game, move_list_get_move(worker->peg_list, cand_idx));
     if (utility > best_utility) {
