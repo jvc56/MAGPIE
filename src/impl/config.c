@@ -6192,14 +6192,13 @@ static ValidatedMoves *config_parse_peg_move_list(const Config *config,
     return NULL;
   }
   validated_moves_sort_exchange_tiles(vms);
-  // Exchange validation (is_exchange_allowed) checks the *raw* bag (>=
-  // RACK_SIZE tiles), not the PEG-effective bag_size computed here and in
-  // peg_solve: with an unknown opponent rack the raw bag is effective + 7, so
-  // an exchange can validate at any effective bag size, including the normal
-  // 1..PEG_MAX_BAG range. peg_solve does not filter only_moves by move type
-  // outside its bag-emptying-guarantee exception, so a parsed exchange flows
-  // through to the candidate set unchecked even though it never empties the
-  // bag; that predates this PR's relaxed-bag change.
+  // Exchange validation (is_exchange_allowed) counts the game's bag plus the
+  // opponent's rack against 2 * RACK_SIZE, as move generation does, so the
+  // tiles of an unknown opponent rack, counted in the bag, do not let an
+  // exchange validate. With a full mover rack a parsed exchange validates only
+  // when the PEG-effective bag holds at least RACK_SIZE tiles, outside the
+  // normal 1..PEG_MAX_BAG range; there peg_solve's bag-emptying-guarantee
+  // check rejects it, since an exchange leaves the whole bag.
   const int num_moves = validated_moves_get_number_of_moves(vms);
   const Move **moves = malloc_or_die((size_t)num_moves * sizeof(Move *));
   for (int i = 0; i < num_moves; i++) {

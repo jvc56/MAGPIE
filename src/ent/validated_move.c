@@ -51,8 +51,13 @@ int get_letter_coords(const char c) {
   return c - 'a';
 }
 
-bool is_exchange_allowed(const Bag *bag) {
-  return bag_get_letters(bag) >= RACK_SIZE;
+// The game's bag also holds the tiles of a rack that is not known, so the
+// opponent's missing tiles are counted in it. Mirror move generation: the
+// exchange is allowed when the bag and the opponent's rack hold enough tiles
+// for both players to have a full rack and leave RACK_SIZE in the real bag.
+static bool is_exchange_allowed(const Bag *bag, const Rack *opponent_rack) {
+  return bag_get_letters(bag) + rack_get_total_letters(opponent_rack) >=
+         RACK_SIZE * 2;
 }
 
 void validate_coordinates(const Board *board, Move *move,
@@ -318,7 +323,9 @@ void validate_split_move(const StringSplitter *split_move, const Game *game,
   if (strings_iequal(move_type_or_coords, UCGI_PASS_MOVE)) {
     move_set_as_pass(vm->move);
   } else if (strings_iequal(move_type_or_coords, UCGI_EXCHANGE_MOVE)) {
-    if (!is_exchange_allowed(bag)) {
+    const Rack *opponent_rack =
+        player_get_rack(game_get_player(game, 1 - player_index));
+    if (!is_exchange_allowed(bag, opponent_rack)) {
       error_stack_push(
           error_stack, ERROR_STATUS_MOVE_VALIDATION_EXCHANGE_INSUFFICIENT_TILES,
           get_formatted_string(
