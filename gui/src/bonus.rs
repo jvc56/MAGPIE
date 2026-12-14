@@ -182,9 +182,7 @@ impl AppState {
     /// challenge bonus: a play of tiles, outside a game against MAGPIE (whose
     /// challenges happen live).
     pub fn can_mark_bonus(&self, mv: &Move) -> bool {
-        mv.kind == MoveKind::Place
-            && self.play.read().is_none()
-            && !self.is_challenged_off(&mv.ucgi)
+        mv.kind == MoveKind::Place && self.session().is_none() && !self.is_challenged_off(&mv.ucgi)
     }
 
     /// What the plays of the turn shown are simmed with: the challenge
@@ -261,12 +259,18 @@ impl AppState {
     /// on the play selected. In the history (the panel clicked last) that
     /// is the play shown; otherwise the play selected alone in Moves, to
     /// commit with its bonuses.
+    /// Under double challenge, + marks the play in Moves as challenged (its
+    /// challenger loses their turn) and − unmarks it.
     pub fn step_selected_bonus(self, up: bool) {
         let step = self.challenge_bonus_points();
-        if step == 0 {
+        let double = self.challenge_rule() == magpie_client::types::ChallengeRule::Double;
+        if step == 0 && !double {
             return;
         }
         if *self.text_panel.peek() == crate::layout::PanelId::History {
+            if step == 0 {
+                return;
+            }
             let Some(record) = self.record.read().clone() else {
                 return;
             };
@@ -304,7 +308,9 @@ impl AppState {
             return;
         }
         let count = self.bonus_count(&choice.mv.ucgi);
-        let count = if up {
+        let count = if double {
+            u32::from(up)
+        } else if up {
             count + 1
         } else {
             count.saturating_sub(1)
@@ -312,10 +318,11 @@ impl AppState {
         self.set_bonus_count(&choice.mv.ucgi, count);
     }
 
-    /// The bonus the move about to be committed gets, in points, if it was
-    /// marked (by the engine's notation, or as the move is written); the
+    /// How many challenges the move about to be committed was marked with
+    /// (by the engine's notation, or as the move is written): bonuses, or
+    /// under double challenge, one for the challenger's lost turn. The
     /// marks go with the commit.
-    pub(crate) fn take_commit_bonus(mut self, mv: &str) -> Option<u32> {
+    pub(crate) fn take_commit_marks(mut self, mv: &str) -> Option<u32> {
         let marked = std::mem::take(&mut *self.commit_bonus.write());
         let choices = self.choices.read();
         let count = marked.iter().find_map(|(ucgi, count)| {
@@ -325,7 +332,7 @@ impl AppState {
                 });
             hit.then_some(*count)
         })?;
-        Some(count * self.challenge_bonus_points())
+        (count > 0).then_some(count)
     }
 
     /// The challenge rule of the game shown: its lexicon's, as the settings
@@ -369,7 +376,7 @@ impl AppState {
     /// marking it records that pass. The turn shown stays the same.
     pub fn set_lost_turn(mut self, index: usize, lost: bool) {
         // Analyze game goes on with the game edited (game_analysis.rs).
-        if self.play.read().is_some() || *self.busy.read() || *self.thinking.read() {
+        if self.session().is_some() || *self.busy.read() || *self.thinking.read() {
             return;
         }
         let Some(engine) = self.engine() else { return };
@@ -427,11 +434,55 @@ impl AppState {
         });
     }
 
+    /// Records the turn lost to a challenge that waited for the
+    /// challenger's rack (`pending_lost_turn`), now typed at that turn: a
+    /// pass with the lost-turn mark. Returns whether it did.
+    pub fn record_pending_lost_turn(mut self) -> bool {
+        let Some((gcg, end)) = self.pending_lost_turn.peek().clone() else {
+            return false;
+        };
+        let Some(record) = self.record.read().clone() else {
+            return false;
+        };
+        if record.gcg != gcg || record.event_count() != end {
+            self.pending_lost_turn.set(None);
+            return false;
+        }
+        let rack = self.rack.read().clone();
+        if *self.cursor.read() != end || rack.is_empty() {
+            return false;
+        }
+        let Some(engine) = self.engine() else {
+            return false;
+        };
+        self.pending_lost_turn.set(None);
+        self.stop_analysis();
+        self.busy.set(true);
+        spawn_forever(async move {
+            let action = GameAction::Commit {
+                at: end,
+                rack,
+                mv: "pass".into(),
+                note: LOST_TURN.into(),
+            };
+            match engine.apply(&record, &action).await {
+                Ok(update) => {
+                    let at = update.record.event_count();
+                    self.set_record(update.record, at);
+                    self.focus_rack_box();
+                }
+                Err(error) => self.report(format!("The lost turn wasn't recorded: {error}")),
+            }
+            self.busy.set(false);
+        });
+        true
+    }
+
     /// Sets the challenge bonus of the play at `index` to `points`, or
     /// takes its bonus off (`None`). The turn shown stays the same.
     pub fn set_challenge_bonus(mut self, index: usize, points: Option<u32>) {
         // Analyze game goes on with the game edited (game_analysis.rs).
-        if self.play.read().is_some() || *self.busy.read() || *self.thinking.read() {
+        if self.session().is_some() || *self.busy.read() || *self.thinking.read() {
             return;
         }
         let Some(engine) = self.engine() else { return };

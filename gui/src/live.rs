@@ -246,7 +246,7 @@ pub fn LiveChip() -> Element {
     let cursor = *state.cursor.read();
     let ahead = end.saturating_sub(cursor);
     let label = if status.failed {
-        "Live: trouble".to_string()
+        "Live: error".to_string()
     } else if status.ended {
         "Game over".to_string()
     } else {
@@ -290,7 +290,7 @@ pub fn FollowWooglesDialog() -> Element {
     rsx! {
         h2 { "Follow a Woogles game" }
         if !crate::platform::FOLLOW_WOOGLES {
-            p { "Following woogles.io games needs the desktop app: Woogles lets only an app, not a page on another site, watch its games." }
+            p { "Following woogles.io games is only available on the desktop app." }
         } else {
             p { class: "muted small",
                 "The board follows the game as it is played. Go back to look at a turn, and the game carries on without moving the board."

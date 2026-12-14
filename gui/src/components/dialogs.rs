@@ -49,7 +49,7 @@ pub fn ChallengeRuleSelect(lexicon: String) -> Element {
 
 /// What the challenge rule in effect for new games in `lexicon` does: the
 /// one picked, else the lexicon's own. Shown under the rule's select.
-pub fn challenge_rule_note(settings: &crate::state::Settings, lexicon: &str) -> &'static str {
+pub fn challenge_rule_note(settings: &crate::state::Settings, lexicon: &str) -> String {
     let rule = if settings.challenge_rule_chosen
         && CHALLENGE_RULES
             .iter()
@@ -62,29 +62,31 @@ pub fn challenge_rule_note(settings: &crate::state::Settings, lexicon: &str) -> 
     CHALLENGE_RULES
         .iter()
         .find(|(known, _, _, _)| *known == rule)
-        .map_or("", |(_, _, _, about)| about)
+        .map_or(String::new(), |(_, _, _, about)| {
+            about.replace("{lexicon}", lexicon)
+        })
 }
 
 /// The challenge rules, as the New game dialog offers them: the rule, its
-/// value, its name, and what it does.
+/// value, its name, and what it does (`{lexicon}` the game's lexicon).
 const CHALLENGE_RULES: [(ChallengeRule, &str, &str, &str); 3] = [
     (
         ChallengeRule::Void,
         "void",
         "Void",
-        "Phonies can't be played.",
+        "Words not in {lexicon} can't be played.",
     ),
     (
         ChallengeRule::Single,
         "single",
         "Challenge bonus",
-        "A phony comes off; a valid play stands, with the challenge bonus.",
+        "A play forming a word not in {lexicon} comes off; a valid play stands, with the challenge bonus.",
     ),
     (
         ChallengeRule::Double,
         "double",
         "Double challenge",
-        "The loser of a challenge loses a turn.",
+        "A play forming a word not in {lexicon} comes off; a valid play stands, and the challenger loses their turn. Challenging a play that ends the game costs no turn.",
     ),
 ];
 
@@ -102,6 +104,19 @@ fn seat_value(seat: Seat) -> &'static str {
         Seat::Second => "second",
         Seat::Random => "random",
     }
+}
+
+/// Gives the focus back, as a dialog closes, to what had it before the
+/// dialog opened (assets/shortcuts.js keeps it), unless the dialog's
+/// choice put it somewhere already.
+#[component]
+fn DialogFocusReturn() -> Element {
+    use_drop(|| {
+        document::eval(
+            "(function restore(tries) { if (document.querySelector('.dialog')) { if (tries < 10) requestAnimationFrame(() => restore(tries + 1)); return; } const before = window.magpieFocusBefore; const lost = !document.activeElement || document.activeElement === document.body; if (before && before.isConnected && lost) before.focus({preventScroll: true}); })(0);",
+        );
+    });
+    rsx! {}
 }
 
 #[component]
@@ -138,6 +153,7 @@ pub fn Dialogs() -> Element {
                     let _ = element.data().set_focus(true).await;
                 },
                 onclick: move |event| event.stop_propagation(),
+                DialogFocusReturn {}
                 match dialog {
                     Dialog::NewGame => rsx! { NewGameDialog {} },
                     Dialog::OpenGcg => rsx! { OpenGcgDialog {} },
@@ -159,7 +175,7 @@ pub fn Dialogs() -> Element {
     }
 }
 
-/// Help ▸ Reset MAGPIE…: which of its data to put back as it came, each
+/// Game ▸ Reset…: which of its data to put back as it came, each
 /// ticked, then Reset, which asks once more.
 #[component]
 fn ResetDialog() -> Element {
@@ -193,9 +209,9 @@ fn ResetDialog() -> Element {
     };
     rsx! {
         h2 { "Reset MAGPIE" }
-        p { "Put back as they came:" }
+        p { "Restore to defaults:" }
         div { class: "reset-rows",
-            {row("Settings", "Every setting to its default, the layout, colors and shortcuts too.", picked.settings, |choice, on| choice.settings = on)}
+            {row("Settings", "Every setting restored to default, including the layout, colors, and shortcuts.", picked.settings, |choice, on| choice.settings = on)}
             {row("Games and tabs", "Close every game and tab, leaving a new game. Games saved to files stay.", picked.games, |choice, on| choice.games = on)}
             {row("Analyses", "Forget the analyses kept for turns, and the reports of games not saved to a file. Reports beside GCG files stay.", picked.analyses, |choice, on| choice.analyses = on)}
             if !web {
@@ -203,7 +219,7 @@ fn ResetDialog() -> Element {
             }
         }
         if *sure.read() {
-            p { class: "notice", "This can't be undone. Reset what is ticked?" }
+            p { class: "notice", "This can't be undone. Reset what is selected?" }
         }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), "Cancel" }
@@ -267,7 +283,7 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
     let open_count = open_games.count();
     rsx! {
         h2 { "Analyze games" }
-        p { "Each game opens in a tab, several under a summary of them all, and its report goes beside its GCG. A game analyzed before with these settings isn't analyzed again." }
+        p { "Each game opens in a tab, several games open under a summary tab, and a game report is saved next to its GCG. A game that was already analyzed with these settings isn't analyzed again." }
         label {
             class: if *dragging.read() { "drop-zone dragging" } else { "drop-zone" },
             ondragover: move |event| {
@@ -297,7 +313,7 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
                 path { d: "M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" }
             }
             span { class: "drop-title",
-                if *dragging.read() { "Drop to pick them" } else { "Drop GCG files or a folder here" }
+                if *dragging.read() { "Drop to select them" } else { "Drop GCG files or a folder here" }
             }
             span { class: "muted small", "or click to choose games" }
         }
@@ -306,7 +322,7 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
             r#type: "button",
             class: if open_tabs { "open-games picked" } else { "open-games" },
             disabled: open_count == 0,
-            title: "Analyze the game of every tab open, as it is there, saved or not",
+            title: "Analyze the game of every open tab",
             onclick: move |_| {
                 folder.set(String::new());
                 player.set(None);
@@ -352,7 +368,7 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
         }
         if count > 0 {
             fieldset { class: "folder-players",
-                legend { "Whose moves, in {count} {games}" }
+                legend { "Select the moves to analyze in {count} {games}" }
                 label {
                     input {
                         r#type: "radio",
@@ -480,28 +496,28 @@ fn PhonyDialog(phony: crate::state::PhonyCommit) -> Element {
         [first @ .., last] => format!("{} and {last}", first.join(", ")),
         [] => String::new(),
     };
-    let (heading, which) = if phony.words.len() == 1 {
-        (format!("{words} is a phony"), "which isn't")
+    let (heading, them) = if phony.words.len() == 1 {
+        (format!("{words} is not in {lexicon}"), "it")
     } else {
-        (format!("{words} are phonies"), "which aren't")
+        (format!("{words} are not in {lexicon}"), "them")
     };
     let listing = phony.listing.is_some();
     let (stayed_title, off_title) = if listing {
         (
-            "List the play as it stands: unchallenged, or challenged and kept",
-            "List the play as challenged off: it acts as a pass, except the opponent saw its tiles",
+            "This play stayed on the board",
+            "List the play as challenged off: it acts as a pass, except the opponent knows the played tiles",
         )
     } else {
         (
-            "Commit the play as it stands: unchallenged, or challenged and kept",
-            "Commit the play, then take it back as challenged off: the player keeps the tiles and loses the turn",
+            "This play stayed on the board",
+            "Commit the play, then take it back as challenged off: the player keeps the tiles and loses their turn",
         )
     };
     let stayed = phony.clone();
     let off = phony.clone();
     rsx! {
         h2 { "{heading}" }
-        p { "{phony.text} forms {words}, {which} in {lexicon}. Was it challenged off, or did it stay on the board?" }
+        p { "{phony.text} forms {them}. Was it challenged off, or did it stay on the board?" }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), "Cancel" }
             button {
@@ -562,7 +578,7 @@ fn NewGameDialog() -> Element {
         let name = current.players[0].trim();
         (
             crate::state::same_player_names(if name.is_empty() { "You" } else { name }, "MAGPIE"),
-            "MAGPIE is the computer's name: pick another for yourself.",
+            "MAGPIE is the computer's name: select another for yourself.",
         )
     } else {
         (
@@ -923,7 +939,7 @@ fn ShareDialog() -> Element {
         div { class: "share-formats",
             span { class: "muted small", "Copy as" }
             button {
-                title: "The position as CGP text; who played each tile isn't part of it",
+                title: "The position as CGP text",
                 disabled: !has_game,
                 onclick: move |_| {
                     let Some(mut position) = state.position() else { return };
@@ -1008,7 +1024,7 @@ fn ShortcutsDialog() -> Element {
     rsx! {
         h2 { "Keyboard shortcuts" }
         p { class: "muted small",
-            "Cmd works for Ctrl on a Mac. Click a key to give the shortcut another: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the one it has."
+            "Cmd works for Ctrl on a Mac. Click a key to add another key to the shortcut: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the current key."
         }
         table { class: "shortcuts",
             tbody {
@@ -1152,7 +1168,7 @@ fn AboutDialog() -> Element {
                 a { href: "{REPO_URL}", target: "_blank", rel: "noopener", "MAGPIE on GitHub" }
             }
             li {
-                a { href: "{README_URL}", target: "_blank", rel: "noopener", "README: how to use the app" }
+                a { href: "{README_URL}", target: "_blank", rel: "noopener", "README" }
             }
         }
         div { class: "actions",

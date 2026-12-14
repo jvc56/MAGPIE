@@ -70,7 +70,8 @@ scroll when even the least size doesn't fit. Unseen tiles show as says how: the 
 out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
 the tiles seen greyed out. The rack has four buttons either side: Start,
 Back, Shuffle and Return tiles, then Type the rack, Random rack, Forward
-and End. With its panel right over or under the board, the rack is
+and End. In a game against MAGPIE the rack is the one dealt, and neither
+types nor draws another. With its panel right over or under the board, the rack is
 centered on the board's squares, not their row numbers, sliding off their
 middle only when the panel has no room to
 center it; anywhere else it is centered in its panel. The rack and its
@@ -84,8 +85,9 @@ shortcuts, Quackle's where it has one, and sets them: a key's button takes
 the next key pressed (with Ctrl or Alt, or an F key; Backspace for none),
 a key two shortcuts share is flagged, and Default puts one or all back.
 Every default key is a Ctrl key (⌘ on a Mac), keeping Quackle's: Ctrl+M
-runs a sim, Ctrl+E an endgame or, with 1 to 4 tiles in the bag, a PEG
-solve, and Ctrl+L an inference, each going to its tab as clicking it does
+runs a sim, Ctrl+E an endgame or, with 1 to 7 tiles in the bag, a PEG
+solve (with 5 to 7, over the plays that leave at most 1 tile in the bag, as
+the command line's peg does), and Ctrl+L an inference, each going to its tab as clicking it does
 (↓ then goes to the first play); while that analysis runs, its key pauses
 or resumes it, and with Shift (Ctrl+Shift+M, Ctrl+Shift+E, Ctrl+Shift+L)
 starts it anew. Ctrl+Y adds +5 to the challenge bonus of the play selected
@@ -96,7 +98,7 @@ asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
 Infer, Threats and Endgame or PEG tabs; Ctrl+, opens Settings and Ctrl+/
 the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
-loads the game in a new tab. Help ▸ Reset MAGPIE… puts back as they came whichever of these
+loads the game in a new tab. Game ▸ Reset… puts back as they came whichever of these
 are ticked: the settings, the games and tabs (leaving a new game; games
 saved to files stay), the analyses kept (reports beside GCG files stay) and,
 on desktop, the downloaded lexica; it asks again before it does. Help ▸
@@ -141,7 +143,7 @@ has run since the app started: Analyze game or the turn's own, or a report
 of the game's analysis, below, beside its file). Moves are
 graded on Macondo's scale, against the best move found, as the command
 line's `analyze -mistakes true` grades them: optimal under 0.25% win lost
-(unmarked), ?! a small mistake (up to 3%), ? a medium one (up to 7%) and
+(✓), ?! a small mistake (up to 3%), ? a medium one (up to 7%) and
 ?? a large one (more). With more than 7 tiles in the bag and the best move
 under 0.5% or over 99.5% to win, equity lost grades instead (under 1 point
 optimal, then up to 15 and 30 points). In an endgame a move that loses the
@@ -155,7 +157,7 @@ when the move played was no bingo at all is a missed bingo, with a purple
 MB after its mark. Pointing at a mark says what was lost
 and the best move. Once Analyze game has graded the game (or a report of
 it was read), in the history's foot, under their column, each player
-has their accuracy (the mean win % kept a turn), how many of each mark
+has how many of each mark
 their moves have, their missed bingos (MB), and their mistake index (0.2 a small mistake, 0.5 a
 medium one, 1 a large one), and under those, what their moves lost in all, as the command line's
 `analyze` reports it: W% lost, Eq lost, and Adj eq lost (equity lost, or
@@ -182,7 +184,7 @@ turn). Game ▸ New game in new tab… (Ctrl+Shift+N) and Open GCG in new tab…
 end; Ctrl+W closes the tab shown (asking first when its game has changes not
 saved), and Ctrl+Tab and Ctrl+Shift+Tab go through them. Two tabs of the same players
 are told apart by their files' names, or failing that by a number. Tabs shrink as
-there are more of them, then the strip's ⌄ lists every tab. Going to
+there are more of them, then the strip's ⌄ lists the tabs with no room. Going to
 another tab pauses a running sim, which Continue carries on on return; any
 other analysis stops, keeping what it found. Analyze game goes on in its
 own tab. The tabs come back when the app starts again, each game imported
@@ -199,16 +201,15 @@ each tab's game as it is there, saved or not (a game against MAGPIE still
 being played, and a game with no moves, are left out), and lists the players the games name, with
 how many games each is in: Both analyzes both players of each game; a name
 analyzes that player's moves only, skipping the games they aren't in. One
-game opens in a tab of its own; several open in tabs grouped under the
-run's Summary tab. Each game's report goes beside its GCG, and a game whose
+game opens in a tab of its own; several open in a run's chip in the tab
+strip: its Σ Summary tab, a menu of its games (each with the win % it lost, or
+how it stands), and the one of its games shown, inside the chip. Each game's report goes beside its GCG, and a game whose
 report was made with the same settings isn't analyzed again. The game being
 analyzed is shown as its turn comes, unless you have gone to a tab outside
 the run, and the history's bar says which turn and game it is at, with Stop
 folder, which ends the whole run; Stop in the Engine panel ends only the
 turn's search.
-The Summary tab follows the run: each player's games, turns, accuracy (the
-share of their graded turns that weren't mistakes) and a bar for it game by
-game, what they lost a turn, their mistakes by size, their mistake index
+The Summary tab follows the run: each player's games, turns, what they lost a turn, their mistakes by size, their mistake index
 a game and their missed bingos; a row per game; and the biggest mistakes, worst first. A game's row
 opens its tab, and a mistake's opens the game at that turn, at its
 analysis. Copy as text and Copy as CSV copy the summary; Stop stops the run,
@@ -241,8 +242,8 @@ then 100 from 43 tiles, or with 300 then 100 (or 100 at both) from 50
 tiles, move to it; Add a stage adds one), ranked in the # column, with the Move box and Add Move
 at its foot: Add Move, or Enter in the Move box or after putting a play on
 the board, puts the move in the list (at its rank, if the list didn't have
-it) and selects it; only Ctrl+Enter commits it. A phony can be added
-too: a dialog names the phonies it forms and asks, once for the play and
+it) and selects it; only Ctrl+Enter commits it. A play forming words not
+in the lexicon can be added too: a dialog names those words and asks, once for the play and
 turn, whether it was challenged off or stayed. One that stayed is a move
 like any other, marked `*`; one challenged off is listed below the pass,
 tagged "off", with no score and the pass's equity, and sims as a pass whose
@@ -268,7 +269,8 @@ one play selected, right-clicking it opens a menu headed by Challenge bonus,
 with (the − and + keys do the same on the play). With
 the bag empty, Endgame takes Sim's place and solves the endgame over just
 the plays selected; with 1 to 4 tiles in the bag, PEG beside Sim solves the
-pre-endgame over just them.
+pre-endgame over just them, and with 5 to 7, over just them when each
+leaves 4 or fewer in the bag.
 The Sim tab's plays are the move list's, simmed: its bar's Sim to button
 sims the plays selected on to the iterations a play Settings ▸ Simulation
 ▸ Sim selected plays to says (10,000), taking them in turn; when one of
@@ -333,7 +335,12 @@ other choice. A bonus of 0 leaves plays without one. Under double challenge ther
 (✗ turn) marks the turn after it as lost to challenging it, a pass with
 Macondo's `#note #unsuccessful-challenge` in the GCG, shown in the history
 as "lost turn"; recording it takes the rack typed for that turn (or the
-one recorded there), so type the rack before recording the lost turn. The
+one recorded there), so type the rack before recording the lost turn. In
+Moves, the play's right-click menu has Challenged: the challenger loses
+their turn in place of the bonus (+ and − mark and unmark it too), and
+committing a play so marked records that pass right after it. A play that
+goes out ends the game, so challenging it costs no turn: no pass is
+recorded, and its chip isn't offered. The
 Notes panel, under the unseen tiles, keeps a note on
 the move at the cursor (or the last move) in the game's GCG, saved as it is
 typed. A play and its withdrawal or challenge bonus, two lines in the GCG,
@@ -411,9 +418,10 @@ laid over the square's own color at 75% (premium squares stay filled
 under it at first, a shade apart, unless set to go plain and unlabelled
 under it), and a shown bonus label stays as it is, in black or white to
 read on it. Ply says which turn after the
-play (1, the reply), and Bingos counts only bingos. Its settings pick the
+play (1, the reply), and Bingos only counts only the bingos played at
+that ply, not every move. Its settings pick the
 ramp's two colors (Settings ▸ Appearance ▸ Colors has them too) and give
-the hottest square's share of the rollouts. The Infer tab's Letters kept table gives each letter the chance it was kept, the chance for a random draw, and a Diff column, the chance kept less a
+the hottest square's share of the rollouts at that ply. The Infer tab's Letters kept table gives each letter the chance it was kept, the chance for a random draw, and a Diff column, the chance kept less a
 random draw's, and its headings sort it by their column; choosing the
 column sorted by turns its order around. The Threats tab lists the
 opponent's highest-scoring plays from the tiles the player to move can't
@@ -430,7 +438,10 @@ Session ▸ Compatible graphics draws it in software instead, as through
 XWayland, for a card that shows it wrongly (on from the next start, and
 always with NVIDIA's own driver). The rack's tiles can be dragged into another order,
 or moved with Ctrl+← and Ctrl+→ (⌘ on a Mac). Ctrl+J shuffles them and Ctrl+K sorts them,
-and the order lasts from turn to turn, with new tiles at the end. Settings ▸
+in the order Settings ▸ Appearance ▸ Rack order gives (alphabetical at
+first; or vowels, or consonants, first, each alphabetical), with blanks
+last or first as Blanks on the rack says. A new rack shows in that order;
+one shuffled, sorted or dragged keeps its order until the rack changes. Settings ▸
 Appearance sets how empty premium squares look (filled with their bonuses'
 colors at first; filled but plain, as the other squares, and unlabelled
 while the heat map shows; or always plain) and whether they
@@ -447,17 +458,18 @@ the player to move; marks who played each tile; and tints the score box of the p
 to move. Each has Default, and Default colors puts them all back. The
 unseen tiles list the letters in order, then the blanks (or the blanks
 first, with Blanks first in the unseen tiles), in a font of your choice. A finished game lights the winner's score box, with Winner
-in its corner, and dims the loser's, with Lost by and the spread there (a
-tie lights both).
+on a tab hanging from its top band, and dims the loser's, with Lost by and
+the spread there (a tie lights both).
 
 On desktop, Game ▸ Follow Woogles game… follows a woogles.io game, from its
 link or from the lobby's list (the highest combined rating first), turn by turn. The Live chip at the left of the status bar
 shows it, offers the new turns when you have gone back, and × stops it.
 Game ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
 it on, for streams; an Annotating chip at the left of the status bar says
-so, and opens these settings. While it is on, the game is saved as game.gcg in the
+so, and opens these settings. While it is on, the files below are written in the
 output folder each time a move is committed, or, with Publish on: Each
-save, each time it is saved, with the scores, unseen tiles and their
+save, each time the game is saved (where you save it; no other GCG is
+written): the scores, unseen tiles and their
 count, the last play with its definition (from the game's lexicon's
 definitions, from its Defs badge in Lexicons), the blanks, the players'
 statistics and a picture of the board (board.png at first; a name ending

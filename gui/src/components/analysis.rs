@@ -54,19 +54,44 @@ pub fn EnginePanel() -> Element {
         .into_iter()
         .filter(|tab| *tab != EngineTab::Solve || solve_offered)
         .collect();
+    // While MAGPIE chooses its move, its own tab, first and shown, until
+    // another tab is chosen for this move.
+    let mut left_magpie = use_signal(|| None::<f64>);
+    let magpie = state.magpie_thinking.read().clone();
+    let magpie_shown = magpie
+        .as_ref()
+        .is_some_and(|thinking| *left_magpie.read() != Some(thinking.started_ms));
+    let magpie_started = magpie.as_ref().map(|thinking| thinking.started_ms);
     rsx! {
         div { class: "subtabs", role: "tablist", "aria-label": "Analyses",
+            if let Some(started) = magpie_started {
+                button {
+                    id: "subtab-Magpie",
+                    role: "tab",
+                    class: if magpie_shown { "subtab magpie active" } else { "subtab magpie" },
+                    "aria-selected": magpie_shown,
+                    title: "What MAGPIE is doing to choose its move",
+                    onclick: move |_| {
+                        if *left_magpie.peek() == Some(started) {
+                            left_magpie.set(None);
+                        }
+                    },
+                    "MAGPIE"
+                    span { class: "running-dot magpie-dot", title: "Thinking", "aria-label": "thinking" }
+                }
+            }
             for tab in offered.iter().copied() {
                 button {
                     key: "{tab:?}",
                     id: "subtab-{tab:?}",
                     role: "tab",
-                    class: if shown == tab { "subtab active" } else { "subtab" },
-                    "aria-selected": shown == tab,
+                    class: if shown == tab && !magpie_shown { "subtab active" } else { "subtab" },
+                    "aria-selected": shown == tab && !magpie_shown,
                     // A click keeps the keyboard on the titles, for ← and →
                     // (↓ goes on to the plays), as the tab shortcuts do
                     // (open_tab).
                     onclick: move |_| {
+                        left_magpie.set(magpie_started);
                         state.show_tab(tab);
                         document::eval(&format!(
                             "requestAnimationFrame(() => document.getElementById('subtab-{tab:?}')?.focus({{preventScroll: true}}));"
@@ -117,16 +142,115 @@ pub fn EnginePanel() -> Element {
                 }
             }
         }
-        div { class: "analysis-results", role: "tabpanel",
-            ActionBar { tab: shown }
-            ChoicesPanel { tab: shown }
-        }
-        TabSettings { tab: shown }
-        // The move typed, and Commit, under the moves.
-        if shown == EngineTab::Moves {
-            div { class: "tab-move", MoveBox {} }
+        if let (Some(thinking), true) = (magpie, magpie_shown) {
+            div { class: "analysis-results", role: "tabpanel",
+                MagpieThinking { thinking }
+            }
+        } else {
+            div { class: "analysis-results", role: "tabpanel",
+                ActionBar { tab: shown }
+                ChoicesPanel { tab: shown }
+            }
+            TabSettings { tab: shown }
+            // The move typed, and Commit, under the moves.
+            if shown == EngineTab::Moves {
+                div { class: "tab-move", MoveBox {} }
+            }
         }
     }
+}
+
+/// The MAGPIE tab: the search MAGPIE runs for its move, its settings, its
+/// time against its budget, and what it runs later in the game.
+#[component]
+fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
+    use crate::state::AnalysisKind;
+    let tiles = |count: u32| {
+        if count == 1 {
+            "1 tile".to_string()
+        } else {
+            format!("{count} tiles")
+        }
+    };
+    let heading = match thinking.kind {
+        AnalysisKind::Endgame => "Solving the endgame".to_string(),
+        AnalysisKind::Peg => match thinking.bag {
+            Some(bag) => format!("Solving the pre-endgame, {} in the bag", tiles(bag)),
+            None => "Solving the pre-endgame".to_string(),
+        },
+        _ => format!("Simming its {} best plays", thinking.plays),
+    };
+    let mut chips: Vec<String> = Vec::new();
+    match thinking.kind {
+        AnalysisKind::Endgame | AnalysisKind::Peg => {
+            if let Some((done, total)) = thinking.solved {
+                chips.push(format!("{done} of {total} plays solved"));
+            }
+            chips.push(match thinking.depth {
+                Some(depth) => format!("depth {depth}"),
+                None => "searching".to_string(),
+            });
+        }
+        _ => {
+            chips.push(format!("{} plies", thinking.plies));
+            chips.push("no inference".to_string());
+            chips.push(format!(
+                "{} iterations",
+                group_thousands(thinking.iterations)
+            ));
+        }
+    }
+    let later = match thinking.kind {
+        AnalysisKind::Endgame => None,
+        AnalysisKind::Peg => Some(format!(
+            "Later: with the bag empty, it solves the endgame, in up to {}s.",
+            thinking.solve_budget
+        )),
+        _ => Some(format!(
+            "Later: with 1 to 4 tiles in the bag, it solves the pre-endgame, and with none, the endgame, each in up to {}s.",
+            thinking.solve_budget
+        )),
+    };
+    let percent = thinking.share() * 100.0;
+    rsx! {
+        div { class: "magpie-thinking", "aria-live": "off",
+            h3 { "{heading}" }
+            div { class: "magpie-chips",
+                for (index, chip) in chips.into_iter().enumerate() {
+                    span { key: "{index}", class: "chip", "{chip}" }
+                }
+            }
+            div {
+                class: "magpie-bar",
+                role: "progressbar",
+                "aria-label": "MAGPIE's time",
+                "aria-valuemin": "0",
+                "aria-valuemax": "{thinking.budget}",
+                "aria-valuenow": "{thinking.elapsed:.0}",
+                span { style: "width: {percent:.1}%;" }
+            }
+            div { class: "magpie-time",
+                span { class: "mono", "{thinking.elapsed:.1}s" }
+                span { "of up to {thinking.budget}s · then it plays its best play" }
+            }
+            if let Some(later) = later {
+                p { class: "muted", "{later}" }
+            }
+        }
+    }
+}
+
+/// 1840 as "1,840".
+fn group_thousands(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 /// A tab's name, as its title says it.
@@ -155,8 +279,11 @@ fn ActionBar(tab: EngineTab) -> Element {
     });
     let note = match tab {
         _ if over.is_some() => None,
-        EngineTab::Solve if has_rack && bag.is_some_and(|tiles| tiles > 4) => Some(
-            "The PEG solver needs 1 to 4 tiles in the bag (with 5 to 7, only over picked plays that each leave 4 or fewer), and the endgame solver an empty bag.",
+        EngineTab::Solve if has_rack && bag.is_some_and(|tiles| tiles > crate::game_analysis::PEG_MAX_SOLVE_BAG) => Some(
+            "The PEG solver needs 1 to 7 tiles in the bag, and the endgame solver needs an empty bag.",
+        ),
+        EngineTab::Solve if has_rack && bag.is_some_and(|tiles| tiles > crate::game_analysis::PEG_MAX_BAG) => Some(
+            "With 5 to 7 tiles in the bag, the PEG solver solves the plays that leave at most 1 tile in it, as the command line's peg does. To solve other plays that leave 4 or fewer, select them in Moves or Sim and choose Solve.",
         ),
         _ => None,
     };
@@ -183,7 +310,7 @@ fn ActionBar(tab: EngineTab) -> Element {
     let idle_reason = if quiet {
         None
     } else if !has_rack && matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve) {
-        Some("No rack yet: type or draw one to see its plays.")
+        Some("No rack yet.")
     } else if tab == EngineTab::Infer && *state.cursor.read() == 0 {
         Some("Nothing to infer yet: there is no play before this turn.")
     } else if running.is_none() && *state.thinking.read() {
@@ -205,9 +332,9 @@ fn ActionBar(tab: EngineTab) -> Element {
             (
                 other,
                 format!(
-                    "{} is running, so {} waits: it starts here when that ends.",
-                    tab_name(&state, other),
-                    tab_name(&state, tab)
+                    "{} waits while {} is running.",
+                    tab_name(&state, tab),
+                    tab_name(&state, other)
                 ),
             )
         });
@@ -215,7 +342,7 @@ fn ActionBar(tab: EngineTab) -> Element {
         if review_waits {
             div { class: "action-bar tab-waiting", role: "status",
                 span { class: "muted",
-                    "Analyze game is running, so {tab_name(&state, tab)} can't run until it ends."
+                    "{tab_name(&state, tab)} waits while Analyze game is running."
                 }
                 if let Some(other) = review_tab {
                     button {

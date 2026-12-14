@@ -442,9 +442,14 @@ pub fn Board() -> Element {
             };
             let mut square = square;
             if let Some(Some(square_heat)) = heat.get(row * dim + col) {
-                let what = if heat_view.bingo { "bingos" } else { "moves" };
+                let what = if heat_view.bingo {
+                    "a bingo"
+                } else {
+                    "the move"
+                };
                 square.label.push_str(&format!(
-                    ", {what} put a tile here in {:.0}% of the rollouts",
+                    ", {what} at ply {} put a tile here in {:.0}% of the rollouts",
+                    heat_view.ply + 1,
                     square_heat.share * 100.0
                 ));
             }
@@ -471,6 +476,7 @@ pub fn Board() -> Element {
                     Key::Character(text) => text,
                     Key::Escape => "Escape".into(),
                     Key::Backspace => "Backspace".into(),
+                    Key::ArrowDown if !event.modifiers().shift() => "ArrowDown".into(),
                     // Shift+Enter commits (assets/shortcuts.js).
                     Key::Enter if !event.modifiers().shift() => "Enter".into(),
                     _ => return,

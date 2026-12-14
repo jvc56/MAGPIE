@@ -12,17 +12,12 @@ use dioxus::prelude::*;
 /// How many of the run's biggest mistakes the summary lists.
 const BIGGEST_MISTAKES: usize = 12;
 
-/// The grades an accurate turn has: no mistake.
-const ACCURATE: [&str; 3] = ["brilliant", "great", "optimal"];
-
 /// One player's part of one game.
 #[derive(Clone, Debug, PartialEq)]
 struct PlayerGame {
     game: usize,
     name: String,
     turns: usize,
-    graded: usize,
-    accurate: usize,
     wpl: f64,
     eql: f64,
     aeql: f64,
@@ -31,13 +26,6 @@ struct PlayerGame {
     large: usize,
     mi: f64,
     missed_bingos: usize,
-}
-
-impl PlayerGame {
-    /// The share of its graded turns without a mistake, in percent.
-    fn accuracy(&self) -> Option<f64> {
-        (self.graded > 0).then(|| 100.0 * self.accurate as f64 / self.graded as f64)
-    }
 }
 
 /// A player's totals over the run.
@@ -63,10 +51,32 @@ impl PlayerTotals {
         }
     }
 
-    fn accuracy(&self) -> Option<f64> {
-        let graded: usize = self.games.iter().map(|game| game.graded).sum();
-        let accurate: usize = self.games.iter().map(|game| game.accurate).sum();
-        (graded > 0).then(|| 100.0 * accurate as f64 / graded as f64)
+    fn per_game(&self, part: impl Fn(&PlayerGame) -> f64) -> f64 {
+        self.sum(part) / self.games.len().max(1) as f64
+    }
+
+    /// `part` a turn, or a game, as `per` asks.
+    fn per(&self, per: Per, part: impl Fn(&PlayerGame) -> f64) -> f64 {
+        match per {
+            Per::Turn => self.per_turn(part),
+            Per::Game => self.per_game(part),
+        }
+    }
+}
+
+/// What the Players table's losses are averaged over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Per {
+    Turn,
+    Game,
+}
+
+impl Per {
+    fn name(self) -> &'static str {
+        match self {
+            Per::Turn => "turn",
+            Per::Game => "game",
+        }
     }
 }
 
@@ -82,11 +92,6 @@ fn player_games(game: usize, players: &[String; 2], report: &AnalysisReport) -> 
                 .iter()
                 .filter(|turn| turn.player == totals.player)
                 .collect();
-            let graded = turns.iter().filter(|turn| turn.grade != "none").count();
-            let accurate = turns
-                .iter()
-                .filter(|turn| ACCURATE.contains(&turn.grade.as_str()))
-                .count();
             let name = if players[totals.player].is_empty() {
                 report.players[totals.player].clone()
             } else {
@@ -96,8 +101,6 @@ fn player_games(game: usize, players: &[String; 2], report: &AnalysisReport) -> 
                 game,
                 name,
                 turns: totals.turns,
-                graded,
-                accurate,
                 wpl: totals.wpl,
                 eql: totals.eql,
                 aeql: totals.aeql,
@@ -111,6 +114,20 @@ fn player_games(game: usize, players: &[String; 2], report: &AnalysisReport) -> 
             }
         })
         .collect()
+}
+
+/// The win % a game of a run lost: `player`'s, or both players'
+/// analyzed together. None until it has a report.
+pub(crate) fn game_win_lost(
+    game: &crate::folder_run::RunGame,
+    player: Option<&str>,
+) -> Option<f64> {
+    let report = game.report.as_ref()?;
+    let parts: Vec<PlayerGame> = player_games(0, &game.players, report)
+        .into_iter()
+        .filter(|part| player.is_none_or(|name| part.name == name))
+        .collect();
+    (!parts.is_empty()).then(|| parts.iter().map(|part| part.wpl).sum())
 }
 
 /// The run's players' totals, most games first; only the run's player
@@ -198,23 +215,27 @@ fn state_text(state: &RunGameState) -> String {
     }
 }
 
-fn percent(value: Option<f64>) -> String {
-    value.map_or_else(|| "–".into(), |value| format!("{value:.0}%"))
-}
-
 /// The summary as plain text, columns aligned with spaces.
 fn summary_text(run: &FolderRun) -> String {
-    let mut text = format!("Analysis of {}\n\n", run.folder);
-    text.push_str("Player                Games  Turns  Accuracy  W% lost/turn  Eq lost/turn  Mistakes (S/M/L)  Missed bingos\n");
+    let mut text = format!("Analysis of {}\n", run.folder);
+    if let Some(seconds) = run.seconds {
+        text.push_str(&format!(
+            "Took {}\n",
+            crate::folder_run::duration_text(seconds)
+        ));
+    }
+    text.push('\n');
+    text.push_str("Player                Games  Turns  W% lost/turn  Eq lost/turn  W% lost/game  Eq lost/game  Mistakes (S/M/L)  Missed bingos\n");
     for player in players_totals(run) {
         text.push_str(&format!(
-            "{:<20}  {:>5}  {:>5}  {:>8}  {:>12.2}  {:>12.2}  {:<16}  {}\n",
+            "{:<20}  {:>5}  {:>5}  {:>12.2}  {:>12.2}  {:>12.2}  {:>12.2}  {:<16}  {}\n",
             player.name,
             player.games.len(),
             player.turns(),
-            percent(player.accuracy()),
             player.per_turn(|game| game.wpl),
             player.per_turn(|game| game.eql),
+            player.per_game(|game| game.wpl),
+            player.per_game(|game| game.eql),
             format!(
                 "{}/{}/{}",
                 player.sum(|game| game.small as f64),
@@ -233,17 +254,14 @@ fn summary_text(run: &FolderRun) -> String {
             .unwrap_or_default();
         let detail: Vec<String> = parts
             .iter()
-            .map(|part| {
-                format!(
-                    "{} {} accuracy, {:.1}% win lost",
-                    part.name,
-                    percent(part.accuracy()),
-                    part.wpl
-                )
-            })
+            .map(|part| format!("{} {:.1}% win lost", part.name, part.wpl))
             .collect();
+        let took = game
+            .seconds
+            .map(|seconds| format!(" ({})", crate::folder_run::duration_text(seconds)))
+            .unwrap_or_default();
         text.push_str(&format!(
-            "{}  {}  {}\n",
+            "{}  {}{took}  {}\n",
             game.name,
             state_text(&game.state),
             detail.join("; ")
@@ -279,7 +297,7 @@ fn csv_field(field: &str) -> String {
 /// The summary as CSV: a row for each player of each game.
 fn summary_csv(run: &FolderRun) -> String {
     let mut csv = String::from(
-        "game,player,turns,accuracy,win_pct_lost,equity_lost,adjusted_equity_lost,small,medium,large,mistake_index,missed_bingos\n",
+        "game,player,turns,win_pct_lost,equity_lost,adjusted_equity_lost,small,medium,large,mistake_index,missed_bingos\n",
     );
     for (index, game) in run.games.iter().enumerate() {
         let Some(report) = &game.report else { continue };
@@ -288,12 +306,10 @@ fn summary_csv(run: &FolderRun) -> String {
                 continue;
             }
             csv.push_str(&format!(
-                "{},{},{},{},{:.2},{:.2},{:.2},{},{},{},{:.2},{}\n",
+                "{},{},{},{:.2},{:.2},{:.2},{},{},{},{:.2},{}\n",
                 csv_field(&game.name),
                 csv_field(&part.name),
                 part.turns,
-                part.accuracy()
-                    .map_or_else(String::new, |value| format!("{value:.1}")),
                 part.wpl,
                 part.eql,
                 part.aeql,
@@ -314,46 +330,6 @@ pub fn shown_run(state: &AppState) -> Option<crate::game_tabs::RunId> {
     match tabs.get(tabs.shown).map(|tab| &tab.kind) {
         Some(TabKind::Summary(run)) => Some(*run),
         _ => None,
-    }
-}
-
-/// A player's accuracy game by game, a bar each, in run order.
-#[component]
-fn AccuracyBars(games: Vec<(String, Option<f64>)>) -> Element {
-    const WIDTH: f64 = 8.0;
-    const GAP: f64 = 3.0;
-    const HEIGHT: f64 = 28.0;
-    let width = (games.len() as f64 * (WIDTH + GAP)).max(WIDTH);
-    rsx! {
-        svg {
-            class: "accuracy-bars",
-            width: "{width}",
-            height: "{HEIGHT}",
-            view_box: "0 0 {width} {HEIGHT}",
-            role: "img",
-            "aria-label": "Accuracy game by game",
-            for (index, (name, accuracy)) in games.into_iter().enumerate() {
-                {
-                    let value = accuracy.unwrap_or(0.0);
-                    let height = (HEIGHT * value / 100.0).max(1.0);
-                    let x = index as f64 * (WIDTH + GAP);
-                    let y = HEIGHT - height;
-                    let label = format!("{name}: {}", percent(accuracy));
-                    rsx! {
-                        rect {
-                            key: "{index}",
-                            x: "{x}",
-                            y: "{y}",
-                            width: "{WIDTH}",
-                            height: "{height}",
-                            rx: "1.5",
-                            class: if accuracy.is_some() { "bar" } else { "bar empty" },
-                            title { "{label}" }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -402,10 +378,19 @@ pub fn SummaryView() -> Element {
             _ => format!("{finished} of {total} games done"),
         }
     } else if run.stopped || finished < total {
-        format!("Stopped after {finished} of {total} games. Analyze the folder again to carry on.")
+        format!("Stopped after {finished} of {total} games. Analyze the folder again to continue.")
     } else {
-        format!("All {total} games done.")
+        match run.seconds {
+            Some(seconds) => format!(
+                "All {total} games done in {}.",
+                crate::folder_run::duration_text(seconds)
+            ),
+            None => format!("All {total} games done."),
+        }
     };
+    let mut per = use_signal(|| Per::Turn);
+    let per_now = *per.read();
+    let per_name = per_now.name();
     let whose = run.player.clone().map_or_else(
         || "both players of each game".to_string(),
         |name| format!("{name}'s moves"),
@@ -414,7 +399,6 @@ pub fn SummaryView() -> Element {
     let mistakes = biggest_mistakes(&run);
     let text = summary_text(&run);
     let csv = summary_csv(&run);
-    let game_names: Vec<String> = run.games.iter().map(|game| game.name.clone()).collect();
     rsx! {
         main { class: "summary-view", "aria-label": "Summary of {folder}",
             header { class: "summary-head",
@@ -456,7 +440,25 @@ pub fn SummaryView() -> Element {
                 progress { class: "summary-progress", max: "{total}", value: "{finished}" }
             }
             section { class: "summary-section",
-                h3 { "Players" }
+                div { class: "summary-section-head",
+                    h3 { "Players" }
+                    div { class: "segmented", role: "group", "aria-label": "Losses averaged over",
+                        for (choice, label, about) in [
+                            (Per::Turn, "Per turn", "Each loss averaged over the player's turns"),
+                            (Per::Game, "Per game", "Each loss and mistake count averaged over the player's games"),
+                        ] {
+                            button {
+                                key: "{label}",
+                                r#type: "button",
+                                class: if per_now == choice { "active" } else { "" },
+                                "aria-pressed": per_now == choice,
+                                title: "{about}",
+                                onclick: move |_| per.set(choice),
+                                "{label}"
+                            }
+                        }
+                    }
+                }
                 if players.is_empty() {
                     p { class: "muted", "No game is analyzed yet." }
                 } else {
@@ -466,45 +468,51 @@ pub fn SummaryView() -> Element {
                                 th { "Player" }
                                 th { class: "number", "Games" }
                                 th { class: "number", "Turns" }
-                                th { class: "number", title: "The turns without a mistake", "Accuracy" }
-                                th { "Game by game" }
-                                th { class: "number", "W% lost / turn" }
-                                th { class: "number", "Eq lost / turn" }
-                                th { class: "number", "Adj eq lost / turn" }
-                                th { class: "number", title: "Small, medium and large mistakes", "Mistakes" }
+                                th { class: "number", "W% lost / {per_name}" }
+                                th { class: "number", "Eq lost / {per_name}" }
+                                th { class: "number", "Adj eq lost / {per_name}" }
+                                th { class: "number", title: "Small, medium and large mistakes", if per_now == Per::Game { "Mistakes / game" } else { "Mistakes" } }
                                 th { class: "number", title: "Mistake index per game", "MI / game" }
-                                th { class: "number", title: "Turns where the best move was a bingo and they played none", "Missed bingos" }
+                                th { class: "number", title: "Turns where the best move was a bingo and no bingo was played", if per_now == Per::Game { "Missed bingos / game" } else { "Missed bingos" } }
                             }
                         }
                         tbody {
                             for player in players {
                                 {
                                     let games = player.games.len();
-                                    let bars: Vec<(String, Option<f64>)> = player
-                                        .games
-                                        .iter()
-                                        .map(|game| (game_names[game.game].clone(), game.accuracy()))
-                                        .collect();
-                                    let mistakes = format!(
-                                        "{}/{}/{}",
-                                        player.sum(|game| game.small as f64),
-                                        player.sum(|game| game.medium as f64),
-                                        player.sum(|game| game.large as f64)
-                                    );
-                                    let mi = player.sum(|game| game.mi) / games.max(1) as f64;
+                                    let mistakes = match per_now {
+                                        Per::Turn => format!(
+                                            "{}/{}/{}",
+                                            player.sum(|game| game.small as f64),
+                                            player.sum(|game| game.medium as f64),
+                                            player.sum(|game| game.large as f64)
+                                        ),
+                                        Per::Game => format!(
+                                            "{:.1}/{:.1}/{:.1}",
+                                            player.per_game(|game| game.small as f64),
+                                            player.per_game(|game| game.medium as f64),
+                                            player.per_game(|game| game.large as f64)
+                                        ),
+                                    };
+                                    let mi = player.per_game(|game| game.mi);
+                                    let missed = match per_now {
+                                        Per::Turn => format!("{}", player.sum(|game| game.missed_bingos as f64)),
+                                        Per::Game => format!("{:.1}", player.per_game(|game| game.missed_bingos as f64)),
+                                    };
+                                    let wpl = player.per(per_now, |game| game.wpl);
+                                    let eql = player.per(per_now, |game| game.eql);
+                                    let aeql = player.per(per_now, |game| game.aeql);
                                     rsx! {
                                         tr { key: "{player.name}",
                                             td { "{player.name}" }
                                             td { class: "number", "{games}" }
                                             td { class: "number", "{player.turns()}" }
-                                            td { class: "number", "{percent(player.accuracy())}" }
-                                            td { AccuracyBars { games: bars } }
-                                            td { class: "number", "{player.per_turn(|game| game.wpl):.2}" }
-                                            td { class: "number", "{player.per_turn(|game| game.eql):.2}" }
-                                            td { class: "number", "{player.per_turn(|game| game.aeql):.2}" }
+                                            td { class: "number", "{wpl:.2}" }
+                                            td { class: "number", "{eql:.2}" }
+                                            td { class: "number", "{aeql:.2}" }
                                             td { class: "number", "{mistakes}" }
                                             td { class: "number", "{mi:.2}" }
-                                            td { class: "number", "{player.sum(|game| game.missed_bingos as f64)}" }
+                                            td { class: "number", "{missed}" }
                                         }
                                     }
                                 }
@@ -521,10 +529,10 @@ pub fn SummaryView() -> Element {
                             th { class: "number", "#" }
                             th { "Game" }
                             th { "Players" }
-                            th { "Accuracy" }
                             th { class: "number", "W% lost" }
                             th { class: "number", "Mistakes" }
                             th { "State" }
+                            th { class: "number", title: "How long this run took to analyze the game", "Time" }
                         }
                     }
                     tbody {
@@ -540,10 +548,6 @@ pub fn SummaryView() -> Element {
                                 } else {
                                     format!("{} – {}", game.players[0], game.players[1])
                                 };
-                                let accuracy: Vec<String> = parts
-                                    .iter()
-                                    .map(|part| format!("{} {}", part.name, percent(part.accuracy())))
-                                    .collect();
                                 let lost: Vec<String> = parts.iter().map(|part| format!("{:.1}", part.wpl)).collect();
                                 let mistakes: Vec<String> = parts
                                     .iter()
@@ -568,10 +572,12 @@ pub fn SummaryView() -> Element {
                                         td { class: "number", "{index + 1}" }
                                         td { "{game.name}" }
                                         td { "{players}" }
-                                        td { "{accuracy.join(\" · \")}" }
                                         td { class: "number", "{lost.join(\" · \")}" }
                                         td { class: "number", "{mistakes.join(\" · \")}" }
                                         td { class: state_class, "{state_text(&game.state)}" }
+                                        td { class: "number muted",
+                                            {game.seconds.map(crate::folder_run::duration_text).unwrap_or_default()}
+                                        }
                                     }
                                 }
                             }
@@ -683,6 +689,7 @@ mod tests {
             tab: None,
             open: false,
             state: RunGameState::Done,
+            seconds: None,
             report: Some(AnalysisReport {
                 version: 1,
                 players: [players[0].into(), players[1].into()],
@@ -718,17 +725,17 @@ mod tests {
             running: false,
             stopped: false,
             closed: false,
+            started_ms: 0.0,
+            seconds: None,
         }
     }
 
     #[test]
-    fn a_players_totals_gather_their_games_and_accuracy() {
+    fn a_players_totals_gather_their_games() {
         let players = players_totals(&run(None));
         assert_eq!(players[0].name, "Josh");
         assert_eq!(players[0].games.len(), 2);
-        // Josh: optimal, small, great: two of three without a mistake.
-        assert_eq!(players[0].accuracy().map(|value| value.round()), Some(67.0));
-        assert_eq!(players[0].games[0].accuracy(), Some(50.0));
+        assert_eq!(players[0].turns(), 3);
         let only = players_totals(&run(Some("Josh")));
         assert_eq!(only.len(), 1);
     }
@@ -747,6 +754,6 @@ mod tests {
     fn the_csv_has_a_row_for_each_player_of_each_game() {
         let csv = summary_csv(&run(None));
         assert_eq!(csv.lines().count(), 5);
-        assert!(csv.contains("Josh-Cresta.gcg,Cresta,1,0.0,9.00"));
+        assert!(csv.contains("Josh-Cresta.gcg,Cresta,1,9.00"));
     }
 }

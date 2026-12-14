@@ -68,7 +68,7 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
             // downloaded one can be chosen.
             label {
                 class: "lexicon-name-cell",
-                title: if default { format!("{name} is the default lexicon: new games use it, and games and positions that don't name one") } else if row.ready { format!("Make {name} the default lexicon, for new games and for games and positions that don't name one") } else { "Download it to make it the default".to_string() },
+                title: if default { format!("{name} is the default lexicon for new games and loaded games which don't have a lexicon") } else if row.ready { format!("Make {name} the default lexicon, for new games and loaded games which don't have a lexicon") } else { "Download it to make it the default".to_string() },
                 input {
                     r#type: "radio",
                     name: "default-lexicon",
@@ -131,7 +131,7 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                         button {
                             class: "lexicon-badge stale",
                             disabled: busy,
-                            title: "Its word map is out of date: rebuild it",
+                            title: "Word map is out of date: rebuild it",
                             onclick: {
                                 let name = name.clone();
                                 move |_| state.build_table(name.clone(), false)
@@ -165,7 +165,7 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                         button {
                             class: "lexicon-badge get",
                             disabled: busy,
-                            title: "Build a rack info table: faster analysis. Takes a few minutes and about 1.9 GB of disk.",
+                            title: "Build a rack info table: slightly faster analysis. Takes a few minutes and about 1.9 GB of disk.",
                             onclick: {
                                 let name = name.clone();
                                 move |_| state.build_table(name.clone(), true)
@@ -191,7 +191,7 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                         button {
                             class: "lexicon-badge get",
                             disabled: busy,
-                            title: "Download the opening book ({megabytes(row.book_bytes)}): a sim at the first move then shows results simulated ahead of time",
+                            title: "Download the opening book ({megabytes(row.book_bytes)}): a sim for the first move shows precomputed results instead of running a sim",
                             onclick: {
                                 let name = name.clone();
                                 move |_| state.download_book(name.clone())
@@ -213,7 +213,7 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                     } else {
                         button {
                             class: "lexicon-badge get",
-                            title: "Import definitions: a TSV file with a word and its definition a line, a tab between them. Clicking a played tile then shows the definitions of the words through it.",
+                            title: "Import definitions: a TSV file with a word and its definition a line, with a tab between them. Clicking a played tile then shows the definitions of the words through it.",
                             onclick: {
                                 let name = name.clone();
                                 move |_| import_definitions_file(state, name.clone(), definitions_revision)
@@ -325,7 +325,7 @@ fn DefinitionsChoice(lexicon: String, definitions_revision: Signal<u32>) -> Elem
                     button {
                         class: "lexicon-menu-item",
                         role: "menuitem",
-                        title: "A TSV file with a word and its definition a line, a tab between them",
+                        title: "A TSV file with a word and its definition a line, with a tab between them",
                         onclick: {
                             let lexicon = lexicon.clone();
                             move |_| {
@@ -459,7 +459,7 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
         div { class: "lexicon-menu-slot",
             button {
                 class: "lexicon-menu-button",
-                title: "Its files: their sizes, and deleting them to free the space",
+                title: "File info and management",
                 "aria-label": "{name}'s files",
                 "aria-haspopup": "menu",
                 "aria-expanded": *open.read(),
@@ -549,7 +549,7 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                                 button {
                                     class: "lexicon-menu-item",
                                     role: "menuitem",
-                                    title: "A TSV file with a word and its definition a line, a tab between them, in place of these",
+                                    title: "A TSV file with a word and its definition a line, with a tab between them, in place of these",
                                     onclick: {
                                         let name = name.clone();
                                         move |_| {
@@ -564,7 +564,7 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                         }
                     }
                     if removable_count == 0 {
-                        div { class: "lexicon-menu-item installed", "Nothing to delete: what came with MAGPIE stays" }
+                        div { class: "lexicon-menu-item installed", "Nothing to delete" }
                     } else if removable_count > 1 || downloaded {
                         div { class: "lexicon-menu-rule", role: "separator" }
                         button {
@@ -595,7 +595,7 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                                 if *confirm.read() {
                                     "Click again to delete"
                                 } else if downloaded {
-                                    "Delete {name}, every file of it"
+                                    "Delete {name} (this deletes every file for this lexicon)"
                                 } else {
                                     "Delete all of these"
                                 }
@@ -732,7 +732,7 @@ pub fn LexiconsDialog() -> Element {
             p { class: "default-lexicon muted small",
                 "Default lexicon: "
                 span { class: "strong", "{default_lexicon}" }
-                ". New games use it, and games and positions that don't name a lexicon. To change it, choose the round button by another lexicon's name."
+                ". New games and loaded games which don't have a lexicon will use this lexicon. To change it, choose the round button by another lexicon's name."
             }
         }
         if web {
@@ -770,11 +770,11 @@ pub fn LexiconsDialog() -> Element {
         if !web && (!rack_info_tables || !opening_books) {
             p { class: "muted small",
                 if !rack_info_tables && !opening_books {
-                    "Rack info tables and opening books are used once Settings ▸ Lookup tables turns them on."
+                    "Rack info tables and opening books are used if Settings ▸ Lookup tables turns them on."
                 } else if !rack_info_tables {
-                    "Rack info tables are used once Settings ▸ Lookup tables ▸ Use rack info tables is on."
+                    "Rack info tables are used if Settings ▸ Lookup tables ▸ Use rack info tables is on."
                 } else {
-                    "Opening books are used once Settings ▸ Lookup tables ▸ Use opening books is on."
+                    "Opening books are used if Settings ▸ Lookup tables ▸ Use opening books is on."
                 }
             }
         }
@@ -871,7 +871,7 @@ fn WordListImport(busy: bool) -> Element {
             div { class: "book-import",
                 button {
                     disabled: busy || importing || ready.is_empty(),
-                    title: "Build a lexicon from a word list: a text file with a word a line (anything after a line's first word, like a definition, is left out)",
+                    title: "Build a lexicon from a word list: a text file with one word per line (anything after a line's first word, like a definition, is left out)",
                     onclick: move |_| open.set(true),
                     "Import a word list…"
                 }
@@ -895,7 +895,7 @@ fn WordListImport(busy: bool) -> Element {
                 span { class: "setting-label", "Word list:" }
                 button {
                     r#type: "button",
-                    title: "A text file with a word a line",
+                    title: "A text file with one word per line",
                     onclick: move |_| {
                         spawn(async move {
                             if let Some(path) = crate::platform::annotate::pick_path(false, &["txt", "tsv", "csv"]).await {
@@ -945,7 +945,7 @@ fn WordListImport(busy: bool) -> Element {
                 }
             }
             label { class: "setting-row",
-                span { class: "setting-label", title: "The lexicon whose leaves (what each set of kept tiles is worth) the new one plays with", "Leaves from:" }
+                span { class: "setting-label", title: "The lexicon whose leaves the new lexicon plays with", "Leaves from:" }
                 select {
                     onchange: move |event| leaves.set(event.value()),
                     for option in leaves_options.iter() {

@@ -254,7 +254,7 @@ impl AppState {
             num_plays: moves.len() as u32,
             seed: crate::state::next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
-            inference: Some(settings.sim_infer),
+            inference: Some(self.sim_infers()),
             played: None,
             opponent_rack: self.opponent_rack_override(),
             moves,

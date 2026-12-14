@@ -178,6 +178,11 @@ fn live_game_plays_turns() {
 }
 
 #[test]
+fn live_phony_comes_off() {
+    block_on(suite::live_phony_comes_off(&engine()));
+}
+
+#[test]
 fn share_links_round_trip() {
     let xs = format!("{}/data/xs/english-v1/CSW24.kwg", repo());
     if !std::path::Path::new(&xs).is_file() {

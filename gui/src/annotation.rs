@@ -1,5 +1,5 @@
 //! Annotation mode (desktop): while it is on, each time the game changes,
-//! as it is entered for a broadcast, writes its GCG and the files WatchGCG
+//! as it is entered for a broadcast, writes the files WatchGCG
 //! writes (platform/annotate.rs), byte for byte, so OBS scenes made for
 //! WatchGCG keep working, and a picture of the board. The game is the one
 //! in the app as each move is committed, or as it was last saved. Every

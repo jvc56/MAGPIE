@@ -57,8 +57,10 @@ fn RackBar() -> Element {
     let rack = state.rack.read().clone();
     let cursor = *state.cursor.read();
     let ended = game_over_here(&state);
-    let show_input = !ended && (*typing.read() || rack.is_empty());
-    let letters = state.remaining_rack();
+    // Against MAGPIE the rack is the one dealt: it isn't typed.
+    let dealt = state.session().is_some();
+    let show_input = !ended && !dealt && (*typing.read() || rack.is_empty());
+    let letters = state.rack_shown();
     let held = state.held.read().clone();
     let distribution = state.distribution.read().clone();
     let placed = !state.draft.read().is_empty();
@@ -96,9 +98,13 @@ fn RackBar() -> Element {
                     event.prevent_default();
                     state.step_event(event.key() == Key::ArrowRight);
                 } else if event.key() == Key::ArrowDown && plain {
+                    // Down takes tiles on the board back first, and with
+                    // none there, goes to the plays.
                     event.prevent_default();
                     event.stop_propagation();
-                    to_first_play(state);
+                    if !state.recall_tiles() {
+                        to_first_play(state);
+                    }
                 }
             },
             // Two buttons either side of the rack (Shuffle and Return
@@ -157,7 +163,9 @@ fn RackBar() -> Element {
                     onsubmit: move |event| {
                         event.prevent_default();
                         typing.set(false);
-                        if state.can_act() && !state.engine_busy() {
+                        // The challenger's rack a lost turn waited for
+                        // records it; any other rack generates its moves.
+                        if !state.record_pending_lost_turn() && state.can_act() && !state.engine_busy() {
                             state.generate();
                         }
                         // The box gives way to the tiles: the bar keeps the
@@ -180,7 +188,7 @@ fn RackBar() -> Element {
                             "aria-label": "Rack",
                             autocomplete: "off",
                             spellcheck: "false",
-                            title: "The rack: letters, ? or . for a blank. Enter generates its moves.",
+                            title: "The rack: letters, ? or . for a blank. Enter generates the moves for the rack.",
                             initial_value: "{rack}",
                             onmounted: move |element| async move {
                                 // Opened to type in: the box takes the keys.
@@ -256,8 +264,12 @@ fn RackBar() -> Element {
                     class: "rack",
                     role: "group",
                     "aria-label": "Rack tiles",
-                    title: "Double-click to type the rack",
-                    ondoubleclick: move |_| typing.set(true),
+                    title: if dealt { "" } else { "Double-click to type the rack" },
+                    ondoubleclick: move |_| {
+                        if !dealt {
+                            typing.set(true);
+                        }
+                    },
                     for (index, letter) in letters.iter().enumerate() {
                         {
                             let blank = letter == "?";
@@ -325,10 +337,10 @@ fn RackBar() -> Element {
             div { class: "rack-side rack-right",
                 button {
                     class: "icon-button",
-                    title: "Type the rack",
+                    title: if dealt { "In a game against MAGPIE the rack is the one dealt" } else { "Type the rack" },
                     "aria-label": "Type the rack",
                     "aria-pressed": show_input,
-                    disabled: ended,
+                    disabled: ended || dealt,
                     onclick: move |_| {
                         let open = *typing.read();
                         typing.set(!open);
@@ -417,7 +429,7 @@ pub fn MoveBox() -> Element {
                 "aria-label": "Move",
                 autocomplete: "off",
                 spellcheck: "false",
-                title: "A move: position and word (8D RETAINS), \"exch\" and tiles, or \"pass\". Enter adds it to the list; Ctrl+Enter commits it.",
+                title: "Position and word (8D RETAINS), exchange and tiles (ex ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it.",
                 value: "{move_text}",
                 disabled: ended,
                 oninput: move |event| {

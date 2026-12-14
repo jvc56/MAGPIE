@@ -242,6 +242,32 @@ impl AppState {
         letters
     }
 
+    /// The tiles the rack shows: those still to play, and with nothing put
+    /// down, less the tiles of the selected move the board shows, which
+    /// come from the rack as tiles put down do.
+    pub fn rack_shown(&self) -> Vec<String> {
+        let mut letters = self.remaining_rack();
+        if !self.draft.read().is_empty() || !self.rack_known() {
+            return letters;
+        }
+        let Some(choice) = self.selected_choice() else {
+            return letters;
+        };
+        for (_, _, letter) in choice.mv.placed_tiles() {
+            let used = if letter.chars().any(char::is_lowercase) {
+                "?".to_string()
+            } else {
+                letter.to_string()
+            };
+            if let Some(index) = letters.iter().position(|each| {
+                *each == used || magpie_client::types::display_letter(each) == used
+            }) {
+                letters.remove(index);
+            }
+        }
+        letters
+    }
+
     fn square_is_open(&self, row: usize, col: usize) -> bool {
         let Some(position) = self.position() else {
             return false;
@@ -284,6 +310,24 @@ impl AppState {
         self.blank_pending.set(None);
     }
 
+    /// Takes the tiles on the board back to the rack: those put down, or
+    /// with none, the selected move's the board shows. Returns whether
+    /// there were any.
+    pub fn recall_tiles(mut self) -> bool {
+        if !self.draft.read().is_empty() {
+            self.return_tiles();
+            return true;
+        }
+        let previewed = self
+            .selected_choice()
+            .is_some_and(|choice| !choice.mv.placed_tiles().is_empty());
+        if previewed {
+            self.selected.set(None);
+            self.picked.set(Vec::new());
+        }
+        previewed
+    }
+
     /// Takes every tile put down back to the rack, and empties the move
     /// box they filled.
     pub fn return_tiles(self) {
@@ -293,7 +337,12 @@ impl AppState {
 
     /// Types `text` as the rack of the player on turn: a different rack
     /// ends the analysis of the old one, and takes back any tiles put down.
+    /// Against MAGPIE the rack is the one dealt, which the engine plays
+    /// from: it isn't typed.
     pub fn edit_rack(mut self, text: &str) {
+        if self.session().is_some() {
+            return;
+        }
         // `.` is a blank too, as `?`; a multi-character letter (Catalan's
         // QU, NY and L·L) can be typed without its brackets.
         let rack: String = text
@@ -667,12 +716,21 @@ impl AppState {
                 self.skip_typing_square(cursor);
                 true
             }
-            // Enter lists the move put down in Moves; Ctrl+Enter commits
-            // it (assets/shortcuts.js).
+            // Enter lists the move put down in Moves, and again commits
+            // it once listed; Ctrl+Enter commits it (assets/shortcuts.js).
             "Enter" => {
-                self.add_typed_move();
+                let listed = self.draft.read().is_empty()
+                    && self.move_text.read().trim().is_empty()
+                    && self.selected_choice().is_some();
+                if listed {
+                    self.commit();
+                } else {
+                    self.add_typed_move();
+                }
                 true
             }
+            // Down takes the tiles on the board back to the rack.
+            "ArrowDown" => self.recall_tiles(),
             _ => self.type_letter(key),
         }
     }
@@ -741,6 +799,39 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    use crate::play::PlaySession;
+    use crate::state::AppState;
+    use dioxus::prelude::*;
+    use magpie_client::types::ChallengeRule;
+
+    /// Runs `body` with an app state, in a runtime its signals can live in.
+    fn with_state(body: impl FnOnce(AppState)) {
+        let mut dom = VirtualDom::new(|| rsx! {});
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::ROOT, || body(AppState::new()));
+    }
+
+    /// Against MAGPIE the engine plays from the rack it dealt: a rack typed
+    /// in its place had moves listed that it refused ("tiles played 'GRUP'
+    /// are not on the rack").
+    #[test]
+    fn a_rack_dealt_by_magpie_is_not_typed() {
+        with_state(|mut state| {
+            state.rack.set("AEGPRRX".into());
+            state.play.set(Some(PlaySession {
+                human: 0,
+                rule: ChallengeRule::Double,
+            }));
+            state.edit_rack("UGRAUPE");
+            assert_eq!(*state.rack.peek(), "AEGPRRX");
+            assert!(!state.can_draw_rack());
+            // A game not against MAGPIE takes the rack typed.
+            state.play.set(None);
+            state.edit_rack("UGRAUPE");
+            assert_eq!(*state.rack.peek(), "UGRAUPE");
+        });
+    }
+
     #[test]
     fn a_rack_takes_only_tiles_still_unseen() {
         let pool = vec![

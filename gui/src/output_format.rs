@@ -270,7 +270,7 @@ impl AnalysisOutput {
                 key: "iterations",
                 label: "Iterations",
                 default: "",
-                fields: "{iterations}, the play's",
+                fields: "{iterations} for the play",
             },
         ];
         const PEG: &[AnalysisColumn] = &[

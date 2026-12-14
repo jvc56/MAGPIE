@@ -130,7 +130,7 @@ pub fn HeatMapChips() -> Element {
     } else if selected.is_none() {
         None
     } else if map.is_none() {
-        Some("No heat map for this play: sim again to see one.")
+        Some("No heat map for this play: sim again to see the heat map.")
     } else {
         None
     };
@@ -149,7 +149,7 @@ pub fn HeatMapChips() -> Element {
             crate::components::settings::PillToggle {
                 label: "Heat map",
                 on: shown,
-                title: "Mark each square with how often the sim's rollouts after the selected play put a tile there",
+                title: "Mark each square with how often the sim's rollouts after the selected play put a tile there, at one ply",
                 onclick: move |_| {
                     let on = settings.read().show_heat_map;
                     settings.write().show_heat_map = !on;
@@ -191,14 +191,14 @@ pub fn HeatMapChips() -> Element {
                     span { class: "muted small", "Ply" }
                     crate::components::settings::ValueChip {
                         name: "Heat map ply",
-                        title: "The ply after the play the heat map is of: 1, the reply; 2, the player's next turn; and so on, up to the sim's plies",
+                        title: "The ply after the play for the heat map: 1, the reply; 2, the player's next turn; and so on",
                         value: f64::from(ply),
                         unit: ("", ""),
                         min: 1.0,
                         max: 10.0,
                         onset: move |value: f64| settings.write().heat_ply = value as u32,
                     }
-                    label { class: "setting-check", title: "Count only the rollouts' bingos",
+                    label { class: "setting-check", title: "Count only the bingos played at this ply, not every move",
                         input {
                             r#type: "checkbox",
                             checked: view.bingo,
@@ -226,7 +226,7 @@ pub fn HeatMapChips() -> Element {
                         if slot == ColorSlot::HeatLow {
                             span {
                                 class: "heat-legend",
-                                title: "Squares the rollouts seldom put tiles on, to the one they did most",
+                                title: "Squares that the rollouts put tiles on, colored by frequency",
                                 style: "background: linear-gradient(90deg, {ramp});",
                             }
                         }
@@ -248,8 +248,8 @@ pub fn HeatMapChips() -> Element {
                 if let Some(hottest) = hottest {
                     span {
                         class: "muted small",
-                        title: "The share of the rollouts that put a tile on a square",
-                        "The hottest square: {hottest * 100.0:.0}% of rollouts. Squares under {HEAT_FLOOR * 100.0:.0}% of it are left plain."
+                        title: "The share of the rollouts whose move at this ply put a tile on a square",
+                        "The hottest square: {hottest * 100.0:.0}% of rollouts at ply {ply}. Squares under {HEAT_FLOOR * 100.0:.0}% of it are left plain."
                     }
                 }
                 if let Some(note) = note {

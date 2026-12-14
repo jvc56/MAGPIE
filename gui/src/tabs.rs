@@ -199,7 +199,12 @@ impl AppState {
             EngineTab::Moves | EngineTab::Sim => has_rack,
             EngineTab::Infer => at > 0 && self.played_whole_rack().is_none(),
             EngineTab::Threats => true,
-            EngineTab::Solve => has_rack && matches!(self.bag_tiles(), Some(0..=4)),
+            EngineTab::Solve => {
+                has_rack
+                    && self
+                        .bag_tiles()
+                        .is_some_and(|tiles| tiles <= crate::game_analysis::PEG_MAX_SOLVE_BAG)
+            }
         }
     }
 
@@ -229,10 +234,11 @@ impl AppState {
     }
 
     /// Whether the PEG (or Endgame) tab is offered: with an empty bag or 1
-    /// to 4 tiles in it, which its solvers need, or while it holds results
-    /// or a solve runs in it (a PEG over picked plays can run with more).
+    /// to 7 tiles in it, which its solvers take, or while it holds results
+    /// or a solve runs in it.
     pub fn solve_tab_offered(&self) -> bool {
-        matches!(self.bag_tiles(), Some(0..=4))
+        self.bag_tiles()
+            .is_some_and(|tiles| tiles <= crate::game_analysis::PEG_MAX_SOLVE_BAG)
             || *self.running_tab.read() == Some(EngineTab::Solve)
             || !self.tab_choices(EngineTab::Solve).is_empty()
     }

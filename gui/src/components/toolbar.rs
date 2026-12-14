@@ -120,6 +120,7 @@ pub fn TopBar() -> Element {
             show(Dialog::Settings(SettingsSection::Annotation)),
         ));
     }
+    game_items.push(item("Reset…", String::new(), true, show(Dialog::Reset)));
     if !crate::platform::WEB {
         game_items.push(item(
             "Quit",
@@ -128,15 +129,12 @@ pub fn TopBar() -> Element {
             Callback::new(|()| crate::platform::quit()),
         ));
     }
-    let help_items = vec![
-        item(
-            "Keyboard shortcuts",
-            String::new(),
-            true,
-            show(Dialog::Shortcuts),
-        ),
-        item("Reset MAGPIE…", String::new(), true, show(Dialog::Reset)),
-    ];
+    let help_items = vec![item(
+        "Keyboard shortcuts",
+        String::new(),
+        true,
+        show(Dialog::Shortcuts),
+    )];
     let mut help_items = help_items;
     if !crate::platform::WEB {
         help_items.push(item(

@@ -502,7 +502,7 @@ pub fn DefinitionsPopover(shown: ShownDefinitions, flip: bool, low: bool) -> Ele
                     if let Some(definition) = entry.definition.clone() {
                         span { class: "definition-text", " {definition}" }
                     } else {
-                        span { class: "definition-text muted", " Not in {shown.lexicon}'s definitions." }
+                        span { class: "definition-text muted", " not in {shown.lexicon}'s definitions." }
                     }
                 }
             }

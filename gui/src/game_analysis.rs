@@ -51,8 +51,12 @@ const SPREAD_MEDIUM: i32 = 15;
 /// (!!), in points.
 const GREAT_GAP: f64 = 10.0;
 const BRILLIANT_GAP: f64 = 20.0;
-/// The most tiles in the bag the pre-endgame solver takes.
+/// The most tiles in the bag the pre-endgame solver takes over every
+/// play.
 pub const PEG_MAX_BAG: u32 = 4;
+/// The most tiles in the bag it takes at all: up to a rack's worth, it
+/// solves only the plays that leave few enough (the engine's peg.h).
+pub const PEG_MAX_SOLVE_BAG: u32 = 7;
 
 /// When Analyze game's sims use RLAMC.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,12 +160,6 @@ impl Grade {
         self >= Grade::Small
     }
 
-    /// Whether the history marks it: the mistakes, and the great and
-    /// brilliant plays; an optimal move goes unmarked.
-    pub fn is_marked(self) -> bool {
-        self != Grade::Optimal
-    }
-
     /// Its points in the mistake index: Macondo's 0.2, 0.5 and 1 for a
     /// small, medium and large mistake.
     pub fn mistake_points(self) -> f64 {
@@ -247,7 +245,7 @@ impl TurnGrade {
             } else {
                 format!(", {loss}")
             };
-            return format!("{name}, a missed bingo{loss}. Best was the bingo {best}");
+            return format!("{name}, a missed bingo{loss}. Best was {best}");
         }
         if self.grade <= Grade::Optimal {
             return match self.plain_gap.filter(|_| self.grade < Grade::Optimal) {
@@ -398,6 +396,8 @@ pub struct GameAnalysisQueue {
     pub failed: Vec<usize>,
     /// The game tab it analyzes (game_tabs.rs).
     pub tab: Option<crate::game_tabs::TabId>,
+    /// The players whose moves it analyzes.
+    pub seats: [bool; 2],
 }
 
 impl GameAnalysisQueue {
@@ -592,7 +592,7 @@ impl AppState {
                 num_plays: settings.plays_for(Some(bag)),
                 seed: crate::state::next_seed(self.sim_seed),
                 rack,
-                inference: Some(settings.sim_infer),
+                inference: Some(settings.sim_infer && bag > 0),
                 played,
                 adjustments,
                 time_limit_includes_inference: settings.sim_time_includes_inference,
@@ -613,7 +613,7 @@ impl AppState {
     /// its own position: the turn shown stays, and can change meanwhile.
     /// Each turn's grade shows as it is done.
     pub fn analyze_game(self) {
-        if self.review.read().is_some() || self.session().is_some() || self.engine().is_none() {
+        if self.review.read().is_some() || self.playing_magpie() || self.engine().is_none() {
             return;
         }
         let Some(record) = self.record.read().clone() else {
@@ -631,16 +631,21 @@ impl AppState {
         // It analyzes this tab's game, and goes on while others are shown.
         let tab_id = self.game_tabs.peek().live;
         spawn_forever(async move {
+            let started = crate::platform::now_ms();
             let Some((completed, failed)) = self.review_record(tab_id, record, analyzed).await
             else {
                 return;
             };
+            let took =
+                crate::folder_run::duration_text((crate::platform::now_ms() - started) / 1000.0);
             match (completed, failed) {
                 // Stopped by the user, who needs no note to say so.
                 (false, _) => {}
-                (true, 0) => self.note("Analysis complete: every turn is graded."),
+                (true, 0) => self.note(format!(
+                    "Analysis complete in {took}: every turn is graded."
+                )),
                 (true, failed) => self.warn(format!(
-                    "Analysis complete; {failed} turns could not be analyzed."
+                    "Analysis complete in {took}; {failed} turns could not be analyzed."
                 )),
             }
         });
@@ -761,6 +766,7 @@ impl AppState {
         self.game_analysis.set(GameAnalysisQueue {
             queued: todo.clone(),
             tab: Some(tab_id),
+            seats: analyzed,
             ..GameAnalysisQueue::default()
         });
         {

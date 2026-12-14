@@ -51,9 +51,10 @@ pub fn StatusBar() -> Element {
             progress.done, progress.total
         ));
     }
-    if *state.thinking.read() {
+    let magpie = state.magpie_thinking.read().clone();
+    if magpie.is_none() && *state.thinking.read() {
         parts.push("MAGPIE is thinking…".into());
-    } else if state.human_to_move() {
+    } else if magpie.is_none() && state.human_to_move() {
         parts.push("Your move".into());
     }
     if let Some(running) = state.running_status() {
@@ -91,10 +92,21 @@ pub fn StatusBar() -> Element {
             if watching {
                 button {
                     class: "annotation-chip",
-                    title: "Annotation mode is writing WatchGCG's files as the GCG changes. Open its settings.",
+                    title: "Annotation mode is writing annotation files as the GCG changes. Open its settings.",
                     onclick: move |_| dialog.set(Some(crate::state::Dialog::Settings(crate::state::SettingsSection::Annotation))),
                     span { class: "annotation-dot", "aria-hidden": "true" }
                     "Annotating"
+                }
+            }
+            // MAGPIE's search for its move, in short: the Engine panel's
+            // MAGPIE tab has the whole.
+            if let Some(thinking) = magpie {
+                span { class: "status-magpie", title: "MAGPIE is choosing its move: the Engine panel's MAGPIE tab says more",
+                    span { class: "magpie-dot", "aria-hidden": "true" }
+                    "MAGPIE: {thinking.doing()}, {thinking.elapsed:.1}s of up to {thinking.budget}s"
+                    span { class: "magpie-bar small", "aria-hidden": "true",
+                        span { style: "width: {thinking.share() * 100.0:.1}%;" }
+                    }
                 }
             }
             span { class: "status-text", "{text}" }

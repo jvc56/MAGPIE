@@ -84,8 +84,6 @@ pub struct GameTabs {
     /// The tabs shown, most recent first: the analyses of the first
     /// `Settings::tabs_in_memory` stay in memory (M1).
     pub recent: Vec<TabId>,
-    /// The directory runs whose finished games are folded away.
-    pub folded: Vec<RunId>,
     /// Whether the New game or Open GCG dialog open opens its game in a
     /// new tab.
     pub dialog_new_tab: bool,
@@ -106,7 +104,6 @@ impl Default for GameTabs {
             live: 1,
             next_id: 2,
             recent: vec![1],
-            folded: Vec::new(),
             dialog_new_tab: false,
         }
     }
@@ -131,6 +128,71 @@ impl GameTabs {
     fn touch(&mut self, id: TabId) {
         self.recent.retain(|each| *each != id);
         self.recent.insert(0, id);
+    }
+
+    /// Where a tab opened beside the tab at `at` goes: right after it,
+    /// or after its run's group when it is one of a run's tabs, which a
+    /// new game is not.
+    pub fn after(&self, at: usize) -> usize {
+        let Some(run) = self.tabs.get(at).and_then(|tab| tab.group) else {
+            return (at + 1).min(self.tabs.len());
+        };
+        self.tabs
+            .iter()
+            .rposition(|tab| tab.group == Some(run))
+            .map_or(self.tabs.len(), |last| last + 1)
+    }
+
+    /// Takes tab `id` out of its run's group, after the group's tabs.
+    /// Returns the run it was in.
+    pub fn ungroup(&mut self, id: TabId) -> Option<RunId> {
+        let at = self.tabs.iter().position(|tab| tab.id == id)?;
+        let run = self.tabs[at].group?;
+        let mut tab = self.tabs.remove(at);
+        tab.group = None;
+        let to = self
+            .tabs
+            .iter()
+            .rposition(|each| each.group == Some(run))
+            .map_or(self.tabs.len(), |last| last + 1);
+        self.tabs.insert(to, tab);
+        Some(run)
+    }
+
+    /// Moves tab `id` as `AppState::move_game_tab` says.
+    fn move_tab(&mut self, id: TabId, before: Option<TabId>) {
+        let Some(tab) = self.get(id) else {
+            return;
+        };
+        let moving: Vec<TabId> = match (&tab.kind, tab.group) {
+            (TabKind::Summary(run), _) => self
+                .tabs
+                .iter()
+                .filter(|each| each.id == id || each.group == Some(*run))
+                .map(|each| each.id)
+                .collect(),
+            (_, Some(_)) => return,
+            _ => vec![id],
+        };
+        let before = before.and_then(|before| match self.get(before)?.group {
+            Some(run) => self
+                .tabs
+                .iter()
+                .find(|each| each.group == Some(run))
+                .map(|each| each.id),
+            None => Some(before),
+        });
+        if before.is_some_and(|before| moving.contains(&before)) {
+            return;
+        }
+        let (block, rest): (Vec<GameTab>, Vec<GameTab>) = std::mem::take(&mut self.tabs)
+            .into_iter()
+            .partition(|each| moving.contains(&each.id));
+        self.tabs = rest;
+        let to = before
+            .and_then(|before| self.tabs.iter().position(|each| each.id == before))
+            .unwrap_or(self.tabs.len());
+        self.tabs.splice(to..to, block);
     }
 
     /// How many game tabs there are.
@@ -287,7 +349,7 @@ impl AppState {
         }
     }
 
-    /// Help ▸ Reset MAGPIE…: puts back as they came the data `choice`
+    /// Game ▸ Reset…: puts back as they came the data `choice`
     /// picks, stopping what runs first.
     pub fn reset_data(mut self, choice: crate::state::ResetChoice) {
         if choice.games || choice.analyses {
@@ -328,7 +390,28 @@ impl AppState {
         if choice.downloads {
             self.remove_downloaded_data();
         }
-        self.note("MAGPIE's data you picked is reset.");
+        self.note("The data you selected is reset.");
+    }
+
+    /// Takes the live tab out of its run's group, when another game comes
+    /// into it: the run forgets it, as it is no longer the run's game.
+    pub(crate) fn ungroup_live(mut self) {
+        let live = self.game_tabs.peek().live;
+        let Some(run) = self.game_tabs.write().ungroup(live) else {
+            return;
+        };
+        if let Some(each) = self
+            .folder_runs
+            .write()
+            .iter_mut()
+            .find(|each| each.id == run)
+        {
+            for game in each.games.iter_mut() {
+                if game.tab == Some(live) {
+                    game.tab = None;
+                }
+            }
+        }
     }
 
     /// The live game's signals emptied, for a new tab's game to come.
@@ -472,7 +555,7 @@ impl AppState {
                 .tabs
                 .iter()
                 .position(|tab| tab.id == tabs.shown)
-                .map_or(tabs.tabs.len(), |at| at + 1);
+                .map_or(tabs.tabs.len(), |at| tabs.after(at));
             tabs.tabs.insert(
                 at,
                 GameTab {
@@ -578,7 +661,6 @@ impl AppState {
         tabs.tabs.retain(|tab| tab.id != id);
         tabs.recent.retain(|each| *each != id);
         if let TabKind::Summary(run) = target.kind {
-            tabs.folded.retain(|each| *each != run);
             for tab in tabs.tabs.iter_mut() {
                 if tab.group == Some(run) {
                     tab.group = None;
@@ -636,17 +718,12 @@ impl AppState {
         self.switch_tab(next);
     }
 
-    /// Moves tab `id` to just before tab `before` (or to the end).
+    /// Moves tab `id` to just before tab `before` (or to the end). A
+    /// run's Σ tab moves with its games, a run's game stays in its run,
+    /// and a tab dropped on a run goes before the whole run.
     pub fn move_game_tab(mut self, id: TabId, before: Option<TabId>) {
         let mut tabs = self.game_tabs.write();
-        let Some(at) = tabs.tabs.iter().position(|tab| tab.id == id) else {
-            return;
-        };
-        let tab = tabs.tabs.remove(at);
-        let to = before
-            .and_then(|before| tabs.tabs.iter().position(|each| each.id == before))
-            .unwrap_or(tabs.tabs.len());
-        tabs.tabs.insert(to, tab);
+        tabs.move_tab(id, before);
     }
 
     /// Keeps in memory only the analyses of the tabs used last (M1): the
@@ -895,5 +972,58 @@ mod tests {
         assert_eq!(tabs.neighbor(4, false), Some(9));
         assert_eq!(tabs.neighbor(4, true), Some(3));
         assert_eq!(tabs.neighbor(1, true), Some(2));
+    }
+
+    #[test]
+    fn a_new_tab_beside_a_runs_tab_goes_after_the_run() {
+        let mut tabs = GameTabs::default();
+        let tab = |id, group| GameTab {
+            id,
+            kind: TabKind::Game(None),
+            group,
+            label: String::new(),
+            hover: String::new(),
+            unsaved: false,
+        };
+        tabs.tabs.push(tab(5, Some(7)));
+        tabs.tabs.push(tab(6, Some(7)));
+        tabs.tabs.push(tab(8, None));
+        // Beside tab 1, right after it; beside the run's first, after
+        // the run's last.
+        assert_eq!(tabs.after(0), 1);
+        assert_eq!(tabs.after(1), 3);
+        // Another game in a run's tab takes it out, after the run.
+        assert_eq!(tabs.ungroup(5), Some(7));
+        let order: Vec<TabId> = tabs.tabs.iter().map(|each| each.id).collect();
+        assert_eq!(order, vec![1, 6, 5, 8]);
+        assert_eq!(tabs.get(5).unwrap().group, None);
+        assert_eq!(tabs.ungroup(8), None);
+    }
+
+    #[test]
+    fn a_run_moves_as_one_and_keeps_its_games() {
+        let mut tabs = GameTabs::default();
+        let tab = |id, kind, group| GameTab {
+            id,
+            kind,
+            group,
+            label: String::new(),
+            hover: String::new(),
+            unsaved: false,
+        };
+        tabs.tabs.push(tab(4, TabKind::Summary(7), Some(7)));
+        tabs.tabs.push(tab(5, TabKind::Game(None), Some(7)));
+        tabs.tabs.push(tab(6, TabKind::Game(None), Some(7)));
+        tabs.tabs.push(tab(8, TabKind::Game(None), None));
+        let order = |tabs: &GameTabs| tabs.tabs.iter().map(|each| each.id).collect::<Vec<_>>();
+        // The Σ tab takes its games along.
+        tabs.move_tab(4, None);
+        assert_eq!(order(&tabs), vec![1, 8, 4, 5, 6]);
+        // A tab dropped on a run's game goes before the run.
+        tabs.move_tab(1, Some(6));
+        assert_eq!(order(&tabs), vec![8, 1, 4, 5, 6]);
+        // A run's game stays put.
+        tabs.move_tab(5, None);
+        assert_eq!(order(&tabs), vec![8, 1, 4, 5, 6]);
     }
 }

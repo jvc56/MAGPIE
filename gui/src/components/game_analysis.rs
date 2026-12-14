@@ -55,7 +55,7 @@ pub fn AnalysisBar() -> Element {
     let run = state.running_run_of(state.game_tabs.read().live);
     let elsewhere = state.review.read().is_some() && !here;
     let review_tab = *state.review_tab.read();
-    let playing = state.session().is_some();
+    let playing = state.playing_magpie();
     let has_moves = (0..record.event_count()).any(|at| record.analyzed_move(at).is_some());
     let busy = *state.busy.read() || *state.thinking.read();
     let seconds = settings.read().review_seconds;
@@ -169,7 +169,7 @@ pub fn AnalysisBar() -> Element {
                     class: "link-button",
                     r#type: "button",
                     "aria-haspopup": "dialog",
-                    title: "Analyze game's times, how it grades endgames, RLAMC and mistake sizes",
+                    title: "Analyze time limits, how it grades endgames, RLAMC, and mistake sizes",
                     onclick: move |_| dialog.set(Some(Dialog::Settings(SettingsSection::Analyze))),
                     "Analysis settings"
                 }
@@ -199,12 +199,37 @@ pub fn AnalysisFoot() -> Element {
     // Only a game Analyze game went through, here or in a report kept: the
     // turns a sim of the user's own graded don't make a summary.
     let live = state.game_tabs.read().live;
-    let reviewed =
-        state.game_analysis.read().tab == Some(live) || !state.report_grades.read().is_empty();
+    let analyzing_here = state.game_analysis.read().tab == Some(live);
+    let reviewed = analyzing_here || !state.report_grades.read().is_empty();
     if !reviewed {
         return rsx! {};
     }
-    let turns = state.graded_turns();
+    // Only the players analyzed have a summary: a turn of the other's
+    // graded by a sim of the user's own doesn't make one.
+    let seats = if analyzing_here {
+        state.game_analysis.read().seats
+    } else {
+        let events = state
+            .record
+            .read()
+            .as_ref()
+            .map(|record| record.events())
+            .unwrap_or_default();
+        let mut seats = [false, false];
+        for at in state.report_grades.read().keys() {
+            if let Some(event) = events.get(*at) {
+                if let Some(seat) = seats.get_mut(event.player) {
+                    *seat = true;
+                }
+            }
+        }
+        seats
+    };
+    let turns: Vec<GradedTurn> = state
+        .graded_turns()
+        .into_iter()
+        .filter(|turn| seats.get(turn.player).copied().unwrap_or(false))
+        .collect();
     if turns.is_empty() {
         return rsx! {};
     }
@@ -212,6 +237,7 @@ pub fn AnalysisFoot() -> Element {
         tfoot { class: "analysis-foot",
             tr {
                 td { class: "turn muted small", title: "Analyze game's summary of each player's moves", "Σ" }
+                // A player not analyzed has no turns here: an empty cell.
                 for seat in 0..2 {
                     {
                         let mine: Vec<&GradedTurn> = turns.iter().filter(|turn| turn.player == seat).collect();
@@ -224,9 +250,6 @@ pub fn AnalysisFoot() -> Element {
                         rsx! {
                             td { key: "{seat}", class: "analysis-player",
                                 div { class: "analysis-marks",
-                                    if let Some(accuracy) = summary.accuracy {
-                                        span { class: "strong owner-text-{seat}", title: "Accuracy: the mean win % kept a turn, 100 less the mean win % lost", "{accuracy:.1}%" }
-                                    }
                                     for (grade, count) in summary.counts.iter().copied() {
                                         span { class: "analysis-count", title: "{grade.name()}: {count}",
                                             span { class: "grade-mark {grade.class()}", "{grade.icon()}" }
@@ -234,7 +257,7 @@ pub fn AnalysisFoot() -> Element {
                                         }
                                     }
                                     if summary.missed_bingos > 0 {
-                                        span { class: "analysis-count", title: "Missed bingos: {summary.missed_bingos} turns where the best move was a bingo and they played none",
+                                        span { class: "analysis-count", title: "Missed bingos: {summary.missed_bingos} turns where the best move was a bingo and no bingo was played",
                                             span { class: "missed-bingo-mark", "MB" }
                                             "{summary.missed_bingos}"
                                         }
@@ -249,7 +272,7 @@ pub fn AnalysisFoot() -> Element {
                                             span {
                                                 key: "{label}",
                                                 class: "analysis-loss",
-                                                title: "{about}: {loss.total:.1} in all over {loss.turns} turns, {loss.mean():.2} a turn",
+                                                title: "{about}: {loss.total:.1} in all over {loss.turns} turns, {loss.mean():.2} per turn",
                                                 span { class: "muted", "{label}" }
                                                 span { class: "num", "{loss.total:.1}" }
                                             }
@@ -288,7 +311,6 @@ impl Loss {
 
 /// What the summary says of a player's graded turns.
 struct PlayerSummary {
-    accuracy: Option<f64>,
     /// The marks their moves have, with how many of each, in the order of
     /// `Grade::ALL`.
     counts: Vec<(Grade, usize)>,
@@ -305,7 +327,6 @@ fn player_summary(turns: &[&GradedTurn], sized: bool) -> PlayerSummary {
     let win_lost = Loss::of(turns.iter().map(|turn| turn.grade.win_lost));
     let counts = Grade::ALL
         .into_iter()
-        .filter(|grade| grade.is_marked())
         .map(|grade| {
             let count = turns
                 .iter()
@@ -316,7 +337,6 @@ fn player_summary(turns: &[&GradedTurn], sized: bool) -> PlayerSummary {
         .filter(|(_, count)| *count > 0)
         .collect();
     PlayerSummary {
-        accuracy: win_lost.map(|lost| 100.0 - lost.mean()),
         counts,
         mistake_index: (sized && !turns.is_empty()).then(|| {
             turns
@@ -378,7 +398,6 @@ mod tests {
                 turns: 3
             })
         );
-        assert_eq!(summary.accuracy, Some(98.0));
         assert_eq!(
             summary.equity_lost,
             Some(Loss {

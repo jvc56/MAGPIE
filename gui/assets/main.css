@@ -413,12 +413,80 @@ tr[tabindex]:focus-visible,
   background: color-mix(in srgb, var(--accent) 26%, var(--bg));
 }
 
-.game-tab.grouped {
-  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 60%, transparent);
+/* A directory run as one tinted chip: its Σ tab, the menu of its games,
+   and the one of its games shown, inside the chip. */
+.tab-run {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: min-content;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
-.game-tab.grouped.on {
-  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 60%, transparent), inset 0 -2px 0 var(--accent);
+.tab-run.on {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.tab-run .game-tab {
+  height: 28px;
+}
+
+.tab-run .game-tab.summary {
+  flex: 0 1 auto;
+  min-width: 90px;
+  max-width: 180px;
+  background: none;
+}
+
+.tab-run .game-tab.summary.on {
+  background: var(--bg);
+}
+
+.tab-run .game-tab:not(.summary) {
+  flex: 0 1 150px;
+}
+
+.tab-run-games {
+  flex: none;
+  min-height: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tab-run-games:hover,
+.tab-run-games.open {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+/* Runs open at the bar's end: the list opens leftward from the chip. */
+.tab-run > .run-list {
+  left: auto;
+  right: 0;
+}
+
+.run-list .menu-heading {
+  padding: 6px 10px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.run-list .tab-sigma {
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .game-tab .tab-name {
@@ -447,8 +515,7 @@ tr[tabindex]:focus-visible,
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
-.game-tab .tab-close,
-.game-tab .tab-fold {
+.game-tab .tab-close {
   flex: none;
   min-height: 0;
   width: 20px;
@@ -471,8 +538,7 @@ tr[tabindex]:focus-visible,
   opacity: 1;
 }
 
-.game-tab .tab-close:hover,
-.game-tab .tab-fold:hover {
+.game-tab .tab-close:hover {
   background: var(--panel-hover);
   color: var(--text);
 }
@@ -487,6 +553,10 @@ tr[tabindex]:focus-visible,
   border-radius: 6px;
   background: none;
   color: var(--muted);
+}
+
+.game-tabs .tab-more {
+  white-space: nowrap;
 }
 
 .game-tabs .tab-new {
@@ -506,13 +576,16 @@ tr[tabindex]:focus-visible,
   overflow-y: auto;
 }
 
+/* ⌄ sits at the bar's right end: its list opens leftward. */
+.tab-list-menu > .tab-list {
+  left: auto;
+  right: 0;
+}
+
 .tab-list button.on {
   background: var(--selected);
 }
 
-.tab-list button.grouped span:first-child {
-  padding-left: 14px;
-}
 
 /* A folder run's Summary tab (components/summary.rs), in place of the
    panels, which stay as they were under it. */
@@ -559,6 +632,28 @@ tr[tabindex]:focus-visible,
 
 .summary-section {
   margin-top: 20px;
+}
+
+/* The Players heading, with Per turn / Per game beside it. */
+.summary-section-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.summary-section-head h3 {
+  margin: 0;
+}
+
+.summary-section-head .segmented {
+  padding: 2px;
+}
+
+.summary-section-head .segmented button {
+  min-height: 22px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .summary-section h3 {
@@ -611,18 +706,6 @@ table.summary-table td.state.running {
 table.summary-table td.state.failed {
   color: #cf3b3b;
   white-space: normal;
-}
-
-.accuracy-bars {
-  display: block;
-}
-
-.accuracy-bars .bar {
-  fill: var(--accent);
-}
-
-.accuracy-bars .bar.empty {
-  fill: var(--border);
 }
 
 .folder-path {
@@ -1074,6 +1157,12 @@ body.dock-moving * {
 /* A label and its value are cells of the grid. */
 .setting-row {
   display: contents;
+}
+
+.setting-row .setting-pair {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .setting-row .setting-label {
@@ -4436,16 +4525,39 @@ th button.sort-header:hover {
 }
 
 /* A finished game (components/side.rs): the winner's box lit as the
-   player to move's, "Winner" in its corner, and the loser's faded; a tie
-   lights both. The label is out of the flow, so the box keeps its size. */
+   player to move's, and the loser's faded; a tie lights both. The result
+   hangs as a tab from the box's top band, centered, in the player's color
+   for the winner. It is out of the flow and the box gives it 4 px of its
+   bottom padding, so the box keeps its size and the name is never under
+   it. */
+.scores .card.result,
+.scores .card.lost {
+  padding-top: 16px;
+  padding-bottom: 4px;
+}
+
 .scores .card .result-label {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 0;
+  left: 50%;
+  z-index: 1;
+  transform: translateX(-50%);
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 8px 2px;
+  border-radius: 0 0 6px 6px;
   pointer-events: none;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 12px;
+  background: var(--player);
+  color: color-mix(in srgb, var(--player) 22%, #000000);
+}
+
+.scores .card.lost .result-label {
+  background: var(--border-strong);
   color: var(--text);
 }
 
@@ -4613,6 +4725,11 @@ input[type="color"].heat-end {
     padding-top: 6px;
     padding-bottom: 2px;
     overflow: hidden;
+  }
+
+  .panel-scores.shared .scores .card.result,
+  .panel-scores.shared .scores .card.lost {
+    padding-top: 16px;
   }
 
   .panel-scores.shared .scores button.player-name {
@@ -4933,4 +5050,88 @@ textarea.open-text {
 
 .actions .share-open {
   margin-right: auto;
+}
+
+/* MAGPIE choosing its move (play.rs): the Engine panel's MAGPIE tab
+   (components/analysis.rs) and the short form in the status bar. */
+.magpie-thinking {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.magpie-thinking h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.magpie-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.magpie-chips .chip {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--panel-hover);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.magpie-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--panel-hover);
+  overflow: hidden;
+}
+
+.magpie-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.magpie-bar.small {
+  display: inline-block;
+  width: 90px;
+  height: 4px;
+  vertical-align: middle;
+}
+
+.magpie-time {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.magpie-thinking p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.status-magpie {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.subtab.magpie {
+  flex: none;
+  white-space: nowrap;
+}
+
+.status .magpie-dot,
+.subtab .magpie-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
 }

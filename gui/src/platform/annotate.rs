@@ -5,9 +5,10 @@
 //! - the unseen tiles start from a fixed English bag;
 //! - each `#rack` line's tiles are taken out of the unseen tiles;
 //! - a `--` line takes the previous play's tiles off the board and puts
-//!   them back in the bag;
-//! - a line WatchGCG fails on (a name it doesn't know, a square off the
-//!   board, a letter not in the bag) fails the whole update here too.
+//!   them back in the bag.
+//! Where WatchGCG fails the whole update (a name it doesn't know, a square
+//! off the board, a letter not in the bag), this leaves out only what
+//! can't be read: the tile off the board, the letter, the player's counts.
 
 use regex::Regex;
 use std::collections::HashMap;
@@ -67,34 +68,27 @@ static RACK: LazyLock<Regex> = LazyLock::new(|| pattern(r"^#rack\d\s([\w\?]+)"))
 #[cfg(test)]
 static LEX_SUFFIX: LazyLock<Regex> = LazyLock::new(|| pattern(r"[+#x$]+$"));
 
-/// Why an update failed, as WatchGCG would have failed on it.
-pub type Failure = String;
-
 /// Whether a tile counts as a power tile: its upper case is one of them.
 fn is_power(tile: char) -> bool {
     let upper: String = tile.to_uppercase().collect();
     upper.chars().count() == 1 && POWER_TILES.contains(upper.as_str())
 }
 
-/// A Python list index: negative counts from the end.
-fn py_index(index: i64, len: usize) -> Result<usize, Failure> {
+/// A Python list index: negative counts from the end; `None` outside it.
+fn py_index(index: i64, len: usize) -> Option<usize> {
     let resolved = if index < 0 { index + len as i64 } else { index };
-    if (0..len as i64).contains(&resolved) {
-        Ok(resolved as usize)
-    } else {
-        Err(format!("index {index} out of range"))
-    }
+    (0..len as i64)
+        .contains(&resolved)
+        .then_some(resolved as usize)
 }
 
 /// Python's `int()` of a run of digits.
-fn py_int(text: &str) -> Result<i64, Failure> {
+fn py_int(text: &str) -> Option<i64> {
     let digits = text.trim();
     if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
-        return Err(format!("invalid literal for int(): '{text}'"));
+        return None;
     }
-    digits
-        .parse()
-        .map_err(|_| format!("invalid literal for int(): '{text}'"))
+    digits.parse().ok()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -105,23 +99,24 @@ enum MoveType {
     Pass,
 }
 
-/// Where a position's first square is, and whether it runs across.
-fn square_of(position: &str) -> Result<(i64, i64, bool), Failure> {
+/// Where a position's first square is, and whether it runs across;
+/// `None` for a position that can't be read.
+fn square_of(position: &str) -> Option<(i64, i64, bool)> {
     let chars: Vec<char> = position.chars().collect();
-    let first = *chars.first().ok_or("string index out of range")?;
+    let first = *chars.first()?;
     if first.is_ascii_digit() {
-        let second = *chars.get(1).ok_or("string index out of range")?;
+        let second = *chars.get(1)?;
         let row_end = if second.is_ascii_digit() { 2 } else { 1 };
         let row = py_int(&chars[..row_end].iter().collect::<String>())? - 1;
         let rest = &chars[row_end..];
         if rest.len() != 1 {
-            return Err("ord() expected a character".into());
+            return None;
         }
-        Ok((row, i64::from(u32::from(rest[0])) - i64::from(b'A'), true))
+        Some((row, i64::from(u32::from(rest[0])) - i64::from(b'A'), true))
     } else {
         let col = i64::from(u32::from(first)) - i64::from(b'A');
         let row = py_int(&chars[1..].iter().collect::<String>())? - 1;
-        Ok((row, col, false))
+        Some((row, col, false))
     }
 }
 
@@ -136,14 +131,19 @@ impl Board {
         }
     }
 
-    fn square(&mut self, row: i64, col: i64) -> Result<&mut String, Failure> {
+    /// The square, or `None` off the board.
+    fn square(&mut self, row: i64, col: i64) -> Option<&mut String> {
         let row = py_index(row, BOARD_SIZE)?;
         let col = py_index(col, BOARD_SIZE)?;
-        Ok(&mut self.squares[row][col])
+        Some(&mut self.squares[row][col])
     }
 
-    fn set_tiles(&mut self, position: &str, word: &str, place: bool) -> Result<(), Failure> {
-        let (row, col, across) = square_of(position)?;
+    /// Puts the word's tiles on the board, or takes them off; a tile off
+    /// the board is left out.
+    fn set_tiles(&mut self, position: &str, word: &str, place: bool) {
+        let Some((row, col, across)) = square_of(position) else {
+            return;
+        };
         for (offset, tile) in word.chars().enumerate() {
             if tile == '.' {
                 continue;
@@ -154,23 +154,26 @@ impl Board {
             } else {
                 (row + offset, col)
             };
-            *self.square(at_row, at_col)? = if place {
-                tile.to_string()
-            } else {
-                String::new()
-            };
+            if let Some(square) = self.square(at_row, at_col) {
+                *square = if place {
+                    tile.to_string()
+                } else {
+                    String::new()
+                };
+            }
         }
-        Ok(())
     }
 
     /// The word as played, the tiles played through in parentheses.
-    fn filled_in_word(&mut self, position: &str, word: &str) -> Result<String, Failure> {
-        let (mut row, mut col, across) = square_of(position)?;
+    fn filled_in_word(&mut self, position: &str, word: &str) -> String {
+        let Some((mut row, mut col, across)) = square_of(position) else {
+            return word.to_string();
+        };
         let tiles: Vec<char> = word.chars().collect();
         let mut filled = String::new();
         for (index, &tile) in tiles.iter().enumerate() {
             let shown = if tile == '.' {
-                let through = self.square(row, col)?.clone();
+                let through = self.square(row, col).cloned().unwrap_or_default();
                 if index == 0 {
                     filled.push('(');
                 }
@@ -191,7 +194,7 @@ impl Board {
                 row += 1;
             }
         }
-        Ok(filled)
+        filled
     }
 }
 
@@ -200,20 +203,23 @@ struct Bag {
 }
 
 impl Bag {
-    fn count(&mut self, tile: char) -> Result<&mut i32, Failure> {
+    /// The count of a tile, or `None` for a letter not in the bag.
+    fn count(&mut self, tile: char) -> Option<&mut i32> {
         let key = if tile.is_lowercase() { '?' } else { tile };
         self.counts
             .iter_mut()
             .find(|(letter, _)| *letter == key)
             .map(|(_, count)| count)
-            .ok_or_else(|| format!("KeyError: '{key}'"))
     }
 
-    fn change(&mut self, word: &str, step: i32) -> Result<(), Failure> {
+    /// Takes the word's tiles out of the bag (-1) or puts them back (1),
+    /// leaving out letters not in it.
+    fn change(&mut self, word: &str, step: i32) {
         for tile in word.chars().filter(|tile| *tile != '.') {
-            *self.count(tile)? += step;
+            if let Some(count) = self.count(tile) {
+                *count += step;
+            }
         }
-        Ok(())
     }
 
     fn text(&self) -> String {
@@ -287,7 +293,7 @@ impl Definitions {
 /// Reads a definitions CSV of `WORD[symbols],"definition"` lines, as
 /// WatchGCG reads it: a line without a comma fails it.
 #[cfg(test)]
-pub fn read_definitions(text: &str) -> Result<Definitions, Failure> {
+pub fn read_definitions(text: &str) -> Result<Definitions, String> {
     let mut words = HashMap::new();
     let mut symbols_of = HashMap::new();
     for line in py_lines(text) {
@@ -345,8 +351,9 @@ fn rjust(text: &str, width: usize, fill: char) -> String {
 }
 
 impl Annotation {
-    /// Reads a GCG's text as WatchGCG does.
-    pub fn parse(gcg: &str) -> Result<Annotation, Failure> {
+    /// Reads a GCG's text as WatchGCG does, leaving out what it would fail
+    /// on.
+    pub fn parse(gcg: &str) -> Annotation {
         let mut game = Annotation {
             names: [String::new(), String::new()],
             scores: [0, 0],
@@ -366,19 +373,21 @@ impl Annotation {
             power_played: [0, 0],
         };
         for line in py_lines(gcg) {
-            game.read_line(&line)?;
+            game.read_line(&line);
         }
-        Ok(game)
+        game
     }
 
-    fn index_of(&self, name: &str) -> Result<usize, Failure> {
+    /// The seat of a player, by the name in the GCG; WatchGCG writes a
+    /// name's `_` as a space, so either finds it. `None` for a stranger.
+    fn index_of(&self, name: &str) -> Option<usize> {
         self.indexes
             .get(name)
+            .or_else(|| self.indexes.get(&name.replace(' ', "_")))
             .copied()
-            .ok_or_else(|| format!("Could not find index for player: {name}"))
     }
 
-    fn read_line(&mut self, line: &str) -> Result<(), Failure> {
+    fn read_line(&mut self, line: &str) {
         for (seat, pattern) in [(0, &*PLAYER1), (1, &*PLAYER2)] {
             if let Some(found) = pattern.captures(line) {
                 if self.names[seat].is_empty() {
@@ -389,8 +398,9 @@ impl Annotation {
             }
         }
         if let Some(found) = SCORE.captures(line) {
-            let seat = self.index_of(found[1].trim())?;
-            self.scores[seat] = py_int(&found[2])?;
+            if let (Some(seat), Some(score)) = (self.index_of(found[1].trim()), py_int(&found[2])) {
+                self.scores[seat] = score;
+            }
         }
         if let Some(found) = PLACEMENT.captures(line) {
             self.previous_player = found[1].trim().to_string();
@@ -399,7 +409,7 @@ impl Annotation {
             self.previous_score = found[4].trim().to_string();
             self.previous_total = found[5].trim().to_string();
             self.previous_type = MoveType::Placement;
-            self.place_tiles()?;
+            self.place_tiles();
         }
         if let Some(found) = EXCHANGE.captures(line) {
             self.previous_player = found[1].trim().to_string();
@@ -415,49 +425,48 @@ impl Annotation {
             self.previous_type = MoveType::Pass;
         }
         if WITHDRAWN.is_match(line) {
-            self.unplace_tiles()?;
+            self.unplace_tiles();
         }
         if let Some(found) = RACK.captures(line) {
-            self.bag.change(found[1].trim(), -1)?;
+            self.bag.change(found[1].trim(), -1);
         }
         self.previous_player = self.previous_player.replace('_', " ");
-        Ok(())
     }
 
-    fn place_tiles(&mut self) -> Result<(), Failure> {
+    /// A player's tile counts, one tile played (1) or taken back (-1).
+    fn count_tile(&mut self, seat: Option<usize>, tile: char, step: i64) {
+        let Some(seat) = seat else { return };
+        self.tiles_played[seat] += step;
+        if tile.is_lowercase() || is_power(tile) {
+            self.power_played[seat] += step;
+        }
+    }
+
+    fn place_tiles(&mut self) {
         let (position, word) = (self.previous_position.clone(), self.previous_word.clone());
-        self.board.set_tiles(&position, &word, true)?;
-        self.bag.change(&word, -1)?;
-        let seat = self.index_of(&self.previous_player)?;
-        // Checks the position as WatchGCG does, though only blanks use it.
-        square_of(&position)?;
+        self.board.set_tiles(&position, &word, true);
+        self.bag.change(&word, -1);
+        let seat = self.index_of(&self.previous_player);
         for tile in word.chars().filter(|tile| *tile != '.') {
-            self.tiles_played[seat] += 1;
+            self.count_tile(seat, tile, 1);
             if tile.is_lowercase() {
-                let word = self.board.filled_in_word(&position, &word)?;
+                let word = self.board.filled_in_word(&position, &word);
                 self.blanks.push(Blank { word });
-                self.power_played[seat] += 1;
-            } else if is_power(tile) {
-                self.power_played[seat] += 1;
             }
         }
-        Ok(())
     }
 
-    fn unplace_tiles(&mut self) -> Result<(), Failure> {
-        let seat = self.index_of(&self.previous_player)?;
+    fn unplace_tiles(&mut self) {
+        let seat = self.index_of(&self.previous_player);
         let (position, word) = (self.previous_position.clone(), self.previous_word.clone());
         for tile in word.chars().filter(|tile| *tile != '.') {
-            self.tiles_played[seat] -= 1;
+            self.count_tile(seat, tile, -1);
             if tile.is_lowercase() {
-                self.blanks.pop().ok_or("pop from empty list")?;
-                self.power_played[seat] -= 1;
-            } else if is_power(tile) {
-                self.power_played[seat] -= 1;
+                self.blanks.pop();
             }
         }
-        self.board.set_tiles(&position, &word, false)?;
-        self.bag.change(&word, 1)
+        self.board.set_tiles(&position, &word, false);
+        self.bag.change(&word, 1);
     }
 
     /// `NNN - NNN`, one score file; the tests check the formats against
@@ -501,17 +510,17 @@ impl Annotation {
     }
 
     #[cfg(test)]
-    pub fn last_play_text(&mut self, definitions: &Definitions) -> Result<String, Failure> {
+    pub fn last_play_text(&mut self, definitions: &Definitions) -> String {
         let (player, score, total) = (
             self.previous_player.clone(),
             self.previous_score.clone(),
             self.previous_total.clone(),
         );
-        Ok(match self.previous_type {
+        match self.previous_type {
             MoveType::Unspecified => String::new(),
             MoveType::Placement => {
                 let (position, word) = (self.previous_position.clone(), self.previous_word.clone());
-                let filled = self.board.filled_in_word(&position, &word)?;
+                let filled = self.board.filled_in_word(&position, &word);
                 let plain = letters_only(&filled);
                 let definition = definitions
                     .definitions
@@ -528,7 +537,7 @@ impl Annotation {
                 )
             }
             MoveType::Pass => format!("{LAST_PLAY_PREFIX}{player} pass {score} {total}"),
-        })
+        }
     }
 
     /// The word the first (0) or second (1) blank was played in.
@@ -555,14 +564,14 @@ impl Annotation {
         &mut self,
         file: OutputFile,
         definitions: &Definitions,
-    ) -> Result<Option<Vec<(&'static str, String)>>, Failure> {
+    ) -> Option<Vec<(&'static str, String)>> {
         let plural =
             |count: i32, one: &str, many: &str| if count == 1 { one } else { many }.to_string();
         let seat_of = |file: OutputFile| match file {
             OutputFile::P2Score | OutputFile::Stats2 => 1,
             _ => 0,
         };
-        Ok(Some(match file {
+        Some(match file {
             OutputFile::Score => vec![
                 ("p1", self.scores[0].to_string()),
                 ("p2", self.scores[1].to_string()),
@@ -594,11 +603,11 @@ impl Annotation {
             }
             OutputFile::LastPlay => {
                 let (play, definition, gloss) = match self.previous_type {
-                    MoveType::Unspecified => return Ok(None),
+                    MoveType::Unspecified => return None,
                     MoveType::Placement => {
                         let (position, word) =
                             (self.previous_position.clone(), self.previous_word.clone());
-                        let filled = self.board.filled_in_word(&position, &word)?;
+                        let filled = self.board.filled_in_word(&position, &word);
                         let plain = letters_only(&filled);
                         let definition = definitions
                             .definitions
@@ -632,7 +641,7 @@ impl Annotation {
                 let which = usize::from(file == OutputFile::Blank2);
                 match self.blanks.get(which) {
                     Some(blank) => vec![("word", blank.word.clone())],
-                    None => return Ok(None),
+                    None => return None,
                 }
             }
             OutputFile::Stats1 | OutputFile::Stats2 => {
@@ -643,8 +652,8 @@ impl Annotation {
                     ("name", self.names[seat].clone()),
                 ]
             }
-            OutputFile::Analysis => return Ok(None),
-        }))
+            OutputFile::Analysis => return None,
+        })
     }
 
     /// `file`'s text in `format`: empty when it has nothing to show yet.
@@ -653,11 +662,10 @@ impl Annotation {
         file: OutputFile,
         format: &str,
         definitions: &Definitions,
-    ) -> Result<String, Failure> {
-        Ok(self
-            .values(file, definitions)?
+    ) -> String {
+        self.values(file, definitions)
             .map(|values| render(format, &values))
-            .unwrap_or_default())
+            .unwrap_or_default()
     }
 }
 
@@ -694,12 +702,6 @@ fn output_folder(settings: &AnnotationSettings) -> PathBuf {
     }
 }
 
-/// Where the game's GCG is written beside the outputs: `game.gcg` in the
-/// output folder.
-fn game_path(settings: &AnnotationSettings) -> String {
-    absolute_path(&output_folder(settings).join("game.gcg").to_string_lossy())
-}
-
 /// Where an output goes: its path in the output folder, or itself when
 /// absolute; `None` for an empty name.
 pub fn output_path(settings: &AnnotationSettings, name: &str) -> Option<PathBuf> {
@@ -732,8 +734,8 @@ fn australian_paths(settings: &AnnotationSettings) -> Option<(PathBuf, PathBuf)>
     ))
 }
 
-/// Writes the game's GCG (`game_path`), every output WatchGCG would for
-/// it, and the picture of the board when there is one and a file for it.
+/// Writes every output WatchGCG would for the game's GCG, and the picture
+/// of the board when there is one and a file for it.
 /// The last play's definition comes from `definitions`.
 pub fn annotate(
     settings: &AnnotationSettings,
@@ -744,23 +746,20 @@ pub fn annotate(
     let folder = output_folder(settings);
     std::fs::create_dir_all(&folder)
         .map_err(|error| format!("Couldn't make {}: {error}", folder.display()))?;
-    let game_file = game_path(settings);
-    std::fs::write(&game_file, gcg)
-        .map_err(|error| format!("Couldn't write {game_file}: {error}"))?;
-    let mut game = Annotation::parse(gcg)?;
+    let mut game = Annotation::parse(gcg);
     let mut outputs: Vec<(Option<PathBuf>, String)> = Vec::new();
     let text = |game: &mut Annotation, file: OutputFile| {
         game.formatted(file, file.format(settings), definitions)
     };
     if settings.australian {
         if let Some((first, second)) = australian_paths(settings) {
-            outputs.push((Some(first), text(&mut game, OutputFile::P1Score)?));
-            outputs.push((Some(second), text(&mut game, OutputFile::P2Score)?));
+            outputs.push((Some(first), text(&mut game, OutputFile::P1Score)));
+            outputs.push((Some(second), text(&mut game, OutputFile::P2Score)));
         }
     } else {
         outputs.push((
             output_path(settings, &settings.score),
-            text(&mut game, OutputFile::Score)?,
+            text(&mut game, OutputFile::Score),
         ));
     }
     for file in [
@@ -774,7 +773,7 @@ pub fn annotate(
     ] {
         outputs.push((
             output_path(settings, file.name(settings)),
-            text(&mut game, file)?,
+            text(&mut game, file),
         ));
     }
     let mut written = 0;
@@ -820,13 +819,6 @@ pub fn read_file(path: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|error| format!("Couldn't read {path}: {error}"))
 }
 
-/// A path made absolute, for the engine's `load`.
-pub fn absolute_path(path: &str) -> String {
-    std::path::absolute(path.trim())
-        .map(|path| path.to_string_lossy().to_string())
-        .unwrap_or_else(|_| path.trim().to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -845,16 +837,12 @@ mod tests {
         for case in cases {
             let name = case["name"].as_str().unwrap();
             let gcg = case["gcg"].as_str().unwrap();
-            let parsed = Annotation::parse(gcg);
+            let mut game = Annotation::parse(gcg);
             if case["error"].as_bool() == Some(true) {
-                let failed = match parsed {
-                    Err(_) => true,
-                    Ok(mut game) => game.last_play_text(&definitions).is_err(),
-                };
-                assert!(failed, "{name}: WatchGCG fails on it");
+                // WatchGCG fails on it; this writes what it can read.
+                game.last_play_text(&definitions);
                 continue;
             }
-            let mut game = parsed.unwrap_or_else(|error| panic!("{name}: {error}"));
             let expect = |field: &str| case[field].as_str().unwrap().to_string();
             assert_eq!(game.scores_text(), expect("score"), "{name}: score");
             assert_eq!(game.score_text(0), expect("p1score"), "{name}: p1score");
@@ -862,7 +850,7 @@ mod tests {
             assert_eq!(game.unseen_text(), expect("unseen"), "{name}: unseen");
             assert_eq!(game.count_text(), expect("count"), "{name}: count");
             assert_eq!(
-                game.last_play_text(&definitions).unwrap(),
+                game.last_play_text(&definitions),
                 expect("lp"),
                 "{name}: lp"
             );
@@ -885,13 +873,33 @@ mod tests {
                 (OutputFile::Stats2, "stats2"),
             ] {
                 assert_eq!(
-                    game.formatted(file, file.format(&settings), &definitions)
-                        .unwrap(),
+                    game.formatted(file, file.format(&settings), &definitions),
                     expect(field),
                     "{name}: {field} in its default format"
                 );
             }
         }
+    }
+
+    /// What WatchGCG fails on leaves out only what can't be read.
+    #[test]
+    fn what_watch_gcg_fails_on_is_left_out() {
+        // A name with `_`, its play challenged off: the tiles go back.
+        let game = Annotation::parse(
+            "#player1 Ann_Lee Ann\n#player2 Bob Bob\n>Ann_Lee: AEINRST 8D RETAINS +66 66\n>Ann_Lee: AEINRST -- -66 0\n",
+        );
+        assert_eq!(game.stats_text(0), "Tiles: 0\nPower: 0");
+        assert_eq!(game.scores_text(), "000 - 000");
+        assert!(game.unseen_text().starts_with("AAAAAAAAA "));
+        // A tile off the board, and a player not in the game.
+        let mut game = Annotation::parse(
+            "#player1 a a\n#player2 b b\n>a: ABC 8N ABC +9 9\n>c: DEF 9H DEF +9 9\n",
+        );
+        assert_eq!(game.scores_text(), "009 - 000");
+        assert_eq!(game.stats_text(0), "Tiles: 3\nPower: 0");
+        assert!(game
+            .last_play_text(&Definitions::default())
+            .contains("9H DEF"));
     }
 
     #[test]
@@ -906,11 +914,8 @@ mod tests {
         };
         let annotated = annotate(&settings, gcg, &Definitions::default(), None).unwrap();
         assert_eq!(annotated.written, 7);
-        // The game's GCG goes beside the outputs.
-        assert_eq!(
-            std::fs::read_to_string(folder.join("game.gcg")).unwrap(),
-            gcg
-        );
+        // The game itself is saved where the app saves it, not here.
+        assert!(!folder.join("game.gcg").exists());
         let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
         assert_eq!(read("score.txt"), "022 - 000");
         assert_eq!(read("lastplay.txt"), "     LAST PLAY: a 8H QI +22 22 | ");

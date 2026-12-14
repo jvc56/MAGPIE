@@ -70,6 +70,9 @@ pub struct RunGame {
     pub open: bool,
     pub state: RunGameState,
     pub report: Option<AnalysisReport>,
+    /// How long this run took to analyze it, in seconds: none for a game
+    /// not analyzed by it.
+    pub seconds: Option<f64>,
 }
 
 impl RunGame {
@@ -97,18 +100,51 @@ pub struct FolderRun {
     /// Whether its Summary tab was closed: Game ▸ Reopen summary brings it
     /// back (MAX_CLOSED_RUNS are kept).
     pub closed: bool,
+    /// When it started (`platform::now_ms`).
+    pub started_ms: f64,
+    /// How long it ran, in seconds, once it is over.
+    pub seconds: Option<f64>,
 }
 
 /// How many runs whose Summary tabs closed are kept to reopen.
 pub const MAX_CLOSED_RUNS: usize = 8;
 
 impl FolderRun {
+    /// The player in every game of the run: the one analyzed, else one
+    /// whose name every game has.
+    pub fn common_player(&self) -> Option<String> {
+        if let Some(player) = &self.player {
+            return Some(player.clone());
+        }
+        let first = self.games.first()?;
+        first
+            .players
+            .iter()
+            .find(|name| {
+                !name.is_empty() && self.games.iter().all(|game| game.players.contains(name))
+            })
+            .cloned()
+    }
+
     /// How many games are finished with, one way or another.
     pub fn finished(&self) -> usize {
         self.games
             .iter()
             .filter(|game| !matches!(game.state, RunGameState::Waiting | RunGameState::Running))
             .count()
+    }
+}
+
+/// A time taken, as "1h 04m", "3m 12s" or "48s".
+pub fn duration_text(seconds: f64) -> String {
+    let whole = seconds.max(0.0).round() as u64;
+    let (hours, minutes, secs) = (whole / 3600, whole / 60 % 60, whole % 60);
+    if hours > 0 {
+        format!("{hours}h {minutes:02}m")
+    } else if minutes > 0 {
+        format!("{minutes}m {secs:02}s")
+    } else {
+        format!("{secs}s")
     }
 }
 
@@ -299,6 +335,7 @@ impl AppState {
                     open: false,
                     state: RunGameState::Waiting,
                     report: None,
+                    seconds: None,
                 })
                 .collect()
         } else {
@@ -314,6 +351,7 @@ impl AppState {
                     open: true,
                     state: RunGameState::Waiting,
                     report: None,
+                    seconds: None,
                 })
                 .collect()
         };
@@ -326,6 +364,8 @@ impl AppState {
             running: true,
             stopped: false,
             closed: false,
+            started_ms: crate::platform::now_ms(),
+            seconds: None,
         });
         if let Some(tab) = tab {
             self.switch_tab(tab);
@@ -545,19 +585,44 @@ impl AppState {
                 break;
             }
         }
-        self.update_run(run, |each| each.running = false);
-        let finished = self
-            .folder_run(run)
-            .map(|each| each.finished())
-            .unwrap_or(0);
+        let seconds = (crate::platform::now_ms() - first.started_ms) / 1000.0;
+        self.update_run(run, |each| {
+            each.running = false;
+            each.seconds = Some(seconds);
+        });
+        let Some(done) = self.folder_run(run) else {
+            return;
+        };
         let total = first.games.len();
-        if finished == total && total > 1 {
-            self.note(format!(
-                "{}: every game is analyzed.",
-                file_name(&first.folder)
-            ));
-        } else if finished == total {
-            self.note("Analysis complete: every turn is graded.");
+        if done.finished() < total {
+            return;
+        }
+        match done.tab {
+            // Every game done: the Summary says how they went, shown
+            // unless the user is away from the run's tabs.
+            Some(summary) => {
+                let shown = self.game_tabs.peek().shown;
+                let following = shown == summary
+                    || done.games.iter().any(|game| game.tab == Some(shown))
+                    || self
+                        .game_tabs
+                        .peek()
+                        .get(shown)
+                        .is_some_and(|each| each.group == Some(run));
+                if following && shown != summary && self.can_change_tabs() {
+                    self.switch_tab(summary);
+                } else if !following {
+                    self.note(format!(
+                        "{}: every game is analyzed, in {}.",
+                        file_name(&first.folder),
+                        duration_text(seconds)
+                    ));
+                }
+            }
+            None => self.note(format!(
+                "Analysis complete in {}: every turn is graded.",
+                duration_text(seconds)
+            )),
         }
     }
 
@@ -599,9 +664,12 @@ impl AppState {
             self.update_run_game(run, index, |each| each.state = RunGameState::Waiting);
             return false;
         }
+        let started = crate::platform::now_ms();
         let result = self.review_record(tab, record.clone(), seats).await;
+        let seconds = (crate::platform::now_ms() - started) / 1000.0;
         let report = read_report(path, &record.gcg);
         self.update_run_game(run, index, |each| {
+            each.seconds = Some(seconds);
             each.state = match result {
                 Some((true, _)) => RunGameState::Done,
                 Some((false, _)) => RunGameState::Waiting,
@@ -754,11 +822,16 @@ impl AppState {
         // After the run's other tabs, or a lone game's after the tab shown.
         let shown = tabs.shown;
         let at = if grouped {
-            tabs.tabs.iter().rposition(|tab| tab.group == Some(run))
+            tabs.tabs
+                .iter()
+                .rposition(|tab| tab.group == Some(run))
+                .map_or(tabs.tabs.len(), |at| at + 1)
         } else {
-            tabs.tabs.iter().position(|tab| tab.id == shown)
-        }
-        .map_or(tabs.tabs.len(), |at| at + 1);
+            tabs.tabs
+                .iter()
+                .position(|tab| tab.id == shown)
+                .map_or(tabs.tabs.len(), |at| tabs.after(at))
+        };
         tabs.tabs.insert(
             at,
             GameTab {
@@ -831,6 +904,13 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times_read_in_hours_minutes_or_seconds() {
+        assert_eq!(duration_text(48.4), "48s");
+        assert_eq!(duration_text(192.0), "3m 12s");
+        assert_eq!(duration_text(3840.0), "1h 04m");
+    }
 
     #[test]
     fn a_folders_players_are_listed_by_their_games() {

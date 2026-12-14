@@ -205,7 +205,7 @@ impl AppState {
             moves,
             keep,
             adjustments: self.sim_adjustments(),
-            inference: Some(settings.sim_infer),
+            inference: Some(self.sim_infers()),
             heat_map: settings.sim_heat_map,
             options: settings.sim_plays_options(),
             ..SimParams::default()

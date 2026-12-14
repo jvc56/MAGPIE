@@ -2,6 +2,7 @@
 //! assets/shortcuts.js reports, what each does, and the list Help ▸
 //! Keyboard shortcuts shows.
 
+use crate::game_analysis::PEG_MAX_SOLVE_BAG;
 use crate::state::{AnalysisKind, AppState, Dialog};
 use crate::tabs::EngineTab;
 use dioxus::prelude::*;
@@ -48,19 +49,19 @@ pub const BINDINGS: [Binding; 41] = [
     ),
     binding(
         "simNew",
-        "Sim the turn shown anew, stopping a sim that runs",
+        "Restart the sim",
         "Ctrl+Shift+M",
     ),
     // The endgame needs the bag empty and the PEG 1 to 4 tiles in it, so
     // one key runs whichever fits.
     binding(
         "endgame",
-        "Solve the endgame (the bag empty) or the pre-endgame (1 to 4 tiles in the bag); while one runs, pause or resume it",
+        "Solve the endgame or the pre-endgame if the bag allows; while an endgame or pre-endgame runs, pause or resume it",
         "Ctrl+E",
     ),
     binding(
         "endgameNew",
-        "Solve the endgame or pre-endgame anew, stopping a solve that runs",
+        "Restart the endgame or pre-endgame",
         "Ctrl+Shift+E",
     ),
     binding(
@@ -70,17 +71,17 @@ pub const BINDINGS: [Binding; 41] = [
     ),
     binding(
         "inferNew",
-        "Infer anew, stopping an inference that runs",
+        "Restart the inference",
         "Ctrl+Shift+L",
     ),
     binding(
         "commit",
-        "Commit the move typed, put on the board or selected (also Ctrl+Enter and Shift+Enter)",
+        "Commit the move that was typed, put on the board, or selected (also Ctrl+Enter and Shift+Enter)",
         "Ctrl+I",
     ),
     binding(
         "commitTop",
-        "Commit the top play: the endgame or PEG solve's, else the sim's, else the move list's, else the best play generated (as tcommit)",
+        "Commit the top play from the sim, endgame, or pre-endgame results if available, otherwise, commit the top equity play",
         "Ctrl+T",
     ),
     binding(
@@ -95,17 +96,17 @@ pub const BINDINGS: [Binding; 41] = [
     ),
     binding(
         "analyzeGame",
-        "Analyze the game shown: each turn with no analysis kept, of the players Analyze… picked last",
+        "Analyze the current game",
         "Ctrl+Shift+A",
     ),
     binding("drawRack", "Draw a random rack from the tiles not on the board", "Ctrl+R"),
     binding("shuffle", "Shuffle the rack", "Ctrl+J"),
     binding("sort", "Sort the rack alphabetically, blanks last", "Ctrl+K"),
     binding("pause", "Pause or resume the analysis", "Ctrl+P"),
-    binding("first", "First position (also Ctrl+Shift+B)", "Ctrl+Home"),
+    binding("first", "Go to the first position (also Ctrl+Shift+B)", "Ctrl+Home"),
     binding("back", "Back to the previous position", "Ctrl+B"),
     binding("forward", "Forward to the next position", "Ctrl+F"),
-    binding("last", "Last position (also Ctrl+Shift+F)", "Ctrl+End"),
+    binding("last", "Go to the last position (also Ctrl+Shift+F)", "Ctrl+End"),
     binding("textLarger", "Larger text in the panel clicked last", "Ctrl+="),
     binding("textSmaller", "Smaller text in the panel clicked last", "Ctrl+-"),
     binding("textNormal", "The panel's text back to its normal size", "Ctrl+0"),
@@ -123,7 +124,7 @@ pub const BINDINGS: [Binding; 41] = [
 pub const FIXED_KEYS: [(&str, &str); 7] = [
     (
         "Enter",
-        "In the move box or on the board: put the move in the Moves list, if it is not there, and select it; on a play in a list: commit it",
+        "In the move box or on the board: put the move in the Moves list and select it; on a play in a list: commit it",
     ),
     ("Ctrl+Enter", "Commit, as Enter on a play does (also Shift+Enter)"),
     (
@@ -133,7 +134,7 @@ pub const FIXED_KEYS: [(&str, &str); 7] = [
     ("Ctrl+Shift+B / Ctrl+Shift+F", "First and last position, as Ctrl+Home and Ctrl+End"),
     (
         "↑ / ↓",
-        "In a list of plays (Moves, Sim, Endgame, PEG): the play above or below; from the tab, the first",
+        "In a list of plays (Moves, Sim, Endgame, PEG): the play above or below",
     ),
     (
         "Ctrl+← / Ctrl+→",
@@ -353,10 +354,12 @@ impl AppState {
         let why_not = match kind {
             _ if self.game_over_here() => Some("The game is over: there is nothing to analyze."),
             AnalysisKind::Endgame if bag != Some(0) => {
-                Some("No endgame or pre-endgame here: the bag has more than 4 tiles.")
+                Some("No endgame or pre-endgame here: the bag has more than 7 tiles.")
             }
-            AnalysisKind::Peg if !matches!(bag, Some(1..=4)) => {
-                Some("No pre-endgame here: it needs 1 to 4 tiles in the bag.")
+            AnalysisKind::Peg
+                if !bag.is_some_and(|tiles| (1..=PEG_MAX_SOLVE_BAG).contains(&tiles)) =>
+            {
+                Some("No pre-endgame here: it needs 1 to 7 tiles in the bag.")
             }
             _ if !self.can_start_tab(tab) => Some(match kind {
                 AnalysisKind::Infer => {
@@ -420,9 +423,12 @@ impl AppState {
             "sim" => self.tab_shortcut(EngineTab::Sim, AnalysisKind::Sim),
             "simNew" => self.run_tab_shortcut(EngineTab::Sim, AnalysisKind::Sim),
             // The PEG with tiles in the bag, else the endgame, which says
-            // why it can't run when the bag has more than four.
+            // why it can't run when the bag has more than seven.
             "endgame" | "endgameNew" => {
-                let kind = if matches!(self.bag_tiles(), Some(1..=4)) {
+                let kind = if self
+                    .bag_tiles()
+                    .is_some_and(|tiles| (1..=PEG_MAX_SOLVE_BAG).contains(&tiles))
+                {
                     AnalysisKind::Peg
                 } else {
                     AnalysisKind::Endgame

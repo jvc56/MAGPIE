@@ -108,10 +108,15 @@ pub fn NoteBox() -> Element {
         .get(event.player)
         .cloned()
         .unwrap_or_default();
-    let description = record
-        .position(play)
-        .map(|position| display_move_text(&position, &event.description))
-        .unwrap_or_else(|_| event.description.clone());
+    let private = (state.hidden_magpie_seat() == Some(event.player))
+        .then(|| crate::play::private_exchange(&event.description))
+        .flatten();
+    let description = private.unwrap_or_else(|| {
+        record
+            .position(play)
+            .map(|position| display_move_text(&position, &event.description))
+            .unwrap_or_else(|_| event.description.clone())
+    });
     let saved = note_text(record.note(index));
     let hidden = state.settings.read().hide_spoilers && play >= *state.cursor.read();
     let can_edit = state.session().is_none();

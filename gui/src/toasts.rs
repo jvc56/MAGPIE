@@ -15,13 +15,18 @@ if (active && active !== document.body && !active.closest('.message-box')) {
   window.magpieMessageFocus = active;
 }
 "#;
+/// Waits a few frames for the box to go (the app draws its closing after
+/// this runs); another box opening in its place keeps the focus to give.
 const RESTORE_FOCUS: &str = r#"
-setTimeout(() => {
-  if (document.querySelector('.message-box')) return;
+(function restore(tries) {
+  if (document.querySelector('.message-box')) {
+    if (tries < 10) requestAnimationFrame(() => restore(tries + 1));
+    return;
+  }
   const element = window.magpieMessageFocus;
   window.magpieMessageFocus = null;
   if (element && element.isConnected) element.focus({preventScroll: true});
-}, 0);
+})(0);
 "#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

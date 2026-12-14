@@ -223,7 +223,44 @@ static void test_live_challenge_rules(void) {
   free(record);
 }
 
+// A phony played live comes off by challenge, its tiles back on the rack,
+// whether the last position holds the other player's rack or not (a game
+// opened again from its record does not).
+static void test_live_phony(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  const char *record = "#lexicon CSW24\n#player1 A Alice\n#player2 B Bob\n"
+                       ">A: AEHKLUU 8G HULK +22 22\n"
+                       ">B: BEINOTU 7F TUNE +17 17\n"
+                       "#rack1 AEGPRUU\n";
+  const char *cgps[] = {"15/15/15/15/15/15/5TUNE6/6HULK5/15/15/15/15/15/15/15 "
+                        "AEGPRUU/BINOOST 22/17 0",
+                        "15/15/15/15/15/15/5TUNE6/6HULK5/15/15/15/15/15/15/15 "
+                        "AEGPRUU/ 22/17 0"};
+  for (int cgp_idx = 0; cgp_idx < 2; cgp_idx++) {
+    for (int rule = BROWSER_CHALLENGE_SINGLE;
+         rule <= BROWSER_CHALLENGE_TEN_PER_WORD; rule++) {
+      char *result = browser_game_action(record, "CSW24", 2, "", "9G GRUP", "",
+                                         BROWSER_GAME_LIVE_MOVE, cgps[cgp_idx],
+                                         42, 0, rule);
+      assert(has_substring(result, ">A: AEGPRUU 9G GRUP +34 56"));
+      assert(has_substring(result, ">A: AEGPRUU -- -34 22"));
+      assert_success(result);
+    }
+  }
+  // A rack other than the one the position holds can't play the phony.
+  char *wrong = browser_game_action(
+      record, "CSW24", 2, "", "9G GRUP", "", BROWSER_GAME_LIVE_MOVE,
+      "15/15/15/15/15/15/5TUNE6/6HULK5/15/15/15/15/15/15/15 "
+      "AEGPRRX/BINOOST 22/17 0",
+      42, 0, BROWSER_CHALLENGE_SINGLE);
+  assert(has_substring(wrong, "are not on the rack"));
+  free(wrong);
+}
+
 void test_browser_game(void) {
+  test_live_phony();
   test_live_challenge_rules();
   test_finished_cgp_import();
   test_played_out();

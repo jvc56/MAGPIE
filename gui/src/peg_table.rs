@@ -22,7 +22,7 @@ pub enum PegSort {
 /// A tier's heading in words.
 pub fn tier_heading(depth: i32, current_depth: Option<i32>) -> String {
     let solved = if depth <= 0 {
-        "Quick first pass".to_string()
+        "Quick first search".to_string()
     } else if depth >= EXHAUSTIVE_PLIES {
         "Solved to the end".to_string()
     } else if depth == 1 {

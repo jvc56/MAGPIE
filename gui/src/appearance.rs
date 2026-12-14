@@ -95,14 +95,14 @@ impl ColorSlot {
                 "The color of outlines, the tab shown, the selected row, buttons and links throughout the app"
             }
             ColorSlot::Player1 | ColorSlot::Player2 => {
-                "This player's color: their score box, their tiles in an endgame line or a threat, and the marks of Who played each tile"
+                "This player's color: their score box, their tiles in an endgame line or a threat, and the marks of who played each tile"
             }
             ColorSlot::Tile => "The face of the tiles, on the board and the rack",
             ColorSlot::TileText => "The tiles' letters and values",
             ColorSlot::TileBorder => "A border around each tile; none at first",
             ColorSlot::Blank => "The letter of a blank on the board",
             ColorSlot::BlankMark => {
-                "The circle, frame, disc or tint that marks a blank on the board; the blank letters' color until one is chosen"
+                "The circle, frame, disc or tint that marks a blank on the board"
             }
             ColorSlot::HeatLow => {
                 "The heat map's color for the squares the rollouts put tiles on least"

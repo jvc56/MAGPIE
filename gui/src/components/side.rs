@@ -19,7 +19,7 @@ pub fn ScoresPanel() -> Element {
     // "Winner" over the name, and the loser's fades; a tie lights both.
     let over = state.game_over_here();
     let spread = position.scores[0] - position.scores[1];
-    let playing = state.play.read().is_some();
+    let playing = state.session().is_some();
     rsx! {
         div { class: "scores",
             button {

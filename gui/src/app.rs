@@ -48,7 +48,7 @@ pub fn App() -> Element {
     use_effect(move || state.sync_annotation());
     use_effect(move || {
         let cursor = *state.cursor.read();
-        let play = *state.play.read();
+        let play = state.session();
         let start_owners = state.start_owners.read().clone();
         if let Some(record) = state.record.read().as_ref() {
             crate::persist::save_autosave(record, cursor, play, start_owners);

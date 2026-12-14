@@ -264,6 +264,14 @@ function installDock(report) {
   function scheduleFit() {
     cancelAnimationFrame(fitFrame);
     fitFrame = requestAnimationFrame(() => {
+      // The columns' top in the window, for the unseen tiles' default
+      // height, which puts their divider halfway down (src/layout.rs).
+      const stack = document.querySelector(".dock-column:not([data-folded]) > .dock-stack");
+      const dockNow = document.querySelector(".dock");
+      if (stack && dockNow) {
+        const top = `${Math.round(stack.getBoundingClientRect().top)}px`;
+        if (dockNow.style.getPropertyValue("--stack-top") !== top) dockNow.style.setProperty("--stack-top", top);
+      }
       fold();
       for (let round = 0; round < MAX_FITS && fit(); round += 1) { /* again */ }
       centerRack();

@@ -28,6 +28,10 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let picked = state.picked.read().clone();
     let settings = state.settings.read().clone();
     let bonus_points = state.challenge_bonus_points();
+    // Under double challenge, a play is marked as challenged (its
+    // challenger loses their turn) in place of with bonuses.
+    let lexicon = state.game_lexicon();
+    let double = state.challenge_rule() == magpie_client::types::ChallengeRule::Double;
     // Review: the move played here, marked in the list.
     let played_key = state.played().map(|played| played.key);
     let can_continue = state.can_continue_sim() && state.review.read().is_none();
@@ -35,7 +39,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let can_resume = state.can_resume_peg() && state.review.read().is_none();
     let provisional_title = if sim.depth > 0 {
         format!(
-            "The best so far, at {} depth; it may change as the search goes deeper",
+            "The best so far, at depth {}; it may change as the search goes deeper",
             sim.depth
         )
     } else {
@@ -150,7 +154,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // marks plays to commit with them.
     let lone_bonus = lone_pick
         .as_ref()
-        .filter(|_| moves_tab && bonus_points > 0)
+        .filter(|_| moves_tab && (bonus_points > 0 || double))
         .and_then(|ucgi| choices.iter().find(|choice| &choice.mv.ucgi == ucgi))
         .filter(|choice| state.can_mark_bonus(&choice.mv))
         .map(|choice| (choice.mv.ucgi.clone(), state.bonus_count(&choice.mv.ucgi)));
@@ -274,6 +278,21 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         let ended = sim.ended.clone().unwrap_or_default();
         (ended.clone(), ended)
     };
+    // A sim running or finished says so by its dot alone, which tells it on
+    // hover.
+    let plain_sim = sim.kind == AnalysisKind::Sim
+        && !sim.from_book
+        && !inferring_first
+        && if sim.running {
+            !sim.paused
+        } else {
+            matches!(sim.ended.as_deref(), Some(ended) if ended.ends_with("finished"))
+        };
+    let dot_title = if plain_sim {
+        status_title.clone()
+    } else {
+        String::new()
+    };
     // Its figures, each in a chip (F3): the iterations shortened, exact on
     // hover, and a sim's speed.
     let status_chips = status_chips(
@@ -294,13 +313,17 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 if let Some(share) = meter_share {
                     span { class: "meter-fill", style: "--meter-share: {share:.1}%;", "aria-hidden": "true" }
                 }
-                span { class: "status-dot {dot}", "aria-hidden": "true" }
-                span { class: "status-title strong",
-                    span { class: "title-long", "{status_title}" }
-                    span { class: "title-short", "aria-hidden": "true", "{status_short}" }
+                span { class: "status-dot {dot}", title: "{dot_title}", "aria-hidden": "true" }
+                if plain_sim {
+                    span { class: "visually-hidden", "{status_title}" }
+                } else {
+                    span { class: "status-title strong",
+                        span { class: "title-long", "{status_title}" }
+                        span { class: "title-short", "aria-hidden": "true", "{status_short}" }
+                    }
                 }
                 if sim.from_book && !sim.running {
-                    span { class: "status-stats muted small", "Results from simulations made ahead of time" }
+                    span { class: "status-stats muted small", "Results from opening book simulations" }
                 } else {
                     span { class: "status-stats small",
                         for (index, chip) in status_chips.iter().enumerate() {
@@ -429,14 +452,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     thead {
                         tr {
                             if pre_endgame {
-                                SortHeader { label: "#", column: PegSort::Rank, sort: peg_sort, class: "num col-rank", title: "Rank, in tiers by the depth each play was solved to", no_arrow: true }
+                                SortHeader { label: "#", column: PegSort::Rank, sort: peg_sort, class: "num col-rank", title: "Rank, tiered solve depth", no_arrow: true }
                                 SortHeader { label: "Play", column: PegSort::Play, sort: peg_sort, class: "", title: "", no_arrow: true }
                                 SortHeader { label: "Score", column: PegSort::Score, sort: peg_sort, class: "num col-score", title: "", high_first: true, no_arrow: true }
                                 SortHeader { label: "Win %", column: PegSort::Win, sort: peg_sort, class: "num", title: "", high_first: true, no_arrow: true }
                                 if peg_spreads {
-                                    SortHeader { label: "Spread", column: PegSort::Spread, sort: peg_sort, class: "num", title: "Mean spread over the draw orders", high_first: true, no_arrow: true }
+                                    SortHeader { label: "Spread", column: PegSort::Spread, sort: peg_sort, class: "num", title: "Average spread over the draw orders", high_first: true, no_arrow: true }
                                 }
-                                th { class: "wtl-col", title: "Draw orders won, tied and lost", "W–T–L" }
+                                th { class: "wtl-col", title: "Draw orders won, tied, and lost", "W–T–L" }
                             } else {
                             if plain || threats_tab {
                                 th { class: "num col-rank", title: "Rank", "#" }
@@ -492,6 +515,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 // with their bonuses.
                                 let bonus_count = if moves_tab || tab == EngineTab::Sim { state.bonus_count(&choice.mv.ucgi) } else { 0 };
                                 let can_bonus = moves_tab && plain && bonus_points > 0 && state.can_mark_bonus(&choice.mv);
+                                let lost_turn = (moves_tab || tab == EngineTab::Sim) && double && bonus_count > 0;
                                 let bonus = (bonus_count * bonus_points) as i32;
                                 // A sim's equity counts the bonus already.
                                 let valuation = match choice.sim_equity {
@@ -733,17 +757,23 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 span { class: "play-text",
                                                     "{choice.mv.text}"
                                                     if state.is_phony(&choice.mv.ucgi) {
-                                                        span { class: "phony-mark", title: "Forms a phony", "*" }
+                                                        span { class: "phony-mark", title: "This play forms a word not in {lexicon}", "*" }
                                                     }
                                                     if challenged_off {
                                                         span {
                                                             class: "off-chip small",
-                                                            title: "Challenged off: a pass, except the opponent saw these tiles",
+                                                            title: "Challenged off",
                                                             "off"
                                                         }
                                                     }
                                                 }
-                                                if bonus_count > 0 {
+                                                if lost_turn {
+                                                    span {
+                                                        class: "bonus-badge lost-turn-badge",
+                                                        title: "Challenged, and it stood: committing it records the challenger's lost turn (double challenge)",
+                                                        "✗ turn"
+                                                    }
+                                                } else if bonus_count > 0 && bonus_points > 0 {
                                                     BonusBadge { total: bonus_count * bonus_points }
                                                 }
                                             }
@@ -751,7 +781,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         td { class: "num", "{score}" }
                                         if let Some(peg) = &choice.peg {
                                             td { class: "num strong",
-                                                title: if peg.cut { "Cut short: at most this" } else { "" },
+                                                title: if peg.cut { "Cut short: this value is the maximum this play could win" } else { "" },
                                                 match choice.win_pct {
                                                     Some(win) if peg.cut => format!("≤{win:.1}%"),
                                                     Some(win) => format!("{win:.1}%"),
@@ -788,7 +818,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                         td {
                                                             key: "c{cell_index}",
                                                             class: if beyond { "mono small line-move beyond" } else { "mono small line-move" },
-                                                            title: if beyond { "Past the exact search: a quick playout" } else { "" },
+                                                            title: if beyond { "Past the exact search: a greedy playout" } else { "" },
                                                             "{text}"
                                                         }
                                                     }
@@ -836,7 +866,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     }
                                                     span { class: "muted ply-label", "Score" }
                                                     for ply in 0..num_plies {
-                                                        span { key: "s{ply}", class: "num", title: "Ply {ply + 1}: {ply_title(ply)}, its mean score",
+                                                        span { key: "s{ply}", class: "num", title: "Ply {ply + 1}: {ply_title(ply)}, average score",
                                                             if let Some(stat) = choice.plies.get(ply) {
                                                                 "{stat.score:.1}"
                                                             }
@@ -844,7 +874,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     }
                                                     span { class: "muted ply-label", "Bingo" }
                                                     for ply in 0..num_plies {
-                                                        span { key: "b{ply}", class: "num muted", title: "Ply {ply + 1}: {ply_title(ply)}, its bingo chance",
+                                                        span { key: "b{ply}", class: "num muted", title: "Ply {ply + 1}: {ply_title(ply)}, average bingo percentage",
                                                             if let Some(stat) = choice.plies.get(ply) { "{stat.bingo:.1}%" }
                                                         }
                                                     }
@@ -936,7 +966,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 if moves_tab || solve_tab {
                     button {
                         class: "quiet",
-                        title: "Unpick them all",
+                        title: "Deselect them all",
                         onclick: move |_| state.clear_picks(),
                         "Clear"
                     }
@@ -1232,8 +1262,22 @@ fn PicksMenu(
                     onclose.call(());
                 }
             },
+            // Under double challenge, whether the play was challenged and
+            // stood, so its challenger loses their turn.
+            if let Some((bonus_ucgi, count)) = bonus.clone().filter(|_| bonus_points == 0) {
+                button {
+                    role: "menuitemcheckbox",
+                    "aria-checked": count > 0,
+                    title: "Committing it then records the challenger's lost turn, a pass. Challenging a play that ends the game costs no turn.",
+                    onclick: move |_| {
+                        onclose.call(());
+                        state.set_bonus_count(&bonus_ucgi, u32::from(count == 0));
+                    },
+                    span { if count > 0 { "✓ Challenged: the challenger loses their turn" } else { "Challenged: the challenger loses their turn" } }
+                }
+            }
             // The play's challenge bonuses, which stay open as they step.
-            if let Some((bonus_ucgi, count)) = bonus {
+            if let Some((bonus_ucgi, count)) = bonus.filter(|_| bonus_points > 0) {
                 div { class: "menu-bonus",
                     span { "Challenge bonus" }
                     BonusSteps {
@@ -1378,7 +1422,7 @@ fn EndgameStepRows(
                             key: "step-{step_index}",
                             class: if shown { "step-row shown-step" } else { "step-row" },
                             tabindex: "0",
-                            title: if beyond { "Past the exact search: a quick playout. Choose it to show the board through this move." } else { "Show the board through this move" },
+                            title: if beyond { "Past the exact search: a greedy playout. Choose it to show the board through this move." } else { "Show the board through this move" },
                             "aria-label": "{label}",
                             "aria-current": if shown { "step" } else { "false" },
                             onclick: {
@@ -1545,10 +1589,10 @@ fn InferenceView(inference: Inference) -> Element {
                         table { class: "choices letter-ranks",
                             thead {
                                 tr {
-                                    SortHeader { label: "Letter", column: InferSort::Letter, sort: infer_sort, class: "", title: "" }
+                                    SortHeader { label: "Tile", column: InferSort::Letter, sort: infer_sort, class: "", title: "The letter" }
                                     SortHeader { label: "Kept", column: InferSort::Kept, sort: infer_sort, class: "num", title: "The chance they kept at least one, given the play", high_first: true }
-                                    SortHeader { label: "At random", column: InferSort::Random, sort: infer_sort, class: "num", title: "The same chance for a random draw", high_first: true }
-                                    SortHeader { label: "Diff", column: InferSort::Diff, sort: infer_sort, class: "num", title: "Kept less At random: how much likelier they kept one than a random draw would", high_first: true }
+                                    SortHeader { label: "Rand", column: InferSort::Random, sort: infer_sort, class: "num", title: "At random: the same chance for a random draw", high_first: true }
+                                    SortHeader { label: "±", column: InferSort::Diff, sort: infer_sort, class: "num", title: "Kept less Rand: how much likelier they kept one than a random draw would", high_first: true }
                                 }
                             }
                             tbody {
@@ -1572,8 +1616,8 @@ fn InferenceView(inference: Inference) -> Element {
                                 tr {
                                     th { "Kept" }
                                     if exchange { th { "Threw" } }
-                                    th { class: "num", "Chance" }
-                                    th { class: "num", "Leave value" }
+                                    th { class: "num", title: "The chance they kept this, given the play", "%" }
+                                    th { class: "num", title: "What the leave is worth, in points", "Value" }
                                 }
                             }
                             tbody {

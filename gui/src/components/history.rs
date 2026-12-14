@@ -35,10 +35,7 @@ pub fn HistoryPanel() -> Element {
     let show_racks = settings.read().history_racks;
     let show_scores = settings.read().history_scores;
     let playing = state.session().is_some();
-    let magpie_seat = state
-        .session()
-        .filter(|_| !settings.read().magpie_racks)
-        .map(|session| session.computer());
+    let magpie_seat = state.hidden_magpie_seat();
     let busy = *state.busy.read() || *state.thinking.read();
     // The chip on a play adds or takes off its challenge bonus; while
     // Analyze game runs too, which goes on with the game edited.
@@ -123,9 +120,18 @@ pub fn HistoryPanel() -> Element {
                                         let event = &events[index];
                                         // Tiles played through, as their letters in parentheses.
                                         // A turn lost to a challenge reads as one.
-                                        let lost_here = event.description == "-" && is_lost_turn(record.note(index));
+                                        let passed = event.description == "-";
+                                        let lost_here = passed && is_lost_turn(record.note(index));
+                                        // What MAGPIE exchanged stays its own, as its racks do.
+                                        let private = (magpie_seat == Some(event.player))
+                                            .then(|| crate::play::private_exchange(&event.description))
+                                            .flatten();
                                         let description = if lost_here {
                                             "lost turn".to_string()
+                                        } else if passed {
+                                            "pass".to_string()
+                                        } else if let Some(private) = private {
+                                            private
                                         } else {
                                             record
                                                 .position(index)
@@ -249,8 +255,8 @@ pub fn HistoryPanel() -> Element {
                                                                 TurnMark { status }
                                                             }
                                                         }
-                                                        span { class: if lost_here { "mono lost-turn-text" } else if challenged_off { "mono phony-off" } else { "mono" },
-                                                            title: if challenged_off { "Challenged off: a phony, taken back" } else { "" },
+                                                        span { class: if passed { "mono lost-turn-text" } else if challenged_off { "mono phony-off" } else { "mono" },
+                                                            title: if challenged_off { "Challenged off: an invalid play, taken back" } else { "" },
                                                             "{description}"
                                                         }
                                                         if challenged_off {
@@ -296,7 +302,7 @@ pub fn HistoryPanel() -> Element {
                                         key: "{seat}",
                                         class: if cursor == end { "move-cell next-cell selected" } else { "move-cell next-cell" },
                                         tabindex: "0",
-                                        title: "The turn to play, with the rack the game has for it",
+                                        title: "The turn to play",
                                         "aria-current": if cursor == end { "step" } else { "false" },
                                         onclick: move |_| state.visit(end),
                                         onkeydown: move |event| {
@@ -473,8 +479,8 @@ fn NoteMark(seat: usize, who: String, description: String, note: String) -> Elem
 }
 
 /// Beside a move: Analyze game's mark for it. Queued, analyzing, couldn't
-/// be analyzed, or its grade (a mistake, or a great or brilliant play; an
-/// optimal move goes unmarked), which says on hover what it lost.
+/// be analyzed, or its grade (a mistake, ✓ for an optimal move, or a
+/// great or brilliant play), which says on hover what it lost.
 /// The ✕ before a phony challenged off.
 #[component]
 fn OffMark() -> Element {
@@ -491,12 +497,9 @@ fn OffMark() -> Element {
 }
 
 /// What the gutter before a move shows: Analyze game's progress on it, or
-/// its grade when the grade has a mark.
+/// its grade's mark (✓ for an optimal move).
 fn shown_status(state: AppState, index: usize) -> Option<TurnStatus> {
-    state.turn_status(index).filter(|status| match status {
-        TurnStatus::Graded(grade) => grade.grade.is_marked(),
-        _ => true,
-    })
+    state.turn_status(index)
 }
 
 #[component]

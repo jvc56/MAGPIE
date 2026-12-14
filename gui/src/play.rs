@@ -15,6 +15,68 @@ use serde::{Deserialize, Serialize};
 /// the current web UI's untimed play).
 const SIM_SECONDS_CEILING: u64 = 10;
 
+/// How often MAGPIE's clock moves on while it thinks, in milliseconds.
+const THINKING_TICK_MS: u64 = 200;
+
+/// How many plays MAGPIE sims, and how many plies deep.
+const SIM_PLAYS: u32 = 15;
+const SIM_PLIES: u32 = 2;
+
+/// What MAGPIE's search for its move is doing, for the Engine panel's
+/// MAGPIE tab and the status bar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thinking {
+    /// Sim, PEG or Endgame.
+    pub kind: AnalysisKind,
+    /// When it started (`platform::now_ms`), which tells one search from
+    /// the next.
+    pub started_ms: f64,
+    /// Seconds since it started, as of its last progress.
+    pub elapsed: f64,
+    /// Its time budget, in seconds, and that of a pre-endgame or endgame.
+    pub budget: u64,
+    pub solve_budget: u64,
+    /// Tiles in the bag, when known.
+    pub bag: Option<u32>,
+    /// A sim's plays, plies and iterations so far.
+    pub plays: u32,
+    pub plies: u32,
+    pub iterations: u64,
+    /// A PEG or endgame's depth searched, and a PEG stage's plays solved,
+    /// of how many.
+    pub depth: Option<i32>,
+    pub solved: Option<(u32, u32)>,
+}
+
+impl Thinking {
+    /// What it does, in a word: "simming", "pre-endgame", "endgame".
+    pub fn doing(&self) -> &'static str {
+        match self.kind {
+            AnalysisKind::Endgame => "endgame",
+            AnalysisKind::Peg => "pre-endgame",
+            _ => "simming",
+        }
+    }
+
+    /// The share of its budget used, from 0 to 1.
+    pub fn share(&self) -> f64 {
+        (self.elapsed / self.budget.max(1) as f64).clamp(0.0, 1.0)
+    }
+
+    /// Takes in a snapshot's progress.
+    fn take(&mut self, snapshot: &magpie_client::types::AnalysisSnapshot) {
+        self.elapsed = (crate::platform::now_ms() - self.started_ms) / 1000.0;
+        self.iterations = snapshot.iterations;
+        if let Some(peg) = &snapshot.peg {
+            self.depth = (peg.depth > 0).then_some(peg.depth);
+            self.solved = (peg.total > 0).then_some((peg.completed, peg.total));
+        }
+        if let Some(endgame) = &snapshot.endgame {
+            self.depth = (endgame.depth > 0).then_some(endgame.depth);
+        }
+    }
+}
+
 /// A game against MAGPIE: who the human is, and the challenge rule.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlaySession {
@@ -39,10 +101,43 @@ pub enum Seat {
     Random,
 }
 
+/// An exchange as the human playing MAGPIE sees MAGPIE's: how many tiles,
+/// not which (`exch 3` for `-AEI`). `None` for any other move.
+pub fn private_exchange(description: &str) -> Option<String> {
+    let tiles = description.trim().strip_prefix('-')?;
+    if tiles.is_empty() || tiles.starts_with('-') {
+        return None;
+    }
+    Some(format!("exch {}", split_letters(tiles).len()))
+}
+
 impl AppState {
+    /// The seat of MAGPIE in the game against it, when its racks (and
+    /// what it exchanges) are hidden, as they are unless the settings
+    /// show them.
+    pub fn hidden_magpie_seat(&self) -> Option<usize> {
+        self.session()
+            .filter(|_| !self.settings.read().magpie_racks)
+            .map(|session| session.computer())
+    }
+
     /// The game against MAGPIE, if one is on.
+    /// The game against MAGPIE being played, if one is: once the game is
+    /// over it is a game like any other, to analyze or edit, whatever
+    /// session it kept (one reopened from a tab or the autosave).
     pub fn session(&self) -> Option<PlaySession> {
-        *self.play.read()
+        let session = (*self.play.read())?;
+        let over = self
+            .record
+            .read()
+            .as_ref()
+            .is_some_and(|record| record.ended || record.played_out);
+        (!over).then_some(session)
+    }
+
+    /// Whether a game against MAGPIE is being played: on, and not over.
+    pub fn playing_magpie(&self) -> bool {
+        self.session().is_some()
     }
 
     /// Whether it is the human's turn to move, at the end of a live game.
@@ -71,6 +166,14 @@ impl AppState {
             Seat::Second => 1,
             Seat::Random => (crate::platform::random_seed() & 1) as usize,
         };
+        // The next game against MAGPIE has the human move the other way
+        // round by default.
+        let next = match settings.seat {
+            Seat::First => Seat::Second,
+            Seat::Second => Seat::First,
+            Seat::Random => Seat::Random,
+        };
+        self.settings.write().seat = next;
         let human_name = if settings.players[0].trim().is_empty() {
             "You".to_string()
         } else {
@@ -178,10 +281,11 @@ impl AppState {
         });
     }
 
-    /// After any live turn: MAGPIE moves if it is on turn, and a finished
-    /// game says who won.
-    pub(crate) fn after_live_turn(self) {
-        let Some(session) = self.session() else {
+    /// After any live turn: MAGPIE moves if it is on turn. A finished game
+    /// is a game like any other; its scores say who won.
+    pub(crate) fn after_live_turn(mut self) {
+        // The session as it was, the game just over too.
+        let Some(session) = *self.play.read() else {
             return;
         };
         let Some(record) = self.record.read().clone() else {
@@ -192,17 +296,9 @@ impl AppState {
             return;
         };
         if record.ended {
-            let [first, second] = position.scores;
-            let human = position.scores[session.human];
-            let computer = position.scores[session.computer()];
-            let outcome = if human > computer {
-                "You won"
-            } else if human < computer {
-                "MAGPIE won"
-            } else {
-                "A tie"
-            };
-            self.note(format!("Game over. {outcome}, {first}–{second}."));
+            // The game is over: it is a game like any other now, to
+            // analyze, edit or annotate, with MAGPIE's racks shown.
+            self.play.set(None);
             return;
         }
         if position.on_turn == session.computer() {
@@ -246,9 +342,9 @@ impl AppState {
                 ..PegParams::default()
             }),
             _ => AnalysisRequest::Sim(SimParams {
-                plies: 2,
+                plies: SIM_PLIES,
                 seconds: budget.min(SIM_SECONDS_CEILING),
-                num_plays: 15,
+                num_plays: SIM_PLAYS,
                 seed: crate::platform::random_seed() as u64,
                 rack: Some(rack.clone()),
                 inference: Some(false),
@@ -256,13 +352,62 @@ impl AppState {
                 ..SimParams::default()
             }),
         };
+        let kind = match bag {
+            Some(0) => AnalysisKind::Endgame,
+            Some(1..=4) => AnalysisKind::Peg,
+            _ => AnalysisKind::Sim,
+        };
         self.thinking.set(true);
+        self.magpie_thinking.set(Some(Thinking {
+            kind,
+            started_ms: crate::platform::now_ms(),
+            elapsed: 0.0,
+            budget: if kind == AnalysisKind::Sim {
+                budget.min(SIM_SECONDS_CEILING)
+            } else {
+                budget
+            },
+            solve_budget: budget,
+            bag,
+            plays: SIM_PLAYS,
+            plies: SIM_PLIES,
+            iterations: 0,
+            depth: None,
+            solved: None,
+        }));
         self.heat_source.set(None);
+        // Its clock, for the MAGPIE tab and the status bar, between the
+        // engine's reports.
+        let started = self
+            .magpie_thinking
+            .peek()
+            .as_ref()
+            .map(|each| each.started_ms);
+        spawn_forever(async move {
+            loop {
+                crate::platform::sleep_ms(THINKING_TICK_MS).await;
+                let mut slot = self.magpie_thinking;
+                if slot.peek().as_ref().map(|each| each.started_ms) != started {
+                    break;
+                }
+                let now = crate::platform::now_ms();
+                slot.with_mut(|thinking| {
+                    if let Some(thinking) = thinking {
+                        thinking.elapsed = (now - thinking.started_ms) / 1000.0;
+                    }
+                });
+            }
+        });
         spawn_forever(async move {
             let handle = engine.analyze(&record, at, &request);
             let events = handle.events();
             let mut best = None;
             while let Ok(event) = events.recv().await {
+                if let AnalysisEvent::Snapshot(snapshot) = &event {
+                    if let Some(thinking) = self.magpie_thinking.write().as_mut() {
+                        thinking.take(snapshot);
+                    }
+                }
                 let snapshot = match &event {
                     AnalysisEvent::Finished(result) => Some(&result.snapshot),
                     AnalysisEvent::Stopped(Some(result)) => Some(&result.snapshot),
@@ -296,6 +441,7 @@ impl AppState {
                     .and_then(|moves| moves.first().map(|mv| mv.ucgi.clone()));
             }
             self.thinking.set(false);
+            self.magpie_thinking.set(None);
             // The human may have left the game while MAGPIE thought.
             let still_this_game =
                 self.session() == Some(session) && self.record.read().as_ref() == Some(&record);
@@ -305,5 +451,19 @@ impl AppState {
                 None => self.report("MAGPIE couldn't find a move."),
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn magpies_exchange_shows_how_many_tiles_not_which() {
+        assert_eq!(private_exchange("-AEI"), Some("exch 3".into()));
+        assert_eq!(private_exchange("-?A"), Some("exch 2".into()));
+        assert_eq!(private_exchange("-"), None);
+        assert_eq!(private_exchange("--"), None);
+        assert_eq!(private_exchange("8D RETAINS"), None);
     }
 }

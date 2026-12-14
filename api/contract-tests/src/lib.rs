@@ -475,6 +475,98 @@ pub async fn live_game_plays_turns(engine: &Engine, platform: &impl Platform) {
     assert!(challenged.event_count() >= 2);
 }
 
+/// A phony played live in a game against MAGPIE, after both players have
+/// moved: it goes on, comes off by challenge, and the turn passes, the
+/// player keeping their tiles. The GUI lists the phony first, as typed.
+pub async fn live_phony_comes_off(engine: &Engine) {
+    let record = engine.new_game("CSW21", ["Me", "MAGPIE"]).await.unwrap();
+    let mut game = engine
+        .apply(&record, &GameAction::Deal { first: 0, seed: 7 })
+        .await
+        .unwrap()
+        .record;
+    // Each player's top static play, as live moves.
+    for (player, seed) in [(0, 8), (1, 9)] {
+        let at = game.event_count();
+        let rack = game.position(at).unwrap().racks[player].concat();
+        let opts = GenOpts {
+            rack: Some(rack),
+            count: 1,
+        };
+        let best = engine.generate(&game, at, &opts).await.unwrap()[0]
+            .ucgi
+            .clone();
+        game = engine
+            .apply(
+                &game,
+                &GameAction::LiveMove {
+                    player,
+                    mv: best,
+                    rule: ChallengeRule::Single,
+                    seed,
+                },
+            )
+            .await
+            .unwrap()
+            .record;
+    }
+    let at = game.event_count();
+    let before = game.position(at).unwrap();
+    assert_eq!(before.on_turn, 0);
+    let rack = before.racks[0].concat();
+    let opts = GenOpts {
+        rack: Some(rack.clone()),
+        count: 1000,
+    };
+    // A phony: a play of two tiles or more, its tiles reversed.
+    let moves = engine.generate(&game, at, &opts).await.unwrap();
+    let mut phony = None;
+    for mv in moves.iter().filter(|mv| {
+        mv.kind == MoveKind::Place
+            && mv.tiles.len() >= 2
+            && mv.tiles.iter().all(|tile| !tile.is_empty())
+            && mv
+                .tiles
+                .iter()
+                .all(|tile| tile.chars().all(|c| c.is_ascii_uppercase()))
+    }) {
+        let position = mv.text.split(' ').next().unwrap();
+        let reversed: String = mv.tiles.iter().rev().cloned().collect();
+        let text = format!("{position} {reversed}");
+        let (_, typed) = engine
+            .generate_typed(&game, at, &opts, &text)
+            .await
+            .unwrap();
+        if let Ok(typed) = typed {
+            if !typed.phonies.is_empty() {
+                phony = Some(typed);
+                break;
+            }
+        }
+    }
+    let phony = phony.expect("a phony among the reversed plays");
+    let update = engine
+        .apply(
+            &game,
+            &GameAction::LiveMove {
+                player: 0,
+                mv: phony.mv.ucgi.clone(),
+                rule: ChallengeRule::Single,
+                seed: 10,
+            },
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{} came off with an error: {error:?}", phony.mv.text));
+    let after = update.record.position(update.record.event_count()).unwrap();
+    assert_eq!(after.on_turn, 1);
+    assert_eq!(after.scores, before.scores);
+    let mut kept = after.racks[0].clone();
+    let mut held = before.racks[0].clone();
+    kept.sort();
+    held.sort();
+    assert_eq!(kept, held, "the phony's tiles go back on the rack");
+}
+
 pub async fn share_links_round_trip(engine: &Engine, gcg: &str) {
     let record = engine
         .import_gcg(gcg, "CSW24", Some("CSW24"))

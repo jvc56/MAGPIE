@@ -54,7 +54,7 @@ pub enum Dialog {
     CloseTab(crate::game_tabs::TabId, String),
     /// A folder picked to analyze: whose moves (folder_run.rs).
     AnalyzeFolder(crate::folder_run::FolderChoice),
-    /// Help ▸ Reset MAGPIE…: which of its data to put back as it came.
+    /// Game ▸ Reset…: which of its data to put back as it came.
     Reset,
 }
 
@@ -110,7 +110,7 @@ impl Dialog {
             Dialog::Settings(_) => "Settings",
             Dialog::FollowWoogles => "Follow a Woogles game",
             Dialog::Positions(_) => "Choose a position",
-            Dialog::Phony(_) => "A phony",
+            Dialog::Phony(_) => "A word not in the lexicon",
             Dialog::CloseTab(..) => "Close the tab",
             Dialog::AnalyzeFolder(_) => "Analyze games",
             Dialog::Reset => "Reset MAGPIE",
@@ -118,7 +118,7 @@ impl Dialog {
     }
 }
 
-/// What Help ▸ Reset MAGPIE… puts back as it came (game_tabs.rs).
+/// What Game ▸ Reset… puts back as it came (game_tabs.rs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResetChoice {
     /// Every setting to its default: the layout, colors and shortcuts too.
@@ -197,7 +197,7 @@ impl SettingsSection {
                 "How the board, its tiles and colors look, and the panels' text and layout."
             }
             SettingsSection::History => {
-                "What the game's history shows of each move, and its text's size."
+                "What the game's history shows of each move, and the text's size."
             }
             SettingsSection::GameSetup => "What a new game starts with.",
             SettingsSection::LookupTables => {
@@ -215,12 +215,12 @@ impl SettingsSection {
             SettingsSection::Inference => "The Infer tab, and the inference a sim makes first.",
             SettingsSection::Endgame => "The Endgame tab, with the bag empty.",
             SettingsSection::Solver => "What the endgame and pre-endgame solvers share.",
-            SettingsSection::Peg => "The PEG tab, with 1 to 4 tiles in the bag.",
+            SettingsSection::Peg => "The PEG tab, with 1 to 7 tiles in the bag.",
             SettingsSection::Analyze => {
-                "Going through a game's turns, and Analyze game: whose moves, how long a turn, and how it grades them."
+                "Going through a game's turns, and Analyze game: whose moves, how much time per turn, and how it grades them."
             }
             SettingsSection::Annotation => {
-                "Write WatchGCG's files, a picture of the board and the engine's analysis for a broadcast, as a game is entered."
+                "Write annotation files, a picture of the board and the engine's analysis for a broadcast, as a game is entered."
             }
             SettingsSection::Session => "The app itself, and how much of the computer the engine uses.",
         }
@@ -606,6 +606,10 @@ pub struct Settings {
     pub tile_text_size: u32,
     /// The size of the rack's tiles and buttons, in percent of their first.
     pub rack_size: u32,
+    /// The order a new rack's tiles show in, and Ctrl+K sorts them into.
+    pub rack_sort: RackSort,
+    /// Whether blanks go before the other tiles, not after them.
+    pub rack_blanks_first: bool,
     /// Whether a blank on the board shows its letter in lower case, and
     /// how it is marked beyond its color.
     pub blank_lowercase: bool,
@@ -755,7 +759,7 @@ impl Default for RlamcLevel {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 13;
+pub const SETTINGS_VERSION: u32 = 14;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -849,6 +853,12 @@ impl Settings {
         if self.version < 13 && self.analysis_rlamc_seconds == 120 {
             self.analysis_rlamc_seconds = 180;
         }
+        // The unseen tiles and the note under them split their column
+        // halfway down the window: a size dragged before, when the tiles'
+        // box followed their count, goes.
+        if self.version < 14 {
+            self.layout.reset_unseen_split();
+        }
         self.version = SETTINGS_VERSION;
         self
     }
@@ -875,7 +885,7 @@ pub struct AnnotationSettings {
     /// Whether annotation mode is on: it writes the game open in the app
     /// each time it changes.
     pub on: bool,
-    /// Where the outputs go, with the game's GCG (`game.gcg`): the app's own
+    /// Where the outputs go: the app's own
     /// annotation folder when empty.
     pub folder: String,
     /// Two score files, each player's score in a file of its own, as
@@ -1006,6 +1016,8 @@ impl Default for Settings {
             shortcuts: std::collections::BTreeMap::new(),
             tile_text_size: 100,
             rack_size: 100,
+            rack_sort: RackSort::default(),
+            rack_blanks_first: false,
             blank_lowercase: true,
             blank_mark: crate::appearance::BlankMark::default(),
             unseen_font: crate::appearance::UnseenFont::default(),
@@ -1144,6 +1156,29 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
         }
     }
     choices
+}
+
+/// How many tiles a play written as the engine reads it (`8D RE.AINS`,
+/// `8D RE(T)AINS`) puts down: `None` for an exchange or a pass.
+fn placed_tile_count(text: &str) -> Option<u32> {
+    let mut words = text.split_whitespace();
+    let position = words.next()?;
+    let word = words.next()?;
+    if !position.chars().any(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut through = false;
+    let mut count = 0;
+    for tile in word.chars() {
+        match tile {
+            '(' => through = true,
+            ')' => through = false,
+            '.' => {}
+            _ if !through => count += 1,
+            _ => {}
+        }
+    }
+    Some(count)
 }
 
 /// "game.gcg - Ann vs. Bo", with `*` after while unsaved; just the players
@@ -1551,6 +1586,10 @@ pub struct AppState {
     /// bonuses (their chip, bonus.rs), in the engine's notation, and how
     /// many bonuses each.
     pub commit_bonus: Signal<Vec<(String, u32)>>,
+    /// A turn lost to a challenge (double challenge) still to record, for
+    /// want of the challenger's rack: the record's GCG and its event count,
+    /// where the pass goes once their rack is typed (bonus.rs).
+    pub pending_lost_turn: Signal<Option<(String, usize)>>,
     /// Whether the rack is being typed (in the rack's place, RackBar).
     pub rack_typing: Signal<bool>,
     /// The tab and turn an analysis last started by itself for (tabs.rs),
@@ -1561,6 +1600,8 @@ pub struct AppState {
     /// choosing its move.
     pub play: Signal<Option<crate::play::PlaySession>>,
     pub thinking: Signal<bool>,
+    /// What MAGPIE's search for its move is doing, while it runs.
+    pub magpie_thinking: Signal<Option<crate::play::Thinking>>,
     /// Whether this looks like a phone (the page says, D28).
     pub phone: Signal<bool>,
     /// Whether the running analysis was paused because the tab was hidden.
@@ -1738,11 +1779,13 @@ impl AppState {
             rack: Signal::new(String::new()),
             move_text: Signal::new(String::new()),
             commit_bonus: Signal::new(Vec::new()),
+            pending_lost_turn: Signal::new(None),
             rack_typing: Signal::new(false),
             auto_started: Signal::new(None),
             choices: Signal::new(Vec::new()),
             play: Signal::new(None),
             thinking: Signal::new(false),
+            magpie_thinking: Signal::new(None),
             phone: Signal::new(false),
             paused_for_hidden: Signal::new(false),
             inference: Signal::new(None),
@@ -1844,7 +1887,7 @@ impl AppState {
     /// The rack the record has for the player shown at the turn shown (in a
     /// game against MAGPIE, always the human's); empty when unrecorded.
     pub(crate) fn recorded_rack(&self) -> String {
-        let seat = self.play.read().as_ref().map(|session| session.human);
+        let seat = self.session().map(|session| session.human);
         self.position()
             .map(|position| position.racks[seat.unwrap_or(position.on_turn)].concat())
             .unwrap_or_default()
@@ -1943,6 +1986,10 @@ impl AppState {
 
     /// Shows another game, from the game followed or watched as well.
     pub(crate) fn show_record_fresh(mut self, record: GameRecord, cursor: usize) {
+        // Another game in a run's tab is no longer the run's.
+        if !self.reviewing_live() {
+            self.ungroup_live();
+        }
         self.start_owners.set(None);
         self.saved_path.set(None);
         self.report_grades.write().clear();
@@ -2098,8 +2145,10 @@ impl AppState {
                 Ok(mut record) => {
                     self.busy.set(false);
                     self.start_owners.set(saved.start_owners);
-                    // A game against MAGPIE goes on from both racks.
-                    if let (Some(session), Some(cgp)) = (saved.play, saved.last_cgp) {
+                    // A game against MAGPIE goes on from both racks; a
+                    // finished one is a game like any other.
+                    let over = record.ended || record.played_out;
+                    if let (Some(session), Some(cgp), false) = (saved.play, saved.last_cgp, over) {
                         if let Some(last) = record.positions.last_mut() {
                             last.cgp = cgp;
                         }
@@ -2425,7 +2474,7 @@ impl AppState {
             num_plays: settings.plays_for(self.bag_tiles()),
             seed: next_seed(self.sim_seed),
             rack: (!rack.is_empty()).then_some(rack),
-            inference: Some(settings.sim_infer),
+            inference: Some(self.sim_infers()),
             played: self.played().map(|played| played.text),
             opponent_rack: self.opponent_rack_override(),
             keep,
@@ -2475,6 +2524,13 @@ impl AppState {
         Some(unseen.saturating_sub(14))
     }
 
+    /// Whether a sim at the cursor infers the opponent's rack: as the
+    /// setting says, but not with the bag empty, when the opponent's rack is
+    /// just the tiles unseen.
+    pub fn sim_infers(&self) -> bool {
+        self.settings.read().sim_infer && self.bag_tiles() != Some(0)
+    }
+
     /// Infers what the player who made the last play kept.
     pub fn infer(mut self) {
         self.inference.set(None);
@@ -2501,13 +2557,26 @@ impl AppState {
         let params = PegParams {
             seconds: settings.peg_seconds,
             rack: (!rack.is_empty()).then_some(rack),
-            played: self.played().map(|played| played.text),
+            played: self.solvable_played(),
             opponent_rack: self.opponent_rack_override(),
             moves,
             options: settings.engine_options(AnalysisKind::Peg),
             ..PegParams::default()
         };
         self.run_analysis(AnalysisKind::Peg, AnalysisRequest::Peg(params));
+    }
+
+    /// The move played at the turn shown, for a pre-endgame solve to keep:
+    /// with more than 4 tiles in the bag, only a play that leaves 4 or
+    /// fewer, which the solver can take.
+    fn solvable_played(&self) -> Option<String> {
+        let played = self.played()?.text;
+        let bag = self.bag_tiles()?;
+        if bag <= crate::game_analysis::PEG_MAX_BAG {
+            return Some(played);
+        }
+        let placed = placed_tile_count(&played)?;
+        (bag.saturating_sub(placed) <= crate::game_analysis::PEG_MAX_BAG).then_some(played)
     }
 
     /// Whether the pre-endgame solve shown stopped short and the engine
@@ -2531,7 +2600,7 @@ impl AppState {
         let params = PegParams {
             seconds: settings.peg_seconds,
             rack: (!rack.is_empty()).then_some(rack),
-            played: self.played().map(|played| played.text),
+            played: self.solvable_played(),
             opponent_rack: self.opponent_rack_override(),
             resume: true,
             options: settings.engine_options(AnalysisKind::Peg),
@@ -2962,6 +3031,11 @@ impl AppState {
                 words: typed.phonies,
                 listing: Some(listing),
             };
+            // Against MAGPIE, which challenges every phony, it comes off.
+            if self.session().is_some() {
+                self.decide_phony(phony, true);
+                return;
+            }
             // Asked once: listed again, it is as it was told.
             if self.is_phony(&phony.ucgi) {
                 let challenged_off = self.is_challenged_off(&phony.ucgi);
@@ -3099,10 +3173,11 @@ impl AppState {
         self.put_right(crate::toasts::ToastTag::TypedMove);
         self.pick_only(index);
         spawn_forever(async move {
-            // Once the list shows it.
+            // Once the list shows it: the play takes the keys, so Enter
+            // again commits it.
             crate::platform::sleep_ms(50).await;
             document::eval(&format!(
-                "document.getElementById('choice-{index}')?.scrollIntoView({{block: 'nearest'}});"
+                "{{ const row = document.getElementById('choice-{index}'); if (row) {{ row.focus({{preventScroll: true}}); row.scrollIntoView({{block: 'nearest'}}); }} }}"
             ));
         });
     }
@@ -3119,7 +3194,7 @@ impl AppState {
                 None => {
                     self.report_about(
                         crate::toasts::ToastTag::TypedMove,
-                        "Type a move, or pick one of the choices.",
+                        "Type a move, or select one of the choices.",
                     );
                     return;
                 }
@@ -3127,7 +3202,7 @@ impl AppState {
         } else {
             self.read_typed_move(&typed)
         };
-        if typed.is_empty() || self.play.read().is_some() {
+        if typed.is_empty() || self.session().is_some() {
             self.commit_move(mv);
             return;
         }
@@ -3191,7 +3266,7 @@ impl AppState {
         };
         let rack = self.rack.read().clone();
         if rack.is_empty() {
-            self.report("Set the rack first: the best play needs one.");
+            self.report("Set the rack first.");
             return;
         }
         let at = *self.cursor.read();
@@ -3220,7 +3295,7 @@ impl AppState {
     /// A phony challenged off when it was listed (Dialog::Phony) commits
     /// as challenged off.
     pub fn commit_move(self, mv: String) {
-        if self.play.read().is_some() {
+        if self.session().is_some() {
             self.play_human_move(mv);
             return;
         }
@@ -3237,7 +3312,14 @@ impl AppState {
         };
         self.stop_analysis();
         let at = *self.cursor.read();
-        let bonus = self.take_commit_bonus(&mv).filter(|_| !challenged_off);
+        let marks = self.take_commit_marks(&mv).filter(|_| !challenged_off);
+        // Under double challenge a play challenged that stood costs the
+        // challenger their turn; otherwise each challenge earns a bonus.
+        let double = self.challenge_rule() == ChallengeRule::Double;
+        let lost_turn = double && marks.is_some();
+        let bonus = marks
+            .map(|count| count * self.challenge_bonus_points())
+            .filter(|points| *points > 0);
         let mut rack = self.rack.read().clone();
         // With the rack unknown, a typed placement records the tiles it puts
         // down as the rack, which the engine needs to hold them.
@@ -3267,7 +3349,7 @@ impl AppState {
                 result = match engine.apply(&update.record, &challenge).await {
                     Ok(challenged) => Ok(challenged),
                     Err(error) => {
-                        self.report(format!("The phony wasn't challenged off: {error}"));
+                        self.report(format!("The play wasn't challenged off: {error}"));
                         result
                     }
                 };
@@ -3285,6 +3367,36 @@ impl AppState {
                         result
                     }
                 };
+            }
+            // A play challenged that stood, under double challenge: the
+            // challenger's lost turn, a pass with its mark. A play that went
+            // out ends the game, so challenging it costs no turn. With the
+            // challenger's rack unknown, the pass waits for it to be typed.
+            let mut lost_turn_waits = false;
+            if let (Ok(update), true) = (&result, lost_turn) {
+                let end = update.record.event_count();
+                let rack = update
+                    .record
+                    .position(end)
+                    .map(|position| position.racks[position.on_turn].concat())
+                    .unwrap_or_default();
+                let over = update.record.played_out || update.record.ended;
+                lost_turn_waits = !over && rack.is_empty();
+                if !over && !rack.is_empty() {
+                    let pass = GameAction::Commit {
+                        at: end,
+                        rack,
+                        mv: "pass".to_string(),
+                        note: crate::bonus::LOST_TURN.to_string(),
+                    };
+                    result = match engine.apply(&update.record, &pass).await {
+                        Ok(passed) => Ok(passed),
+                        Err(error) => {
+                            self.report(format!("The lost turn wasn't recorded: {error}"));
+                            result
+                        }
+                    };
+                }
             }
             // A play that went out ends the game: the pass the record waits
             // for, which counts the other rack.
@@ -3312,6 +3424,21 @@ impl AppState {
                     }
                     self.put_right(crate::toasts::ToastTag::TypedMove);
                     let end = update.record.event_count();
+                    if lost_turn_waits {
+                        let challenger = update
+                            .record
+                            .position(end)
+                            .ok()
+                            .and_then(|position| {
+                                update.record.players.get(position.on_turn).cloned()
+                            })
+                            .unwrap_or_default();
+                        self.pending_lost_turn
+                            .set(Some((update.record.gcg.clone(), end)));
+                        self.note(format!(
+                            "Type {challenger}'s rack and press Enter to record the turn they lost to the challenge."
+                        ));
+                    }
                     self.set_record(update.record, end);
                     self.focus_rack_box();
                 }
@@ -3343,7 +3470,7 @@ impl AppState {
         }
         self.record
             .set(Some(with_player_name(record, player, name)));
-        if self.play.read().is_none() {
+        if self.session().is_none() {
             self.settings.write().players[player] = name.to_string();
         }
     }
@@ -3351,7 +3478,7 @@ impl AppState {
     /// Swaps the players' names: each seat keeps its moves and racks under
     /// the other name. Not in a game against MAGPIE, whose seats are fixed.
     pub fn swap_player_names(mut self) {
-        if self.play.read().is_some() {
+        if self.session().is_some() {
             return;
         }
         let Some(record) = self.record.read().clone() else {
@@ -3367,9 +3494,17 @@ impl AppState {
         self.choices.read().get(index).cloned()
     }
 
-    /// The rack's letters in the order they are shown.
+    /// The rack's letters in the order they are shown: as shuffled,
+    /// sorted or dragged, else, for a rack new since, as the rack order
+    /// setting sorts them.
     pub fn rack_letters(&self) -> Vec<String> {
-        order_letters(&split_letters(&self.rack.read()), &self.rack_order.read())
+        let letters = split_letters(&self.rack.read());
+        let order = self.rack_order.read();
+        if same_tiles(&letters, &order) {
+            return order_letters(&letters, &order);
+        }
+        let settings = self.settings.read();
+        sorted_letters(letters, settings.rack_sort, settings.rack_blanks_first)
     }
 
     /// Shuffles the rack's tiles.
@@ -3379,10 +3514,16 @@ impl AppState {
         self.set_rack_order(letters);
     }
 
-    /// Puts the rack's tiles in alphabetical order, blanks last.
+    /// Puts the rack's tiles in the rack order setting's order.
     pub fn sort_rack(self) {
-        let mut letters = self.rack_letters();
-        letters.sort_by_key(|letter| (letter == "?", letter.clone()));
+        let letters = {
+            let settings = self.settings.read();
+            sorted_letters(
+                self.rack_letters(),
+                settings.rack_sort,
+                settings.rack_blanks_first,
+            )
+        };
         self.set_rack_order(letters);
     }
 
@@ -3407,6 +3548,72 @@ impl AppState {
     fn set_rack_order(mut self, order: Vec<String>) {
         self.rack_order.set(order);
     }
+}
+
+/// The order a rack's tiles are sorted into: alphabetical, or vowels or
+/// consonants first, each alphabetical.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RackSort {
+    #[default]
+    Alphabetical,
+    VowelsFirst,
+    ConsonantsFirst,
+}
+
+impl RackSort {
+    pub const ALL: [RackSort; 3] = [
+        RackSort::Alphabetical,
+        RackSort::VowelsFirst,
+        RackSort::ConsonantsFirst,
+    ];
+
+    pub fn value(self) -> &'static str {
+        match self {
+            RackSort::Alphabetical => "alphabetical",
+            RackSort::VowelsFirst => "vowelsFirst",
+            RackSort::ConsonantsFirst => "consonantsFirst",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RackSort::Alphabetical => "Alphabetical",
+            RackSort::VowelsFirst => "Vowels, then consonants",
+            RackSort::ConsonantsFirst => "Consonants, then vowels",
+        }
+    }
+}
+
+/// Whether a tile is a vowel: A, E, I, O or U, accented or not.
+fn is_vowel(letter: &str) -> bool {
+    letter.chars().next().is_some_and(|first| {
+        "AEIOUÀÁÂÄÈÉÊËÌÍÎÏÒÓÔÖÙÚÛÜ".contains(first.to_uppercase().next().unwrap_or(first))
+    })
+}
+
+/// The letters sorted as `sort` says, blanks first or last, each group
+/// alphabetical.
+pub fn sorted_letters(mut letters: Vec<String>, sort: RackSort, blanks_first: bool) -> Vec<String> {
+    letters.sort_by_key(|letter| {
+        let blank = letter == "?";
+        let group = match sort {
+            RackSort::Alphabetical => 0,
+            RackSort::VowelsFirst => u8::from(!is_vowel(letter)),
+            RackSort::ConsonantsFirst => u8::from(is_vowel(letter)),
+        };
+        (blank != blanks_first, group, letter.clone())
+    });
+    letters
+}
+
+/// Whether two lists hold the same tiles, in any order.
+fn same_tiles(first: &[String], second: &[String]) -> bool {
+    let mut first = first.to_vec();
+    let mut second = second.to_vec();
+    first.sort();
+    second.sort();
+    first == second
 }
 
 /// The rack's letters in the order `order` gives: each of its letters the
@@ -3596,6 +3803,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_rack_sorts_as_the_setting_says() {
+        let rack = |text: &str| split_letters(text);
+        let sort = |text: &str, how: RackSort, blanks_first: bool| {
+            sorted_letters(rack(text), how, blanks_first).concat()
+        };
+        assert_eq!(sort("?TEAROS", RackSort::Alphabetical, false), "AEORST?");
+        assert_eq!(sort("?TEAROS", RackSort::Alphabetical, true), "?AEORST");
+        assert_eq!(sort("?TEAROS", RackSort::VowelsFirst, false), "AEORST?");
+        assert_eq!(sort("STRAIGHT", RackSort::VowelsFirst, false), "AIGHRSTT");
+        assert_eq!(
+            sort("STRAIGHT", RackSort::ConsonantsFirst, true),
+            "GHRSTTAI"
+        );
+    }
+
+    #[test]
+    fn a_plays_placed_tiles_leave_out_those_played_through() {
+        assert_eq!(placed_tile_count("8D RETAINS"), Some(7));
+        assert_eq!(placed_tile_count("8D RE.AINS"), Some(6));
+        assert_eq!(placed_tile_count("H4 (Q)I"), Some(1));
+        assert_eq!(placed_tile_count("ex ABC"), None);
+        assert_eq!(placed_tile_count("pass"), None);
+    }
+
+    #[test]
     fn rack_order_keeps_letters_and_appends_new_ones() {
         let letters = |text: &str| split_letters(text);
         // The order is kept; played tiles' places close up; new tiles go last.
@@ -3759,6 +3991,14 @@ mod tests {
         let chosen: Settings = serde_json::from_str(r#"{"numPlays": 40}"#).unwrap();
         assert_eq!(chosen.upgraded().num_plays, 40);
         // Version 2: the PEG solver's old 60-second default becomes no limit.
+        // Version 14: the unseen tiles' and the note's sizes go.
+        let mut split = Settings::default();
+        split.version = 13;
+        split.layout.columns[3].slots[0].size = Some(447.0);
+        split.layout.columns[3].slots[1].size = Some(422.0);
+        let split = split.upgraded();
+        assert_eq!(split.layout.columns[3].slots[0].size, None);
+        assert_eq!(split.layout.columns[3].slots[1].size, None);
         let peg: Settings = serde_json::from_str(r#"{"version": 1, "pegSeconds": 60}"#).unwrap();
         assert_eq!(peg.upgraded().peg_seconds, 0);
         let peg: Settings = serde_json::from_str(r#"{"version": 1, "pegSeconds": 30}"#).unwrap();

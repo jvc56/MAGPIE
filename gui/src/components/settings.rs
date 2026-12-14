@@ -110,7 +110,7 @@ fn AnnotationSettingsView() -> Element {
                 r#type: "button",
                 role: "switch",
                 "aria-checked": current.on,
-                title: "While on, the game open in the app is written out, as WatchGCG writes it, each time it changes",
+                title: "While on, the game open in the app outputs annotation data",
                 onclick: move |_| {
                     let on = settings.read().annotation.on;
                     settings.write().annotation.on = !on;
@@ -141,9 +141,6 @@ fn AnnotationSettingsView() -> Element {
             }
         }
         p { class: "grid-note muted",
-            "The game's GCG goes to game.gcg in the output folder, beside the files below."
-        }
-        p { class: "grid-note muted",
             "The last play's definition comes from the game's lexicon's definitions, imported in Lexicons ▸ Import definitions…."
         }
         PathSetting {
@@ -164,7 +161,7 @@ fn AnnotationSettingsView() -> Element {
         }
         h4 { class: "settings-subhead", "Files" }
         p { class: "grid-note muted",
-            "Each file's name, and the format it is written in: fields in braces, {{p1:03}} padding with zeros to three characters, \\n a new line. The formats at first write what WatchGCG writes; empty a format to go back to it. Leave a name empty to write no such file."
+            "Each file's name, and the format it is written in: fields in braces, {{p1:03}} padding with zeros to three characters, \\n a new line. Leave a name empty to write no such file."
         }
         // A file a row: its name, and its format, each in a column of its own.
         div { class: "output-files", role: "table", "aria-label": "Files",
@@ -263,7 +260,7 @@ fn AnnotationSettingsView() -> Element {
             onchange: move |size: f64| settings.write().annotation.image_size = size as u32,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "The board as you see it in the app, or a look of the image's own", "Look:" }
+            span { class: "setting-label", title: "The board as you see it in the app, or a custom style", "Look:" }
             select {
                 onchange: move |event| {
                     let own = event.value() == "own";
@@ -312,7 +309,7 @@ fn image_look_settings(
             onchange: move |on: bool| edit(&|look| look.premium_labels = on),
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "How empty premium squares look: plain, as the other squares, or filled with their bonuses' colors", "Premium squares:" }
+            span { class: "setting-label", title: "How empty premium squares look: plain, as the other squares, or colored", "Premium squares:" }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -358,7 +355,7 @@ fn image_look_settings(
         }
         {percent_select(
             "Tile letters' size",
-            "The size of the tiles' letters, in percent of their first",
+            "The size of the tiles' letters",
             &TILE_TEXT_SIZES,
             look.tile_text_size,
             move |size| edit(&|look| look.tile_text_size = size),
@@ -744,6 +741,29 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             move |size| settings.write().rack_size = size,
         )}
         label { class: "setting-row",
+            span { class: "setting-label", title: "The order a new rack's tiles show in, and the one Sort (Ctrl+K) puts them in; each group is alphabetical", "Rack order:" }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    settings.write().rack_sort = crate::state::RackSort::ALL
+                        .into_iter()
+                        .find(|sort| sort.value() == value)
+                        .unwrap_or_default();
+                },
+                for sort in crate::state::RackSort::ALL {
+                    option { value: sort.value(), selected: sort == current.rack_sort, "{sort.label()}" }
+                }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "Where the rack's blanks go when it is sorted", "Blanks on the rack:" }
+            select {
+                onchange: move |event| settings.write().rack_blanks_first = event.value() == "first",
+                option { value: "last", selected: !current.rack_blanks_first, "Last" }
+                option { value: "first", selected: current.rack_blanks_first, "First" }
+            }
+        }
+        label { class: "setting-row",
             span { class: "setting-label", title: "How a blank's letter shows on the board", "Blanks' letters:" }
             select {
                 onchange: move |event| settings.write().blank_lowercase = event.value() == "lower",
@@ -772,11 +792,11 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         }
         h4 { class: "settings-subhead", "Colors" }
         p { class: "grid-note muted",
-            "The accent, blue at first, colors outlines, the tab shown, buttons and links; the text on it turns black or white, whichever reads better. Each player's color, blue and green at first, colors their score box (with a wash over it while they are to move), fills their tiles in an endgame line or a threat, and marks Who played each tile."
+            "The accent, blue at first, colors outlines, the tab shown, buttons and links; the text on it turns black or white, whichever reads better. Each player's color, blue and green at first, colors their score box (with a wash over it while they are to move), fills their tiles in an endgame line or a threat, and marks who played each tile."
         }
         {color_rows(settings, current, &ColorSlot::APP)}
         p { class: "grid-note muted",
-            "The heat map blends each square it marks from its low color, for the squares the rollouts seldom put tiles on, to its high, for the one they did most."
+            "The heat map blends each square it marks from its low color, for the squares the rollouts rarely put tiles on, to its high, for the one they put tiles on the most."
         }
         {color_rows(settings, current, &ColorSlot::HEAT)}
         button {
@@ -979,13 +999,13 @@ fn history_settings(state: AppState, current: &Settings) -> Element {
         }
         CheckSetting {
             label: "Racks under the plays",
-            title: "Each play's rack on a line under it; off, the history is more compact, and a play's rack shows on pointing at it",
+            title: "Each play's rack on a line under it; off, the history is more compact",
             checked: current.history_racks,
             onchange: move |checked| settings.write().history_racks = checked,
         }
         CheckSetting {
             label: "MAGPIE's racks, playing it",
-            title: "In a game against MAGPIE, its racks in the history too; off, as across a board, they stay hidden",
+            title: "In a game against MAGPIE, its racks show in the history too; off, they stay hidden",
             checked: current.magpie_racks,
             onchange: move |checked| settings.write().magpie_racks = checked,
         }
@@ -1009,13 +1029,17 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
     rsx! {
         // The default lexicon is chosen in Lexicons.
         div { class: "setting-row",
-            span { class: "setting-label", title: "New games use it, and games and positions that don't name a lexicon", "Default lexicon:" }
-            span { class: "strong", "{current.lexicon}" }
-            button {
-                r#type: "button",
-                title: "Choose the default lexicon in the Lexicons window",
-                onclick: move |_| state.open_lexicons(),
-                "Change in Lexicons…"
+            span { class: "setting-label", title: "New games use this lexicon, as well as games and positions that don't specify a lexicon", "Default lexicon:" }
+            // One cell for the name and its button, so the rows after
+            // keep their columns.
+            span { class: "setting-pair",
+                span { class: "strong", "{current.lexicon}" }
+                button {
+                    r#type: "button",
+                    title: "Choose the default lexicon in the Lexicons window",
+                    onclick: move |_| state.open_lexicons(),
+                    "Change in Lexicons…"
+                }
             }
         }
         for seat in 0..2 {
@@ -1032,7 +1056,7 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
             p { class: "grid-note error", role: "alert", "The players need different names." }
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "Double challenge (NWL's): a play that stands costs the challenger a turn. Single (CSW's): it earns the play the challenge bonus.", "Challenge rule:" }
+            span { class: "setting-label", title: "Double challenge (NWL): a play that stands costs the challenger their turn. Challenge bonus (CSW): it earns the play the challenge bonus.", "Challenge rule:" }
             crate::components::dialogs::ChallengeRuleSelect { lexicon: current.lexicon.clone() }
         }
         p { class: "grid-note muted small", "{crate::components::dialogs::challenge_rule_note(current, &current.lexicon)}" }
@@ -1126,7 +1150,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
                 for (mode, value, name) in [
                     (AutoAnalyze::Off, "off", "Do nothing"),
                     (AutoAnalyze::Generate, "generate", "Generate moves"),
-                    (AutoAnalyze::Search, "search", "Simulate, or solve the endgame"),
+                    (AutoAnalyze::Search, "search", "Simulate, or solve the endgame or pre-endgame"),
                 ]
                 {
                     option { value, selected: mode == current.auto_analyze, "{name}" }
@@ -1142,7 +1166,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         }
         NumberSetting {
             label: "Seconds a simulated turn",
-            title: "The sim's time for each turn with more tiles in the bag than are solved exactly, without RLAMC",
+            title: "The sim's time for each turn that uses simulation, without RLAMC",
             value: current.review_seconds as f64,
             min: 1.0,
             max: 3600.0,
@@ -1158,7 +1182,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         }
         NumberSetting {
             label: "Seconds a pre-endgame",
-            title: "The pre-endgame solver's time for each turn it solves exactly",
+            title: "The pre-endgame solver's time for each turn it solves",
             value: current.analysis_peg_seconds as f64,
             min: 1.0,
             max: 86400.0,
@@ -1166,15 +1190,15 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         }
         NumberSetting {
             label: "Seconds an endgame",
-            title: "The endgame solver's time for each turn with the bag empty; 0: no limit",
+            title: "The endgame solver's time for each turn with the bag empty; 0 means unlimited",
             value: current.analysis_endgame_seconds as f64,
             min: 0.0,
             max: 86400.0,
             onchange: move |seconds: f64| settings.write().analysis_endgame_seconds = seconds as u64,
         }
         NumberSetting {
-            label: "Solve pre-endgames exactly up to (tiles in the bag)",
-            title: "Bigger bags are simulated. Each tile more makes a solve slower, up to its time; 0 simulates every pre-endgame",
+            label: "Solve pre-endgames up to (tiles in the bag)",
+            title: "Bigger bags are simulated. Each tile more makes a solve slower; 0 simulates every pre-endgame",
             value: current.analysis_peg_max_bag as f64,
             min: 0.0,
             max: crate::game_analysis::PEG_MAX_BAG as f64,
@@ -1204,7 +1228,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         if current.analysis_rlamc == AnalysisRlamc::Late {
             NumberSetting {
                 label: "Late game: tiles in the bag at most",
-                title: "The most tiles in the bag at which Analyze game's sims use RLAMC (the engine's -arlamcbag)",
+                title: "The most tiles in the bag at which Analyze game's sims use RLAMC",
                 value: current.analysis_rlamc_bag as f64,
                 min: 0.0,
                 max: 100.0,
@@ -1285,7 +1309,7 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
         if cfg!(target_os = "linux") && !crate::platform::WEB {
             CheckSetting {
                 label: "Compatible graphics (takes effect when MAGPIE starts again)",
-                title: "Draw the window through XWayland, without GPU buffers, as MAGPIE did before: slower, and animations, resizing and pointing at plays lag. For a window that stays blank or flickers. Always on with NVIDIA's own driver.",
+                title: "Draw the window through XWayland, without GPU buffers: slower, and animations, resizing and pointing at plays lag. For a window that stays blank or flickers. Always on with NVIDIA's own driver.",
                 checked: current.compatible_graphics,
                 onchange: move |on: bool| settings.write().compatible_graphics = on,
             }
@@ -1341,7 +1365,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
             {plays_chip(state, &current)}
             ValueChip {
                 name: "Time limit",
-                title: "The sim's time limit, in seconds; 0: no limit",
+                title: "The sim's time limit, in seconds; 0 means unlimited",
                 value: current.sim_seconds as f64,
                 unit: ("s limit", "s limit"),
                 zero: ("No", "limit"),
@@ -1361,7 +1385,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
             crate::heat_map::HeatMapChips {}
             ValueChip {
                 name: "Plies shown",
-                title: "How many of the sim's plies the table shows, two columns each, the mean score (P1S) and bingo chance (P1B) of whoever moves then; 0: none",
+                title: "How many of the sim's plies the table shows, two columns each, the mean score (P1S) and bingo chance (P1B) of whoever moves for that ply",
                 value: current.show_plies as f64,
                 unit: ("ply shown", "plies shown"),
                 zero: ("No", "plies shown"),
@@ -1408,7 +1432,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
             }
             ValueChip {
                 name: "Time limit",
-                title: "The solve's time limit, in seconds; 0: no limit",
+                title: "The solve's time limit, in seconds; 0 means unlimited",
                 value: current.endgame_seconds as f64,
                 unit: ("s limit", "s limit"),
                 zero: ("No", "limit"),
@@ -1420,7 +1444,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
         EngineTab::Solve => rsx! {
             ValueChip {
                 name: "Time limit",
-                title: "The solve's time limit, in seconds; 0: solve completely, which can take many minutes with more than one tile in the bag",
+                title: "The solve's time limit, in seconds; 0 means solve completely, which can take many minutes with more than one tile in the bag",
                 value: current.peg_seconds as f64,
                 unit: ("s limit", "s limit"),
                 zero: ("No", "limit"),
@@ -1430,7 +1454,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
             }
             ValueChip {
                 name: "Endgame depth",
-                title: "The depth of the endgames a complete solve searches; 0: to the end",
+                title: "The depth of the endgames a solve searches; 0 is to the end",
                 value: current.peg_plies as f64,
                 unit: ("move endgames", "move endgames"),
                 zero: ("Full", "endgames"),
@@ -1629,9 +1653,9 @@ fn OpponentRackChip() -> Element {
         state.set_opponent_rack(Some(typed));
     };
     let title = if known.is_empty() {
-        format!("Tiles {name} is known to have, which sims and pre-endgame solves deal them: those of phonies taken back, or seen; none known here")
+        format!("Tiles {name} is known to have")
     } else {
-        format!("Tiles {name} is known to have, which sims and pre-endgame solves deal them: those of phonies taken back ({known} here), or seen")
+        format!("Tiles {name} is known to have, those of plays challenged off ({known} here), or that the player has seen")
     };
     rsx! {
         label {
@@ -1698,7 +1722,7 @@ fn num_plays_setting(mut settings: Signal<Settings>, current: &Settings) -> Elem
         div { class: "setting-row play-stages",
             span {
                 class: "setting-label",
-                title: "How many plays, best by static equity, Moves lists and a sim simulates, by how many tiles the bag holds",
+                title: "How many plays Moves lists and a sim simulates, by how many tiles the bag holds",
                 "Plays:"
             }
             div { class: "play-stage-list",
@@ -1802,7 +1826,7 @@ fn sim_time_setting(mut settings: Signal<Settings>, current: &Settings) -> Eleme
     rsx! {
         NumberSetting {
             label: "Time limit",
-            title: "In seconds; 0: no limit",
+            title: "In seconds; 0 means unlimited",
             value: current.sim_seconds as f64,
             min: 0.0,
             max: 86400.0,
@@ -1892,7 +1916,7 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
         ),
         (
             "Play the game out",
-            "A search's rollouts play the game out from an empty bag (with the sim's own Play out the game)",
+            "A search's rollouts play the game out from an empty bag",
             (|level| level.finish, |level, value| level.finish = value),
         ),
     ];
@@ -1913,7 +1937,7 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
             onchange: move |checked| settings.write().rlamc_peg = checked,
         }
         NumberSetting {
-            label: "Least iterations per play",
+            label: "Minimum iterations per play",
             title: "With RLAMC on, each play gets at least this many iterations before it can be dropped (RLAMC's rollouts are slower)",
             value: current.rlamc_min_iterations as f64,
             min: 1.0,
@@ -2001,7 +2025,7 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
     rsx! {
         NumberSetting {
             label: "Iterations",
-            title: "Stop after this many iterations in all; 0: no limit",
+            title: "Stop after this many iterations in all; 0 means unlimited",
             value: current.sim_iterations as f64,
             min: 0.0,
             max: 1e12,
@@ -2019,14 +2043,14 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
         }
         NumberSetting {
             label: "Stop at confidence (%)",
-            title: "Stop once the best play is this sure to be best; 0: never",
+            title: "Stop once the best play is this sure to be best; 0 means never stop based on confidence",
             value: current.sim_confidence,
             min: 0.0,
             max: 99.99,
             onchange: move |percent| settings.write().sim_confidence = percent,
         }
         NumberSetting {
-            label: "Least iterations per play",
+            label: "Minimum iterations per play",
             title: "Each play gets at least this many iterations before it can be dropped",
             value: current.sim_min_iterations as f64,
             min: 1.0,
@@ -2079,17 +2103,17 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
         }
         NumberSetting {
             label: "Plies shown in the table",
-            title: "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of whoever moves then; 0: none (also Show plies beside the sim's stats)",
+            title: "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play",
             value: current.show_plies as f64,
             min: 0.0,
             max: 10.0,
             onchange: move |plies: f64| settings.write().show_plies = plies as u32,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "Each ply's mean score and bingo chance, for whoever moves then", "Plies' statistics:" }
+            span { class: "setting-label", title: "Each ply's mean score and bingo chance", "Plies' statistics:" }
             select {
                 onchange: move |event| settings.write().plies_on_click = event.value() == "click",
-                option { value: "columns", selected: !current.plies_on_click, "In columns of their own" }
+                option { value: "columns", selected: !current.plies_on_click, "In their own columns" }
                 option { value: "click", selected: current.plies_on_click, "Under the play clicked" }
             }
         }
@@ -2114,7 +2138,7 @@ fn infer_more_settings(mut settings: Signal<Settings>, current: &Settings) -> El
     rsx! {
         CheckSetting {
             label: "Carry over earlier plays",
-            title: "What the opponent's earlier plays said counts too",
+            title: "Inference for the opponent's earlier plays is used in the current inference",
             checked: current.infer_carry,
             onchange: move |checked| settings.write().infer_carry = checked,
         }
@@ -2166,7 +2190,7 @@ fn endgame_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         }
         NumberSetting {
             label: "Time limit",
-            title: "In seconds; 0: no limit",
+            title: "In seconds; 0 means unlimited",
             value: current.endgame_seconds as f64,
             min: 0.0,
             max: 86400.0,
@@ -2193,7 +2217,7 @@ fn peg_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
         }
         NumberSetting {
             label: "Endgame depth",
-            title: "The depth of the endgames a complete solve searches; 0: to the end",
+            title: "The depth of the endgames a solve searches; 0 is to the end",
             value: current.peg_plies as f64,
             min: 0.0,
             max: 25.0,

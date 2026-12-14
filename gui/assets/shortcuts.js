@@ -34,6 +34,15 @@ function installShortcuts(report) {
   window.addEventListener("keydown", () => {
     document.documentElement.dataset.input = "keys";
   }, true);
+  // The element focused last outside a dialog, which a dialog closing
+  // gives the focus back to (components/dialogs.rs): the board's typing
+  // arrow, say, after a phony's dialog is cancelled.
+  window.addEventListener("focusin", (event) => {
+    const target = event.target;
+    if (target instanceof HTMLElement && !target.closest(".dialog, .scrim")) {
+      window.magpieFocusBefore = target;
+    }
+  }, true);
   window.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || document.querySelector(".dialog")) return;
     const target = event.target;

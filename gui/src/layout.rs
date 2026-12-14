@@ -77,9 +77,10 @@ impl PanelId {
     }
 
     /// Whether it takes the room its column has to spare, by default; the
-    /// others are as tall as their content.
+    /// others are as tall as their content. The unseen tiles fill too, so
+    /// their box keeps its size as tiles are drawn.
     pub fn fills(self) -> bool {
-        !matches!(self, PanelId::Scores | PanelId::Rack | PanelId::Unseen)
+        !matches!(self, PanelId::Scores | PanelId::Rack)
     }
 
     /// The least width its column keeps for it, in pixels, before the
@@ -279,6 +280,23 @@ impl Layout {
             self
         } else {
             Layout::default()
+        }
+    }
+
+    /// Forgets the sizes of the unseen tiles' slot and the one right under
+    /// it, for their default: the divider halfway down the window.
+    pub fn reset_unseen_split(&mut self) {
+        for column in self.columns.iter_mut() {
+            if let Some(at) = column
+                .slots
+                .iter()
+                .position(|slot| slot.panels == [PanelId::Unseen])
+            {
+                column.slots[at].size = None;
+                if let Some(below) = column.slots.get_mut(at + 1) {
+                    below.size = None;
+                }
+            }
         }
     }
 
@@ -568,11 +586,24 @@ impl Layout {
             .iter()
             .any(|slot| !rack(slot) && (slot.size.is_some() || slot.fills()));
         let last = column.slots.len().saturating_sub(1);
+        // The unseen tiles over a panel that fills, neither resized: the
+        // divider between them halfway down the window, whatever tiles
+        // are left (--stack-top is the columns' top, from assets/dock.js;
+        // 4px is half the divider).
+        let halves = |slot_idx: usize, slot: &Slot| {
+            slot.panels == [PanelId::Unseen]
+                && column.slots[slot_idx + 1..]
+                    .iter()
+                    .any(|below| below.size.is_none() && below.fills())
+        };
         column
             .slots
             .iter()
             .enumerate()
             .map(|(slot_idx, slot)| match slot.size {
+                None if halves(slot_idx, slot) => {
+                    "0 0 max(80px, calc(50vh - var(--stack-top, 0px) - 4px))".to_string()
+                }
                 _ if rack(slot) && !any_fills && slot_idx == last => "1 1 auto".to_string(),
                 _ if rack(slot) => "0 0 auto".to_string(),
                 Some(weight) => format!("{weight} {weight} 0px"),
@@ -1075,10 +1106,14 @@ mod tests {
             Layout::slot_flex(&layout.columns[0]),
             vec!["0 1 auto", "1 1 0px"]
         );
-        // The unseen tiles are as tall as they are; the note takes the rest.
+        // The unseen tiles reach halfway down the window, whatever tiles
+        // are left; the note takes the rest.
         assert_eq!(
             Layout::slot_flex(&layout.columns[3]),
-            vec!["0 1 auto", "1 1 0px"]
+            vec![
+                "0 0 max(80px, calc(50vh - var(--stack-top, 0px) - 4px))",
+                "1 1 0px"
+            ]
         );
         let lone = Column {
             size: 1.0,
