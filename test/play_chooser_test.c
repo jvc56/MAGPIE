@@ -444,6 +444,9 @@ static void test_sim_inference(void) {
       config, "cgp 15/15/15/15/15/15/15/7FOLD4/15/15/15/15/15/15/15 "
               "AEINRST/DEGUUVW 0/0 0 -lex CSW21;");
   Game *game = config_get_game(config);
+  // Fix the draws: with some, the best play of a later turn is an exchange,
+  // which gives the chooser nothing to infer from.
+  game_seed(game, 42);
   ErrorStack *error_stack = error_stack_create();
   WinPct *win_pcts =
       win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
