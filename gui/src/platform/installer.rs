@@ -78,14 +78,11 @@ fn split_url(url: &str) -> Result<(String, String), String> {
     Ok((host.to_string(), path.to_string()))
 }
 
-fn fetch_to_file(
-    url: &str,
-    name: &str,
-    sender: &UnboundedSender<DownloadEvent>,
-) -> Result<String, String> {
-    let folder = downloads_folder().ok_or("There is no folder to download to")?;
-    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    let path = folder.join(name);
+/// The body of an HTTPS GET, as the reader positioned at it, with its
+/// length (0 when not given) and whether it is chunked; redirects followed.
+type Body = (BufReader<native_tls::TlsStream<TcpStream>>, u64, bool);
+
+fn get(url: &str, accept: &str) -> Result<Body, String> {
     let mut url = url.to_string();
     for _ in 0..MOST_REDIRECTS {
         let (host, request_path) = split_url(&url)?;
@@ -98,7 +95,7 @@ fn fetch_to_file(
             .connect(&host, stream)
             .map_err(|error| error.to_string())?;
         let request = format!(
-            "GET {request_path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: MAGPIE\r\nAccept: application/octet-stream\r\nConnection: close\r\n\r\n"
+            "GET {request_path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: MAGPIE\r\nAccept: {accept}\r\nConnection: close\r\n\r\n"
         );
         stream
             .write_all(request.as_bytes())
@@ -140,29 +137,73 @@ fn fetch_to_file(
             .unwrap_or(0);
         let chunked = header("transfer-encoding")
             .is_some_and(|encoding| encoding.eq_ignore_ascii_case("chunked"));
-        let mut partial = path.clone().into_os_string();
-        partial.push(".part");
-        let partial = PathBuf::from(partial);
-        let mut file = std::fs::File::create(&partial).map_err(|error| error.to_string())?;
-        let copied = if chunked {
-            copy_chunked(&mut reader, &mut file, sender)
-        } else {
-            copy_body(&mut reader, &mut file, total, sender)
-        };
-        if let Err(error) = copied {
-            let _ = std::fs::remove_file(&partial);
-            return Err(error);
-        }
-        drop(file);
-        std::fs::rename(&partial, &path).map_err(|error| error.to_string())?;
-        return Ok(path.to_string_lossy().to_string());
+        return Ok((reader, total, chunked));
     }
     Err("The download was redirected too many times".into())
 }
 
+/// Copies a body into `into`, reporting progress.
+fn copy(
+    body: Body,
+    into: &mut impl Write,
+    sender: &UnboundedSender<DownloadEvent>,
+) -> Result<(), String> {
+    let (mut reader, total, chunked) = body;
+    if chunked {
+        copy_chunked(&mut reader, into, sender)
+    } else {
+        copy_body(&mut reader, into, total, sender)
+    }
+}
+
+fn fetch_to_file(
+    url: &str,
+    name: &str,
+    sender: &UnboundedSender<DownloadEvent>,
+) -> Result<String, String> {
+    let folder = downloads_folder().ok_or("There is no folder to download to")?;
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let path = folder.join(name);
+    let body = get(url, "application/octet-stream")?;
+    let mut partial = path.clone().into_os_string();
+    partial.push(".part");
+    let partial = PathBuf::from(partial);
+    let mut file = std::fs::File::create(&partial).map_err(|error| error.to_string())?;
+    if let Err(error) = copy(body, &mut file, sender) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(error);
+    }
+    drop(file);
+    std::fs::rename(&partial, &path).map_err(|error| error.to_string())?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+/// Downloads `url` as text, on a thread, sending its progress, then the
+/// text: for files small enough to hold, such as a lexicon's definitions.
+pub async fn fetch_text(
+    url: String,
+    accept: &'static str,
+    progress: Option<UnboundedSender<DownloadEvent>>,
+) -> Result<String, String> {
+    let (sender, receiver) = futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let (quiet, _) = unbounded();
+        let progress = progress.unwrap_or(quiet);
+        let fetched = get(&url, accept).and_then(|body| {
+            let mut bytes = Vec::new();
+            copy(body, &mut bytes, &progress)?;
+            String::from_utf8(bytes).map_err(|_| "The download isn't text".to_string())
+        });
+        let _ = sender.send(fetched);
+    });
+    receiver
+        .await
+        .map_err(|_| "The download stopped".to_string())?
+}
+
 fn copy_body(
     reader: &mut impl Read,
-    file: &mut std::fs::File,
+    file: &mut impl Write,
     total: u64,
     sender: &UnboundedSender<DownloadEvent>,
 ) -> Result<(), String> {
@@ -192,7 +233,7 @@ fn copy_body(
 
 fn copy_chunked(
     reader: &mut impl BufRead,
-    file: &mut std::fs::File,
+    file: &mut impl Write,
     sender: &UnboundedSender<DownloadEvent>,
 ) -> Result<(), String> {
     let mut done: u64 = 0;

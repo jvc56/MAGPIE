@@ -337,11 +337,12 @@ a play cut short has none.
 A sim keeps its plays' heat maps (Settings ▸ Simulation ▸ Keep heat maps,
 about 2% of its speed). The Heat map switch, under the Sim tab's plays
 with its other settings, colors the board where the selected play's
-rollouts put tiles, on a ramp from a low color (navy at first) for the
-squares they seldom did to a high one (yellow) for the one they did most,
-laid over the square's own color at 75% so a premium square stays a shade
-apart, and a square's bonus label staying as it is, in black or white to
-read on it: Ply says which turn after the
+rollouts put tiles, on a ramp from a low color (olive yellow at first) for the
+squares they seldom did to a high one (red) for the one they did most,
+laid over the square's own color at 75% (premium squares go plain and
+unlabelled under it at first; if they stay filled, they stay a shade
+apart), and a shown bonus label stays as it is, in black or white to
+read on it. Ply says which turn after the
 play (1, the reply), and Bingos counts only bingos. Its settings pick the
 ramp's two colors (Settings ▸ Appearance ▸ Colors has them too) and give
 the hottest square's share of the rollouts. The Infer tab's Letters kept table has a Diff column, the chance kept less a
@@ -353,14 +354,20 @@ Settings ▸ Move generation), each shown on the board in the opponent's
 color. Once the game is over (a player went out with the bag
 empty), the Engine tabs say so, and who went out, instead of analyzing
 the last position. Settings ▸
-Session ▸ Threads sets how many threads the engine uses. The rack's tiles can be dragged into another order,
+Session ▸ Threads sets how many threads the engine uses, and Redraw a
+running analysis how often a running analysis redraws its plays and status
+(every 500 ms at first; the engine reports every 200 ms). The rack's tiles can be dragged into another order,
 or moved with Ctrl+← and Ctrl+→ (⌘ on a Mac). Ctrl+J shuffles them and Ctrl+K sorts them,
 and the order lasts from turn to turn, with new tiles at the end. Settings ▸
-Appearance sets how tiles look (flat at first, or raised), their color, letters'
+Appearance sets how empty premium squares look (filled with their bonuses'
+colors, but plain, as the other squares, and unlabelled while the heat
+map shows, at first; or always filled, or always plain) and whether they
+say TW, DW, TL and DL, how tiles look (flat at first, or raised), their color, letters'
 color, border (none at first) and letter size, the rack's size, and how a
 blank on the board shows: its letter's case and color, and its mark, a
-thin circle at first, or none (the color only), an inset square, a tinted
-disc or a tinted tile, in the Blank mark color. Colors of your own: the accent, blue at first, of every
+inset square at first, or a thin circle, none (the color only), a tinted
+disc or a tinted tile, in the Blank mark color (dark red at first, as the
+letter is). Colors of your own: the accent, blue at first, of every
 outline, tab, button and link; and each player's color, blue and green at
 first, which fills their tiles in an endgame line or a threat (as a light
 tint), and the tiles of a play not yet made, picked or being placed, for
@@ -413,7 +420,11 @@ deleted until built again. Import a word list… builds a lexicon from a text fi
 word a line (anything after a line's first word is left out): it is given
 a name, a language, and the lexicon of that language whose leaves it plays
 with, and then has a row like any lexicon's, to build its word map and
-rack info table. The Defs badge imports a TSV of a word and its
+rack info table. For a CSW lexicon on desktop, the Defs badge downloads
+the latest edition of the crowdsourced CSW definitions
+(github.com/jvc56/CrowdsourcedDefs, about 18 MB), and the row's ⋯ has
+Download the latest definitions to take a newer edition; for any other
+lexicon it imports a TSV of a word and its
 definition a line, a tab between them, as a lexicon's definitions; then
 clicking a played tile outlines the words through it, across and down, and
 shows their definitions in a popover at that square, once the game is

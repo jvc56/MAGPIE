@@ -237,6 +237,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         None
     };
+    let redraw_ms = state.settings.read().analysis_redraw_ms;
     let status_strip = rsx! {
         // The analysis's status on one line under the results, a strip that
         // is its own progress meter (B5): it fills toward the time or
@@ -244,8 +245,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         // dot, what it is doing, its figures, and Pause and Stop as icons.
         if sim_shown {
             div { class: "sim-status meter-strip {meter_state}", role: "status",
+                style: "--meter-redraw: {redraw_ms}ms;",
                 if let Some(share) = meter_share {
-                    span { class: "meter-fill", style: "width: {share:.1}%;", "aria-hidden": "true" }
+                    span { class: "meter-fill", style: "--meter-share: {share:.1}%;", "aria-hidden": "true" }
                 } else if meter_state == "sweeping" {
                     span { class: "meter-sweep", "aria-hidden": "true" }
                 }
@@ -376,7 +378,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
             }
         }
         if tab != EngineTab::Infer && !choices.is_empty() {
-            div { class: "table-scroll",
+            div { class: "table-scroll choices-scroll",
                 table {
                     id: "choices-table",
                     class: if plain { "choices plays" } else { "choices" },

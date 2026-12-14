@@ -205,6 +205,19 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                     // Definitions.
                     if row.has_definitions {
                         span { class: "lexicon-badge ok", title: "Has definitions: click a played tile to see them", "✓ Defs" }
+                    } else if state.definitions_download.read().as_deref() == Some(row.name.as_str()) {
+                        span { class: "lexicon-badge running pulse", title: "Downloading the crowdsourced definitions", "Defs…" }
+                    } else if crate::definitions::downloads_definitions(&row.name) {
+                        button {
+                            class: "lexicon-badge get",
+                            disabled: state.definitions_download.read().is_some(),
+                            title: "Download definitions: the latest edition of the crowdsourced CSW definitions (github.com/jvc56/CrowdsourcedDefs), about 18 MB. Clicking a played tile then shows the definitions of the words through it.",
+                            onclick: {
+                                let name = name.clone();
+                                move |_| state.download_definitions(name.clone())
+                            },
+                            "+ Defs"
+                        }
                     } else if web {
                         span { class: "lexicon-badge none", "No defs" }
                     } else {
@@ -425,6 +438,25 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                                     span { "Delete definitions" }
                                     span { class: "muted", "frees {size_text(bytes)}" }
                                 }
+                                // CSW's crowdsourced definitions gain editions:
+                                // the latest replaces these.
+                                if crate::definitions::downloads_definitions(&name) {
+                                    button {
+                                        class: "lexicon-menu-item",
+                                        role: "menuitem",
+                                        disabled: state.definitions_download.read().is_some(),
+                                        title: "Download the latest edition of the crowdsourced CSW definitions, in place of these",
+                                        onclick: {
+                                            let name = name.clone();
+                                            move |_| {
+                                                state.download_definitions(name.clone());
+                                                close();
+                                            }
+                                        },
+                                        span { "Download the latest definitions" }
+                                        span { class: "muted", "about 18 MB" }
+                                    }
+                                }
                             },
                         }
                     }
@@ -528,6 +560,8 @@ pub fn LexiconsDialog() -> Element {
     };
     // Read again after definitions are imported or removed.
     let _ = definitions_revision.read();
+    // And once a download of them ends.
+    let _ = state.definitions_download.read();
     let mut rows: Vec<Row> = Vec::new();
     if !web {
         for lexicon in &manifest().lexica {

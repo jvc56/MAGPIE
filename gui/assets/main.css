@@ -28,7 +28,7 @@
   --tile-text: #14110c;
   --tile-value: #4d3f24;
   --tile-last: #f5c96a;
-  --blank-text: #b4441a;
+  --blank-text: #b41a1a;
   --blank-mark: var(--blank-text);
   /* Bonus squares: quiet fills with colored labels, so the tiles lead. */
   --tw: #4a2a2f;
@@ -1364,6 +1364,7 @@ body.dock-moving * {
   border-top: 1px solid var(--border);
   background: var(--bg-raised);
   overflow: hidden;
+  contain: layout paint;
 }
 
 .picked-bar + .meter-strip {
@@ -1381,10 +1382,19 @@ body.dock-moving * {
   pointer-events: none;
 }
 
+/* The fill and the sweep move by transform alone, which the compositor
+   does: animating a width or a background's position lays out or paints
+   the strip every frame, and the plays' table with it, which slowed the
+   sweep and made pointing at the plays lag while an analysis ran. */
 .meter-strip > .meter-fill {
+  width: 100%;
+  box-sizing: border-box;
   background: color-mix(in srgb, var(--accent) 20%, transparent);
   border-right: 2px solid var(--accent);
-  transition: width 0.4s linear;
+  transform: translateX(calc(var(--meter-share, 0%) - 100%));
+  /* Glides from one redraw to the next (Settings ▸ Session). */
+  transition: transform var(--meter-redraw, 500ms) linear;
+  will-change: transform;
 }
 
 .meter-strip.done {
@@ -1392,27 +1402,33 @@ body.dock-moving * {
 }
 
 .meter-strip > .meter-sweep {
-  right: 0;
+  width: 40%;
   background: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--accent) 24%, transparent) 50%, transparent 100%);
-  background-size: 40% 100%;
-  background-repeat: no-repeat;
-  animation: meter-sweep 1.8s linear infinite;
+  animation: meter-sweep 1.4s linear infinite;
+  will-change: transform;
 }
 
 @keyframes meter-sweep {
   from {
-    background-position: -60% 0;
+    transform: translateX(-100%);
   }
   to {
-    background-position: 160% 0;
+    transform: translateX(250%);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .meter-strip > .meter-sweep {
     animation: none;
-    background-position: 50% 0;
+    transform: translateX(75%);
   }
+}
+
+/* The plays' table lays itself out apart from the rest of the window, so
+   the rows an analysis rewrites several times a second don't lay out the
+   panels around it again. */
+.choices-scroll {
+  contain: layout paint;
 }
 
 .meter-strip .status-stats {
@@ -2234,6 +2250,14 @@ tbody tr.played td:first-child {
   font-size: max(9px, 2.6cqi);
 }
 
+/* Premium squares plain (Settings ▸ Appearance, appearance.rs
+   PremiumStyle), always or while the heat map shows: the other squares'
+   fill, their labels and the star muted. */
+.board.premium-plain .square:is(.tw, .dw, .tl, .dl) {
+  background: var(--square);
+  color: var(--muted);
+}
+
 /* Big letters, centred on the tile's face above its foot (option 5 of
    the tile lettering canvas). */
 .square.tile {
@@ -2273,9 +2297,9 @@ tbody tr.played td:first-child {
 }
 
 /* How a blank is marked (appearance.rs BlankMark), in --blank-mark, the
-   blank letters' color until one of its own is chosen: a thin circle
-   round a smaller letter, a square frame inside the tile's edge, a soft
-   disc behind the letter, or the whole face tinted. */
+   blank letters' color until one of its own is chosen: a square frame
+   inside the tile's edge (the default), a thin circle round a smaller
+   letter, a soft disc behind the letter, or the whole face tinted. */
 .app.blank-mark-circle .square.tile.blank .letter,
 .app.blank-mark-disc .square.tile.blank .letter {
   display: inline-flex;
@@ -2597,25 +2621,28 @@ input.player-name {
 
 /* A letter a line in two or three columns (dock.js), rather than shrunk
    past reading. */
+/* Two or three columns, each as wide as its letters and packed to the
+   left a little apart, reading across: CSS columns would stretch each to
+   a share of the panel's width, spreading the letters out. */
 .unseen-strip[data-columns="2"] .unseen.unseen-letters,
 .unseen-strip[data-columns="3"] .unseen.unseen-letters {
-  display: block;
-  column-gap: 1em;
+  display: grid;
+  justify-content: start;
+  column-gap: 1.1em;
+  row-gap: 2px;
 }
 
 .unseen-strip[data-columns="2"] .unseen.unseen-letters {
-  columns: 2;
+  grid-template-columns: repeat(2, max-content);
 }
 
 .unseen-strip[data-columns="3"] .unseen.unseen-letters {
-  columns: 3;
+  grid-template-columns: repeat(3, max-content);
 }
 
 .unseen-strip[data-columns="2"] .unseen.unseen-letters > span,
 .unseen-strip[data-columns="3"] .unseen.unseen-letters > span {
   display: block;
-  break-inside: avoid;
-  margin-bottom: 2px;
 }
 
 .unseen-long {

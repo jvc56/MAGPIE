@@ -3,7 +3,7 @@
 //! the window at the tab's section. gui/SETTINGS.md lists every MAGPIE
 //! setting and where the GUI has it.
 
-use crate::appearance::{BlankMark, ColorSlot, TileStyle, UnseenFont, UnseenView};
+use crate::appearance::{BlankMark, ColorSlot, PremiumStyle, TileStyle, UnseenFont, UnseenView};
 use crate::definitions::ShowDefinitions;
 use crate::game_analysis::AnalysisRlamc;
 use crate::output_format::OutputFile;
@@ -309,6 +309,26 @@ fn image_look_settings(
             label: "Label premium squares (TW, DW, TL, DL)",
             checked: look.premium_labels,
             onchange: move |on: bool| edit(&|look| look.premium_labels = on),
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "How empty premium squares look: plain, as the other squares, or filled with their bonuses' colors", "Premium squares:" }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    let style = PremiumStyle::ALL
+                        .into_iter()
+                        .find(|style| style.attribute() == value)
+                        .unwrap_or_default();
+                    edit(&|look| look.premium_style = style);
+                },
+                for style in PremiumStyle::IMAGE {
+                    option {
+                        value: style.attribute(),
+                        selected: style == look.premium_style,
+                        "{style.label()}"
+                    }
+                }
+            }
         }
         CheckSetting {
             label: "Row numbers and column letters",
@@ -658,6 +678,26 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             label: "Label premium squares (TW, DW, TL, DL)",
             checked: current.premium_labels,
             onchange: move |checked| settings.write().premium_labels = checked,
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "How empty premium squares look: filled with their bonuses' colors, or plain, as the other squares, always or only while the heat map shows (then without their labels too)", "Premium squares:" }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    let style = PremiumStyle::ALL
+                        .into_iter()
+                        .find(|style| style.attribute() == value)
+                        .unwrap_or_default();
+                    settings.write().premium_style = style;
+                },
+                for style in PremiumStyle::ALL {
+                    option {
+                        value: style.attribute(),
+                        selected: style == current.premium_style,
+                        "{style.label()}"
+                    }
+                }
+            }
         }
         h4 { class: "settings-subhead", "Tiles" }
         label { class: "setting-row",
@@ -1165,6 +1205,30 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
                         value: "{threads}",
                         selected: current.threads == threads,
                         "{threads}"
+                    }
+                }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", "Redraw a running analysis:" }
+            select {
+                title: "How often a running sim, endgame, PEG or inference redraws its plays and status. The engine reports every 200 ms; redrawing less often keeps the window quick to answer on a slower computer.",
+                onchange: move |event| {
+                    if let Ok(every) = event.value().parse::<u32>() {
+                        settings.write().analysis_redraw_ms = every;
+                    }
+                },
+                for every in crate::state::ANALYSIS_REDRAW_MS {
+                    option {
+                        value: "{every}",
+                        selected: current.analysis_redraw_ms == every,
+                        if every == crate::state::DEFAULT_ANALYSIS_REDRAW_MS {
+                            "Every {every} ms (default)"
+                        } else if every == 200 {
+                            "Every {every} ms (as the engine reports)"
+                        } else {
+                            "Every {every} ms"
+                        }
                     }
                 }
             }

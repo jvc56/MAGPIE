@@ -4,7 +4,7 @@
 //! picture looks as the app does at that width, scaled to the size asked.
 
 use super::BoardPicture;
-use crate::appearance::{channels, BlankMark, ColorSlot, TileStyle};
+use crate::appearance::{channels, BlankMark, ColorSlot, PremiumStyle, TileStyle};
 use crate::state::TileOwner;
 use magpie_client::types::{BoardLayout, Bonus};
 use resvg::{tiny_skia, usvg};
@@ -200,7 +200,13 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                     Bonus::TripleLetter => (3, "TL"),
                     Bonus::DoubleLetter => (4, "DL"),
                 };
-                let (fill, text) = palette.squares[index];
+                // Plain premium squares take the plain square's fill and
+                // its muted label.
+                let (fill, text) = if look.premium_style == PremiumStyle::Plain {
+                    palette.squares[0]
+                } else {
+                    palette.squares[index]
+                };
                 let _ = write!(
                     svg,
                     r##"<rect x="{x}" y="{y}" width="{square}" height="{square}" rx="3" fill="{fill}"/>"##
@@ -458,8 +464,16 @@ mod tests {
 
     #[test]
     fn the_board_is_drawn_with_its_tiles_and_labels() {
-        let svg = board_svg(&picture(BoardLook::default()), 800);
+        let svg = board_svg(
+            &picture(BoardLook {
+                premium_labels: true,
+                premium_style: PremiumStyle::Filled,
+                ..BoardLook::default()
+            }),
+            800,
+        );
         assert!(svg.starts_with("<svg") && svg.ends_with("</svg>"));
+        assert!(svg.contains(DARK.squares[1].0));
         assert!(svg.contains(r#"width="800""#));
         // C, A, and the blank t, in lower case, with values but the blank's.
         assert!(svg.contains(">C</text>") && svg.contains(">A</text>"));
@@ -470,6 +484,7 @@ mod tests {
         let plain = board_svg(
             &picture(BoardLook {
                 premium_labels: false,
+                premium_style: PremiumStyle::Plain,
                 coordinates: false,
                 blank_lowercase: false,
                 light: true,
@@ -478,6 +493,8 @@ mod tests {
             800,
         );
         assert!(!plain.contains(">TW</text>") && !plain.contains(">O</text>"));
+        // Plain premium squares: no bonus's fill.
+        assert!(!plain.contains(LIGHT.squares[1].0));
         assert!(plain.contains(">T</text>") && plain.contains(LIGHT.panel));
         usvg::Tree::from_str(
             &plain,

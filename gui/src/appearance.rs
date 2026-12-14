@@ -121,7 +121,7 @@ impl ColorSlot {
             ColorSlot::Tile => "#efe3c8",
             ColorSlot::TileText => "#14110c",
             ColorSlot::TileBorder => "#000000",
-            ColorSlot::Blank | ColorSlot::BlankMark => "#b4441a",
+            ColorSlot::Blank | ColorSlot::BlankMark => "#b41a1a",
             ColorSlot::HeatLow => HEAT_LOW,
             ColorSlot::HeatHigh => HEAT_HIGH,
             ColorSlot::Accent if light => "#1f5fbf",
@@ -155,11 +155,11 @@ impl ColorSlot {
 /// blue for the first, green for the second.
 pub const PLAYER_COLORS: [&str; 2] = ["#5b9bd5", "#3fa96b"];
 
-/// The heat map's ramp until other ends are chosen: navy to yellow.
-pub const HEAT_LOW: &str = "#2f3f73";
-pub const HEAT_HIGH: &str = "#f2d14b";
+/// The heat map's ramp until other ends are chosen: olive yellow to red.
+pub const HEAT_LOW: &str = "#aaaa00";
+pub const HEAT_HIGH: &str = "#ff0000";
 
-/// The heat map's ends: those chosen, else navy and yellow.
+/// The heat map's ends: those chosen, else olive yellow and red.
 pub fn heat_ends(colors: &BTreeMap<String, String>) -> (String, String) {
     (
         chosen(colors, ColorSlot::HeatLow)
@@ -183,17 +183,19 @@ pub const SQUARE_FILLS: [(&str, [&str; 2]); 5] = [
 ];
 
 /// How much of a heated square's color is the heat's: the rest is its own
-/// fill, so a premium square stays a shade apart from a plain one.
+/// fill, so a premium square stays a shade apart from a plain one (when
+/// premium squares stay filled under the heat map).
 pub const HEAT_SHARE: f64 = 0.75;
 
 /// A heated square's colors, in the dark theme and then the light: the
-/// heat laid over the square's own fill (by its classes, as `square tw`)
-/// at `HEAT_SHARE`, and the black or white its label reads in on that.
-pub fn heated_square(classes: &str, heat: &str) -> [(String, &'static str); 2] {
+/// heat laid over the square's own fill (by its classes, as `square tw`,
+/// or the plain square's when premium squares are plain) at `HEAT_SHARE`,
+/// and the black or white its label reads in on that.
+pub fn heated_square(classes: &str, heat: &str, plain: bool) -> [(String, &'static str); 2] {
     let fills = SQUARE_FILLS
         .iter()
         .find(|(class, _)| {
-            !class.is_empty() && classes.split_whitespace().any(|token| token == *class)
+            !plain && !class.is_empty() && classes.split_whitespace().any(|token| token == *class)
         })
         .map_or(SQUARE_FILLS[0].1, |(_, fills)| *fills);
     fills.map(|fill| {
@@ -294,6 +296,63 @@ impl TileStyle {
     }
 }
 
+/// How the board's empty premium squares look (Settings ▸ Appearance):
+/// each filled with its bonus's color, or plain, as the other squares,
+/// always or only while the heat map shows (then without their labels
+/// too). Their labels are otherwise a setting of their own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PremiumStyle {
+    /// Plain and unlabelled while the heat map shows, else filled: the
+    /// default.
+    #[default]
+    PlainUnderHeat,
+    /// Each bonus's own fill, its label in a color to match.
+    Filled,
+    /// The plain squares' fill, labels muted.
+    Plain,
+}
+
+impl PremiumStyle {
+    pub const ALL: [PremiumStyle; 3] = [
+        PremiumStyle::PlainUnderHeat,
+        PremiumStyle::Filled,
+        PremiumStyle::Plain,
+    ];
+    /// The board image's choices: it has no heat map.
+    pub const IMAGE: [PremiumStyle; 2] = [PremiumStyle::Filled, PremiumStyle::Plain];
+
+    pub fn attribute(self) -> &'static str {
+        match self {
+            PremiumStyle::PlainUnderHeat => "underHeat",
+            PremiumStyle::Filled => "filled",
+            PremiumStyle::Plain => "plain",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PremiumStyle::PlainUnderHeat => "Plain, unlabelled, while the heat map shows",
+            PremiumStyle::Filled => "Filled with their colors",
+            PremiumStyle::Plain => "Plain, no color",
+        }
+    }
+
+    /// Whether premium squares are plain, with the heat map shown or not.
+    pub fn plain(self, heat_shown: bool) -> bool {
+        match self {
+            PremiumStyle::PlainUnderHeat => heat_shown,
+            PremiumStyle::Filled => false,
+            PremiumStyle::Plain => true,
+        }
+    }
+
+    /// Whether their labels are hidden whatever Label premium squares says.
+    pub fn hides_labels(self, heat_shown: bool) -> bool {
+        self == PremiumStyle::PlainUnderHeat && heat_shown
+    }
+}
+
 /// How a blank on the board is marked: its letter in the blank letters'
 /// color, and the mark in the blank mark's (both in Settings ▸ Appearance
 /// ▸ Tiles).
@@ -303,12 +362,12 @@ pub enum BlankMark {
     /// The letter's color alone.
     #[serde(rename = "none")]
     ColorOnly,
-    /// The letter, a little smaller, in a hairline circle: the default.
-    #[default]
+    /// The letter, a little smaller, in a hairline circle.
     #[serde(alias = "circle")]
     ThinCircle,
     /// A thin square frame just inside the tile's edge, the letter in the
-    /// tiles' own color.
+    /// tiles' own color: the default.
+    #[default]
     #[serde(alias = "box")]
     InsetSquare,
     /// A soft disc of the mark's color behind the letter.
@@ -428,6 +487,7 @@ pub struct BoardLook {
     pub light: bool,
     /// Whether empty premium squares say TW, DW, TL and DL.
     pub premium_labels: bool,
+    pub premium_style: PremiumStyle,
     /// Whether the rows' numbers and the columns' letters are shown.
     pub coordinates: bool,
     pub tile_style: TileStyle,
@@ -445,6 +505,7 @@ impl Default for BoardLook {
         BoardLook {
             light: false,
             premium_labels: true,
+            premium_style: PremiumStyle::Filled,
             coordinates: true,
             tile_style: TileStyle::default(),
             tile_text_size: 100,
@@ -462,6 +523,12 @@ impl BoardLook {
         BoardLook {
             light,
             premium_labels: settings.premium_labels,
+            // The picture has no heat map.
+            premium_style: if settings.premium_style == PremiumStyle::Plain {
+                PremiumStyle::Plain
+            } else {
+                PremiumStyle::Filled
+            },
             coordinates: true,
             tile_style: settings.tile_style,
             tile_text_size: settings.tile_text_size,
@@ -599,15 +666,21 @@ mod tests {
     #[test]
     fn a_heated_premium_square_keeps_a_shade_of_its_own() {
         let heat = "#f2d14b";
-        let plain = heated_square("square", heat);
-        let triple = heated_square("square tw", heat);
+        let filled = false;
+        let plain = heated_square("square", heat, filled);
+        let triple = heated_square("square tw", heat, filled);
         assert_ne!(plain[0].0, triple[0].0);
         assert_ne!(plain[1].0, triple[1].0);
         // Mostly the heat's: bright yellow takes black labels.
         assert_eq!(triple[0].1, "#000000");
         assert_eq!(
-            heated_square("square dw start", heat)[1].0,
-            heated_square("square dw", heat)[1].0
+            heated_square("square dw start", heat, filled)[1].0,
+            heated_square("square dw", heat, filled)[1].0
+        );
+        // Plain premium squares heat as the plain squares do.
+        assert_eq!(
+            heated_square("square tw", heat, true),
+            heated_square("square", heat, filled)
         );
     }
 

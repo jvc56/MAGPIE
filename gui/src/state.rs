@@ -371,6 +371,11 @@ pub struct SimStatus {
     pub meter_iterations: u64,
 }
 
+/// How often a running analysis's results are redrawn at first, at most,
+/// in milliseconds, and the range Settings ▸ Session offers.
+pub const DEFAULT_ANALYSIS_REDRAW_MS: u32 = 500;
+pub const ANALYSIS_REDRAW_MS: [u32; 7] = [200, 300, 500, 750, 1000, 1500, 2000];
+
 /// The time limit and the iteration limit an analysis runs to, 0 for none,
 /// for its status strip to fill toward.
 pub fn meter_limits(request: &AnalysisRequest) -> (u64, u64) {
@@ -528,6 +533,9 @@ pub struct Settings {
     /// Whether empty premium squares say TW, DW, TL and DL, or show only
     /// their color.
     pub premium_labels: bool,
+    /// Whether empty premium squares are filled with their bonuses' colors,
+    /// or plain, as the other squares, always or while the heat map shows.
+    pub premium_style: crate::appearance::PremiumStyle,
     /// How a played tile shows who played it.
     pub tile_owner: TileOwner,
     /// Whether the engine loads a lexicon's rack info table (D13, desktop):
@@ -550,6 +558,10 @@ pub struct Settings {
     /// How many threads the engine uses; 0 for the device's budget (every
     /// core but one on desktop).
     pub threads: u32,
+    /// How often a running analysis's plays and status are redrawn, at
+    /// most, in milliseconds: the engine reports every 200 ms, and redrawing
+    /// that often can make the window lag on a slower computer.
+    pub analysis_redraw_ms: u32,
     /// Where the panels are, and their sizes (layout.rs).
     #[serde(deserialize_with = "crate::layout::lenient")]
     pub layout: crate::layout::Layout,
@@ -721,7 +733,7 @@ impl Default for RlamcLevel {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 9;
+pub const SETTINGS_VERSION: u32 = 10;
 
 impl Settings {
     /// Settings saved by an older version, brought up to date: version 1
@@ -785,6 +797,10 @@ impl Settings {
                 bag: 0,
                 plays: self.num_plays,
             }];
+        }
+        // Blanks' default mark went from a thin circle to an inset square.
+        if self.version < 10 && self.blank_mark == crate::appearance::BlankMark::ThinCircle {
+            self.blank_mark = crate::appearance::BlankMark::InsetSquare;
         }
         self.version = SETTINGS_VERSION;
         self
@@ -917,6 +933,7 @@ impl Default for Settings {
             tabs_in_memory: 3,
             players: ["Player 1".into(), "Player 2".into()],
             premium_labels: true,
+            premium_style: crate::appearance::PremiumStyle::default(),
             tile_owner: TileOwner::None,
             rack_info_table: false,
             opening_book: true,
@@ -924,6 +941,7 @@ impl Default for Settings {
             web_wordmaps: false,
             check_updates: true,
             threads: 0,
+            analysis_redraw_ms: DEFAULT_ANALYSIS_REDRAW_MS,
             layout: crate::layout::Layout::default(),
             column_spacing: DEFAULT_COLUMN_SPACING,
             history_racks: false,
@@ -1527,6 +1545,8 @@ pub struct AppState {
     pub saved_game: Signal<Option<GameRecord>>,
     /// The definitions shown beside a clicked square (definitions.rs).
     pub definitions_shown: Signal<Option<crate::definitions::ShownDefinitions>>,
+    /// The lexicon whose definitions are downloading (definitions.rs).
+    pub definitions_download: Signal<Option<String>>,
     /// An endgame line shown on the board through some of its moves: the
     /// line's first move (`ucgi`) and how many moves.
     pub line_preview: Signal<Option<(String, usize)>>,
@@ -1634,6 +1654,7 @@ impl AppState {
             saved_path: Signal::new(None),
             saved_game: Signal::new(None),
             definitions_shown: Signal::new(None),
+            definitions_download: Signal::new(None),
             line_preview: Signal::new(None),
             peg_line: Signal::new(None),
             infer_sort: Signal::new((crate::components::choices::InferSort::Kept, true)),
@@ -2482,7 +2503,20 @@ impl AppState {
     pub(crate) async fn follow_analysis(mut self, handle: Rc<AnalysisHandle>) -> bool {
         let events = handle.events();
         let tab = (*self.running_tab.peek()).unwrap_or(*self.analysis_tab.peek());
+        // When a snapshot was last shown: the engine sends one every 200 ms,
+        // and redrawing the plays that often kept the window busy, so that
+        // pointing at a play lagged. Every other event shows at once.
+        let mut snapshot_shown_ms = f64::NEG_INFINITY;
         while let Ok(event) = events.recv().await {
+            if matches!(event, AnalysisEvent::Snapshot(_)) {
+                let now = crate::platform::now_ms();
+                // A little early counts, the engine's 200 ms being ±.
+                let every = f64::from(self.settings.peek().analysis_redraw_ms) - 50.0;
+                if now - snapshot_shown_ms < every {
+                    continue;
+                }
+                snapshot_shown_ms = now;
+            }
             // A newer analysis owns the panel now.
             let current = self
                 .analysis
@@ -3570,12 +3604,21 @@ mod tests {
         let spacing: Settings =
             serde_json::from_str(r#"{"version": 4, "columnSpacing": 12}"#).unwrap();
         assert_eq!(spacing.upgraded().column_spacing, 8);
-        // Version 6: blanks in a thin circle, not color only; the old
-        // square and circle are the inset square and thin circle.
+        // Version 6: blanks in a thin circle, not color only (and version
+        // 10 makes that an inset square); the old square and circle are the
+        // inset square and thin circle.
         use crate::appearance::BlankMark;
         let blanks: Settings =
             serde_json::from_str(r#"{"version": 5, "blankMark": "none"}"#).unwrap();
-        assert_eq!(blanks.upgraded().blank_mark, BlankMark::ThinCircle);
+        assert_eq!(blanks.upgraded().blank_mark, BlankMark::InsetSquare);
+        // Version 10: blanks in an inset square, not a thin circle; other
+        // marks stay.
+        let blanks: Settings =
+            serde_json::from_str(r#"{"version": 9, "blankMark": "thinCircle"}"#).unwrap();
+        assert_eq!(blanks.upgraded().blank_mark, BlankMark::InsetSquare);
+        let blanks: Settings =
+            serde_json::from_str(r#"{"version": 9, "blankMark": "tintedDisc"}"#).unwrap();
+        assert_eq!(blanks.upgraded().blank_mark, BlankMark::TintedDisc);
         let blanks: Settings =
             serde_json::from_str(r#"{"version": 6, "blankMark": "none"}"#).unwrap();
         assert_eq!(blanks.upgraded().blank_mark, BlankMark::ColorOnly);

@@ -94,6 +94,7 @@ pub fn Board() -> Element {
     };
     let distribution = state.distribution.read().clone();
     let premium_labels = state.settings.read().premium_labels;
+    let premium_style = state.settings.read().premium_style;
     let tile_owner = state.settings.read().tile_owner.attribute();
     // Who played each tile: 0, 1, or -1 when unknown (a game that starts
     // from a position).
@@ -285,6 +286,12 @@ pub fn Board() -> Element {
                 .collect()
         })
         .unwrap_or_default();
+    // Premium squares plain, and maybe unlabelled, while the heat map shows
+    // (Settings ▸ Appearance ▸ Premium squares).
+    let heat_shown = heat.iter().any(Option::is_some);
+    let plain_premium = premium_style.plain(heat_shown);
+    let premium_labels = premium_labels && !premium_style.hides_labels(heat_shown);
+    let premium_class = if plain_premium { " premium-plain" } else { "" };
 
     let mut squares: Vec<Square> = Vec::with_capacity(dim * dim);
     for row in 0..dim {
@@ -409,7 +416,8 @@ pub fn Board() -> Element {
                 } else {
                     ("", "square", "")
                 };
-                // Without labels the color says it, and the label still does.
+                // Without labels the color says it (when premium squares are
+                // filled), and the spoken name always does.
                 let shown = if premium_labels || text == "★" {
                     text
                 } else {
@@ -472,7 +480,7 @@ pub fn Board() -> Element {
                 }
             },
             crate::heat_map::HeatMapFetcher {}
-            div { class: "board owners-{tile_owner} turn-{on_turn}", style: "{style}", role: "grid", "aria-label": "Board",
+            div { class: "board owners-{tile_owner} turn-{on_turn}{premium_class}", style: "{style}", role: "grid", "aria-label": "Board",
                 // Rows for assistive technology; display: contents leaves the
                 // squares in the board's own grid.
                 div { class: "board-row", role: "row",
@@ -498,7 +506,7 @@ pub fn Board() -> Element {
                                     .filter(|square_heat| square_heat.level >= crate::heat_map::HEAT_FLOOR)
                                     .map(|square_heat| {
                                         let fill = crate::appearance::heat_ramp(&heat_low, &heat_high, square_heat.level);
-                                        crate::appearance::heated_square(&square.class, &fill)
+                                        crate::appearance::heated_square(&square.class, &fill, plain_premium)
                                     });
                                 let heated = if heated_colors.is_some() { " heated" } else { "" };
                                 // The words whose definitions are shown, outlined; the

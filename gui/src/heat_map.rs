@@ -235,7 +235,7 @@ pub fn HeatMapChips() -> Element {
                         r#type: "button",
                         class: "small",
                         disabled: !custom,
-                        title: "The heat map's colors back to navy and yellow",
+                        title: "The heat map's colors back to olive yellow and red",
                         onclick: move |_| {
                             let mut current = settings.write();
                             for slot in ColorSlot::HEAT {

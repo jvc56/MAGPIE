@@ -184,6 +184,14 @@ pub mod installer {
     pub fn open_installer(_: &str) -> Result<(), String> {
         Err("The web app updates itself.".into())
     }
+
+    pub async fn fetch_text(
+        _: String,
+        _: &'static str,
+        _: Option<futures::channel::mpsc::UnboundedSender<DownloadEvent>>,
+    ) -> Result<String, String> {
+        Err("Downloading definitions needs the desktop app.".into())
+    }
 }
 
 /// Following woogles.io games (platform/woogles.rs); the web can't.
