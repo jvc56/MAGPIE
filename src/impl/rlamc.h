@@ -132,8 +132,10 @@ typedef struct RlamcTotals {
 void rlamc_totals_reset(void);
 RlamcTotals rlamc_get_totals(void);
 
-// For tests: the state of the worker's last LAMC search, after its
-// last fit. Its plays, numbered as the search numbers them, best by static
+// Inspect the last uncached LAMC search. A forced pass has no evaluated
+// plays. The fit accessors require at least one evaluated play, and asking
+// for the posterior completes any deferred fit.
+// Its plays, numbered as the search numbers them, best by static
 // equity first; the plays it evaluated, in the order it first sampled them;
 // a play's rollouts (their count, sum and sum of squares); an evaluated
 // play's noise variance in the fit; the surrogate's posterior mean and
