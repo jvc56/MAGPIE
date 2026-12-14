@@ -1856,12 +1856,10 @@ static void test_rlamc_pre_endgame_play(void) {
   config_destroy(config);
 }
 
-// Whether the pre-endgame rule, in the position a greedy CSW21 game from
-// seed reaches with 1 or 2 tiles in the bag (bag tiles), with the mover's
-// spread set so that few plays win or lose outright, chooses a play of the
-// highest exact value of every play, by win% alone.
+// Check the choice against full playouts at a given spread in a greedy
+// CSW21 game with one or two tiles left in the bag.
 static bool rlamc_test_peg_picks_best(Config *config, const uint64_t seed,
-                                      const int bag) {
+                                      const int bag, const int spread) {
   const RlamcEval eval = {
       .win_pcts = config_get_win_pcts(config),
       .utility_w_winpct = 1.0,
@@ -1875,8 +1873,7 @@ static bool rlamc_test_peg_picks_best(Config *config, const uint64_t seed,
   assert(bag_get_letters(game_get_bag(game)) == bag);
   const int mover = game_get_player_on_turn_index(game);
   player_set_score(game_get_player(game, 1 - mover), int_to_equity(300));
-  player_set_score(game_get_player(game, mover),
-                   int_to_equity(300 + (int)(seed % 7) * 5 - 15));
+  player_set_score(game_get_player(game, mover), int_to_equity(300 + spread));
   CrossSetCache *cache = cross_set_cache_create(16);
   RlamcWorker *worker = rlamc_worker_create(game, cache);
   Move chosen;
@@ -1892,6 +1889,7 @@ static bool rlamc_test_peg_picks_best(Config *config, const uint64_t seed,
       .target_equity = EQUITY_MAX_VALUE,
   };
   generate_moves(&gen_args);
+  move_list_sort_moves(list);
   double best = -INFINITY;
   double chosen_value = NAN;
   for (int play_idx = 0; play_idx < move_list_get_count(list); play_idx++) {
@@ -1900,6 +1898,11 @@ static bool rlamc_test_peg_picks_best(Config *config, const uint64_t seed,
     best = fmax(best, value);
     if (compare_moves_without_equity(play, &chosen, true) == -1) {
       chosen_value = value;
+    }
+    // Every full win also wins every screened scenario. The first one in
+    // static order must therefore be the chosen play, even in a tie.
+    if (value == 1.0) {
+      break;
     }
   }
   move_list_destroy(list);
@@ -1929,9 +1932,14 @@ static void test_rlamc_pre_endgame_play_finalists(void) {
   for (size_t seed_idx = 0;
        seed_idx < sizeof(bag_one_seeds) / sizeof(bag_one_seeds[0]);
        seed_idx++) {
-    assert(rlamc_test_peg_picks_best(config, bag_one_seeds[seed_idx], 1));
+    const uint64_t seed = bag_one_seeds[seed_idx];
+    assert(
+        rlamc_test_peg_picks_best(config, seed, 1, (int)(seed % 7) * 5 - 15));
   }
-  assert(rlamc_test_peg_picks_best(config, 315, 2));
+  assert(rlamc_test_peg_picks_best(config, 315, 2, -15));
+  // Seed 8's third play wins the screen at +45 but only 8/9 of the full
+  // weight. The 29th is the first to win every scenario.
+  assert(rlamc_test_peg_picks_best(config, 8, 2, 45));
   config_destroy(config);
 }
 
