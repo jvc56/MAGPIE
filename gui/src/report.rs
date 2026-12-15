@@ -8,7 +8,7 @@ use crate::game_analysis::{grade_turn, Grade, GradeRules, TurnGrade};
 use crate::review::SavedAnalysis;
 use crate::state::{AnalysisKind, AppState, Choice, Settings};
 use dioxus::prelude::*;
-use magpie_client::types::GameRecord;
+use magpie_client::types::{GameRecord, PlyStat};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -94,6 +94,13 @@ pub struct ReportMove {
     /// An endgame turn's final spread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spread: Option<i32>,
+    /// A sim's play: how far behind the best play by plain static equity
+    /// (score and leave alone) it was, in points: the brilliancy metric.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap: Option<f64>,
+    /// A sim's play: each ply of its rollouts, from the reply on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plies: Vec<PlyStat>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -254,6 +261,8 @@ fn report_move(choice: &Choice) -> ReportMove {
         iterations: (choice.rollouts > 0).then_some(choice.rollouts),
         rank: choice.rank,
         spread: choice.endgame.as_ref().map(|line| line.value),
+        gap: choice.plain_gap,
+        plies: choice.plies.clone(),
     }
 }
 

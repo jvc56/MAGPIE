@@ -952,6 +952,38 @@ impl AppState {
 
     /// Shows a run's game; at a turn (its event, and the Engine tab its
     /// analysis shows in) when given.
+    /// Opens game `index` of run `run` (at a turn, on an analysis tab),
+    /// reading it from its file into a tab again if its tab was closed.
+    pub fn open_run_turn(self, run: RunId, index: usize, turn: Option<(usize, EngineTab)>) {
+        let Some(game) = self
+            .folder_run(run)
+            .and_then(|each| each.games.get(index).cloned())
+        else {
+            return;
+        };
+        let open = game.tab.filter(|tab| {
+            let tabs = self.game_tabs.peek();
+            tabs.live == *tab || tabs.get(*tab).is_some()
+        });
+        let tab = match open {
+            Some(tab) => tab,
+            None => {
+                let Some(text) = crate::platform::read_file(&game.path) else {
+                    self.note(format!("Couldn't read {}.", game.name));
+                    return;
+                };
+                let lexicon = game.report.as_ref().map_or_else(
+                    || self.settings.peek().lexicon.clone(),
+                    |report| report.lexicon.clone(),
+                );
+                let tab = self.add_run_tab(run, &game.path, &text, &lexicon, None);
+                self.update_run_game(run, index, |each| each.tab = Some(tab));
+                tab
+            }
+        };
+        self.open_run_game(tab, turn);
+    }
+
     pub fn open_run_game(mut self, tab: TabId, turn: Option<(usize, EngineTab)>) {
         if let Some((event, engine_tab)) = turn {
             let live = self.game_tabs.peek().live;

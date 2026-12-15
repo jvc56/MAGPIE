@@ -1216,7 +1216,7 @@ fn short_count(count: u64) -> String {
 }
 
 /// Who moves at ply `ply` (0 the reply) after a play by `mover`.
-fn ply_owner(ply: usize, mover: usize) -> usize {
+pub(crate) fn ply_owner(ply: usize, mover: usize) -> usize {
     if ply.is_multiple_of(2) {
         1 - mover.min(1)
     } else {
@@ -1225,7 +1225,7 @@ fn ply_owner(ply: usize, mover: usize) -> usize {
 }
 
 /// A ply's column title, in words.
-fn ply_title(ply: usize) -> String {
+pub(crate) fn ply_title(ply: usize) -> String {
     let who = if ply.is_multiple_of(2) {
         "The opponent's"
     } else {

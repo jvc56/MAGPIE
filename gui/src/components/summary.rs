@@ -208,7 +208,7 @@ fn summary_text(run: &FolderRun) -> String {
         ));
     }
     text.push('\n');
-    text.push_str("Player                Games  Turns  W% lost/turn  Eq lost/turn  W% lost/game  Eq lost/game  Mistakes (S/M/L)  Missed bingos\n");
+    text.push_str("Player                Games  Turns  W% lost/turn  Eq lost/turn  W% lost/game  Eq lost/game  Mistakes (I/M/B)  Missed bingos\n");
     for player in players_totals(run) {
         text.push_str(&format!(
             "{:<20}  {:>5}  {:>5}  {:>12.2}  {:>12.2}  {:>12.2}  {:>12.2}  {:<16}  {}\n",
@@ -363,7 +363,7 @@ pub fn SummaryView() -> Element {
             ),
             _ => format!("{finished} of {total} games done"),
         }
-    } else if run.stopped || finished < total {
+    } else if finished < total {
         format!("Stopped after {finished} of {total} games. Analyze the folder again to continue.")
     } else {
         match run.seconds {

@@ -256,11 +256,11 @@ pub fn AnalysisFoot() -> Element {
         rows.push((
             "MI",
             false,
-            "Mistake index: 0.2 a small mistake, 0.5 a medium one, 1 a large one",
+            "Mistake index: 0.2 an inaccuracy, 0.5 a mistake, 1 a blunder",
             each(&|summary| summary.mistake_index.map(|index| format!("{index:.1}"))),
         ));
     }
-    let adjusted_about = "Adjusted equity lost: equity lost, or where the move kept more equity than the best but less win %, the win % lost at 2.26 points a percent";
+    let adjusted_about = "Equity lost against the best move, or where the move kept more equity than the best but less win %, the win % lost at 2.26 points a percent";
     rows.push((
         "W% lost",
         false,
@@ -274,7 +274,7 @@ pub fn AnalysisFoot() -> Element {
         each(&|summary| summary.win_lost.map(|loss| format!("{:.2}", loss.mean()))),
     ));
     rows.push((
-        "Adj eq lost",
+        "Eq lost",
         false,
         adjusted_about,
         each(&|summary| {
@@ -286,7 +286,7 @@ pub fn AnalysisFoot() -> Element {
     rows.push((
         "per turn",
         true,
-        "Adjusted equity lost a turn",
+        "Equity lost a turn",
         each(&|summary| {
             summary
                 .adjusted_lost

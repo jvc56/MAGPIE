@@ -104,6 +104,7 @@ pub fn App() -> Element {
         ""
     };
     let tile_scale = f64::from(settings.tile_text_size.clamp(50, 200)) / 100.0;
+    let blank_mark_scale = f64::from(settings.blank_mark_width.clamp(25, 800)) / 100.0;
     // Below 100% the rack shrinks within its room; above, the largest its
     // tiles may be grows, and the panel with them.
     let rack_scale = f64::from(settings.rack_size.clamp(30, 100)) / 100.0;
@@ -115,7 +116,7 @@ pub fn App() -> Element {
         Fonts {}
         div {
             class: "app tiles-{tile_style} blanks-{blanks} blank-mark-{blank_mark} {summary_class}",
-            style: "--column-gap: {column_gap}px; --tile-text-scale: {tile_scale}; --rack-scale: {rack_scale}; --rack-grow: {rack_grow};",
+            style: "--column-gap: {column_gap}px; --tile-text-scale: {tile_scale}; --rack-scale: {rack_scale}; --rack-grow: {rack_grow}; --blank-mark-scale: {blank_mark_scale};",
             TopBar {}
             crate::update::UpdateBanner {}
             Dock {}

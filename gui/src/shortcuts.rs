@@ -366,7 +366,7 @@ impl AppState {
                 AnalysisKind::Infer => {
                     "Nothing to infer here: no play before this turn kept tiles."
                 }
-                _ => "Type the rack first.",
+                _ => "Cannot generate or add moves for an empty rack.",
             }),
             _ => None,
         };

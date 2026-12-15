@@ -11,8 +11,8 @@ use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
     AppState, Dialog, Publish, RlamcLevel, Settings, SettingsSection, Theme, TileOwner,
-    COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, PANEL_TEXT_SIZES, RACK_SIZES, RLAMC_LEVELS,
-    TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
+    BLANK_MARK_WIDTHS, COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, PANEL_TEXT_SIZES, RACK_SIZES,
+    RLAMC_LEVELS, TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
 };
 use crate::tabs::EngineTab;
 use dioxus::prelude::*;
@@ -410,6 +410,15 @@ fn image_look_settings(
                     }
                 }
             }
+        }
+        if matches!(look.blank_mark, BlankMark::InsetSquare | BlankMark::ThinCircle) {
+            {percent_select(
+                "Blank mark thickness",
+                "How thick the line of a blank's inset square or circle is",
+                &BLANK_MARK_WIDTHS,
+                look.blank_mark_width,
+                move |width| edit(&|look| look.blank_mark_width = width),
+            )}
         }
         for slot in [ColorSlot::Player1, ColorSlot::Player2].into_iter().chain(ColorSlot::TILES) {
             {
@@ -819,6 +828,15 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                 }
             }
         }
+        if matches!(current.blank_mark, BlankMark::InsetSquare | BlankMark::ThinCircle) {
+            {percent_select(
+                "Blank mark thickness",
+                "How thick the line of a blank's inset square or circle is",
+                &BLANK_MARK_WIDTHS,
+                current.blank_mark_width,
+                move |width| settings.write().blank_mark_width = width,
+            )}
+        }
         h4 { class: "settings-subhead", "Colors" }
         p { class: "grid-note muted",
             "The accent, blue at first, colors outlines, the tab shown, buttons and links; the text on it turns black or white, whichever reads better. Each player's color, blue and green at first, colors their score box (with a wash over it while they are to move), fills their tiles in an endgame line or a threat, and marks who played each tile."
@@ -1225,7 +1243,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             onchange: move |tiles: f64| settings.write().analysis_peg_max_bag = tiles as u32,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "Win or loss: a move that keeps the result is optimal however many points it costs, and one that loses it is a large mistake. Exact spread also sizes a mistake by the spread it costs", "Grade endgames on:" }
+            span { class: "setting-label", title: "Win or loss: a move that keeps the result is optimal however many points it costs, and one that loses it is a blunder. Exact spread also sizes a mistake by the spread it costs", "Grade endgames on:" }
             select {
                 onchange: move |event| settings.write().analysis_endgame_spread = event.value() == "spread",
                 option { value: "result", selected: !current.analysis_endgame_spread, "Win or loss" }
@@ -1256,8 +1274,8 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             }
         }
         CheckSetting {
-            label: "Size each mistake: small, medium, large",
-            title: "Macondo's scale: up to 3% win lost is a small mistake, up to 7% a medium one, more a large one; the summary adds the mistake index. Off, each is just a mistake",
+            label: "Size each mistake: inaccuracy, mistake, blunder",
+            title: "Macondo's scale: up to 3% win lost is an inaccuracy, up to 7% a mistake, more a blunder; the summary adds the mistake index. Off, each is just a mistake",
             checked: current.analysis_sized,
             onchange: move |on| settings.write().analysis_sized = on,
         }

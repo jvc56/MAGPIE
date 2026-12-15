@@ -24,8 +24,8 @@ use serde::{Deserialize, Serialize};
 
 /// Macondo's mistake scale (domino14/macondo, gameanalysis), as the
 /// engine's analyze grades (analyze.c, compute_mistake_size): win % lost
-/// under which a move is optimal, and up to which it is a small and a
-/// medium mistake; more is a large one.
+/// under which a move is optimal, and up to which it is an inaccuracy and
+/// a mistake; more is a blunder.
 const WIN_OPTIMAL: f64 = 0.25;
 const WIN_SMALL: f64 = 3.0;
 const WIN_MEDIUM: f64 = 7.0;
@@ -41,9 +41,9 @@ const EQUITY_OPTIMAL: f64 = 1.0;
 const WIN_TO_EQUITY: f64 = 2.26;
 const EQUITY_SMALL: f64 = 15.0;
 const EQUITY_MEDIUM: f64 = 30.0;
-/// Endgame spread lost up to which a move is a small and a medium mistake,
+/// Endgame spread lost up to which a move is an inaccuracy and a mistake,
 /// when endgames are graded on spread; a move that loses the result (a win
-/// to a tie or a loss, a tie to a loss) is a large one either way.
+/// to a tie or a loss, a tie to a loss) is a blunder either way.
 const SPREAD_SMALL: i32 = 7;
 const SPREAD_MEDIUM: i32 = 15;
 /// How far behind the best play by plain static equity (no PAT or dynamic
@@ -190,9 +190,9 @@ impl Grade {
             Grade::Brilliant => "Brilliant",
             Grade::Great => "Great",
             Grade::Optimal => "Optimal",
-            Grade::Small => "Small mistake",
-            Grade::Medium => "Medium mistake",
-            Grade::Large => "Large mistake",
+            Grade::Small => "Inaccuracy",
+            Grade::Medium => "Mistake",
+            Grade::Large => "Blunder",
             Grade::Mistake => "Mistake",
         }
     }
@@ -226,8 +226,8 @@ impl Grade {
         self >= Grade::Small
     }
 
-    /// Its points in the mistake index: Macondo's 0.2, 0.5 and 1 for a
-    /// small, medium and large mistake.
+    /// Its points in the mistake index: Macondo's 0.2, 0.5 and 1 for
+    /// an inaccuracy, a mistake and a blunder.
     pub fn mistake_points(self) -> f64 {
         match self {
             Grade::Small => 0.2,
@@ -296,7 +296,7 @@ impl TurnGrade {
         }
     }
 
-    /// The hover text: "Medium mistake: 4.2% win lost. Best was 8D RETAINS
+    /// The hover text: "Mistake: 4.2% win lost. Best was 8D RETAINS
     /// (61.5%)", or for a great play how far static equity had it behind.
     pub fn summary(&self) -> String {
         let name = self.grade.name();
@@ -330,8 +330,8 @@ impl TurnGrade {
     }
 }
 
-/// The size of a mistake that lost `lost`, with the limits of a small and a
-/// medium one; under `optimal` it is no mistake.
+/// The size of a mistake that lost `lost`, with the limits of an inaccuracy and
+/// a mistake; under `optimal` it is no mistake.
 fn sized(lost: f64, optimal: f64, small: f64, medium: f64) -> Grade {
     if lost < optimal {
         Grade::Optimal

@@ -629,6 +629,9 @@ pub struct Settings {
     /// how it is marked beyond its color.
     pub blank_lowercase: bool,
     pub blank_mark: crate::appearance::BlankMark,
+    /// The thickness of a blank's inset square or thin circle, in percent
+    /// of its first.
+    pub blank_mark_width: u32,
     /// The unseen tiles' typeface, and whether they are bold.
     pub unseen_font: crate::appearance::UnseenFont,
     pub unseen_bold: bool,
@@ -1134,6 +1137,7 @@ impl Default for Settings {
             rack_blanks_first: false,
             blank_lowercase: true,
             blank_mark: crate::appearance::BlankMark::default(),
+            blank_mark_width: 100,
             unseen_font: crate::appearance::UnseenFont::default(),
             unseen_bold: false,
             unseen_view: crate::appearance::UnseenView::default(),
@@ -1376,6 +1380,8 @@ pub const PANEL_TEXT_SIZES: (u32, u32) = (70, 250);
 /// The sizes the unseen tiles' head can take, in percent (the tiles fit
 /// their panel).
 pub const UNSEEN_TEXT_SIZES: [u32; 12] = [70, 80, 90, 100, 120, 140, 160, 180, 200, 240, 280, 320];
+/// The thicknesses a blank's inset square or circle can have, in percent.
+pub const BLANK_MARK_WIDTHS: [u32; 7] = [50, 100, 150, 200, 250, 300, 400];
 /// The sizes the tiles' letters can be, in percent.
 pub const TILE_TEXT_SIZES: [u32; 13] =
     [70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 200];
@@ -3130,7 +3136,7 @@ impl AppState {
         if self.rack.read().is_empty() {
             self.report_about(
                 crate::toasts::ToastTag::TypedMove,
-                "Type the rack first: the moves are the rack's.",
+                "Cannot generate or add moves for an empty rack.",
             );
             return;
         }
@@ -3439,7 +3445,7 @@ impl AppState {
         };
         let rack = self.rack.read().clone();
         if rack.is_empty() {
-            self.report("Set the rack first.");
+            self.report("Cannot generate or add moves for an empty rack.");
             return;
         }
         let at = *self.cursor.read();

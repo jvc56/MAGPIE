@@ -189,6 +189,14 @@ function installDock(report) {
     // as the app last rendered them.
     if (previous.kind === "resize" && !(commit && previous.current)) {
       previous.items.forEach((item, at) => { item.style.flex = previous.original[at]; });
+    } else if (previous.kind === "resize") {
+      // The rack stays as tall as its content, whatever its divider was
+      // dragged to (layout.rs slot_flex): the app renders the same flex
+      // for it again, so it would keep the drag's weight, and after a
+      // reset take the board's room.
+      previous.items.forEach((item, at) => {
+        if (item.dataset.panel === "rack") item.style.flex = previous.original[at];
+      });
     }
     if (previous.capture && previous.capture.hasPointerCapture?.(event.pointerId)) {
       previous.capture.releasePointerCapture(event.pointerId);

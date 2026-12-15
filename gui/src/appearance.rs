@@ -494,6 +494,8 @@ pub struct BoardLook {
     pub tile_text_size: u32,
     pub blank_lowercase: bool,
     pub blank_mark: BlankMark,
+    /// The thickness of a blank's inset square or circle, in percent.
+    pub blank_mark_width: u32,
     pub tile_owner: crate::state::TileOwner,
     /// Colors of its own, by `ColorSlot::key`, as `#rrggbb`.
     pub colors: BTreeMap<String, String>,
@@ -510,6 +512,7 @@ impl Default for BoardLook {
             tile_text_size: 100,
             blank_lowercase: true,
             blank_mark: BlankMark::default(),
+            blank_mark_width: 100,
             tile_owner: crate::state::TileOwner::None,
             colors: BTreeMap::new(),
         }
@@ -533,6 +536,7 @@ impl BoardLook {
             tile_text_size: settings.tile_text_size,
             blank_lowercase: settings.blank_lowercase,
             blank_mark: settings.blank_mark,
+            blank_mark_width: settings.blank_mark_width,
             tile_owner: settings.tile_owner,
             colors: settings.colors.clone(),
         }

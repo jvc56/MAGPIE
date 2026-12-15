@@ -99,7 +99,9 @@ asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
 Infer, Threats and Endgame or PEG tabs; Ctrl+, opens Settings and Ctrl+/
 the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
-loads the game in a new tab. MAGPIEdx ▸ Reset… puts back as they came whichever of these
+loads the game in a new tab. The MAGPIEdx menu groups its items under
+Game, Save and share, Analysis (where Reopen summary has the last closed,
+and Older summaries the others) and MAGPIE. MAGPIEdx ▸ Reset… puts back as they came whichever of these
 are ticked: the settings, the games and tabs (leaving a new game; games
 saved to files stay), the analyses kept (reports beside GCG files stay) and,
 on desktop, the downloaded lexica; it asks again before it does. MAGPIEdx ▸
@@ -144,11 +146,11 @@ has run since the app started: Analyze game or the turn's own, or a report
 of the game's analysis, below, beside its file). Moves are
 graded on Macondo's scale, against the best move found, as the command
 line's `analyze -mistakes true` grades them: optimal under 0.25% win lost
-(✓), ?! a small mistake (up to 3%), ? a medium one (up to 7%) and
-?? a large one (more). With more than 7 tiles in the bag and the best move
+(✓), ?! an inaccuracy (up to 3%), ? a mistake (up to 7%) and
+?? a blunder (more). With more than 7 tiles in the bag and the best move
 under 0.5% or over 99.5% to win, equity lost grades instead (under 1 point
 optimal, then up to 15 and 30 points). In an endgame a move that loses the
-result is a large mistake; one that keeps it is optimal, or with Grade
+result is a blunder; one that keeps it is optimal, or with Grade
 endgames on Exact spread is sized by the spread it costs (up to 7 and 15
 points). A move that sims best though it was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
@@ -159,11 +161,12 @@ mark says when pointed at. Pointing at a mark says what was lost
 and the best move. Once Analyze game has graded the game (or a report of
 it was read), the history's foot has a table across both columns, a
 label column and the players side by side (a greyed name and dashes
-for one Analyze game skipped): their mistake index (0.2 a small mistake,
-0.5 a medium one, 1 a large one), and what their moves lost, in all and a
-turn, as the command line's `analyze` reports it: W% lost and Adj Eq lost
-(equity lost, or where a move kept more equity than the best but less
-win %, the win % it lost at 2.26 points a percent); pointing at a row
+for one Analyze game skipped): their mistake index (0.2 an inaccuracy,
+0.5 a mistake, 1 a blunder), and what their moves lost, in all and a
+turn, as the command line's `analyze` reports it: W% lost and Eq lost
+(the command line's adjusted equity lost: equity lost, or where a move
+kept more equity than the best but less win %, the win % it lost at 2.26
+points a percent); pointing at a row
 says what it is. Under each player's column, the Full analysis row's Open › opens that
 player's report on the game in a Summary tab of its own (below).
 
@@ -214,18 +217,26 @@ turn's search.
 The Summary tab follows the run, as one player's report: the run's
 player, or with both players of each game analyzed, the one picked in
 its Player menu (the one with the most games at first). First their
-totals: games, turns, and the mistake index, win %, equity and adjusted
-equity lost, each a game and a turn, and the bingos missed. Then a row
-per game (its opponent, turns, mistake index, W% and Adj eq lost in all
-and a turn, and bingos missed), which a click opens to its turns, each
+totals: games, turns, and the mistake index, win % and equity lost
+(adjusted, as in the history), per game and per turn, and the bingos
+missed. Then a row per game (its opponent, turns, mistake index, W% and
+Eq lost in all and per turn, and bingos missed), which a click opens to
+its turns, each
 with its bag, rack, play, best play, grade and what it lost; a turn
 clicked opens to the board before it, the play made in amber and the best
 outlined in green, the two side by side with what was lost, and the
-analysis's best 8 plays (and the one made), with Open at this turn ›,
-which opens the game there, at its analysis. All turns and Mistakes only
+analysis's best 10 plays (and the one made), each clicked for its plies
+(the sim's average score and bingo percentage at each), with Open at this
+turn ›, which opens the game there, at its analysis (reading it from its
+file again if its tab was closed, as the board is then). All turns and
+Mistakes only
 (which opens every game with a mistake) pick the turns listed, and
 Collapse all closes every row. Last, their biggest mistakes, worst first,
-beside their brilliancies (! and !!), each opening its turn in the table.
+beside their brilliancies: the 10 sim's best plays that score and leave
+alone had furthest behind, the most first, marked ! or !! where they were
+10 or 20 points behind, the rest the plays that came close (a report from
+before the gap was kept lists only its brilliancies). Each opens its turn
+in the table.
 Copy as text and Copy as CSV copy the summary; Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
 analysis runs at a time, so analyzing in another tab meanwhile interrupts
@@ -492,7 +503,7 @@ color, border (none at first) and letter size, the rack's size, and how a
 blank on the board shows: its letter's case and color, and its mark, a
 inset square at first, or a thin circle, none (the color only), a tinted
 disc or a tinted tile, in the Blank mark color (dark red at first, as the
-letter is). Colors of your own: the accent, blue at first, of every
+letter is), and for the square or circle, how thick its line is. Colors of your own: the accent, blue at first, of every
 outline, tab, button and link; and each player's color, blue and green at
 first, which fills their tiles in an endgame line or a threat (as a light
 tint), and the tiles of a play not yet made, picked or being placed, for

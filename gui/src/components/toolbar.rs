@@ -3,11 +3,20 @@ use dioxus::prelude::*;
 
 /// A menu's item: its label, the shortcut shown beside it, whether it is
 /// available, and what it does.
+#[derive(Clone, PartialEq)]
 struct Item {
     label: String,
     keys: String,
     enabled: bool,
     action: Callback<()>,
+}
+
+/// A row of a menu: an item, the heading of a group of them, or an item
+/// that opens a list of its own beside the menu.
+enum Entry {
+    Item(Item),
+    Heading(&'static str),
+    Sub(&'static str, Vec<Item>),
 }
 
 /// The menu that opens the Settings window, rather than a list.
@@ -20,6 +29,8 @@ const SETTINGS_MENU: &str = "Settings";
 pub fn TopBar() -> Element {
     let state = use_context::<AppState>();
     let mut open = use_signal(|| None::<&'static str>);
+    // The list open beside the menu, by its item's label.
+    let mut sub_open = use_signal(|| None::<&'static str>);
     let mut dialog = state.dialog;
     let has_game = state.record.read().is_some();
     let show = move |opened: Dialog| Callback::new(move |()| dialog.set(Some(opened.clone())));
@@ -38,118 +49,154 @@ pub fn TopBar() -> Element {
         action,
     };
     let mut game_items = vec![
-        item(
+        Entry::Heading("Game"),
+        Entry::Item(item(
             "New game…",
             key("newGame"),
             true,
             Callback::new(move |()| state.open_game_dialog(Dialog::NewGame, false)),
-        ),
-        item(
+        )),
+        Entry::Item(item(
             "New game in new tab…",
             key("newGameTab"),
             true,
             Callback::new(move |()| state.open_game_dialog(Dialog::NewGame, true)),
-        ),
-        item(
+        )),
+        Entry::Item(item(
             "Open GCG…",
             key("open"),
             true,
             Callback::new(move |()| state.open_game_dialog(Dialog::OpenGcg, false)),
-        ),
-        item(
+        )),
+        Entry::Item(item(
             "Open GCG in new tab…",
             key("openTab"),
             true,
             Callback::new(move |()| state.open_game_dialog(Dialog::OpenGcg, true)),
-        ),
-        item(
-            "Save GCG",
-            key("save"),
-            has_game,
-            Callback::new(move |()| state.save_gcg()),
-        ),
-        item(
-            "Save GCG as…",
-            key("saveAs"),
-            has_game,
-            Callback::new(move |()| state.save_gcg_as()),
-        ),
-        item(
-            "Copy GCG",
-            String::new(),
-            has_game,
-            Callback::new(move |()| state.copy_gcg()),
-        ),
-        item("Share…", String::new(), true, show(Dialog::Share)),
-        item("Lexicons…", String::new(), true, show(Dialog::Lexicons)),
+        )),
     ];
     if crate::platform::FOLLOW_WOOGLES {
-        game_items.push(item(
+        game_items.push(Entry::Item(item(
             "Follow Woogles game…",
             String::new(),
             true,
             show(Dialog::FollowWoogles),
-        ));
+        )));
     }
-    if !crate::platform::WEB {
-        game_items.push(item(
-            "Analyze…",
-            String::new(),
-            true,
-            Callback::new(move |()| state.analyze_folder()),
-        ));
-        // A closed Summary tab comes back from here (or Ctrl+Shift+T).
-        for (at, (run, folder)) in state.closed_runs().into_iter().enumerate() {
-            game_items.push(item(
-                &format!("Reopen summary: {folder}"),
-                if at == 0 {
-                    key("reopenSummary")
-                } else {
-                    String::new()
-                },
-                true,
-                Callback::new(move |()| state.reopen_summary(Some(run))),
-            ));
-        }
-    }
+    game_items.push(Entry::Heading("Save and share"));
+    game_items.push(Entry::Item(item(
+        "Save GCG",
+        key("save"),
+        has_game,
+        Callback::new(move |()| state.save_gcg()),
+    )));
+    game_items.push(Entry::Item(item(
+        "Save GCG as…",
+        key("saveAs"),
+        has_game,
+        Callback::new(move |()| state.save_gcg_as()),
+    )));
+    game_items.push(Entry::Item(item(
+        "Copy GCG",
+        String::new(),
+        has_game,
+        Callback::new(move |()| state.copy_gcg()),
+    )));
+    game_items.push(Entry::Item(item(
+        "Share…",
+        String::new(),
+        true,
+        show(Dialog::Share),
+    )));
     if crate::platform::ANNOTATION {
-        game_items.push(item(
+        game_items.push(Entry::Item(item(
             "Annotation mode…",
             String::new(),
             true,
             show(Dialog::Settings(SettingsSection::Annotation)),
-        ));
+        )));
     }
     if !crate::platform::WEB {
-        game_items.push(item(
+        game_items.push(Entry::Heading("Analysis"));
+        game_items.push(Entry::Item(item(
+            "Analyze…",
+            String::new(),
+            true,
+            Callback::new(move |()| state.analyze_folder()),
+        )));
+        // A closed Summary tab comes back from here (or Ctrl+Shift+T): the
+        // last closed, and the others in a list of their own.
+        let closed = state.closed_runs();
+        if let Some((run, folder)) = closed.first().cloned() {
+            game_items.push(Entry::Item(item(
+                &format!("Reopen summary: {folder}"),
+                key("reopenSummary"),
+                true,
+                Callback::new(move |()| state.reopen_summary(Some(run))),
+            )));
+        }
+        if closed.len() > 1 {
+            game_items.push(Entry::Sub(
+                "Older summaries",
+                closed
+                    .into_iter()
+                    .skip(1)
+                    .map(|(run, folder)| {
+                        item(
+                            &format!("Reopen summary: {folder}"),
+                            String::new(),
+                            true,
+                            Callback::new(move |()| state.reopen_summary(Some(run))),
+                        )
+                    })
+                    .collect(),
+            ));
+        }
+    }
+    game_items.push(Entry::Heading("MAGPIE"));
+    game_items.push(Entry::Item(item(
+        "Lexicons…",
+        String::new(),
+        true,
+        show(Dialog::Lexicons),
+    )));
+    if !crate::platform::WEB {
+        game_items.push(Entry::Item(item(
             "Check for updates…",
             String::new(),
             true,
             Callback::new(move |()| state.check_for_update_now()),
-        ));
+        )));
     }
-    game_items.push(item("Reset…", String::new(), true, show(Dialog::Reset)));
+    game_items.push(Entry::Item(item(
+        "Reset…",
+        String::new(),
+        true,
+        show(Dialog::Reset),
+    )));
     if !crate::platform::WEB {
-        game_items.push(item(
+        game_items.push(Entry::Item(item(
             "Quit",
             key("quit"),
             true,
             Callback::new(|()| crate::platform::quit()),
-        ));
+        )));
     }
-    let mut help_items = vec![item(
-        "Keyboard shortcuts",
-        String::new(),
-        true,
-        show(Dialog::Shortcuts),
-    )];
-    help_items.push(item(
-        "About MAGPIE",
-        String::new(),
-        true,
-        show(Dialog::About),
-    ));
-    let menus: Vec<(&'static str, Vec<Item>)> = vec![
+    let help_items = vec![
+        Entry::Item(item(
+            "Keyboard shortcuts",
+            String::new(),
+            true,
+            show(Dialog::Shortcuts),
+        )),
+        Entry::Item(item(
+            "About MAGPIE",
+            String::new(),
+            true,
+            show(Dialog::About),
+        )),
+    ];
+    let menus: Vec<(&'static str, Vec<Entry>)> = vec![
         ("MAGPIEdx", game_items),
         // The Settings window, rather than items (SETTINGS_MENU).
         (SETTINGS_MENU, Vec::new()),
@@ -182,6 +229,7 @@ pub fn TopBar() -> Element {
                                 return;
                             }
                             let was = *open.read();
+                            sub_open.set(None);
                             open.set(if was == Some(name) { None } else { Some(name) });
                         },
                         // With a menu open, pointing at another opens it, as
@@ -205,19 +253,43 @@ pub fn TopBar() -> Element {
                             onmounted: move |element| async move {
                                 let _ = element.data().set_focus(true).await;
                             },
-                            for item in items {
-                                button {
-                                    key: "{item.label}",
-                                    role: "menuitem",
-                                    "aria-label": "{item.label}",
-                                    "aria-keyshortcuts": (!item.keys.is_empty()).then(|| item.keys.replace("Ctrl", "Control")),
-                                    disabled: !item.enabled,
-                                    onclick: move |_| {
-                                        open.set(None);
-                                        item.action.call(());
+                            for (at, entry) in items.into_iter().enumerate() {
+                                match entry {
+                                    Entry::Heading(heading) => rsx! {
+                                        div {
+                                            key: "heading-{heading}",
+                                            class: if at == 0 { "menu-heading first" } else { "menu-heading" },
+                                            role: "presentation",
+                                            "{heading}"
+                                        }
                                     },
-                                    span { "{item.label}" }
-                                    span { class: "menu-keys", "aria-hidden": "true", "{item.keys}" }
+                                    Entry::Item(item) => rsx! {
+                                        MenuItem { item, open, sub_open, top: true }
+                                    },
+                                    Entry::Sub(label, items) => rsx! {
+                                        div { key: "sub-{label}", class: "menu-sub",
+                                            button {
+                                                role: "menuitem",
+                                                "aria-haspopup": "menu",
+                                                "aria-expanded": *sub_open.read() == Some(label),
+                                                onclick: move |event| {
+                                                    event.stop_propagation();
+                                                    let was = *sub_open.peek();
+                                                    sub_open.set(if was == Some(label) { None } else { Some(label) });
+                                                },
+                                                onmouseenter: move |_| sub_open.set(Some(label)),
+                                                span { "{label}" }
+                                                span { class: "menu-keys", "aria-hidden": "true", "▸" }
+                                            }
+                                            if *sub_open.read() == Some(label) {
+                                                div { class: "menu-list submenu", role: "menu", "aria-label": "{label}",
+                                                    for item in items {
+                                                        MenuItem { item, open, sub_open, top: false }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
                                 }
                             }
                         }
@@ -229,6 +301,41 @@ pub fn TopBar() -> Element {
                 ImportBox {}
             }
             crate::components::game_tabs::TabStrip {}
+        }
+    }
+}
+
+/// A menu's item. Pointing at one in the menu itself closes a list open
+/// beside it (`top`).
+#[component]
+fn MenuItem(
+    item: Item,
+    open: Signal<Option<&'static str>>,
+    sub_open: Signal<Option<&'static str>>,
+    top: bool,
+) -> Element {
+    let mut open = open;
+    let mut sub_open = sub_open;
+    let action = item.action;
+    rsx! {
+        button {
+            key: "{item.label}",
+            role: "menuitem",
+            "aria-label": "{item.label}",
+            "aria-keyshortcuts": (!item.keys.is_empty()).then(|| item.keys.replace("Ctrl", "Control")),
+            disabled: !item.enabled,
+            onmouseenter: move |_| {
+                if top && sub_open.peek().is_some() {
+                    sub_open.set(None);
+                }
+            },
+            onclick: move |_| {
+                open.set(None);
+                sub_open.set(None);
+                action.call(());
+            },
+            span { "{item.label}" }
+            span { class: "menu-keys", "aria-hidden": "true", "{item.keys}" }
         }
     }
 }

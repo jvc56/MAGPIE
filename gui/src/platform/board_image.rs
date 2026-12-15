@@ -320,6 +320,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
             let mut letter_size = tile_size;
             let mut letter_color = tile_text.clone();
             if tile.blank {
+                let mark_scale = f64::from(look.blank_mark_width.clamp(25, 800)) / 100.0;
                 match look.blank_mark {
                     BlankMark::ColorOnly => letter_color = blank_text.clone(),
                     BlankMark::ThinCircle | BlankMark::TintedDisc => {
@@ -334,7 +335,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                                 square / 2.0
                             );
                         } else {
-                            let stroke = (letter_size * 0.075).max(1.0);
+                            let stroke = (letter_size * 0.075 * mark_scale).max(1.0);
                             let _ = write!(
                                 svg,
                                 r##"<circle cx="{}" cy="{middle}" r="{}" fill="none" stroke="{blank_mark}" stroke-width="{stroke}"/>"##,
@@ -345,7 +346,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                     }
                     BlankMark::InsetSquare => {
                         let inset = square * 0.09;
-                        let stroke = (tile_size * 0.04).max(1.0);
+                        let stroke = (tile_size * 0.04 * mark_scale).max(1.0);
                         let _ = write!(
                             svg,
                             r##"<rect x="{}" y="{}" width="{}" height="{}" rx="3" fill="none" stroke="{blank_mark}" stroke-width="{stroke}"/>"##,
