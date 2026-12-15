@@ -12,8 +12,8 @@ D31, D45, D46, D54, D56) from executables `dx build --release` made.
     package_desktop.py deb --version V --arch x86_64|aarch64 --binary EXE
                            --data DIR --out DIR
         A .deb (on Ubuntu 22.04, glibc 2.35): the executable and its assets/
-        (the CSS dx puts beside it) in /usr/lib/magpie-dioxus, linked from
-        /usr/bin/magpie-dioxus, the data in /usr/share/magpie-dioxus/data, a
+        (the CSS dx puts beside it) in /usr/lib/magpiedx, linked from
+        /usr/bin/magpiedx, the data in /usr/share/magpiedx/data, a
         desktop entry and an icon.
         Depends: comes from dpkg-shlibdeps, with WebKitGTK 4.1 raised to 2.40
         or later.
@@ -23,7 +23,7 @@ D31, D45, D46, D54, D56) from executables `dx build --release` made.
         MAGPIE.app, universal (lipo), ad-hoc signed (D31), in a .dmg.
 
 Each package gets a .sha256 beside it, `<hash>  <name>`, as the CLI's do.
-Windows is windows/magpie-dioxus.iss, built with Inno Setup.
+Windows is windows/magpiedx.iss, built with Inno Setup.
 """
 import argparse
 import hashlib
@@ -81,7 +81,7 @@ def shlib_depends(binary):
     with tempfile.TemporaryDirectory() as work:
         (Path(work) / "debian").mkdir()
         (Path(work) / "debian" / "control").write_text(
-            "Source: magpie-dioxus\n\nPackage: magpie-dioxus\nArchitecture: any\n")
+            "Source: magpiedx\n\nPackage: magpiedx\nArchitecture: any\n")
         output = subprocess.run(
             ["dpkg-shlibdeps", "-O", f"-e{binary}"], cwd=work, check=True,
             capture_output=True, text=True).stdout
@@ -120,39 +120,39 @@ def build_deb(version, arch, binary, data, out):
         (root / "DEBIAN").mkdir(parents=True)
         # Dioxus serves assets/ from beside the resolved executable, so both
         # live in one folder and /usr/bin holds only a link to it.
-        program = root / "usr/lib/magpie-dioxus"
+        program = root / "usr/lib/magpiedx"
         program.mkdir(parents=True)
-        shutil.copy2(binary, program / "magpie-dioxus")
+        shutil.copy2(binary, program / "magpiedx")
         shutil.copytree(assets_of(binary), program / "assets")
         (root / "usr/bin").mkdir(parents=True)
-        os.symlink("../lib/magpie-dioxus/magpie-dioxus", root / "usr/bin/magpie-dioxus")
-        shutil.copytree(data, root / "usr/share/magpie-dioxus/data")
+        os.symlink("../lib/magpiedx/magpiedx", root / "usr/bin/magpiedx")
+        shutil.copytree(data, root / "usr/share/magpiedx/data")
         applications = root / "usr/share/applications"
         applications.mkdir(parents=True)
-        (applications / "magpie-dioxus.desktop").write_text(
+        (applications / "magpiedx.desktop").write_text(
             "[Desktop Entry]\n"
             "Type=Application\n"
             "Name=MAGPIE\n"
             f"Comment={DESCRIPTION}\n"
-            "Exec=magpie-dioxus\n"
-            "Icon=magpie-dioxus\n"
+            "Exec=magpiedx\n"
+            "Icon=magpiedx\n"
             "Terminal=false\n"
             "Categories=Game;BoardGame;\n"
-            "StartupWMClass=magpie-dioxus\n")
+            "StartupWMClass=magpiedx\n")
         icons = root / "usr/share/icons/hicolor/512x512/apps"
         icons.mkdir(parents=True)
-        shutil.copy2(ICON, icons / "magpie-dioxus.png")
-        doc = root / "usr/share/doc/magpie-dioxus"
+        shutil.copy2(ICON, icons / "magpiedx.png")
+        doc = root / "usr/share/doc/magpiedx"
         doc.mkdir(parents=True)
         shutil.copy2(ROOT / "LICENSE.md", doc / "copyright")
         for path in root.rglob("*"):
             if not path.is_symlink():
                 os.chmod(path, 0o755 if path.is_dir() else 0o644)
-        os.chmod(program / "magpie-dioxus", 0o755)
+        os.chmod(program / "magpiedx", 0o755)
         installed_kb = sum(path.stat().st_size for path in root.rglob("*")
                            if path.is_file() and not path.is_symlink()) // 1024
         (root / "DEBIAN/control").write_text(
-            "Package: magpie-dioxus\n"
+            "Package: magpiedx\n"
             f"Version: {version}\n"
             f"Architecture: {deb_arch}\n"
             "Maintainer: MAGPIE <https://github.com/jvc56/MAGPIE/issues>\n"
@@ -164,7 +164,7 @@ def build_deb(version, arch, binary, data, out):
             f"Description: {DESCRIPTION}\n"
             " MAGPIE's desktop app, apart from the magpie command line.\n")
         out.mkdir(parents=True, exist_ok=True)
-        package = out / f"magpie-dioxus-{version}-linux-{arch}.deb"
+        package = out / f"magpiedx-{version}-linux-{arch}.deb"
         subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", str(root), str(package)],
                        check=True)
     print(f"Depends: {depends}")
@@ -178,7 +178,7 @@ def build_macos(version, x86_64, aarch64, data, out):
         resources = app / "Contents/Resources"
         macos.mkdir(parents=True)
         resources.mkdir(parents=True)
-        subprocess.run(["lipo", "-create", "-output", str(macos / "magpie-dioxus"),
+        subprocess.run(["lipo", "-create", "-output", str(macos / "magpiedx"),
                         str(x86_64), str(aarch64)], check=True)
         shutil.copytree(data, resources / "data")
         # Dioxus serves a macOS bundle's assets from Contents/Resources.
@@ -201,7 +201,7 @@ def build_macos(version, x86_64, aarch64, data, out):
                 "CFBundleName": "MAGPIE",
                 "CFBundleDisplayName": "MAGPIE",
                 "CFBundleIdentifier": "io.github.jvc56.magpie",
-                "CFBundleExecutable": "magpie-dioxus",
+                "CFBundleExecutable": "magpiedx",
                 "CFBundleIconFile": "MAGPIE",
                 "CFBundlePackageType": "APPL",
                 "CFBundleShortVersionString": version,
@@ -215,7 +215,7 @@ def build_macos(version, x86_64, aarch64, data, out):
         subprocess.run(["codesign", "--force", "--deep", "-s", "-", str(app)], check=True)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
         out.mkdir(parents=True, exist_ok=True)
-        package = out / f"magpie-dioxus-{version}-macos-universal.dmg"
+        package = out / f"magpiedx-{version}-macos-universal.dmg"
         if package.exists():
             package.unlink()
         staging = Path(work) / "dmg"

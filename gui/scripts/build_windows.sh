@@ -5,9 +5,9 @@
 #   gui/scripts/build_windows.sh x86_64|aarch64
 #
 # Rust's gnullvm target with windows_cross_env.sh's settings, and dx for the
-# assets/ folder beside the exe, with windows/magpie-dioxus.rc's manifest,
+# assets/ folder beside the exe, with windows/magpiedx.rc's manifest,
 # icon and version linked in, and WebView2Loader.dll, which the exe loads on
-# gnu targets. Prints that folder, ready for windows/magpie-dioxus.iss.
+# gnu targets. Prints that folder, ready for windows/magpiedx.iss.
 set -eu
 arch=${1:?usage: build_windows.sh x86_64|aarch64}
 case "$arch" in
@@ -25,7 +25,7 @@ work="$target_dir/windows-link-$arch"
 mkdir -p "$work"
 "$arch-w64-mingw32-windres" -I "$repo/windows" -DMAGPIE_VERSION_TEXT="$version" \
   -DMAGPIE_VERSION_COMMAS="$(echo "$version" | tr . ,),0" \
-  "$repo/windows/magpie-dioxus.rc" -o "$work/resources.o"
+  "$repo/windows/magpiedx.rc" -o "$work/resources.o"
 # The linker links the resources in. dx passes MSVC's link.exe flags for a
 # release's GUI subsystem; the linker is clang, which takes the MinGW
 # spelling (and finds the entry itself).
@@ -46,7 +46,7 @@ export "CARGO_TARGET_${target_upper}_LINKER=$work/link"
 
 cd "$repo/gui"
 dx build --release --platform windows --target "$target" >&2
-app="$target_dir/dx/magpie-dioxus/release/windows/app"
+app="$target_dir/dx/magpiedx/release/windows/app"
 # webview2-com-sys's build script copies Microsoft's loaders into its output.
 loader_arch=x64
 if [ "$arch" = aarch64 ]; then loader_arch=arm64; fi

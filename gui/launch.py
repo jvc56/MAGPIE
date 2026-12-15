@@ -39,7 +39,7 @@ from pathlib import Path
 GUI = Path(__file__).resolve().parent
 ROOT = GUI.parent
 DOCKERFILE = GUI / "docker" / "Dockerfile"
-APP_NAME = "magpie-dioxus"
+APP_NAME = "magpiedx"
 STAMP_NAME = ".launch-stamp"
 STAMP_FORMAT = "1"
 

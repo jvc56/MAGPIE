@@ -1,5 +1,5 @@
 //! The desktop app's updates (D37): at startup, unless turned off, and on
-//! Game ▸ Check for updates…, the engine fetches the release list, and a
+//! MAGPIEdx ▸ Check for updates…, the engine fetches the release list, and a
 //! newer release that has this platform's package shows a banner. Update
 //! now downloads the package into the Downloads folder and opens its
 //! installer (platform/installer.rs); on Windows the app quits for it.
@@ -50,7 +50,7 @@ impl AppState {
         self.look_for_update(false);
     }
 
-    /// Game ▸ Check for updates…: says what it finds, even nothing.
+    /// MAGPIEdx ▸ Check for updates…: says what it finds, even nothing.
     pub fn check_for_update_now(self) {
         self.look_for_update(true);
     }

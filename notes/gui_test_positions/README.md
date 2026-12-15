@@ -1,6 +1,6 @@
 # Endgame and PEG positions for trying the GUI
 
-Each line of `endgames.txt` and `peg.txt` is a CGP. To open one, type a file's path into the Import box in the top row (or open the file in Game ▸ Open GCG…, Ctrl+O) and choose a position from the list, or paste a single line into the Import box. Times are the command line's with the GUI's settings (11 threads, Depth 25, Lines shown 5, solver memory 0.25; PEG solved completely, endgame depth 3), on this machine, one solve at a time. The lexicon is CSW24. The answers are at the end.
+Each line of `endgames.txt` and `peg.txt` is a CGP. To open one, type a file's path into the Import box in the top row (or open the file in MAGPIEdx ▸ Open GCG…, Ctrl+O) and choose a position from the list, or paste a single line into the Import box. Times are the command line's with the GUI's settings (11 threads, Depth 25, Lines shown 5, solver memory 0.25; PEG solved completely, endgame depth 3), on this machine, one solve at a time. The lexicon is CSW24. The answers are at the end.
 
 ## Endgames (`endgames.txt`, in this order)
 

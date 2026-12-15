@@ -16,7 +16,7 @@ pub fn ScoresPanel() -> Element {
     };
     // A finished game's turns still have a player to move, but its end:
     // there the winner's box is lit as the player to move's is, with
-    // "Winner" over the name, and the loser's fades; a tie lights both.
+    // "Winner" over the name, and the loser's stays unlit; a tie lights both.
     let over = state.game_over_here();
     let spread = position.scores[0] - position.scores[1];
     let playing = state.session().is_some();

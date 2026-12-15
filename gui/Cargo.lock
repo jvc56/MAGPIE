@@ -3232,7 +3232,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "magpie-dioxus"
+name = "magpie-sys"
+version = "0.1.0"
+dependencies = [
+ "bindgen",
+]
+
+[[package]]
+name = "magpie-types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "magpiedx"
 version = "0.1.0"
 dependencies = [
  "dioxus",
@@ -3251,21 +3266,6 @@ dependencies = [
  "web-sys",
  "webkit2gtk",
  "woff2-patched",
-]
-
-[[package]]
-name = "magpie-sys"
-version = "0.1.0"
-dependencies = [
- "bindgen",
-]
-
-[[package]]
-name = "magpie-types"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]

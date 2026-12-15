@@ -6,7 +6,7 @@
 // engine's own message instead of another reload.
 (function () {
   "use strict";
-  var reloadKey = "magpie-dioxus-isolation-reload";
+  var reloadKey = "magpiedx-isolation-reload";
   function forget() {
     try {
       sessionStorage.removeItem(reloadKey);

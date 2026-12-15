@@ -24,7 +24,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--directory", type=Path,
-                        default=ROOT / "target-docker/dx/magpie-dioxus/debug/web/public")
+                        default=ROOT / "target-docker/dx/magpiedx/debug/web/public")
     args = parser.parse_args()
     handler = partial(IsolatedHandler, directory=str(args.directory))
     ThreadingHTTPServer.request_queue_size = 128

@@ -22,6 +22,7 @@
 #include "../impl/gcg.h"
 #include "../impl/rack_draw.h"
 #include "../str/rack_string.h"
+#include "../str/validated_moves_string.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include <stdbool.h>
@@ -98,6 +99,21 @@ static bool write_snapshot(const GameHistory *game_history, const Game *game,
       result, event_index ? game_event_get_note(game_history_get_event(
                                 game_history, event_index - 1))
                           : "");
+  // The phony words the event's play formed, comma-separated: empty for none
+  // and for an event that isn't a play.
+  string_builder_add_string(result, ",\"phonies\":");
+  char *phonies = NULL;
+  if (event_index) {
+    const GameEvent *event =
+        game_history_get_event(game_history, event_index - 1);
+    const ValidatedMoves *vms = game_event_get_vms(event);
+    if (vms && game_event_get_type(event) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+        validated_moves_get_number_of_moves(vms) > 0) {
+      phonies = validated_move_get_phonies_formed(game_get_ld(game), vms, 0);
+    }
+  }
+  string_builder_add_json_string(result, phonies ? phonies : "");
+  free(phonies);
   string_builder_add_char(result, '}');
   return true;
 }

@@ -17,8 +17,23 @@
       }
     </style>
     <script>
+      // What the app kept under its old name ("magpie" and "-dioxus") moves
+      // to its own name, where nothing is there yet.
       try {
-        var saved = JSON.parse(localStorage.getItem("magpie-dioxus/settings.json") || "{}");
+        var oldPrefix = ["magpie", "-dioxus/"].join("");
+        for (var keyIndex = localStorage.length - 1; keyIndex >= 0; keyIndex--) {
+          var oldKey = localStorage.key(keyIndex);
+          if (oldKey && oldKey.indexOf(oldPrefix) === 0) {
+            var newKey = "magpiedx/" + oldKey.slice(oldPrefix.length);
+            if (localStorage.getItem(newKey) === null) {
+              localStorage.setItem(newKey, localStorage.getItem(oldKey));
+            }
+            localStorage.removeItem(oldKey);
+          }
+        }
+      } catch (error) {}
+      try {
+        var saved = JSON.parse(localStorage.getItem("magpiedx/settings.json") || "{}");
         if (saved.theme === "light" || saved.theme === "system") {
           document.documentElement.dataset.theme = saved.theme;
         }

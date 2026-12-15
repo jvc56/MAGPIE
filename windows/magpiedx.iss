@@ -3,7 +3,7 @@
 ;
 ;   ISCC /DMagpieVersion=0.1.5 /DArch=x86_64 /DAppDir=<dx's windows/app, with
 ;        WebView2Loader.dll added> /DDataDir=<package_desktop.py stage-data>
-;        /DWebView2Setup=<MicrosoftEdgeWebview2Setup.exe> windows\magpie-dioxus.iss
+;        /DWebView2Setup=<MicrosoftEdgeWebview2Setup.exe> windows\magpiedx.iss
 ;
 ; It installs for the current user alone, so it needs no administrator, in
 ; %LOCALAPPDATA%\Programs\MAGPIE Dioxus, apart from the command line's
@@ -21,7 +21,7 @@
   #error Define Arch, x86_64 or aarch64
 #endif
 #ifndef AppDir
-  #error Define AppDir, the folder with magpie-dioxus.exe, assets\ and WebView2Loader.dll
+  #error Define AppDir, the folder with magpiedx.exe, assets\ and WebView2Loader.dll
 #endif
 #ifndef DataDir
   #error Define DataDir, the folder package_desktop.py stage-data made
@@ -57,13 +57,13 @@ ArchitecturesInstallIn64BitMode=arm64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 #endif
-SetupIconFile=magpie-dioxus.ico
-UninstallDisplayIcon={app}\magpie-dioxus.exe
+SetupIconFile=magpiedx.ico
+UninstallDisplayIcon={app}\magpiedx.exe
 UninstallDisplayName={#AppTitle}
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
-OutputBaseFilename=magpie-dioxus-{#MagpieVersion}-windows-{#Arch}-setup
+OutputBaseFilename=magpiedx-{#MagpieVersion}-windows-{#Arch}-setup
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -75,7 +75,7 @@ Type: filesandordirs; Name: "{app}\assets"
 Type: filesandordirs; Name: "{app}\data"
 
 [Files]
-Source: "{#AppDir}\magpie-dioxus.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppDir}\magpiedx.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppDir}\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppDir}\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs
 Source: "{#DataDir}\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs
@@ -83,12 +83,12 @@ Source: "..\LICENSE.md"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignor
 Source: "{#WebView2Setup}"; DestDir: "{tmp}"; DestName: "MicrosoftEdgeWebview2Setup.exe"; Check: NeedsWebView2; Flags: deleteafterinstall
 
 [Icons]
-Name: "{autoprograms}\{#AppTitle}"; Filename: "{app}\magpie-dioxus.exe"
-Name: "{autodesktop}\{#AppTitle}"; Filename: "{app}\magpie-dioxus.exe"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppTitle}"; Filename: "{app}\magpiedx.exe"
+Name: "{autodesktop}\{#AppTitle}"; Filename: "{app}\magpiedx.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing the Microsoft Edge WebView2 runtime..."; Check: NeedsWebView2; Flags: waituntilterminated
-Filename: "{app}\magpie-dioxus.exe"; Description: "{cm:LaunchProgram,{#AppTitle}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\magpiedx.exe"; Description: "{cm:LaunchProgram,{#AppTitle}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 // The runtime is installed when EdgeUpdate records a version for it, for the

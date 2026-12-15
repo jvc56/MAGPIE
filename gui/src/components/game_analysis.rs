@@ -83,9 +83,9 @@ pub fn AnalysisBar() -> Element {
                 if let Some((run_id, game, games)) = run {
                     button {
                         r#type: "button",
-                        title: "Stop analyzing the folder's games, keeping what is done: analyzing the folder again carries on from here",
+                        title: "Stop analyzing every game of the run, keeping what is done: analyzing them again carries on from here",
                         onclick: move |_| state.stop_folder_run(run_id),
-                        "Stop folder"
+                        "Stop all games"
                     }
                     span { class: "muted small", role: "status",
                         "Analyzing {progress.done} of {progress.total} · game {game} of {games}"

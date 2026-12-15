@@ -54,7 +54,7 @@ pub enum Dialog {
     CloseTab(crate::game_tabs::TabId, String),
     /// A folder picked to analyze: whose moves (folder_run.rs).
     AnalyzeFolder(crate::folder_run::FolderChoice),
-    /// Game ▸ Reset…: which of its data to put back as it came.
+    /// MAGPIEdx ▸ Reset…: which of its data to put back as it came.
     Reset,
 }
 
@@ -130,7 +130,7 @@ impl Dialog {
     }
 }
 
-/// What Game ▸ Reset… puts back as it came (game_tabs.rs).
+/// What MAGPIEdx ▸ Reset… puts back as it came (game_tabs.rs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResetChoice {
     /// Every setting to its default: the layout, colors and shortcuts too.
@@ -2358,7 +2358,7 @@ impl AppState {
             // The box is one line: positions pasted together run into one.
             if crate::editor::board_count(&source) > 1 {
                 self.gcg_error.set(Some(
-                    "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into Game ▸ Open GCG…".into(),
+                    "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into MAGPIEdx ▸ Open GCG…".into(),
                 ));
                 return;
             }

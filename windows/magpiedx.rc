@@ -1,4 +1,4 @@
-// Resources linked into the desktop app's magpie-dioxus.exe by
+// Resources linked into the desktop app's magpiedx.exe by
 // gui/scripts/build_windows.sh: the application manifest (the UTF-8 code page
 // the engine's paths need, as magpie.exe's), the icon, and the version shown
 // in the file's properties. MAGPIE_VERSION_TEXT and MAGPIE_VERSION_COMMAS are
@@ -9,9 +9,9 @@
 #define MAGPIE_STRING(text) MAGPIE_QUOTE(text)
 #define MAGPIE_VERSION_STRING MAGPIE_STRING(MAGPIE_VERSION_TEXT)
 
-1 24 "magpie-dioxus.manifest"
+1 24 "magpiedx.manifest"
 // 32512 (IDI_APPLICATION) is the id Dioxus looks for; Explorer shows it too.
-32512 ICON "magpie-dioxus.ico"
+32512 ICON "magpiedx.ico"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION MAGPIE_VERSION_COMMAS
@@ -29,9 +29,9 @@ BEGIN
       VALUE "CompanyName", "MAGPIE"
       VALUE "FileDescription", "MAGPIE"
       VALUE "FileVersion", MAGPIE_VERSION_STRING
-      VALUE "InternalName", "magpie-dioxus"
+      VALUE "InternalName", "magpiedx"
       VALUE "LegalCopyright", "See LICENSE.txt"
-      VALUE "OriginalFilename", "magpie-dioxus.exe"
+      VALUE "OriginalFilename", "magpiedx.exe"
       VALUE "ProductName", "MAGPIE"
       VALUE "ProductVersion", MAGPIE_VERSION_STRING
     END

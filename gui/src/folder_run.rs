@@ -1,4 +1,4 @@
-//! Game ▸ Analyze…: Analyze game over GCG files dropped or chosen, or every
+//! MAGPIEdx ▸ Analyze…: Analyze game over GCG files dropped or chosen, or every
 //! GCG of a folder, a game at a time (D1). Each game gets a tab, several
 //! grouped under the run's Summary tab (D2); the players analyzed are both, or one asked for by name (D3);
 //! each game's report goes beside its GCG (D4), and a game whose report was
@@ -87,7 +87,7 @@ pub struct FolderRun {
     pub games: Vec<RunGame>,
     pub running: bool,
     pub stopped: bool,
-    /// Whether its Summary tab was closed: Game ▸ Reopen summary brings it
+    /// Whether its Summary tab was closed: MAGPIEdx ▸ Reopen summary brings it
     /// back (MAX_CLOSED_RUNS are kept).
     pub closed: bool,
     /// When it started (`platform::now_ms`).
@@ -227,7 +227,7 @@ struct OpenGame {
 pub const OPEN_GAMES: &str = "Open games";
 
 impl AppState {
-    /// Game ▸ Analyze…: the dialog that takes games or a folder, dropped,
+    /// MAGPIEdx ▸ Analyze…: the dialog that takes games or a folder, dropped,
     /// typed or chosen, and asks whose moves to analyze in them.
     pub fn analyze_folder(mut self) {
         self.dialog
@@ -264,7 +264,7 @@ impl AppState {
         crate::game_tabs::gcg_has_moves(&game.gcg).then_some(game)
     }
 
-    /// The games open in tabs, for Game ▸ Analyze… to analyze them all.
+    /// The games open in tabs, for MAGPIEdx ▸ Analyze… to analyze them all.
     pub fn open_games_choice(&self) -> FolderChoice {
         let tab_ids: Vec<(TabId, String)> = self
             .game_tabs

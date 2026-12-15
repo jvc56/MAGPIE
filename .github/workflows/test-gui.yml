@@ -316,7 +316,7 @@ jobs:
 
       - name: Playwright and axe-core
         env:
-          MAGPIE_GUI_WEB_DIR: ${{ github.workspace }}/gui/target/dx/magpie-dioxus/release/web/public
+          MAGPIE_GUI_WEB_DIR: ${{ github.workspace }}/gui/target/dx/magpiedx/release/web/public
         run: cd gui/e2e && npx playwright test
 
       - uses: actions/upload-artifact@v4

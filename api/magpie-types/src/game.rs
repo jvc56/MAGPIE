@@ -15,6 +15,10 @@ pub struct PositionSnapshot {
     /// not played since: on their rack still, as letters (`?` a blank).
     #[serde(default)]
     pub known: [String; 2],
+    /// The phony words the event's play formed, comma-separated: empty for
+    /// none, and for the start and an event that isn't a play.
+    #[serde(default)]
+    pub phonies: String,
 }
 
 /// A game, the GUI's canonical state (§5.1): its GCG text, which the engine
@@ -368,6 +372,7 @@ mod tests {
             owners: Vec::new(),
             note: String::new(),
             known: Default::default(),
+            phonies: String::new(),
         };
         let gcg = GameRecord::new_gcg("CSW24", ["Alice", "MAGPIE"])
             + ">Alice: AADMNST 8D TSNMD +18 18\n"

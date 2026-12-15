@@ -150,7 +150,7 @@ pub fn TopBar() -> Element {
         show(Dialog::About),
     ));
     let menus: Vec<(&'static str, Vec<Item>)> = vec![
-        ("Game", game_items),
+        ("MAGPIEdx", game_items),
         // The Settings window, rather than items (SETTINGS_MENU).
         (SETTINGS_MENU, Vec::new()),
         ("Help", help_items),

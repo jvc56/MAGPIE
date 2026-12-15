@@ -13,6 +13,7 @@
   --border-strong: #353b49;
   --text: #e6e8ee;
   --muted: #a3a9b7;
+  --phony: #e8a838;
   --accent: #4f8fea;
   --accent-text: #08111f;
   --selected: #2a3040;
@@ -67,6 +68,7 @@
   --border-strong: #c3c8d2;
   --text: #1b1e24;
   --muted: #5b6270;
+  --phony: #a86a00;
   --accent: #1f5fbf;
   --accent-text: #ffffff;
   --selected: #dbe7fa;
@@ -3480,6 +3482,37 @@ table.choices tr.shown .bonus-add,
   color: #ffffff;
 }
 
+/* A pass, as a filled grey badge in place of the move. */
+.pass-badge {
+  display: inline-flex;
+  align-items: center;
+  font: 700 10px/1 var(--sans);
+  padding: 3px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  flex: none;
+  background: color-mix(in srgb, var(--muted, #8a8f98) 30%, transparent);
+  color: var(--text, inherit);
+}
+
+/* A play that formed a phony, challenged off or not: the word in amber
+   with a raised amber *. */
+.phony-word {
+  color: var(--phony);
+  font-weight: 600;
+}
+
+/* After the word, which may be cut short, against it across the line's
+   gap. */
+.phony-star {
+  flex: none;
+  align-self: flex-start;
+  height: 13px;
+  margin-left: -6px;
+  font: 800 18px/13px var(--sans);
+  color: var(--phony);
+}
+
 /* A pass that was a turn lost to a challenge. */
 .lost-turn-text {
   font-style: italic;
@@ -4013,8 +4046,20 @@ body.tile-dragging * {
   background: var(--panel-hover);
 }
 
-.peg-outcomes tr.line-end-row td {
-  padding-left: 14px;
+/* A draw's line opened under it: indented under the draw, each move
+   after who makes it. */
+.peg-outcomes tr.step-row td.step-play,
+.peg-outcomes tr.line-end-row td.step-play {
+  padding-left: 30px;
+}
+
+.peg-outcomes .step-who {
+  display: inline-block;
+  min-width: 6em;
+  margin: 0 8px 0 6px;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 12px;
 }
 
 .peg-outcomes-bar {
@@ -5034,7 +5079,7 @@ th button.sort-header:hover {
 }
 
 /* A finished game (components/side.rs): the winner's box lit as the
-   player to move's, and the loser's faded; a tie lights both. The result
+   player to move's, and the loser's as it was, unlit; a tie lights both. The result
    hangs as a tab from the box's top band, centered, in the player's color
    for the winner. It is out of the flow and the box gives it 4 px of its
    bottom padding, so the box keeps its size and the name is never under
@@ -5068,10 +5113,6 @@ th button.sort-header:hover {
 .scores .card.lost .result-label {
   background: var(--border-strong);
   color: var(--text);
-}
-
-.scores .card.lost {
-  opacity: 0.45;
 }
 
 .color-controls {

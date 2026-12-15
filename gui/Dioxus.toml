@@ -1,5 +1,5 @@
 [application]
-name = "magpie-dioxus"
+name = "magpiedx"
 default_platform = "desktop"
 asset_dir = "assets"
 

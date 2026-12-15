@@ -27,7 +27,7 @@ test("the settings", async ({ page }) => {
 });
 
 test("the menus", async ({ page }) => {
-  for (const menu of ["Game", "Help"]) {
+  for (const menu of ["MAGPIEdx", "Help"]) {
     await page.getByRole("button", { name: menu, exact: true }).click();
     await expect(page.getByRole("menu")).toBeVisible();
     await expectNoAxeViolations(page, `the ${menu} menu`);
@@ -48,9 +48,9 @@ test("a sim", async ({ page }) => {
 });
 
 for (const [menu, name] of [
-  ["Game", "New game…"], ["Game", "Open GCG…"],
-  ["Game", "Share…"],
-  ["Game", "Lexicons…"], ["Help", "Keyboard shortcuts"], ["Help", "About MAGPIE"],
+  ["MAGPIEdx", "New game…"], ["MAGPIEdx", "Open GCG…"],
+  ["MAGPIEdx", "Share…"],
+  ["MAGPIEdx", "Lexicons…"], ["Help", "Keyboard shortcuts"], ["Help", "About MAGPIE"],
 ]) {
   test(`the ${name.replace("…", "")} dialog`, async ({ page }) => {
     await pickMenuItem(page, menu, name);

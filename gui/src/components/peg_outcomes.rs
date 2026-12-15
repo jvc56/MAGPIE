@@ -278,6 +278,30 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
             (row, moves)
         })
         .collect();
+    // The line columns: a move a column, then whether the game ends there.
+    let line_cols = shown
+        .iter()
+        .map(|(_, moves)| moves.len())
+        .max()
+        .unwrap_or(0);
+    let any_passing = shown.iter().any(|(_, moves)| ends_passing(moves));
+    let header_cols = line_cols + usize::from(any_passing);
+    let all_cols = 3 + header_cols;
+    // Who makes each move of a line: the opponent first, after the play.
+    let (mover, opponent) = {
+        let record = state.record.read();
+        let cursor = *state.cursor.read();
+        record
+            .as_ref()
+            .and_then(|record| {
+                let on_turn = record.positions.get(cursor)?.on_turn.min(1);
+                Some((
+                    record.players[on_turn].clone(),
+                    record.players[1 - on_turn].clone(),
+                ))
+            })
+            .unwrap_or_default()
+    };
     // The draw whose line shows under it, by its sequence.
     let open_draw = open_draw.read().clone();
     rsx! {
@@ -288,6 +312,9 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
                         th { "aria-label": "Draw", title: "The tiles drawn, in order. Click a draw for its line" }
                         th { class: "num", title: "Spread: the final spread for the player to move", "S" }
                         th { class: "num", title: "Weight: how many of the possible draws go this way", "W" }
+                        if line_cols > 0 {
+                            th { colspan: "{header_cols}", title: "The line played out after the draw", "Line" }
+                        }
                     }
                 }
                 tbody {
@@ -349,6 +376,64 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
                                     td { class: "num", title: "How many of the possible draws go this way",
                                         "{row.weight} / {total} ({100.0 * row.weight as f64 / total as f64:.1}%)"
                                     }
+                                    for column in 0..line_cols {
+                                        {
+                                            let text = moves.get(column).cloned().unwrap_or_default();
+                                            let shown = shown_line.as_ref().is_some_and(|line| {
+                                                line.draw == row.sequence && line.through == column + 1
+                                            });
+                                            let preview = PegLinePreview {
+                                                ucgi: ucgi.clone(),
+                                                moves: moves.clone(),
+                                                draw: row.sequence.clone(),
+                                                through: column + 1,
+                                            };
+                                            let mut show = move || {
+                                                if shown {
+                                                    peg_line.set(None);
+                                                } else {
+                                                    if *state.selected.read() != Some(index) {
+                                                        state.pick_only(index);
+                                                    }
+                                                    peg_line.set(Some(preview.clone()));
+                                                }
+                                            };
+                                            rsx! {
+                                                if text.is_empty() {
+                                                    td { key: "m{column}", class: "mono small line-move" }
+                                                } else {
+                                                    td {
+                                                        key: "m{column}",
+                                                        class: if shown { "mono small line-move shown-step" } else { "mono small line-move" },
+                                                        tabindex: "0",
+                                                        title: "Show the board through this move, after the play",
+                                                        "aria-current": if shown { "step" } else { "false" },
+                                                        onclick: {
+                                                            let mut show = show.clone();
+                                                            move |event: MouseEvent| {
+                                                                event.stop_propagation();
+                                                                show();
+                                                            }
+                                                        },
+                                                        onkeydown: move |event| {
+                                                            if crate::components::activates(&event) {
+                                                                event.prevent_default();
+                                                                event.stop_propagation();
+                                                                show();
+                                                            }
+                                                        },
+                                                        "{text}"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if any_passing {
+                                        td { class: "muted small line-end",
+                                            title: if passing { "Both players pass: the game ends there, as six scoreless turns end it, each player losing their rack's value" } else { "" },
+                                            if passing { "game ends" }
+                                        }
+                                    }
                                 }
                                 if open {
                                     for (column, text) in moves.iter().enumerate() {
@@ -393,9 +478,10 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
                                                             show();
                                                         }
                                                     },
-                                                    td { colspan: "3", class: "mono step-play",
+                                                    td { colspan: "{all_cols}", class: "mono step-play",
                                                         span { class: "muted step-number", "{column + 2}." }
-                                                        " {text}"
+                                                        span { class: "step-who", if column % 2 == 0 { "{opponent}" } else { "{mover}" } }
+                                                        "{text}"
                                                     }
                                                 }
                                             }
@@ -403,7 +489,7 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
                                     }
                                     if passing {
                                         tr { key: "{row_index}-ends", class: "line-end-row",
-                                            td { colspan: "3", class: "muted small",
+                                            td { colspan: "{all_cols}", class: "muted small step-play",
                                                 title: "Both players pass: the game ends there, as six scoreless turns end it, each player losing their rack's value",
                                                 "Both pass: the game ends"
                                             }

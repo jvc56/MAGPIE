@@ -4,17 +4,17 @@ name: Release GUI
 # the app's update check looks for them (AppPlatform::asset_name in
 # api/magpie-types/src/release.rs), each with a .sha256:
 #
-#   magpie-dioxus-{version}-linux-x86_64.deb    ubuntu-22.04, glibc 2.35
-#   magpie-dioxus-{version}-linux-aarch64.deb   ubuntu-22.04-arm
-#   magpie-dioxus-{version}-macos-universal.dmg MAGPIE.app, ad-hoc signed
-#   magpie-dioxus-{version}-windows-x86_64-setup.exe
-#   magpie-dioxus-{version}-windows-aarch64-setup.exe
+#   magpiedx-{version}-linux-x86_64.deb    ubuntu-22.04, glibc 2.35
+#   magpiedx-{version}-linux-aarch64.deb   ubuntu-22.04-arm
+#   magpiedx-{version}-macos-universal.dmg MAGPIE.app, ad-hoc signed
+#   magpiedx-{version}-windows-x86_64-setup.exe
+#   magpiedx-{version}-windows-aarch64-setup.exe
 #
 # Every package carries the same data (gui/scripts/package_desktop.py
 # stage-data), and each is installed and started on its own platform before
 # anything is published. Windows is cross-built on Linux with the pinned
 # llvm-mingw (D9, gui/scripts/build_windows.sh), and its installers are
-# windows/magpie-dioxus.iss, built with Inno Setup.
+# windows/magpiedx.iss, built with Inno Setup.
 #
 # Triggers, as in release-windows.yml:
 # - a pushed vX.Y.Z tag runs every job, publish included. The tag must match
@@ -42,7 +42,7 @@ on:
       - gui/scripts/build_windows.sh
       - gui/.cargo/config.toml
       - gui/scripts/windows_cross_env.sh
-      - windows/magpie-dioxus.*
+      - windows/magpiedx.*
   workflow_dispatch:
 
 permissions:
@@ -166,7 +166,7 @@ jobs:
           version: ${{ needs.data.outputs.version }}
         run: |
           python3 gui/scripts/package_desktop.py deb --version "$version" --arch ${{ matrix.arch }} \
-            --binary gui/target/dx/magpie-dioxus/release/linux/app/magpie-dioxus \
+            --binary gui/target/dx/magpiedx/release/linux/app/magpiedx \
             --data staged-data --out packages
 
       # As someone would: install it with its dependencies, start it, and
@@ -175,22 +175,22 @@ jobs:
         env:
           version: ${{ needs.data.outputs.version }}
         run: |
-          sudo apt-get install -y "./packages/magpie-dioxus-$version-linux-${{ matrix.arch }}.deb"
+          sudo apt-get install -y "./packages/magpiedx-$version-linux-${{ matrix.arch }}.deb"
           export HOME="$RUNNER_TEMP/home"
           mkdir -p "$HOME"
-          xvfb-run -a magpie-dioxus > "$RUNNER_TEMP/app.log" 2>&1 &
+          xvfb-run -a magpiedx > "$RUNNER_TEMP/app.log" 2>&1 &
           sleep 30
           cat "$RUNNER_TEMP/app.log"
-          if ! pgrep -x magpie-dioxus >/dev/null; then
+          if ! pgrep -x magpiedx >/dev/null; then
             echo "::error::the app exited"
             exit 1
           fi
-          root="$HOME/.local/share/magpie-dioxus"
+          root="$HOME/.local/share/magpiedx"
           ls -R "$root" | head -40
           test -f "$root/settings.json"
           test -f "$root/autosave/current.json"
-          pkill -x magpie-dioxus || true
-          sudo apt-get remove -y magpie-dioxus
+          pkill -x magpiedx || true
+          sudo apt-get remove -y magpiedx
 
       - uses: actions/upload-artifact@v4
         with:
@@ -225,11 +225,11 @@ jobs:
         run: |
           for arch in aarch64 x86_64; do
             (cd gui && dx build --platform macos --release --target "$arch-apple-darwin")
-            app=$(find gui/target/dx/magpie-dioxus/release/macos -maxdepth 1 -name '*.app' | head -n 1)
+            app=$(find gui/target/dx/magpiedx/release/macos -maxdepth 1 -name '*.app' | head -n 1)
             mkdir -p "slices/$arch"
-            cp "$app/Contents/MacOS/magpie-dioxus" "slices/$arch/"
+            cp "$app/Contents/MacOS/magpiedx" "slices/$arch/"
             cp -R "$app/Contents/Resources/assets" "slices/$arch/"
-            lipo -info "slices/$arch/magpie-dioxus"
+            lipo -info "slices/$arch/magpiedx"
           done
 
       - uses: actions/download-artifact@v4
@@ -242,7 +242,7 @@ jobs:
           version: ${{ needs.data.outputs.version }}
         run: |
           python3 gui/scripts/package_desktop.py macos --version "$version" \
-            --x86_64 slices/x86_64/magpie-dioxus --aarch64 slices/aarch64/magpie-dioxus \
+            --x86_64 slices/x86_64/magpiedx --aarch64 slices/aarch64/magpiedx \
             --data staged-data --out packages
 
       # Opened as a download would be: mounted, started from the .app, and
@@ -251,12 +251,12 @@ jobs:
         env:
           version: ${{ needs.data.outputs.version }}
         run: |
-          mount=$(hdiutil attach -nobrowse -readonly "packages/magpie-dioxus-$version-macos-universal.dmg" | awk -F'\t' '/\/Volumes\// {print $NF}')
+          mount=$(hdiutil attach -nobrowse -readonly "packages/magpiedx-$version-macos-universal.dmg" | awk -F'\t' '/\/Volumes\// {print $NF}')
           codesign --verify --deep --strict "$mount/MAGPIE.app"
-          "$mount/MAGPIE.app/Contents/MacOS/magpie-dioxus" > "$RUNNER_TEMP/app.log" 2>&1 &
+          "$mount/MAGPIE.app/Contents/MacOS/magpiedx" > "$RUNNER_TEMP/app.log" 2>&1 &
           sleep 30
           cat "$RUNNER_TEMP/app.log"
-          if ! pgrep -x magpie-dioxus >/dev/null; then
+          if ! pgrep -x magpiedx >/dev/null; then
             echo "::error::the app exited"
             exit 1
           fi
@@ -264,7 +264,7 @@ jobs:
           ls -R "$root" | head -40
           test -f "$root/settings.json"
           test -f "$root/autosave/current.json"
-          pkill -x magpie-dioxus || true
+          pkill -x magpiedx || true
           sleep 2
           hdiutil detach "$mount"
 
@@ -393,7 +393,7 @@ jobs:
             & "$env:RUNNER_TEMP\inno-setup\ISCC.exe" -qp "-DMagpieVersion=$env:version" "-DArch=$arch" `
               "-DAppDir=$env:GITHUB_WORKSPACE\windows-app\$arch" "-DDataDir=$env:GITHUB_WORKSPACE\staged-data" `
               "-DWebView2Setup=$env:RUNNER_TEMP\MicrosoftEdgeWebview2Setup.exe" `
-              "-O$env:GITHUB_WORKSPACE\installer" windows\magpie-dioxus.iss
+              "-O$env:GITHUB_WORKSPACE\installer" windows\magpiedx.iss
             if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE for $arch" }
           }
 
@@ -404,7 +404,7 @@ jobs:
         run: |
           cd installer
           for arch in x86_64 aarch64; do
-            setup="magpie-dioxus-$version-windows-$arch-setup.exe"
+            setup="magpiedx-$version-windows-$arch-setup.exe"
             printf '%s  %s\n' "$(sha256sum < "$setup" | cut -d' ' -f1)" "$setup" > "$setup.sha256"
             cat "$setup.sha256"
           done
@@ -440,13 +440,13 @@ jobs:
         env:
           version: ${{ needs.data.outputs.version }}
         run: |
-          $setup = (Resolve-Path "installer\magpie-dioxus-$env:version-windows-${{ matrix.arch }}-setup.exe").Path
+          $setup = (Resolve-Path "installer\magpiedx-$env:version-windows-${{ matrix.arch }}-setup.exe").Path
           $log = "$env:RUNNER_TEMP\setup.log"
           $process = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
           if ($process.ExitCode -ne 0) { Get-Content $log; throw "setup exited with $($process.ExitCode)" }
 
           $app = "$env:LOCALAPPDATA\Programs\MAGPIE Dioxus"
-          $exe = "$app\magpie-dioxus.exe"
+          $exe = "$app\magpiedx.exe"
           $root = "$env:LOCALAPPDATA\MAGPIE Dioxus"
           foreach ($file in $exe, "$app\WebView2Loader.dll", "$app\data\lexica\CSW24.kwg", "$app\data\xs\english-v1\CSW24.kwg") {
             if (-not (Test-Path $file)) { throw "setup put nothing at $file" }
@@ -463,8 +463,8 @@ jobs:
           foreach ($file in "$root\settings.json", "$root\autosave\current.json", "$root\webview") {
             if (-not (Test-Path $file)) { throw "the app wrote nothing at $file" }
           }
-          if (Test-Path "$env:LOCALAPPDATA\magpie-dioxus") { throw "WebView2 kept its data outside $root" }
-          Get-Process magpie-dioxus -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (Test-Path "$env:LOCALAPPDATA\magpiedx") { throw "WebView2 kept its data outside $root" }
+          Get-Process magpiedx -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 3
 
           $process = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
@@ -517,7 +517,7 @@ jobs:
           assets=()
           for name in linux-x86_64.deb linux-aarch64.deb macos-universal.dmg \
                       windows-x86_64-setup.exe windows-aarch64-setup.exe; do
-            package="release/magpie-dioxus-$version-$name"
+            package="release/magpiedx-$version-$name"
             assets+=("$package" "$package.sha256")
           done
           # No --clobber, as in release-windows.yml: a rerun cannot silently

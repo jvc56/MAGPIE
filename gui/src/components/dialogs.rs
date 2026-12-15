@@ -175,7 +175,7 @@ pub fn Dialogs() -> Element {
     }
 }
 
-/// Game ▸ Reset…: which of its data to put back as it came, each
+/// MAGPIEdx ▸ Reset…: which of its data to put back as it came, each
 /// ticked, then Reset, which asks once more.
 #[component]
 fn ResetDialog() -> Element {

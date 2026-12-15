@@ -10,7 +10,7 @@ XDG_DATA_HOME=$(mktemp -d)
 export XDG_DATA_HOME
 Xvfb :99 -screen 0 1440x960x24 >/dev/null 2>&1 &
 sleep 1
-./target-docker/dx/magpie-dioxus/debug/linux/app/magpie-dioxus >"$out/app.log" 2>&1 &
+./target-docker/dx/magpiedx/debug/linux/app/magpiedx >"$out/app.log" 2>&1 &
 app=$!
 sleep 12
 click() { xdotool mousemove "$1" "$2" click 1; sleep "${3:-1}"; }

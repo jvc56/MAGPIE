@@ -1,5 +1,5 @@
 [package]
-name = "magpie-dioxus"
+name = "magpiedx"
 description = "MAGPIE's desktop and web app"
 version = "0.1.0"
 edition = "2021"

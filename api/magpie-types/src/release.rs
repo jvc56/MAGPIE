@@ -84,7 +84,7 @@ impl AppPlatform {
             AppPlatform::WindowsX86_64 => "windows-x86_64-setup.exe",
             AppPlatform::WindowsAarch64 => "windows-aarch64-setup.exe",
         };
-        format!("magpie-dioxus-{version}-{suffix}")
+        format!("magpiedx-{version}-{suffix}")
     }
 }
 
@@ -149,13 +149,10 @@ mod tests {
         let releases = vec![
             // Newest, but its packages aren't uploaded yet.
             release("v0.3.0", &["magpie-0.3.0-linux-x86_64.tar.gz"]),
-            release("v0.2.1", &["magpie-dioxus-0.2.1-macos-universal.dmg"]),
-            release("v0.2.0", &["magpie-dioxus-0.2.0-linux-x86_64.deb"]),
-            release(
-                "wasm-preview-v9.0.0",
-                &["magpie-dioxus-9.0.0-linux-x86_64.deb"],
-            ),
-            release("v0.1.5", &["magpie-dioxus-0.1.5-linux-x86_64.deb"]),
+            release("v0.2.1", &["magpiedx-0.2.1-macos-universal.dmg"]),
+            release("v0.2.0", &["magpiedx-0.2.0-linux-x86_64.deb"]),
+            release("wasm-preview-v9.0.0", &["magpiedx-9.0.0-linux-x86_64.deb"]),
+            release("v0.1.5", &["magpiedx-0.1.5-linux-x86_64.deb"]),
         ];
         let linux = newer_release(&releases, "0.1.5", AppPlatform::LinuxX86_64).unwrap();
         assert_eq!(linux.tag_name, "v0.2.0");
@@ -167,9 +164,9 @@ mod tests {
 
     #[test]
     fn skips_drafts_and_prereleases() {
-        let mut draft = release("v0.2.0", &["magpie-dioxus-0.2.0-linux-x86_64.deb"]);
+        let mut draft = release("v0.2.0", &["magpiedx-0.2.0-linux-x86_64.deb"]);
         draft.draft = true;
-        let mut pre = release("v0.3.0", &["magpie-dioxus-0.3.0-linux-x86_64.deb"]);
+        let mut pre = release("v0.3.0", &["magpiedx-0.3.0-linux-x86_64.deb"]);
         pre.prerelease = true;
         assert!(newer_release(&[draft, pre], "0.1.5", AppPlatform::LinuxX86_64).is_none());
     }

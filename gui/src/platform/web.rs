@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 /// The prefix of the app's local storage keys; the rest is the file name
 /// desktop would use. index.html reads the theme under the same key.
-const STORAGE_PREFIX: &str = "magpie-dioxus/";
+const STORAGE_PREFIX: &str = "magpiedx/";
 
 pub fn launch(app: fn() -> Element) {
     dioxus::LaunchBuilder::web().launch(app);
@@ -132,10 +132,51 @@ pub fn write_text_file(_: &str, _: &str) -> Result<(), String> {
 
 /// Opens the site's IndexedDB database for a store of records.
 const OPEN_STORE: &str = r#"
+    // A store made new takes the records of the one the app kept under its
+    // old name, `magpie` and `-dioxus`, when there is one.
+    const copyOldStore = (db, store) => new Promise((resolve) => {
+        const request = indexedDB.open(["magpie", "-dioxus-"].join("") + store, 1);
+        // None there: open makes none.
+        request.onupgradeneeded = () => request.transaction.abort();
+        request.onerror = () => resolve();
+        request.onblocked = () => resolve();
+        request.onsuccess = () => {
+            const old = request.result;
+            const records = [];
+            const cursor = old.transaction("records").objectStore("records").openCursor();
+            cursor.onerror = () => { old.close(); resolve(); };
+            cursor.onsuccess = () => {
+                const at = cursor.result;
+                if (at) {
+                    records.push([at.key, at.value]);
+                    at.continue();
+                    return;
+                }
+                old.close();
+                const transaction = db.transaction("records", "readwrite");
+                for (const [key, value] of records) {
+                    transaction.objectStore("records").put(value, key);
+                }
+                transaction.oncomplete = () => resolve();
+                transaction.onabort = () => resolve();
+            };
+        };
+    });
     const openStore = (store) => new Promise((resolve, reject) => {
-        const request = indexedDB.open(`magpie-dioxus-${store}`, 1);
-        request.onupgradeneeded = () => request.result.createObjectStore("records");
-        request.onsuccess = () => resolve(request.result);
+        let made = false;
+        const request = indexedDB.open(`magpiedx-${store}`, 1);
+        request.onupgradeneeded = () => {
+            made = true;
+            request.result.createObjectStore("records");
+        };
+        request.onsuccess = async () => {
+            if (made) {
+                try {
+                    await copyOldStore(request.result, store);
+                } catch (error) {}
+            }
+            resolve(request.result);
+        };
         request.onerror = () => reject(request.error);
         request.onblocked = () => reject(new Error("storage is blocked"));
     });

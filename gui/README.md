@@ -99,10 +99,10 @@ asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
 Infer, Threats and Endgame or PEG tabs; Ctrl+, opens Settings and Ctrl+/
 the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
-loads the game in a new tab. Game ▸ Reset… puts back as they came whichever of these
+loads the game in a new tab. MAGPIEdx ▸ Reset… puts back as they came whichever of these
 are ticked: the settings, the games and tabs (leaving a new game; games
 saved to files stay), the analyses kept (reports beside GCG files stay) and,
-on desktop, the downloaded lexica; it asks again before it does. Game ▸
+on desktop, the downloaded lexica; it asks again before it does. MAGPIEdx ▸
 Check for updates… (desktop) looks for a newer release, as the app does at
 start when Settings ▸ Session says to; its banner's Update now downloads
 the installer for this system to Downloads with its progress shown, then
@@ -181,7 +181,7 @@ other reported on again rather than mixing the two.
 
 Each game is in a tab of its own in the top bar, as a browser's pages are,
 named for its players (pointing at it gives the file, the lexicon and the
-turn). Game ▸ New game in new tab… (Ctrl+Shift+N) and Open GCG in new tab…
+turn). MAGPIEdx ▸ New game in new tab… (Ctrl+Shift+N) and Open GCG in new tab…
 (Ctrl+Shift+O) open one, as do Ctrl+click on Load and the + at the strip's
 end; Ctrl+W closes the tab shown (asking first when its game has changes not
 saved), and Ctrl+Tab and Ctrl+Shift+Tab go through them. Two tabs of the same players
@@ -195,7 +195,7 @@ Game tabs whose analyses stay in memory) keep their analyses in memory;
 the others' are read back from disk as their turns are shown, a sim's best
 30 plays and the move played.
 
-Game ▸ Analyze… (desktop) analyzes GCG files, or every GCG in a folder, one
+MAGPIEdx ▸ Analyze… (desktop) analyzes GCG files, or every GCG in a folder, one
 game at a time, as Analyze game does. Its dialog takes GCG files or a
 folder dropped on its drop zone or chosen from it, a path typed (Enter)
 or chosen with Choose a folder…, or All games open in tabs, which analyzes
@@ -209,7 +209,7 @@ how it stands), and the one of its games shown, inside the chip. Each game's rep
 report was made with the same settings isn't analyzed again. The game being
 analyzed is shown as its turn comes, unless you have gone to a tab outside
 the run, and the history's bar says which turn and game it is at, with Stop
-folder, which ends the whole run; Stop in the Engine panel ends only the
+all games, which ends the whole run; Stop in the Engine panel ends only the
 turn's search.
 The Summary tab follows the run, as one player's report: the run's
 player, or with both players of each game analyzed, the one picked in
@@ -229,7 +229,7 @@ beside their brilliancies (! and !!), each opening its turn in the table.
 Copy as text and Copy as CSV copy the summary; Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
 analysis runs at a time, so analyzing in another tab meanwhile interrupts
-the turn the run is analyzing. Closing a Summary tab stops its run; Game ▸
+the turn the run is analyzing. Closing a Summary tab stops its run; MAGPIEdx ▸
 Reopen summary (Ctrl+Shift+T for the one closed last) opens it again, with
 its games' tabs still open grouped under it, for the last 8 closed. A
 Summary tab isn't kept when the app closes; its games' tabs are.
@@ -344,7 +344,7 @@ Playing against MAGPIE): a sim with the Simulation settings, inferring
 your rack from your last play, with RLAMC late in the game as it says,
 then the pre-endgame and the endgame solved; the Engine panel's MAGPIE tab
 shows its search, and its Play now stops it early: MAGPIE plays the best
-play it has found so far. Game ▸ Save GCG (Ctrl+S)
+play it has found so far. MAGPIEdx ▸ Save GCG (Ctrl+S)
 writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
 asks for a new one. The window's title names the game's file and the players, "club.gcg - Ann
 vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
@@ -376,13 +376,16 @@ score and the running totals (off at first), the racks under the plays
 (off), MAGPIE's racks, while playing it (off: in a game against MAGPIE its
 racks stay hidden, as across a board), and Hide upcoming moves, which hides the moves after the position
 shown. A move's grade from Analyze game (!!, ?, ...) goes before it; a
-phony challenged off is followed by a red ✕, with — for its score. A move with a note has a bubble beside it that shows the note when
+play that formed a phony has its word in amber with a raised amber *, whether it
+stayed on or was challenged off (its title names the phony words); a phony
+challenged off is also followed by a red ✕, with — for its score. A pass is a
+filled grey "pass" badge. A move with a note has a bubble beside it that shows the note when
 pointed at, and the two players can't share a name; the
 dice beside the rack (Ctrl+R) draws a random rack from the tiles not on the
 board, and the pencil (Ctrl+Shift+R) opens the box to type the rack in,
 its letters selected. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
-link, a GCG's link, or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in Game ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
+link, a GCG's link, or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
@@ -436,9 +439,10 @@ The status line gives the stage, the depth and the plays solved. Choosing
 a PEG play opens its draws under it, and choosing it again closes them.
 Each draw has the tiles drawn (/ between draws, letters together drawn in
 any order), the final spread, how many of the possible draws go that way
-of how many (and the share); clicking a draw opens its line under it, a
-move a row as under an endgame play, each showing the board through it
-when chosen. The best 8 draws show first, and Show all shows the rest.
+of how many (and the share), and its line, a move a column. Clicking a
+draw opens its line under it too, indented, a move a row after who makes
+it (the opponent first, after the play); a move in either shows the board
+through it when chosen. The best 8 draws show first, and Show all shows the rest.
 Results kept from an earlier solve have no draws until it runs again, and
 a play cut short has none. A line that ends with both players passing says
 the game ends there: the position would only repeat, so the solver scores
@@ -496,13 +500,13 @@ the player to move; marks who played each tile; and tints the score box of the p
 to move. Each has Default, and Default colors puts them all back. The
 unseen tiles list the letters in order, then the blanks (or the blanks
 first, with Blanks first in the unseen tiles), in a font of your choice. A finished game lights the winner's score box, with Winner
-on a tab hanging from its top band, and dims the loser's, with Lost by and
+on a tab hanging from its top band, and leaves the loser's unlit, with Lost by and
 the spread there (a tie lights both).
 
-On desktop, Game ▸ Follow Woogles game… follows a woogles.io game, from its
+On desktop, MAGPIEdx ▸ Follow Woogles game… follows a woogles.io game, from its
 link or from the lobby's list (the highest combined rating first), turn by turn. The Live chip at the left of the status bar
 shows it, offers the new turns when you have gone back, and × stops it.
-Game ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
+MAGPIEdx ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
 it on, for streams; an Annotating chip at the left of the status bar says
 so, and opens these settings. While it is on, the files below are written in the
 output folder each time the game is saved (where you save it; no other
@@ -558,9 +562,9 @@ over, or during it too, as Settings ▸ Game setup ▸ Show definitions says
 (or never). Escape or a click elsewhere closes it; the row's ⋯ forgets
 the definitions.
 
-Game ▸ Open GCG… takes a GCG file dropped on its drop zone or chosen
+MAGPIEdx ▸ Open GCG… takes a GCG file dropped on its drop zone or chosen
 from it, which opens at once, or GCG text, a CGP or a share link pasted
-into the box under it (Enter opens it). Game ▸ Share… makes a link to the
+into the box under it (Enter opens it). MAGPIEdx ▸ Share… makes a link to the
 position shown, or to the whole game, with Copy link beside it, then
 copies the position as a CGP or the game as GCG, or saves the GCG; Open a
 link… takes a link someone shared.
@@ -584,7 +588,7 @@ python3 gui/scripts/package_web_data.py
 ```
 
 The engine's threads need a cross-origin isolated page. Serve the build
-(`gui/target-docker/dx/magpie-dioxus/debug/web/public/`) with
+(`gui/target-docker/dx/magpiedx/debug/web/public/`) with
 `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp`, as `public/_headers` asks of
 hosts that read it, or with `dx serve --platform web --cross-origin-policy`.
@@ -638,7 +642,7 @@ then:
 ```bash
 cd gui/e2e && npm ci && npx playwright install chromium webkit
 npx playwright test                       # serves the debug build itself
-MAGPIE_GUI_WEB_DIR=$PWD/../target-docker/dx/magpie-dioxus/release/web/public npx playwright test
+MAGPIE_GUI_WEB_DIR=$PWD/../target-docker/dx/magpiedx/release/web/public npx playwright test
 MAGPIE_GUI_BROWSERS=chromium npx playwright test   # one browser
 ```
 
@@ -657,10 +661,10 @@ python3 gui/scripts/package_desktop.py stage-data /tmp/stage
 # Linux: a .deb from a release build, in the toolchain image (Ubuntu 22.04)
 ./gui/docker/run.sh sh -c 'cd gui && dx build --platform linux --release'
 ./gui/docker/run.sh python3 gui/scripts/package_desktop.py deb --version 0.1.5 \
-  --arch x86_64 --binary gui/target-docker/dx/magpie-dioxus/release/linux/app/magpie-dioxus \
+  --arch x86_64 --binary gui/target-docker/dx/magpiedx/release/linux/app/magpiedx \
   --data /tmp/stage --out gui/target-docker/packages
 # Windows: cross-built with llvm-mingw's bin/ on PATH; prints the app folder
-# (exe, assets, WebView2Loader.dll) that windows/magpie-dioxus.iss packages
+# (exe, assets, WebView2Loader.dll) that windows/magpiedx.iss packages
 gui/scripts/build_windows.sh x86_64
 ```
 

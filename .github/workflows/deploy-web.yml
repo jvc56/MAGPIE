@@ -10,7 +10,7 @@ name: Deploy web
 # Needs, from the owner's Cloudflare account (D55): the repository secrets
 # CLOUDFLARE_API_TOKEN (Pages: Edit) and CLOUDFLARE_ACCOUNT_ID, and the Pages
 # project, named by the repository variable CLOUDFLARE_PAGES_PROJECT
-# (magpie-dioxus when unset), with magpiedioxus.birdtest.org as its domain.
+# (magpiedx when unset), with magpiedioxus.birdtest.org as its domain.
 #
 # Run by hand from main: Actions, Deploy web, Run workflow, with a version
 # never used before. A pull request that changes this file runs the build
@@ -117,7 +117,7 @@ jobs:
 
       - name: Check the bundle against Cloudflare Pages' limits
         run: |
-          site=gui/target/dx/magpie-dioxus/release/web/public
+          site=gui/target/dx/magpiedx/release/web/public
           test -f "$site/_headers"
           test -f "$site/data/xs/english-v1/CSW24.kwg"
           files=$(find "$site" -type f | wc -l)
@@ -139,7 +139,7 @@ jobs:
 
       - name: Playwright and axe-core
         env:
-          MAGPIE_GUI_WEB_DIR: ${{ github.workspace }}/gui/target/dx/magpie-dioxus/release/web/public
+          MAGPIE_GUI_WEB_DIR: ${{ github.workspace }}/gui/target/dx/magpiedx/release/web/public
         run: cd gui/e2e && npx playwright test
 
       - uses: actions/upload-artifact@v4
@@ -154,7 +154,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: web-site
-          path: gui/target/dx/magpie-dioxus/release/web/public/
+          path: gui/target/dx/magpiedx/release/web/public/
           retention-days: 7
 
   deploy:
@@ -180,7 +180,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'magpie-dioxus' }}
+          PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'magpiedx' }}
           VERSION: ${{ inputs.version }}
         run: |
           npx --yes wrangler@4 pages deploy site --project-name "$PROJECT" --branch main \

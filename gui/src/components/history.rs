@@ -179,6 +179,17 @@ pub fn HistoryPanel() -> Element {
                                         };
                                         let total = follow.map_or(event.total, |follow| follow.total);
                                         let challenged_off = withdrawal.is_some();
+                                        // The phony words the play formed.
+                                        let phonies = record
+                                            .positions
+                                            .get(index + 1)
+                                            .map(|snapshot| snapshot.phonies.replace(',', ", "))
+                                            .unwrap_or_default();
+                                        let phony_title = if challenged_off {
+                                            format!("Challenged off: not in {}: {phonies}", record.lexicon)
+                                        } else {
+                                            format!("Stayed on, though not in {}: {phonies}", record.lexicon)
+                                        };
                                         // A note on the play, or on its challenge bonus
                                         // or withdrawal.
                                         let note = if upcoming {
@@ -264,6 +275,14 @@ pub fn HistoryPanel() -> Element {
                                                                 disabled: !can_edit,
                                                                 onchange: move |lose: bool| state.set_lost_turn(index - 1, lose),
                                                             }
+                                                        } else if passed && !lost_here {
+                                                            span { class: "pass-badge", title: "A pass", "pass" }
+                                                        } else if !phonies.is_empty() {
+                                                            // A play that formed a phony, challenged
+                                                            // off or not: its word in amber, with a
+                                                            // raised *.
+                                                            span { class: "mono phony-word", title: "{phony_title}", "{description}" }
+                                                            span { class: "phony-star", title: "{phony_title}", "aria-hidden": "true", "*" }
                                                         } else {
                                                             span { class: if passed { "mono lost-turn-text" } else { "mono" },
                                                                 title: if challenged_off { "Challenged off: an invalid play, taken back" } else { "" },

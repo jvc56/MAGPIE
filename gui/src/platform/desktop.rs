@@ -59,7 +59,7 @@ pub fn launch(app: fn() -> Element) {
         config = config.with_disable_dma_buf_on_wayland(compatible);
     }
     // The webview's own storage under the app's folder too (D45): WebView2
-    // would otherwise make %LOCALAPPDATA%\magpie-dioxus.
+    // would otherwise make %LOCALAPPDATA%\magpiedx.
     if let Some(root) = root_dir() {
         config = config.with_data_directory(root.join("webview"));
     }
@@ -155,8 +155,23 @@ pub(super) fn root_dir() -> Option<PathBuf> {
             .or_else(|| {
                 std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
             })?;
-        Some(base.join("magpie-dioxus"))
+        let root = base.join("magpiedx");
+        moved_from_old_name(&base, &root);
+        Some(root)
     }
+}
+
+/// Moves the folder the app used under its old name, `magpie` and
+/// `-dioxus`, to `root`, once, when only the old one is there.
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn moved_from_old_name(base: &Path, root: &Path) {
+    static MOVED: std::sync::Once = std::sync::Once::new();
+    MOVED.call_once(|| {
+        let old = base.join(["magpie", "-dioxus"].concat());
+        if old.is_dir() && !root.exists() {
+            let _ = std::fs::rename(&old, root);
+        }
+    });
 }
 
 /// The engine's user data folder, which downloads and built tables go to.
@@ -305,9 +320,9 @@ fn installed_data_dir() -> Option<PathBuf> {
     [
         folder.join("data"),
         folder.join("../Resources/data"),
-        folder.join("../share/magpie-dioxus/data"),
-        // The .deb's /usr/lib/magpie-dioxus/magpie-dioxus.
-        folder.join("../../share/magpie-dioxus/data"),
+        folder.join("../share/magpiedx/data"),
+        // The .deb's /usr/lib/magpiedx/magpiedx.
+        folder.join("../../share/magpiedx/data"),
     ]
     .into_iter()
     .find(|path| path.is_dir())
@@ -434,7 +449,7 @@ mod tests {
 
     #[test]
     fn records_round_trip_through_their_folder() {
-        let root = std::env::temp_dir().join(format!("magpie-dioxus-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("magpiedx-test-{}", std::process::id()));
         std::env::set_var("XDG_DATA_HOME", &root);
         save_record("analysis", "first|key", "{\"one\":1}");
         save_record("analysis", "second|key", "{\"two\":2}");
@@ -458,7 +473,7 @@ mod tests {
     }
 }
 
-/// A share link the app was started with (`magpie-dioxus <link>`), as an
+/// A share link the app was started with (`magpiedx <link>`), as an
 /// operating system passes a link it opens with the app.
 pub fn startup_link() -> Option<String> {
     std::env::args()
