@@ -5376,12 +5376,6 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
       if (eval_count < min_stage_count) {
         break;
       }
-      // The live-mode evaluation below starts ranked[0..eval_count) in array
-      // order and stops as soon as the deadline passes; a protected
-      // straggler peg_select_survivors appended after the top-K cut would
-      // otherwise be scored last, making it the first thing a tight time
-      // budget drops. Move it to the front so it's scored before that can
-      // happen.
       if (deadline_ns != 0 && ctimer_monotonic_ns() >= deadline_ns) {
         break;
       }
@@ -5396,12 +5390,20 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
           THREAD_CONTROL_STATUS_USER_INTERRUPT) {
         break;
       }
-      peg_force_protected_to_front(ranked, eval_count, protect_moves,
+      // Every evaluation below starts ranked[0..eval_count) in array order,
+      // and a deadline stops it partway. The previous stage's leader stays
+      // first, and a protected straggler peg_select_survivors appended after
+      // the top-K cut comes next rather than last, so a tight time budget
+      // drops neither before the others. The stage is kept only if it scored
+      // the leader (see below).
+      const Move stage_leader = ranked[0].move;
+      peg_force_protected_to_front(ranked + 1, eval_count - 1, protect_moves,
                                    n_protect);
       // Candidates that don't advance past this stage reached only
       // prev_fidelity (their last scoring). Record them before they fall out of
       // `ranked`. Saved n_graded so the capture can be undone if the stage ends
-      // up contributing nothing (fewer than 2 candidates finished).
+      // up contributing nothing (fewer than 2 candidates finished, or not the
+      // leader).
       const int n_graded_before_stage = n_graded;
       peg_graded_append(graded, graded_fidelity, &n_graded, ranked, eval_count,
                         live_count, prev_fidelity);
@@ -5604,10 +5606,22 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
           }
         }
       }
-      // Too few finished: nothing to compare at this depth, so discard the
-      // partial work and undo this stage's drop capture, leaving every
-      // candidate at its previous depth (as if the stage never ran).
-      if (done_count < min_stage_count) {
+      // A deadline can cut the stage while the leader's slowest scenario is
+      // still running, after others have finished. Ranking those without it
+      // would drop the play every shallower stage preferred, for want of time
+      // rather than on its merits. A cut candidate counts as scored: it was
+      // proved worse than the best.
+      bool leader_scored = false;
+      for (int cand_idx = 0; cand_idx < done_count && !leader_scored;
+           cand_idx++) {
+        leader_scored = compare_moves_without_equity(&ranked[cand_idx].move,
+                                                     &stage_leader, true) == -1;
+      }
+      // Too few finished, or not the leader: nothing to compare at this depth,
+      // so discard the partial work and undo this stage's drop capture,
+      // leaving every candidate at its previous depth (as if the stage never
+      // ran).
+      if (done_count < min_stage_count || !leader_scored) {
         n_graded = n_graded_before_stage;
         free(restaged);
         // Frees memory this stage still owns: stage_outcomes[0, done_count)
