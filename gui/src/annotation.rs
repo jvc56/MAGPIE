@@ -94,9 +94,12 @@ impl AppState {
     }
 
     /// Starts or stops annotation mode as its switch says (Settings ▸
-    /// Annotation mode).
+    /// Annotation mode): on only with an output folder named.
     pub fn sync_annotation(self) {
-        let on = self.settings.read().annotation.on;
+        let on = {
+            let settings = self.settings.read();
+            settings.annotation.on && !settings.annotation.folder.trim().is_empty()
+        };
         let watching = self.annotation.peek().watching;
         if on && !watching {
             self.start_annotation();

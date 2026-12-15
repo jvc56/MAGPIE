@@ -97,6 +97,8 @@ fn AnnotationSettingsView() -> Element {
     let mut settings = state.settings;
     let current = settings.read().annotation.clone();
     let status = state.annotation.read().clone();
+    // It writes only to a folder named.
+    let has_folder = !current.folder.trim().is_empty();
     let files: Vec<OutputFile> = OutputFile::ALL
         .into_iter()
         .filter(|file| {
@@ -109,11 +111,12 @@ fn AnnotationSettingsView() -> Element {
                 class: "toggle-switch",
                 r#type: "button",
                 role: "switch",
-                "aria-checked": current.on,
-                title: "While on, the game open in the app outputs annotation data",
+                "aria-checked": current.on && has_folder,
+                disabled: !has_folder && !current.on,
+                title: if has_folder { "While on, the game open in the app outputs annotation data" } else { "Name an output folder below first: annotation mode writes there" },
                 onclick: move |_| {
                     let on = settings.read().annotation.on;
-                    settings.write().annotation.on = !on;
+                    settings.write().annotation.on = !on && has_folder;
                 },
                 "Annotation mode"
                 span { class: "switch-track", "aria-hidden": "true",
@@ -123,7 +126,7 @@ fn AnnotationSettingsView() -> Element {
             span {
                 class: if status.failed { "annotation-status failed" } else { "annotation-status muted small" },
                 role: "status",
-                "{status.message}"
+                if has_folder { "{status.message}" } else { "Name an output folder to turn it on." }
             }
         }
         label { class: "setting-row",
@@ -145,10 +148,16 @@ fn AnnotationSettingsView() -> Element {
         }
         PathSetting {
             label: "Output folder",
-            title: "Where the game's GCG and the files below go, unless a path is absolute; the app's own annotation folder when empty",
+            title: "Where the game's GCG and the files below go, unless a path is absolute. Annotation mode needs one",
             value: current.folder.clone(),
             folder: true,
-            onchange: move |path| settings.write().annotation.folder = path,
+            onchange: move |path: String| {
+                let mut settings = settings.write();
+                if path.trim().is_empty() {
+                    settings.annotation.on = false;
+                }
+                settings.annotation.folder = path;
+            },
         }
         label { class: "setting-row",
             span { class: "setting-label", "Score layout:" }
@@ -1038,19 +1047,19 @@ fn history_settings(state: AppState, current: &Settings) -> Element {
             }
             select {
                 onchange: move |event| {
-                    settings.write().history_grades = match event.value().as_str() {
-                        "analyzed" => crate::state::HistoryGrades::Analyzed,
+                    settings.write().grade_marks = match event.value().as_str() {
+                        "all" => crate::state::HistoryGrades::All,
                         "off" => crate::state::HistoryGrades::Off,
-                        _ => crate::state::HistoryGrades::All,
+                        _ => crate::state::HistoryGrades::Analyzed,
                     };
                 },
                 for (mode, value, name) in [
+                    (crate::state::HistoryGrades::Analyzed, "analyzed", "Only for the players Analyze game analyzed"),
                     (crate::state::HistoryGrades::All, "all", "On every play graded"),
-                    (crate::state::HistoryGrades::Analyzed, "analyzed", "Only for a player Analyze game analyzed"),
                     (crate::state::HistoryGrades::Off, "off", "Off"),
                 ]
                 {
-                    option { value, selected: mode == current.history_grades, "{name}" }
+                    option { value, selected: mode == current.grade_marks, "{name}" }
                 }
             }
         }
@@ -1649,14 +1658,14 @@ pub fn TabSettings(tab: EngineTab) -> Element {
             button {
                 class: "value-chip",
                 r#type: "button",
-                "aria-pressed": current.peg_spread,
-                title: if current.peg_spread { "The solve ranks the plays by their average spread, win % breaking ties: click to rank by win %" } else { "The solve ranks the plays by win %, spread breaking ties: click to rank by average spread, for a game too far gone for win % to tell the plays apart" },
+                "aria-pressed": current.peg_ignore_spread,
+                title: if current.peg_ignore_spread { "The solve ranks the plays by win % alone: click to rank them by average spread, for a game too far gone for win % to tell the plays apart" } else { "The solve ranks the plays by their average spread, win % breaking ties: click to rank by win % alone" },
                 onclick: move |_| {
-                    let now = settings.read().peg_spread;
-                    settings.write().peg_spread = !now;
+                    let now = settings.read().peg_ignore_spread;
+                    settings.write().peg_ignore_spread = !now;
                 },
-                span { class: "chip-unit", "Ranked by" }
-                span { class: "chip-value", if current.peg_spread { "spread" } else { "win %" } }
+                span { class: "chip-unit", "Ignore spread" }
+                span { class: "chip-value", if current.peg_ignore_spread { "on" } else { "off" } }
             }
             OpponentRackChip {}
         },
@@ -2454,10 +2463,10 @@ fn peg_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
             onchange: move |plies: f64| settings.write().peg_plies = plies as u32,
         }
         CheckSetting {
-            label: "Rank the plays by spread",
-            title: "Rank the plays by their average spread, win % breaking ties, rather than by win %: the best play for spread, for a game too far gone for win % to tell the plays apart. Its endgames are solved for exact spreads, so it is slower. Analyze game always ranks by win %.",
-            checked: current.peg_spread,
-            onchange: move |checked| settings.write().peg_spread = checked,
+            label: "Ignore spread",
+            title: "Rank the plays by win % alone (on at first). Off, they rank by their average spread, win % breaking ties: the best play for spread, for a game too far gone for win % to tell the plays apart. Its endgames are then solved for exact spreads, so it is slower. Analyze game always ignores spread.",
+            checked: current.peg_ignore_spread,
+            onchange: move |checked| settings.write().peg_ignore_spread = checked,
         }
     }
 }

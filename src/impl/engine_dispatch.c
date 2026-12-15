@@ -93,8 +93,6 @@ enum {
   MAGPIE_ENGINE_DEFAULT_ENDGAME_LINES = 5,
   // An analysis option's value is a plain word or number, no longer than this.
   MAGPIE_ENGINE_MAX_OPTION_VALUE_LENGTH = 32,
-  // A pre-endgame ranking lists no more plays than this.
-  MAGPIE_ENGINE_MAX_PEG_ROWS = 30,
   // An inference lists no more leaves than this.
   MAGPIE_ENGINE_MAX_INFERRED_LEAVES = 50,
   // Searches with no more tiles in the bag than this are the late game's,
@@ -948,9 +946,7 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
     // the current one has not reached or dropped, at the last stage's depth.
     const Game *game = config_get_game(config);
     int written = 0;
-    for (int row_idx = 0;
-         row_idx < snapshot->n_entries && written < MAGPIE_ENGINE_MAX_PEG_ROWS;
-         row_idx++) {
+    for (int row_idx = 0; row_idx < snapshot->n_entries; row_idx++) {
       if (written++ > 0) {
         string_builder_add_char(sb, ',');
       }
@@ -958,9 +954,7 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
                     game_get_board(game), rack_on_turn(config),
                     config_get_ld(config));
     }
-    for (int row_idx = 0; row_idx < snapshot->n_baseline_entries &&
-                          written < MAGPIE_ENGINE_MAX_PEG_ROWS;
-         row_idx++) {
+    for (int row_idx = 0; row_idx < snapshot->n_baseline_entries; row_idx++) {
       const PegRankedCand *row = &snapshot->baseline_entries[row_idx];
       bool listed = false;
       for (int entry_idx = 0; entry_idx < snapshot->n_entries; entry_idx++) {

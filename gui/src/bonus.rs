@@ -5,7 +5,9 @@
 //! (D18), or a switch for the other player's lost turn. The play shown
 //! has the rule's chip: +5 under a bonus rule, ✗ turn under double, which
 //! only the game's last play has (the lost turn is marked once the play is
-//! made, right after it). A green badge on the play shows the bonus. The
+//! made, right after it). The popover marks it on any play: on one in the
+//! middle of the game, after asking, the moves after the play go, as the
+//! lost turn is the challenger's next turn. A green badge on the play shows the bonus. The
 //! bonus is a `(challenge)` line after the play in the GCG; changing it
 //! moves that player's later totals, and the engine reads the record again.
 //! The lost turn is a pass noted `#unsuccessful-challenge`. In Moves, the
@@ -133,11 +135,13 @@ pub fn takes_bonus(events: &[EventSummary], index: usize) -> bool {
 
 /// Whether the challenger's lost turn can be marked on the play at
 /// `index` (double challenge): a play of tiles answered by a pass, which
-/// becomes the lost turn, or the game's last play, the game not over.
+/// becomes the lost turn, the game's last play, the game not over, or a
+/// play before others, which go once the user agrees (`set_lost_turn`).
 pub fn lost_turn_markable(events: &[EventSummary], index: usize, ended: bool) -> bool {
     takes_bonus(events, index)
         && (answering_pass(events, index).is_some()
-            || (after_challenge(events, index) == events.len() && !ended))
+            || after_challenge(events, index) < events.len()
+            || !ended)
 }
 
 /// The last number on an event line: the player's total.
@@ -406,7 +410,13 @@ impl AppState {
     /// (double challenge), or unmarks it. A pass by the other player right
     /// after the play is marked in its note; with the play last in the game,
     /// marking it records that pass. The turn shown stays the same.
-    pub fn set_lost_turn(mut self, index: usize, lost: bool) {
+    pub fn set_lost_turn(self, index: usize, lost: bool) {
+        self.set_lost_turn_confirmed(index, lost, false);
+    }
+
+    /// `set_lost_turn`, which on a play with moves after it (and no pass
+    /// answering it) first asks whether they may go, unless `confirmed`.
+    pub fn set_lost_turn_confirmed(mut self, index: usize, lost: bool, confirmed: bool) {
         // Analyze game goes on with the game edited (game_analysis.rs).
         if self.session().is_some() || *self.busy.read() || *self.thinking.read() {
             return;
@@ -422,25 +432,39 @@ impl AppState {
                 return;
             }
             GameAction::Note { at: pass + 1, note }
-        } else if lost && after_challenge(&events, index) == events.len() && !record.ended {
-            // The pass is the next player's: with the rack typed for that
-            // turn, or the one the game holds, which the engine needs.
-            let end = events.len();
-            let rack = if *self.cursor.read() == end {
-                self.rack.read().clone()
-            } else {
-                String::new()
-            };
+        } else if lost && lost_turn_markable(&events, index, record.ended) {
+            let at = after_challenge(&events, index).min(events.len());
+            let cuts = events.len() - at;
+            if cuts > 0 && !confirmed {
+                self.dialog
+                    .set(Some(crate::state::Dialog::LostTurnCuts { index, cuts }));
+                return;
+            }
+            // The pass is the next player's: with the rack the game holds
+            // for that turn, else the one typed there, which the engine
+            // needs.
+            let rack = record
+                .position(at)
+                .map(|position| position.racks[position.on_turn].concat())
+                .unwrap_or_default();
             let rack = if rack.is_empty() {
-                record
-                    .position(end)
-                    .map(|position| position.racks[position.on_turn].concat())
-                    .unwrap_or_default()
+                self.typed_rack_at(at)
             } else {
                 rack
             };
+            if rack.is_empty() {
+                let challenger = record
+                    .position(at)
+                    .ok()
+                    .and_then(|position| record.players.get(position.on_turn).cloned())
+                    .unwrap_or_else(|| "the challenger".into());
+                self.report(format!(
+                    "Type {challenger}'s rack for the turn after the play first: their lost turn is a pass, which needs it."
+                ));
+                return;
+            }
             GameAction::Commit {
-                at: end,
+                at,
                 rack,
                 mv: "pass".into(),
                 note: LOST_TURN.into(),
@@ -456,7 +480,7 @@ impl AppState {
             match engine.apply(&record, &action).await {
                 Ok(update) => {
                     let end = update.record.event_count();
-                    // A pass recorded at the end is shown, as a commit is.
+                    // The pass recorded is shown, as a commit is.
                     let at = if records_pass { end } else { cursor.min(end) };
                     self.set_record(update.record, at);
                 }

@@ -77,7 +77,7 @@ pub struct Played {
 /// plies, and a pre-endgame solve's on whether it ranks by spread.
 pub fn slot(kind: AnalysisKind, settings: &Settings) -> String {
     match kind {
-        AnalysisKind::Peg if settings.peg_spread => "pegspread".into(),
+        AnalysisKind::Peg if !settings.peg_ignore_spread => "pegspread".into(),
         _ => slot_name(kind, settings.plies),
     }
 }

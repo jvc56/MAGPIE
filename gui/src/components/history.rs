@@ -607,18 +607,19 @@ fn OffMark() -> Element {
 /// Settings ▸ History has it: under `Analyzed`, those Analyze game is
 /// analyzing or analyzed, now or in the report kept for the game.
 fn graded_seats(state: AppState, events: &[EventSummary]) -> [bool; 2] {
-    match state.settings.read().history_grades {
+    match state.settings.read().grade_marks {
         HistoryGrades::All => [true, true],
         HistoryGrades::Off => [false, false],
         HistoryGrades::Analyzed => {
-            let mut seats = {
+            // Analyze game's players, when it ran on this game here; else
+            // those its report kept graded.
+            {
                 let queue = state.game_analysis.read();
                 if queue.tab == Some(state.game_tabs.read().live) {
-                    queue.seats
-                } else {
-                    [false, false]
+                    return queue.seats;
                 }
-            };
+            }
+            let mut seats = [false, false];
             for at in state.report_grades.read().keys() {
                 if let Some(event) = events.get(*at) {
                     seats[event.player.min(1)] = true;

@@ -167,6 +167,7 @@ pub fn Dialogs() -> Element {
                     Dialog::Positions(ref positions) => rsx! { PositionsDialog { positions: positions.clone() } },
                     Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: phony.clone() } },
                     Dialog::CloseTab(id, ref name) => rsx! { CloseTabDialog { id, name: name.clone() } },
+                    Dialog::LostTurnCuts { index, cuts } => rsx! { LostTurnCutsDialog { index, cuts } },
                     Dialog::AnalyzeFolder(ref choice) => rsx! { AnalyzeFolderDialog { choice: choice.clone() } },
                     Dialog::Reset => rsx! { ResetDialog {} },
                 }
@@ -440,6 +441,36 @@ fn CloseTabDialog(id: crate::game_tabs::TabId, name: String) -> Element {
                     state.close_tab(id, true);
                 },
                 "Close without saving"
+            }
+        }
+    }
+}
+
+/// Marking a lost turn on a play with moves after it: they go, as the
+/// challenger's next turn becomes the pass.
+#[component]
+fn LostTurnCutsDialog(index: usize, cuts: usize) -> Element {
+    let state = use_context::<AppState>();
+    let mut dialog = state.dialog;
+    let moves = if cuts == 1 {
+        "the move".to_string()
+    } else {
+        format!("the {cuts} moves")
+    };
+    rsx! {
+        h2 { "Remove the moves after this play?" }
+        p {
+            "The challenger's lost turn is a pass right after the play, so {moves} after it come off the game. This can't be undone, except by reopening the saved file."
+        }
+        div { class: "actions",
+            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button {
+                class: "primary",
+                onclick: move |_| {
+                    dialog.set(None);
+                    state.set_lost_turn_confirmed(index, true, true);
+                },
+                "Remove them and mark the lost turn"
             }
         }
     }
@@ -883,14 +914,23 @@ fn ShareDialog() -> Element {
             making.set(false);
         });
     });
+    // The button that copied says so a moment; only a failure has a line.
+    let copied = use_signal(|| None::<&'static str>);
     let copy = move |text: String, what: &'static str| {
         spawn(async move {
-            status.set(if crate::platform::copy_text(text).await {
-                format!("{what} copied.")
-            } else {
-                "Couldn't copy: select the text and copy it.".into()
-            });
+            status.set(String::new());
+            if !crate::toasts::copy_marking(text, what, copied).await {
+                status.set("Couldn't copy: select the text and copy it.".into());
+            }
         });
+    };
+    let copied_now = *copied.read();
+    let label = move |what: &'static str, text: &'static str| {
+        if copied_now == Some(what) {
+            "Copied ✓"
+        } else {
+            text
+        }
     };
     // What the link opens.
     let about = {
@@ -954,7 +994,7 @@ fn ShareDialog() -> Element {
                     class: "primary",
                     disabled: shown_link.is_empty(),
                     onclick: move |_| copy(link.read().clone(), "Link"),
-                    "Copy link"
+                    {label("Link", "Copy link")}
                 }
             }
             p { class: "muted small", "{about}" }
@@ -980,7 +1020,7 @@ fn ShareDialog() -> Element {
                     }
                     copy(format!("{} lex {lexicon};", position.to_cgp()), "CGP");
                 },
-                "CGP"
+                {label("CGP", "CGP")}
             }
             button {
                 title: "The whole game as GCG text",
@@ -991,7 +1031,7 @@ fn ShareDialog() -> Element {
                     };
                     copy(gcg, "GCG");
                 },
-                "GCG"
+                {label("GCG", "GCG")}
             }
             button {
                 disabled: !has_game,

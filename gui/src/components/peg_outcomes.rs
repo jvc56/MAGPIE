@@ -230,8 +230,10 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
         .clone()
         .filter(|line| line.ucgi == ucgi && *state.selected.read() == Some(index));
     let mut show_all = use_signal(|| false);
-    let open_draw = use_signal(|| None::<String>);
-    let mut open_draw_signal = open_draw;
+    // The draws whose lines show under them, by their sequences: any
+    // number at once.
+    let open_draws = use_signal(std::collections::HashSet::<String>::new);
+    let mut open_draws_signal = open_draws;
     // Fetched again as the solve deepens or ends.
     let progress = use_memo(move || {
         let sim = state.sim.read();
@@ -302,8 +304,13 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
             })
             .unwrap_or_default()
     };
-    // The draw whose line shows under it, by its sequence.
-    let open_draw = open_draw.read().clone();
+    let open_draws = open_draws.read().clone();
+    // Every line's moves start at one place: the names before them take
+    // the room of the longer one.
+    let who_width = format!(
+        "width: {:.1}em;",
+        mover.chars().count().max(opponent.chars().count()).max(4) as f64 * 0.62 + 0.3
+    );
     rsx! {
         div { class: "peg-outcomes",
             table { "aria-label": "Draws",
@@ -323,18 +330,22 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
                     for (row_index, (row, moves)) in shown.into_iter().enumerate() {
                         {
                             let has_line = !moves.is_empty();
-                            let open = has_line && open_draw.as_deref() == Some(row.sequence.as_str());
+                            let open = has_line && open_draws.contains(&row.sequence);
                             let sequence = row.sequence.clone();
                             let ucgi_here = ucgi.clone();
                             let mut toggle = move || {
                                 if open {
-                                    open_draw_signal.set(None);
+                                    open_draws_signal.write().remove(&sequence);
+                                    // A move of the line closed no longer shows.
+                                    if peg_line
+                                        .peek()
+                                        .as_ref()
+                                        .is_some_and(|line| line.ucgi == ucgi_here && line.draw == sequence)
+                                    {
+                                        peg_line.set(None);
+                                    }
                                 } else {
-                                    open_draw_signal.set(Some(sequence.clone()));
-                                }
-                                // A move of another draw's line no longer shows.
-                                if peg_line.peek().as_ref().is_some_and(|line| line.ucgi == ucgi_here) {
-                                    peg_line.set(None);
+                                    open_draws_signal.write().insert(sequence.clone());
                                 }
                             };
                             let passing = ends_passing(&moves);
@@ -480,7 +491,7 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
                                                     },
                                                     td { colspan: "{all_cols}", class: "mono step-play",
                                                         span { class: "muted step-number", "{column + 2}." }
-                                                        span { class: "step-who", if column % 2 == 0 { "{opponent}" } else { "{mover}" } }
+                                                        span { class: "step-who", style: "{who_width}", if column % 2 == 0 { "{opponent}" } else { "{mover}" } }
                                                         "{text}"
                                                     }
                                                 }

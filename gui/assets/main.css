@@ -699,6 +699,36 @@ tr[tabindex]:focus-visible,
   color: var(--muted);
 }
 
+.summary-section h3.with-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A round ? after a heading: what the section's rule is, on pointing at
+   it, and under the heading once clicked. */
+.info-tip {
+  min-height: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: none;
+  cursor: help;
+}
+
+.info-tip:hover,
+.info-tip.open {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
 table.summary-table {
   width: auto;
   max-width: 100%;
@@ -759,39 +789,56 @@ table.summary-table td.state.failed {
 
 .report-figs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: max-content repeat(4, minmax(0, 1fr));
   margin-top: 16px;
-  border-top: 2px solid var(--border-strong);
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  overflow: hidden;
 }
 
-.report-fig {
+.report-fig-head {
+  padding: 9px 12px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.report-fig-row {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px 12px;
-  border-left: 1px solid var(--border);
-}
-
-.report-fig:first-child {
-  border-left: none;
-}
-
-.report-fig-label {
+  gap: 1px;
+  padding: 10px 16px 10px 12px;
+  border-top: 1px solid var(--border);
   font-size: 12px;
   color: var(--muted);
 }
 
-.report-fig b {
+.report-fig-row small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-fig-value {
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
   font-size: 24px;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
 
-.report-fig small {
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+.report-fig-row.turn,
+.report-fig-value.turn {
+  background: var(--bg-raised);
+}
+
+.report-fig-row.total,
+.report-fig-value.total {
+  border-top-color: var(--border-strong);
+}
+
+.report-fig-value.total {
+  font-size: 20px;
 }
 
 .report-hint {
@@ -2367,7 +2414,7 @@ button.value-chip:hover {
    figure starting where its P<N> heading does. */
 .ply-detail {
   display: grid;
-  grid-template-columns: max-content repeat(var(--plies, 1), 7ch);
+  grid-template-columns: max-content repeat(var(--plies, 1), 11ch);
   justify-content: start;
   justify-items: start;
   gap: 1px 12px;
@@ -2381,6 +2428,12 @@ button.value-chip:hover {
 
 .ply-detail .num {
   text-align: left;
+  white-space: nowrap;
+}
+
+/* A figure and its ± margin stay on one line. */
+td.ply {
+  white-space: nowrap;
 }
 
 /* A ply's heading in the color of the player who moves then. */
@@ -3419,6 +3472,12 @@ table.history tbody tr:hover {
   align-self: center;
 }
 
+/* In the history the chip, shown on the event selected, takes no height
+   of its own: the row stays as tall with it as without. */
+.move-line > .bonus-add {
+  margin-block: -4px;
+}
+
 /* A play's challenge bonus: a green badge beside its word, set from the
    play's right-click menu (bonus.rs). */
 .bonus-badge {
@@ -4117,10 +4176,20 @@ body.tile-dragging * {
   padding-left: 30px;
 }
 
+.peg-outcomes .step-number {
+  display: inline-block;
+  min-width: 2.5ch;
+  text-align: right;
+}
+
 .peg-outcomes .step-who {
   display: inline-block;
   min-width: 6em;
   margin: 0 8px 0 6px;
+  vertical-align: bottom;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
   font-family: var(--sans);
   font-size: 12px;
@@ -5773,4 +5842,10 @@ textarea.open-text {
   height: 1px;
   margin: 4px 6px;
   background: var(--border);
+}
+
+/* A copy button that just copied: it says so itself, in green. */
+button.copied {
+  color: var(--win);
+  border-color: var(--win);
 }

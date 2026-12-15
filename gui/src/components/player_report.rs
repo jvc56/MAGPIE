@@ -21,6 +21,9 @@ const LISTED_MISTAKES: usize = 10;
 /// and the plays that came closest.
 const LISTED_BRILLIANCIES: usize = 10;
 
+/// How a brilliancy is found, behind the Brilliancies heading's ?.
+const BRILLIANCY_RULE: &str = "A brilliancy is a play the sim found optimal (the best, or within 0.25% win of it) that scoring and leave alone put well behind: 10 or more points behind the best play by plain static equity (score and leave, without PAT or dynamic leaves) is great (!), 20 or more brilliant (!!). The list has the 10 optimal plays furthest behind, the most first.";
+
 /// How many of a turn's plays its detail lists, best first; the play made
 /// is listed too when it ranks lower.
 const SHOWN_PLAYS: usize = 10;
@@ -273,6 +276,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     });
     let mut mistakes_only = use_signal(|| false);
     let game_sort = use_signal(|| (GameSort::Order, false));
+    let mut brilliancy_help = use_signal(|| false);
     let records: Signal<HashMap<usize, GameRecord>> = use_signal(HashMap::new);
     let run_id = run.id;
     let (mut games, pending) = report_games(&run, &player);
@@ -297,13 +301,13 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     let wpl = sum(|part| part.wpl);
     let aeql = sum(|part| part.aeql);
     let missed = sum(|part| part.missed_bingos as f64);
-    let figures: Vec<(&str, String, String, &str)> = vec![
-        ("Games", format!("{}", games.len()), String::new(), "Games with this player's moves analyzed"),
-        ("Turns", format!("{turns}"), format!("{:.1} per game", turns as f64 / count), "Their turns analyzed"),
-        ("Mistake index", format!("{:.2}", mi / count), format!("per game · {:.2} per turn", per_turn(mi)), "Mistake index: 0.2 for an inaccuracy, 0.5 for a mistake, 1 for a blunder"),
-        ("Win % lost", format!("{:.2}", wpl / count), format!("per game · {:.2} per turn", per_turn(wpl)), "Win % lost against the best play"),
-        ("Equity lost", format!("{:.2}", aeql / count), format!("per game · {:.2} per turn", per_turn(aeql)), "Equity lost against the best play, or where a play kept more equity than the best but less win %, the win % it lost at 2.26 points a percent"),
-        ("Bingos missed", format!("{missed:.0}"), format!("of {turns} turns"), "Turns where the best play was a bingo and no bingo was played"),
+    let games_count = games.len();
+    // The banner's columns: each figure a game, a turn and in all.
+    let figures: Vec<(&str, String, String, String, &str)> = vec![
+        ("Mistake index", format!("{:.2}", mi / count), format!("{:.2}", per_turn(mi)), format!("{mi:.2}"), "Mistake index: 0.2 for an inaccuracy, 0.5 for a mistake, 1 for a blunder"),
+        ("Win % lost", format!("{:.2}", wpl / count), format!("{:.2}", per_turn(wpl)), format!("{wpl:.2}"), "Win % lost against the best play"),
+        ("Equity lost", format!("{:.2}", aeql / count), format!("{:.2}", per_turn(aeql)), format!("{aeql:.1}"), "Equity lost against the best play, or where a play kept more equity than the best but less win %, the win % it lost at 2.26 points a percent"),
+        ("Bingos missed", format!("{:.2}", missed / count), format!("{:.1}%", per_turn(missed) * 100.0), format!("{missed:.0}"), "Turns where the best play was a bingo and no bingo was played: a game, the share of turns, and in all"),
     ];
 
     // The table's count of turns listed.
@@ -377,15 +381,31 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
         .count();
 
     rsx! {
-        section { class: "report-figs", "aria-label": "{player}'s totals",
-            for (label, value, detail, about) in figures {
-                div { key: "{label}", class: "report-fig", title: "{about}",
-                    span { class: "report-fig-label", "{label}" }
-                    b { "{value}" }
-                    if !detail.is_empty() {
-                        small { "{detail}" }
-                    }
-                }
+        section { class: "report-figs", "aria-label": "{player}'s totals, a game and a turn",
+            span { class: "report-fig-head report-fig-corner" }
+            for (label, _, _, _, about) in figures.iter() {
+                span { key: "head-{label}", class: "report-fig-head", title: "{about}", "{label}" }
+            }
+            span { class: "report-fig-row", title: "Each figure's average over the games",
+                "A game"
+                small { if games_count == 1 { "1 game" } else { "{games_count} games" } }
+            }
+            for (label, game, _, _, about) in figures.iter() {
+                b { key: "game-{label}", class: "report-fig-value", title: "{about}", "{game}" }
+            }
+            span { class: "report-fig-row turn", title: "Each figure's average over the turns",
+                "A turn"
+                small { if turns == 1 { "1 turn" } else { "{turns} turns" } }
+            }
+            for (label, _, turn, _, about) in figures.iter() {
+                b { key: "turn-{label}", class: "report-fig-value turn", title: "{about}", "{turn}" }
+            }
+            span { class: "report-fig-row total", title: "Each figure over all the games",
+                "Total"
+                small { if games_count == 1 { "1 game" } else { "{games_count} games" } }
+            }
+            for (label, _, _, total, about) in figures.iter() {
+                b { key: "total-{label}", class: "report-fig-value total", title: "{about}", "{total}" }
             }
         }
         section { class: "summary-section report-games",
@@ -525,7 +545,6 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
         div { class: "report-pair",
             section { class: "summary-section",
                 h3 { "Biggest mistakes" }
-                p { class: "muted report-hint", "{player}'s costliest turns by win % lost. Click one to open it in the table." }
                 if mistakes.is_empty() {
                     p { class: "muted report-none", "No mistakes." }
                 } else {
@@ -570,18 +589,25 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                 }
             }
             section { class: "summary-section",
-                h3 { "Brilliancies" }
-                p { class: "muted report-hint",
-                    "The optimal plays that score and leave alone had furthest behind, the most first: 10 points behind is great (!), 20 brilliant (!!). "
-                    if brilliancies.is_empty() {
-                        ""
-                    } else if brilliant_count == 0 {
-                        "None got there; these came closest."
-                    } else if brilliant_count < brilliancies.len() {
-                        "The plays without a mark came close."
-                    } else {
-                        ""
+                h3 { class: "with-info",
+                    "Brilliancies"
+                    button {
+                        r#type: "button",
+                        class: if *brilliancy_help.read() { "info-tip open" } else { "info-tip" },
+                        "aria-label": "How brilliancies are found",
+                        "aria-expanded": if *brilliancy_help.read() { "true" } else { "false" },
+                        title: "{BRILLIANCY_RULE}",
+                        onclick: move |_| brilliancy_help.toggle(),
+                        "?"
                     }
+                }
+                if *brilliancy_help.read() {
+                    p { class: "muted report-hint", "{BRILLIANCY_RULE}" }
+                }
+                if !brilliancies.is_empty() && brilliant_count == 0 {
+                    p { class: "muted report-hint", "None got there; these came closest." }
+                } else if !brilliancies.is_empty() && brilliant_count < brilliancies.len() {
+                    p { class: "muted report-hint", "The plays without a mark came close." }
                 }
                 if brilliancies.is_empty() {
                     p { class: "muted report-none", "No brilliancies." }

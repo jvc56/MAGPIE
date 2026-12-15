@@ -321,11 +321,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let waiting: Option<(String, String)> = if sim.running && inferring_first {
         Some((
             format!("Inferring {opponent}'s rack from their last play…"),
-            if sim.limit_after_inference {
-                "The sim's plays come once it has; its time limit starts then.".to_string()
-            } else {
-                "The sim's plays come once it has.".to_string()
-            },
+            String::new(),
         ))
     } else if sim.running && nothing_yet {
         let text = match sim.kind {

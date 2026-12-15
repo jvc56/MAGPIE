@@ -323,6 +323,7 @@ pub fn shown_run(state: &AppState) -> Option<crate::game_tabs::RunId> {
 pub fn SummaryView() -> Element {
     let state = use_context::<AppState>();
     let mut picked = use_signal(|| None::<String>);
+    let copied = use_signal(|| None::<&'static str>);
     let Some(run_id) = shown_run(&state) else {
         return rsx! {};
     };
@@ -429,27 +430,25 @@ pub fn SummaryView() -> Element {
                     }
                     button {
                         title: "Copy the summary as text",
+                        class: if *copied.read() == Some("text") { "copied" } else { "" },
                         onclick: move |_| {
                             let text = text.clone();
                             async move {
-                                if crate::platform::copy_text(text).await {
-                                    state.note("Summary copied.");
-                                }
+                                crate::toasts::copy_marking(text, "text", copied).await;
                             }
                         },
-                        "Copy as text"
+                        if *copied.read() == Some("text") { "Copied ✓" } else { "Copy as text" }
                     }
                     button {
                         title: "Copy a row for each of the player's games, as CSV",
+                        class: if *copied.read() == Some("csv") { "copied" } else { "" },
                         onclick: move |_| {
                             let csv = csv.clone();
                             async move {
-                                if crate::platform::copy_text(csv).await {
-                                    state.note("Summary copied as CSV.");
-                                }
+                                crate::toasts::copy_marking(csv, "csv", copied).await;
                             }
                         },
-                        "Copy as CSV"
+                        if *copied.read() == Some("csv") { "Copied ✓" } else { "Copy as CSV" }
                     }
                 }
             }

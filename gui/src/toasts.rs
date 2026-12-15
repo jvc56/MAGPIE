@@ -176,7 +176,7 @@ fn MessageBox(
     waiting: usize,
     onclose: EventHandler<()>,
 ) -> Element {
-    let mut copied = use_signal(|| false);
+    let copied = use_signal(|| None::<&'static str>);
     let heading = if title.is_empty() {
         kind.heading().to_string()
     } else {
@@ -223,12 +223,10 @@ fn MessageBox(
                         onclick: move |_| {
                             let text = copy_text.clone();
                             spawn(async move {
-                                if crate::platform::copy_text(text).await {
-                                    copied.set(true);
-                                }
+                                copy_marking(text, "message", copied).await;
                             });
                         },
-                        if *copied.read() { "Copied" } else { "Copy" }
+                        if copied.read().is_some() { "Copied ✓" } else { "Copy" }
                     }
                     }
                     button {
@@ -245,4 +243,22 @@ fn MessageBox(
             }
         }
     }
+}
+
+/// Copies `text`, and on success marks `what` as copied in `copied` for a
+/// moment: the button that copied says so itself, with no note.
+pub(crate) async fn copy_marking(
+    text: String,
+    what: &'static str,
+    mut copied: Signal<Option<&'static str>>,
+) -> bool {
+    if !crate::platform::copy_text(text).await {
+        return false;
+    }
+    copied.set(Some(what));
+    crate::platform::sleep_ms(1500).await;
+    if *copied.peek() == Some(what) {
+        copied.set(None);
+    }
+    true
 }

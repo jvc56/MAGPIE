@@ -158,9 +158,10 @@ points). A sim's move graded optimal (the best or not) that was 10 or more point
 best by plain static equity (score and leave, without PAT or dynamic
 leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
 every mistake is just ? a mistake. Settings ▸ History ▸ Grade marks shows
-the marks for both players (all, at first), only for a player an analysis
-has run for (analyzed: Analyze game's players, or a report's), or for
-neither (off). A turn whose best move was a bingo
+the marks only for the players Analyze game last analyzed in the game
+(analyzed, at first: those it ran for here, else those its report
+graded), for both players on every play graded (all), or for neither
+(off). A turn whose best move was a bingo
 when the move played was no bingo at all is a missed bingo, which its
 mark says when pointed at. Pointing at a mark says what was lost
 and the best move. Once Analyze game has graded the game (or a report of
@@ -222,9 +223,11 @@ turn's search.
 The Summary tab follows the run, as one player's report: the run's
 player, or with both players of each game analyzed, the one picked in
 its Player menu (the one with the most games at first). First their
-totals: games, turns, and the mistake index, win % and equity lost
-(adjusted, as in the history), per game and per turn, and the bingos
-missed. Then a row per game, oldest file first (#), with its file, lexicon,
+totals, in a grid under a blue heading band: the mistake index, win % and
+equity lost (adjusted, as in the history) and bingos missed, a row for
+their average a game (with the count of games) and one for a turn (with
+the count of turns; bingos missed as a share of turns), and a Total row
+over all the games. Then a row per game, oldest file first (#), with its file, lexicon,
 opponent, turns, mistake index, W% and Eq lost in all and per turn, and
 bingos missed; a click on any column's heading sorts by it, and a second
 click reverses it. A click on a game opens it to its turns, each
@@ -238,14 +241,17 @@ turn ›, which opens the game there, at its analysis (reading it from its
 file again if its tab was closed, as the board is then). All turns and
 Mistakes only
 (which opens every game with a mistake) pick the turns listed, and
-Collapse all closes every row. Last, their biggest mistakes, worst first,
-beside their brilliancies: the 10 optimal sim plays that score and leave
-alone had furthest behind, the most first, marked ! or !! where they were
-10 or 20 points behind, the rest the plays that came close (a report from
-before the gap was kept lists only its brilliancies). Each opens its turn
+Collapse all closes every row. Last, their biggest mistakes by win %
+lost, worst first, beside their brilliancies: the 10 optimal sim plays
+that score and leave alone had furthest behind, the most first, marked !
+or !! where they were 10 or 20 points behind, the rest the plays that came
+close (a report from before the gap was kept lists only its
+brilliancies); the ? by the Brilliancies heading says how they are found. Each opens its turn
 in the table.
 The summary is at most about 1200 pixels wide, centred, and its tables
-only as wide as their columns. Copy as text and Copy as CSV copy the summary; Stop stops the run,
+only as wide as their columns. Copy as text and Copy as CSV copy the
+summary, each saying Copied ✓ a moment once it has (as every copy button
+does, with no note); Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
 analysis runs at a time, so analyzing in another tab meanwhile interrupts
 the turn the run is analyzing. Closing a Summary tab stops its run, and its
@@ -375,9 +381,11 @@ vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
 while the game has moves not yet saved. In the History
 tab, right-clicking a play opens what its challenge cost under the
 game's rule: Bonus to the player, − +5 +, under a bonus rule, and under
-double challenge a switch for the other player's lost turn, offered for
-the last play made (or one a pass answered: only a pass right after the
-play can be the turn lost). It stays open while they change; a click
+double challenge a switch for the other player's lost turn, on any play
+of tiles: the lost turn is a pass right after the play, so on a play with
+moves after it (and no pass answering it) it asks first, and those moves
+come off the game. The pass takes the challenger's rack for that turn, as
+recorded or typed there. It stays open while they change; a click
 elsewhere or Esc closes it. Pointing at the turn shown (a play already
 selected, so that a click meant to go to a turn adds nothing) shows the
 rule's chip: +5 under a bonus rule, which adds one bonus, and under double
@@ -469,17 +477,19 @@ which made the window slow to answer. The PEG tab
 groups its plays by how deep each is solved, with a heading for each
 depth; its columns sort when their names are chosen, and each play shows
 its wins, ties and losses (and its mean spread, once the solve has one).
-It ranks the plays by win %, or, with the status line's Ranked by chip
-on spread (Settings ▸ Pre-endgame ▸ Rank the plays by spread), by mean
-spread: in a game far from close, where every play wins or loses, that
-finds the play that keeps the spread best, solving every draw out in full.
+It lists every play the solve has scored, and ranks them by win % alone
+while the status line's Ignore spread chip (Settings ▸ Pre-endgame ▸
+Ignore spread) is on, as at first; off, by mean spread: in a game far from
+close, where every play wins or loses, that finds the play that keeps the
+spread best, solving every draw out in full.
 The status line gives the stage, the depth and the plays solved. Choosing
 a PEG play opens its draws under it, and choosing it again closes them.
 Each draw has the tiles drawn (/ between draws, letters together drawn in
 any order), the final spread, how many of the possible draws go that way
 of how many (and the share), and its line, a move a column. Clicking a
-draw opens its line under it too, indented, a move a row after who makes
-it (the opponent first, after the play); a move in either shows the board
+draw opens its line under it too (any number open at once), indented, a
+move a row after who makes it (the opponent first, after the play), the
+moves lined up under each other; a move in either shows the board
 through it when chosen. The best 8 draws show first, and Show all shows the rest.
 Results kept from an earlier solve have no draws until it runs again, and
 a play cut short has none. A line that ends with both players passing says
@@ -547,7 +557,8 @@ On desktop, MAGPIEdx ▸ Follow Woogles game… follows a woogles.io game, from 
 link or from the lobby's list (the highest combined rating first), turn by turn. The Live chip at the left of the status bar
 shows it, offers the new turns when you have gone back, and × stops it.
 MAGPIEdx ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
-it on, for streams; an Annotating chip at the left of the status bar says
+it on, for streams, once an output folder is named (clearing the folder
+turns it off); an Annotating chip at the left of the status bar says
 so, and opens these settings. While it is on, the files below are written in the
 output folder each time the game is saved (where you save it; no other
 GCG is written), or, with Publish on: Each commit, each time a move is

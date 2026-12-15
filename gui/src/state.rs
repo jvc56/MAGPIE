@@ -56,6 +56,12 @@ pub enum Dialog {
     AnalyzeFolder(crate::folder_run::FolderChoice),
     /// MAGPIEdx ▸ Reset…: which of its data to put back as it came.
     Reset,
+    /// Marking a lost turn (double challenge) on the play at event `index`,
+    /// which takes off the `cuts` events after it: go on?
+    LostTurnCuts {
+        index: usize,
+        cuts: usize,
+    },
 }
 
 /// A pre-endgame draw's line on the board: the play (`ucgi`), the line's
@@ -126,6 +132,7 @@ impl Dialog {
             Dialog::CloseTab(..) => "Close the tab",
             Dialog::AnalyzeFolder(_) => "Analyze games",
             Dialog::Reset => "Reset MAGPIE",
+            Dialog::LostTurnCuts { .. } => "Mark the lost turn",
         }
     }
 }
@@ -488,10 +495,10 @@ impl TileOwner {
 #[serde(rename_all = "camelCase")]
 pub enum HistoryGrades {
     /// Every play graded, by Analyze game or by its own analysis.
-    #[default]
     All,
-    /// The plays of a player Analyze game analyzed (now, or in the report
-    /// kept for the game).
+    /// The plays of the players Analyze game last analyzed in the game
+    /// (this session, else in the report kept for it).
+    #[default]
     Analyzed,
     /// None.
     Off,
@@ -536,10 +543,11 @@ pub struct Settings {
     /// The pre-endgame solver's time limit; 0 solves completely, which can
     /// take many minutes with more than one tile in the bag.
     pub peg_seconds: u64,
-    /// Whether the pre-endgame solves asked for rank the plays by mean
-    /// spread rather than win%, for a game too far gone for win% to tell
-    /// them apart. Analyze game always ranks by win%.
-    pub peg_spread: bool,
+    /// Whether the pre-endgame solves asked for ignore spread, ranking the
+    /// plays by win % alone (on at first); off, they rank by mean spread,
+    /// for a game too far gone for win % to tell the plays apart. Analyze
+    /// game always ranks by win %.
+    pub peg_ignore_spread: bool,
     /// Review (D18): hide the moves after the turn shown, analyze a turn on
     /// going to it, and Analyze game's time per sim.
     pub hide_spoilers: bool,
@@ -622,8 +630,8 @@ pub struct Settings {
     /// Whether the history shows each play's score and the running total.
     pub history_scores: bool,
     /// Which plays the history marks with their grades: mistakes,
-    /// brilliancies and the rest.
-    pub history_grades: HistoryGrades,
+    /// brilliancies and the rest. Only the analyzed players' at first.
+    pub grade_marks: HistoryGrades,
     /// The size of the History tab's text, in percent.
     pub history_text_size: u32,
     /// The size of the Engine tab's text, in percent.
@@ -1030,8 +1038,8 @@ pub struct AnnotationSettings {
     /// Whether annotation mode is on: it writes the game open in the app
     /// each time it changes.
     pub on: bool,
-    /// Where the outputs go: the app's own
-    /// annotation folder when empty.
+    /// Where the outputs go. Annotation mode turns on only with one
+    /// named.
     pub folder: String,
     /// Two score files, each player's score in a file of its own, as
     /// WatchGCG's Australian layout writes them; one file when false.
@@ -1113,7 +1121,7 @@ impl Default for Settings {
             threat_count: 30,
             sim_seconds: 0,
             peg_seconds: 0,
-            peg_spread: false,
+            peg_ignore_spread: true,
             pause_when_hidden: None,
             against_magpie: false,
             seat: crate::play::Seat::First,
@@ -1152,7 +1160,7 @@ impl Default for Settings {
             history_racks: false,
             magpie_racks: false,
             history_scores: false,
-            history_grades: HistoryGrades::All,
+            grade_marks: HistoryGrades::Analyzed,
             history_text_size: 100,
             engine_text_size: 100,
             unseen_text_size: 100,
@@ -2083,10 +2091,29 @@ impl AppState {
     /// The turn shown's lexicon and position, which a rack typed there is
     /// kept under.
     pub(crate) fn position_key(&self) -> Option<String> {
+        self.position_key_at(*self.cursor.read())
+    }
+
+    /// `position_key` at event `at` rather than the cursor.
+    pub(crate) fn position_key_at(&self, at: usize) -> Option<String> {
         let record = self.record.read();
         let record = record.as_ref()?;
-        let cgp = &record.positions.get(*self.cursor.read())?.cgp;
+        let cgp = &record.positions.get(at)?.cgp;
         Some(format!("{}|{cgp}", record.lexicon))
+    }
+
+    /// The rack typed at event `at`: in the rack box when the cursor is
+    /// there, else the one kept for coming back to it.
+    pub(crate) fn typed_rack_at(&self, at: usize) -> String {
+        if *self.cursor.read() == at {
+            let rack = self.rack.read().clone();
+            if !rack.is_empty() {
+                return rack;
+            }
+        }
+        self.position_key_at(at)
+            .and_then(|key| self.typed_racks.read().get(&key).cloned())
+            .unwrap_or_default()
     }
 
     /// The opponent's tiles the record knows at the cursor: those of the
@@ -2768,7 +2795,7 @@ impl AppState {
             played: self.solvable_played(),
             opponent_rack: self.opponent_rack_override(),
             moves,
-            spread: settings.peg_spread,
+            spread: !settings.peg_ignore_spread,
             options: settings.engine_options(AnalysisKind::Peg),
             ..PegParams::default()
         };
@@ -2812,7 +2839,7 @@ impl AppState {
             played: self.solvable_played(),
             opponent_rack: self.opponent_rack_override(),
             resume: true,
-            spread: settings.peg_spread,
+            spread: !settings.peg_ignore_spread,
             options: settings.engine_options(AnalysisKind::Peg),
             ..PegParams::default()
         };
