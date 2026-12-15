@@ -1663,6 +1663,19 @@ reference's best play at 77 of 80 positions against 75, the largest gain of
 the options screened. Its time was measured only with RLAMC's rollouts,
 so the standard sim keeps 128 and 12.
 
+With RLAMC on, the depth 0 search also hands the sim 20 plays
+(`-lamcfinal`), or `-numplays` if fewer, unless the user sets
+`-lamcfinal`. Handed `-numplays` plays (100 in the tests, 300 by default),
+RLAMC at bag 8-11, at about 10 rollouts a second on one thread, gave each
+play about 12 rollouts in 180 s, BAI never left round robin, and the choice
+was the best of 100 noisy means: on 59 bag 8-11 positions (CSW24, games
+from 730000, 512 continuations) RLAMC lost 1.38 win% (SE 0.58) to the
+standard sim, and handing on 20 plays turned that into +0.22 (SE 0.26),
+40 plays -0.18 (SE 0.27). At bag 4-7 (72 positions, games from 750000,
+`-minplayiterations 10 -it 8000`), handing on 20 plays beat handing on
+100 by +0.79 win% (SE 0.35, 95% +0.10 to +1.47) and took 124 s a choice
+against 161 s, as BAI settles sooner among fewer plays.
+
 The bag 4-7 head-to-head of 11-29/11-30 (CSW24, 180 positions, 512
 continuations of each chosen play, inference on) set the other defaults
 that changed. RLAMC as it was beat the standard sim by +0.75 win% (SE 0.34,
