@@ -74,8 +74,17 @@ pub struct Played {
 }
 
 /// The slot an analysis of `kind` is kept in: a sim's depends on its
-/// plies.
+/// plies, and a pre-endgame solve's on whether it ranks by spread.
 pub fn slot(kind: AnalysisKind, settings: &Settings) -> String {
+    match kind {
+        AnalysisKind::Peg if settings.peg_spread => "pegspread".into(),
+        _ => slot_name(kind, settings.plies),
+    }
+}
+
+/// The slot Analyze game keeps a turn's analysis of `kind` in: a sim's
+/// depends on its plies; its pre-endgame solves rank by win %.
+pub fn analysis_slot(kind: AnalysisKind, settings: &Settings) -> String {
     slot_name(kind, settings.plies)
 }
 
@@ -340,6 +349,8 @@ mod tests {
             rank: Some(rank),
             win_pct: None,
             sim_equity: None,
+            win_error: None,
+            equity_error: None,
             rollouts: 0,
             plain_gap: None,
             plies: Vec::new(),

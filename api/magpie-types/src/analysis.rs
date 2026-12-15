@@ -166,6 +166,10 @@ pub struct PegParams {
     /// same position).
     #[serde(default)]
     pub resume: bool,
+    /// Rank the plays by mean spread rather than win%: the best play for
+    /// spread, in a game too far gone for win% to tell the plays apart.
+    #[serde(default)]
+    pub spread: bool,
     #[serde(default)]
     pub options: EngineOptions,
 }
@@ -403,6 +407,12 @@ pub struct PlyStat {
     pub score: f64,
     /// How often that play is a bingo, in percent.
     pub bingo: f64,
+    /// The standard error of `score`.
+    #[serde(default, rename = "scoreError")]
+    pub score_error: f64,
+    /// The standard error of `bingo`, in percent.
+    #[serde(default, rename = "bingoError")]
+    pub bingo_error: f64,
 }
 
 /// The current ranking of a running analysis, best first: a sim's plays,

@@ -1,15 +1,16 @@
-//! Challenges that stood: the challenge bonus and the challenger's lost
-//! turn, both available whatever the game's rule. Right-clicking a play in
-//! the history opens a popover with − and + either side of its bonus in
-//! points, a bonus at a time (D18), and a switch for the other player's
-//! lost turn; a green badge on the play shows the bonus. Pointing at a play
-//! shows one chip, the rule's: +5 under single challenge, ✗ turn under
-//! double. The bonus is a `(challenge)` line after the play in the GCG;
-//! changing it moves that player's later totals, and the engine reads the
-//! record again. The lost turn is a pass noted `#unsuccessful-challenge`.
-//! In Moves, the same two controls head the play's right-click menu, and
-//! mark it to be committed with them. + and − on the selected play step
-//! the rule's one. Games against MAGPIE keep their rule.
+//! Challenges that stood, by the game's rule: under a bonus rule the
+//! challenge bonus, under double challenge the challenger's lost turn.
+//! Right-clicking a play in the history opens a popover with the rule's
+//! control: − and + either side of its bonus in points, a bonus at a time
+//! (D18), or a switch for the other player's lost turn. The play shown
+//! has the rule's chip: +5 under a bonus rule, ✗ turn under double, which
+//! only the game's last play has (the lost turn is marked once the play is
+//! made, right after it). A green badge on the play shows the bonus. The
+//! bonus is a `(challenge)` line after the play in the GCG; changing it
+//! moves that player's later totals, and the engine reads the record again.
+//! The lost turn is a pass noted `#unsuccessful-challenge`. In Moves, the
+//! bonus heads the play's right-click menu, and marks it to be committed
+//! with it. + and − on the selected play step the rule's one.
 
 use crate::state::{AnalysisKind, AppState};
 use crate::tabs::EngineTab;
@@ -128,6 +129,15 @@ pub fn takes_bonus(events: &[EventSummary], index: usize) -> bool {
     let tile_play =
         description.contains(' ') && !description.starts_with('(') && !description.starts_with('-');
     tile_play && phony_withdrawal(events, index).is_none()
+}
+
+/// Whether the challenger's lost turn can be marked on the play at
+/// `index` (double challenge): a play of tiles answered by a pass, which
+/// becomes the lost turn, or the game's last play, the game not over.
+pub fn lost_turn_markable(events: &[EventSummary], index: usize, ended: bool) -> bool {
+    takes_bonus(events, index)
+        && (answering_pass(events, index).is_some()
+            || (after_challenge(events, index) == events.len() && !ended))
 }
 
 /// The last number on an event line: the player's total.
@@ -281,27 +291,12 @@ impl AppState {
         }
     }
 
-    /// Whether the play `ucgi` is marked to commit as challenged and
-    /// standing, its challenger losing their turn.
-    pub fn lost_turn_marked(&self, ucgi: &str) -> bool {
-        self.commit_lost.read().iter().any(|marked| marked == ucgi)
-    }
-
-    /// Marks the play `ucgi` to commit with the challenger's lost turn, or
-    /// unmarks it.
-    pub fn set_lost_turn_mark(mut self, ucgi: &str, lost: bool) {
-        let mut marked = self.commit_lost.write();
-        marked.retain(|play| play != ucgi);
-        if lost {
-            marked.push(ucgi.to_string());
-        }
-    }
-
     /// The challenge shortcuts, for the rule's own mark: one bonus more
     /// (`up`) or one fewer on the play selected, or under double challenge
     /// the challenger's lost turn marked (`up`) or unmarked. In the history
-    /// (the panel clicked last) that is the play shown; otherwise the play
-    /// selected alone in Moves, to commit with its marks.
+    /// (the panel clicked last) that is the play shown; otherwise, for a
+    /// bonus, the play selected alone in Moves, to commit with it. A lost
+    /// turn is only marked on a play made.
     pub fn step_selected_bonus(self, up: bool) {
         let step = self.challenge_bonus_points();
         let double = self.challenge_rule() == magpie_client::types::ChallengeRule::Double;
@@ -321,7 +316,7 @@ impl AppState {
                 cursor
             };
             if double {
-                if takes_bonus(&events, index) {
+                if lost_turn_markable(&events, index, record.ended) {
                     self.set_lost_turn(index, up);
                 }
                 return;
@@ -341,7 +336,7 @@ impl AppState {
             }
             return;
         }
-        if *self.analysis_tab.peek() != crate::tabs::EngineTab::Moves {
+        if double || *self.analysis_tab.peek() != crate::tabs::EngineTab::Moves {
             return;
         }
         let picked = self.picked_choices();
@@ -349,10 +344,6 @@ impl AppState {
             return;
         };
         if !self.can_mark_bonus(&choice.mv) {
-            return;
-        }
-        if double {
-            self.set_lost_turn_mark(&choice.mv.ucgi, up);
             return;
         }
         let count = self.bonus_count(&choice.mv.ucgi);
@@ -364,13 +355,11 @@ impl AppState {
         self.set_bonus_count(&choice.mv.ucgi, count);
     }
 
-    /// The marks the move about to be committed has (by the engine's
-    /// notation, or as the move is written): how many challenge bonuses,
-    /// and whether its challenger lost their turn. The marks go with the
-    /// commit.
-    pub(crate) fn take_commit_marks(mut self, mv: &str) -> (Option<u32>, bool) {
+    /// How many challenge bonuses the move about to be committed was
+    /// marked with (by the engine's notation, or as the move is written).
+    /// The marks go with the commit.
+    pub(crate) fn take_commit_marks(mut self, mv: &str) -> Option<u32> {
         let bonuses = std::mem::take(&mut *self.commit_bonus.write());
-        let lost = std::mem::take(&mut *self.commit_lost.write());
         let choices = self.choices.read();
         let is_move = |ucgi: &str| {
             ucgi == mv
@@ -378,12 +367,10 @@ impl AppState {
                     .iter()
                     .any(|choice| choice.mv.ucgi == ucgi && choice.mv.text.eq_ignore_ascii_case(mv))
         };
-        let count = bonuses
+        bonuses
             .iter()
             .find_map(|(ucgi, count)| is_move(ucgi).then_some(*count))
-            .filter(|count| *count > 0);
-        let lost = lost.iter().any(|ucgi| is_move(ucgi));
-        (count, lost)
+            .filter(|count| *count > 0)
     }
 
     /// The challenge rule of the game shown: its lexicon's, as the settings
@@ -397,15 +384,11 @@ impl AppState {
     }
 
     /// The points a play challenged unsuccessfully earns in the game shown:
-    /// the setting's, whatever the rule, as a bonus can be recorded in any
-    /// game; in a game against MAGPIE, which keeps its rule, 0 under double
-    /// challenge.
+    /// 0 under double challenge and void.
     pub fn challenge_bonus_points(&self) -> u32 {
-        match self.live_rule() {
-            Some(
-                magpie_client::types::ChallengeRule::Double
-                | magpie_client::types::ChallengeRule::Void,
-            ) => 0,
+        match self.challenge_rule() {
+            magpie_client::types::ChallengeRule::Double
+            | magpie_client::types::ChallengeRule::Void => 0,
             _ => self.settings.read().challenge_bonus,
         }
     }
@@ -481,50 +464,6 @@ impl AppState {
             }
             self.busy.set(false);
         });
-    }
-
-    /// Records the turn lost to a challenge that waited for the
-    /// challenger's rack (`pending_lost_turn`), now typed at that turn: a
-    /// pass with the lost-turn mark. Returns whether it did.
-    pub fn record_pending_lost_turn(mut self) -> bool {
-        let Some((gcg, end)) = self.pending_lost_turn.peek().clone() else {
-            return false;
-        };
-        let Some(record) = self.record.read().clone() else {
-            return false;
-        };
-        if record.gcg != gcg || record.event_count() != end {
-            self.pending_lost_turn.set(None);
-            return false;
-        }
-        let rack = self.rack.read().clone();
-        if *self.cursor.read() != end || rack.is_empty() {
-            return false;
-        }
-        let Some(engine) = self.engine() else {
-            return false;
-        };
-        self.pending_lost_turn.set(None);
-        self.stop_analysis();
-        self.busy.set(true);
-        spawn_forever(async move {
-            let action = GameAction::Commit {
-                at: end,
-                rack,
-                mv: "pass".into(),
-                note: LOST_TURN.into(),
-            };
-            match engine.apply(&record, &action).await {
-                Ok(update) => {
-                    let at = update.record.event_count();
-                    self.set_record(update.record, at);
-                    self.focus_rack_box();
-                }
-                Err(error) => self.report(format!("The lost turn wasn't recorded: {error}")),
-            }
-            self.busy.set(false);
-        });
-        true
     }
 
     /// Sets the challenge bonus of the play at `index` to `points`, or
@@ -670,8 +609,8 @@ pub fn ChallengePopover(
     challenger: String,
     total: u32,
     step: u32,
-    /// Whether the challenger lost their turn; `None` when that can't be
-    /// marked here: no pass follows the play.
+    /// Whether the challenger lost their turn, under double challenge;
+    /// `None` under any other rule. `step` is 0 but under a bonus rule.
     lost: Option<bool>,
     #[props(default)] disabled: bool,
     onbonus: EventHandler<u32>,
@@ -709,25 +648,22 @@ pub fn ChallengePopover(
                     BonusSteps { total, step, disabled, onchange: onbonus }
                 }
             }
-            div { class: "challenge-popover-row",
-                span { class: if lost.is_none() { "muted" } else { "" }, "{challenger} lost a turn" }
-                button {
-                    class: "toggle-switch",
-                    r#type: "button",
-                    role: "switch",
-                    "aria-checked": lost.unwrap_or(false),
-                    "aria-label": "{challenger} lost a turn",
-                    title: "The challenger lost their turn: a pass after the play, noted {LOST_TURN}",
-                    disabled: disabled || lost.is_none(),
-                    onclick: move |_| onlost.call(!lost.unwrap_or(false)),
-                    span { class: "switch-track",
-                        span { class: "switch-knob" }
+            if let Some(lost) = lost {
+                div { class: "challenge-popover-row",
+                    span { "{challenger} lost a turn" }
+                    button {
+                        class: "toggle-switch",
+                        r#type: "button",
+                        role: "switch",
+                        "aria-checked": lost,
+                        "aria-label": "{challenger} lost a turn",
+                        title: "The challenger lost their turn: a pass after the play, noted {LOST_TURN}",
+                        disabled,
+                        onclick: move |_| onlost.call(!lost),
+                        span { class: "switch-track",
+                            span { class: "switch-knob" }
+                        }
                     }
-                }
-            }
-            if lost.is_none() {
-                div { class: "muted small challenge-popover-note",
-                    "Only a pass right after the play can be a lost turn."
                 }
             }
         }

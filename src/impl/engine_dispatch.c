@@ -609,6 +609,13 @@ static void write_sim_play_plies(StringBuilder *sb, const SimmedPlay *play,
         sb, "bingo",
         stat_get_mean(simmed_play_get_bingo_stat(play, ply_idx)) * 100,
         &ply_first);
+    json_write_double_field(
+        sb, "scoreError",
+        stat_get_sem(simmed_play_get_score_stat(play, ply_idx)), &ply_first);
+    json_write_double_field(
+        sb, "bingoError",
+        stat_get_sem(simmed_play_get_bingo_stat(play, ply_idx)) * 100,
+        &ply_first);
     json_write_object_end(sb);
   }
   json_write_array_end(sb);
@@ -2212,10 +2219,13 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
           : "false");
   if (peg) {
     // Outcomes kept (the default) give each move's draw outcomes and the
-    // checkpoint a resumed solve carries on from.
+    // checkpoint a resumed solve carries on from. "spread" ranks the plays
+    // by mean spread rather than win%.
     char *with_peg = get_formatted_string(
-        "%s -pegjson true -pegoutcomes %s -pegtlim %lld", settings,
+        "%s -pegjson true -pegoutcomes %s -pegspread %s -pegtlim %lld",
+        settings,
         json_get_bool_or(request, "outcomes", true) ? "true" : "false",
+        json_get_bool_or(request, "spread", false) ? "true" : "false",
         (long long)seconds);
     free(settings);
     settings = with_peg;

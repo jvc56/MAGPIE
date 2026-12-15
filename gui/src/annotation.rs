@@ -388,6 +388,8 @@ mod tests {
             rank: Some(rank),
             win_pct: Some(win),
             sim_equity: Some(equity),
+            win_error: None,
+            equity_error: None,
             rollouts: 100,
             plain_gap: None,
             plies: Vec::new(),

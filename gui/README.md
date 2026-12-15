@@ -94,7 +94,8 @@ or resumes it, and with Shift (Ctrl+Shift+M, Ctrl+Shift+E, Ctrl+Shift+L)
 starts it anew. Ctrl+Y adds +5 to the challenge bonus of the play selected
 (the history's play at the cursor with the History tab shown, else the one
 play selected in Moves) and Ctrl+Shift+Y takes 5 off, or under double
-challenge marks and unmarks its challenger's lost turn; Ctrl+Shift+A
+challenge, in the history, marks and unmarks the lost turn of the
+challenger of the last play made; Ctrl+Shift+A
 analyzes the game shown, as Analyze… does, for the players it was last
 asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
 Infer, Threats and Endgame or PEG tabs; Ctrl+, opens Settings and Ctrl+/
@@ -156,7 +157,10 @@ endgames on Exact spread is sized by the spread it costs (up to 7 and 15
 points). A sim's move graded optimal (the best or not) that was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
 leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
-every mistake is just ? a mistake. A turn whose best move was a bingo
+every mistake is just ? a mistake. Settings ▸ History ▸ Grade marks shows
+the marks for both players (all, at first), only for a player an analysis
+has run for (analyzed: Analyze game's players, or a report's), or for
+neither (off). A turn whose best move was a bingo
 when the move played was no bingo at all is a missed bingo, which its
 mark says when pointed at. Pointing at a mark says what was lost
 and the best move. Once Analyze game has graded the game (or a report of
@@ -220,14 +224,16 @@ player, or with both players of each game analyzed, the one picked in
 its Player menu (the one with the most games at first). First their
 totals: games, turns, and the mistake index, win % and equity lost
 (adjusted, as in the history), per game and per turn, and the bingos
-missed. Then a row per game (its opponent, turns, mistake index, W% and
-Eq lost in all and per turn, and bingos missed), which a click opens to
-its turns, each
-with its bag, rack, play, best play, grade and what it lost; a turn
-clicked opens to the board before it, the play made in amber and the best
-outlined in green, the two side by side with what was lost, and the
-analysis's best 10 plays (and the one made), each clicked for its plies
-(the sim's average score and bingo percentage at each), with Open at this
+missed. Then a row per game, oldest file first (#), with its file, lexicon,
+opponent, turns, mistake index, W% and Eq lost in all and per turn, and
+bingos missed; a click on any column's heading sorts by it, and a second
+click reverses it. A click on a game opens it to its turns, each
+with its bag, rack, play, best play (blank when the play was the best),
+grade and what it lost; a turn clicked opens to the board before it with
+the play made in amber, what was lost, and the analysis's best 10 plays
+(and the one made). A play clicked there shows on the board in green
+instead (Show played puts the play made back) and opens its plies (the
+sim's average score and bingo percentage at each), with Open at this
 turn ›, which opens the game there, at its analysis (reading it from its
 file again if its tab was closed, as the board is then). All turns and
 Mistakes only
@@ -242,7 +248,10 @@ The summary is at most about 1200 pixels wide, centred, and its tables
 only as wide as their columns. Copy as text and Copy as CSV copy the summary; Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
 analysis runs at a time, so analyzing in another tab meanwhile interrupts
-the turn the run is analyzing. Closing a Summary tab stops its run; MAGPIEdx ▸
+the turn the run is analyzing. Closing a Summary tab stops its run, and its
+games become tabs of their own; Close the summary and its games, in the
+run's menu or a right-click on any of its tabs, closes them all at once
+(a game with changes not saved stays open, and says so); MAGPIEdx ▸
 Reopen summary (Ctrl+Shift+T for the one closed last) opens it again, with
 its games' tabs still open grouped under it, for the last 8 closed. A
 Summary tab isn't kept when the app closes; its games' tabs are.
@@ -290,14 +299,15 @@ again. In Moves, Sim, Endgame and PEG, a click selects a play, Ctrl+click
 selects more, and Shift+click or a drag selects a run; a click on a play
 whose plies, line or draws are open closes them and unselects it at once,
 whichever play was selected before. A bar above the status
-then says how many are selected and offers what can be done with them, as a right-click does: with one
+then says how many are selected ("2 selected") and offers what can be done with them, as a right-click does: with one
 play selected, Commit; in Moves, Endgame and PEG, Sim (a new sim of just
 those plays) and Clear, and in Moves Remove (or Delete); only the move
-list removes plays, and only it marks a play as challenged: with one play
-selected, right-clicking it opens a menu headed by Challenge bonus, − +5 +,
-and The challenger lost a turn, a switch, whatever the rule; it stays open
-while they change, and they set what the play is committed with (the − and
-+ keys step the rule's one on the play). With
+list removes plays, and only it gives a play a challenge bonus: under a
+bonus rule, with one play selected, right-clicking it opens a menu headed
+by Challenge bonus, − +5 +; it stays open while it changes, and it sets
+the bonus the play is committed with (the − and + keys step it too). A
+turn lost to a double challenge is recorded after the play is made, in the
+history. With
 the bag empty, Endgame takes Sim's place and solves the endgame over just
 the plays selected; with 1 to 4 tiles in the bag, PEG beside Sim solves the
 pre-endgame over just them, and with 5 to 7, over just them when each
@@ -363,29 +373,29 @@ writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
 asks for a new one. The window's title names the game's file and the players, "club.gcg - Ann
 vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
 while the game has moves not yet saved. In the History
-tab, right-clicking a play opens what its challenge cost, whatever the
-game's rule: Bonus to the player, − +5 +, and a switch for the other
-player's lost turn (off, with why, when they moved next: only a pass right
-after the play can be the turn lost). It stays open while they change; a
-click elsewhere or Esc closes it. Pointing at a play (or the turn shown)
-shows the rule's chip alone: +5 under a bonus rule, which adds one bonus,
-and ✗ turn under double challenge; − and + on the turn shown step the
-same. In the history a
+tab, right-clicking a play opens what its challenge cost under the
+game's rule: Bonus to the player, − +5 +, under a bonus rule, and under
+double challenge a switch for the other player's lost turn, offered for
+the last play made (or one a pass answered: only a pass right after the
+play can be the turn lost). It stays open while they change; a click
+elsewhere or Esc closes it. Pointing at the turn shown (a play already
+selected, so that a click meant to go to a turn adds nothing) shows the
+rule's chip: +5 under a bonus rule, which adds one bonus, and under double
+challenge ✗ turn, on the last play made only; − and + on the turn shown
+step the same. In the history a
 play's +5 badge goes on a line of its own, its row growing, when the row
 is too narrow for it; in the plays' tables it stays beside the play, the
 column widening. The challenge rule is the default for
 the lexicon unless one is picked (New game, or Settings ▸ History): double
 challenge for NWL and TWL, the challenge bonus for the rest; void is the
-other choice. It is the rule of new games, and picks the chip pointing at
-a play shows; a game against MAGPIE keeps its rule, which MAGPIE plays by,
+other choice. It is the rule of new games, and the only one whose
+challenge costs are offered; a game against MAGPIE keeps its rule, which MAGPIE plays by,
 and has neither. The bonus's size is a setting of its own; a bonus of 0
 leaves plays without one. A turn lost to challenging a play is a pass with
 Macondo's `#note #unsuccessful-challenge` in the GCG (after the play's
 `(challenge)` line when it has a bonus too), shown in the history
 in the challenger's column as a red ✗ turn, which unmarks it; recording it takes the rack typed for that turn (or the
-one recorded there), so type the rack before recording the lost turn. In
-Moves, committing a play marked with the lost turn records that pass right
-after it (and its bonus). A play that
+one recorded there), so type the rack before recording the lost turn. A play that
 goes out ends the game, so challenging it costs no turn: no pass is
 recorded, and its chip isn't offered. The
 Notes panel, under the unseen tiles, keeps a note on
@@ -446,7 +456,10 @@ inference, which the limit doesn't count unless Settings ▸ Simulation ▸
 Count the inference in the time limit is on), or a sim's iteration limit, a step
 at each redraw, stays plain with an accent edge at its left while an
 analysis with no limit runs, and turns green once it ends, with Pause and
-Stop, or Rerun, at its right. Its figures are chips, the number bright and
+Stop, or Rerun, at its right. A sim's win %, equity, and each ply's score
+and bingo % have a ± margin beside them, muted: the half-width of a
+confidence interval from the play's rollouts, at 95% unless Settings ▸
+Simulation ▸ Confidence of the ± margins says another. Its figures are chips, the number bright and
 the unit muted: a sim's plies, its iterations shortened (163k; the exact
 count on pointing at it), its time and its speed (iterations a second); in
 a narrow Engine panel the units are shortened (5 pl). Nothing in
@@ -456,6 +469,10 @@ which made the window slow to answer. The PEG tab
 groups its plays by how deep each is solved, with a heading for each
 depth; its columns sort when their names are chosen, and each play shows
 its wins, ties and losses (and its mean spread, once the solve has one).
+It ranks the plays by win %, or, with the status line's Ranked by chip
+on spread (Settings ▸ Pre-endgame ▸ Rank the plays by spread), by mean
+spread: in a game far from close, where every play wins or loses, that
+finds the play that keeps the spread best, solving every draw out in full.
 The status line gives the stage, the depth and the plays solved. Choosing
 a PEG play opens its draws under it, and choosing it again closes them.
 Each draw has the tiles drawn (/ between draws, letters together drawn in

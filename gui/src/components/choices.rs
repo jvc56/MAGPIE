@@ -28,10 +28,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let picked = state.picked.read().clone();
     let settings = state.settings.read().clone();
     let bonus_points = state.challenge_bonus_points();
-    // A play can be marked with challenge bonuses and with its challenger's
-    // lost turn, whatever the rule; + and − step the rule's one.
+    // A play can be marked with challenge bonuses under a bonus rule; a
+    // lost turn (double challenge) is marked once the play is made.
     let lexicon = state.game_lexicon();
-    let double = state.challenge_rule() == magpie_client::types::ChallengeRule::Double;
     // Review: the move played here, marked in the list.
     let played_key = state.played().map(|played| played.key);
     let can_continue = state.can_continue_sim() && state.review.read().is_none();
@@ -150,18 +149,17 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         })
         .flatten()
         .filter(|_| state.review.read().is_none());
-    // The lone play picked's challenge bonuses and lost-turn mark, in the
-    // Moves tab, which marks plays to commit with them.
+    // The lone play picked's challenge bonuses, in the Moves tab, which
+    // marks plays to commit with them.
     let lone_bonus = lone_pick
         .as_ref()
         .filter(|_| moves_tab)
         .and_then(|ucgi| choices.iter().find(|choice| &choice.mv.ucgi == ucgi))
-        .filter(|choice| state.can_mark_bonus(&choice.mv))
+        .filter(|choice| bonus_points > 0 && state.can_mark_bonus(&choice.mv))
         .map(|choice| {
             let ucgi = choice.mv.ucgi.clone();
             let count = state.bonus_count(&ucgi);
-            let lost = state.lost_turn_marked(&ucgi);
-            (ucgi, count, lost)
+            (ucgi, count)
         });
     let can_remove = state.can_remove_picked();
     let can_sim = state.can_sim_picked();
@@ -185,6 +183,22 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // The plies shown: as many as the setting asks for, of the sim's, in
     // columns of their own, or else every ply under the play shown.
     let plies_on_click = settings.plies_on_click;
+    // A sim's margins of error, at the confidence the settings ask for.
+    let z = confidence_z(settings.margin_confidence);
+    let margin = move |error: Option<f64>| -> String {
+        match (z, error) {
+            (Some(z), Some(error)) if error > 0.0 => format!("±{:.1}", z * error),
+            _ => String::new(),
+        }
+    };
+    let confidence = settings.margin_confidence;
+    let margin_title = move |what: &str| -> String {
+        if z.is_some() {
+            format!("{what}, ± its margin of error at {confidence}% confidence")
+        } else {
+            what.to_string()
+        }
+    };
     let ply_count = if plies_on_click {
         0
     } else {
@@ -215,11 +229,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // the most any play selected has.
     let sim_to = state.sim_to_target();
     let sim_to_label = short_count(sim_to);
-    let plays = if picked_count == 1 {
-        "1 play selected".to_string()
-    } else {
-        format!("{picked_count} plays selected")
-    };
+    let plays = format!("{picked_count} selected");
     // How far the analysis is toward its limit, for the strip to fill: the
     // time limit's share or the iteration limit's, whichever is further;
     // with neither, a plain strip with an accent edge while it runs.
@@ -555,8 +565,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 // The Sim tab's plays count them too: a sim plays them
                                 // with their bonuses.
                                 let bonus_count = if moves_tab || tab == EngineTab::Sim { state.bonus_count(&choice.mv.ucgi) } else { 0 };
-                                let can_bonus = moves_tab && plain && (bonus_points > 0 || double) && state.can_mark_bonus(&choice.mv);
-                                let lost_turn = (moves_tab || tab == EngineTab::Sim) && state.lost_turn_marked(&choice.mv.ucgi);
+                                let can_bonus = moves_tab && plain && bonus_points > 0 && state.can_mark_bonus(&choice.mv);
                                 let bonus = (bonus_count * bonus_points) as i32;
                                 // A sim's equity counts the bonus already.
                                 let valuation = match choice.sim_equity {
@@ -703,23 +712,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 return;
                                             }
                                             // + and − add a challenge bonus to the play and
-                                            // take one off, as its right-click menu does;
-                                            // under double challenge, mark its challenger's
-                                            // lost turn and unmark it.
+                                            // take one off, as its right-click menu does.
                                             if can_bonus && !event.modifiers().ctrl() && !event.modifiers().alt() && !event.modifiers().meta() {
-                                                if let (true, Key::Character(key)) = (double, event.key()) {
-                                                    let lose = match key.as_str() {
-                                                        "+" | "=" => Some(true),
-                                                        "-" | "_" => Some(false),
-                                                        _ => None,
-                                                    };
-                                                    if let Some(lose) = lose {
-                                                        event.prevent_default();
-                                                        event.stop_propagation();
-                                                        state.set_lost_turn_mark(&bonus_ucgi, lose);
-                                                        return;
-                                                    }
-                                                } else if let Key::Character(key) = event.key() {
+                                                if let Key::Character(key) = event.key() {
                                                     let count = match key.as_str() {
                                                         "+" | "=" => Some(bonus_count + 1),
                                                         "-" | "_" => bonus_count.checked_sub(1),
@@ -822,13 +817,6 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                         }
                                                     }
                                                 }
-                                                if lost_turn {
-                                                    span {
-                                                        class: "bonus-badge lost-turn-badge",
-                                                        title: "Challenged, and it stood: committing it records the challenger's lost turn",
-                                                        "✗ turn"
-                                                    }
-                                                }
                                                 if bonus_count > 0 && bonus_points > 0 {
                                                     BonusBadge { total: bonus_count * bonus_points }
                                                 }
@@ -887,9 +875,17 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             td { class: "num mono",
                                                 if challenged_off { "{state.rack}" } else { "{choice.mv.leave}" }
                                             }
-                                            td { class: "num", "{valuation:.1}" }
-                                            td { class: "num strong",
+                                            td { class: "num", title: if choice.sim_equity.is_some() { margin_title("Sim equity") } else { String::new() },
+                                                "{valuation:.1}"
+                                                if choice.sim_equity.is_some() {
+                                                    small { class: "margin", "{margin(choice.equity_error)}" }
+                                                }
+                                            }
+                                            td { class: "num strong", title: if choice.win_pct.is_some() { margin_title("Win %") } else { String::new() },
                                                 if let Some(win) = choice.win_pct { "{win:.1}%" }
+                                                if choice.win_pct.is_some() {
+                                                    small { class: "margin", "{margin(choice.win_error)}" }
+                                                }
                                             }
                                             if show_iterations {
                                                 td { class: "num muted iters", title: "{choice.rollouts} iterations", "{short_count(choice.rollouts)}" }
@@ -898,11 +894,17 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 {
                                                     let stat = choice.plies.get(ply);
                                                     rsx! {
-                                                        td { key: "s{ply}", class: "num ply",
-                                                            if let Some(stat) = stat { "{stat.score:.1}" }
+                                                        td { key: "s{ply}", class: "num ply", title: margin_title("Average score"),
+                                                            if let Some(stat) = stat {
+                                                                "{stat.score:.1}"
+                                                                small { class: "margin", "{margin(Some(stat.score_error))}" }
+                                                            }
                                                         }
-                                                        td { class: "num muted ply",
-                                                            if let Some(stat) = stat { "{stat.bingo:.1}%" }
+                                                        td { class: "num muted ply", title: margin_title("Bingo percentage"),
+                                                            if let Some(stat) = stat {
+                                                                "{stat.bingo:.1}%"
+                                                                small { class: "margin", "{margin(Some(stat.bingo_error))}" }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -925,13 +927,17 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                         span { key: "s{ply}", class: "num", title: "Ply {ply + 1}: {ply_title(ply)}, average score",
                                                             if let Some(stat) = choice.plies.get(ply) {
                                                                 "{stat.score:.1}"
+                                                                small { class: "margin", "{margin(Some(stat.score_error))}" }
                                                             }
                                                         }
                                                     }
                                                     span { class: "muted ply-label", "Bingo" }
                                                     for ply in 0..num_plies {
                                                         span { key: "b{ply}", class: "num muted", title: "Ply {ply + 1}: {ply_title(ply)}, average bingo percentage",
-                                                            if let Some(stat) = choice.plies.get(ply) { "{stat.bingo:.1}%" }
+                                                            if let Some(stat) = choice.plies.get(ply) {
+                                                                "{stat.bingo:.1}%"
+                                                                small { class: "margin", "{margin(Some(stat.bingo_error))}" }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1046,6 +1052,20 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
             }
         }
     }
+}
+
+/// The z-score of a two-sided confidence level in percent (95 gives
+/// 1.96), by Abramowitz and Stegun's 26.2.23, good to 0.0005; `None` for
+/// a level of 0, which shows no margins, or one out of range.
+pub(crate) fn confidence_z(percent: f64) -> Option<f64> {
+    if !(percent > 0.0 && percent < 100.0) {
+        return None;
+    }
+    let tail = (1.0 - percent / 100.0) / 2.0;
+    let t = (-2.0 * tail.ln()).sqrt();
+    let numerator = 2.515517 + 0.802853 * t + 0.010328 * t * t;
+    let denominator = 1.0 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t;
+    Some(t - numerator / denominator)
 }
 
 /// A column heading of a table that sorts by its column: choosing the
@@ -1275,10 +1295,9 @@ fn PicksMenu(
     count: usize,
     /// The one play picked, to commit.
     commit: Option<String>,
-    /// The one play picked, when it can be marked as challenged, how many
-    /// bonuses it has, and whether its challenger lost their turn; the
-    /// points of one bonus.
-    bonus: Option<(String, u32, bool)>,
+    /// The one play picked, when it can be marked with challenge bonuses,
+    /// and how many it has; the points of one bonus.
+    bonus: Option<(String, u32)>,
     bonus_points: u32,
     onclose: EventHandler<()>,
 ) -> Element {
@@ -1320,7 +1339,7 @@ fn PicksMenu(
                 }
             },
             // The play's challenge bonuses, which stay open as they step.
-            if let Some((bonus_ucgi, count, _)) = bonus.clone().filter(|_| bonus_points > 0) {
+            if let Some((bonus_ucgi, count)) = bonus.filter(|_| bonus_points > 0) {
                 div { class: "menu-bonus",
                     span { "Challenge bonus" }
                     BonusSteps {
@@ -1329,25 +1348,6 @@ fn PicksMenu(
                         onchange: move |points: u32| {
                             state.set_bonus_count(&bonus_ucgi, points / bonus_points.max(1));
                         },
-                    }
-                }
-            }
-            // Whether the play was challenged and stood, its challenger
-            // losing their turn, which stays open as it switches.
-            if let Some((lost_ucgi, _, lost)) = bonus {
-                div { class: "menu-lost-turn",
-                    span { "The challenger lost a turn" }
-                    button {
-                        class: "toggle-switch",
-                        r#type: "button",
-                        role: "switch",
-                        "aria-checked": lost,
-                        "aria-label": "The challenger lost a turn",
-                        title: "Committing it then records the challenger's lost turn, a pass. Challenging a play that ends the game costs no turn.",
-                        onclick: move |_| state.set_lost_turn_mark(&lost_ucgi, !lost),
-                        span { class: "switch-track",
-                            span { class: "switch-knob" }
-                        }
                     }
                 }
             }
@@ -1775,6 +1775,16 @@ mod tests {
         assert!(!is_tile_play("--"));
         assert!(!is_tile_play("(challenge)"));
         assert!(!is_tile_play("(AEI)"));
+    }
+
+    #[test]
+    fn confidence_levels_give_their_z_scores() {
+        let z = |percent: f64| confidence_z(percent).unwrap();
+        assert!((z(95.0) - 1.96).abs() < 0.001);
+        assert!((z(99.0) - 2.576).abs() < 0.001);
+        assert!((z(68.27) - 1.0).abs() < 0.001);
+        assert_eq!(confidence_z(0.0), None);
+        assert_eq!(confidence_z(100.0), None);
     }
 
     #[test]

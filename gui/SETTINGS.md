@@ -20,6 +20,7 @@ The GUI's own: not MAGPIE settings.
 | Who played each tile | — | Yes | Settings | Who played each tile | Not shown | A strip along the foot or the top, a corner tab, a tile color, or a ring. |
 | Premium square labels | — | Yes | Settings | Label premium squares (TW, DW, TL, DL) | on | The start square's star always shows. Premium squares plain while the heat map shows hide the labels then. |
 | Premium squares | — | Yes | Settings ▸ Appearance | Premium squares | Filled with their colors | Always filled with their bonuses' colors; filled, but plain (the other squares' fill) and unlabelled while the heat map shows; or always plain, the labels muted. A heated square blends over its fill either way. The board image (no heat map) is filled or plain. |
+| Grade marks | — | Yes | Settings ▸ History | Grade marks | all | All shows a move's grade (!!, ?, ...) for both players; analyzed, only for a player an analysis was run for (Analyze game's players, or a report's); off, for neither. |
 | Hiding the moves to come | — | Yes | Settings ▸ History | Hide upcoming moves | off | |
 | History scores | — | Yes | Settings ▸ History | Scores and running totals | Off | Each play's score and its player's total after it. |
 | Panel layout | — | Yes | Settings | Reset layout, Hide the notes | Scores over History; Engine; Board over Rack; Unseen tiles over Notes | Panels are moved and resized in place (the rack's panel is as tall as the rack and its arrows, whatever its divider is dragged to); Hide the notes hides the Notes panel (shown again, it goes back under the unseen tiles; dragged by its title, it goes anywhere); and the History and Engine tabs dragged into boxes of their own or together; Reset layout puts them back, each tab in a box of its own. A layout saved with the Analysis tab, now part of History, loses it; one saved before the unseen tiles and the note had panels of their own is replaced by the default. Which columns fold into rails on a narrow window isn't kept. |
@@ -80,7 +81,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 | `-var` | classic | No | — | — | — | Comes with the lexicon or the board; the GUI offers no variants. |
 | `-bb` | 50 | No | — | — | — | Comes with the lexicon or the board; the GUI offers no variants. |
 | `-cb` | 5 | Yes | Settings | Challenge bonus | 5 | The step of a play's challenge bonus, set from its right-click menu in Moves and in the history (any number of bonuses), and the points a sim adds for each. |
-| Challenge rule | — | Yes | New game, Settings ▸ History | Challenge rule | Default for lexicon | Double challenge for NWL and TWL, the challenge bonus for the rest, until one is picked; the choices are void, challenge bonus and double challenge. Under double challenge the bonus is 0, and a turn lost to a challenge is a pass marked `#note #unsuccessful-challenge`. |
+| Challenge rule | — | Yes | New game, Settings ▸ History | Challenge rule | Default for lexicon | Double challenge for NWL and TWL, the challenge bonus for the rest, until one is picked; the choices are void, challenge bonus and double challenge. Only the rule's own challenge cost is offered: under double challenge the bonus is 0, and a turn lost to a challenge is a pass marked `#note #unsuccessful-challenge`, recorded after the play is made. |
 | Player 1, Player 2 | — (the GUI's own) | Yes | Settings | Player 1, Player 2 | Player 1, Player 2 | Names for new games; the players need different names. |
 
 ## Lookup table options
@@ -113,6 +114,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 | `-iterations`, `-i1`, `-i2` | 10^12 (no limit) | Yes | Settings | Iterations | 0 (no limit) | |
 | `-minplayiterations`, `-mi1`, `-mi2` | 500 (50 with rlamc) | Yes | Settings | Minimum iterations per play | 500 | With RLAMC on, RLAMC's own Minimum iterations per play (50) is sent instead. |
 | `-scondition`, `-sc1`, `-sc2` | 99 | Yes | Settings | Stop at confidence (%) | 99 | 0 sends none. |
+| ± margins | — (the GUI's own) | Yes | Settings | Confidence of the ± margins | 95 | The confidence of the interval whose half-width shows beside a sim's win %, equity and each ply's score and bingo %, from each figure's standard error; 0 hides them. |
 | `-tlim`, `-tl1`, `-tl2` | 60 (180 with rlamc) | Yes | Settings, and the Sim tab | Time limit | 0 (no limit) | The GUI's time limit starts after the inference before the sim, unless Settings ▸ Simulation ▸ Count the inference in the time limit is on (-tliminfer). |
 | `-movebudget`, `-mb1`, `-mb2` | 0 | No | — | — | — | For MAGPIE's own play under a budget. |
 | `-threshold`, `-th1`, `-th2` | gk16 | No | — | — | — | For development and tuning. |
@@ -206,6 +208,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | `-pegplies` | 3 | Yes | Settings, and the PEG tab | Endgame depth | 3 | 0 sends end. |
 | `-pegtopk`, `-pegtopk1`, `-pegtopk2` | 32,16,8,4,2 (timed solve) | No | — | — | — | For development and tuning. |
 | `-pegstride`, `-pegstride1`, `-pegstride2` | 0 | No | — | — | — | For development and tuning. |
+| `-pegspread` | false | Yes | Settings, and the PEG tab | Rank the plays by spread (the PEG tab's Ranked by chip) | false | Ranks by mean spread instead of win %, for a game far from close; it solves every draw out in full, without the win % cutoffs. Its results are kept apart from a win % solve's. |
 | `-pegpess`, `-pegpess1`, `-pegpess2` | true | Yes | Settings | Pessimistic opponent | true | |
 | `-pegnested`, `-pegnested1`, `-pegnested2` | true | Yes | Settings | Nested lookahead | true | |
 | `-pegncaps` | 8,4,2 (timed solve) | No | — | — | — | For development and tuning. |

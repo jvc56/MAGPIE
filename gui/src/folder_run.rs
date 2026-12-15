@@ -194,6 +194,10 @@ pub fn games_choice(paths: &[String]) -> FolderChoice {
     }
     files.sort();
     files.dedup();
+    // Oldest first, by when each file was made.
+    files.sort_by_cached_key(|file| {
+        crate::platform::file_created_ms(file).map_or(i64::MAX, |ms| ms as i64)
+    });
     // Named for the one path given, or for the folder the files are in.
     let folder = match paths {
         [one] => one.trim().trim_end_matches(['/', '\\']).to_string(),

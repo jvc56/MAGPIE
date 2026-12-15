@@ -700,6 +700,73 @@ impl AppState {
         }
     }
 
+    /// The run tab `id` belongs to: its own, for a Summary tab, or the one
+    /// its game is grouped under.
+    pub fn run_of_tab(&self, id: TabId) -> Option<RunId> {
+        let tabs = self.game_tabs.peek();
+        let tab = tabs.get(id)?;
+        match tab.kind {
+            TabKind::Summary(run) => Some(run),
+            _ => tab.group,
+        }
+    }
+
+    /// Closes run `run`'s tabs all at once: its Summary tab and the game
+    /// tabs grouped under it. A game with changes not saved stays, and a
+    /// note says so; with no other game left open, a new empty one takes
+    /// their place.
+    pub fn close_tab_group(self, run: RunId) {
+        if !self.can_change_tabs() {
+            return;
+        }
+        let live_unsaved = self.unsaved();
+        let (summary, games, others) = {
+            let tabs = self.game_tabs.peek();
+            let summary = tabs
+                .tabs
+                .iter()
+                .find(|tab| matches!(tab.kind, TabKind::Summary(each) if each == run))
+                .map(|tab| tab.id);
+            let games: Vec<(TabId, bool)> = tabs
+                .tabs
+                .iter()
+                .filter(|tab| tab.is_game() && tab.group == Some(run))
+                .map(|tab| {
+                    let unsaved = if tab.id == tabs.live {
+                        live_unsaved
+                    } else {
+                        tab.unsaved
+                    };
+                    (tab.id, unsaved)
+                })
+                .collect();
+            let others = tabs
+                .tabs
+                .iter()
+                .filter(|tab| tab.is_game() && tab.group != Some(run))
+                .count();
+            (summary, games, others)
+        };
+        let kept = games.iter().filter(|(_, unsaved)| *unsaved).count();
+        if others == 0 && kept == 0 && !games.is_empty() {
+            self.new_game_tab_now();
+        }
+        for (id, unsaved) in games {
+            if !unsaved {
+                self.close_tab(id, false);
+            }
+        }
+        if let Some(summary) = summary {
+            self.close_tab(summary, false);
+        }
+        if kept > 0 {
+            self.note(format!(
+                "{kept} game{} with changes not saved stayed open.",
+                if kept == 1 { "" } else { "s" }
+            ));
+        }
+    }
+
     /// Shows the next tab (or the one before), round the strip.
     pub fn step_game_tab(self, forward: bool) {
         let next = {

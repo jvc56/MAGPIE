@@ -116,6 +116,8 @@ mod tests {
             rank: None,
             win_pct: Some(win),
             sim_equity: None,
+            win_error: None,
+            equity_error: None,
             rollouts: 0,
             plain_gap: None,
             plies: Vec::new(),

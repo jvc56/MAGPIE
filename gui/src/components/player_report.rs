@@ -3,7 +3,7 @@
 //! of which opens to its board and its sim's plays; then their biggest
 //! mistakes and their brilliancies, each a link to its turn in the table.
 
-use crate::components::choices::{ply_owner, ply_title};
+use crate::components::choices::{ply_owner, ply_title, SortHeader};
 use crate::components::summary::{player_games, state_text, PlayerGame};
 use crate::folder_run::{FolderRun, RunGameState};
 use crate::game_analysis::Grade;
@@ -50,6 +50,63 @@ struct PendingGame {
     index: usize,
     name: String,
     state: RunGameState,
+}
+
+/// A column of the games table, to sort it by. `Order` is the run's: the
+/// games oldest first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum GameSort {
+    Order,
+    Game,
+    Lexicon,
+    Opponent,
+    Turns,
+    Mi,
+    Wpl,
+    WplTurn,
+    Eql,
+    EqlTurn,
+    Missed,
+}
+
+/// Sorts `games` by `column`, ties in the run's order either way.
+fn sort_games(games: &mut [ReportGame], column: GameSort, descending: bool) {
+    let per_turn = |total: f64, game: &ReportGame| total / game.part.turns.max(1) as f64;
+    games.sort_by(|first, second| {
+        let number = |game: &ReportGame| -> f64 {
+            match column {
+                GameSort::Turns => game.part.turns as f64,
+                GameSort::Mi => game.part.mi,
+                GameSort::Wpl => game.part.wpl,
+                GameSort::WplTurn => per_turn(game.part.wpl, game),
+                GameSort::Eql => game.part.aeql,
+                GameSort::EqlTurn => per_turn(game.part.aeql, game),
+                GameSort::Missed => game.part.missed_bingos as f64,
+                _ => 0.0,
+            }
+        };
+        let text = |game: &ReportGame| -> String {
+            match column {
+                GameSort::Game => game.name.to_lowercase(),
+                GameSort::Lexicon => game.lexicon.to_lowercase(),
+                GameSort::Opponent => game.opponent.to_lowercase(),
+                _ => String::new(),
+            }
+        };
+        let ordering = match column {
+            GameSort::Order => first.index.cmp(&second.index),
+            GameSort::Game | GameSort::Lexicon | GameSort::Opponent => {
+                text(first).cmp(&text(second))
+            }
+            _ => number(first).total_cmp(&number(second)),
+        };
+        let ordering = if descending {
+            ordering.reverse()
+        } else {
+            ordering
+        };
+        ordering.then(first.index.cmp(&second.index))
+    });
 }
 
 fn game_key(index: usize) -> String {
@@ -215,9 +272,12 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
         open
     });
     let mut mistakes_only = use_signal(|| false);
+    let game_sort = use_signal(|| (GameSort::Order, false));
     let records: Signal<HashMap<usize, GameRecord>> = use_signal(HashMap::new);
     let run_id = run.id;
-    let (games, pending) = report_games(&run, &player);
+    let (mut games, pending) = report_games(&run, &player);
+    let (sort_column, descending) = *game_sort.read();
+    sort_games(&mut games, sort_column, descending);
     if games.is_empty() {
         return rsx! {
             p { class: "muted report-empty",
@@ -370,15 +430,17 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                 thead {
                     tr {
                         th { class: "caret-cell" }
-                        th { "Game" }
-                        th { "Opponent" }
-                        th { class: "number", "Turns" }
-                        th { class: "number", title: "Mistake index", "MI" }
-                        th { class: "number", "W% lost" }
-                        th { class: "number", "per turn" }
-                        th { class: "number", title: ADJUSTED_ABOUT, "Eq lost" }
-                        th { class: "number", "per turn" }
-                        th { class: "number", title: "Turns where the best play was a bingo and no bingo was played", "Bingos missed" }
+                        SortHeader { label: "#", column: GameSort::Order, sort: game_sort, class: "number", title: "The games in the order their files were made, oldest first" }
+                        SortHeader { label: "Game", column: GameSort::Game, sort: game_sort, class: "", title: "" }
+                        SortHeader { label: "Lexicon", column: GameSort::Lexicon, sort: game_sort, class: "", title: "" }
+                        SortHeader { label: "Opponent", column: GameSort::Opponent, sort: game_sort, class: "", title: "" }
+                        SortHeader { label: "Turns", column: GameSort::Turns, sort: game_sort, class: "number", title: "", high_first: true }
+                        SortHeader { label: "MI", column: GameSort::Mi, sort: game_sort, class: "number", title: "Mistake index", high_first: true }
+                        SortHeader { label: "W% lost", column: GameSort::Wpl, sort: game_sort, class: "number", title: "", high_first: true }
+                        SortHeader { label: "per turn", column: GameSort::WplTurn, sort: game_sort, class: "number", title: "Win % lost per turn", high_first: true }
+                        SortHeader { label: "Eq lost", column: GameSort::Eql, sort: game_sort, class: "number", title: ADJUSTED_ABOUT, high_first: true }
+                        SortHeader { label: "per turn", column: GameSort::EqlTurn, sort: game_sort, class: "number", title: "Equity lost per turn", high_first: true }
+                        SortHeader { label: "Bingos missed", column: GameSort::Missed, sort: game_sort, class: "number", title: "Turns where the best play was a bingo and no bingo was played", high_first: true }
                     }
                 }
                 tbody {
@@ -424,12 +486,9 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                             if is_open { "▾" } else { "▸" }
                                         }
                                     }
-                                    td { class: "report-game-name",
-                                        b { "{game.name}" }
-                                        if !game.lexicon.is_empty() {
-                                            span { class: "muted small", " {game.lexicon}" }
-                                        }
-                                    }
+                                    td { class: "number muted", "{game.index + 1}" }
+                                    td { class: "report-game-name", b { "{game.name}" } }
+                                    td { class: "muted", "{game.lexicon}" }
                                     td { "{game.opponent}" }
                                     td { class: "number", "{part.turns}" }
                                     td { class: "number", "{part.mi:.1}" }
@@ -441,7 +500,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                 }
                                 if is_open {
                                     tr { key: "{key}-turns", class: "report-nest",
-                                        td { colspan: "10",
+                                        td { colspan: "12",
                                             TurnTable { run: run_id, game: game.clone(), turns: listed, open, mistakes_only, records }
                                         }
                                     }
@@ -452,8 +511,9 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                     for game in pending {
                         tr { key: "pending-{game.index}", class: "report-pending",
                             td { class: "caret-cell" }
+                            td { class: "number muted", "{game.index + 1}" }
                             td { "{game.name}" }
-                            td { colspan: "8",
+                            td { colspan: "9",
                                 class: if matches!(game.state, RunGameState::Running) { "muted state running" } else if matches!(game.state, RunGameState::Failed(_)) { "state failed" } else { "muted" },
                                 "{state_text(&game.state)}"
                             }
@@ -664,9 +724,7 @@ fn TurnTable(
                                 td { class: "mono", "{turn.rack}" }
                                 td { class: "mono", "{turn.played.text}" }
                                 td { class: "mono",
-                                    if turn.best.text == turn.played.text {
-                                        span { class: "muted", "same" }
-                                    } else {
+                                    if turn.best.text != turn.played.text {
                                         "{turn.best.text}"
                                     }
                                 }
@@ -699,8 +757,9 @@ fn TurnTable(
     }
 }
 
-/// A turn opened: the board before it with the play made and the best, the
-/// two side by side with what was lost, and the plays the analysis kept.
+/// A turn opened: the board before it with the play made, or the play
+/// chosen in the list; the play made and the best side by side with what
+/// was lost; and the plays the analysis kept.
 #[component]
 fn TurnDetail(
     turn: ReportTurn,
@@ -739,8 +798,14 @@ fn TurnDetail(
         }
     });
     let failed = matches!(*load.read(), Some(None));
-    // The play whose plies are open, by its place in the list.
-    let mut plies_open = use_signal(|| None::<usize>);
+    // The play chosen in the list, by its place there: the board shows it
+    // in place of the play made, and its plies are open.
+    let mut chosen = use_signal(|| None::<usize>);
+    let chosen_now = *chosen.read();
+    let chosen_play = chosen_now
+        .and_then(|at| turn.plays.get(at))
+        .filter(|play| play.text != turn.played.text)
+        .cloned();
     let mover = turn.player;
     let num_plies = turn
         .plays
@@ -778,12 +843,26 @@ fn TurnDetail(
             div { class: "report-board-box",
                 match record.as_ref() {
                     Some(record) => rsx! {
-                        MiniBoard { record: record.clone(), event, played: turn.played.text.clone(), best: turn.best.text.clone() }
-                        div { class: "report-board-key muted small",
-                            span { class: "key-played" }
-                            " Played "
-                            span { class: "key-best" }
-                            " Best"
+                        if let Some(other) = chosen_play.clone() {
+                            MiniBoard { record: record.clone(), event, play: other.text.clone(), made: false }
+                            div { class: "report-board-key muted small",
+                                span { class: "key-other" }
+                                span { class: "mono", " {other.text}" }
+                                if let Some(rank) = other.rank { " (ranked {rank})" }
+                                button {
+                                    class: "link-button",
+                                    r#type: "button",
+                                    title: "Show the play made on the board",
+                                    onclick: move |_| chosen.set(None),
+                                    "Show played"
+                                }
+                            }
+                        } else {
+                            MiniBoard { record: record.clone(), event, play: turn.played.text.clone(), made: true }
+                            div { class: "report-board-key muted small",
+                                span { class: "key-played" }
+                                " Played · click a play to see it here"
+                            }
                         }
                     },
                     None if failed => rsx! {
@@ -843,16 +922,20 @@ fn TurnDetail(
                                         (false, true) => "played",
                                         _ => "",
                                     };
-                                    let is_open = *plies_open.read() == Some(at);
-                                    let class = if is_open { format!("{class} ply-open") } else { class.to_string() };
+                                    let is_chosen = chosen_now == Some(at);
+                                    let is_open = is_chosen && !endgame;
+                                    let class = if is_chosen { format!("{class} chosen") } else { class.to_string() };
                                     rsx! {
                                         tr { key: "{at}", class: "{class} report-play-row",
-                                            title: if endgame { "" } else if is_open { "Click to close its plies" } else { "Click for its plies" },
+                                            title: match (is_chosen, endgame) {
+                                                (true, true) => "Click to show the play made on the board",
+                                                (true, false) => "Click to close its plies and show the play made on the board",
+                                                (false, true) => "Click to see it on the board",
+                                                (false, false) => "Click to see it on the board, with its plies",
+                                            },
                                             onclick: move |_| {
-                                                if !endgame {
-                                                    let now = *plies_open.peek();
-                                                    plies_open.set(if now == Some(at) { None } else { Some(at) });
-                                                }
+                                                let now = *chosen.peek();
+                                                chosen.set(if now == Some(at) { None } else { Some(at) });
                                             },
                                             td { class: "number muted", "{play.rank.unwrap_or(at + 1)}" }
                                             td { class: "mono",
@@ -922,11 +1005,10 @@ fn TurnDetail(
     }
 }
 
-/// A small board: the position before the turn, the play made on it in
-/// amber and the best play outlined in green (where both put a tile, the
-/// best's letter in the corner).
+/// A small board: the position before the turn with one play on it, the
+/// play made in amber or another of the turn's plays in green.
 #[component]
-fn MiniBoard(record: GameRecord, event: usize, played: String, best: String) -> Element {
+fn MiniBoard(record: GameRecord, event: usize, play: String, made: bool) -> Element {
     let Ok(position) = record.position(event) else {
         return rsx! {
             p { class: "muted small report-no-board", "The board isn't available for this turn." }
@@ -934,28 +1016,28 @@ fn MiniBoard(record: GameRecord, event: usize, played: String, best: String) -> 
     };
     let layout = BoardLayout::standard();
     let dim = position.dim();
-    let squares = |text: &str| -> HashMap<(usize, usize), String> {
-        typed_placement_squares(&position, text)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(row, col, letter)| ((row, col), letter))
-            .collect()
-    };
-    let played_at = squares(&played);
-    let best_at = if best == played {
-        HashMap::new()
+    let placed: HashMap<(usize, usize), String> = typed_placement_squares(&position, &play)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(row, col, letter)| ((row, col), letter))
+        .collect();
+    let (placed_class, label) = if made {
+        (
+            "rb-sq tile played",
+            format!("Board before the turn, with {play} as played"),
+        )
     } else {
-        squares(&best)
+        (
+            "rb-sq tile other",
+            format!("Board before the turn, with {play} instead of the play made"),
+        )
     };
-    let label = format!("Board before {played}: played in amber, best {best} outlined in green");
     rsx! {
         div { class: "report-board", style: "--dim: {dim};", role: "img", "aria-label": "{label}",
             for row in 0..dim {
                 for col in 0..dim {
                     {
                         let tile = position.tile(row, col).cloned();
-                        let mine = played_at.get(&(row, col)).cloned();
-                        let theirs = best_at.get(&(row, col)).cloned();
                         let bonus = if dim == 15 { layout.bonus(row, col) } else { Bonus::None };
                         let bonus_class = match bonus {
                             Bonus::TripleWord => "tw",
@@ -964,26 +1046,16 @@ fn MiniBoard(record: GameRecord, event: usize, played: String, best: String) -> 
                             Bonus::DoubleLetter => "dl",
                             Bonus::None => "",
                         };
-                        let (class, letter, corner) = if let Some(tile) = tile {
-                            ("rb-sq tile".to_string(), tile.letter.clone(), None)
-                        } else if let Some(letter) = mine {
-                            let same_best = theirs.as_ref().is_some_and(|best| best.eq_ignore_ascii_case(&letter));
-                            let corner = theirs.filter(|best| !best.eq_ignore_ascii_case(&letter));
-                            let class = if same_best || best == played { "rb-sq tile played isbest" } else { "rb-sq tile played" };
-                            (class.to_string(), letter, corner)
-                        } else if let Some(letter) = theirs {
-                            ("rb-sq ghost".to_string(), letter, None)
+                        let (class, letter) = if let Some(tile) = tile {
+                            ("rb-sq tile".to_string(), tile.letter.clone())
+                        } else if let Some(letter) = placed.get(&(row, col)) {
+                            (placed_class.to_string(), letter.clone())
                         } else {
-                            (format!("rb-sq {bonus_class}"), String::new(), None)
+                            (format!("rb-sq {bonus_class}"), String::new())
                         };
                         let shown = letter.to_uppercase();
                         rsx! {
-                            div { key: "{row}-{col}", class: "{class}",
-                                "{shown}"
-                                if let Some(corner) = corner {
-                                    em { "{corner.to_uppercase()}" }
-                                }
-                            }
+                            div { key: "{row}-{col}", class: "{class}", "{shown}" }
                         }
                     }
                 }

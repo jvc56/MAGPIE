@@ -174,9 +174,7 @@ fn RackBar() -> Element {
                     onsubmit: move |event| {
                         event.prevent_default();
                         typing.set(false);
-                        // The challenger's rack a lost turn waited for
-                        // records it; any other rack generates its moves.
-                        if !state.record_pending_lost_turn() && state.can_act() && !state.engine_busy() {
+                        if state.can_act() && !state.engine_busy() {
                             state.generate();
                         }
                         // The box gives way to the tiles: the bar keeps the

@@ -413,6 +413,15 @@ pub fn folder_files(folder: &str, extension: &str) -> Vec<String> {
     files
 }
 
+/// When the file at `path` was made, in milliseconds since the Unix epoch:
+/// its last change where the file system keeps no creation time.
+pub fn file_created_ms(path: &str) -> Option<f64> {
+    let metadata = std::fs::metadata(path).ok()?;
+    let time = metadata.created().or_else(|_| metadata.modified()).ok()?;
+    let since = time.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(since.as_secs_f64() * 1000.0)
+}
+
 /// The full path of the file at `path`, when there is a file there.
 pub fn existing_file(path: &str) -> Option<String> {
     let path = std::path::Path::new(path);

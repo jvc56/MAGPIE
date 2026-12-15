@@ -1030,6 +1030,30 @@ fn history_settings(state: AppState, current: &Settings) -> Element {
             checked: current.history_scores,
             onchange: move |checked| settings.write().history_scores = checked,
         }
+        label { class: "setting-row",
+            span {
+                class: "setting-label",
+                title: "The grade marks beside the plays: ?? a blunder, ? a mistake, ?! an inaccuracy, ! and !! brilliancies",
+                "Grade marks:"
+            }
+            select {
+                onchange: move |event| {
+                    settings.write().history_grades = match event.value().as_str() {
+                        "analyzed" => crate::state::HistoryGrades::Analyzed,
+                        "off" => crate::state::HistoryGrades::Off,
+                        _ => crate::state::HistoryGrades::All,
+                    };
+                },
+                for (mode, value, name) in [
+                    (crate::state::HistoryGrades::All, "all", "On every play graded"),
+                    (crate::state::HistoryGrades::Analyzed, "analyzed", "Only for a player Analyze game analyzed"),
+                    (crate::state::HistoryGrades::Off, "off", "Off"),
+                ]
+                {
+                    option { value, selected: mode == current.history_grades, "{name}" }
+                }
+            }
+        }
         CheckSetting {
             label: "Racks under the plays",
             title: "Each play's rack on a line under it; off, the history is more compact",
@@ -1089,13 +1113,13 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
             p { class: "grid-note error", role: "alert", "The players need different names." }
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "The rule for new games, and the chip pointing at a play shows: under double challenge (NWL), ✗ turn, the challenger losing their turn; under challenge bonus (CSW), the bonus. A play's right-click records either, whatever the rule. Games against MAGPIE keep the rule they started with.", "Challenge rule:" }
+            span { class: "setting-label", title: "The game's rule decides what a play challenged that stood records: under double challenge (NWL), the challenger losing their turn (✗ turn, on the game's last play); under challenge bonus (CSW), the bonus. Games against MAGPIE keep the rule they started with.", "Challenge rule:" }
             crate::components::dialogs::ChallengeRuleSelect { lexicon: current.lexicon.clone() }
         }
         p { class: "grid-note muted small", "{crate::components::dialogs::challenge_rule_note(current, &current.lexicon)}" }
         NumberSetting {
             label: "Challenge bonus",
-            title: "The points a play challenged unsuccessfully gets, under any rule: a play's right-click menu adds them, in the history and in Moves; 0 turns the bonus off.",
+            title: "The points a play challenged unsuccessfully gets under a bonus rule: the chip on the play shown in the history, and a play's right-click menu, in the history and in Moves; 0 turns the bonus off. Double challenge gives none: the challenger loses a turn instead.",
             value: current.challenge_bonus as f64,
             min: 0.0,
             max: 100.0,
@@ -1621,6 +1645,18 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 min: 0.0,
                 max: 25.0,
                 onset: move |plies: f64| settings.write().peg_plies = plies as u32,
+            }
+            button {
+                class: "value-chip",
+                r#type: "button",
+                "aria-pressed": current.peg_spread,
+                title: if current.peg_spread { "The solve ranks the plays by their average spread, win % breaking ties: click to rank by win %" } else { "The solve ranks the plays by win %, spread breaking ties: click to rank by average spread, for a game too far gone for win % to tell the plays apart" },
+                onclick: move |_| {
+                    let now = settings.read().peg_spread;
+                    settings.write().peg_spread = !now;
+                },
+                span { class: "chip-unit", "Ranked by" }
+                span { class: "chip-value", if current.peg_spread { "spread" } else { "win %" } }
             }
             OpponentRackChip {}
         },
@@ -2280,6 +2316,15 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             checked: current.sim_lamc,
             onchange: move |checked| settings.write().sim_lamc = checked,
         }
+        NumberSetting {
+            label: "Confidence of the ± margins",
+            title: "The plays' table shows a sim's win %, equity, and each ply's score and bingo percentage ± a margin of error: the range the true value is in with this confidence, in percent. 0 shows no margins.",
+            value: current.margin_confidence,
+            min: 0.0,
+            max: 99.9,
+            step: 0.1,
+            onchange: move |percent: f64| settings.write().margin_confidence = percent.clamp(0.0, 99.9),
+        }
         CheckSetting {
             label: "Show each play's iterations",
             title: "An It (iterations) column in the plays' table: the rollouts each play got",
@@ -2407,6 +2452,12 @@ fn peg_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
             min: 0.0,
             max: 25.0,
             onchange: move |plies: f64| settings.write().peg_plies = plies as u32,
+        }
+        CheckSetting {
+            label: "Rank the plays by spread",
+            title: "Rank the plays by their average spread, win % breaking ties, rather than by win %: the best play for spread, for a game too far gone for win % to tell the plays apart. Its endgames are solved for exact spreads, so it is slower. Analyze game always ranks by win %.",
+            checked: current.peg_spread,
+            onchange: move |checked| settings.write().peg_spread = checked,
         }
     }
 }

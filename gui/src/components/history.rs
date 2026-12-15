@@ -1,9 +1,10 @@
 use crate::bonus::{
-    after_challenge, answering_pass, challenge_bonus, challenged_play, is_lost_turn, note_text,
-    phony_withdrawal, takes_bonus, BonusAddChip, BonusBadge, ChallengePopover, LostTurnChip,
+    after_challenge, answering_pass, challenge_bonus, challenged_play, is_lost_turn,
+    lost_turn_markable, note_text, phony_withdrawal, takes_bonus, BonusAddChip, BonusBadge,
+    ChallengePopover, LostTurnChip,
 };
 use crate::game_analysis::TurnStatus;
-use crate::state::AppState;
+use crate::state::{AppState, HistoryGrades};
 use dioxus::prelude::*;
 use magpie_client::types::{display_move_text, ChallengeRule, EventSummary};
 
@@ -41,12 +42,10 @@ pub fn HistoryPanel() -> Element {
     // Analyze game runs too, which goes on with the game edited.
     let can_edit = !playing && !busy;
     let bonus_points = state.challenge_bonus_points();
-    // Pointing at a play shows the rule's chip: under double challenge, one
-    // that marks the turn after it lost; under a bonus rule, one that adds
-    // a bonus. Its right-click has both, whatever the rule.
-    let rule = state.challenge_rule();
-    let double = rule == ChallengeRule::Double;
-    let bonus_rule = !matches!(rule, ChallengeRule::Double | ChallengeRule::Void);
+    // The play shown has the rule's chip: under double challenge, one that
+    // marks the turn after it lost (on the game's last play only); under a
+    // bonus rule, one that adds a bonus. Its right-click has the same.
+    let double = state.challenge_rule() == ChallengeRule::Double;
     let last_event = events.len().checked_sub(1);
     let ended = record.ended;
     // After the last move, the turn to play: a cell of its own, in the
@@ -85,7 +84,11 @@ pub fn HistoryPanel() -> Element {
         } else {
             0
         };
-        let lost = challenge_lost(&record, &events, index);
+        let lost = if double {
+            challenge_lost(&record, &events, index)
+        } else {
+            None
+        };
         (bonus_step > 0 || lost.is_some()).then(|| {
             let name = |seat: usize| record.players.get(seat).cloned().unwrap_or_default();
             (
@@ -103,7 +106,9 @@ pub fn HistoryPanel() -> Element {
     // The turns' marks (grades, Analyze game's progress) go in a gutter
     // between the turn's number and the play, kept while any turn has one,
     // so a play doesn't move when it is marked.
-    let marked = (0..events.len()).any(|index| shown_status(state, index).is_some());
+    let graded = graded_seats(state, &events);
+    let marked =
+        (0..events.len()).any(|index| shown_status(state, &events, graded, index).is_some());
     rsx! {
         div { class: "table-scroll",
             table {
@@ -227,8 +232,10 @@ pub fn HistoryPanel() -> Element {
                                         // On a lost turn, the play challenged.
                                         let challenged = challenged_play(&events, index);
                                         let lost = pass.is_some_and(|pass| is_lost_turn(record.note(pass)));
-                                        let can_lose = takes_bonus(&events, index)
-                                            && (pass.is_some() || (after_challenge(&events, index) == end && !ended));
+                                        let can_lose = double && lost_turn_markable(&events, index, ended);
+                                        // Its chip marks the lost turn on the game's last
+                                        // play, right after it was made.
+                                        let last_play = after_challenge(&events, index) == end;
                                         // Whether its challenge bonus can be set here.
                                         let bonus_now = bonus_score.map_or(0, |points| points.max(0) as u32);
                                         let can_bonus = can_edit
@@ -304,7 +311,7 @@ pub fn HistoryPanel() -> Element {
                                                         // The grade goes in the gutter before the play;
                                                         // the play's chips after it;
                                                         // a phony challenged off has an ✕ after it.
-                                                        if let Some(status) = shown_status(state, index) {
+                                                        if let Some(status) = shown_status(state, &events, graded, index) {
                                                             span { class: "turn-mark-slot",
                                                                 TurnMark { status }
                                                             }
@@ -345,7 +352,7 @@ pub fn HistoryPanel() -> Element {
                                                         }
                                                         // Marking the challenger's lost turn, on the play
                                                         // that stood; once marked, it shows on their pass.
-                                                        if double && !lost && can_edit && can_lose {
+                                                        if current && !lost && can_edit && can_lose && last_play {
                                                             LostTurnChip {
                                                                 lost,
                                                                 shown: current,
@@ -353,8 +360,9 @@ pub fn HistoryPanel() -> Element {
                                                                 onchange: move |lose: bool| state.set_lost_turn(index, lose),
                                                             }
                                                         }
-                                                        // Adding a bonus, under a bonus rule.
-                                                        if bonus_rule && can_bonus && bonus_now == 0 {
+                                                        // Adding a bonus, under a bonus rule, to the
+                                                        // play shown.
+                                                        if current && can_bonus && bonus_now == 0 {
                                                             BonusAddChip {
                                                                 points: bonus_points,
                                                                 shown: current,
@@ -426,20 +434,17 @@ pub fn HistoryPanel() -> Element {
 }
 
 /// Whether the challenger of the play at `index` lost their turn, when
-/// that can be marked: a play of tiles answered by a pass, or the last
-/// move of a game not over. `None` otherwise.
+/// that can be marked (double challenge): a play of tiles answered by a
+/// pass, or the last move of a game not over. `None` otherwise.
 fn challenge_lost(
     record: &magpie_client::types::GameRecord,
     events: &[EventSummary],
     index: usize,
 ) -> Option<bool> {
-    if !takes_bonus(events, index) {
+    if !lost_turn_markable(events, index, record.ended) {
         return None;
     }
-    match answering_pass(events, index) {
-        Some(pass) => Some(is_lost_turn(record.note(pass))),
-        None => (after_challenge(events, index) == events.len() && !record.ended).then_some(false),
-    }
+    Some(answering_pass(events, index).is_some_and(|pass| is_lost_turn(record.note(pass))))
 }
 
 /// Whether an event comes after the game's last turn: the tiles left on a
@@ -598,10 +603,46 @@ fn OffMark() -> Element {
     }
 }
 
+/// The players whose plays the history marks with their grades, as
+/// Settings ▸ History has it: under `Analyzed`, those Analyze game is
+/// analyzing or analyzed, now or in the report kept for the game.
+fn graded_seats(state: AppState, events: &[EventSummary]) -> [bool; 2] {
+    match state.settings.read().history_grades {
+        HistoryGrades::All => [true, true],
+        HistoryGrades::Off => [false, false],
+        HistoryGrades::Analyzed => {
+            let mut seats = {
+                let queue = state.game_analysis.read();
+                if queue.tab == Some(state.game_tabs.read().live) {
+                    queue.seats
+                } else {
+                    [false, false]
+                }
+            };
+            for at in state.report_grades.read().keys() {
+                if let Some(event) = events.get(*at) {
+                    seats[event.player.min(1)] = true;
+                }
+            }
+            seats
+        }
+    }
+}
+
 /// What the gutter before a move shows: Analyze game's progress on it, or
-/// its grade's mark (✓ for an optimal move).
-fn shown_status(state: AppState, index: usize) -> Option<TurnStatus> {
-    state.turn_status(index)
+/// its grade's mark (✓ for an optimal move), for a player in `graded`.
+fn shown_status(
+    state: AppState,
+    events: &[EventSummary],
+    graded: [bool; 2],
+    index: usize,
+) -> Option<TurnStatus> {
+    let status = state.turn_status(index)?;
+    let seat = events.get(index).map_or(0, |event| event.player.min(1));
+    match status {
+        TurnStatus::Graded(_) if !graded[seat] => None,
+        status => Some(status),
+    }
 }
 
 #[component]

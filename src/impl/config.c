@@ -404,6 +404,8 @@ struct Config {
   bool show_bu;
   // PEG pessimistic opponent model (-pegpess, the default); else rational.
   bool peg_pessimistic;
+  // PEG ranks its plays by mean spread (-pegspread); else by win%.
+  bool peg_rank_spread;
   // Whether -pegncaps, -pegndepth and -pegnstrides were given. They set the
   // nested schedule of both autoplay players (solver_settings) and of the peg
   // command and analyze; until they are given, peg and analyze use the
@@ -2131,10 +2133,10 @@ static void add_book_help_arg(arg_token_t arg_token, const char **usages,
     usages[0] = "<true_or_false>";
     examples[0] = "false";
     examples[1] = "true";
-    *text = "Specifies whether sim, gsimulate and rgsimulate show the loaded "
-            "opening book's results for the game's first move (see obook). "
-            "false simulates the position as any other, leaving the book "
-            "loaded. On by default.";
+    *text = "Specifies whether simulations show the opening book's results "
+            "for a game's first move (see obook). sim, gsimulate and "
+            "rgsimulate all do; false simulates the position as any other, "
+            "leaving the book loaded. On by default.";
     break;
   default:
     break;
@@ -3339,6 +3341,16 @@ static void help_entry_fill(const Config *config, int token,
              "bound; the greedy seed ranks by the rational playout. false = "
              "rational: the opponent chooses from what it can see, and its "
              "choice is scored on the actual racks.";
+      break;
+    case ARG_TOKEN_PEG_SPREAD:
+      usages[0] = "<true/false>";
+      examples[0] = "true";
+      text = "PEG ranking. false (the default) ranks the plays by win%, mean "
+             "spread breaking ties. true ranks them by mean spread, win% "
+             "breaking ties: the best play for spread, in a game too far gone "
+             "for win% to tell the plays apart. Its endgames are solved for "
+             "exact spreads (never first-win) and no play is cut early, so it "
+             "is slower.";
       break;
     case ARG_TOKEN_PEG_NESTED:
       usages[0] = "<true/false>";
@@ -5169,6 +5181,15 @@ static void config_contribute_use_win_pct(Config *config, const char *name,
   }
 }
 
+// Whether a sim of the position infers the opponent's rack first: with
+// -sinfer on and a move before this one to infer from. The game's first move
+// has none, so its sim runs without inference.
+static bool config_sim_infers(const Config *config) {
+  return config->sim_with_inference &&
+         game_history_get_most_recent_move_event_index(config->game_history) >=
+             0;
+}
+
 void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
                      SimResults *sim_results, int *arm_avoid_prune,
                      int num_arm_avoid_prune, ErrorStack *error_stack) {
@@ -5217,7 +5238,7 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
   args.num_new_added_plays = num_new_added_plays;
   args.candidate_adjustments = config->sim_adjustments;
   args.num_candidate_adjustments = config->num_sim_adjustments;
-  if (game_history_get_most_recent_move_event_index(config->game_history) < 0) {
+  if (!config_sim_infers(config)) {
     args.use_inference = false;
   }
   if (sim_ctx) {
@@ -5346,9 +5367,9 @@ static void impl_sim_searching(Config *config,
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  const bool use_inference_for_this_run =
-      config->sim_with_inference &&
-      game_history_get_num_events(config->game_history) > 0;
+  // Only an inference this sim ran can have been interrupted: one a sim of
+  // the game's first move skips leaves the flag as the last one set it.
+  const bool use_inference_for_this_run = config_sim_infers(config);
   bool sim_results_valid = true;
   if (use_inference_for_this_run) {
     // Inference ran as a sim side effect; check interruption without touching
@@ -5584,9 +5605,7 @@ void impl_snoprune(Config *config, ErrorStack *error_stack) {
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  const bool use_inference_for_this_run =
-      config->sim_with_inference &&
-      game_history_get_num_events(config->game_history) > 0;
+  const bool use_inference_for_this_run = config_sim_infers(config);
   bool sim_results_valid = true;
   if (use_inference_for_this_run) {
     sim_results_valid =
@@ -6366,6 +6385,15 @@ void config_fill_peg_args(Config *config, PegArgs *peg_args) {
   // A solve that keeps every candidate in one stage, the complete one or
   // -pegtopk all, searches its endgames -pegplies deep.
   peg_args->exhaustive_plies = config->peg_plies;
+  // Ranked by spread, every endgame is solved for its exact spread, and no
+  // play is cut for its win%.
+  if (config->peg_rank_spread) {
+    peg_args->rank_by_spread = true;
+    peg_args->first_win = false;
+    peg_args->first_win_intermediate = false;
+    peg_args->early_cutoff = false;
+    peg_args->final_stage_cutoff = false;
+  }
 }
 
 // Parses the leaves<N> candidate set (and "empty", which is leaves0): the
@@ -16734,6 +16762,12 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  config_load_bool(config, ARG_TOKEN_PEG_SPREAD, &config->peg_rank_spread,
+                   error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   config_load_bool(config, ARG_TOKEN_PEG_NESTED, &config->peg_nested,
                    error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -19310,6 +19344,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_PEG_STRIDE, "pegstride", 1, 1);
   arg(ARG_TOKEN_PEG_NOPRUNE, "pnoprune", 1, 1);
   arg(ARG_TOKEN_PEG_PESSIMISTIC, "pegpess", 1, 1);
+  arg(ARG_TOKEN_PEG_SPREAD, "pegspread", 1, 1);
   arg(ARG_TOKEN_PEG_NESTED, "pegnested", 1, 1);
   arg(ARG_TOKEN_PEG_OUTCOMES, "pegoutcomes", 1, 1);
   arg(ARG_TOKEN_PEG_JSON, "pegjson", 1, 1);
@@ -19529,6 +19564,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->leavegen_write_files = true;
   config->peg_scenario_stride = 0;
   config->peg_pessimistic = true;
+  config->peg_rank_spread = false;
   config->peg_nested = true;
   config->peg_nested_cand_caps_set = false;
   config->peg_nested_depth_set = false;
@@ -20348,6 +20384,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_PEG_PESSIMISTIC:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->peg_pessimistic);
+      break;
+    case ARG_TOKEN_PEG_SPREAD:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->peg_rank_spread);
       break;
     case ARG_TOKEN_PEG_NESTED:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,

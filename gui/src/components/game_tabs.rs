@@ -380,6 +380,16 @@ pub fn TabStrip() -> Element {
                                                 span { class: "menu-keys", "{line.status}" }
                                             }
                                         }
+                                        div { class: "menu-divider", role: "separator" }
+                                        button {
+                                            role: "menuitem",
+                                            title: "Close the summary and every game tab of this run; a game with changes not saved stays open",
+                                            onclick: move |_| {
+                                                run_open.set(None);
+                                                state.close_tab_group(run);
+                                            },
+                                            span { "Close the summary and its games" }
+                                        }
                                     }
                                 }
                             }
@@ -465,6 +475,17 @@ pub fn TabStrip() -> Element {
                             state.close_other_tabs(id);
                         },
                         span { "Close the others" }
+                    }
+                    if let Some(run) = state.run_of_tab(id) {
+                        button {
+                            role: "menuitem",
+                            title: "Close the summary and every game tab of its run; a game with changes not saved stays open",
+                            onclick: move |_| {
+                                menu.set(None);
+                                state.close_tab_group(run);
+                            },
+                            span { "Close the summary and its games" }
+                        }
                     }
                 }
             }

@@ -136,6 +136,9 @@ pub enum Request {
         outcomes: Option<bool>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         resume: bool,
+        /// A pre-endgame solve's: rank the plays by mean spread.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        spread: bool,
         /// More MAGPIE settings (`EngineOptions`).
         #[serde(skip_serializing_if = "crate::EngineOptions::is_empty")]
         options: crate::EngineOptions,

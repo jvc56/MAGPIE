@@ -947,22 +947,9 @@ table.report-table tr.report-pending td {
   background: var(--tile-last);
 }
 
-.rb-sq.played.isbest,
-.rb-sq.ghost {
+.rb-sq.other {
+  background: color-mix(in srgb, var(--win) 30%, var(--tile));
   box-shadow: inset 0 0 0 2px var(--win);
-}
-
-.rb-sq.ghost {
-  color: var(--win);
-}
-
-.rb-sq em {
-  position: absolute;
-  right: 1px;
-  top: 0;
-  font-size: 7px;
-  font-style: normal;
-  color: #2a7a3f;
 }
 
 .report-board-key {
@@ -983,9 +970,13 @@ table.report-table tr.report-pending td {
   background: var(--tile-last);
 }
 
-.report-board-key .key-best {
-  margin-left: 8px;
+.report-board-key .key-other {
+  background: color-mix(in srgb, var(--win) 30%, var(--tile));
   box-shadow: inset 0 0 0 2px var(--win);
+}
+
+.report-board-key .link-button {
+  margin-left: 6px;
 }
 
 .report-no-board {
@@ -1076,6 +1067,10 @@ table.report-plays tr.played td {
 
 table.report-plays tr.played td:first-child {
   box-shadow: inset 2px 0 0 var(--tile-last);
+}
+
+table.report-plays tr.chosen:not(.played) td {
+  background: color-mix(in srgb, var(--win) 14%, transparent);
 }
 
 .report-played-tag {
@@ -3518,22 +3513,6 @@ table.history tbody tr:hover {
   padding: 0 2px;
 }
 
-.menu-bonus:has(+ .menu-lost-turn) {
-  margin-bottom: 0;
-  border-bottom: none;
-}
-
-/* The lost-turn switch in Moves' right-click menu. */
-.menu-lost-turn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 2px 6px 6px 12px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--border);
-}
-
 /* The challenge bonus heading the plays' right-click menu. */
 .menu-bonus {
   display: flex;
@@ -3896,17 +3875,11 @@ table.shortcuts td:first-child {
   }
 }
 
-/* Move entry on the board (D5, D48). */
-.board-frame:focus {
+/* Move entry on the board (D5, D48). The board is never outlined, even
+   reached by the keyboard: its typing arrow and tiles show where focus is. */
+.board-frame:focus,
+.board-frame:focus-visible {
   outline: none;
-}
-
-/* Reached by the keyboard, the board is outlined; not while a move is
-   typed on it, whose arrow and tiles show where the typing is, nor after
-   a click (shortcuts.js says which input was last). */
-html:not([data-input="pointer"]) .board-frame:focus-visible:not(:has(.square.typing, .square.draft)) {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
 }
 
 .square {
@@ -5782,7 +5755,22 @@ textarea.open-text {
   background: var(--accent);
 }
 
-.challenge-popover-note {
-  max-width: 230px;
-  white-space: normal;
+
+/* A sim's margin of error, after its value (Settings ▸ Simulation). */
+.margin {
+  margin-left: 3px;
+  font-size: 0.8em;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.margin:empty {
+  display: none;
+}
+
+/* A rule between a menu's groups of items. */
+.menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
 }

@@ -10,7 +10,7 @@
 //! (`src/impl/analyze.c`, `compute_mistake_size`), with best, strong and
 //! brilliant added.
 
-use crate::review::{slot, SavedAnalysis};
+use crate::review::{analysis_slot, SavedAnalysis};
 use crate::state::{snapshot_choices, AnalysisKind, AppState, Choice, SimStatus};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
@@ -534,7 +534,7 @@ impl AppState {
         let mut letters = rack;
         letters.sort();
         let cgp = &record.positions.get(at)?.cgp;
-        let slot = slot(kind, &self.settings.read());
+        let slot = analysis_slot(kind, &self.settings.read());
         // Spoilers shown: the played move is part of a game's analysis.
         let key = format!("{}|{cgp}|{}|{slot}|", record.lexicon, letters.concat());
         let played = played_text(kind, text, phony);
@@ -1129,6 +1129,8 @@ mod tests {
             rank: Some(rank),
             win_pct: Some(win),
             sim_equity: Some(win),
+            win_error: None,
+            equity_error: None,
             rollouts: 100,
             plain_gap: None,
             plies: Vec::new(),

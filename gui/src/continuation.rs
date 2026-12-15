@@ -48,8 +48,26 @@ pub fn pool(base: &[Choice], fresh: Vec<Choice>) -> Vec<Choice> {
                         ),
                         (_, new_value) => new_value,
                     };
+                // A standard error pooled as the mean's is: each weighed
+                // by its rollouts, in quadrature.
+                let (old_weight, new_weight) = (
+                    old.rollouts as f64 / total as f64,
+                    row.rollouts as f64 / total as f64,
+                );
+                let pool_error = |old_error: f64, new_error: f64| {
+                    ((old_weight * old_error).powi(2) + (new_weight * new_error).powi(2)).sqrt()
+                };
+                let weigh_error =
+                    |old_error: Option<f64>, new_error: Option<f64>| match (old_error, new_error) {
+                        (Some(old_error), Some(new_error)) if old.rollouts > 0 => {
+                            Some(pool_error(old_error, new_error))
+                        }
+                        (_, new_error) => new_error,
+                    };
                 old.win_pct = weigh(old.win_pct, row.win_pct);
                 old.sim_equity = weigh(old.sim_equity, row.sim_equity);
+                old.win_error = weigh_error(old.win_error, row.win_error);
+                old.equity_error = weigh_error(old.equity_error, row.equity_error);
                 // Each ply's statistics pooled alike, when both sims went
                 // as deep; else the fresh sim's.
                 old.plies = if old.plies.len() == row.plies.len() && old.rollouts > 0 {
@@ -63,6 +81,8 @@ pub fn pool(base: &[Choice], fresh: Vec<Choice>) -> Vec<Choice> {
                             bingo: (old_ply.bingo * old.rollouts as f64
                                 + new_ply.bingo * row.rollouts as f64)
                                 / total as f64,
+                            score_error: pool_error(old_ply.score_error, new_ply.score_error),
+                            bingo_error: pool_error(old_ply.bingo_error, new_ply.bingo_error),
                         })
                         .collect()
                 } else {
@@ -259,11 +279,14 @@ mod tests {
             rank: None,
             win_pct: Some(win),
             sim_equity: Some(win / 10.0),
+            win_error: None,
+            equity_error: None,
             rollouts,
             plain_gap: None,
             plies: vec![PlyStat {
                 score: win / 2.0,
                 bingo: 10.0,
+                ..PlyStat::default()
             }],
             endgame: None,
             peg: None,

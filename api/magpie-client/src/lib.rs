@@ -803,6 +803,7 @@ impl Engine {
                 adjustments: params.adjustments.clone(),
                 outcomes: None,
                 resume: false,
+                spread: false,
                 options: params.options.clone(),
             },
             AnalysisRequest::Endgame(params) => Request::Analyze {
@@ -827,6 +828,7 @@ impl Engine {
                 adjustments: Vec::new(),
                 outcomes: None,
                 resume: false,
+                spread: false,
                 options: params.options.clone(),
             },
             AnalysisRequest::Infer(params) => Request::Analyze {
@@ -851,6 +853,7 @@ impl Engine {
                 adjustments: Vec::new(),
                 outcomes: None,
                 resume: false,
+                spread: false,
                 options: params.options.clone(),
             },
             AnalysisRequest::Peg(params) => Request::Analyze {
@@ -875,6 +878,7 @@ impl Engine {
                 adjustments: Vec::new(),
                 outcomes: params.outcomes,
                 resume: params.resume,
+                spread: params.spread,
                 options: params.options.clone(),
             },
         };

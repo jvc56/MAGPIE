@@ -198,6 +198,8 @@ typedef struct PegWorker {
   bool disable_best_reply_shortcuts;
   // PegArgs.first_win, for every leaf endgame solve.
   bool first_win;
+  // PegArgs.rank_by_spread, for the candidates this worker scores.
+  bool rank_by_spread;
   // Opponent replies to the candidate this worker is evaluating.
   PegReplyCache *reply_cache;
 
@@ -660,9 +662,22 @@ void peg_poll_copy_outcomes(PegPoll *poll, PegCandOutcomes **out, int *n_out) {
 // mean spread, when both are known, only to break an exact tie. Two candidates
 // scored over the same labeled orderings are compared exactly, in those integer
 // units; otherwise (a sampled, unfinished or cut candidate) win% is compared
-// with a tolerance for floating-point noise. Returns < 0 when a ranks above b,
-// > 0 when below.
+// with a tolerance for floating-point noise. Ranked by spread
+// (PegArgs.rank_by_spread), mean spread comes first, a candidate not scored
+// (win_pct < 0, or no scenario solved) last, and win% breaks the ties. Returns
+// < 0 when a ranks above b, > 0 when below.
 static int peg_cand_compare(const PegRankedCand *a, const PegRankedCand *b) {
+  if (a->rank_by_spread || b->rank_by_spread) {
+    const bool a_scored = a->win_pct >= 0 && a->n_scenarios > 0;
+    const bool b_scored = b->win_pct >= 0 && b->n_scenarios > 0;
+    if (a_scored != b_scored) {
+      return a_scored ? -1 : 1;
+    }
+    if (!a->spread_unknown && !b->spread_unknown &&
+        a->mean_spread != b->mean_spread) {
+      return a->mean_spread > b->mean_spread ? -1 : 1;
+    }
+  }
   if (a->weight_sum > 0 && a->weight_sum == b->weight_sum && !a->cut &&
       !b->cut) {
     const int64_t a_score = 2 * a->win_count + a->tie_count;
@@ -3382,6 +3397,7 @@ static void peg_cand_worker_fn(void *arg, int worker_idx) {
     job->out->eval_seconds = 0;
     job->out->spread_unknown = true;
     job->out->cut = false;
+    job->out->rank_by_spread = job->workers[worker_idx].rank_by_spread;
     return;
   }
   PegEvalCtx ctx;
@@ -3431,6 +3447,7 @@ static void peg_cand_worker_fn(void *arg, int worker_idx) {
     job->out->eval_seconds = 0;
     job->out->spread_unknown = true;
     job->out->cut = false;
+    job->out->rank_by_spread = ctx.worker->rank_by_spread;
     return;
   }
   job->out->win_pct =
@@ -3444,6 +3461,7 @@ static void peg_cand_worker_fn(void *arg, int worker_idx) {
   job->out->eval_seconds = 0; // greedy stage is not per-candidate timed
   job->out->spread_unknown = false;
   job->out->cut = false;
+  job->out->rank_by_spread = ctx.worker->rank_by_spread;
   // Live poll: surface this finished candidate into the leaderboard so a
   // poller sees stage 0 fill in as candidates resolve.
   const bool reordered = peg_poll_upsert(job->poll, job->out);
@@ -3657,8 +3675,9 @@ static void peg_checkpoint_prepare(const PegArgs *args) {
       args->include_per_scenario, game_get_player_on_turn_index(args->game),
       args->nested_score_actual, args->nested_pessimistic, args->first_win);
   string_builder_add_formatted_string(
-      key, "|%d,%d,%d", args->first_win_intermediate,
-      args->skip_noncutting_stages, args->final_stage_cutoff);
+      key, "|%d,%d,%d,%d", args->first_win_intermediate,
+      args->skip_noncutting_stages, args->final_stage_cutoff,
+      args->rank_by_spread);
   string_builder_add_formatted_string(
       key, "|%d,%d,%d,%d", args->early_cutoff, args->opp_rack_known,
       args->limit_tiles_left, args->max_tiles_left);
@@ -4305,6 +4324,7 @@ static void peg_scenario_eval_finish(PegScenarioEval *eval) {
     ranked[i].spread_unknown =
         eval->workers[0].first_win && eval->fidelity_plies > 0;
     ranked[i].cut = false;
+    ranked[i].rank_by_spread = eval->workers[0].rank_by_spread;
     if (track_candidate_completion) {
       candidate_completed[i] = true;
     }
@@ -5117,6 +5137,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
     workers[worker_idx].disable_best_reply_shortcuts =
         args->disable_best_reply_shortcuts;
     workers[worker_idx].first_win = args->first_win;
+    workers[worker_idx].rank_by_spread = args->rank_by_spread;
     workers[worker_idx].reply_cache = calloc_or_die(1, sizeof(PegReplyCache));
     // Nested-PEG lookahead config + free-list scratch.
     workers[worker_idx].thread_control = args->thread_control;

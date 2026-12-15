@@ -249,6 +249,11 @@ pub struct Choice {
     pub rank: Option<usize>,
     pub win_pct: Option<f64>,
     pub sim_equity: Option<f64>,
+    /// The standard errors of a sim's `win_pct` and `sim_equity`.
+    #[serde(default)]
+    pub win_error: Option<f64>,
+    #[serde(default)]
+    pub equity_error: Option<f64>,
     pub rollouts: u64,
     /// A finished sim's gap from the best play by plain static equity (no
     /// PAT or dynamic leaves), in points, which marks a play that sims best
@@ -478,6 +483,20 @@ impl TileOwner {
     }
 }
 
+/// Which plays the history marks with their grades.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryGrades {
+    /// Every play graded, by Analyze game or by its own analysis.
+    #[default]
+    All,
+    /// The plays of a player Analyze game analyzed (now, or in the report
+    /// kept for the game).
+    Analyzed,
+    /// None.
+    Off,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -517,6 +536,10 @@ pub struct Settings {
     /// The pre-endgame solver's time limit; 0 solves completely, which can
     /// take many minutes with more than one tile in the bag.
     pub peg_seconds: u64,
+    /// Whether the pre-endgame solves asked for rank the plays by mean
+    /// spread rather than win%, for a game too far gone for win% to tell
+    /// them apart. Analyze game always ranks by win%.
+    pub peg_spread: bool,
     /// Review (D18): hide the moves after the turn shown, analyze a turn on
     /// going to it, and Analyze game's time per sim.
     pub hide_spoilers: bool,
@@ -598,6 +621,9 @@ pub struct Settings {
     pub magpie_racks: bool,
     /// Whether the history shows each play's score and the running total.
     pub history_scores: bool,
+    /// Which plays the history marks with their grades: mistakes,
+    /// brilliancies and the rest.
+    pub history_grades: HistoryGrades,
     /// The size of the History tab's text, in percent.
     pub history_text_size: u32,
     /// The size of the Engine tab's text, in percent.
@@ -682,6 +708,9 @@ pub struct Settings {
     /// and bingo chance of whoever moves then (0: none). Saved settings from
     /// when this was on or off read as 2 or 0.
     pub show_iterations: bool,
+    /// The confidence of the margins of error a sim's win %, equity and
+    /// plies show beside them, in percent; 0 shows none.
+    pub margin_confidence: f64,
     /// Whether an endgame's table has the Line column, each line's moves
     /// in columns; off, clicking a play shows its line under it.
     pub show_endgame_line: bool,
@@ -1084,6 +1113,7 @@ impl Default for Settings {
             threat_count: 30,
             sim_seconds: 0,
             peg_seconds: 0,
+            peg_spread: false,
             pause_when_hidden: None,
             against_magpie: false,
             seat: crate::play::Seat::First,
@@ -1122,6 +1152,7 @@ impl Default for Settings {
             history_racks: false,
             magpie_racks: false,
             history_scores: false,
+            history_grades: HistoryGrades::All,
             history_text_size: 100,
             engine_text_size: 100,
             unseen_text_size: 100,
@@ -1160,6 +1191,7 @@ impl Default for Settings {
             sim_lamc: false,
             sim_cutoff: 0.005,
             show_iterations: true,
+            margin_confidence: 95.0,
             show_endgame_line: false,
             show_plies: 2,
             plies_on_click: true,
@@ -1201,6 +1233,8 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             rank: Some(index + 1),
             win_pct: Some(play.win_pct),
             sim_equity: Some(play.sim_equity),
+            win_error: Some(play.win_pct_error),
+            equity_error: Some(play.sim_equity_error),
             rollouts: play.rollouts,
             plain_gap: play.plain_static_gap,
             plies: play.plies.clone(),
@@ -1214,6 +1248,8 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             rank: Some(index + 1),
             win_pct: play.win_pct,
             sim_equity: None,
+            win_error: None,
+            equity_error: None,
             rollouts: 0,
             plain_gap: None,
             plies: Vec::new(),
@@ -1247,6 +1283,8 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         rank: Some(index + 1),
                         win_pct: None,
                         sim_equity: None,
+                        win_error: None,
+                        equity_error: None,
                         rollouts: 0,
                         plain_gap: None,
                         plies: Vec::new(),
@@ -1265,6 +1303,8 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         rank: None,
                         win_pct: None,
                         sim_equity: None,
+                        win_error: None,
+                        equity_error: None,
                         rollouts: 0,
                         plain_gap: None,
                         plies: Vec::new(),
@@ -1731,13 +1771,6 @@ pub struct AppState {
     /// bonuses (their chip, bonus.rs), in the engine's notation, and how
     /// many bonuses each.
     pub commit_bonus: Signal<Vec<(String, u32)>>,
-    /// The plays in Moves and Sim marked to be committed as challenged
-    /// and standing, the challenger losing their turn (bonus.rs).
-    pub commit_lost: Signal<Vec<String>>,
-    /// A turn lost to a challenge (double challenge) still to record, for
-    /// want of the challenger's rack: the record's GCG and its event count,
-    /// where the pass goes once their rack is typed (bonus.rs).
-    pub pending_lost_turn: Signal<Option<(String, usize)>>,
     /// Whether the rack is being typed (in the rack's place, RackBar).
     pub rack_typing: Signal<bool>,
     /// The tab and turn an analysis last started by itself for (tabs.rs),
@@ -1932,8 +1965,6 @@ impl AppState {
             rack: Signal::new(String::new()),
             move_text: Signal::new(String::new()),
             commit_bonus: Signal::new(Vec::new()),
-            commit_lost: Signal::new(Vec::new()),
-            pending_lost_turn: Signal::new(None),
             rack_typing: Signal::new(false),
             auto_started: Signal::new(None),
             choices: Signal::new(Vec::new()),
@@ -2035,7 +2066,6 @@ impl AppState {
         self.rack.set(rack);
         self.clear_tabs();
         self.commit_bonus.set(Vec::new());
-        self.commit_lost.set(Vec::new());
         self.move_text.set(String::new());
         self.clear_draft();
         self.restore_saved();
@@ -2538,6 +2568,8 @@ impl AppState {
                             rank: Some(index + 1),
                             win_pct: None,
                             sim_equity: None,
+                            win_error: None,
+                            equity_error: None,
                             rollouts: 0,
                             plain_gap: None,
                             plies: Vec::new(),
@@ -2589,6 +2621,8 @@ impl AppState {
                             rank: Some(index + 1),
                             win_pct: None,
                             sim_equity: None,
+                            win_error: None,
+                            equity_error: None,
                             rollouts: 0,
                             plain_gap: None,
                             plies: Vec::new(),
@@ -2734,6 +2768,7 @@ impl AppState {
             played: self.solvable_played(),
             opponent_rack: self.opponent_rack_override(),
             moves,
+            spread: settings.peg_spread,
             options: settings.engine_options(AnalysisKind::Peg),
             ..PegParams::default()
         };
@@ -2777,6 +2812,7 @@ impl AppState {
             played: self.solvable_played(),
             opponent_rack: self.opponent_rack_override(),
             resume: true,
+            spread: settings.peg_spread,
             options: settings.engine_options(AnalysisKind::Peg),
             ..PegParams::default()
         };
@@ -3241,6 +3277,8 @@ impl AppState {
                 rank: Some(rank),
                 win_pct: None,
                 sim_equity: None,
+                win_error: None,
+                equity_error: None,
                 rollouts: 0,
                 plain_gap: None,
                 plies: Vec::new(),
@@ -3486,10 +3524,9 @@ impl AppState {
         };
         self.stop_analysis();
         let at = *self.cursor.read();
-        // A play challenged that stood: a bonus for each challenge, and
-        // the challenger's lost turn, as it was marked.
-        let (marks, lost_turn) = self.take_commit_marks(&mv);
-        let lost_turn = lost_turn && !challenged_off;
+        // A play challenged that stood: a bonus for each challenge, as it
+        // was marked.
+        let marks = self.take_commit_marks(&mv);
         let bonus = marks
             .filter(|_| !challenged_off)
             .map(|count| count * self.challenge_bonus_points())
@@ -3542,36 +3579,6 @@ impl AppState {
                     }
                 };
             }
-            // A play challenged that stood, under double challenge: the
-            // challenger's lost turn, a pass with its mark. A play that went
-            // out ends the game, so challenging it costs no turn. With the
-            // challenger's rack unknown, the pass waits for it to be typed.
-            let mut lost_turn_waits = false;
-            if let (Ok(update), true) = (&result, lost_turn) {
-                let end = update.record.event_count();
-                let rack = update
-                    .record
-                    .position(end)
-                    .map(|position| position.racks[position.on_turn].concat())
-                    .unwrap_or_default();
-                let over = update.record.played_out || update.record.ended;
-                lost_turn_waits = !over && rack.is_empty();
-                if !over && !rack.is_empty() {
-                    let pass = GameAction::Commit {
-                        at: end,
-                        rack,
-                        mv: "pass".to_string(),
-                        note: crate::bonus::LOST_TURN.to_string(),
-                    };
-                    result = match engine.apply(&update.record, &pass).await {
-                        Ok(passed) => Ok(passed),
-                        Err(error) => {
-                            self.report(format!("The lost turn wasn't recorded: {error}"));
-                            result
-                        }
-                    };
-                }
-            }
             // A play that went out ends the game: the pass the record waits
             // for, which counts the other rack.
             if let Ok(update) = &result {
@@ -3602,21 +3609,6 @@ impl AppState {
                     }
                     self.put_right(crate::toasts::ToastTag::TypedMove);
                     let end = update.record.event_count();
-                    if lost_turn_waits {
-                        let challenger = update
-                            .record
-                            .position(end)
-                            .ok()
-                            .and_then(|position| {
-                                update.record.players.get(position.on_turn).cloned()
-                            })
-                            .unwrap_or_default();
-                        self.pending_lost_turn
-                            .set(Some((update.record.gcg.clone(), end)));
-                        self.note(format!(
-                            "Type {challenger}'s rack and press Enter to record the turn they lost to the challenge."
-                        ));
-                    }
                     self.set_record(update.record, end);
                     self.focus_rack_box();
                 }

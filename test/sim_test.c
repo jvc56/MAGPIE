@@ -682,6 +682,35 @@ void test_sim_with_inference(void) {
   config_destroy(config);
 }
 
+// A sim of the game's first move runs no inference, so an inference an
+// earlier command left interrupted doesn't make its results invalid. A game
+// loaded whole and gone back to its start has events but no move before the
+// one on turn.
+void test_sim_first_move_ignores_interrupted_inference(void) {
+  Config *config =
+      config_create_or_die("set -lex CSW21 -wmp false -plies 2 -threads 1 "
+                           "-iter 30 -minp 10 -numplays 5 -sinfer true "
+                           "-seed 7");
+  load_and_exec_config_or_die(config, "new");
+  load_and_exec_config_or_die(config, "r ZAIRERE");
+  load_and_exec_config_or_die(config, "com 8D ZAIRE");
+  load_and_exec_config_or_die(config, "r ABCDEFG");
+  load_and_exec_config_or_die(config, "infer");
+  const int ld_size = ld_get_size(config_get_ld(config));
+  Rack empty_rack;
+  rack_set_dist_size_and_reset(&empty_rack, ld_size);
+  InferenceResults *inference = config_get_inference_results(config);
+  inference_results_finalize(&empty_rack, &empty_rack, &empty_rack, inference,
+                             0, 0, 0, true);
+  assert(inference_results_get_interrupted(inference));
+  load_and_exec_config_or_die(config, "goto start");
+  load_and_exec_config_or_die(config, "rgs ZAIRERE");
+  const SimResults *sim_results = config_get_sim_results(config);
+  assert(sim_results_get_valid_for_current_game_state(sim_results));
+  assert(sim_results_get_number_of_plays(sim_results) > 0);
+  config_destroy(config);
+}
+
 void test_play_similarity(void) {
   Config *config = config_create_or_die(
       "set -lex NWL20 -wmp true -s1 score -s2 score -r1 all -r2 all "
@@ -2048,6 +2077,7 @@ void test_sim(void) {
     perf_test_multithread_sim();
     test_sim_with_inference();
     test_sim_with_inference_cutoff();
+    test_sim_first_move_ignores_interrupted_inference();
     test_sim_with_precomputed_inference();
     test_sim_inferred_leave_draws_uniformly();
     test_sim_round_robin_consistency();
