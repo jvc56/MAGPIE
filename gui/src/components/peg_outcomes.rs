@@ -217,10 +217,10 @@ fn line_moves(pv: &str) -> Vec<String> {
 /// The draw outcomes of a pre-endgame play, from the last solve (an
 /// earlier run's saved results have none, nor has a play `cut` short):
 /// each draw's tiles, the spread it ends with, how many of the possible
-/// draws go that way, and its line, the moves in columns across the draws.
-/// The best draws show first, and the rest on Show all. Choosing a move
-/// of a line shows the board through it, after the play (`ucgi`, the
-/// choice at `index`).
+/// draws go that way; clicking a draw shows its line under it, a move a
+/// row, as an endgame play's. The best draws show first, and the rest on
+/// Show all. Choosing a move of a line shows the board through it, after
+/// the play (`ucgi`, the choice at `index`).
 #[component]
 pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize) -> Element {
     let state = use_context::<AppState>();
@@ -230,6 +230,8 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
         .clone()
         .filter(|line| line.ucgi == ucgi && *state.selected.read() == Some(index));
     let mut show_all = use_signal(|| false);
+    let open_draw = use_signal(|| None::<String>);
+    let mut open_draw_signal = open_draw;
     // Fetched again as the solve deepens or ends.
     let progress = use_memo(move || {
         let sim = state.sim.read();
@@ -276,98 +278,137 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
             (row, moves)
         })
         .collect();
-    let line_cols = shown
-        .iter()
-        .map(|(_, moves)| moves.len())
-        .max()
-        .unwrap_or(0);
-    let any_passing = shown.iter().any(|(_, moves)| ends_passing(moves));
-    let header_cols = line_cols + usize::from(any_passing);
+    // The draw whose line shows under it, by its sequence.
+    let open_draw = open_draw.read().clone();
     rsx! {
         div { class: "peg-outcomes",
             table { "aria-label": "Draws",
                 thead {
                     tr {
-                        th { "aria-label": "Draw", title: "The tiles drawn, in order" }
+                        th { "aria-label": "Draw", title: "The tiles drawn, in order. Click a draw for its line" }
                         th { class: "num", title: "Spread: the final spread for the player to move", "S" }
                         th { class: "num", title: "Weight: how many of the possible draws go this way", "W" }
-                        if line_cols > 0 {
-                            th { colspan: "{header_cols}", title: "The line played out after the draw", "Line" }
-                        }
                     }
                 }
                 tbody {
                     // `row_index` and not `index`, which is the play's place
                     // among the choices, which a move of the line picks.
                     for (row_index, (row, moves)) in shown.into_iter().enumerate() {
-                        tr { key: "{row_index}-{row.sequence}",
-                            td { class: "mono", title: "The tiles drawn, in order: / separates the draws, and letters together are drawn in any order",
-                                if row.sequence.is_empty() { "—" } else { "{row.sequence}" }
-                            }
-                            td {
-                                class: if row.margin > 0 { "num winning" } else if row.margin < 0 { "num losing" } else { "num" },
-                                title: "The final spread for the player to move",
-                                if row.margin > 0 { "+{row.margin}" } else { "{row.margin}" }
-                            }
-                            td { class: "num", title: "How many of the possible draws go this way",
-                                "{row.weight} / {total} ({100.0 * row.weight as f64 / total as f64:.1}%)"
-                            }
-                            for column in 0..line_cols {
-                                {
-                                    let text = moves.get(column).cloned().unwrap_or_default();
-                                    let shown = shown_line.as_ref().is_some_and(|line| {
-                                        line.draw == row.sequence && line.through == column + 1
-                                    });
-                                    let preview = PegLinePreview {
-                                        ucgi: ucgi.clone(),
-                                        moves: moves.clone(),
-                                        draw: row.sequence.clone(),
-                                        through: column + 1,
-                                    };
-                                    let mut show = move || {
-                                        if shown {
-                                            peg_line.set(None);
-                                        } else {
-                                            if *state.selected.read() != Some(index) {
-                                                state.pick_only(index);
+                        {
+                            let has_line = !moves.is_empty();
+                            let open = has_line && open_draw.as_deref() == Some(row.sequence.as_str());
+                            let sequence = row.sequence.clone();
+                            let ucgi_here = ucgi.clone();
+                            let mut toggle = move || {
+                                if open {
+                                    open_draw_signal.set(None);
+                                } else {
+                                    open_draw_signal.set(Some(sequence.clone()));
+                                }
+                                // A move of another draw's line no longer shows.
+                                if peg_line.peek().as_ref().is_some_and(|line| line.ucgi == ucgi_here) {
+                                    peg_line.set(None);
+                                }
+                            };
+                            let passing = ends_passing(&moves);
+                            rsx! {
+                                tr {
+                                    key: "{row_index}-{row.sequence}",
+                                    class: match (has_line, open) {
+                                        (true, true) => "draw-row open",
+                                        (true, false) => "draw-row",
+                                        _ => "",
+                                    },
+                                    tabindex: if has_line { "0" } else { "-1" },
+                                    title: if open { "Hide this draw's line" } else if has_line { "Show the line played out after this draw" } else { "" },
+                                    "aria-expanded": if has_line { if open { "true" } else { "false" } } else { "" },
+                                    onclick: {
+                                        let mut toggle = toggle.clone();
+                                        move |event: MouseEvent| {
+                                            event.stop_propagation();
+                                            if has_line {
+                                                toggle();
                                             }
-                                            peg_line.set(Some(preview.clone()));
                                         }
-                                    };
-                                    rsx! {
-                                        if text.is_empty() {
-                                            td { key: "m{column}", class: "mono small line-move" }
-                                        } else {
-                                            td {
-                                                key: "m{column}",
-                                                class: if shown { "mono small line-move shown-step" } else { "mono small line-move" },
-                                                tabindex: "0",
-                                                title: "Show the board through this move, after the play",
-                                                "aria-current": if shown { "step" } else { "false" },
-                                                onclick: {
-                                                    let mut show = show.clone();
-                                                    move |event: MouseEvent| {
-                                                        event.stop_propagation();
-                                                        show();
+                                    },
+                                    onkeydown: move |event| {
+                                        if has_line && crate::components::activates(&event) {
+                                            event.prevent_default();
+                                            event.stop_propagation();
+                                            toggle();
+                                        }
+                                    },
+                                    td { class: "mono", title: "The tiles drawn, in order: / separates the draws, and letters together are drawn in any order",
+                                        if row.sequence.is_empty() { "—" } else { "{row.sequence}" }
+                                    }
+                                    td {
+                                        class: if row.margin > 0 { "num winning" } else if row.margin < 0 { "num losing" } else { "num" },
+                                        title: "The final spread for the player to move",
+                                        if row.margin > 0 { "+{row.margin}" } else { "{row.margin}" }
+                                    }
+                                    td { class: "num", title: "How many of the possible draws go this way",
+                                        "{row.weight} / {total} ({100.0 * row.weight as f64 / total as f64:.1}%)"
+                                    }
+                                }
+                                if open {
+                                    for (column, text) in moves.iter().enumerate() {
+                                        {
+                                            let shown = shown_line.as_ref().is_some_and(|line| {
+                                                line.draw == row.sequence && line.through == column + 1
+                                            });
+                                            let preview = PegLinePreview {
+                                                ucgi: ucgi.clone(),
+                                                moves: moves.clone(),
+                                                draw: row.sequence.clone(),
+                                                through: column + 1,
+                                            };
+                                            let mut show = move || {
+                                                if shown {
+                                                    peg_line.set(None);
+                                                } else {
+                                                    if *state.selected.read() != Some(index) {
+                                                        state.pick_only(index);
                                                     }
-                                                },
-                                                onkeydown: move |event| {
-                                                    if crate::components::activates(&event) {
-                                                        event.prevent_default();
-                                                        event.stop_propagation();
-                                                        show();
+                                                    peg_line.set(Some(preview.clone()));
+                                                }
+                                            };
+                                            rsx! {
+                                                tr {
+                                                    key: "{row_index}-step-{column}",
+                                                    class: if shown { "step-row shown-step" } else { "step-row" },
+                                                    tabindex: "0",
+                                                    title: "Show the board through this move",
+                                                    "aria-current": if shown { "step" } else { "false" },
+                                                    onclick: {
+                                                        let mut show = show.clone();
+                                                        move |event: MouseEvent| {
+                                                            event.stop_propagation();
+                                                            show();
+                                                        }
+                                                    },
+                                                    onkeydown: move |event| {
+                                                        if crate::components::activates(&event) {
+                                                            event.prevent_default();
+                                                            event.stop_propagation();
+                                                            show();
+                                                        }
+                                                    },
+                                                    td { colspan: "3", class: "mono step-play",
+                                                        span { class: "muted step-number", "{column + 2}." }
+                                                        " {text}"
                                                     }
-                                                },
-                                                "{text}"
+                                                }
                                             }
                                         }
                                     }
-                                }
-                            }
-                            if any_passing {
-                                td { class: "muted small line-end",
-                                    title: if ends_passing(&moves) { "Both players pass: the game ends there, as six scoreless turns end it, each player losing their rack's value" } else { "" },
-                                    if ends_passing(&moves) { "game ends" }
+                                    if passing {
+                                        tr { key: "{row_index}-ends", class: "line-end-row",
+                                            td { colspan: "3", class: "muted small",
+                                                title: "Both players pass: the game ends there, as six scoreless turns end it, each player losing their rack's value",
+                                                "Both pass: the game ends"
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

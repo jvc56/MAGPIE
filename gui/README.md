@@ -154,18 +154,18 @@ points). A move that sims best though it was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
 leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
 every mistake is just ? a mistake. A turn whose best move was a bingo
-when the move played was no bingo at all is a missed bingo, with a purple
-MB after its mark. Pointing at a mark says what was lost
+when the move played was no bingo at all is a missed bingo, which its
+mark says when pointed at. Pointing at a mark says what was lost
 and the best move. Once Analyze game has graded the game (or a report of
-it was read), the history's foot has a small table for each player
-analyzed, across both columns: their mistake index (0.2 a small mistake,
+it was read), the history's foot has a table across both columns, a
+label column and the players side by side (a greyed name and dashes
+for one Analyze game skipped): their mistake index (0.2 a small mistake,
 0.5 a medium one, 1 a large one), and what their moves lost, in all and a
 turn, as the command line's `analyze` reports it: W% lost and Adj Eq lost
 (equity lost, or where a move kept more equity than the best but less
 win %, the win % it lost at 2.26 points a percent); pointing at a row
-gives the turns it covers. Under each table, Full analysis › opens that
-player's analysis of the game in a Summary tab of its own: their totals
-and their biggest mistakes, each a link to its turn.
+says what it is. Under each player's column, the Full analysis row's Open › opens that
+player's report on the game in a Summary tab of its own (below).
 
 Analyze game also writes a report of its analysis: one JSON file per game,
 `game.analysis.json` beside `game.gcg` (a game never saved goes to the
@@ -211,10 +211,22 @@ analyzed is shown as its turn comes, unless you have gone to a tab outside
 the run, and the history's bar says which turn and game it is at, with Stop
 folder, which ends the whole run; Stop in the Engine panel ends only the
 turn's search.
-The Summary tab follows the run: each player's games, turns, what they lost a turn, their mistakes by size, their mistake index
-a game and their missed bingos; a row per game; and the biggest mistakes, worst first. A game's row
-opens its tab, and a mistake's opens the game at that turn, at its
-analysis. Copy as text and Copy as CSV copy the summary; Stop stops the run,
+The Summary tab follows the run, as one player's report: the run's
+player, or with both players of each game analyzed, the one picked in
+its Player menu (the one with the most games at first). First their
+totals: games, turns, and the mistake index, win %, equity and adjusted
+equity lost, each a game and a turn, and the bingos missed. Then a row
+per game (its opponent, turns, mistake index, W% and Adj eq lost in all
+and a turn, and bingos missed), which a click opens to its turns, each
+with its bag, rack, play, best play, grade and what it lost; a turn
+clicked opens to the board before it, the play made in amber and the best
+outlined in green, the two side by side with what was lost, and the
+analysis's best 8 plays (and the one made), with Open at this turn ›,
+which opens the game there, at its analysis. All turns and Mistakes only
+(which opens every game with a mistake) pick the turns listed, and
+Collapse all closes every row. Last, their biggest mistakes, worst first,
+beside their brilliancies (! and !!), each opening its turn in the table.
+Copy as text and Copy as CSV copy the summary; Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
 analysis runs at a time, so analyzing in another tab meanwhile interrupts
 the turn the run is analyzing. Closing a Summary tab stops its run; Game ▸
@@ -331,7 +343,8 @@ Analysis), or with search settings of its own (Settings ▸ Analysis ▸
 Playing against MAGPIE): a sim with the Simulation settings, inferring
 your rack from your last play, with RLAMC late in the game as it says,
 then the pre-endgame and the endgame solved; the Engine panel's MAGPIE tab
-shows its search. Game ▸ Save GCG (Ctrl+S)
+shows its search, and its Play now stops it early: MAGPIE plays the best
+play it has found so far. Game ▸ Save GCG (Ctrl+S)
 writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
 asks for a new one. The window's title names the game's file and the players, "club.gcg - Ann
 vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
@@ -347,7 +360,7 @@ challenge for NWL and TWL, the challenge bonus for the rest; void is the
 other choice. A bonus of 0 leaves plays without one. Under double challenge there is no bonus: the chip beside a play
 (✗ turn) marks the turn after it as lost to challenging it, a pass with
 Macondo's `#note #unsuccessful-challenge` in the GCG, shown in the history
-as "lost turn"; recording it takes the rack typed for that turn (or the
+in the challenger's column as a red ✗ turn, which unmarks it; recording it takes the rack typed for that turn (or the
 one recorded there), so type the rack before recording the lost turn. In
 Moves, the play's right-click menu has Challenged: the challenger loses
 their turn in place of the bonus (+ and − mark and unmark it too), and
@@ -423,8 +436,9 @@ The status line gives the stage, the depth and the plays solved. Choosing
 a PEG play opens its draws under it, and choosing it again closes them.
 Each draw has the tiles drawn (/ between draws, letters together drawn in
 any order), the final spread, how many of the possible draws go that way
-of how many (and the share), and its line, a move a column, lined up
-across the draws; the best 8 show first, and Show all shows the rest.
+of how many (and the share); clicking a draw opens its line under it, a
+move a row as under an endgame play, each showing the board through it
+when chosen. The best 8 draws show first, and Show all shows the rest.
 Results kept from an earlier solve have no draws until it runs again, and
 a play cut short has none. A line that ends with both players passing says
 the game ends there: the position would only repeat, so the solver scores
@@ -432,7 +446,9 @@ it as six scoreless turns end a game, each player losing their rack's
 value.
 
 A sim keeps its plays' heat maps (Settings ▸ Simulation ▸ Keep heat maps,
-about 2% of its speed). The Heat map switch, under the Sim tab's plays
+about 2% of its speed), Analyze game's too: the heat maps of the 10 best
+plays of each of its last 48 sim turns stay, to step back to (the engine
+keeps only its last sim's). The Heat map switch, on at first, under the Sim tab's plays
 with its other settings, colors the board where the selected play's
 rollouts put tiles, on a ramp from a low color (olive yellow at first) for the
 squares they seldom did to a high one (red) for the one they did most,

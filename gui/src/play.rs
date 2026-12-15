@@ -36,8 +36,6 @@ pub struct Thinking {
     pub infers: bool,
     pub rlamc: bool,
     pub iterations: u64,
-    /// What it searches later in the game, and in how long.
-    pub later: Option<String>,
     /// A PEG or endgame's depth searched, and a PEG stage's plays solved,
     /// of how many.
     pub depth: Option<i32>,
@@ -70,41 +68,6 @@ impl Thinking {
         if let Some(endgame) = &snapshot.endgame {
             self.depth = (endgame.depth > 0).then_some(endgame.depth);
         }
-    }
-}
-
-/// "in up to 30 s", or "with no time limit" for 0.
-fn within(seconds: u64) -> String {
-    if seconds == 0 {
-        "with no time limit".to_string()
-    } else {
-        format!("in up to {seconds} s")
-    }
-}
-
-/// What MAGPIE searches later in the game than a search of `kind`, by
-/// `search`: the pre-endgame solved, then the endgame.
-fn later_searches(kind: AnalysisKind, search: &crate::state::TurnSearch) -> Option<String> {
-    let peg_max = search.peg_max_bag.min(crate::game_analysis::PEG_MAX_BAG);
-    let endgame = format!(
-        "with the bag empty, it solves the endgame {}",
-        within(search.endgame_seconds)
-    );
-    let peg = match peg_max {
-        0 => None,
-        1 => Some(format!(
-            "with 1 tile in the bag, it solves the pre-endgame {}",
-            within(search.peg_seconds.max(1))
-        )),
-        most => Some(format!(
-            "with 1 to {most} tiles in the bag, it solves the pre-endgame {}",
-            within(search.peg_seconds.max(1))
-        )),
-    };
-    match (kind, peg) {
-        (AnalysisKind::Endgame, _) => None,
-        (AnalysisKind::Sim, Some(peg)) => Some(format!("Later: {peg}, and {endgame}.")),
-        _ => Some(format!("Later: {endgame}.")),
     }
 }
 
@@ -342,6 +305,14 @@ impl AppState {
         }
     }
 
+    /// Stops MAGPIE's search for its move: it plays the best play found so
+    /// far (Play now).
+    pub fn play_now(self) {
+        if let Some(handle) = self.magpie_search.peek().as_ref() {
+            handle.stop();
+        }
+    }
+
     /// Chooses MAGPIE's move off the panel and plays it.
     fn computer_turn(mut self, record: GameRecord, session: PlaySession) {
         let Some(engine) = self.engine() else { return };
@@ -380,6 +351,7 @@ impl AppState {
         match &mut request {
             AnalysisRequest::Endgame(params) => params.lines = 1,
             AnalysisRequest::Peg(params) => params.outcomes = Some(false),
+            AnalysisRequest::Sim(params) => params.heat_map = false,
             _ => {}
         }
         self.thinking.set(true);
@@ -394,7 +366,6 @@ impl AppState {
             // Nothing to infer from before the human's first move.
             infers: kind == AnalysisKind::Sim && settings.sim_infer && bag != Some(0) && at > 0,
             rlamc: kind == AnalysisKind::Sim && search.rlamc_at(bag_or_full),
-            later: later_searches(kind, &search),
             iterations: 0,
             depth: None,
             solved: None,
@@ -423,7 +394,8 @@ impl AppState {
             }
         });
         spawn_forever(async move {
-            let handle = engine.analyze(&record, at, &request);
+            let handle = std::rc::Rc::new(engine.analyze(&record, at, &request));
+            self.magpie_search.set(Some(handle.clone()));
             let events = handle.events();
             let mut best = None;
             while let Ok(event) = events.recv().await {
@@ -466,6 +438,14 @@ impl AppState {
             }
             self.thinking.set(false);
             self.magpie_thinking.set(None);
+            if self
+                .magpie_search
+                .peek()
+                .as_ref()
+                .is_some_and(|each| std::rc::Rc::ptr_eq(each, &handle))
+            {
+                self.magpie_search.set(None);
+            }
             // The human may have left the game while MAGPIE thought.
             let still_this_game =
                 self.session() == Some(session) && self.record.read().as_ref() == Some(&record);

@@ -8,6 +8,39 @@ use crate::state::{AnalysisKind, AppState};
 use dioxus::prelude::*;
 use magpie_client::types::HeatMap;
 
+/// How many of a finished sim's plays, best first, Analyze game keeps heat
+/// maps for, and of how many turns, the latest kept.
+pub const KEPT_HEAT_PLAYS: usize = 10;
+const KEPT_HEAT_TURNS: usize = 48;
+
+/// Heat maps of sims Analyze game finished, by the turn's analysis key and
+/// the play: the engine keeps only its last sim's, so stepping back to a
+/// turn shows them from here.
+#[derive(Clone, Debug, Default)]
+pub struct HeatCache {
+    order: std::collections::VecDeque<String>,
+    maps: std::collections::HashMap<String, std::collections::HashMap<String, HeatMap>>,
+}
+
+impl HeatCache {
+    /// Keeps a turn's heat maps, forgetting the oldest turn's past
+    /// `KEPT_HEAT_TURNS`.
+    pub fn keep(&mut self, key: String, maps: std::collections::HashMap<String, HeatMap>) {
+        self.order.retain(|each| *each != key);
+        self.order.push_back(key.clone());
+        self.maps.insert(key, maps);
+        while self.order.len() > KEPT_HEAT_TURNS {
+            if let Some(oldest) = self.order.pop_front() {
+                self.maps.remove(&oldest);
+            }
+        }
+    }
+
+    pub fn get(&self, key: &str, play: &str) -> Option<&HeatMap> {
+        self.maps.get(key)?.get(play)
+    }
+}
+
 /// Which of a play's heat maps the board shows: the ply after the play (0,
 /// the reply) and whether it counts only bingos.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,19 +81,27 @@ pub fn heat_levels(map: &HeatMap, view: HeatView) -> Option<Vec<Heat>> {
 pub const HEAT_FLOOR: f64 = 0.04;
 
 /// The sim play whose heat map the board would show: the play selected,
-/// in a sim, the engine's last, that kept heat maps.
-fn wanted_play(state: &AppState) -> Option<String> {
+/// in a sim that kept heat maps, the engine's last (fetched from it) or
+/// one Analyze game finished (from `AppState::heat_cache`).
+fn wanted_play(state: &AppState) -> Option<(String, Option<HeatMap>)> {
     if !state.settings.read().show_heat_map || state.sim.read().kind != AnalysisKind::Sim {
         return None;
     }
     let choice = state.selected_choice()?;
     choice.win_pct?;
-    let source = state.heat_source.read().clone()?;
     let here = state.analysis_key(&crate::review::slot(
         AnalysisKind::Sim,
         &state.settings.read(),
     ))?;
-    (source == here).then_some(choice.mv.ucgi)
+    if state.heat_source.read().as_deref() == Some(here.as_str()) {
+        return Some((choice.mv.ucgi, None));
+    }
+    let kept = state
+        .heat_cache
+        .read()
+        .get(&here, &choice.mv.ucgi)
+        .cloned()?;
+    Some((choice.mv.ucgi, Some(kept)))
 }
 
 /// Keeps `AppState::heat_map` the selected sim play's, fetched again as the
@@ -78,12 +119,16 @@ pub fn HeatMapFetcher() -> Element {
         let engine = state.engine.peek().clone();
         let mut heat_map = state.heat_map;
         async move {
-            let Some((play, ..)) = wanted else {
+            let Some(((play, kept), ..)) = wanted else {
                 if heat_map.peek().is_some() {
                     heat_map.set(None);
                 }
                 return;
             };
+            if let Some(kept) = kept {
+                heat_map.set(Some((play, kept)));
+                return;
+            }
             let Some(engine) = engine else { return };
             let map = engine.heat_map(&play).await.ok().flatten();
             heat_map.set(map.map(|map| (play, map)));

@@ -708,6 +708,431 @@ table.summary-table td.state.failed {
   white-space: normal;
 }
 
+/* One player's report (components/player_report.rs): their totals, the
+   games that open to their turns and each turn to its board and plays,
+   then their biggest mistakes and brilliancies side by side. */
+.report-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.report-empty {
+  margin-top: 16px;
+}
+
+.report-figs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  margin-top: 16px;
+  border-top: 2px solid var(--border-strong);
+  border-bottom: 1px solid var(--border);
+}
+
+.report-fig {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px 12px;
+  border-left: 1px solid var(--border);
+}
+
+.report-fig:first-child {
+  border-left: none;
+}
+
+.report-fig-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.report-fig b {
+  font-size: 24px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-fig small {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.report-hint {
+  margin: -4px 0 10px;
+  font-size: 12px;
+}
+
+.report-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.report-bar .segmented button {
+  min-height: 26px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.report-bar > button {
+  min-height: 32px;
+}
+
+.report-count {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+table.report-table th.caret-cell,
+table.report-table td.caret-cell,
+table.report-turns .caret-cell {
+  width: 28px;
+  padding-right: 0;
+}
+
+.report-caret {
+  min-height: 22px;
+  width: 22px;
+  padding: 0;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+table.report-table tr.report-game,
+table.report-turns tr.report-turn {
+  cursor: pointer;
+}
+
+table.report-table tr.report-game:hover > td,
+table.report-turns tr.report-turn:hover > td {
+  background: var(--panel-hover);
+}
+
+table.report-table tr.report-game.open > td {
+  background: var(--panel);
+  border-bottom-color: transparent;
+}
+
+table.report-table tr.report-nest > td {
+  padding: 0 0 12px 28px;
+  background: var(--panel);
+  white-space: normal;
+}
+
+table.report-turns {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  border-left: 2px solid var(--border-strong);
+}
+
+table.report-turns th,
+table.report-turns td {
+  padding: 4px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+table.report-turns th {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+table.report-turns .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+table.report-turns tr.report-turn.open > td {
+  background: var(--selected);
+}
+
+table.report-turns tr.report-detail > td {
+  padding: 0;
+  background: var(--bg-raised);
+  white-space: normal;
+}
+
+table.report-table tr.report-pending td {
+  color: var(--muted);
+}
+
+.report-turn-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 12px;
+  cursor: default;
+}
+
+.report-board-box {
+  flex: none;
+}
+
+.report-board {
+  display: grid;
+  grid-template-columns: repeat(var(--dim), 18px);
+  grid-auto-rows: 18px;
+  gap: 1px;
+  padding: 2px;
+  background: var(--border);
+  border-radius: 4px;
+}
+
+.rb-sq {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--square);
+  font-family: var(--tile-font);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  border-radius: 2px;
+}
+
+.rb-sq.tw { background: var(--tw); }
+.rb-sq.dw { background: var(--dw); }
+.rb-sq.tl { background: var(--tl); }
+.rb-sq.dl { background: var(--dl); }
+
+.rb-sq.tile {
+  background: var(--tile);
+  color: var(--tile-text);
+}
+
+.rb-sq.played {
+  background: var(--tile-last);
+}
+
+.rb-sq.played.isbest,
+.rb-sq.ghost {
+  box-shadow: inset 0 0 0 2px var(--win);
+}
+
+.rb-sq.ghost {
+  color: var(--win);
+}
+
+.rb-sq em {
+  position: absolute;
+  right: 1px;
+  top: 0;
+  font-size: 7px;
+  font-style: normal;
+  color: #2a7a3f;
+}
+
+.report-board-key {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.report-board-key span {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.report-board-key .key-played {
+  background: var(--tile-last);
+}
+
+.report-board-key .key-best {
+  margin-left: 8px;
+  box-shadow: inset 0 0 0 2px var(--win);
+}
+
+.report-no-board {
+  width: 200px;
+  margin: 0;
+}
+
+.report-turn-info {
+  flex: 1 1 360px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-moves {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 2px 12px;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.report-moves .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-losses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.report-losses b {
+  font-size: 15px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+table.report-plays {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+table.report-plays th,
+table.report-plays td {
+  padding: 3px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+table.report-plays th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+table.report-plays .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+table.report-plays tr.best td:first-child {
+  box-shadow: inset 2px 0 0 var(--win);
+}
+
+table.report-plays tr.played td {
+  background: color-mix(in srgb, var(--tile-last) 14%, transparent);
+}
+
+table.report-plays tr.played td:first-child {
+  box-shadow: inset 2px 0 0 var(--tile-last);
+}
+
+.report-played-tag {
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--tile-last);
+  color: var(--tile-text);
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.report-detail-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.report-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+  gap: 0 32px;
+  align-items: start;
+}
+
+.report-pair .report-hint {
+  min-height: 2.8em;
+}
+
+.report-list-head,
+.report-list button {
+  display: grid;
+  grid-template-columns: 18px 24px minmax(0, 1fr) minmax(0, 1fr) 58px 50px;
+  gap: 8px;
+  align-items: center;
+}
+
+.report-list-head {
+  padding: 0 4px 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 2px solid var(--border-strong);
+}
+
+.report-list-head .number,
+.report-list .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.report-list li {
+  border-bottom: 1px solid var(--border);
+}
+
+.report-list button {
+  width: 100%;
+  min-height: 40px;
+  padding: 4px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  font-size: 12.5px;
+}
+
+.report-list button:hover {
+  background: var(--panel-hover);
+}
+
+.report-list-play {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.report-list-play .small {
+  font-size: 11px;
+}
+
+.report-list-alt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-list-label {
+  display: none;
+}
+
+.report-none {
+  margin: 0;
+  padding: 10px 4px;
+  border-top: 2px solid var(--border-strong);
+}
+
 .folder-path {
   display: flex;
   gap: 8px;
@@ -3087,11 +3512,6 @@ table.history.with-marks td.move-cell {
   justify-content: flex-end;
 }
 
-.move-line > .missed-bingo-mark {
-  flex: none;
-  align-self: center;
-}
-
 /* A phony listed as challenged off, after its play in Moves and Sim. */
 .off-chip {
   margin-left: 6px;
@@ -3560,8 +3980,8 @@ body.tile-dragging * {
   margin: 8px 0;
 }
 
-/* Each draw on one line, its line's moves in columns across the draws,
-   under short headings: the draw, S(pread), W(eight), Line. */
+/* Each draw on one line, under short headings: the draw, S(pread),
+   W(eight); a draw clicked opens its line under it, a move a row. */
 .peg-outcomes th {
   position: static;
   box-shadow: none;
@@ -3582,6 +4002,19 @@ body.tile-dragging * {
 
 .peg-outcomes .num {
   text-align: right;
+}
+
+.peg-outcomes tr.draw-row {
+  cursor: pointer;
+}
+
+.peg-outcomes tr.draw-row:hover,
+.peg-outcomes tr.draw-row.open {
+  background: var(--panel-hover);
+}
+
+.peg-outcomes tr.line-end-row td {
+  padding-left: 14px;
 }
 
 .peg-outcomes-bar {
@@ -4226,21 +4659,6 @@ button.danger {
 .grade-medium { background: #df7a24; }
 .grade-large { background: #cf3b3b; }
 
-/* A missed bingo (the best move a bingo, none played): a chip of its own
-   after the move's grade. */
-.missed-bingo-mark {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 3px;
-  border-radius: 4px;
-  background: #8a4fd0;
-  color: #ffffff;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 14px;
-  letter-spacing: 0.02em;
-}
-
 .turn-mark {
   flex: 0 0 auto;
   align-self: center;
@@ -4335,9 +4753,13 @@ table.analysis-stats .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+table.analysis-stats thead th:first-child,
+table.analysis-stats tbody th {
+  width: 1%;
+}
 table.analysis-stats thead th.analysis-name {
   max-width: 0;
-  width: 100%;
+  width: 50%;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 600;
@@ -4348,10 +4770,25 @@ table.analysis-stats thead th.analysis-name.owner-text-0 {
 table.analysis-stats thead th.analysis-name.owner-text-1 {
   color: var(--owner-1);
 }
-.analysis-block + .analysis-block {
-  margin-top: 6px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border);
+/* A mean a turn, indented under its total and smaller. */
+table.history tfoot table.analysis-stats tr.per-turn th {
+  padding-left: 8px;
+  font-size: 10px;
+}
+table.history tfoot table.analysis-stats tr.per-turn td {
+  font-size: 10px;
+  color: var(--muted);
+}
+table.history tfoot table.analysis-stats tr.analysis-open td {
+  padding-top: 3px;
+}
+.not-analyzed {
+  font-size: 10px;
+}
+table.analysis-stats .analysis-more {
+  margin: 0;
+  padding: 0;
+  white-space: nowrap;
 }
 .analysis-more {
   margin-top: 2px;
@@ -5175,10 +5612,15 @@ textarea.open-text {
 
 .magpie-time {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   font-size: 12px;
   color: var(--muted);
+}
+.magpie-play-now {
+  margin-left: auto;
+  color: var(--text);
 }
 
 .magpie-thinking p {

@@ -75,16 +75,6 @@ pub struct RunGame {
     pub seconds: Option<f64>,
 }
 
-impl RunGame {
-    /// What names it among the run's games.
-    pub fn key(&self) -> String {
-        match (self.open, self.tab) {
-            (true, Some(tab)) => format!("tab-{tab}"),
-            _ => self.path.clone(),
-        }
-    }
-}
-
 /// A folder's run, shown by its Summary tab.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FolderRun {

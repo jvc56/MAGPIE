@@ -83,6 +83,18 @@ pub struct PhonyCommit {
     pub listing: Option<PhonyListing>,
 }
 
+/// The engine's warnings on a move committed, but for its lines saying
+/// which phonies the move forms.
+fn without_phony_warnings(warning: &str) -> String {
+    warning
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("Invalid words formed by "))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
 /// Where a phony goes in the Moves tab's list: at `rank` when it stays,
 /// and when it is challenged off, at `off_rank`, below the pass it acts
 /// as, with the pass's equity and leave.
@@ -834,7 +846,7 @@ impl TurnSearch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 15;
+pub const SETTINGS_VERSION: u32 = 16;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -953,6 +965,12 @@ impl Settings {
             if self.sim_rlamc {
                 self.sim_rlamc_when = crate::game_analysis::AnalysisRlamc::Always;
             }
+        }
+        // The heat map shows by default, Analyze game's sims' too, and
+        // keeps its heat maps.
+        if self.version < 16 {
+            self.show_heat_map = true;
+            self.sim_heat_map = true;
         }
         self.version = SETTINGS_VERSION;
         self
@@ -1131,7 +1149,7 @@ impl Default for Settings {
             sim_infer: true,
             sim_time_includes_inference: false,
             sim_heat_map: true,
-            show_heat_map: false,
+            show_heat_map: true,
             heat_ply: 1,
             heat_bingos: false,
             sim_finish: true,
@@ -1733,6 +1751,9 @@ pub struct AppState {
     pub thinking: Signal<bool>,
     /// What MAGPIE's search for its move is doing, while it runs.
     pub magpie_thinking: Signal<Option<crate::play::Thinking>>,
+    /// MAGPIE's search for its move, while it runs: Play now stops it, and
+    /// MAGPIE plays the best play it has found.
+    pub magpie_search: Signal<Option<Rc<AnalysisHandle>>>,
     /// Whether this looks like a phone (the page says, D28).
     pub phone: Signal<bool>,
     /// Whether the running analysis was paused because the tab was hidden.
@@ -1842,6 +1863,8 @@ pub struct AppState {
     /// sim the engine's heat maps are for.
     pub heat_map: Signal<Option<(String, magpie_client::types::HeatMap)>>,
     pub heat_source: Signal<Option<String>>,
+    /// Heat maps of the sims Analyze game finished.
+    pub heat_cache: Signal<crate::heat_map::HeatCache>,
     /// Whether a word list is being imported as a lexicon (lexicons.rs).
     pub lexicon_import: Signal<bool>,
     /// The position being edited, if any (editor.rs).
@@ -1917,6 +1940,7 @@ impl AppState {
             play: Signal::new(None),
             thinking: Signal::new(false),
             magpie_thinking: Signal::new(None),
+            magpie_search: Signal::new(None),
             phone: Signal::new(false),
             paused_for_hidden: Signal::new(false),
             inference: Signal::new(None),
@@ -1944,6 +1968,7 @@ impl AppState {
             infer_sort: Signal::new((crate::components::choices::InferSort::Kept, true)),
             heat_map: Signal::new(None),
             heat_source: Signal::new(None),
+            heat_cache: Signal::new(Default::default()),
             lexicon_import: Signal::new(false),
             start_owners: Signal::new(None),
             annotation: Signal::new(Default::default()),
@@ -2295,7 +2320,17 @@ impl AppState {
                         self.after_live_turn();
                         return;
                     }
-                    self.set_record(record, saved.cursor);
+                    self.set_record(record.clone(), saved.cursor);
+                    // Its file, unchanged since, makes it saved, and the
+                    // report beside it grades its history.
+                    if let Some(path) = saved.saved_path {
+                        if crate::platform::read_file(&path).as_deref() == Some(record.gcg.as_str())
+                        {
+                            self.saved_game.set(Some(record));
+                        }
+                        self.saved_path.set(Some(path));
+                        self.load_report_grades();
+                    }
                 }
                 Err(_) => {
                     self.busy.set(false);
@@ -3557,8 +3592,12 @@ impl AppState {
             }
             match result {
                 Ok(update) => {
-                    if !update.warning.trim().is_empty() {
-                        self.warn(update.warning.trim());
+                    // A phony committed was asked about when it was typed
+                    // (the Phony dialog): the engine's word about it isn't
+                    // news.
+                    let warning = without_phony_warnings(&update.warning);
+                    if !warning.is_empty() {
+                        self.warn(warning);
                     }
                     self.put_right(crate::toasts::ToastTag::TypedMove);
                     let end = update.record.event_count();
@@ -3939,6 +3978,18 @@ pub fn with_player_name(mut record: GameRecord, player: usize, name: &str) -> Ga
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_committed_phonys_invalid_words_are_not_warned_of_again() {
+        assert_eq!(
+            without_phony_warnings("Invalid words formed by 8D QZ: QZ\n"),
+            ""
+        );
+        assert_eq!(
+            without_phony_warnings("Invalid words formed by 8D QZ: QZ\nThe bag is low\n"),
+            "The bag is low"
+        );
+    }
 
     #[test]
     fn a_rack_sorts_as_the_setting_says() {

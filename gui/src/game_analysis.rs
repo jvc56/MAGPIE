@@ -154,6 +154,7 @@ pub(crate) fn search_request(
             played,
             adjustments,
             time_limit_includes_inference: settings.sim_time_includes_inference,
+            heat_map: settings.sim_heat_map,
             options: settings.engine_options(AnalysisKind::Sim),
             ..SimParams::default()
         }),
@@ -836,7 +837,9 @@ impl AppState {
                             self.show_tab(EngineTab::of(turn.kind));
                             followed = Some(at);
                         }
-                        self.heat_source.set(None);
+                        // The engine's heat maps are this turn's sim's now.
+                        let keeps_heat = matches!(&turn.request, AnalysisRequest::Sim(params) if params.heat_map);
+                        self.heat_source.set(keeps_heat.then(|| turn.key.clone()));
                         let handle = std::rc::Rc::new(engine.analyze(record, at, &turn.request));
                         self.review_handle.set(Some(std::rc::Rc::clone(&handle)));
                         let result = self
@@ -845,6 +848,25 @@ impl AppState {
                         self.review_handle.set(None);
                         match result {
                             Some((choices, status, inference)) if !choices.is_empty() => {
+                                // Its best plays' heat maps, kept for stepping
+                                // back to the turn once the engine moves on.
+                                if keeps_heat {
+                                    let mut maps = std::collections::HashMap::new();
+                                    for choice in choices
+                                        .iter()
+                                        .filter(|choice| choice.win_pct.is_some())
+                                        .take(crate::heat_map::KEPT_HEAT_PLAYS)
+                                    {
+                                        if let Ok(Some(map)) =
+                                            engine.heat_map(&choice.mv.ucgi).await
+                                        {
+                                            maps.insert(choice.mv.ucgi.clone(), map);
+                                        }
+                                    }
+                                    if !maps.is_empty() {
+                                        self.heat_cache.write().keep(turn.key.clone(), maps);
+                                    }
+                                }
                                 // A sim's inference is kept with it, for the
                                 // Infer tab to show rather than infer again.
                                 let analysis = SavedAnalysis {

@@ -656,6 +656,10 @@ pub fn BonusPill(
 #[component]
 pub fn LostTurnChip(
     lost: bool,
+    /// On the challenger's pass, the turn they lost, rather than on the
+    /// play they challenged.
+    #[props(default)]
+    on_pass: bool,
     #[props(default)] shown: bool,
     #[props(default)] disabled: bool,
     onchange: EventHandler<bool>,
@@ -665,7 +669,9 @@ pub fn LostTurnChip(
         (false, true) => "bonus-add lost-turn shown",
         (false, false) => "bonus-add lost-turn",
     };
-    let title = if lost {
+    let title = if on_pass {
+        "Lost this turn challenging the play before it, which stood (double challenge): click to unmark it"
+    } else if lost {
         "The other player challenged this play and lost their turn (double challenge): click to unmark it"
     } else {
         "The other player challenged this play and it stood: they lose their turn (double challenge)"

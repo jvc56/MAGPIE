@@ -4,7 +4,7 @@
 //! are as the games write them (S2).
 
 use crate::folder_run::{FolderRun, RunGameState};
-use crate::game_tabs::{TabId, TabKind};
+use crate::game_tabs::TabKind;
 use crate::report::{AnalysisReport, ReportTurn};
 use crate::state::AppState;
 use dioxus::prelude::*;
@@ -14,18 +14,20 @@ const BIGGEST_MISTAKES: usize = 12;
 
 /// One player's part of one game.
 #[derive(Clone, Debug, PartialEq)]
-struct PlayerGame {
-    game: usize,
-    name: String,
-    turns: usize,
-    wpl: f64,
-    eql: f64,
-    aeql: f64,
-    small: usize,
-    medium: usize,
-    large: usize,
-    mi: f64,
-    missed_bingos: usize,
+pub(crate) struct PlayerGame {
+    pub game: usize,
+    /// Their seat in the game.
+    pub seat: usize,
+    pub name: String,
+    pub turns: usize,
+    pub wpl: f64,
+    pub eql: f64,
+    pub aeql: f64,
+    pub small: usize,
+    pub medium: usize,
+    pub large: usize,
+    pub mi: f64,
+    pub missed_bingos: usize,
 }
 
 /// A player's totals over the run.
@@ -54,34 +56,14 @@ impl PlayerTotals {
     fn per_game(&self, part: impl Fn(&PlayerGame) -> f64) -> f64 {
         self.sum(part) / self.games.len().max(1) as f64
     }
-
-    /// `part` a turn, or a game, as `per` asks.
-    fn per(&self, per: Per, part: impl Fn(&PlayerGame) -> f64) -> f64 {
-        match per {
-            Per::Turn => self.per_turn(part),
-            Per::Game => self.per_game(part),
-        }
-    }
-}
-
-/// What the Players table's losses are averaged over.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Per {
-    Turn,
-    Game,
-}
-
-impl Per {
-    fn name(self) -> &'static str {
-        match self {
-            Per::Turn => "turn",
-            Per::Game => "game",
-        }
-    }
 }
 
 /// Each analyzed player's part of game `game`, from its report.
-fn player_games(game: usize, players: &[String; 2], report: &AnalysisReport) -> Vec<PlayerGame> {
+pub(crate) fn player_games(
+    game: usize,
+    players: &[String; 2],
+    report: &AnalysisReport,
+) -> Vec<PlayerGame> {
     report
         .totals
         .iter()
@@ -99,6 +81,7 @@ fn player_games(game: usize, players: &[String; 2], report: &AnalysisReport) -> 
             };
             PlayerGame {
                 game,
+                seat: totals.player,
                 name,
                 turns: totals.turns,
                 wpl: totals.wpl,
@@ -204,7 +187,7 @@ fn biggest_mistakes(run: &FolderRun) -> Vec<Mistake> {
 }
 
 /// A game's state, as its row says it.
-fn state_text(state: &RunGameState) -> String {
+pub(crate) fn state_text(state: &RunGameState) -> String {
     match state {
         RunGameState::Waiting => "Waiting".into(),
         RunGameState::Running => "Analyzing…".into(),
@@ -333,10 +316,13 @@ pub fn shown_run(state: &AppState) -> Option<crate::game_tabs::RunId> {
     }
 }
 
-/// The Summary tab shown, over the panels.
+/// The Summary tab shown, over the panels: one player's report (one the
+/// run analyzed, or the one picked when it analyzed both players of each
+/// game).
 #[component]
 pub fn SummaryView() -> Element {
     let state = use_context::<AppState>();
+    let mut picked = use_signal(|| None::<String>);
     let Some(run_id) = shown_run(&state) else {
         return rsx! {};
     };
@@ -390,17 +376,27 @@ pub fn SummaryView() -> Element {
             None => format!("All {total} games done."),
         }
     };
-    let mut per = use_signal(|| Per::Turn);
-    let per_now = *per.read();
-    let per_name = per_now.name();
-    let whose = run.player.clone().map_or_else(
-        || "both players of each game".to_string(),
+    // One player at a time: the run's, or the one picked (most games
+    // first) when it analyzed both players of each game.
+    let names: Vec<String> = players_totals(&run)
+        .into_iter()
+        .map(|player| player.name)
+        .collect();
+    let player = run.player.clone().or_else(|| {
+        picked
+            .read()
+            .clone()
+            .filter(|name| names.contains(name))
+            .or_else(|| names.first().cloned())
+    });
+    let mut scoped = run.clone();
+    scoped.player = player.clone();
+    let whose = player.clone().map_or_else(
+        || "No player's games analyzed yet".to_string(),
         |name| format!("{name}'s moves"),
     );
-    let players = players_totals(&run);
-    let mistakes = biggest_mistakes(&run);
-    let text = summary_text(&run);
-    let csv = summary_csv(&run);
+    let text = summary_text(&scoped);
+    let csv = summary_csv(&scoped);
     rsx! {
         main { class: "summary-view", "aria-label": "Summary of {folder}",
             header { class: "summary-head",
@@ -411,6 +407,23 @@ pub fn SummaryView() -> Element {
                     }
                 }
                 div { class: "summary-actions",
+                    if run.player.is_none() && names.len() > 1 {
+                        label { class: "report-player",
+                            span { class: "muted", "Player" }
+                            select {
+                                "aria-label": "Whose report",
+                                onchange: move |event| picked.set(Some(event.value())),
+                                for name in names.iter().cloned() {
+                                    option {
+                                        key: "{name}",
+                                        value: "{name}",
+                                        selected: player.as_deref() == Some(name.as_str()),
+                                        "{name}"
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if run.running && !run.stopped {
                         button { onclick: move |_| state.stop_folder_run(run_id), "Stop" }
                     }
@@ -427,7 +440,7 @@ pub fn SummaryView() -> Element {
                         "Copy as text"
                     }
                     button {
-                        title: "Copy a row for each player of each game, as CSV",
+                        title: "Copy a row for each of the player's games, as CSV",
                         onclick: move |_| {
                             let csv = csv.clone();
                             async move {
@@ -440,211 +453,13 @@ pub fn SummaryView() -> Element {
                     }
                 }
             }
-            if total > 0 {
+            if total > 1 {
                 progress { class: "summary-progress", max: "{total}", value: "{finished}" }
             }
-            section { class: "summary-section",
-                div { class: "summary-section-head",
-                    h3 { "Players" }
-                    div { class: "segmented", role: "group", "aria-label": "Losses averaged over",
-                        for (choice, label, about) in [
-                            (Per::Turn, "Per turn", "Each loss averaged over the player's turns"),
-                            (Per::Game, "Per game", "Each loss and mistake count averaged over the player's games"),
-                        ] {
-                            button {
-                                key: "{label}",
-                                r#type: "button",
-                                class: if per_now == choice { "active" } else { "" },
-                                "aria-pressed": per_now == choice,
-                                title: "{about}",
-                                onclick: move |_| per.set(choice),
-                                "{label}"
-                            }
-                        }
-                    }
-                }
-                if players.is_empty() {
-                    p { class: "muted", "No game is analyzed yet." }
-                } else {
-                    table { class: "summary-table",
-                        thead {
-                            tr {
-                                th { "Player" }
-                                th { class: "number", "Games" }
-                                th { class: "number", "Turns" }
-                                th { class: "number", "W% lost / {per_name}" }
-                                th { class: "number", "Eq lost / {per_name}" }
-                                th { class: "number", "Adj eq lost / {per_name}" }
-                                th { class: "number", title: "Small, medium and large mistakes", if per_now == Per::Game { "Mistakes / game" } else { "Mistakes" } }
-                                th { class: "number", title: "Mistake index per game", "MI / game" }
-                                th { class: "number", title: "Turns where the best move was a bingo and no bingo was played", if per_now == Per::Game { "Missed bingos / game" } else { "Missed bingos" } }
-                            }
-                        }
-                        tbody {
-                            for player in players {
-                                {
-                                    let games = player.games.len();
-                                    let mistakes = match per_now {
-                                        Per::Turn => format!(
-                                            "{}/{}/{}",
-                                            player.sum(|game| game.small as f64),
-                                            player.sum(|game| game.medium as f64),
-                                            player.sum(|game| game.large as f64)
-                                        ),
-                                        Per::Game => format!(
-                                            "{:.1}/{:.1}/{:.1}",
-                                            player.per_game(|game| game.small as f64),
-                                            player.per_game(|game| game.medium as f64),
-                                            player.per_game(|game| game.large as f64)
-                                        ),
-                                    };
-                                    let mi = player.per_game(|game| game.mi);
-                                    let missed = match per_now {
-                                        Per::Turn => format!("{}", player.sum(|game| game.missed_bingos as f64)),
-                                        Per::Game => format!("{:.1}", player.per_game(|game| game.missed_bingos as f64)),
-                                    };
-                                    let wpl = player.per(per_now, |game| game.wpl);
-                                    let eql = player.per(per_now, |game| game.eql);
-                                    let aeql = player.per(per_now, |game| game.aeql);
-                                    rsx! {
-                                        tr { key: "{player.name}",
-                                            td { "{player.name}" }
-                                            td { class: "number", "{games}" }
-                                            td { class: "number", "{player.turns()}" }
-                                            td { class: "number", "{wpl:.2}" }
-                                            td { class: "number", "{eql:.2}" }
-                                            td { class: "number", "{aeql:.2}" }
-                                            td { class: "number", "{mistakes}" }
-                                            td { class: "number", "{mi:.2}" }
-                                            td { class: "number", "{missed}" }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            section { class: "summary-section",
-                h3 { "Games" }
-                table { class: "summary-table games",
-                    thead {
-                        tr {
-                            th { class: "number", "#" }
-                            th { "Game" }
-                            th { "Players" }
-                            th { class: "number", "W% lost" }
-                            th { class: "number", "Mistakes" }
-                            th { "State" }
-                            th { class: "number", title: "How long this run took to analyze the game", "Time" }
-                        }
-                    }
-                    tbody {
-                        for (index, game) in run.games.iter().enumerate() {
-                            {
-                                let parts = game
-                                    .report
-                                    .as_ref()
-                                    .map(|report| player_games(index, &game.players, report))
-                                    .unwrap_or_default();
-                                let players = if game.players[0].is_empty() {
-                                    String::new()
-                                } else {
-                                    format!("{} – {}", game.players[0], game.players[1])
-                                };
-                                let lost: Vec<String> = parts.iter().map(|part| format!("{:.1}", part.wpl)).collect();
-                                let mistakes: Vec<String> = parts
-                                    .iter()
-                                    .map(|part| format!("{}/{}/{}", part.small, part.medium, part.large))
-                                    .collect();
-                                let tab: Option<TabId> = game.tab;
-                                let state_class = match game.state {
-                                    RunGameState::Running => "state running",
-                                    RunGameState::Failed(_) => "state failed",
-                                    _ => "state",
-                                };
-                                rsx! {
-                                    tr {
-                                        key: "{game.key()}",
-                                        class: if tab.is_some() { "openable" } else { "" },
-                                        title: if tab.is_some() { "Open this game" } else { "" },
-                                        onclick: move |_| {
-                                            if let Some(tab) = tab {
-                                                state.open_run_game(tab, None);
-                                            }
-                                        },
-                                        td { class: "number", "{index + 1}" }
-                                        td { "{game.name}" }
-                                        td { "{players}" }
-                                        td { class: "number", "{lost.join(\" · \")}" }
-                                        td { class: "number", "{mistakes.join(\" · \")}" }
-                                        td { class: state_class, "{state_text(&game.state)}" }
-                                        td { class: "number muted",
-                                            {game.seconds.map(crate::folder_run::duration_text).unwrap_or_default()}
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if !mistakes.is_empty() {
-                section { class: "summary-section",
-                    h3 { "Biggest mistakes" }
-                    table { class: "summary-table mistakes",
-                        thead {
-                            tr {
-                                th { "Game" }
-                                th { class: "number", "Turn" }
-                                th { "Player" }
-                                th { "Played" }
-                                th { "Best" }
-                                th { class: "number", "W% lost" }
-                                th { class: "number", "Eq lost" }
-                            }
-                        }
-                        tbody {
-                            for mistake in mistakes {
-                                {
-                                    let game = &run.games[mistake.game];
-                                    let tab = game.tab;
-                                    let event = mistake.turn.event;
-                                    let engine_tab = crate::tabs::EngineTab::of(match mistake.turn.kind.as_str() {
-                                        "endgame" => crate::state::AnalysisKind::Endgame,
-                                        "peg" => crate::state::AnalysisKind::Peg,
-                                        _ => crate::state::AnalysisKind::Sim,
-                                    });
-                                    let grade = mistake.turn.grade().map(|grade| grade.grade);
-                                    let icon = grade.map(|grade| grade.icon()).unwrap_or_default();
-                                    let class = grade.map(|grade| grade.class()).unwrap_or_default();
-                                    rsx! {
-                                        tr {
-                                            key: "{game.key()}-{event}",
-                                            class: if tab.is_some() { "openable" } else { "" },
-                                            title: if tab.is_some() { "Open the game at this turn" } else { "" },
-                                            onclick: move |_| {
-                                                if let Some(tab) = tab {
-                                                    state.open_run_game(tab, Some((event, engine_tab)));
-                                                }
-                                            },
-                                            td { "{game.name}" }
-                                            td { class: "number", "{mistake.turn.turn}" }
-                                            td { "{mistake.name}" }
-                                            td {
-                                                span { class: "grade-mark {class}", "{icon}" }
-                                                " {mistake.turn.played.text}"
-                                            }
-                                            td { "{mistake.turn.best.text}" }
-                                            td { class: "number", "{mistake.turn.wpl:.1}" }
-                                            td { class: "number", "{mistake.turn.eql:.1}" }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            if let Some(player) = player {
+                crate::components::player_report::PlayerReport { key: "{run_id}-{player}", run: scoped, player }
+            } else {
+                p { class: "muted report-empty", "No game is analyzed yet." }
             }
         }
     }

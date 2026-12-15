@@ -247,31 +247,38 @@ pub fn HistoryPanel() -> Element {
                                                         span { class: "mono muted", "•••" }
                                                     } else {
                                                         // The grade goes in the gutter before the play;
-                                                        // a missed bingo after it, with the play's chips;
+                                                        // the play's chips after it;
                                                         // a phony challenged off has an ✕ after it.
                                                         if let Some(status) = shown_status(state, index) {
                                                             span { class: "turn-mark-slot",
                                                                 TurnMark { status }
                                                             }
                                                         }
-                                                        span { class: if passed { "mono lost-turn-text" } else { "mono" },
-                                                            title: if challenged_off { "Challenged off: an invalid play, taken back" } else { "" },
-                                                            "{description}"
+                                                        // A turn lost to a challenge is the challenger's:
+                                                        // its mark goes in their column, on the pass.
+                                                        if lost_here && double {
+                                                            LostTurnChip {
+                                                                lost: true,
+                                                                on_pass: true,
+                                                                shown: current,
+                                                                disabled: !can_edit,
+                                                                onchange: move |lose: bool| state.set_lost_turn(index - 1, lose),
+                                                            }
+                                                        } else {
+                                                            span { class: if passed { "mono lost-turn-text" } else { "mono" },
+                                                                title: if challenged_off { "Challenged off: an invalid play, taken back" } else { "" },
+                                                                "{description}"
+                                                            }
                                                         }
                                                         if challenged_off {
                                                             OffMark {}
                                                         }
-                                                        if let Some(TurnStatus::Graded(grade)) = state.turn_status(index).filter(|status| matches!(status, TurnStatus::Graded(grade) if grade.missed_bingo)) {
-                                                            span {
-                                                                class: "missed-bingo-mark",
-                                                                title: "Missed bingo: {grade.summary()}",
-                                                                "MB"
-                                                            }
-                                                        }
                                                         if !note.is_empty() {
                                                             NoteMark { seat, who: who.clone(), description: description.clone(), note: note.clone() }
                                                         }
-                                                        if double && (lost || (can_edit && can_lose)) {
+                                                        // Marking the challenger's lost turn, on the play
+                                                        // that stood; once marked, it shows on their pass.
+                                                        if double && !lost && can_edit && can_lose {
                                                             LostTurnChip {
                                                                 lost,
                                                                 shown: current,

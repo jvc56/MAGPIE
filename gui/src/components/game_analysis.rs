@@ -187,10 +187,11 @@ pub fn AnalysisBar() -> Element {
 }
 
 /// The history's foot, once Analyze game graded a turn of the game (or a
-/// report of it did): under each player's column a small table of the
-/// mistake index (when mistakes are sized), and the win % and adjusted
-/// equity their moves lost (analyze.c's WPL and AEqL), in all and a turn;
-/// and a link to their full analysis of the game, in a Summary tab.
+/// report of it did): a table across both columns, a label column and the
+/// players side by side, of the mistake index (when mistakes are sized),
+/// and the win % and adjusted equity their moves lost (analyze.c's WPL and
+/// AEqL), in all and a turn; under each player's, a link to their full
+/// analysis of the game, in a Summary tab.
 #[component]
 pub fn AnalysisFoot() -> Element {
     let state = use_context::<AppState>();
@@ -238,62 +239,111 @@ pub fn AnalysisFoot() -> Element {
         .as_ref()
         .map(|record| record.players.clone())
         .unwrap_or_default();
-    // The players with graded turns, each a block of their own across both
-    // columns, which one column is too narrow for.
-    let shown: Vec<usize> = (0..2)
-        .filter(|seat| turns.iter().any(|turn| turn.player == *seat))
+    // Each player's summary, none for a player not analyzed.
+    let summaries: Vec<Option<PlayerSummary>> = (0..2)
+        .map(|seat| {
+            let mine: Vec<&GradedTurn> = turns.iter().filter(|turn| turn.player == seat).collect();
+            (!mine.is_empty()).then(|| player_summary(&mine, sized))
+        })
         .collect();
+    // The table's rows: a label, whether it is a mean a turn (indented
+    // under its total), what it says on hover, and each player's value.
+    let mut rows: Vec<(&'static str, bool, &'static str, [Option<String>; 2])> = Vec::new();
+    let each = |value: &dyn Fn(&PlayerSummary) -> Option<String>| -> [Option<String>; 2] {
+        [0, 1].map(|seat| summaries[seat].as_ref().and_then(value))
+    };
+    if sized {
+        rows.push((
+            "MI",
+            false,
+            "Mistake index: 0.2 a small mistake, 0.5 a medium one, 1 a large one",
+            each(&|summary| summary.mistake_index.map(|index| format!("{index:.1}"))),
+        ));
+    }
+    let adjusted_about = "Adjusted equity lost: equity lost, or where the move kept more equity than the best but less win %, the win % lost at 2.26 points a percent";
+    rows.push((
+        "W% lost",
+        false,
+        "Win % lost, over the game",
+        each(&|summary| summary.win_lost.map(|loss| format!("{:.1}", loss.total))),
+    ));
+    rows.push((
+        "per turn",
+        true,
+        "Win % lost a turn",
+        each(&|summary| summary.win_lost.map(|loss| format!("{:.2}", loss.mean()))),
+    ));
+    rows.push((
+        "Adj eq lost",
+        false,
+        adjusted_about,
+        each(&|summary| {
+            summary
+                .adjusted_lost
+                .map(|loss| format!("{:.1}", loss.total))
+        }),
+    ));
+    rows.push((
+        "per turn",
+        true,
+        "Adjusted equity lost a turn",
+        each(&|summary| {
+            summary
+                .adjusted_lost
+                .map(|loss| format!("{:.2}", loss.mean()))
+        }),
+    ));
+    let analyzed = [summaries[0].is_some(), summaries[1].is_some()];
     rsx! {
         tfoot { class: "analysis-foot",
             tr {
                 td { class: "turn muted small", title: "Analyze game's summary of each player's moves", "Σ" }
+                // One label column, and the players side by side.
                 td { colspan: "2", class: "analysis-player",
-                    for seat in shown {
-                        {
-                            let mine: Vec<&GradedTurn> = turns.iter().filter(|turn| turn.player == seat).collect();
-                            let summary = player_summary(&mine, sized);
-                            let name = names.get(seat).cloned().unwrap_or_default();
-                            let losses = [
-                                ("W% lost", "Win % lost", summary.win_lost),
-                                ("Adj Eq lost", "Adjusted equity lost: equity lost, or where the move kept more equity than the best but less win %, the win % lost at 2.26 points a percent", summary.adjusted_lost),
-                            ];
-                            rsx! {
-                                div { key: "{seat}", class: "analysis-block",
-                                    table { class: "analysis-stats",
-                                        thead {
-                                            tr {
-                                                th { class: "owner-text-{seat} analysis-name", title: "{name}", "{name}" }
-                                                th { class: "num", "Total" }
-                                                th { class: "num", "Per turn" }
-                                            }
-                                        }
-                                        tbody {
-                                            if let Some(index) = summary.mistake_index {
-                                                tr { title: "Mistake index: 0.2 a small mistake, 0.5 a medium one, 1 a large one",
-                                                    th { "MI" }
-                                                    td { class: "num", "{index:.1}" }
-                                                    td {}
-                                                }
-                                            }
-                                            for (label, about, loss) in losses {
-                                                if let Some(loss) = loss {
-                                                    tr {
-                                                        key: "{label}",
-                                                        title: "{about}: {loss.total:.1} in all over {loss.turns} turns, {loss.mean():.2} per turn",
-                                                        th { "{label}" }
-                                                        td { class: "num", "{loss.total:.1}" }
-                                                        td { class: "num", "{loss.mean():.2}" }
-                                                    }
-                                                }
+                    table { class: "analysis-stats",
+                        thead {
+                            tr {
+                                th {}
+                                for seat in 0..2 {
+                                    th {
+                                        key: "{seat}",
+                                        class: if analyzed[seat] { "num analysis-name owner-text-{seat}" } else { "num analysis-name muted" },
+                                        title: if analyzed[seat] { "{names.get(seat).cloned().unwrap_or_default()}" } else { "{names.get(seat).cloned().unwrap_or_default()}: not analyzed" },
+                                        "{names.get(seat).cloned().unwrap_or_default()}"
+                                    }
+                                }
+                            }
+                        }
+                        tbody {
+                            for (index, (label, per_turn, about, values)) in rows.into_iter().enumerate() {
+                                tr { key: "{index}", class: if per_turn { "per-turn" } else { "" }, title: "{about}",
+                                    th { "{label}" }
+                                    for seat in 0..2 {
+                                        td { key: "{seat}", class: "num",
+                                            match &values[seat] {
+                                                Some(value) => rsx! { "{value}" },
+                                                None if analyzed[seat] => rsx! { "—" },
+                                                None => rsx! {},
                                             }
                                         }
                                     }
-                                    button {
-                                        class: "link-button analysis-more",
-                                        r#type: "button",
-                                        title: "{name}'s analysis of the game in a Summary tab: their totals and their biggest mistakes, each a link to its turn",
-                                        onclick: move |_| state.open_game_summary(seat),
-                                        "Full analysis ›"
+                                }
+                            }
+                            tr { class: "analysis-open",
+                                th { "Full analysis" }
+                                for seat in 0..2 {
+                                    td { key: "{seat}", class: "num",
+                                        if analyzed[seat] {
+                                            button {
+                                                class: "link-button analysis-more",
+                                                r#type: "button",
+                                                title: "{names.get(seat).cloned().unwrap_or_default()}'s full analysis of the game, in a Summary tab: their totals and their biggest mistakes, each a link to its turn",
+                                                onclick: move |_| state.open_game_summary(seat),
+                                                "Open ›"
+                                            }
+                                        } else {
+                                            span { class: "muted not-analyzed", title: "Analyze game didn't analyze this player's moves", "—" }
+                                        }
                                     }
                                 }
                             }

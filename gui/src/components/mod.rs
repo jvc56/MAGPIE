@@ -7,6 +7,7 @@ pub mod game_tabs;
 pub mod history;
 pub mod lexicons;
 pub mod peg_outcomes;
+pub mod player_report;
 pub mod rack;
 pub mod settings;
 pub mod side;

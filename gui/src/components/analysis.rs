@@ -161,7 +161,7 @@ pub fn EnginePanel() -> Element {
 }
 
 /// The MAGPIE tab: the search MAGPIE runs for its move, its settings, its
-/// time against its budget, and what it runs later in the game.
+/// time against its budget, and Play now.
 #[component]
 fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
     use crate::state::AnalysisKind;
@@ -238,15 +238,13 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
                 } else {
                     span { "with no time limit · then it plays its best play" }
                 }
-            }
-            if let Some(later) = thinking.later.clone() {
-                p { class: "muted", "{later}" }
-            }
-            p { class: "muted small",
-                if state.settings.read().magpie_own_search {
-                    "It searches with its own settings, in Settings ▸ Analysis ▸ Playing against MAGPIE."
-                } else {
-                    "It searches as Analyze game does, with Settings ▸ Analysis."
+                button {
+                    class: "magpie-play-now",
+                    r#type: "button",
+                    title: "Stop MAGPIE's search now: it plays the best play it has found so far",
+                    disabled: state.magpie_search.read().is_none(),
+                    onclick: move |_| state.play_now(),
+                    "Play now"
                 }
             }
         }
