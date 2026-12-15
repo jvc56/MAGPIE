@@ -8,6 +8,7 @@ use crate::platform;
 use crate::play::PlaySession;
 use crate::review::SavedAnalysis;
 use crate::state::Settings;
+use dioxus::prelude::*;
 use magpie_client::types::GameRecord;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -61,6 +62,70 @@ pub fn save_settings(settings: &Settings) {
     if let Ok(text) = serde_json::to_string_pretty(settings) {
         platform::save_text(SETTINGS, &text);
     }
+}
+
+/// The name an exported settings file gets at first.
+const EXPORTED_SETTINGS: &str = "magpie-settings.json";
+
+impl crate::state::AppState {
+    /// Saves the settings to a file of the user's choosing (a download on
+    /// the web), to import on another computer or after a reset.
+    pub fn export_settings(self) {
+        let Ok(text) = serde_json::to_string_pretty(&*self.settings.peek()) else {
+            return;
+        };
+        dioxus::core::spawn_forever(async move {
+            match platform::save_text_file(EXPORTED_SETTINGS, "json", text).await {
+                Ok(Some(path)) => self.note(format!("Settings exported to {path}.")),
+                Ok(None) => {}
+                Err(error) => self.report(error),
+            }
+        });
+    }
+
+    /// Takes the settings in `text`, a file Export settings wrote, in place
+    /// of these. What belongs to this computer stays as it is: the
+    /// definitions it fetched, the browser's word maps and the window's
+    /// graphics; and a default lexicon it doesn't have stays this one.
+    pub fn import_settings(mut self, text: &str) {
+        let Some(imported) = parse_settings(text) else {
+            self.report(
+                "That file doesn't hold MAGPIE's settings: choose one Export settings saved.",
+            );
+            return;
+        };
+        let mut imported = imported.upgraded();
+        let current = self.settings.peek().clone();
+        imported.definitions_fetched = current.definitions_fetched.clone();
+        imported.web_wordmaps = current.web_wordmaps;
+        imported.compatible_graphics = current.compatible_graphics;
+        let known = self
+            .lexica
+            .peek()
+            .iter()
+            .any(|lexicon| lexicon.name == imported.lexicon);
+        if !known {
+            imported.lexicon = current.lexicon.clone();
+        }
+        self.settings.set(imported);
+        // The engine's threads, tables and books as they say.
+        self.reconfigure();
+        self.note("Settings imported.");
+    }
+}
+
+/// Settings from a file's text: `None` unless it is a JSON object with
+/// settings' fields in it (any it lacks keep their defaults).
+fn parse_settings(text: &str) -> Option<Settings> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let object = value.as_object()?;
+    if !["version", "theme", "lexicon", "plies"]
+        .iter()
+        .any(|key| object.contains_key(*key))
+    {
+        return None;
+    }
+    serde_json::from_value(value).ok()
 }
 
 /// Forgets the games open and their tabs, which then don't come back when
@@ -232,5 +297,26 @@ pub fn load_tabs() -> Option<StoredTabs> {
 pub fn save_tabs(tabs: &StoredTabs) {
     if let Ok(text) = serde_json::to_string(tabs) {
         platform::save_text(TABS, &text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exported_settings_import_and_other_files_do_not() {
+        let mut settings = Settings::default();
+        settings.plies = 3;
+        settings.players[0] = "Ana".into();
+        let text = serde_json::to_string_pretty(&settings).unwrap();
+        assert_eq!(parse_settings(&text), Some(settings));
+        // A file of some other JSON, or none, is not settings.
+        assert_eq!(parse_settings(r#"{"turns": [], "totals": []}"#), None);
+        assert_eq!(parse_settings("[1, 2]"), None);
+        assert_eq!(parse_settings("plies = 3"), None);
+        // Settings of an older version are brought up to date.
+        let older = parse_settings(r#"{"version": 14, "plies": 2}"#).unwrap();
+        assert_eq!(older.upgraded().plies, 5);
     }
 }

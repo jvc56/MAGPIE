@@ -34,8 +34,9 @@ engine, the board over the rack, and the unseen tiles over the note. They
 can be dragged by the grip in their corner (⠿) to another place and resized
 by the dividers between them (the rack's panel stays as tall as the rack
 and its arrows, whatever its divider is dragged to); Settings ▸ Appearance ▸
-Reset layout puts them back, and Settings ▸ Appearance ▸ Notes puts the
-Notes panel under the unseen tiles or under the history, or hides it. Until a divider between columns is dragged, the
+Reset layout puts them back, and Settings ▸ Appearance ▸ Hide the notes
+hides the Notes panel (shown again, it goes back under the unseen tiles;
+dragged by its title, it goes anywhere). Until a divider between columns is dragged, the
 columns follow the window: the board's column is as wide as the board is
 tall, so the board is as big as the window's height lets it be, and the
 other columns share the rest. A tab (History or Engine) is dragged
@@ -64,9 +65,9 @@ consonants and blanks among them: in a narrow panel three short lines,
 and in a panel 420 pixels wide or more, the words in one line. Under it the
 tiles run in groups, a letter's tiles close together and the next letter's
 a little apart, wrapping as words do, at the largest size that fits the
-panel, from 12 to 28 pixels (Settings ▸ Appearance ▸ Unseen tiles' least
-and most size): they grow as the bag empties, and with the panel, and
-scroll when even the least size doesn't fit. Unseen tiles show as says how: the letters written
+panel, from 12 to 28 pixels (Settings ▸ Appearance ▸ Unseen tiles' minimum
+and maximum size): they grow as the bag empties, and with the panel, and
+scroll when even the minimum size doesn't fit. Unseen tiles show as says how: the letters written
 out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
 the tiles seen greyed out. The rack has four buttons either side: Start,
 Back, Shuffle and Return tiles, then Type the rack, Random rack, Forward
@@ -101,7 +102,7 @@ position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
 loads the game in a new tab. Game ▸ Reset… puts back as they came whichever of these
 are ticked: the settings, the games and tabs (leaving a new game; games
 saved to files stay), the analyses kept (reports beside GCG files stay) and,
-on desktop, the downloaded lexica; it asks again before it does. Help ▸
+on desktop, the downloaded lexica; it asks again before it does. Game ▸
 Check for updates… (desktop) looks for a newer release, as the app does at
 start when Settings ▸ Session says to; its banner's Update now downloads
 the installer for this system to Downloads with its progress shown, then
@@ -156,14 +157,15 @@ every mistake is just ? a mistake. A turn whose best move was a bingo
 when the move played was no bingo at all is a missed bingo, with a purple
 MB after its mark. Pointing at a mark says what was lost
 and the best move. Once Analyze game has graded the game (or a report of
-it was read), in the history's foot, under their column, each player
-has how many of each mark
-their moves have, their missed bingos (MB), and their mistake index (0.2 a small mistake, 0.5 a
-medium one, 1 a large one), and under those, what their moves lost in all, as the command line's
-`analyze` reports it: W% lost, Eq lost, and Adj eq lost (equity lost, or
-where a move kept more equity than the best but less win %, the win % it
-lost at 2.26 points a percent); pointing at one gives the turns it covers
-and its mean a turn.
+it was read), the history's foot has a small table for each player
+analyzed, across both columns: their mistake index (0.2 a small mistake,
+0.5 a medium one, 1 a large one), and what their moves lost, in all and a
+turn, as the command line's `analyze` reports it: W% lost and Adj Eq lost
+(equity lost, or where a move kept more equity than the best but less
+win %, the win % it lost at 2.26 points a percent); pointing at a row
+gives the turns it covers. Under each table, Full analysis › opens that
+player's analysis of the game in a Summary tab of its own: their totals
+and their biggest mistakes, each a link to its turn.
 
 Analyze game also writes a report of its analysis: one JSON file per game,
 `game.analysis.json` beside `game.gcg` (a game never saved goes to the
@@ -223,7 +225,10 @@ Summary tab isn't kept when the app closes; its games' tabs are.
 The Engine tab has a tab for each analysis (Moves, Sim, Infer, Threats,
 and Endgame or PEG), each with its own results and its most used settings;
 More opens the Settings window (the Settings button in the top row), which
-has every setting, a section at a time. A tab runs its analysis when it is
+has every setting, a section at a time; its Export… saves them all to a
+file, and Import… takes them from one (on another computer, say), keeping
+this computer's own: the definitions fetched, the browser's word maps and
+the window's graphics. A tab runs its analysis when it is
 opened and the position allows it, once a turn: results kept for the turn
 show instead, and Rerun (in Sim) or Run again runs it again. An analysis
 keeps running when another tab is shown. A sim that infers first keeps its
@@ -254,8 +259,8 @@ counted, and Ctrl+T commits the top play: the endgame or PEG solve's, else
 the sim's, else the move list's. A candidate's score shows on the first square of its word.
 Moves' and Sim's settings are small fields under the results
 (Plies, Plays, and the time limit in seconds, 0 for none), each kept on
-Enter or when left, with Escape putting it back; RLAMC is a switch, green
-when on. Clear list empties the move list until Generate (Ctrl+G) lists it
+Enter or when left, with Escape putting it back; RLAMC is a pill, green
+when on, that goes from off to the late game (bag ≤ 14 at first) to always. Clear list empties the move list until Generate (Ctrl+G) lists it
 again. In Moves, Sim, Endgame and PEG, a click selects a play, Ctrl+click
 selects more, and Shift+click or a drag selects a run; a click on a play
 whose plies, line or draws are open closes them and unselects it at once,
@@ -287,9 +292,10 @@ any other (the command line's `-sbook false`); a sim of selected plays never
 uses the book.
 A sim's table shows each play's iterations (Settings ▸ Simulation
 can hide them), and two columns for each of its first plies (Show plies,
-under the statistics: 2 at first, 0 for none): the mean score and bingo
-chance of whoever moves then (the bingo chance to a tenth of a percent). Settings ▸ Simulation can instead show every
-ply under the play clicked, in a grid of a column a ply, each as wide, so
+under the statistics: 2 at first, 0 for none), once Settings ▸ Simulation
+shows them in columns: the mean score and bingo
+chance of whoever moves then (the bingo chance to a tenth of a percent). At first it shows every
+ply under the play clicked instead, in a grid of a column a ply, each as wide, so
 the plies line up from play to play, with their decimal points in a
 column; several plays' plies can be open at once, and choosing the play
 shown again closes its own. A ply's heading, P1, P2, …, is in the color of
@@ -318,7 +324,14 @@ the arrow on a square, leaving it empty; Backspace takes
 back the last tile, and with none put down moves the start back a square,
 over any tiles already played. The New game
 dialog starts in the first player's name, with the last game's players
-swapped, so the one who went second goes first. Game ▸ Save GCG (Ctrl+S)
+swapped, so the one who went second goes first; the new game comes to the
+front, from a Summary tab too. In a game against MAGPIE (Opponent: MAGPIE),
+MAGPIE searches its moves as Analyze game searches a turn (Settings ▸
+Analysis), or with search settings of its own (Settings ▸ Analysis ▸
+Playing against MAGPIE): a sim with the Simulation settings, inferring
+your rack from your last play, with RLAMC late in the game as it says,
+then the pre-endgame and the endgame solved; the Engine panel's MAGPIE tab
+shows its search. Game ▸ Save GCG (Ctrl+S)
 writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
 asks for a new one. The window's title names the game's file and the players, "club.gcg - Ann
 vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
@@ -347,19 +360,22 @@ typed. A play and its withdrawal or challenge bonus, two lines in the GCG,
 share one note: the play's, or the next line's when the play has none. With no moves, as for a position opened from a CGP, the History tab
 says so instead. Settings ▸ History has what the history shows: each play's
 score and the running totals (off at first), the racks under the plays
-(off), MAGPIE's racks, playing it (off: in a game against MAGPIE its
+(off), MAGPIE's racks, while playing it (off: in a game against MAGPIE its
 racks stay hidden, as across a board), and Hide upcoming moves, which hides the moves after the position
 shown. A move's grade from Analyze game (!!, ?, ...) goes before it; a
-phony challenged off is dimmed, followed by a red ✕, with — for its score. A move with a note has a bubble beside it that shows the note when
+phony challenged off is followed by a red ✕, with — for its score. A move with a note has a bubble beside it that shows the note when
 pointed at, and the two players can't share a name; the
 dice beside the rack (Ctrl+R) draws a random rack from the tiles not on the
-board. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
+board, and the pencil (Ctrl+Shift+R) opens the box to type the rack in,
+its letters selected. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
 link, a GCG's link, or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in Game ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
-every RLAMC setting, a column per level of search, and the Sim tab turns it
-on. [SETTINGS.md](SETTINGS.md) lists every MAGPIE setting and where the GUI
+every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
+Deeper rollouts (RLAMC) has a sim use it never, in the late game (with
+up to so many tiles in the bag) or always, and the Sim tab's pill does the
+same. Analyze game has its own (Settings ▸ Analysis). [SETTINGS.md](SETTINGS.md) lists every MAGPIE setting and where the GUI
 has it.
 
 The Endgame tab lists as many lines as Lines shown asks for, while the
@@ -381,7 +397,13 @@ on the first square of its word. A value the running search may still change is 
 best line is found, the solver solves the others one by one, and the
 status line counts them. Its time leaves out the time paused. In Sim,
 Endgame, PEG and Infer the status line is a strip under the plays (and
-under the selected plays' bar, when plays are selected) that is its own progress
+under the selected plays' bar, when plays are selected) whose dot says
+what the analysis is doing by its color alone, the words on pointing at
+it: blue while it starts or infers first, green running, amber paused,
+grey finished, a grey ring stopped, red failed. While it has nothing to
+list yet (a sim inferring the opponent's rack first, an endgame or PEG
+starting), the panel says what it is doing where its results go. The
+strip is its own progress
 meter: it fills toward the time limit (for a sim, from the end of its
 inference, which the limit doesn't count unless Settings ▸ Simulation ▸
 Count the inference in the time limit is on), or a sim's iteration limit, a step
@@ -390,7 +412,7 @@ analysis with no limit runs, and turns green once it ends, with Pause and
 Stop, or Rerun, at its right. Its figures are chips, the number bright and
 the unit muted: a sim's plies, its iterations shortened (163k; the exact
 count on pointing at it), its time and its speed (iterations a second); in
-a narrow Engine panel the title and units are shortened too (Sim, 5 pl). Nothing in
+a narrow Engine panel the units are shortened (5 pl). Nothing in
 the window moves on its own while an analysis runs (no sweeps or
 spinners): on Linux every frame of an animation repaints the whole window,
 which made the window slow to answer. The PEG tab
@@ -467,9 +489,9 @@ shows it, offers the new turns when you have gone back, and × stops it.
 Game ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
 it on, for streams; an Annotating chip at the left of the status bar says
 so, and opens these settings. While it is on, the files below are written in the
-output folder each time a move is committed, or, with Publish on: Each
-save, each time the game is saved (where you save it; no other GCG is
-written): the scores, unseen tiles and their
+output folder each time the game is saved (where you save it; no other
+GCG is written), or, with Publish on: Each commit, each time a move is
+committed: the scores, unseen tiles and their
 count, the last play with its definition (from the game's lexicon's
 definitions, from its Defs badge in Lexicons), the blanks, the players'
 statistics and a picture of the board (board.png at first; a name ending

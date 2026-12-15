@@ -22,13 +22,13 @@ The GUI's own: not MAGPIE settings.
 | Premium squares | — | Yes | Settings ▸ Appearance | Premium squares | Filled with their colors | Always filled with their bonuses' colors; filled, but plain (the other squares' fill) and unlabelled while the heat map shows; or always plain, the labels muted. A heated square blends over its fill either way. The board image (no heat map) is filled or plain. |
 | Hiding the moves to come | — | Yes | Settings ▸ History | Hide upcoming moves | off | |
 | History scores | — | Yes | Settings ▸ History | Scores and running totals | Off | Each play's score and its player's total after it. |
-| Panel layout | — | Yes | Settings | Reset layout, Notes | Scores over History; Engine; Board over Rack; Unseen tiles over Notes | Panels are moved and resized in place (the rack's panel is as tall as the rack and its arrows, whatever its divider is dragged to); Notes puts the Notes panel under the unseen tiles or the history, or hides it; and the History and Engine tabs dragged into boxes of their own or together; Reset layout puts them back, each tab in a box of its own. A layout saved with the Analysis tab, now part of History, loses it; one saved before the unseen tiles and the note had panels of their own is replaced by the default. Which columns fold into rails on a narrow window isn't kept. |
+| Panel layout | — | Yes | Settings | Reset layout, Hide the notes | Scores over History; Engine; Board over Rack; Unseen tiles over Notes | Panels are moved and resized in place (the rack's panel is as tall as the rack and its arrows, whatever its divider is dragged to); Hide the notes hides the Notes panel (shown again, it goes back under the unseen tiles; dragged by its title, it goes anywhere); and the History and Engine tabs dragged into boxes of their own or together; Reset layout puts them back, each tab in a box of its own. A layout saved with the Analysis tab, now part of History, loses it; one saved before the unseen tiles and the note had panels of their own is replaced by the default. Which columns fold into rails on a narrow window isn't kept. |
 | History racks | — | Yes | Settings ▸ History | Racks under the plays | Off | Off, a play's rack shows on pointing at it. |
-| MAGPIE's racks | — | Yes | Settings ▸ History | MAGPIE's racks, playing it | Off | Off, a game against MAGPIE shows none of its racks in the history, on a line or on pointing. |
+| MAGPIE's racks | — | Yes | Settings ▸ History | MAGPIE's racks, while playing it | Off | Off, a game against MAGPIE shows none of its racks in the history, on a line or on pointing. |
 | Text sizes | — | Yes | Settings ▸ History, Settings ▸ Appearance | History text, Engine text, Score boxes' text, Note text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the panel clicked last (on the board or the rack, the tiles' letters; on the unseen tiles, their head's). |
 | Unseen tiles | — | Yes | Settings | Unseen tiles | 100% | 70% to 200% of the unseen tiles' head, the "15 unseen, 8 in bag" lines (13 px at 100%). The tiles themselves are as large as fits the panel, within the next row's sizes. |
-| Unseen tiles' sizes | — | Yes | Settings ▸ Appearance | Unseen tiles' least size (px), Unseen tiles' most size (px) | 12, 28 | 8 to 64 pixels each; the tiles fit the panel within them, scrolling below the least. Raising one past the other moves the other with it. |
-| Unseen tiles' font | — | Yes | Settings ▸ Appearance | Unseen tiles' font, Unseen tiles in bold | Monospaced, off | Monospaced, sans serif, serif, or the tiles' own letters. |
+| Unseen tiles' sizes | — | Yes | Settings ▸ Appearance | Unseen tiles' minimum size (px), Unseen tiles' maximum size (px) | 12, 28 | 8 to 64 pixels each; the tiles fit the panel within them, scrolling below the minimum. Raising one past the other moves the other with it. |
+| Unseen tiles' font | — | Yes | Settings ▸ Appearance | Unseen tiles' font, Unseen tiles in bold | Same as the tiles, off | The tiles' own letters, monospaced, sans serif or serif. |
 | Unseen blanks first | — | Yes | Settings ▸ Appearance | Blanks first in the unseen tiles | Off | Off, the blanks come after the letters. |
 | Unseen tiles' view | — | Yes | Settings ▸ Appearance | Unseen tiles show as | Letters | Letters written out (EEEEEEE), each letter with its count (E 7), or the whole tile set with the tiles seen greyed out. |
 | Column spacing | — | Yes | Settings | Column spacing | 8 px | 4 to 48 px between the columns of the Moves, Sim, Infer and PEG tables. |
@@ -45,7 +45,7 @@ The GUI's own: not MAGPIE settings.
 | Heat map on the board | — | Yes | The Sim tab, with its settings | Heat map (a switch), Ply, Bingos, Colors | off, 1, off, olive yellow to red | Colors the squares the selected play's rollouts put tiles on, from the low color to the high by how often against the hottest square, at a ply after the play (1, the reply), counting all plays or only bingos. The heat is laid over the square's own color at 75%, so premium squares that stay filled under it stay a shade apart (unless set to go plain and unlabelled under it), and the TW, DW, TL and DL labels keep their size and place, in black or white to stay readable. |
 | A sim's iterations per play | — | Yes | Settings | Show each play's iterations | on | An It (iterations) column in the Sim tab's table. |
 | A sim's statistics per ply | — | Yes | Settings, and Show plies under the Sim tab's statistics | Plies shown in the table | 2 | How many plies the table shows (0: none), two columns a ply, headed P1S, P1B, ... (the full name on hover): the mean score and bingo chance of whoever moves then. |
-| Where a sim's plies show | — | Yes | Settings ▸ Simulation | Plies' statistics | In their own columns | Or under the play clicked: a row under the play shown with every ply's mean score and bingo chance (to a tenth of a percent); several plays' rows can be open at once. |
+| Where a sim's plies show | — | Yes | Settings ▸ Simulation | Plies' statistics | Under the play clicked | Or in their own columns. Under the play clicked: a row under the play shown with every ply's mean score and bingo chance (to a tenth of a percent); several plays' rows can be open at once. |
 | Iterations a play when simming selected plays | — | Yes | Settings ▸ Simulation | Sim selected plays to | 10,000 | The Sim tab's Sim to button, in the bar for selected plays, sims them in turn (`-sr rr`, with no stopping condition) until each has as many; once one has that many already, the least multiple of it past the most any has. Settings saved when the default was 1000 and still at 1000 move to 10,000. |
 
 ## Annotation mode
@@ -55,7 +55,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
 | Annotation mode | — | Yes | Settings | Annotation mode (a switch) | off | On, every file below is written in the output folder each time the game changes (the game itself is saved only where you save it); it stays on from run to run. |
-| Publish on | — | Yes | Settings | Publish on | Each commit | Each commit: the game in the app, as each move is committed. Each save: the game as last saved (Save GCG), or as opened. |
+| Publish on | — | Yes | Settings | Publish on | Each save | Each commit: the game in the app, as each move is committed. Each save: the game as last saved (Save GCG), or as opened. |
 | Definitions | — | Yes | Lexicons ▸ a lexicon's Defs badge, + Defs, or ⋯ | — | The current CSW edition's, downloaded once (desktop); none for others | The current CSW edition's crowdsourced definitions download by themselves the first time MAGPIE finds the lexicon, and not again once deleted; a CSW lexicon without them has + Defs: download them, or use your own file. The last play's definition comes from the game's lexicon's definitions, a TSV of WORD, tab, definition. |
 | Output folder | — | Yes | Settings | Output folder | the app's annotation folder | Where file names without a folder go. |
 | Score layout | — | Yes | Settings | Score layout | Single file | Single file (123 - 045), or Two files, one for each player's score, named with p1_ and p2_ before the score file's name unless named. |
@@ -109,7 +109,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
-| `-plies`, `-pl1`, `-pl2` | 5 | Yes | Settings, and the Sim tab | Sim plies | 2 | |
+| `-plies`, `-pl1`, `-pl2` | 5 | Yes | Settings, and the Sim tab | Sim plies | 5 | |
 | `-iterations`, `-i1`, `-i2` | 10^12 (no limit) | Yes | Settings | Iterations | 0 (no limit) | |
 | `-minplayiterations`, `-mi1`, `-mi2` | 500 (50 with rlamc) | Yes | Settings | Minimum iterations per play | 500 | With RLAMC on, RLAMC's own Minimum iterations per play (50) is sent instead. |
 | `-scondition`, `-sc1`, `-sc2` | 99 | Yes | Settings | Stop at confidence (%) | 99 | 0 sends none. |
@@ -154,7 +154,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
-| `-rlamc`, `-rlamc1`, `-rlamc2` | false | Yes | Settings, and the Sim tab | RLAMC | false | |
+| `-rlamc`, `-rlamc1`, `-rlamc2` | false | Yes | Settings ▸ Simulation, and the Sim tab | Deeper rollouts (RLAMC), Late game: tiles in the bag at most | Off, 14 | Off, the late game (up to the tiles in the bag set) or always; sent on or off for each sim by the bag then. Settings saved when this was a switch, on, take Always. Analyze game and MAGPIE's play have their own (Settings ▸ Analysis). |
 | `-rlamcdepth` | 1 | Yes | Settings | Levels of search | 1 |  |
 | `-rlamcplies` | 1 | Yes | Settings | Last ply searched (each level) | 1 | Each of these takes a value per level, sent comma-separated. |
 | `-rlamcpeg` | true | Yes | Settings | Reply by the pre-endgame rule | true | The first level's only. |
@@ -238,9 +238,11 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | `-aegspread` | false | Yes, as the GUI's own | Settings ▸ Analysis | Grade endgames on | Win or loss | Exact spread sizes a mistake that keeps the result by the spread it costs. The GUI's endgame solve always finds the spread, so this changes the grading only, not the time. |
 | `-mistakes` | false | Yes, as the GUI's own | Settings ▸ Analysis | Size each mistake: small, medium, large | on | Macondo's scale: optimal, small, medium and large, and the mistake index. Off, each mistake is just a mistake. |
 | `-arlamcbag` | 14 | Yes, as the GUI's own | Settings ▸ Analysis | Deeper rollouts (RLAMC), Late game: tiles in the bag at most | Late game, 14 | The largest bag at which analyze simulates a turn with RLAMC, which the GUI turns on in its sim of such a turn. Off and Always are the GUI's own. RLAMC's own settings are Settings ▸ RLAMC's. |
-| Going to a turn with no analysis | — (the GUI's own) | Yes | Settings ▸ Analysis | On going to a turn with no analysis | Do nothing | Or generate moves, or simulate or solve. |
+| Stepping to a turn not yet analyzed | — (the GUI's own) | Yes | Settings ▸ Analysis ▸ Going through a game | On stepping to a turn not yet analyzed | Nothing: analyze it yourself | Or list its moves, or simulate it (or solve its endgame or pre-endgame), by itself on each turn you step to that has no analysis yet. |
 | Analyze game's players | — (the GUI's own) | Yes | The History tab's Analyze… | Both players, or a player's moves | — | Asked each time it starts. |
 | Analyze folder's players | — (the GUI's own) | Yes | Game ▸ Analyze folder… | Both, or a player's name | Both | Asked each time it starts. A game is skipped when its report beside the GCG was made with the same settings. |
+| MAGPIE's search | — (the GUI's own) | Yes | Settings ▸ Analysis ▸ Playing against MAGPIE, and New game | MAGPIE searches its moves | As Analyze game does | Its own settings instead: seconds a sim, deeper rollouts (RLAMC) and its late game, seconds a sim with RLAMC, solve pre-endgames up to (tiles in the bag), seconds a pre-endgame, seconds an endgame (10, Off, 14, 60, 2, 30, 30 at first). Either way its sims take the Simulation settings, inference included (none with the bag empty, nor on the game's first move). It replaced a seconds-a-move budget with sims of 15 plays, 2 plies and no inference. |
+| Settings file | — (the GUI's own) | Yes | The Settings window's Import… and Export… | — | — | Export saves every setting as JSON; Import takes them, but for this computer's own (definitions fetched, browser word maps, compatible graphics) and a default lexicon it doesn't have. |
 | Following Analyze game | — (the GUI's own) | Yes | Settings ▸ Analysis | Show each turn as it is analyzed | on | With the History and Engine tabs apart, the board goes to each turn as it is analyzed, and the Engine panel to its tab. |
 | Analyze game's times | — (the GUI's own) | Yes | Settings ▸ Analysis | Seconds a simulated turn without RLAMC, a simulated turn with RLAMC, a pre-endgame, an endgame | 10, 180, 600, 300 | An endgame's 0 is no limit. Settings from before these defaults keep their times but a pre-endgame's 60 and an endgame's 30, which become 600 and 300, and a simulated turn with RLAMC's 300 or 120, which becomes 180. |
 
@@ -296,5 +298,5 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | `-fileversion` | 3 | No | — | — | — | For the command line. |
 | Game tabs in memory | — (the GUI's own) | Yes | Settings (desktop) | Game tabs whose analyses stay in memory | 3 | The game tabs shown last keep their turns' analyses in memory; the others' are read from disk as their turns are shown. |
 | Pausing while hidden | — (the GUI's own) | Yes | Settings (browser) | Pause analysis while this tab is hidden | on for phones | |
-| Update check | — (the GUI's own) | Yes | Settings (desktop) | Check for a new version at startup | on | Help ▸ Check for updates… looks at once; Update now downloads the installer to Downloads and opens it. |
+| Update check | — (the GUI's own) | Yes | Settings (desktop) | Check for a new version at startup | on | Game ▸ Check for updates… looks at once; Update now downloads the installer to Downloads and opens it. |
 | Reset | — (the GUI's own) | Yes | Game ▸ Reset… | Settings, Games and tabs, Analyses, Downloaded lexica | — | Puts back as they came those ticked, after asking again; Settings resets every setting here. |

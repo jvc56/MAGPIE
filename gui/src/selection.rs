@@ -246,7 +246,7 @@ impl AppState {
             .map(|choice| choice.mv.ucgi)
             .collect();
         let rack = self.rack.read().clone();
-        let settings = self.settings.read().clone();
+        let settings = self.settings.read().for_sim(self.bag_tiles());
         let params = SimParams {
             plies: settings.plies,
             iterations: settings.sim_iterations,

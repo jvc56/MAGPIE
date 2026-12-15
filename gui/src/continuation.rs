@@ -150,7 +150,11 @@ impl AppState {
                 return;
             };
             let moves: Vec<String> = short.into_iter().map(|(ucgi, _)| ucgi).collect();
-            let mut options = self.settings.read().sim_plays_options();
+            let mut options = self
+                .settings
+                .read()
+                .for_sim(self.bag_tiles())
+                .sim_plays_options();
             options.insert("sr".into(), "rr".into());
             options.insert("scondition".into(), "none".into());
             // Else each play gets its least iterations first, past the round.
@@ -193,7 +197,7 @@ impl AppState {
     /// the sim's settings.
     fn continuation_params(&self, moves: Vec<String>, keep: Vec<String>) -> SimParams {
         let rack = self.rack.read().clone();
-        let settings = self.settings.read().clone();
+        let settings = self.settings.read().for_sim(self.bag_tiles());
         SimParams {
             plies: settings.plies,
             seconds: settings.sim_seconds,

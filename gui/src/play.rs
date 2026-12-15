@@ -1,26 +1,18 @@
 //! Untimed play against MAGPIE (D16): the human's moves and challenges go
-//! in live, and MAGPIE answers within a seconds-per-move budget, simming
-//! without inference (D47), or solving the pre-endgame or endgame.
+//! in live, and MAGPIE answers as Analyze game searches a turn (or with
+//! search settings of its own): a sim with the Simulation settings, or the
+//! pre-endgame or endgame solved.
 
 use crate::state::{AnalysisKind, AppState};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    split_letters, AnalysisEvent, AnalysisRequest, ChallengeRule, EndgameParams, GameAction,
-    GameRecord, GenOpts, PegParams, SimParams,
+    split_letters, AnalysisEvent, AnalysisRequest, ChallengeRule, GameAction, GameRecord, GenOpts,
 };
 use serde::{Deserialize, Serialize};
 
-/// The longest MAGPIE sims a move, whatever the per-move budget (D16, as
-/// the current web UI's untimed play).
-const SIM_SECONDS_CEILING: u64 = 10;
-
 /// How often MAGPIE's clock moves on while it thinks, in milliseconds.
 const THINKING_TICK_MS: u64 = 200;
-
-/// How many plays MAGPIE sims, and how many plies deep.
-const SIM_PLAYS: u32 = 15;
-const SIM_PLIES: u32 = 2;
 
 /// What MAGPIE's search for its move is doing, for the Engine panel's
 /// MAGPIE tab and the status bar.
@@ -33,15 +25,19 @@ pub struct Thinking {
     pub started_ms: f64,
     /// Seconds since it started, as of its last progress.
     pub elapsed: f64,
-    /// Its time budget, in seconds, and that of a pre-endgame or endgame.
+    /// Its time limit, in seconds; 0 for none.
     pub budget: u64,
-    pub solve_budget: u64,
     /// Tiles in the bag, when known.
     pub bag: Option<u32>,
-    /// A sim's plays, plies and iterations so far.
+    /// A sim's plays, plies, whether it infers the opponent's rack first
+    /// and uses RLAMC, and its iterations so far.
     pub plays: u32,
     pub plies: u32,
+    pub infers: bool,
+    pub rlamc: bool,
     pub iterations: u64,
+    /// What it searches later in the game, and in how long.
+    pub later: Option<String>,
     /// A PEG or endgame's depth searched, and a PEG stage's plays solved,
     /// of how many.
     pub depth: Option<i32>,
@@ -58,9 +54,9 @@ impl Thinking {
         }
     }
 
-    /// The share of its budget used, from 0 to 1.
-    pub fn share(&self) -> f64 {
-        (self.elapsed / self.budget.max(1) as f64).clamp(0.0, 1.0)
+    /// The share of its time limit used, from 0 to 1; none with no limit.
+    pub fn share(&self) -> Option<f64> {
+        (self.budget > 0).then(|| (self.elapsed / self.budget as f64).clamp(0.0, 1.0))
     }
 
     /// Takes in a snapshot's progress.
@@ -74,6 +70,41 @@ impl Thinking {
         if let Some(endgame) = &snapshot.endgame {
             self.depth = (endgame.depth > 0).then_some(endgame.depth);
         }
+    }
+}
+
+/// "in up to 30 s", or "with no time limit" for 0.
+fn within(seconds: u64) -> String {
+    if seconds == 0 {
+        "with no time limit".to_string()
+    } else {
+        format!("in up to {seconds} s")
+    }
+}
+
+/// What MAGPIE searches later in the game than a search of `kind`, by
+/// `search`: the pre-endgame solved, then the endgame.
+fn later_searches(kind: AnalysisKind, search: &crate::state::TurnSearch) -> Option<String> {
+    let peg_max = search.peg_max_bag.min(crate::game_analysis::PEG_MAX_BAG);
+    let endgame = format!(
+        "with the bag empty, it solves the endgame {}",
+        within(search.endgame_seconds)
+    );
+    let peg = match peg_max {
+        0 => None,
+        1 => Some(format!(
+            "with 1 tile in the bag, it solves the pre-endgame {}",
+            within(search.peg_seconds.max(1))
+        )),
+        most => Some(format!(
+            "with 1 to {most} tiles in the bag, it solves the pre-endgame {}",
+            within(search.peg_seconds.max(1))
+        )),
+    };
+    match (kind, peg) {
+        (AnalysisKind::Endgame, _) => None,
+        (AnalysisKind::Sim, Some(peg)) => Some(format!("Later: {peg}, and {endgame}.")),
+        _ => Some(format!("Later: {endgame}.")),
     }
 }
 
@@ -211,6 +242,11 @@ impl AppState {
                     self.show_new_record(update.record, end);
                     self.busy.set(false);
                     self.after_live_turn();
+                    // The board takes the keys, to type the first move on.
+                    spawn_forever(async {
+                        crate::platform::sleep_ms(30).await;
+                        document::eval("document.querySelector('.board-frame')?.focus()");
+                    });
                 }
                 Err(error) => {
                     self.busy.set(false);
@@ -314,7 +350,6 @@ impl AppState {
             return;
         };
         let rack = position.racks[session.computer()].concat();
-        let budget = self.settings.read().computer_seconds.max(1);
         let bag = self.distribution.read().as_ref().map(|distribution| {
             let unseen: u32 = distribution
                 .unseen(&position, &split_letters(&rack))
@@ -323,54 +358,43 @@ impl AppState {
                 .sum();
             unseen.saturating_sub(7)
         });
-        // MAGPIE keeps settings between analyses: its own moves set the
-        // defaults again, whatever the analysis tabs' settings are.
-        let defaults = crate::state::Settings::default();
-        let request = match bag {
-            Some(0) => AnalysisRequest::Endgame(EndgameParams {
-                seconds: budget,
+        // As Analyze game searches a turn, or as MAGPIE's own settings say;
+        // an unknown bag is simmed, as a full one.
+        let settings = self.settings.read().clone();
+        let search = settings.magpie_turn_search();
+        let bag_or_full = bag.unwrap_or(u32::MAX);
+        let kind = search.kind(bag_or_full);
+        let mut request = crate::game_analysis::search_request(
+            &settings,
+            &search,
+            crate::game_analysis::TurnSearchOf {
+                kind,
+                bag: bag_or_full,
                 rack: Some(rack.clone()),
-                lines: 1,
-                options: defaults.engine_options(AnalysisKind::Endgame),
-                ..EndgameParams::default()
-            }),
-            Some(1..=4) => AnalysisRequest::Peg(PegParams {
-                seconds: budget,
-                rack: Some(rack.clone()),
-                outcomes: Some(false),
-                options: defaults.engine_options(AnalysisKind::Peg),
-                ..PegParams::default()
-            }),
-            _ => AnalysisRequest::Sim(SimParams {
-                plies: SIM_PLIES,
-                seconds: budget.min(SIM_SECONDS_CEILING),
-                num_plays: SIM_PLAYS,
+                played: None,
+                adjustments: Vec::new(),
                 seed: crate::platform::random_seed() as u64,
-                rack: Some(rack.clone()),
-                inference: Some(false),
-                options: defaults.engine_options(AnalysisKind::Sim),
-                ..SimParams::default()
-            }),
-        };
-        let kind = match bag {
-            Some(0) => AnalysisKind::Endgame,
-            Some(1..=4) => AnalysisKind::Peg,
-            _ => AnalysisKind::Sim,
-        };
+            },
+        );
+        // It needs only its best move.
+        match &mut request {
+            AnalysisRequest::Endgame(params) => params.lines = 1,
+            AnalysisRequest::Peg(params) => params.outcomes = Some(false),
+            _ => {}
+        }
         self.thinking.set(true);
         self.magpie_thinking.set(Some(Thinking {
             kind,
             started_ms: crate::platform::now_ms(),
             elapsed: 0.0,
-            budget: if kind == AnalysisKind::Sim {
-                budget.min(SIM_SECONDS_CEILING)
-            } else {
-                budget
-            },
-            solve_budget: budget,
+            budget: search.seconds(kind, bag_or_full),
             bag,
-            plays: SIM_PLAYS,
-            plies: SIM_PLIES,
+            plays: settings.plays_for(bag),
+            plies: settings.plies,
+            // Nothing to infer from before the human's first move.
+            infers: kind == AnalysisKind::Sim && settings.sim_infer && bag != Some(0) && at > 0,
+            rlamc: kind == AnalysisKind::Sim && search.rlamc_at(bag_or_full),
+            later: later_searches(kind, &search),
             iterations: 0,
             depth: None,
             solved: None,

@@ -1268,6 +1268,33 @@ body.dock-moving * {
   border-bottom: 1px solid var(--border);
 }
 
+.settings-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A label that opens a file chooser, drawn as the buttons beside it. */
+.button-like {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  min-height: 36px;
+  padding: 0 12px;
+  background: var(--control);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+.button-like:hover {
+  border-color: var(--accent);
+}
+
+.button-like:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .settings-body {
   flex: 1;
   min-height: 0;
@@ -1395,12 +1422,19 @@ body.dock-moving * {
   border-bottom: 1px solid var(--border);
 }
 
+/* The analysis's state, by color alone (its words on hover): starting or
+   inferring first blue, running green, paused amber, finished grey, stopped
+   a grey ring, failed red, the opening book's results the accent's. */
 .sim-status .status-dot {
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: var(--muted);
+}
+
+.sim-status .status-dot.starting {
+  background: #5aa9e6;
 }
 
 .sim-status .status-dot.running {
@@ -1411,9 +1445,27 @@ body.dock-moving * {
   background: #e8b44c;
 }
 
-.sim-status .status-title {
-  font-size: 13px;
-  white-space: nowrap;
+.sim-status .status-dot.stopped {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--muted);
+}
+
+.sim-status .status-dot.failed {
+  background: var(--loss, #cf3b3b);
+}
+
+.sim-status .status-dot.book {
+  background: var(--accent);
+}
+
+/* Where an analysis's results go, while it has none yet: what it is doing. */
+.analysis-waiting {
+  padding: 28px 18px;
+  text-align: center;
+}
+
+.analysis-waiting p {
+  margin: 0 0 6px;
 }
 
 .sim-status .status-stats {
@@ -1538,19 +1590,16 @@ body.dock-moving * {
   color: var(--muted);
 }
 
-.sim-status .title-short,
 .stat-chip .unit-short {
   display: none;
 }
 
-/* A narrow panel: the title and the units in short. */
+/* A narrow panel: the units in short. */
 @container (max-width: 380px) {
-  .sim-status .title-long,
   .stat-chip .unit-long {
     display: none;
   }
 
-  .sim-status .title-short,
   .stat-chip .unit-short {
     display: inline;
   }
@@ -3011,12 +3060,6 @@ table.choices tr.shown .bonus-add,
   font-style: italic;
 }
 
-/* A phony that was challenged off: dimmed, with an ✕ after it (off-mark), as if
-   the turn never happened; the total beside it stays. */
-.phony-off {
-  opacity: 0.45;
-}
-
 .off-mark {
   flex: none;
   align-self: center;
@@ -4263,28 +4306,57 @@ table.history tfoot td {
 .analysis-player {
   cursor: default;
 }
-.analysis-marks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 6px;
+/* A player's analysis under their column: a row a figure, its total and
+   its mean a turn. */
+table.analysis-stats {
+  border-collapse: collapse;
+  width: 100%;
 }
-.analysis-losses {
-  display: grid;
-  grid-template-columns: max-content max-content;
-  gap: 0 8px;
-  margin-top: 2px;
+table.history tfoot table.analysis-stats th,
+table.history tfoot table.analysis-stats td {
+  position: static;
+  border: 0;
+  background: none;
+  padding: 1px 0 1px 6px;
+  font-size: 11px;
+  white-space: nowrap;
 }
-.analysis-loss {
-  display: contents;
+table.analysis-stats th:first-child {
+  padding-left: 0;
+  text-align: left;
+  font-weight: 400;
+  color: var(--muted);
 }
-.analysis-loss .num {
+table.analysis-stats thead th {
+  color: var(--muted);
+  font-weight: 400;
+}
+table.analysis-stats .num {
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
-.analysis-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+table.analysis-stats thead th.analysis-name {
+  max-width: 0;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+table.analysis-stats thead th.analysis-name.owner-text-0 {
+  color: var(--owner-0);
+}
+table.analysis-stats thead th.analysis-name.owner-text-1 {
+  color: var(--owner-1);
+}
+.analysis-block + .analysis-block {
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.analysis-more {
+  margin-top: 2px;
+  padding-left: 0;
+  font-size: 11px;
 }
 .owner-text-0 { color: var(--owner-0); font-weight: 600; }
 .owner-text-1 { color: var(--owner-1); font-weight: 600; }

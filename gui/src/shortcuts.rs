@@ -26,7 +26,7 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 41] = [
+pub const BINDINGS: [Binding; 42] = [
     binding("newGame", "New game", "Ctrl+N"),
     binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
     binding("open", "Open a GCG", "Ctrl+O"),
@@ -100,6 +100,7 @@ pub const BINDINGS: [Binding; 41] = [
         "Ctrl+Shift+A",
     ),
     binding("drawRack", "Draw a random rack from the tiles not on the board", "Ctrl+R"),
+    binding("typeRack", "Type the rack", "Ctrl+Shift+R"),
     binding("shuffle", "Shuffle the rack", "Ctrl+J"),
     binding("sort", "Sort the rack alphabetically, blanks last", "Ctrl+K"),
     binding("pause", "Pause or resume the analysis", "Ctrl+P"),
@@ -463,6 +464,7 @@ impl AppState {
             "bonusUp" => self.step_selected_bonus(true),
             "bonusDown" => self.step_selected_bonus(false),
             "drawRack" => self.draw_random_rack(),
+            "typeRack" => self.type_rack(),
             "shuffle" => self.shuffle_rack(),
             "sort" => self.sort_rack(),
             "pause" => self.toggle_pause(),

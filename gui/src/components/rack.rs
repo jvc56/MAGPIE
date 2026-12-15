@@ -59,6 +59,17 @@ fn RackBar() -> Element {
     let ended = game_over_here(&state);
     // Against MAGPIE the rack is the one dealt: it isn't typed.
     let dealt = state.session().is_some();
+    // The buttons' keys, as Settings ▸ Shortcuts has them.
+    let key_of = |action: &str| {
+        state
+            .settings
+            .read()
+            .shortcut_key(action)
+            .map(|key| format!(" ({})", crate::shortcuts::display_key(&key)))
+            .unwrap_or_default()
+    };
+    let type_title = format!("Type the rack{}", key_of("typeRack"));
+    let draw_title = format!("Draw a random rack{}", key_of("drawRack"));
     let show_input = !ended && !dealt && (*typing.read() || rack.is_empty());
     let letters = state.rack_shown();
     let held = state.held.read().clone();
@@ -337,7 +348,7 @@ fn RackBar() -> Element {
             div { class: "rack-side rack-right",
                 button {
                     class: "icon-button",
-                    title: if dealt { "In a game against MAGPIE the rack is the one dealt" } else { "Type the rack" },
+                    title: if dealt { "In a game against MAGPIE the rack is the one dealt".to_string() } else { type_title },
                     "aria-label": "Type the rack",
                     "aria-pressed": show_input,
                     disabled: ended || dealt,
@@ -361,7 +372,7 @@ fn RackBar() -> Element {
                 }
                 button {
                     class: "icon-button",
-                    title: "Draw a random rack (Ctrl+R)",
+                    title: "{draw_title}",
                     "aria-label": "Draw a random rack",
                     disabled: !state.can_draw_rack(),
                     onclick: move |_| state.draw_random_rack(),

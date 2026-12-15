@@ -120,6 +120,14 @@ pub fn TopBar() -> Element {
             show(Dialog::Settings(SettingsSection::Annotation)),
         ));
     }
+    if !crate::platform::WEB {
+        game_items.push(item(
+            "Check for updates…",
+            String::new(),
+            true,
+            Callback::new(move |()| state.check_for_update_now()),
+        ));
+    }
     game_items.push(item("Reset…", String::new(), true, show(Dialog::Reset)));
     if !crate::platform::WEB {
         game_items.push(item(
@@ -129,21 +137,12 @@ pub fn TopBar() -> Element {
             Callback::new(|()| crate::platform::quit()),
         ));
     }
-    let help_items = vec![item(
+    let mut help_items = vec![item(
         "Keyboard shortcuts",
         String::new(),
         true,
         show(Dialog::Shortcuts),
     )];
-    let mut help_items = help_items;
-    if !crate::platform::WEB {
-        help_items.push(item(
-            "Check for updates…",
-            String::new(),
-            true,
-            Callback::new(move |()| state.check_for_update_now()),
-        ));
-    }
     help_items.push(item(
         "About MAGPIE",
         String::new(),

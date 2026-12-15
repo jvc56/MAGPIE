@@ -103,9 +103,15 @@ pub fn StatusBar() -> Element {
             if let Some(thinking) = magpie {
                 span { class: "status-magpie", title: "MAGPIE is choosing its move: the Engine panel's MAGPIE tab says more",
                     span { class: "magpie-dot", "aria-hidden": "true" }
-                    "MAGPIE: {thinking.doing()}, {thinking.elapsed:.1}s of up to {thinking.budget}s"
-                    span { class: "magpie-bar small", "aria-hidden": "true",
-                        span { style: "width: {thinking.share() * 100.0:.1}%;" }
+                    if thinking.budget > 0 {
+                        "MAGPIE: {thinking.doing()}, {thinking.elapsed:.1}s of up to {thinking.budget}s"
+                    } else {
+                        "MAGPIE: {thinking.doing()}, {thinking.elapsed:.1}s"
+                    }
+                    if let Some(share) = thinking.share() {
+                        span { class: "magpie-bar small", "aria-hidden": "true",
+                            span { style: "width: {share * 100.0:.1}%;" }
+                        }
                     }
                 }
             }

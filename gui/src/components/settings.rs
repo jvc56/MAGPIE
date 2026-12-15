@@ -480,7 +480,36 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
         div { class: "settings-window",
             div { class: "settings-head",
                 h2 { "Settings" }
-                button { r#type: "button", onclick: move |_| dialog.set(None), "Done" }
+                div { class: "settings-head-actions",
+                    // A file Export saved, chosen to take its settings.
+                    label {
+                        class: "button-like",
+                        title: "Take the settings from a file Export saved, here or on another computer",
+                        "Import…"
+                        input {
+                            class: "visually-hidden",
+                            r#type: "file",
+                            accept: ".json,application/json",
+                            "aria-label": "Settings file",
+                            onchange: move |event| async move {
+                                let Some(file) = event.files().into_iter().next() else {
+                                    return;
+                                };
+                                match file.read_string().await {
+                                    Ok(text) => state.import_settings(&text),
+                                    Err(error) => state.report(format!("Couldn't read {}: {error}", file.name())),
+                                }
+                            },
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        title: "Save these settings to a file, to import here later or on another computer",
+                        onclick: move |_| state.export_settings(),
+                        "Export…"
+                    }
+                    button { r#type: "button", class: "primary", onclick: move |_| dialog.set(None), "Done" }
+                }
             }
             div { class: "settings-body",
                 nav { class: "settings-nav", "aria-label": "Settings sections",
@@ -850,7 +879,7 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         NumberSetting {
-            label: "Unseen tiles' least size (px)",
+            label: "Unseen tiles' minimum size (px)",
             title: "The unseen tiles shrink to fit their panel down to this size, and scroll past it",
             value: current.unseen_min_px as f64,
             min: crate::state::UNSEEN_PX_RANGE.0 as f64,
@@ -862,7 +891,7 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             },
         }
         NumberSetting {
-            label: "Unseen tiles' most size (px)",
+            label: "Unseen tiles' maximum size (px)",
             title: "The unseen tiles grow to fill their panel up to this size, as the bag empties",
             value: current.unseen_max_px as f64,
             min: crate::state::UNSEEN_PX_RANGE.0 as f64,
@@ -922,29 +951,15 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                 }
             }
         }
-        label { class: "setting-row",
-            span { class: "setting-label", "Notes:" }
-            select {
-                title: "Where the Notes panel is, or hide it",
-                onchange: move |event| {
-                    let value = event.value();
-                    if let Some(place) = NotesPlace::CHOICES.into_iter().find(|place| place.attribute() == value) {
-                        let mut layout = settings.read().layout.clone().sanitized();
-                        layout.place_notes(place);
-                        settings.write().layout = layout;
-                    }
-                },
-                if notes_place == NotesPlace::Elsewhere {
-                    option { value: notes_place.attribute(), selected: true, disabled: true, "{notes_place.label()}" }
-                }
-                for place in NotesPlace::CHOICES {
-                    option {
-                        value: place.attribute(),
-                        selected: place == notes_place,
-                        "{place.label()}"
-                    }
-                }
-            }
+        CheckSetting {
+            label: "Hide the notes",
+            title: "Hide the Notes panel. Shown again, it goes back under the unseen tiles; drag it by its title to put it anywhere else.",
+            checked: notes_place == NotesPlace::Hidden,
+            onchange: move |hide: bool| {
+                let mut layout = settings.read().layout.clone().sanitized();
+                layout.place_notes(if hide { NotesPlace::Hidden } else { NotesPlace::UnderUnseen });
+                settings.write().layout = layout;
+            },
         }
         button {
             class: "grid-button",
@@ -1004,7 +1019,7 @@ fn history_settings(state: AppState, current: &Settings) -> Element {
             onchange: move |checked| settings.write().history_racks = checked,
         }
         CheckSetting {
-            label: "MAGPIE's racks, playing it",
+            label: "MAGPIE's racks, while playing it",
             title: "In a game against MAGPIE, its racks show in the history too; off, they stay hidden",
             checked: current.magpie_racks,
             onchange: move |checked| settings.write().magpie_racks = checked,
@@ -1137,8 +1152,13 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         })
         .collect();
     rsx! {
+        h4 { class: "settings-subhead", "Going through a game" }
         label { class: "setting-row",
-            span { class: "setting-label", "On going to a turn with no analysis:" }
+            span {
+                class: "setting-label",
+                title: "What happens by itself when you step to a turn of a game (with the arrows, or by clicking the history) that no analysis has been run on yet",
+                "On stepping to a turn not yet analyzed:"
+            }
             select {
                 onchange: move |event| {
                     settings.write().auto_analyze = match event.value().as_str() {
@@ -1148,9 +1168,9 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
                     };
                 },
                 for (mode, value, name) in [
-                    (AutoAnalyze::Off, "off", "Do nothing"),
-                    (AutoAnalyze::Generate, "generate", "Generate moves"),
-                    (AutoAnalyze::Search, "search", "Simulate, or solve the endgame or pre-endgame"),
+                    (AutoAnalyze::Off, "off", "Nothing: analyze it yourself"),
+                    (AutoAnalyze::Generate, "generate", "List its moves"),
+                    (AutoAnalyze::Search, "search", "Simulate it, or solve its endgame or pre-endgame"),
                 ]
                 {
                     option { value, selected: mode == current.auto_analyze, "{name}" }
@@ -1240,6 +1260,117 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             title: "Macondo's scale: up to 3% win lost is a small mistake, up to 7% a medium one, more a large one; the summary adds the mistake index. Off, each is just a mistake",
             checked: current.analysis_sized,
             onchange: move |on| settings.write().analysis_sized = on,
+        }
+        h4 { class: "settings-subhead", "Playing against MAGPIE" }
+        {magpie_search_settings(settings, current)}
+    }
+}
+
+/// How MAGPIE searches its moves in a game against it: as Analyze game
+/// searches a turn, or with settings of its own, shown under the choice.
+fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    let own = current.magpie_search.clone();
+    let rlamc_bag = own.rlamc_bag;
+    let rlamc_modes: Vec<(AnalysisRlamc, String)> = AnalysisRlamc::ALL
+        .into_iter()
+        .map(|mode| match mode {
+            AnalysisRlamc::Late => (mode, format!("Late game (bag ≤ {rlamc_bag})")),
+            _ => (mode, mode.name().to_string()),
+        })
+        .collect();
+    rsx! {
+        MagpieSearchSelect {}
+        if current.magpie_own_search {
+            NumberSetting {
+                label: "MAGPIE's seconds a sim",
+                title: "MAGPIE's time to sim each move, without RLAMC",
+                value: own.sim_seconds as f64,
+                min: 1.0,
+                max: 3600.0,
+                onchange: move |seconds: f64| settings.write().magpie_search.sim_seconds = seconds as u64,
+            }
+            label { class: "setting-row",
+                span { class: "setting-label", title: "RLAMC chooses the plays in a sim's rollouts by small searches of their own: slower, and stronger late in the game", "MAGPIE's deeper rollouts (RLAMC):" }
+                select {
+                    onchange: move |event| {
+                        if let Some(mode) = AnalysisRlamc::ALL.into_iter().find(|mode| mode.name() == event.value()) {
+                            settings.write().magpie_search.rlamc = mode;
+                        }
+                    },
+                    for (mode, text) in rlamc_modes {
+                        option { value: "{mode.name()}", selected: mode == own.rlamc, "{text}" }
+                    }
+                }
+            }
+            if own.rlamc == AnalysisRlamc::Late {
+                NumberSetting {
+                    label: "Late game: tiles in the bag at most",
+                    title: "The most tiles in the bag at which MAGPIE's sims use RLAMC",
+                    value: own.rlamc_bag as f64,
+                    min: 0.0,
+                    max: 100.0,
+                    onchange: move |tiles: f64| settings.write().magpie_search.rlamc_bag = tiles as u32,
+                }
+            }
+            if own.rlamc != AnalysisRlamc::Off {
+                NumberSetting {
+                    label: "MAGPIE's seconds a sim with RLAMC",
+                    title: "MAGPIE's time for a sim that uses RLAMC, which needs longer than a plain sim",
+                    value: own.rlamc_seconds as f64,
+                    min: 1.0,
+                    max: 86400.0,
+                    onchange: move |seconds: f64| settings.write().magpie_search.rlamc_seconds = seconds as u64,
+                }
+            }
+            NumberSetting {
+                label: "MAGPIE solves pre-endgames up to (tiles in the bag)",
+                title: "Bigger bags are simulated; 0 simulates every pre-endgame",
+                value: own.peg_max_bag as f64,
+                min: 0.0,
+                max: crate::game_analysis::PEG_MAX_BAG as f64,
+                onchange: move |tiles: f64| settings.write().magpie_search.peg_max_bag = tiles as u32,
+            }
+            if own.peg_max_bag > 0 {
+                NumberSetting {
+                    label: "MAGPIE's seconds a pre-endgame",
+                    title: "MAGPIE's time to solve a pre-endgame",
+                    value: own.peg_seconds as f64,
+                    min: 1.0,
+                    max: 86400.0,
+                    onchange: move |seconds: f64| settings.write().magpie_search.peg_seconds = seconds as u64,
+                }
+            }
+            NumberSetting {
+                label: "MAGPIE's seconds an endgame",
+                title: "MAGPIE's time to solve an endgame; 0 means unlimited",
+                value: own.endgame_seconds as f64,
+                min: 0.0,
+                max: 86400.0,
+                onchange: move |seconds: f64| settings.write().magpie_search.endgame_seconds = seconds as u64,
+            }
+        }
+    }
+}
+
+/// Whether MAGPIE, playing a game, searches as Analyze game does or with
+/// settings of its own: in Settings ▸ Analysis and the New game dialog.
+#[component]
+pub fn MagpieSearchSelect() -> Element {
+    let state = use_context::<AppState>();
+    let mut settings = state.settings;
+    let own = settings.read().magpie_own_search;
+    rsx! {
+        label { class: "setting-row",
+            span {
+                class: "setting-label",
+                title: "Its sims always take the Simulation settings (plies, plays, inference, ...); this sets their time and RLAMC, and when it solves the pre-endgame and the endgame instead, and in how long",
+                "MAGPIE searches its moves:"
+            }
+            select {
+                onchange: move |event| settings.write().magpie_own_search = event.value() == "own",
+                option { value: "analysis", selected: !own, "As Analyze game does" }
+                option { value: "own", selected: own, "With its own settings" }
+            }
         }
     }
 }
@@ -1374,24 +1505,35 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 onset: move |seconds: f64| settings.write().sim_seconds = seconds as u64,
             }
             PillToggle {
-                label: "RLAMC",
-                on: current.sim_rlamc,
-                title: "Recursive LAMC: the plays in the sim's rollouts are chosen by small searches of their own, not by static equity. Slower, and stronger late in the game. Its settings are in Settings ▸ RLAMC.",
+                label: match current.sim_rlamc_when {
+                    AnalysisRlamc::Off => "RLAMC".to_string(),
+                    AnalysisRlamc::Late => format!("RLAMC bag ≤ {}", current.sim_rlamc_bag),
+                    AnalysisRlamc::Always => "RLAMC always".to_string(),
+                },
+                on: current.sim_rlamc_when != AnalysisRlamc::Off,
+                title: "Recursive LAMC: the plays in the sim's rollouts are chosen by small searches of their own, not by static equity. Slower, and stronger late in the game. A click goes from off to the late game (Settings ▸ Simulation sets how late) to always. Its settings are in Settings ▸ RLAMC.",
                 onclick: move |_| {
-                    let on = settings.read().sim_rlamc;
-                    settings.write().sim_rlamc = !on;
+                    let next = match settings.read().sim_rlamc_when {
+                        AnalysisRlamc::Off => AnalysisRlamc::Late,
+                        AnalysisRlamc::Late => AnalysisRlamc::Always,
+                        AnalysisRlamc::Always => AnalysisRlamc::Off,
+                    };
+                    settings.write().sim_rlamc_when = next;
                 },
             }
             crate::heat_map::HeatMapChips {}
-            ValueChip {
-                name: "Plies shown",
-                title: "How many of the sim's plies the table shows, two columns each, the mean score (P1S) and bingo chance (P1B) of whoever moves for that ply",
-                value: current.show_plies as f64,
-                unit: ("ply shown", "plies shown"),
-                zero: ("No", "plies shown"),
-                min: 0.0,
-                max: 10.0,
-                onset: move |plies: f64| settings.write().show_plies = plies as u32,
+            // Plies shown under the play clicked have no columns to count.
+            if !current.plies_on_click {
+                ValueChip {
+                    name: "Plies shown",
+                    title: "How many of the sim's plies the table shows, two columns each, the mean score (P1S) and bingo chance (P1B) of whoever moves for that ply",
+                    value: current.show_plies as f64,
+                    unit: ("ply shown", "plies shown"),
+                    zero: ("No", "plies shown"),
+                    min: 0.0,
+                    max: 10.0,
+                    onset: move |plies: f64| settings.write().show_plies = plies as u32,
+                }
             }
             OpponentRackChip {}
         },
@@ -1614,7 +1756,7 @@ pub fn ValueChip(
 /// An on-or-off setting as a pill, filled when on.
 #[component]
 pub fn PillToggle(
-    label: &'static str,
+    #[props(into)] label: String,
     on: bool,
     #[props(default)] title: String,
     onclick: EventHandler<()>,
@@ -1836,12 +1978,37 @@ fn sim_time_setting(mut settings: Signal<Settings>, current: &Settings) -> Eleme
 }
 
 fn rlamc_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    let rlamc_bag = current.sim_rlamc_bag;
+    let rlamc_modes: Vec<(AnalysisRlamc, String)> = AnalysisRlamc::ALL
+        .into_iter()
+        .map(|mode| match mode {
+            AnalysisRlamc::Late => (mode, format!("Late game (bag ≤ {rlamc_bag})")),
+            _ => (mode, mode.name().to_string()),
+        })
+        .collect();
     rsx! {
-        CheckSetting {
-            label: "RLAMC",
-            title: "Recursive LAMC: the plays in the sim's rollouts are chosen by small searches of their own, not by static equity. Slower, and stronger late in the game. Its settings are in Settings ▸ RLAMC.",
-            checked: current.sim_rlamc,
-            onchange: move |checked| settings.write().sim_rlamc = checked,
+        label { class: "setting-row",
+            span { class: "setting-label", title: "Recursive LAMC: the plays in the sim's rollouts are chosen by small searches of their own, not by static equity. Slower, and stronger late in the game. Its settings are in Settings ▸ RLAMC. Analyze game has its own, in Settings ▸ Analysis.", "Deeper rollouts (RLAMC):" }
+            select {
+                onchange: move |event| {
+                    if let Some(mode) = AnalysisRlamc::ALL.into_iter().find(|mode| mode.name() == event.value()) {
+                        settings.write().sim_rlamc_when = mode;
+                    }
+                },
+                for (mode, text) in rlamc_modes {
+                    option { value: "{mode.name()}", selected: mode == current.sim_rlamc_when, "{text}" }
+                }
+            }
+        }
+        if current.sim_rlamc_when == AnalysisRlamc::Late {
+            NumberSetting {
+                label: "Late game: tiles in the bag at most",
+                title: "The most tiles in the bag at which a sim uses RLAMC",
+                value: current.sim_rlamc_bag as f64,
+                min: 0.0,
+                max: 100.0,
+                onchange: move |tiles: f64| settings.write().sim_rlamc_bag = tiles as u32,
+            }
         }
     }
 }

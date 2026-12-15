@@ -155,7 +155,8 @@ pub struct Layout {
     pub hidden: Vec<PanelId>,
 }
 
-/// Where the notes are, as Settings ▸ Appearance ▸ Notes picks.
+/// Where the notes are: Settings ▸ Appearance hides them or shows them
+/// again under the unseen tiles, and they can be dragged anywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotesPlace {
     /// Under the unseen tiles, as at first.
@@ -164,32 +165,6 @@ pub enum NotesPlace {
     Hidden,
     /// Wherever they were dragged.
     Elsewhere,
-}
-
-impl NotesPlace {
-    pub const CHOICES: [NotesPlace; 3] = [
-        NotesPlace::UnderUnseen,
-        NotesPlace::UnderHistory,
-        NotesPlace::Hidden,
-    ];
-
-    pub fn attribute(self) -> &'static str {
-        match self {
-            NotesPlace::UnderUnseen => "unseen",
-            NotesPlace::UnderHistory => "history",
-            NotesPlace::Hidden => "hidden",
-            NotesPlace::Elsewhere => "elsewhere",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            NotesPlace::UnderUnseen => "Under the unseen tiles",
-            NotesPlace::UnderHistory => "Under the history",
-            NotesPlace::Hidden => "Hidden",
-            NotesPlace::Elsewhere => "Where they were dragged",
-        }
-    }
 }
 
 /// Where a dragged panel or tab goes, beside the panel it is dropped on:

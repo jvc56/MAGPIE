@@ -217,7 +217,7 @@ impl SettingsSection {
             SettingsSection::Solver => "What the endgame and pre-endgame solvers share.",
             SettingsSection::Peg => "The PEG tab, with 1 to 7 tiles in the bag.",
             SettingsSection::Analyze => {
-                "Going through a game's turns, and Analyze game: whose moves, how much time per turn, and how it grades them."
+                "Going through a game's turns; Analyze game: whose moves, how much time per turn, and how it grades them; and how MAGPIE searches its moves when you play it."
             }
             SettingsSection::Annotation => {
                 "Write annotation files, a picture of the board and the engine's analysis for a broadcast, as a game is entered."
@@ -497,8 +497,11 @@ pub struct Settings {
     /// own (`default_challenge_rule`).
     pub challenge_rule: ChallengeRule,
     pub challenge_rule_chosen: bool,
-    /// MAGPIE's time per move, in seconds; its sims stop at 10 (D16).
-    pub computer_seconds: u64,
+    /// Whether MAGPIE, playing a game, searches its moves with settings of
+    /// its own (`magpie_search`), rather than Analyze game's (Settings ▸
+    /// Analysis). Either way its sims take the Simulation settings.
+    pub magpie_own_search: bool,
+    pub magpie_search: TurnSearch,
     /// The pre-endgame solver's time limit; 0 solves completely, which can
     /// take many minutes with more than one tile in the bag.
     pub peg_seconds: u64,
@@ -680,7 +683,16 @@ pub struct Settings {
     /// its own settings; the first level's reply by the pre-endgame rule
     /// (-rlamcpeg); and each play's least iterations with it on, RLAMC's
     /// own default (-minplayiterations).
+    /// Whether this sim uses RLAMC: not saved, but set for each sim from
+    /// `sim_rlamc_when` and the bag (`for_sim`), or by Analyze game.
+    /// Settings saved when it was a switch of its own read it, to bring
+    /// them up to date.
+    #[serde(skip_serializing)]
     pub sim_rlamc: bool,
+    /// When a sim of the user's own uses RLAMC: never, with
+    /// `sim_rlamc_bag` tiles in the bag or fewer, or always.
+    pub sim_rlamc_when: crate::game_analysis::AnalysisRlamc,
+    pub sim_rlamc_bag: u32,
     pub rlamc_depth: u32,
     pub rlamc_levels: [RlamcLevel; RLAMC_LEVELS],
     pub rlamc_peg: bool,
@@ -758,8 +770,71 @@ impl Default for RlamcLevel {
     }
 }
 
+/// How a turn is searched, by Analyze game or by MAGPIE for its move: a
+/// sim's time, with RLAMC when the bag is small enough (`rlamc`, up to
+/// `rlamc_bag` tiles) and its own longer time; up to how many tiles in the
+/// bag the pre-endgame is solved rather than simulated, and the
+/// pre-endgame's and the endgame's time (0: no limit).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TurnSearch {
+    pub sim_seconds: u64,
+    pub rlamc: crate::game_analysis::AnalysisRlamc,
+    pub rlamc_bag: u32,
+    pub rlamc_seconds: u64,
+    pub peg_max_bag: u32,
+    pub peg_seconds: u64,
+    pub endgame_seconds: u64,
+}
+
+impl Default for TurnSearch {
+    /// MAGPIE's own settings at first: quick moves, as it played before
+    /// it took Analyze game's.
+    fn default() -> Self {
+        TurnSearch {
+            sim_seconds: 10,
+            rlamc: crate::game_analysis::AnalysisRlamc::Off,
+            rlamc_bag: 14,
+            rlamc_seconds: 60,
+            peg_max_bag: 2,
+            peg_seconds: 30,
+            endgame_seconds: 30,
+        }
+    }
+}
+
+impl TurnSearch {
+    /// Whether a turn with `bag` tiles in the bag is an endgame, a
+    /// pre-endgame solved, or a sim.
+    pub fn kind(&self, bag: u32) -> AnalysisKind {
+        match bag {
+            0 => AnalysisKind::Endgame,
+            bag if bag <= self.peg_max_bag.min(crate::game_analysis::PEG_MAX_BAG) => {
+                AnalysisKind::Peg
+            }
+            _ => AnalysisKind::Sim,
+        }
+    }
+
+    /// Whether a sim with `bag` tiles in the bag uses RLAMC.
+    pub fn rlamc_at(&self, bag: u32) -> bool {
+        self.rlamc.uses(bag, self.rlamc_bag)
+    }
+
+    /// The time limit of a search of `kind` with `bag` tiles in the bag, in
+    /// seconds; 0 for none (an endgame's can be).
+    pub fn seconds(&self, kind: AnalysisKind, bag: u32) -> u64 {
+        match kind {
+            AnalysisKind::Endgame => self.endgame_seconds,
+            AnalysisKind::Peg => self.peg_seconds.max(1),
+            _ if self.rlamc_at(bag) => self.rlamc_seconds.max(1),
+            _ => self.sim_seconds.max(1),
+        }
+    }
+}
+
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 14;
+pub const SETTINGS_VERSION: u32 = 15;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -859,6 +934,26 @@ impl Settings {
         if self.version < 14 {
             self.layout.reset_unseen_split();
         }
+        // Sims went from 2 plies to 5, as the engine's own default; a
+        // sim's plies show under the play clicked rather than in columns;
+        // the unseen tiles are lettered as the tiles are; and annotation
+        // publishes the game as saved, not each move committed.
+        if self.version < 15 {
+            if self.plies == 2 {
+                self.plies = 5;
+            }
+            self.plies_on_click = true;
+            if self.unseen_font == crate::appearance::UnseenFont::Mono {
+                self.unseen_font = crate::appearance::UnseenFont::Tile;
+            }
+            if self.annotation.publish == Publish::Commit {
+                self.annotation.publish = Publish::Save;
+            }
+            // RLAMC on for sims was a switch: on, it is on always.
+            if self.sim_rlamc {
+                self.sim_rlamc_when = crate::game_analysis::AnalysisRlamc::Always;
+            }
+        }
         self.version = SETTINGS_VERSION;
         self
     }
@@ -869,9 +964,9 @@ impl Settings {
 #[serde(rename_all = "camelCase")]
 pub enum Publish {
     /// The game in the app, each time a move is committed.
-    #[default]
     Commit,
     /// The game as last saved to its file.
+    #[default]
     Save,
 }
 
@@ -945,7 +1040,7 @@ impl Default for AnnotationSettings {
             stats2: "stats2.txt".into(),
             analysis: "analysis.txt".into(),
             analysis_seconds: 2,
-            publish: Publish::Commit,
+            publish: Publish::Save,
             image: "board.png".into(),
             image_size: 1000,
             image_own_look: false,
@@ -962,7 +1057,7 @@ impl Default for Settings {
             version: SETTINGS_VERSION,
             theme: Theme::Dark,
             lexicon: "CSW24".into(),
-            plies: 2,
+            plies: 5,
             num_plays: 300,
             play_stages: default_play_stages(),
             threat_count: 30,
@@ -973,7 +1068,8 @@ impl Default for Settings {
             seat: crate::play::Seat::First,
             challenge_rule: ChallengeRule::Single,
             challenge_rule_chosen: false,
-            computer_seconds: 10,
+            magpie_own_search: false,
+            magpie_search: TurnSearch::default(),
             hide_spoilers: false,
             auto_analyze: crate::review::AutoAnalyze::Off,
             review_seconds: 10,
@@ -1044,9 +1140,11 @@ impl Default for Settings {
             show_iterations: true,
             show_endgame_line: false,
             show_plies: 2,
-            plies_on_click: false,
+            plies_on_click: true,
             sim_to_iterations: DEFAULT_SIM_TO,
             sim_rlamc: false,
+            sim_rlamc_when: crate::game_analysis::AnalysisRlamc::Off,
+            sim_rlamc_bag: 14,
             rlamc_depth: 1,
             rlamc_levels: [RlamcLevel::default(); RLAMC_LEVELS],
             rlamc_peg: true,
@@ -1478,6 +1576,39 @@ impl Settings {
             }
         }
         options
+    }
+
+    /// Analyze game's search of a turn (Settings ▸ Analysis).
+    pub fn analysis_search(&self) -> TurnSearch {
+        TurnSearch {
+            sim_seconds: self.review_seconds,
+            rlamc: self.analysis_rlamc,
+            rlamc_bag: self.analysis_rlamc_bag,
+            rlamc_seconds: self.analysis_rlamc_seconds,
+            peg_max_bag: self.analysis_peg_max_bag,
+            peg_seconds: self.analysis_peg_seconds,
+            endgame_seconds: self.analysis_endgame_seconds,
+        }
+    }
+
+    /// MAGPIE's search of its move: Analyze game's, or its own.
+    pub fn magpie_turn_search(&self) -> TurnSearch {
+        if self.magpie_own_search {
+            self.magpie_search.clone()
+        } else {
+            self.analysis_search()
+        }
+    }
+
+    /// These settings for a sim of the user's own with `bag` tiles in the
+    /// bag (unknown: a full bag's worth): RLAMC on when Settings ▸
+    /// Simulation says it is, for that bag.
+    pub fn for_sim(&self, bag: Option<u32>) -> Settings {
+        let mut settings = self.clone();
+        settings.sim_rlamc = self
+            .sim_rlamc_when
+            .uses(bag.unwrap_or(u32::MAX), self.sim_rlamc_bag);
+        settings
     }
 
     /// A sim's options for simming plays named, as a continuation or Sim
@@ -1977,11 +2108,18 @@ impl AppState {
 
     /// Shows another game (a new one, or one opened). A woogles.io game
     /// followed stops being followed, or its next update would put it back.
-    pub(crate) fn show_new_record(self, record: GameRecord, cursor: usize) {
+    pub(crate) fn show_new_record(mut self, record: GameRecord, cursor: usize) {
         if self.live.peek().game.is_some() {
             self.stop_following();
         }
         self.show_record_fresh(record, cursor);
+        // The game comes to the front, from a Summary tab shown over it.
+        let mut tabs = self.game_tabs.write();
+        if tabs.shown != tabs.live {
+            let live = tabs.live;
+            tabs.shown = live;
+            tabs.touch(live);
+        }
     }
 
     /// Shows another game, from the game followed or watched as well.
@@ -2458,7 +2596,7 @@ impl AppState {
             return;
         }
         let rack = self.rack.read().clone();
-        let settings = self.settings.read().clone();
+        let settings = self.settings.read().for_sim(self.bag_tiles());
         // Plays with a challenge bonus or challenged off are simmed as such,
         // whether or not they rank among the plays generated.
         let adjustments = self.sim_adjustments();
@@ -4116,6 +4254,79 @@ mod tests {
         let older: Settings = serde_json::from_str(r#"{"numPlays": 40}"#).unwrap();
         assert!(!older.sim_rlamc);
         assert_eq!(older.rlamc_levels[0], RlamcLevel::default());
+    }
+
+    #[test]
+    fn magpie_searches_as_analyze_game_does_unless_told_otherwise() {
+        use crate::game_analysis::{search_request, AnalysisRlamc, TurnSearchOf};
+        let mut settings = Settings::default();
+        assert_eq!(settings.magpie_turn_search(), settings.analysis_search());
+        let search = settings.magpie_turn_search();
+        assert_eq!(search.kind(0), AnalysisKind::Endgame);
+        assert_eq!(search.kind(2), AnalysisKind::Peg);
+        assert_eq!(search.kind(3), AnalysisKind::Sim);
+        // RLAMC late in the game, with its own time.
+        assert_eq!(
+            search.seconds(AnalysisKind::Sim, 40),
+            settings.review_seconds
+        );
+        assert_eq!(
+            search.seconds(AnalysisKind::Sim, 10),
+            settings.analysis_rlamc_seconds
+        );
+        let turn = |kind, bag| TurnSearchOf {
+            kind,
+            bag,
+            rack: Some("AEINRST".into()),
+            played: None,
+            adjustments: Vec::new(),
+            seed: 1,
+        };
+        // Its sims infer the opponent's rack, as the Simulation settings
+        // say, and use RLAMC once the bag is small.
+        let AnalysisRequest::Sim(early) =
+            search_request(&settings, &search, turn(AnalysisKind::Sim, 40))
+        else {
+            panic!("a sim");
+        };
+        assert_eq!(early.inference, Some(true));
+        assert_eq!(early.plies, settings.plies);
+        assert_eq!(
+            early.options.get("rlamc").map(String::as_str),
+            Some("false")
+        );
+        let AnalysisRequest::Sim(late) =
+            search_request(&settings, &search, turn(AnalysisKind::Sim, 10))
+        else {
+            panic!("a sim");
+        };
+        assert_eq!(late.options.get("rlamc").map(String::as_str), Some("true"));
+        // Its own settings, once chosen.
+        settings.magpie_own_search = true;
+        settings.magpie_search.rlamc = AnalysisRlamc::Off;
+        settings.magpie_search.peg_max_bag = 0;
+        let own = settings.magpie_turn_search();
+        assert_eq!(own.kind(2), AnalysisKind::Sim);
+        assert_eq!(own.seconds(AnalysisKind::Sim, 10), own.sim_seconds);
+    }
+
+    #[test]
+    fn a_sims_rlamc_goes_by_the_bag() {
+        use crate::game_analysis::AnalysisRlamc;
+        let mut settings = Settings::default();
+        assert!(!settings.for_sim(Some(5)).sim_rlamc);
+        settings.sim_rlamc_when = AnalysisRlamc::Late;
+        settings.sim_rlamc_bag = 14;
+        assert!(settings.for_sim(Some(14)).sim_rlamc);
+        assert!(!settings.for_sim(Some(15)).sim_rlamc);
+        assert!(!settings.for_sim(None).sim_rlamc);
+        settings.sim_rlamc_when = AnalysisRlamc::Always;
+        assert!(settings.for_sim(None).sim_rlamc);
+        // The switch it was, on, is on always; the switch isn't saved.
+        let older: Settings = serde_json::from_str(r#"{"version": 14, "simRlamc": true}"#).unwrap();
+        assert_eq!(older.upgraded().sim_rlamc_when, AnalysisRlamc::Always);
+        let saved = serde_json::to_string(&settings.for_sim(None)).unwrap();
+        assert!(!saved.contains("\"simRlamc\""));
     }
 
     #[test]

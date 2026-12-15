@@ -411,11 +411,11 @@ impl BlankMark {
 #[serde(rename_all = "camelCase")]
 pub enum UnseenFont {
     /// Monospaced, so the rows' lengths compare at a glance.
-    #[default]
     Mono,
     Sans,
     Serif,
     /// The tiles' own letters.
+    #[default]
     Tile,
 }
 
@@ -441,7 +441,7 @@ impl UnseenFont {
             UnseenFont::Mono => "Monospaced",
             UnseenFont::Sans => "Sans serif",
             UnseenFont::Serif => "Serif",
-            UnseenFont::Tile => "As the tiles' letters",
+            UnseenFont::Tile => "Same as the tiles",
         }
     }
 }

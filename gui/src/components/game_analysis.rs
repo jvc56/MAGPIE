@@ -1,11 +1,11 @@
 //! The History tab's analysis: at its foot, Analyze… (whose moves it
 //! grades chosen as it starts) or its progress, with links to the
-//! settings; in the history's own foot, under each player's column, their
-//! accuracy, marks and what their moves lost. The grades' marks are in the
+//! settings; in the history's own foot, under each player's column, what
+//! their moves lost, and a link to their full analysis. The grades' marks are in the
 //! history's cells (history.rs). While it runs, the turn it is on shows in
 //! the Engine panel (game_analysis.rs).
 
-use crate::game_analysis::{Grade, TurnGrade};
+use crate::game_analysis::TurnGrade;
 use crate::state::{AppState, Dialog, SettingsSection};
 use dioxus::prelude::*;
 
@@ -187,11 +187,10 @@ pub fn AnalysisBar() -> Element {
 }
 
 /// The history's foot, once Analyze game graded a turn of the game (or a
-/// report of it did): under each player's column,
-/// their accuracy (the mean win % kept a turn), how many of each mark
-/// their moves have, with the mistake index when mistakes are sized, and
-/// what their moves lost in all: win %, equity, and equity adjusted
-/// (analyze.c's WPL, EqL and AEqL).
+/// report of it did): under each player's column a small table of the
+/// mistake index (when mistakes are sized), and the win % and adjusted
+/// equity their moves lost (analyze.c's WPL and AEqL), in all and a turn;
+/// and a link to their full analysis of the game, in a Summary tab.
 #[component]
 pub fn AnalysisFoot() -> Element {
     let state = use_context::<AppState>();
@@ -233,50 +232,68 @@ pub fn AnalysisFoot() -> Element {
     if turns.is_empty() {
         return rsx! {};
     }
+    let names = state
+        .record
+        .read()
+        .as_ref()
+        .map(|record| record.players.clone())
+        .unwrap_or_default();
+    // The players with graded turns, each a block of their own across both
+    // columns, which one column is too narrow for.
+    let shown: Vec<usize> = (0..2)
+        .filter(|seat| turns.iter().any(|turn| turn.player == *seat))
+        .collect();
     rsx! {
         tfoot { class: "analysis-foot",
             tr {
                 td { class: "turn muted small", title: "Analyze game's summary of each player's moves", "Σ" }
-                // A player not analyzed has no turns here: an empty cell.
-                for seat in 0..2 {
-                    {
-                        let mine: Vec<&GradedTurn> = turns.iter().filter(|turn| turn.player == seat).collect();
-                        let summary = player_summary(&mine, sized);
-                        let losses = [
-                            ("W% lost", "Win % lost", summary.win_lost),
-                            ("Eq lost", "Equity lost", summary.equity_lost),
-                            ("Adj eq lost", "Adjusted equity lost: equity lost, or where the move kept more equity than the best but less win %, the win % lost at 2.26 points a percent", summary.adjusted_lost),
-                        ];
-                        rsx! {
-                            td { key: "{seat}", class: "analysis-player",
-                                div { class: "analysis-marks",
-                                    for (grade, count) in summary.counts.iter().copied() {
-                                        span { class: "analysis-count", title: "{grade.name()}: {count}",
-                                            span { class: "grade-mark {grade.class()}", "{grade.icon()}" }
-                                            "{count}"
-                                        }
-                                    }
-                                    if summary.missed_bingos > 0 {
-                                        span { class: "analysis-count", title: "Missed bingos: {summary.missed_bingos} turns where the best move was a bingo and no bingo was played",
-                                            span { class: "missed-bingo-mark", "MB" }
-                                            "{summary.missed_bingos}"
-                                        }
-                                    }
-                                    if let Some(index) = summary.mistake_index {
-                                        span { class: "muted", title: "Mistake index: 0.2 a small mistake, 0.5 a medium one, 1 a large one", "MI {index:.1}" }
-                                    }
-                                }
-                                div { class: "analysis-losses small",
-                                    for (label, about, loss) in losses {
-                                        if let Some(loss) = loss {
-                                            span {
-                                                key: "{label}",
-                                                class: "analysis-loss",
-                                                title: "{about}: {loss.total:.1} in all over {loss.turns} turns, {loss.mean():.2} per turn",
-                                                span { class: "muted", "{label}" }
-                                                span { class: "num", "{loss.total:.1}" }
+                td { colspan: "2", class: "analysis-player",
+                    for seat in shown {
+                        {
+                            let mine: Vec<&GradedTurn> = turns.iter().filter(|turn| turn.player == seat).collect();
+                            let summary = player_summary(&mine, sized);
+                            let name = names.get(seat).cloned().unwrap_or_default();
+                            let losses = [
+                                ("W% lost", "Win % lost", summary.win_lost),
+                                ("Adj Eq lost", "Adjusted equity lost: equity lost, or where the move kept more equity than the best but less win %, the win % lost at 2.26 points a percent", summary.adjusted_lost),
+                            ];
+                            rsx! {
+                                div { key: "{seat}", class: "analysis-block",
+                                    table { class: "analysis-stats",
+                                        thead {
+                                            tr {
+                                                th { class: "owner-text-{seat} analysis-name", title: "{name}", "{name}" }
+                                                th { class: "num", "Total" }
+                                                th { class: "num", "Per turn" }
                                             }
                                         }
+                                        tbody {
+                                            if let Some(index) = summary.mistake_index {
+                                                tr { title: "Mistake index: 0.2 a small mistake, 0.5 a medium one, 1 a large one",
+                                                    th { "MI" }
+                                                    td { class: "num", "{index:.1}" }
+                                                    td {}
+                                                }
+                                            }
+                                            for (label, about, loss) in losses {
+                                                if let Some(loss) = loss {
+                                                    tr {
+                                                        key: "{label}",
+                                                        title: "{about}: {loss.total:.1} in all over {loss.turns} turns, {loss.mean():.2} per turn",
+                                                        th { "{label}" }
+                                                        td { class: "num", "{loss.total:.1}" }
+                                                        td { class: "num", "{loss.mean():.2}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    button {
+                                        class: "link-button analysis-more",
+                                        r#type: "button",
+                                        title: "{name}'s analysis of the game in a Summary tab: their totals and their biggest mistakes, each a link to its turn",
+                                        onclick: move |_| state.open_game_summary(seat),
+                                        "Full analysis ›"
                                     }
                                 }
                             }
@@ -311,42 +328,21 @@ impl Loss {
 
 /// What the summary says of a player's graded turns.
 struct PlayerSummary {
-    /// The marks their moves have, with how many of each, in the order of
-    /// `Grade::ALL`.
-    counts: Vec<(Grade, usize)>,
     /// With mistakes sized.
     mistake_index: Option<f64>,
-    /// Turns where the best move was a bingo and they played none.
-    missed_bingos: usize,
     win_lost: Option<Loss>,
-    equity_lost: Option<Loss>,
     adjusted_lost: Option<Loss>,
 }
 
 fn player_summary(turns: &[&GradedTurn], sized: bool) -> PlayerSummary {
-    let win_lost = Loss::of(turns.iter().map(|turn| turn.grade.win_lost));
-    let counts = Grade::ALL
-        .into_iter()
-        .map(|grade| {
-            let count = turns
-                .iter()
-                .filter(|turn| turn.grade.grade == grade)
-                .count();
-            (grade, count)
-        })
-        .filter(|(_, count)| *count > 0)
-        .collect();
     PlayerSummary {
-        counts,
         mistake_index: (sized && !turns.is_empty()).then(|| {
             turns
                 .iter()
                 .map(|turn| turn.grade.grade.mistake_points())
                 .sum()
         }),
-        missed_bingos: turns.iter().filter(|turn| turn.grade.missed_bingo).count(),
-        win_lost,
-        equity_lost: Loss::of(turns.iter().map(|turn| turn.grade.equity_lost)),
+        win_lost: Loss::of(turns.iter().map(|turn| turn.grade.win_lost)),
         adjusted_lost: Loss::of(turns.iter().map(|turn| turn.grade.adjusted_equity_lost)),
     }
 }
@@ -354,6 +350,7 @@ fn player_summary(turns: &[&GradedTurn], sized: bool) -> PlayerSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_analysis::Grade;
     use crate::state::AnalysisKind;
 
     fn graded(
@@ -398,13 +395,7 @@ mod tests {
                 turns: 3
             })
         );
-        assert_eq!(
-            summary.equity_lost,
-            Some(Loss {
-                total: 6.0,
-                turns: 2
-            })
-        );
+        assert!((summary.mistake_index.unwrap() - 0.7).abs() < 1e-9);
         let adjusted = summary.adjusted_lost.unwrap();
         assert!((adjusted.total - 10.52).abs() < 1e-9 && adjusted.turns == 2);
         assert_eq!(player_summary(&[], false).win_lost, None);

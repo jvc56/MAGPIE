@@ -165,6 +165,7 @@ pub fn EnginePanel() -> Element {
 #[component]
 fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
     use crate::state::AnalysisKind;
+    let state = use_context::<AppState>();
     let tiles = |count: u32| {
         if count == 1 {
             "1 tile".to_string()
@@ -193,25 +194,24 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
         }
         _ => {
             chips.push(format!("{} plies", thinking.plies));
-            chips.push("no inference".to_string());
+            chips.push(
+                if thinking.infers {
+                    "inferring your rack"
+                } else {
+                    "no inference"
+                }
+                .to_string(),
+            );
+            if thinking.rlamc {
+                chips.push("RLAMC".to_string());
+            }
             chips.push(format!(
                 "{} iterations",
                 group_thousands(thinking.iterations)
             ));
         }
     }
-    let later = match thinking.kind {
-        AnalysisKind::Endgame => None,
-        AnalysisKind::Peg => Some(format!(
-            "Later: with the bag empty, it solves the endgame, in up to {}s.",
-            thinking.solve_budget
-        )),
-        _ => Some(format!(
-            "Later: with 1 to 4 tiles in the bag, it solves the pre-endgame, and with none, the endgame, each in up to {}s.",
-            thinking.solve_budget
-        )),
-    };
-    let percent = thinking.share() * 100.0;
+    let share = thinking.share();
     rsx! {
         div { class: "magpie-thinking", "aria-live": "off",
             h3 { "{heading}" }
@@ -220,21 +220,34 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
                     span { key: "{index}", class: "chip", "{chip}" }
                 }
             }
-            div {
-                class: "magpie-bar",
-                role: "progressbar",
-                "aria-label": "MAGPIE's time",
-                "aria-valuemin": "0",
-                "aria-valuemax": "{thinking.budget}",
-                "aria-valuenow": "{thinking.elapsed:.0}",
-                span { style: "width: {percent:.1}%;" }
+            if let Some(share) = share {
+                div {
+                    class: "magpie-bar",
+                    role: "progressbar",
+                    "aria-label": "MAGPIE's time",
+                    "aria-valuemin": "0",
+                    "aria-valuemax": "{thinking.budget}",
+                    "aria-valuenow": "{thinking.elapsed:.0}",
+                    span { style: "width: {share * 100.0:.1}%;" }
+                }
             }
             div { class: "magpie-time",
                 span { class: "mono", "{thinking.elapsed:.1}s" }
-                span { "of up to {thinking.budget}s · then it plays its best play" }
+                if thinking.budget > 0 {
+                    span { "of up to {thinking.budget}s · then it plays its best play" }
+                } else {
+                    span { "with no time limit · then it plays its best play" }
+                }
             }
-            if let Some(later) = later {
+            if let Some(later) = thinking.later.clone() {
                 p { class: "muted", "{later}" }
+            }
+            p { class: "muted small",
+                if state.settings.read().magpie_own_search {
+                    "It searches with its own settings, in Settings ▸ Analysis ▸ Playing against MAGPIE."
+                } else {
+                    "It searches as Analyze game does, with Settings ▸ Analysis."
+                }
             }
         }
     }

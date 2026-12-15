@@ -375,6 +375,92 @@ impl AppState {
         });
     }
 
+    /// Opens a Summary tab of the game shown for `seat`'s moves (the
+    /// history's Full analysis link): a run over just this game, over
+    /// already, its report from the turns' kept analyses, or else the one
+    /// kept for the game.
+    pub fn open_game_summary(mut self, seat: usize) {
+        let Some(record) = self.record.peek().clone() else {
+            return;
+        };
+        let events = record.events();
+        let turns: Vec<usize> = (0..record.event_count())
+            .filter(|at| record.analyzed_move(*at).is_some())
+            .filter(|at| events.get(*at).is_some_and(|event| event.player == seat))
+            .collect();
+        let analyzed = [seat == 0, seat == 1];
+        let built = self.game_report(&record, &turns, analyzed);
+        let report = if built.turns.is_empty() {
+            let path = self.saved_path.peek().clone();
+            match read_report(path.as_deref(), &record.gcg) {
+                Some(report) => report,
+                None => {
+                    self.note("This game's turns have no analysis yet: Analyze game first.");
+                    return;
+                }
+            }
+        } else {
+            built
+        };
+        let players = record.players.clone();
+        let name = players[seat.min(1)].clone();
+        let (live, label) = {
+            let tabs = self.game_tabs.peek();
+            let label = tabs
+                .get(tabs.live)
+                .map_or_else(|| tab_label(&players), |tab| tab.label.clone());
+            (tabs.live, label)
+        };
+        let path = self.saved_path.peek().clone().unwrap_or_default();
+        let (run, tab) = {
+            let mut tabs = self.game_tabs.write();
+            let run = tabs.take_id();
+            let tab = tabs.take_id();
+            // Beside the game's tab.
+            let at = tabs
+                .tabs
+                .iter()
+                .position(|each| each.id == live)
+                .map_or(tabs.tabs.len(), |at| at + 1);
+            tabs.tabs.insert(
+                at,
+                GameTab {
+                    id: tab,
+                    kind: TabKind::Summary(run),
+                    group: Some(run),
+                    label: format!("{name}: {label}"),
+                    hover: format!("{name}'s moves in {label}"),
+                    unsaved: false,
+                },
+            );
+            (run, tab)
+        };
+        let now = crate::platform::now_ms();
+        self.folder_runs.write().push(FolderRun {
+            id: run,
+            tab: Some(tab),
+            folder: label.clone(),
+            player: Some(name),
+            games: vec![RunGame {
+                path,
+                name: label,
+                players,
+                seats: analyzed,
+                tab: Some(live),
+                open: true,
+                state: RunGameState::Reused,
+                report: Some(report),
+                seconds: None,
+            }],
+            running: false,
+            stopped: false,
+            closed: false,
+            started_ms: now,
+            seconds: None,
+        });
+        self.switch_tab(tab);
+    }
+
     /// The run `run`, a copy.
     pub fn folder_run(&self, run: RunId) -> Option<FolderRun> {
         self.folder_runs

@@ -645,20 +645,14 @@ fn NewGameDialog() -> Element {
                     }
                 }
                 label {
-                    "MAGPIE's seconds per move"
-                    input {
-                        r#type: "number",
-                        min: "1",
-                        max: "600",
-                        value: "{current.computer_seconds}",
-                        oninput: move |event| {
-                            if let Ok(seconds) = event.value().parse::<u64>() {
-                                settings.write().computer_seconds = seconds.clamp(1, 600);
-                            }
-                        },
+                    "MAGPIE searches its moves"
+                    select {
+                        onchange: move |event| settings.write().magpie_own_search = event.value() == "own",
+                        option { value: "analysis", selected: !current.magpie_own_search, "As Analyze game does" }
+                        option { value: "own", selected: current.magpie_own_search, "With its own settings" }
                     }
                 }
-                p { class: "muted small", "MAGPIE sims for at most 10 seconds, and uses the whole budget for the pre-endgame and endgame." }
+                p { class: "muted small field-note", "{magpie_search_note(&current)}" }
             } else {
                 label {
                     "First player"
@@ -687,6 +681,37 @@ fn NewGameDialog() -> Element {
             }
         }
     }
+}
+
+/// What MAGPIE's search takes, in a line under its choice.
+fn magpie_search_note(settings: &crate::state::Settings) -> String {
+    let search = settings.magpie_turn_search();
+    let endgame = if search.endgame_seconds == 0 {
+        "the endgame with no time limit".to_string()
+    } else {
+        format!("the endgame in up to {} s", search.endgame_seconds)
+    };
+    let rlamc = match search.rlamc {
+        crate::game_analysis::AnalysisRlamc::Off => String::new(),
+        crate::game_analysis::AnalysisRlamc::Late => format!(
+            ", with RLAMC in {} s once {} tiles or fewer are in the bag",
+            search.rlamc_seconds, search.rlamc_bag
+        ),
+        crate::game_analysis::AnalysisRlamc::Always => {
+            format!(", with RLAMC in {} s", search.rlamc_seconds)
+        }
+    };
+    let peg = match search.peg_max_bag.min(crate::game_analysis::PEG_MAX_BAG) {
+        0 => String::new(),
+        most => format!(
+            "the pre-endgame with up to {most} in the bag in {} s, ",
+            search.peg_seconds.max(1)
+        ),
+    };
+    format!(
+        "It sims for {} s a move{rlamc}, and solves {peg}{endgame}. Change these in Settings ▸ Analysis.",
+        search.sim_seconds.max(1)
+    )
 }
 
 #[component]

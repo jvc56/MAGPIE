@@ -125,7 +125,7 @@ impl GameTabs {
         id
     }
 
-    fn touch(&mut self, id: TabId) {
+    pub(crate) fn touch(&mut self, id: TabId) {
         self.recent.retain(|each| *each != id);
         self.recent.insert(0, id);
     }

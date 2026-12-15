@@ -385,6 +385,8 @@ pub fn SummaryView() -> Element {
                 "All {total} games done in {}.",
                 crate::folder_run::duration_text(seconds)
             ),
+            // One game's summary, from the history's Full analysis.
+            None if total == 1 => String::new(),
             None => format!("All {total} games done."),
         }
     };
@@ -404,7 +406,9 @@ pub fn SummaryView() -> Element {
             header { class: "summary-head",
                 div {
                     h2 { "{folder}" }
-                    p { class: "muted", "{whose} · {status}" }
+                    p { class: "muted",
+                        if status.is_empty() { "{whose}" } else { "{whose} · {status}" }
+                    }
                 }
                 div { class: "summary-actions",
                     if run.running && !run.stopped {

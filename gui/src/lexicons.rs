@@ -257,7 +257,7 @@ impl AppState {
     }
 
     /// Gives the running engine the settings' budget.
-    fn reconfigure(self) {
+    pub(crate) fn reconfigure(self) {
         let Some(engine) = self.engine() else { return };
         let budget = self.engine_config().budget;
         spawn_forever(async move {

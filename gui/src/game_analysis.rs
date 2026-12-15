@@ -95,6 +95,71 @@ impl AnalysisRlamc {
     }
 }
 
+/// A turn to search (`search_request`): its kind, the tiles in the bag,
+/// the rack on turn, the move played there (to grade), how the sim plays
+/// a play challenged off, and the sim's seed.
+pub(crate) struct TurnSearchOf {
+    pub kind: AnalysisKind,
+    pub bag: u32,
+    pub rack: Option<String>,
+    pub played: Option<String>,
+    pub adjustments: Vec<SimAdjustment>,
+    pub seed: u64,
+}
+
+/// The search of a turn as `search` says, Analyze game's or MAGPIE's: an
+/// endgame, a pre-endgame solve, or a sim with the Simulation settings,
+/// RLAMC when the bag is small enough (with its own longer time), and
+/// inference unless the bag is empty.
+pub(crate) fn search_request(
+    settings: &crate::state::Settings,
+    search: &crate::state::TurnSearch,
+    turn: TurnSearchOf,
+) -> AnalysisRequest {
+    let TurnSearchOf {
+        kind,
+        bag,
+        rack,
+        played,
+        adjustments,
+        seed,
+    } = turn;
+    let mut settings = settings.clone();
+    settings.sim_rlamc = search.rlamc_at(bag);
+    let seconds = search.seconds(kind, bag);
+    match kind {
+        AnalysisKind::Endgame => AnalysisRequest::Endgame(EndgameParams {
+            plies: settings.endgame_plies.clamp(1, 25),
+            lines: settings.endgame_lines.clamp(1, 10),
+            seconds,
+            rack,
+            played,
+            moves: Vec::new(),
+            options: settings.engine_options(kind),
+        }),
+        AnalysisKind::Peg => AnalysisRequest::Peg(PegParams {
+            seconds,
+            rack,
+            played,
+            options: settings.engine_options(kind),
+            ..PegParams::default()
+        }),
+        _ => AnalysisRequest::Sim(SimParams {
+            plies: settings.plies,
+            seconds,
+            num_plays: settings.plays_for(Some(bag)),
+            seed,
+            rack,
+            inference: Some(settings.sim_infer && bag > 0),
+            played,
+            adjustments,
+            time_limit_includes_inference: settings.sim_time_includes_inference,
+            options: settings.engine_options(AnalysisKind::Sim),
+            ..SimParams::default()
+        }),
+    }
+}
+
 /// How good a move was, best first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Grade {
@@ -464,12 +529,7 @@ impl AppState {
             .map(|(_, count)| count)
             .sum();
         let bag = unseen.saturating_sub(7);
-        let peg_max = self.settings.read().analysis_peg_max_bag.min(PEG_MAX_BAG);
-        let kind = match bag {
-            0 => AnalysisKind::Endgame,
-            bag if bag <= peg_max => AnalysisKind::Peg,
-            _ => AnalysisKind::Sim,
-        };
+        let kind = self.settings.read().analysis_search().kind(bag);
         let mut letters = rack;
         letters.sort();
         let cgp = &record.positions.get(at)?.cgp;
@@ -559,47 +619,19 @@ impl AppState {
         } else {
             Vec::new()
         };
-        let played = Some(played_move);
-        let mut settings = self.settings.read().clone();
-        settings.sim_rlamc = settings
-            .analysis_rlamc
-            .uses(bag, settings.analysis_rlamc_bag);
-        let sim_seconds = if settings.sim_rlamc {
-            settings.analysis_rlamc_seconds
-        } else {
-            settings.review_seconds
-        };
-        let request = match kind {
-            AnalysisKind::Endgame => AnalysisRequest::Endgame(EndgameParams {
-                plies: settings.endgame_plies.clamp(1, 25),
-                lines: settings.endgame_lines.clamp(1, 10),
-                seconds: settings.analysis_endgame_seconds,
+        let settings = self.settings.read().clone();
+        let request = search_request(
+            &settings,
+            &settings.analysis_search(),
+            TurnSearchOf {
+                kind,
+                bag,
                 rack,
-                played,
-                moves: Vec::new(),
-                options: settings.engine_options(kind),
-            }),
-            AnalysisKind::Peg => AnalysisRequest::Peg(PegParams {
-                seconds: settings.analysis_peg_seconds.max(1),
-                rack,
-                played,
-                options: settings.engine_options(kind),
-                ..PegParams::default()
-            }),
-            _ => AnalysisRequest::Sim(SimParams {
-                plies: settings.plies,
-                seconds: sim_seconds.max(1),
-                num_plays: settings.plays_for(Some(bag)),
-                seed: crate::state::next_seed(self.sim_seed),
-                rack,
-                inference: Some(settings.sim_infer && bag > 0),
-                played,
+                played: Some(played_move),
                 adjustments,
-                time_limit_includes_inference: settings.sim_time_includes_inference,
-                options: settings.engine_options(AnalysisKind::Sim),
-                ..SimParams::default()
-            }),
-        };
+                seed: crate::state::next_seed(self.sim_seed),
+            },
+        );
         Some(TurnRequest {
             kind,
             key,

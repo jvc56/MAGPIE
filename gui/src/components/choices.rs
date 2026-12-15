@@ -195,13 +195,6 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         1 => "1 ply".to_string(),
         plies => format!("{plies} plies"),
     };
-    let dot = if !sim.running {
-        "ended"
-    } else if sim.paused {
-        "paused"
-    } else {
-        "running"
-    };
     let reviewing = state.review.read().is_some();
     // A sim that infers the opponent's rack first: until it has iterations,
     // that is what it is doing, and its table is empty.
@@ -257,41 +250,83 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         None
     };
-    // What the strip says it is doing, and in a narrow panel, in short.
-    let (status_title, status_short) = if sim.from_book && !sim.running {
-        ("From the opening book".to_string(), "Book".to_string())
+    // What the analysis is doing, which its dot says on hover.
+    let status_title = if sim.from_book && !sim.running {
+        "From the opening book".to_string()
     } else if sim.running && sim.paused && sim.pause_settled {
-        ("Paused".to_string(), "Paused".to_string())
+        "Paused".to_string()
     } else if sim.running && sim.paused {
-        ("Pausing…".to_string(), "Pausing…".to_string())
+        "Pausing…".to_string()
     } else if sim.running {
-        let (long, short) = match sim.kind {
-            AnalysisKind::Endgame if sim.searched_out => ("Solving the other lines…", "Endgame"),
-            AnalysisKind::Endgame => ("Solving the endgame…", "Endgame"),
-            AnalysisKind::Peg => ("Solving the PEG…", "PEG"),
-            AnalysisKind::Infer => ("Inferring…", "Infer"),
-            AnalysisKind::Sim if inferring_first => ("Simulating: inferring first…", "Inferring"),
-            AnalysisKind::Sim => ("Simulating…", "Sim"),
-        };
-        (long.to_string(), short.to_string())
+        match sim.kind {
+            AnalysisKind::Endgame if sim.searched_out => "Solving the other lines…",
+            AnalysisKind::Endgame => "Solving the endgame…",
+            AnalysisKind::Peg => "Solving the PEG…",
+            AnalysisKind::Infer => "Inferring…",
+            AnalysisKind::Sim if inferring_first => {
+                "Inferring the opponent's rack, then simulating…"
+            }
+            AnalysisKind::Sim => "Simulating…",
+        }
+        .to_string()
     } else {
-        let ended = sim.ended.clone().unwrap_or_default();
-        (ended.clone(), ended)
+        sim.ended.clone().unwrap_or_default()
     };
-    // A sim running or finished says so by its dot alone, which tells it on
-    // hover.
-    let plain_sim = sim.kind == AnalysisKind::Sim
-        && !sim.from_book
-        && !inferring_first
-        && if sim.running {
-            !sim.paused
-        } else {
-            matches!(sim.ended.as_deref(), Some(ended) if ended.ends_with("finished"))
-        };
-    let dot_title = if plain_sim {
-        status_title.clone()
+    // The analysis says what it is doing by its dot's color alone, and in
+    // words on hover; while it has nothing to list yet, the panel says so
+    // where its results go.
+    let nothing_yet = if tab == EngineTab::Infer {
+        state.inference.read().is_none()
     } else {
-        String::new()
+        choices.is_empty()
+    };
+    let dot = if sim.from_book && !sim.running {
+        "book"
+    } else if sim.running && sim.paused {
+        "paused"
+    } else if sim.running && (inferring_first || nothing_yet) {
+        "starting"
+    } else if sim.running {
+        "running"
+    } else {
+        match sim.ended.as_deref() {
+            Some(ended) if ended.ends_with("finished") => "finished",
+            Some(ended) if ended.ends_with("failed") => "failed",
+            _ => "stopped",
+        }
+    };
+    let opponent = state
+        .record
+        .read()
+        .as_ref()
+        .zip(state.position())
+        .map(|(record, position)| record.players[1 - position.on_turn].clone())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| "the opponent".to_string());
+    let waiting: Option<(String, String)> = if sim.running && inferring_first {
+        Some((
+            format!("Inferring {opponent}'s rack from their last play…"),
+            if sim.limit_after_inference {
+                "The sim's plays come once it has; its time limit starts then.".to_string()
+            } else {
+                "The sim's plays come once it has.".to_string()
+            },
+        ))
+    } else if sim.running && nothing_yet {
+        let text = match sim.kind {
+            AnalysisKind::Endgame => "Solving the endgame…",
+            AnalysisKind::Peg => "Solving the pre-endgame: ranking the plays first…",
+            AnalysisKind::Infer => "Inferring what the last play kept…",
+            AnalysisKind::Sim => "Simulating…",
+        };
+        Some((text.to_string(), String::new()))
+    } else if !sim.running && nothing_yet && sim_shown && !sim.from_book {
+        sim.ended
+            .clone()
+            .filter(|ended| !ended.ends_with("finished"))
+            .map(|ended| (ended, String::new()))
+    } else {
+        None
     };
     // Its figures, each in a chip (F3): the iterations shortened, exact on
     // hover, and a sim's speed.
@@ -313,15 +348,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 if let Some(share) = meter_share {
                     span { class: "meter-fill", style: "--meter-share: {share:.1}%;", "aria-hidden": "true" }
                 }
-                span { class: "status-dot {dot}", title: "{dot_title}", "aria-hidden": "true" }
-                if plain_sim {
-                    span { class: "visually-hidden", "{status_title}" }
-                } else {
-                    span { class: "status-title strong",
-                        span { class: "title-long", "{status_title}" }
-                        span { class: "title-short", "aria-hidden": "true", "{status_short}" }
-                    }
-                }
+                span { class: "status-dot {dot}", title: "{status_title}", "aria-hidden": "true" }
+                span { class: "visually-hidden", "{status_title}" }
                 if sim.from_book && !sim.running {
                     span { class: "status-stats muted small", "Results from opening book simulations" }
                 } else {
@@ -420,12 +448,20 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         }
     };
     rsx! {
+        if let Some((text, more)) = waiting.clone() {
+            div { class: "analysis-waiting", role: "status",
+                p { class: "strong", "{text}" }
+                if !more.is_empty() {
+                    p { class: "muted small", "{more}" }
+                }
+            }
+        }
         if tab == EngineTab::Infer {
             if let Some(inference) = state.inference.read().clone() {
                 InferenceView { inference }
             }
         }
-        if tab != EngineTab::Infer && !choices.is_empty() {
+        if tab != EngineTab::Infer && !choices.is_empty() && !inferring_first {
             div { class: "table-scroll choices-scroll",
                 table {
                     id: "choices-table",

@@ -248,14 +248,13 @@ pub fn HistoryPanel() -> Element {
                                                     } else {
                                                         // The grade goes in the gutter before the play;
                                                         // a missed bingo after it, with the play's chips;
-                                                        // a phony challenged off is dimmed, with an ✕
-                                                        // after it.
+                                                        // a phony challenged off has an ✕ after it.
                                                         if let Some(status) = shown_status(state, index) {
-                                                            span { class: if challenged_off { "turn-mark-slot phony-off" } else { "turn-mark-slot" },
+                                                            span { class: "turn-mark-slot",
                                                                 TurnMark { status }
                                                             }
                                                         }
-                                                        span { class: if passed { "mono lost-turn-text" } else if challenged_off { "mono phony-off" } else { "mono" },
+                                                        span { class: if passed { "mono lost-turn-text" } else { "mono" },
                                                             title: if challenged_off { "Challenged off: an invalid play, taken back" } else { "" },
                                                             "{description}"
                                                         }
@@ -284,7 +283,7 @@ pub fn HistoryPanel() -> Element {
                                                             BonusBadge { total: points as u32 }
                                                         }
                                                         if show_scores {
-                                                            span { class: if challenged_off { "num muted move-score phony-off" } else { "num muted move-score" }, title: "{score_title}",
+                                                            span { class: "num muted move-score", title: "{score_title}",
                                                                 if challenged_off { "—" } else { "{score}" }
                                                             }
                                                             span { class: "num strong move-total", "{total}" }
@@ -292,7 +291,7 @@ pub fn HistoryPanel() -> Element {
                                                     }
                                                 }
                                                 if show_racks && !rack.is_empty() {
-                                                    div { class: if challenged_off { "mono muted small phony-off" } else { "mono muted small" }, "{rack}" }
+                                                    div { class: "mono muted small", "{rack}" }
                                                 }
                                             }
                                         }

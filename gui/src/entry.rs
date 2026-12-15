@@ -391,6 +391,23 @@ impl AppState {
         });
     }
 
+    /// Opens the rack's box to type the rack in (Ctrl+Shift+R), its letters
+    /// selected to type over; not in a game against MAGPIE, whose rack is
+    /// the one dealt, nor where the game is over.
+    pub fn type_rack(mut self) {
+        if self.session().is_some() || self.game_over_here() {
+            return;
+        }
+        self.rack_typing.set(true);
+        spawn_forever(async move {
+            // Once the box is drawn.
+            crate::platform::sleep_ms(30).await;
+            document::eval(
+                "const box = document.getElementById('rack-input'); if (box) { box.focus(); box.select(); }",
+            );
+        });
+    }
+
     /// Whether Draw a random rack can draw: a game not against MAGPIE (whose
     /// racks come from its own bag), at a turn that takes a move, with its
     /// tiles known.
