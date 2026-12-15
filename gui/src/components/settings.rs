@@ -1089,13 +1089,13 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
             p { class: "grid-note error", role: "alert", "The players need different names." }
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "Double challenge (NWL): a play that stands costs the challenger their turn. Challenge bonus (CSW): it earns the play the challenge bonus.", "Challenge rule:" }
+            span { class: "setting-label", title: "The rule for new games, and the chip pointing at a play shows: under double challenge (NWL), ✗ turn, the challenger losing their turn; under challenge bonus (CSW), the bonus. A play's right-click records either, whatever the rule. Games against MAGPIE keep the rule they started with.", "Challenge rule:" }
             crate::components::dialogs::ChallengeRuleSelect { lexicon: current.lexicon.clone() }
         }
         p { class: "grid-note muted small", "{crate::components::dialogs::challenge_rule_note(current, &current.lexicon)}" }
         NumberSetting {
             label: "Challenge bonus",
-            title: "The points a play challenged unsuccessfully gets: the + beside Commit, and the chip on a play in the history; 0 turns the chip off. Double challenge gives none: the challenger loses a turn instead.",
+            title: "The points a play challenged unsuccessfully gets, under any rule: a play's right-click menu adds them, in the history and in Moves; 0 turns the bonus off.",
             value: current.challenge_bonus as f64,
             min: 0.0,
             max: 100.0,

@@ -47,8 +47,8 @@ const EQUITY_MEDIUM: f64 = 30.0;
 const SPREAD_SMALL: i32 = 7;
 const SPREAD_MEDIUM: i32 = 15;
 /// How far behind the best play by plain static equity (no PAT or dynamic
-/// leaves) a play that sims best must be to be great (!) and brilliant
-/// (!!), in points.
+/// leaves) a play graded optimal (the sim's best or not) must be to be
+/// great (!) and brilliant (!!), in points.
 const GREAT_GAP: f64 = 10.0;
 const BRILLIANT_GAP: f64 = 20.0;
 /// The most tiles in the bag the pre-endgame solver takes over every
@@ -316,7 +316,7 @@ impl TurnGrade {
         if self.grade <= Grade::Optimal {
             return match self.plain_gap.filter(|_| self.grade < Grade::Optimal) {
                 Some(gap) => format!(
-                    "{name}: {} simmed best, {gap:.1} behind the best play by static equity",
+                    "{name}: {} was optimal, {gap:.1} behind the best play by static equity",
                     self.played
                 ),
                 None => format!("{name}: {} was as good as the best move", self.played),
@@ -427,20 +427,20 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
     });
     let decided =
         rules.bag >= DECIDED_BAG && (best_win < DECIDED_WIN || best_win > 100.0 - DECIDED_WIN);
-    // The play that sims best, far down the plain static ranking.
-    let plain_gap = mine
-        .plain_gap
-        .filter(|_| is_best && kind == AnalysisKind::Sim);
+    // How far down the plain static ranking a sim's play was.
+    let plain_gap = mine.plain_gap.filter(|_| kind == AnalysisKind::Sim);
     let grade = if is_best {
-        match plain_gap {
-            Some(gap) if gap >= BRILLIANT_GAP => Grade::Brilliant,
-            Some(gap) if gap >= GREAT_GAP => Grade::Great,
-            _ => Grade::Optimal,
-        }
+        Grade::Optimal
     } else if let (true, Some(equity)) = (decided, equity_lost) {
         sized(equity, EQUITY_OPTIMAL, EQUITY_SMALL, EQUITY_MEDIUM)
     } else {
         sized(win_lost, WIN_OPTIMAL, WIN_SMALL, WIN_MEDIUM)
+    };
+    // An optimal play, the best or not, far down that ranking.
+    let grade = match (grade, plain_gap) {
+        (Grade::Optimal, Some(gap)) if gap >= BRILLIANT_GAP => Grade::Brilliant,
+        (Grade::Optimal, Some(gap)) if gap >= GREAT_GAP => Grade::Great,
+        (grade, _) => grade,
     };
     Some(TurnGrade {
         win_lost: Some(win_lost),
@@ -1243,7 +1243,7 @@ mod tests {
     }
 
     #[test]
-    fn a_play_that_sims_best_far_down_the_plain_static_ranking_is_great_or_brilliant() {
+    fn an_optimal_play_far_down_the_plain_static_ranking_is_great_or_brilliant() {
         let mut choices = vec![play("A", 10.0, 70.0, 1), play("B", 40.0, 60.0, 2)];
         choices[0].plain_gap = Some(12.0);
         assert_eq!(grade_of(&choices, 0), Grade::Great);
@@ -1251,9 +1251,15 @@ mod tests {
         assert_eq!(grade_of(&choices, 0), Grade::Brilliant);
         choices[0].plain_gap = Some(9.9);
         assert_eq!(grade_of(&choices, 0), Grade::Optimal);
-        // Only the play that sims best earns a mark.
+        // A play graded optimal earns a mark though it isn't the best; a
+        // mistake doesn't.
         choices[1].plain_gap = Some(30.0);
         assert_eq!(grade_of(&choices, 1), Grade::Large);
+        let mut close = vec![play("A", 10.0, 70.0, 1), play("B", 40.0, 69.8, 2)];
+        close[1].plain_gap = Some(12.0);
+        assert_eq!(grade_of(&close, 1), Grade::Great);
+        close[1].plain_gap = Some(25.0);
+        assert_eq!(grade_of(&close, 1), Grade::Brilliant);
     }
 
     #[test]

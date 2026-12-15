@@ -1,6 +1,6 @@
 use crate::bonus::{
-    answering_pass, challenge_bonus, is_lost_turn, note_text, phony_withdrawal, takes_bonus,
-    BonusBadge, BonusPill, LostTurnChip,
+    after_challenge, answering_pass, challenge_bonus, challenged_play, is_lost_turn, note_text,
+    phony_withdrawal, takes_bonus, BonusAddChip, BonusBadge, ChallengePopover, LostTurnChip,
 };
 use crate::game_analysis::TurnStatus;
 use crate::state::AppState;
@@ -41,8 +41,12 @@ pub fn HistoryPanel() -> Element {
     // Analyze game runs too, which goes on with the game edited.
     let can_edit = !playing && !busy;
     let bonus_points = state.challenge_bonus_points();
-    // Under double challenge a play's chip marks the turn after it lost.
-    let double = state.challenge_rule() == ChallengeRule::Double;
+    // Pointing at a play shows the rule's chip: under double challenge, one
+    // that marks the turn after it lost; under a bonus rule, one that adds
+    // a bonus. Its right-click has both, whatever the rule.
+    let rule = state.challenge_rule();
+    let double = rule == ChallengeRule::Double;
+    let bonus_rule = !matches!(rule, ChallengeRule::Double | ChallengeRule::Void);
     let last_event = events.len().checked_sub(1);
     let ended = record.ended;
     // After the last move, the turn to play: a cell of its own, in the
@@ -70,13 +74,31 @@ pub fn HistoryPanel() -> Element {
     };
     // The play at the turn shown (or whose bonus is shown), when it can
     // take a challenge bonus, the move to come not hidden.
-    // The play whose challenge bonus is open, from right-clicking it, and
-    // where.
+    // The play whose challenges are open, from right-clicking it, and
+    // where: its bonus, and its challenger's lost turn.
     let mut bonus_menu = use_signal(|| None::<(usize, f64, f64)>);
-    let bonus_pill = (*bonus_menu.read()).and_then(|(index, x, y)| {
+    let popover = (*bonus_menu.read()).and_then(|(index, x, y)| {
+        let event = events.get(index)?;
         let total = challenge_bonus(&events, index).map(|bonus| bonus.score.max(0) as u32);
-        (bonus_points > 0 && (total.is_some() || takes_bonus(&events, index)))
-            .then(|| (index, x, y, total.unwrap_or(0)))
+        let bonus_step = if total.is_some() || takes_bonus(&events, index) {
+            bonus_points
+        } else {
+            0
+        };
+        let lost = challenge_lost(&record, &events, index);
+        (bonus_step > 0 || lost.is_some()).then(|| {
+            let name = |seat: usize| record.players.get(seat).cloned().unwrap_or_default();
+            (
+                index,
+                x,
+                y,
+                total.unwrap_or(0),
+                bonus_step,
+                lost,
+                name(event.player),
+                name(1 - event.player.min(1)),
+            )
+        })
     });
     // The turns' marks (grades, Analyze game's progress) go in a gutter
     // between the turn's number and the play, kept while any turn has one,
@@ -202,15 +224,20 @@ pub fn HistoryPanel() -> Element {
                                         let who = record.players.get(event.player).cloned().unwrap_or_default();
                                         // The turn after the play: lost to challenging it, or can be.
                                         let pass = answering_pass(&events, index);
+                                        // On a lost turn, the play challenged.
+                                        let challenged = challenged_play(&events, index);
                                         let lost = pass.is_some_and(|pass| is_lost_turn(record.note(pass)));
                                         let can_lose = takes_bonus(&events, index)
-                                            && (pass.is_some() || (Some(index) == last_event && !ended));
+                                            && (pass.is_some() || (after_challenge(&events, index) == end && !ended));
                                         // Whether its challenge bonus can be set here.
                                         let bonus_now = bonus_score.map_or(0, |points| points.max(0) as u32);
                                         let can_bonus = can_edit
                                             && bonus_points > 0
                                             && !upcoming
                                             && (bonus_score.is_some() || takes_bonus(&events, index));
+                                        // Whether its right-click opens: a bonus or
+                                        // a lost turn to set.
+                                        let can_challenge = can_bonus || (can_edit && !upcoming && can_lose);
                                         rsx! {
                                             td {
                                                 key: "{seat}",
@@ -220,10 +247,10 @@ pub fn HistoryPanel() -> Element {
                                                 // The rack, when it has no line of its own.
                                                 title: if show_racks || rack.is_empty() { String::new() } else { format!("Rack: {rack}") },
                                                 onclick: move |_| state.visit(target),
-                                                // Right-clicking a play opens its challenge
-                                                // bonus (bonus.rs).
+                                                // Right-clicking a play opens its challenges
+                                                // (bonus.rs).
                                                 oncontextmenu: move |event| {
-                                                    if can_bonus {
+                                                    if can_challenge {
                                                         event.prevent_default();
                                                         let point = event.client_coordinates();
                                                         bonus_menu.set(Some((index, point.x, point.y)));
@@ -236,8 +263,25 @@ pub fn HistoryPanel() -> Element {
                                                         return;
                                                     }
                                                     // + and − add a challenge bonus to the play and
-                                                    // take one off, as its pill does.
+                                                    // take one off, as its popover does; under
+                                                    // double challenge, mark the turn after it lost
+                                                    // and unmark it.
                                                     let modified = event.modifiers().ctrl() || event.modifiers().alt() || event.modifiers().meta();
+                                                    if double {
+                                                        if let (false, true, Key::Character(key)) = (modified, can_edit && can_lose && !upcoming, event.key()) {
+                                                            let lose = match key.as_str() {
+                                                                "+" | "=" => Some(true),
+                                                                "-" | "_" => Some(false),
+                                                                _ => None,
+                                                            };
+                                                            if let Some(lose) = lose {
+                                                                event.prevent_default();
+                                                                event.stop_propagation();
+                                                                state.set_lost_turn(index, lose);
+                                                            }
+                                                        }
+                                                        return;
+                                                    }
                                                     if let (true, false, Key::Character(key)) = (can_bonus, modified, event.key()) {
                                                         let points = match key.as_str() {
                                                             "+" | "=" => Some(bonus_now + bonus_points),
@@ -267,13 +311,17 @@ pub fn HistoryPanel() -> Element {
                                                         }
                                                         // A turn lost to a challenge is the challenger's:
                                                         // its mark goes in their column, on the pass.
-                                                        if lost_here && double {
+                                                        if lost_here {
                                                             LostTurnChip {
                                                                 lost: true,
                                                                 on_pass: true,
                                                                 shown: current,
                                                                 disabled: !can_edit,
-                                                                onchange: move |lose: bool| state.set_lost_turn(index - 1, lose),
+                                                                onchange: move |lose: bool| {
+                                                                    if let Some(play) = challenged {
+                                                                        state.set_lost_turn(play, lose);
+                                                                    }
+                                                                },
                                                             }
                                                         } else if passed && !lost_here {
                                                             span { class: "pass-badge", title: "A pass", "pass" }
@@ -303,6 +351,14 @@ pub fn HistoryPanel() -> Element {
                                                                 shown: current,
                                                                 disabled: !can_edit,
                                                                 onchange: move |lose: bool| state.set_lost_turn(index, lose),
+                                                            }
+                                                        }
+                                                        // Adding a bonus, under a bonus rule.
+                                                        if bonus_rule && can_bonus && bonus_now == 0 {
+                                                            BonusAddChip {
+                                                                points: bonus_points,
+                                                                shown: current,
+                                                                onadd: move |_| state.set_challenge_bonus(index, Some(bonus_points)),
                                                             }
                                                         }
                                                         if let Some(points) = bonus_score.filter(|points| *points > 0) {
@@ -350,18 +406,39 @@ pub fn HistoryPanel() -> Element {
                 crate::components::game_analysis::AnalysisFoot {}
             }
         }
-        if let Some((index, x, y, total)) = bonus_pill {
-            BonusPill {
+        if let Some((index, x, y, total, step, lost, player, challenger)) = popover {
+            ChallengePopover {
                 x,
                 y,
+                player,
+                challenger,
                 total,
-                step: bonus_points,
+                step,
+                lost,
                 disabled: !can_edit,
-                onchange: move |points: u32| state.set_challenge_bonus(index, Some(points)),
+                onbonus: move |points: u32| state.set_challenge_bonus(index, Some(points)),
+                onlost: move |lose: bool| state.set_lost_turn(index, lose),
                 onclose: move |_| bonus_menu.set(None),
             }
         }
         crate::components::game_analysis::AnalysisBar {}
+    }
+}
+
+/// Whether the challenger of the play at `index` lost their turn, when
+/// that can be marked: a play of tiles answered by a pass, or the last
+/// move of a game not over. `None` otherwise.
+fn challenge_lost(
+    record: &magpie_client::types::GameRecord,
+    events: &[EventSummary],
+    index: usize,
+) -> Option<bool> {
+    if !takes_bonus(events, index) {
+        return None;
+    }
+    match answering_pass(events, index) {
+        Some(pass) => Some(is_lost_turn(record.note(pass))),
+        None => (after_challenge(events, index) == events.len() && !record.ended).then_some(false),
     }
 }
 

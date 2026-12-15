@@ -1518,16 +1518,6 @@ impl Settings {
         }
     }
 
-    /// The points a play challenged unsuccessfully earns in `lexicon`'s
-    /// games: none under double challenge, where the challenger loses a
-    /// turn instead.
-    pub fn bonus_for(&self, lexicon: &str) -> u32 {
-        match self.rule_for(lexicon) {
-            ChallengeRule::Double | ChallengeRule::Void => 0,
-            _ => self.challenge_bonus,
-        }
-    }
-
     /// The inference settings, which a sim's inference uses too.
     fn infer_options(&self) -> EngineOptions {
         EngineOptions::from([
@@ -1741,6 +1731,9 @@ pub struct AppState {
     /// bonuses (their chip, bonus.rs), in the engine's notation, and how
     /// many bonuses each.
     pub commit_bonus: Signal<Vec<(String, u32)>>,
+    /// The plays in Moves and Sim marked to be committed as challenged
+    /// and standing, the challenger losing their turn (bonus.rs).
+    pub commit_lost: Signal<Vec<String>>,
     /// A turn lost to a challenge (double challenge) still to record, for
     /// want of the challenger's rack: the record's GCG and its event count,
     /// where the pass goes once their rack is typed (bonus.rs).
@@ -1939,6 +1932,7 @@ impl AppState {
             rack: Signal::new(String::new()),
             move_text: Signal::new(String::new()),
             commit_bonus: Signal::new(Vec::new()),
+            commit_lost: Signal::new(Vec::new()),
             pending_lost_turn: Signal::new(None),
             rack_typing: Signal::new(false),
             auto_started: Signal::new(None),
@@ -2041,6 +2035,7 @@ impl AppState {
         self.rack.set(rack);
         self.clear_tabs();
         self.commit_bonus.set(Vec::new());
+        self.commit_lost.set(Vec::new());
         self.move_text.set(String::new());
         self.clear_draft();
         self.restore_saved();
@@ -3491,12 +3486,12 @@ impl AppState {
         };
         self.stop_analysis();
         let at = *self.cursor.read();
-        let marks = self.take_commit_marks(&mv).filter(|_| !challenged_off);
-        // Under double challenge a play challenged that stood costs the
-        // challenger their turn; otherwise each challenge earns a bonus.
-        let double = self.challenge_rule() == ChallengeRule::Double;
-        let lost_turn = double && marks.is_some();
+        // A play challenged that stood: a bonus for each challenge, and
+        // the challenger's lost turn, as it was marked.
+        let (marks, lost_turn) = self.take_commit_marks(&mv);
+        let lost_turn = lost_turn && !challenged_off;
         let bonus = marks
+            .filter(|_| !challenged_off)
             .map(|count| count * self.challenge_bonus_points())
             .filter(|points| *points > 0);
         let mut rack = self.rack.read().clone();

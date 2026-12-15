@@ -110,8 +110,9 @@ typedef enum {
 #define MISTAKE_DECIDED_EQUITY_MEDIUM_MAX 30.0
 #define MISTAKE_DECIDED_WIN_PCT 0.5
 
-// An optimal sim turn whose play was far down the plain static ranking (score
-// and leave, without PAT, the pool shift or pre-endgame adjustments): its
+// An optimal sim turn (the sim's best play or not) whose play was far down the
+// plain static ranking (score and leave, without PAT, the pool shift or
+// pre-endgame adjustments): its
 // plain static equity at least GREAT_PLAY_STATIC_GAP points behind the best
 // play's is great (!), at least BRILLIANT_PLAY_STATIC_GAP brilliant (!!).
 typedef enum {
@@ -163,8 +164,8 @@ typedef struct TurnResult {
   // The tiles in the bag as the player on turn counts them: those unseen to
   // them less a rack.
   int bag_size;
-  // A sim turn's play that simmed best from far down the plain static
-  // ranking (see play_mark_t).
+  // An optimal sim turn's play from far down the plain static ranking (see
+  // play_mark_t).
   play_mark_t play_mark;
   // A static turn whose play was a pass, or a phony taken off: static equity
   // has no value for keeping the whole rack, so the play's equity, and the
@@ -1612,8 +1613,8 @@ static double analyze_plain_static_gap(AnalyzeCtx *ctx, const Move *actual,
   return plain_static_gap(ctx->plain_move_list, actual, opening);
 }
 
-// The mark a sim turn's play earns when it simmed best: great or brilliant
-// when it was far enough down the plain static ranking.
+// The mark a sim turn's play earns when the turn is optimal: great or
+// brilliant when it was far enough down the plain static ranking.
 static play_mark_t analyze_play_mark(AnalyzeCtx *ctx, const Move *actual,
                                      bool vertical_opening_is_transposable) {
   const double gap =
@@ -1812,9 +1813,6 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   if (best_sp == actual_sp) {
     // Actual is the best move; best is a copy of actual.
     turn_result->best = turn_result->actual;
-    turn_result->play_mark =
-        analyze_play_mark(ctx, &gmr.actual_move_or_pass_if_phony,
-                          vertical_opening_is_transposable);
   } else {
     turn_result->best.move = *simmed_play_get_move(best_sp);
     turn_result->best.win_pct =
@@ -1833,6 +1831,12 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   }
   turn_result->was_endgame = false;
   turn_result->used_inference = use_inference_for_this_turn;
+  turn_result->play_mark = PLAY_MARK_NONE;
+  if (compute_mistake_size(turn_result) == MISTAKE_NONE) {
+    turn_result->play_mark =
+        analyze_play_mark(ctx, &gmr.actual_move_or_pass_if_phony,
+                          vertical_opening_is_transposable);
+  }
 
   if (args->human_readable) {
     write_per_turn_human_readable(turn_result, game_history, ld, report_path,

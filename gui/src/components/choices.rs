@@ -5,7 +5,7 @@ use crate::state::{AnalysisKind, AppState, EndgameChoice};
 use crate::tabs::EngineTab;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use magpie_client::types::{EndgameMove, Inference, LetterOdds};
+use magpie_client::types::{display_move_text, EndgameMove, Inference, LetterOdds};
 
 /// The results of the analysis tab shown: its choices or inference, then
 /// its status and what can be done. In Moves and Sim the plays can be
@@ -28,8 +28,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let picked = state.picked.read().clone();
     let settings = state.settings.read().clone();
     let bonus_points = state.challenge_bonus_points();
-    // Under double challenge, a play is marked as challenged (its
-    // challenger loses their turn) in place of with bonuses.
+    // A play can be marked with challenge bonuses and with its challenger's
+    // lost turn, whatever the rule; + and − step the rule's one.
     let lexicon = state.game_lexicon();
     let double = state.challenge_rule() == magpie_client::types::ChallengeRule::Double;
     // Review: the move played here, marked in the list.
@@ -150,14 +150,19 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         })
         .flatten()
         .filter(|_| state.review.read().is_none());
-    // The lone play picked's challenge bonuses, in the Moves tab, which
-    // marks plays to commit with them.
+    // The lone play picked's challenge bonuses and lost-turn mark, in the
+    // Moves tab, which marks plays to commit with them.
     let lone_bonus = lone_pick
         .as_ref()
-        .filter(|_| moves_tab && (bonus_points > 0 || double))
+        .filter(|_| moves_tab)
         .and_then(|ucgi| choices.iter().find(|choice| &choice.mv.ucgi == ucgi))
         .filter(|choice| state.can_mark_bonus(&choice.mv))
-        .map(|choice| (choice.mv.ucgi.clone(), state.bonus_count(&choice.mv.ucgi)));
+        .map(|choice| {
+            let ucgi = choice.mv.ucgi.clone();
+            let count = state.bonus_count(&ucgi);
+            let lost = state.lost_turn_marked(&ucgi);
+            (ucgi, count, lost)
+        });
     let can_remove = state.can_remove_picked();
     let can_sim = state.can_sim_picked();
     // With the bag empty or nearly, the plays picked can be solved alone:
@@ -550,8 +555,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 // The Sim tab's plays count them too: a sim plays them
                                 // with their bonuses.
                                 let bonus_count = if moves_tab || tab == EngineTab::Sim { state.bonus_count(&choice.mv.ucgi) } else { 0 };
-                                let can_bonus = moves_tab && plain && bonus_points > 0 && state.can_mark_bonus(&choice.mv);
-                                let lost_turn = (moves_tab || tab == EngineTab::Sim) && double && bonus_count > 0;
+                                let can_bonus = moves_tab && plain && (bonus_points > 0 || double) && state.can_mark_bonus(&choice.mv);
+                                let lost_turn = (moves_tab || tab == EngineTab::Sim) && state.lost_turn_marked(&choice.mv.ucgi);
                                 let bonus = (bonus_count * bonus_points) as i32;
                                 // A sim's equity counts the bonus already.
                                 let valuation = match choice.sim_equity {
@@ -698,9 +703,23 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 return;
                                             }
                                             // + and − add a challenge bonus to the play and
-                                            // take one off, as its right-click menu does.
+                                            // take one off, as its right-click menu does;
+                                            // under double challenge, mark its challenger's
+                                            // lost turn and unmark it.
                                             if can_bonus && !event.modifiers().ctrl() && !event.modifiers().alt() && !event.modifiers().meta() {
-                                                if let Key::Character(key) = event.key() {
+                                                if let (true, Key::Character(key)) = (double, event.key()) {
+                                                    let lose = match key.as_str() {
+                                                        "+" | "=" => Some(true),
+                                                        "-" | "_" => Some(false),
+                                                        _ => None,
+                                                    };
+                                                    if let Some(lose) = lose {
+                                                        event.prevent_default();
+                                                        event.stop_propagation();
+                                                        state.set_lost_turn_mark(&bonus_ucgi, lose);
+                                                        return;
+                                                    }
+                                                } else if let Key::Character(key) = event.key() {
                                                     let count = match key.as_str() {
                                                         "+" | "=" => Some(bonus_count + 1),
                                                         "-" | "_" => bonus_count.checked_sub(1),
@@ -806,10 +825,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 if lost_turn {
                                                     span {
                                                         class: "bonus-badge lost-turn-badge",
-                                                        title: "Challenged, and it stood: committing it records the challenger's lost turn (double challenge)",
+                                                        title: "Challenged, and it stood: committing it records the challenger's lost turn",
                                                         "✗ turn"
                                                     }
-                                                } else if bonus_count > 0 && bonus_points > 0 {
+                                                }
+                                                if bonus_count > 0 && bonus_points > 0 {
                                                     BonusBadge { total: bonus_count * bonus_points }
                                                 }
                                             }
@@ -1255,9 +1275,10 @@ fn PicksMenu(
     count: usize,
     /// The one play picked, to commit.
     commit: Option<String>,
-    /// The one play picked, when it can be marked with challenge bonuses,
-    /// and how many it has; the points of one.
-    bonus: Option<(String, u32)>,
+    /// The one play picked, when it can be marked as challenged, how many
+    /// bonuses it has, and whether its challenger lost their turn; the
+    /// points of one bonus.
+    bonus: Option<(String, u32, bool)>,
     bonus_points: u32,
     onclose: EventHandler<()>,
 ) -> Element {
@@ -1298,22 +1319,8 @@ fn PicksMenu(
                     onclose.call(());
                 }
             },
-            // Under double challenge, whether the play was challenged and
-            // stood, so its challenger loses their turn.
-            if let Some((bonus_ucgi, count)) = bonus.clone().filter(|_| bonus_points == 0) {
-                button {
-                    role: "menuitemcheckbox",
-                    "aria-checked": count > 0,
-                    title: "Committing it then records the challenger's lost turn, a pass. Challenging a play that ends the game costs no turn.",
-                    onclick: move |_| {
-                        onclose.call(());
-                        state.set_bonus_count(&bonus_ucgi, u32::from(count == 0));
-                    },
-                    span { if count > 0 { "✓ Challenged: the challenger loses their turn" } else { "Challenged: the challenger loses their turn" } }
-                }
-            }
             // The play's challenge bonuses, which stay open as they step.
-            if let Some((bonus_ucgi, count)) = bonus.filter(|_| bonus_points > 0) {
+            if let Some((bonus_ucgi, count, _)) = bonus.clone().filter(|_| bonus_points > 0) {
                 div { class: "menu-bonus",
                     span { "Challenge bonus" }
                     BonusSteps {
@@ -1322,6 +1329,25 @@ fn PicksMenu(
                         onchange: move |points: u32| {
                             state.set_bonus_count(&bonus_ucgi, points / bonus_points.max(1));
                         },
+                    }
+                }
+            }
+            // Whether the play was challenged and stood, its challenger
+            // losing their turn, which stays open as it switches.
+            if let Some((lost_ucgi, _, lost)) = bonus {
+                div { class: "menu-lost-turn",
+                    span { "The challenger lost a turn" }
+                    button {
+                        class: "toggle-switch",
+                        r#type: "button",
+                        role: "switch",
+                        "aria-checked": lost,
+                        "aria-label": "The challenger lost a turn",
+                        title: "Committing it then records the challenger's lost turn, a pass. Challenging a play that ends the game costs no turn.",
+                        onclick: move |_| state.set_lost_turn_mark(&lost_ucgi, !lost),
+                        span { class: "switch-track",
+                            span { class: "switch-knob" }
+                        }
                     }
                 }
             }
@@ -1594,6 +1620,58 @@ fn rank_letters(letters: &mut [LetterOdds], column: InferSort, descending: bool)
     });
 }
 
+/// The move an inference is of, as the history writes it ("13C FEE"),
+/// "exch 3" for an exchange or "pass": the last move before the cursor
+/// (past a challenge bonus), or the inference's tiles when it isn't a
+/// play of them.
+fn inferred_play_text(state: AppState, inference: &Inference) -> String {
+    if inference.exchanged > 0 {
+        return format!("exch {}", inference.exchanged);
+    }
+    if inference.played.is_empty() {
+        return "pass".to_string();
+    }
+    let cursor = *state.cursor.read();
+    let record = state.record.read();
+    let Some(record) = record.as_ref() else {
+        return inference.played.clone();
+    };
+    let events = record.events();
+    let end = cursor.min(events.len());
+    events[..end]
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, event)| !event.description.starts_with('('))
+        .filter(|(_, event)| is_tile_play(&event.description))
+        .and_then(|(index, event)| {
+            record
+                .position(index)
+                .ok()
+                .map(|position| display_move_text(&position, &event.description))
+        })
+        .unwrap_or_else(|| inference.played.clone())
+}
+
+/// Whether a GCG move places tiles: not a pass, exchange, phony taken off,
+/// challenge bonus or end-of-game tiles.
+fn is_tile_play(description: &str) -> bool {
+    !(description.is_empty() || description.starts_with('-') || description.starts_with('('))
+}
+
+/// `count` with commas between its thousands: 14950 is "14,950".
+fn thousands(count: u64) -> String {
+    let digits = count.to_string();
+    let mut out = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
 /// What the player who just moved most likely kept: every letter, ranked by
 /// the chance they kept one (or by how far that is from a random draw's),
 /// against a random draw's; then their likeliest racks.
@@ -1602,23 +1680,25 @@ fn InferenceView(inference: Inference) -> Element {
     let state = use_context::<AppState>();
     let infer_sort = state.infer_sort;
     let (sort_column, descending) = *infer_sort.read();
-    let what = if inference.exchanged > 0 {
-        format!("Exchanged {}", inference.exchanged)
-    } else {
-        format!("Played {} for {}", inference.played, inference.score)
-    };
+    let what = inferred_play_text(state, &inference);
+    let racks = thousands(inference.racks);
     let exchange = inference.exchanged > 0;
     let mut letters = inference.letters.clone();
     rank_letters(&mut letters, sort_column, descending);
     rsx! {
         section { class: "inference", "aria-label": "Inference",
-            div { class: "strong", "{what}" }
+            div { class: "inference-play mono strong",
+                "{what}"
+                if inference.exchanged == 0 && !inference.played.is_empty() {
+                    span { class: "muted", " · {inference.score}" }
+                }
+            }
             if inference.racks == 0 {
                 p { class: "muted small",
                     "No rack fits: the play was far from the best with every rack it could have come from."
                 }
             } else {
-                div { class: "muted small", "{inference.racks} racks fit the play" }
+                div { class: "muted small", "{racks} racks found" }
                 div { class: "inference-columns",
                     div { class: "inference-column",
                         h4 { class: "inference-heading", "Letters kept" }
@@ -1678,6 +1758,24 @@ fn InferenceView(inference: Inference) -> Element {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn rack_counts_carry_thousands_separators() {
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(950), "950");
+        assert_eq!(thousands(14950), "14,950");
+        assert_eq!(thousands(1234567), "1,234,567");
+    }
+
+    #[test]
+    fn only_moves_that_place_tiles_are_inferred_plays() {
+        assert!(is_tile_play("8D RETAINS"));
+        assert!(!is_tile_play("-"));
+        assert!(!is_tile_play("-ABC"));
+        assert!(!is_tile_play("--"));
+        assert!(!is_tile_play("(challenge)"));
+        assert!(!is_tile_play("(AEI)"));
+    }
 
     #[test]
     fn letters_sort_by_their_columns() {

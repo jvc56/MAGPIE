@@ -93,7 +93,8 @@ the command line's peg does), and Ctrl+L an inference, each going to its tab as 
 or resumes it, and with Shift (Ctrl+Shift+M, Ctrl+Shift+E, Ctrl+Shift+L)
 starts it anew. Ctrl+Y adds +5 to the challenge bonus of the play selected
 (the history's play at the cursor with the History tab shown, else the one
-play selected in Moves) and Ctrl+Shift+Y takes 5 off; Ctrl+Shift+A
+play selected in Moves) and Ctrl+Shift+Y takes 5 off, or under double
+challenge marks and unmarks its challenger's lost turn; Ctrl+Shift+A
 analyzes the game shown, as Analyze… does, for the players it was last
 asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
 Infer, Threats and Endgame or PEG tabs; Ctrl+, opens Settings and Ctrl+/
@@ -152,7 +153,7 @@ under 0.5% or over 99.5% to win, equity lost grades instead (under 1 point
 optimal, then up to 15 and 30 points). In an endgame a move that loses the
 result is a blunder; one that keeps it is optimal, or with Grade
 endgames on Exact spread is sized by the spread it costs (up to 7 and 15
-points). A move that sims best though it was 10 or more points behind the
+points). A sim's move graded optimal (the best or not) that was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
 leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
 every mistake is just ? a mistake. A turn whose best move was a bingo
@@ -232,12 +233,13 @@ file again if its tab was closed, as the board is then). All turns and
 Mistakes only
 (which opens every game with a mistake) pick the turns listed, and
 Collapse all closes every row. Last, their biggest mistakes, worst first,
-beside their brilliancies: the 10 sim's best plays that score and leave
+beside their brilliancies: the 10 optimal sim plays that score and leave
 alone had furthest behind, the most first, marked ! or !! where they were
 10 or 20 points behind, the rest the plays that came close (a report from
 before the gap was kept lists only its brilliancies). Each opens its turn
 in the table.
-Copy as text and Copy as CSV copy the summary; Stop stops the run,
+The summary is at most about 1200 pixels wide, centred, and its tables
+only as wide as their columns. Copy as text and Copy as CSV copy the summary; Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
 analysis runs at a time, so analyzing in another tab meanwhile interrupts
 the turn the run is analyzing. Closing a Summary tab stops its run; MAGPIEdx ▸
@@ -291,10 +293,11 @@ whichever play was selected before. A bar above the status
 then says how many are selected and offers what can be done with them, as a right-click does: with one
 play selected, Commit; in Moves, Endgame and PEG, Sim (a new sim of just
 those plays) and Clear, and in Moves Remove (or Delete); only the move
-list removes plays, and only it marks a play with a challenge bonus: with
-one play selected, right-clicking it opens a menu headed by Challenge bonus,
-− +5 +, which stays open while it steps and sets the bonus it is committed
-with (the − and + keys do the same on the play). With
+list removes plays, and only it marks a play as challenged: with one play
+selected, right-clicking it opens a menu headed by Challenge bonus, − +5 +,
+and The challenger lost a turn, a switch, whatever the rule; it stays open
+while they change, and they set what the play is committed with (the − and
++ keys step the rule's one on the play). With
 the bag empty, Endgame takes Sim's place and solves the endgame over just
 the plays selected; with 1 to 4 tiles in the bag, PEG beside Sim solves the
 pre-endgame over just them, and with 5 to 7, over just them when each
@@ -360,22 +363,29 @@ writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
 asks for a new one. The window's title names the game's file and the players, "club.gcg - Ann
 vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
 while the game has moves not yet saved. In the History
-tab, right-clicking a play opens its challenge bonus alone, − +5 + in a
-pill at the pointer, which stays open while it steps; a click elsewhere or
-Esc closes it, and − and + on the turn shown do the same. In the history a
+tab, right-clicking a play opens what its challenge cost, whatever the
+game's rule: Bonus to the player, − +5 +, and a switch for the other
+player's lost turn (off, with why, when they moved next: only a pass right
+after the play can be the turn lost). It stays open while they change; a
+click elsewhere or Esc closes it. Pointing at a play (or the turn shown)
+shows the rule's chip alone: +5 under a bonus rule, which adds one bonus,
+and ✗ turn under double challenge; − and + on the turn shown step the
+same. In the history a
 play's +5 badge goes on a line of its own, its row growing, when the row
 is too narrow for it; in the plays' tables it stays beside the play, the
 column widening. The challenge rule is the default for
 the lexicon unless one is picked (New game, or Settings ▸ History): double
 challenge for NWL and TWL, the challenge bonus for the rest; void is the
-other choice. A bonus of 0 leaves plays without one. Under double challenge there is no bonus: the chip beside a play
-(✗ turn) marks the turn after it as lost to challenging it, a pass with
-Macondo's `#note #unsuccessful-challenge` in the GCG, shown in the history
+other choice. It is the rule of new games, and picks the chip pointing at
+a play shows; a game against MAGPIE keeps its rule, which MAGPIE plays by,
+and has neither. The bonus's size is a setting of its own; a bonus of 0
+leaves plays without one. A turn lost to challenging a play is a pass with
+Macondo's `#note #unsuccessful-challenge` in the GCG (after the play's
+`(challenge)` line when it has a bonus too), shown in the history
 in the challenger's column as a red ✗ turn, which unmarks it; recording it takes the rack typed for that turn (or the
 one recorded there), so type the rack before recording the lost turn. In
-Moves, the play's right-click menu has Challenged: the challenger loses
-their turn in place of the bonus (+ and − mark and unmark it too), and
-committing a play so marked records that pass right after it. A play that
+Moves, committing a play marked with the lost turn records that pass right
+after it (and its bonus). A play that
 goes out ends the game, so challenging it costs no turn: no pass is
 recorded, and its chip isn't offered. The
 Notes panel, under the unseen tiles, keeps a note on
@@ -474,7 +484,9 @@ read on it. Ply says which turn after the
 play (1, the reply), and Bingos only counts only the bingos played at
 that ply, not every move. Its settings pick the
 ramp's two colors (Settings ▸ Appearance ▸ Colors has them too) and give
-the hottest square's share of the rollouts at that ply. The Infer tab's Letters kept table gives each letter the chance it was kept, the chance for a random draw, and a Diff column, the chance kept less a
+the hottest square's share of the rollouts at that ply. The Infer tab heads its inference with the move inferred as the history
+writes it, "13C FEE · 26" (exch 3 for an exchange), and how many racks
+were found that it could have come from, "14,950 racks found". Its Letters kept table gives each letter the chance it was kept, the chance for a random draw, and a Diff column, the chance kept less a
 random draw's, and its headings sort it by their column; choosing the
 column sorted by turns its order around. The Threats tab lists the
 opponent's highest-scoring plays from the tiles the player to move can't

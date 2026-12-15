@@ -356,6 +356,7 @@ impl AppState {
             self.distribution.read().is_some(),
             self.running_tab.read().is_some(),
             self.commit_bonus.read().len(),
+            self.commit_lost.read().len(),
             self.phony_off.read().len(),
         );
     }

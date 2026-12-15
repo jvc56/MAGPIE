@@ -626,11 +626,13 @@ tr[tabindex]:focus-visible,
   display: none;
 }
 
+/* At most about 1200px of page, centred, the scrollbar still at the
+   window's edge; its tables as wide as their contents. */
 .summary-view {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px 20px 24px;
+  padding: 16px max(20px, calc((100% - 1200px) / 2)) 24px;
 }
 
 .summary-head {
@@ -698,7 +700,8 @@ tr[tabindex]:focus-visible,
 }
 
 table.summary-table {
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   border-collapse: collapse;
   font-size: 13px;
 }
@@ -856,7 +859,7 @@ table.report-table tr.report-nest > td {
 }
 
 table.report-turns {
-  width: 100%;
+  width: auto;
   border-collapse: collapse;
   font-size: 12.5px;
   border-left: 2px solid var(--border-strong);
@@ -1027,7 +1030,7 @@ table.report-table tr.report-pending td {
 }
 
 table.report-plays {
-  width: 100%;
+  width: auto;
   border-collapse: collapse;
   font-size: 12px;
 }
@@ -3405,8 +3408,9 @@ table.history tbody tr:hover {
   align-items: baseline;
 }
 
-/* Double challenge's chip beside a play's word (bonus.rs): a faint chip
-   on the play shown (and any pointed at) that marks the turn after it lost. */
+/* The rule's chip beside a play's word (bonus.rs): a faint chip on the
+   play shown (and any pointed at) that adds a challenge bonus, or under
+   double challenge marks the turn after it lost. */
 .bonus-add {
   min-height: 0;
   padding: 2px 6px;
@@ -3476,20 +3480,58 @@ table.history tbody tr:hover {
   color: var(--muted);
 }
 
-/* A play's challenge bonus, opened by right-clicking it: the steps alone
-   in a pill at the pointer. */
-.bonus-pill {
+/* A play's challenges, opened by right-clicking it (bonus.rs): its bonus's
+   steps and the challenger's lost turn, at the pointer. */
+.challenge-popover {
   position: fixed;
   z-index: 21;
-  padding: 3px;
-  border-radius: 18px;
+  min-width: 230px;
+  padding: 8px 10px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--bg-raised);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
 }
 
-.bonus-pill:focus {
+.challenge-popover:focus {
   outline: none;
+}
+
+.challenge-popover-head {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.challenge-popover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.challenge-popover-row .toggle-switch {
+  padding: 0 2px;
+}
+
+.menu-bonus:has(+ .menu-lost-turn) {
+  margin-bottom: 0;
+  border-bottom: none;
+}
+
+/* The lost-turn switch in Moves' right-click menu. */
+.menu-lost-turn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 6px 6px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
 }
 
 /* The challenge bonus heading the plays' right-click menu. */
@@ -5738,4 +5780,9 @@ textarea.open-text {
   height: 7px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+.challenge-popover-note {
+  max-width: 230px;
+  white-space: normal;
 }
