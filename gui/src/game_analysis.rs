@@ -249,6 +249,9 @@ pub struct GradeRules {
     pub endgame_spread: bool,
     /// Mistakes sized small, medium and large; otherwise just mistakes.
     pub sized: bool,
+    /// The move graded formed a phony, graded as challenged off: never a
+    /// brilliancy, however far down the static ranking it was.
+    pub phony: bool,
 }
 
 /// A turn's move, graded against the best one its analysis found.
@@ -438,6 +441,7 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
     };
     // An optimal play, the best or not, far down that ranking.
     let grade = match (grade, plain_gap) {
+        _ if rules.phony => grade,
         (Grade::Optimal, Some(gap)) if gap >= BRILLIANT_GAP => Grade::Brilliant,
         (Grade::Optimal, Some(gap)) if gap >= GREAT_GAP => Grade::Great,
         (grade, _) => grade,
@@ -535,8 +539,19 @@ impl AppState {
         letters.sort();
         let cgp = &record.positions.get(at)?.cgp;
         let slot = analysis_slot(kind, &self.settings.read());
-        // Spoilers shown: the played move is part of a game's analysis.
-        let key = format!("{}|{cgp}|{}|{slot}|", record.lexicon, letters.concat());
+        // Spoilers shown: the played move is part of a game's analysis. A
+        // phony that stayed on is analyzed as challenged off, apart from
+        // the turn's analysis as played (and from older results).
+        let stayed_phony = if phony && record.played_move(at).is_some() {
+            "phony-off|"
+        } else {
+            ""
+        };
+        let key = format!(
+            "{}|{cgp}|{}|{slot}|{stayed_phony}",
+            record.lexicon,
+            letters.concat()
+        );
         let played = played_text(kind, text, phony);
         Some((kind, key, move_key(&position, &played)?, bag))
     }
@@ -575,6 +590,7 @@ impl AppState {
             bag,
             endgame_spread: settings.analysis_endgame_spread,
             sized: settings.analysis_sized,
+            phony: record.analyzed_move(at).is_some_and(|(_, phony)| phony),
         };
         grade_turn(&analysis.choices, &played, rules)
     }
@@ -1142,6 +1158,7 @@ mod tests {
         bag: 20,
         endgame_spread: false,
         sized: true,
+        phony: false,
     };
 
     fn grade_of(choices: &[Choice], played: usize) -> Grade {
@@ -1260,6 +1277,16 @@ mod tests {
         assert_eq!(grade_of(&close, 1), Grade::Great);
         close[1].plain_gap = Some(25.0);
         assert_eq!(grade_of(&close, 1), Grade::Brilliant);
+        // A phony, graded as challenged off, is never a brilliancy.
+        let phony = GradeRules {
+            phony: true,
+            ..RULES
+        };
+        let key = close[1].mv.key();
+        assert_eq!(
+            grade_turn(&close, &key, phony).unwrap().grade,
+            Grade::Optimal
+        );
     }
 
     #[test]
@@ -1308,6 +1335,7 @@ mod tests {
                 bag: 0,
                 endgame_spread,
                 sized: true,
+                phony: false,
             };
             grade_turn(&choices, &choices[index].mv.key(), rules)
                 .unwrap()

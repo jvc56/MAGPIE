@@ -447,6 +447,7 @@ impl AppState {
             bag,
             endgame_spread: settings.analysis_endgame_spread,
             sized: settings.analysis_sized,
+            phony: record.analyzed_move(at).is_some_and(|(_, phony)| phony),
         };
         let grade = grade_turn(&analysis.choices, &played, rules)?;
         let best = analysis
@@ -457,8 +458,9 @@ impl AppState {
             .choices
             .iter()
             .find(|choice| choice.mv.key() == played)?;
-        // A phony challenged off: a sim keeps its move, a solve a pass,
-        // which the report shows as the phony, scoring nothing.
+        // A phony, challenged off or not, graded as challenged off: a sim
+        // keeps its move, a solve a pass, which the report shows as the
+        // phony, scoring nothing.
         let (made, phony) = record.analyzed_move(at)?;
         let plays = analysis
             .choices

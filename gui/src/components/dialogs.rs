@@ -497,7 +497,7 @@ fn StopPlayingDialog() -> Element {
     rsx! {
         h2 { "Stop playing MAGPIE?" }
         p {
-            "The game stays as it is, a game like any other: analyze it, edit it or carry it on yourself, with MAGPIE's racks shown. MAGPIE won't play in it again."
+            "If you stop playing MAGPIE, you can analyze the game, edit it, or add new events, with MAGPIE's racks shown. However, you won't be able to resume the game."
         }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), "Cancel" }

@@ -143,6 +143,12 @@ fn AnnotationSettingsView() -> Element {
                 option { value: "save", selected: current.publish == Publish::Save, "Each save" }
             }
         }
+        CheckSetting {
+            label: "Save after setting a rack",
+            title: "Once the rack of the turn to play is typed (its box left), the game is saved with it as a #rack line, and the files show it: the unseen tiles less the rack. Only a game saved to a file before is saved.",
+            checked: current.save_rack,
+            onchange: move |on: bool| settings.write().annotation.save_rack = on,
+        }
         p { class: "grid-note muted",
             "The last play's definition comes from the game's lexicon's definitions, imported in Lexicons ▸ Import definitions…."
         }
@@ -2420,6 +2426,12 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             title: "Locally Adaptive Monte Carlo searches for the plays to simulate, beyond the best by static equity",
             checked: current.sim_lamc,
             onchange: move |checked| settings.write().sim_lamc = checked,
+        }
+        CheckSetting {
+            label: "Show the ± margins",
+            title: "Each sim result's margin of error beside it in the plays' table: win %, equity, and each ply's score and bingo percentage; off, the figures alone",
+            checked: current.show_margins,
+            onchange: move |checked| settings.write().show_margins = checked,
         }
         NumberSetting {
             label: "Confidence of the ± margins",

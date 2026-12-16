@@ -240,7 +240,7 @@ impl Arrangement {
 /// pixels. Measured from the table's widest usual figures: "10", "8H
 /// SNOWKED", "120", "EINRST", "+46.6 ±0.9", "75.94% ±1.20", "12.3k".
 pub fn engine_need(settings: &crate::state::Settings) -> u32 {
-    let margins = settings.margin_confidence > 0.0;
+    let margins = settings.shown_margin_confidence() > 0.0;
     // The columns' text, at 100%.
     let mut text = 15.0 + 92.0 + 26.0 + 50.0 + 40.0 + 52.0;
     let mut columns = 6.0;

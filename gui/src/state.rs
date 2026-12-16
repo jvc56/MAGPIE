@@ -728,6 +728,8 @@ pub struct Settings {
     /// The confidence of the margins of error a sim's win %, equity and
     /// plies show beside them, in percent; 0 shows none.
     pub margin_confidence: f64,
+    /// Whether a sim's results show those margins at all.
+    pub show_margins: bool,
     /// Whether an endgame's table has the Line column, each line's moves
     /// in columns; off, clicking a play shows its line under it.
     pub show_endgame_line: bool,
@@ -904,6 +906,16 @@ pub const DEFAULT_UNSEEN_MAX_PX: u32 = 28;
 pub const UNSEEN_PX_RANGE: (u32, u32) = (8, 64);
 
 impl Settings {
+    /// The confidence of the margins a sim's results show, when they show
+    /// any: none with Show the ± margins off, or a confidence of 0.
+    pub fn shown_margin_confidence(&self) -> f64 {
+        if self.show_margins {
+            self.margin_confidence
+        } else {
+            0.0
+        }
+    }
+
     /// Settings saved by an older version, brought up to date: version 1
     /// sims 300 plays, as MAGPIE does, where the old default was 15;
     /// version 2 gives the pre-endgame solver no time limit, where the old
@@ -1109,6 +1121,10 @@ pub struct AnnotationSettings {
     /// Which game the outputs show: each move as it is committed, or the
     /// game as last saved.
     pub publish: Publish,
+    /// Whether the rack typed for the turn to play, once typed (the rack's
+    /// box left), saves the game with it as a `#rack` line, which the
+    /// outputs show too: the unseen tiles less the rack.
+    pub save_rack: bool,
     /// The board image's file, a PNG or (named `.jpg`) a JPEG; none when
     /// empty. Its width in pixels.
     pub image: String,
@@ -1155,6 +1171,7 @@ impl Default for AnnotationSettings {
             analysis: "analysis.txt".into(),
             analysis_seconds: 2,
             publish: Publish::Save,
+            save_rack: false,
             image: "board.png".into(),
             image_size: 1000,
             image_own_look: false,
@@ -1265,6 +1282,7 @@ impl Default for Settings {
             sim_cutoff: 0.005,
             show_iterations: true,
             margin_confidence: 95.0,
+            show_margins: true,
             show_endgame_line: false,
             show_plies: 2,
             plies_on_click: true,

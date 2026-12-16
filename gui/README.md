@@ -152,8 +152,9 @@ History, the game's moves and its analysis; and Engine, the analyses of the
 turn shown. Analyze… (in the bar at the history's foot) asks whose moves to
 analyze, both players' or one's, and analyzes each of their turns that has
 a recorded rack and no analysis kept, each at its own position, and the turns can be
-visited meanwhile. A phony challenged off is analyzed too: simulated as a
-pass that showed its tiles, which the opponent's RLAMC searches then deal
+visited meanwhile. A phony is analyzed as challenged off, whether it was
+or stayed on the board, so a phony that stayed on is never graded great
+or brilliant: simulated as a pass that showed its tiles, which the opponent's RLAMC searches then deal
 the player, or solved as a pass in a pre-endgame or endgame. A sim's
 inference is kept with it, so the Infer tab shows it at that turn rather
 than inferring again. A turn with tiles in the bag is simulated, with RLAMC
@@ -541,7 +542,8 @@ analysis with no limit runs, and turns green once it ends, with Pause and
 Stop, or Rerun, at its right. A sim's win %, equity, and each ply's score
 and bingo % have a ± margin beside them, muted: the half-width of a
 confidence interval from the play's rollouts, at 95% unless Settings ▸
-Simulation ▸ Confidence of the ± margins says another. Its figures are chips, the number bright and
+Simulation ▸ Confidence of the ± margins says another; Show the ± margins
+off leaves them out. Its figures are chips, the number bright and
 the unit muted: a sim's plies, its iterations shortened (163k; the exact
 count on pointing at it), its time and its speed (iterations a second); in
 a narrow Engine panel the units are shortened (5 pl). Nothing in
@@ -643,7 +645,11 @@ turns it off); an Annotating chip at the left of the status bar says
 so, and opens these settings. While it is on, the files below are written in the
 output folder each time the game is saved (where you save it; no other
 GCG is written), or, with Publish on: Each commit, each time a move is
-committed: the scores, unseen tiles and their
+committed. With Save after setting a rack on, a rack typed for the turn to
+play, once the rack's box is left, goes after the game as a #rack line,
+in the files (the unseen tiles less the rack) and in the game's file,
+which is saved then (a game not yet saved to a file is not). The files:
+the scores, unseen tiles and their
 count, the last play with its definition (from the game's lexicon's
 definitions, from its Defs badge in Lexicons), the blanks, the players'
 statistics and a picture of the board (board.png at first; a name ending

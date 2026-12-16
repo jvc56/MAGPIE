@@ -149,12 +149,23 @@ impl GameRecord {
         crate::moves::engine_move_text(&position, &event.description)
     }
 
-    /// The move analysis grades at event `at`: the one played, or a phony
-    /// challenged off (`true`).
+    /// The move analysis grades at event `at`, and whether it is a phony
+    /// (`true`): the one played, or a phony challenged off. A play that
+    /// formed a phony and stayed on the board is a phony too: analysis
+    /// grades it as if it had been challenged off, as it could have been,
+    /// rather than as the valid play it wasn't.
     pub fn analyzed_move(&self, at: usize) -> Option<(String, bool)> {
         self.played_move(at)
-            .map(|text| (text, false))
+            .map(|text| (text, self.formed_phony(at)))
             .or_else(|| self.phony_move(at).map(|text| (text, true)))
+    }
+
+    /// Whether the play at event `at` formed a word the lexicon lacks,
+    /// challenged off or not.
+    pub fn formed_phony(&self, at: usize) -> bool {
+        at.checked_add(1)
+            .and_then(|after| self.positions.get(after))
+            .is_some_and(|snapshot| !snapshot.phonies.is_empty())
     }
 
     /// The note on event `index` (counted from 0), if any.

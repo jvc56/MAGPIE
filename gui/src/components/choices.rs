@@ -185,7 +185,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // columns of their own, or else every ply under the play shown.
     let plies_on_click = settings.plies_on_click;
     // A sim's margins of error, at the confidence the settings ask for.
-    let z = confidence_z(settings.margin_confidence);
+    let z = confidence_z(settings.shown_margin_confidence());
     let margin = move |error: Option<f64>| -> String {
         match (z, error) {
             (Some(z), Some(error)) if error > 0.0 => format!("±{:.1}", z * error),

@@ -780,15 +780,32 @@ pgo_toolchain_check:
 		echo '*** PGO needs llvm-profdata (llvm-profdata, llvm-profdata-20 .. -15, or xcrun on macOS); pass LLVM_PROFDATA=<path>.'; exit 1; \
 	fi
 
-# Create the production RIT when it is missing, with the native C converter.
-# This separate uninstrumented executable does not go through engine
-# configuration, and a conversion error exits nonzero before training begins.
+# Create the production RIT with the native C converter when it is missing,
+# or when the CSW24 word graph or leaves changed since it was built (a new
+# MAGPIE-DATA download): training loads it with -rit true, which refuses a
+# table built from other leaves. The engine loads CSW24.CSW24.rit, the table's
+# paired name, before CSW24.rit, so a rebuilt table takes the name it had.
+# RIT_INPUTS records the checksums of what it was built from. This separate
+# uninstrumented executable does not go through engine configuration, and a
+# conversion error exits nonzero before training begins.
+RIT_DIR := data/lexica
+RIT_INPUTS := $(RIT_DIR)/CSW24.rit.inputs
 prepare_data:
 	$(MAKE) magpie_convert BUILD=no_pgo_release
-	@if test -f data/lexica/CSW24.rit; then \
-		echo 'Using existing data/lexica/CSW24.rit'; \
+	@inputs="$$(cat $(RIT_DIR)/CSW24.kwg $(RIT_DIR)/CSW24.klv2 | cksum)" || exit 1; \
+	rit=$(RIT_DIR)/CSW24.CSW24.rit; \
+	test -f $$rit || rit=$(RIT_DIR)/CSW24.rit; \
+	if test -f $$rit && test "$$(cat $(RIT_INPUTS) 2>/dev/null)" = "$$inputs"; then \
+		echo "Using existing $$rit"; \
 	else \
-		./$(BIN_DIR)/magpie_convert klvwmp2rit CSW24 ./data; \
+		if test -f $$rit; then \
+			echo "Rebuilding $$rit: CSW24's word graph or leaves changed since it was built"; \
+		fi; \
+		./$(BIN_DIR)/magpie_convert klvwmp2rit CSW24 ./data || exit 1; \
+		if test "$$rit" != $(RIT_DIR)/CSW24.rit; then \
+			mv -f $(RIT_DIR)/CSW24.rit $$rit || exit 1; \
+		fi; \
+		echo "$$inputs" > $(RIT_INPUTS); \
 	fi
 
 # Prepare the production RIT, discard all previous profile data,

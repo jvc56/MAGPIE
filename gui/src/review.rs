@@ -298,7 +298,12 @@ impl AppState {
         let record = self.record.read();
         let record = record.as_ref()?;
         let at = *self.cursor.read();
-        let text = record.played_move(at)?;
+        // A phony, even one that stayed on, isn't marked as the play made:
+        // its grade is Analyze game's, as challenged off.
+        let (text, phony) = record.analyzed_move(at)?;
+        if phony {
+            return None;
+        }
         let position = record.position(at).ok()?;
         let mut recorded = position.racks[position.on_turn].clone();
         recorded.sort();

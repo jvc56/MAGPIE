@@ -62,6 +62,7 @@ impl AppState {
             let mut last_analysis: Option<(String, String)> = None;
             let mut last_results: Option<(String, u32, Option<ResultsPicture>)> = None;
             let mut next_analysis = 0.0;
+            let mut last_rack: Option<String> = None;
             loop {
                 {
                     let status = self.annotation.peek();
@@ -70,9 +71,21 @@ impl AppState {
                     }
                 }
                 let settings = self.settings.peek().annotation.clone();
+                // The rack set for the turn to play, saved once with the game.
+                if settings.save_rack {
+                    self.save_rack(&mut last_rack);
+                }
                 if let Some(record) = self.published(settings.publish) {
                     let picture = self.board_picture(&settings, &record).await;
-                    let key = (record.gcg.clone(), settings.clone(), picture);
+                    let gcg = match settings
+                        .save_rack
+                        .then(|| self.rack_line(&record))
+                        .flatten()
+                    {
+                        Some(line) => with_line(&record.gcg, &line),
+                        None => record.gcg.clone(),
+                    };
+                    let key = (gcg, settings.clone(), picture);
                     if last_written.as_ref() != Some(&key) {
                         self.annotation_update(&settings, &key.0, key.2.as_ref());
                         last_written = Some(key);
@@ -141,6 +154,56 @@ impl AppState {
         status.generation += 1;
         status.message = "Off.".into();
         status.failed = false;
+    }
+
+    /// The `#rack` line of the rack set for the turn to play, to go after
+    /// `record`'s GCG when `record` ends at that turn: none while the rack
+    /// is being typed, at a turn before the game's last, once the game is
+    /// over, or when the GCG has a rack line of its own.
+    fn rack_line(&self, record: &GameRecord) -> Option<String> {
+        if *self.rack_typing.peek() {
+            return None;
+        }
+        let rack = self.rack.peek().clone();
+        if rack.is_empty() {
+            return None;
+        }
+        let current = self.record.peek();
+        let current = current.as_ref()?;
+        let at = *self.cursor.peek();
+        let shown = current.positions.get(at)?;
+        if at + 1 != current.positions.len() || current.ended || record.ended {
+            return None;
+        }
+        if record.positions.last()?.cgp != shown.cgp
+            || record.gcg.lines().any(|line| line.starts_with("#rack"))
+        {
+            return None;
+        }
+        Some(format!("#rack{} {rack}", shown.on_turn + 1))
+    }
+
+    /// Saves the game with the rack set for the turn to play, once for each
+    /// rack (`last` is the line saved last), when it has a file: not
+    /// otherwise, which would ask for one at each rack.
+    fn save_rack(mut self, last: &mut Option<String>) {
+        let Some(record) = self.record.peek().clone() else {
+            return;
+        };
+        let Some(line) = self.rack_line(&record) else {
+            return;
+        };
+        if last.as_ref() == Some(&line) {
+            return;
+        }
+        *last = Some(line.clone());
+        let Some(path) = self.saved_path.peek().clone() else {
+            return;
+        };
+        match crate::platform::write_text_file(&path, &with_line(&record.gcg, &line)) {
+            Ok(()) => self.saved_game.set(Some(record)),
+            Err(error) => self.report(error),
+        }
     }
 
     /// The game the outputs show: the one in the app, or as last saved.
@@ -668,6 +731,17 @@ pub fn results_picture(
 }
 
 /// Whether the system asks for the light theme, as the page sees it.
+/// `gcg` with `line` after it.
+fn with_line(gcg: &str, line: &str) -> String {
+    let mut text = gcg.to_string();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(line);
+    text.push('\n');
+    text
+}
+
 async fn prefers_light() -> bool {
     let mut eval =
         document::eval("dioxus.send(window.matchMedia('(prefers-color-scheme: light)').matches);");
