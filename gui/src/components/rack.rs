@@ -261,9 +261,9 @@ fn RackBar() -> Element {
                                         ),
                                     );
                                 }
-                                if let Some(typed_tiles) = cut {
+                                if cut {
                                     state.note(format!(
-                                        "You typed {typed_tiles} tiles, and a rack holds {}: the rest were left off.",
+                                        "A rack cannot hold more than {} tiles.",
                                         crate::entry::RACK_TILES
                                     ));
                                 }

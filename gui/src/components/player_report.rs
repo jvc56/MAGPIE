@@ -985,13 +985,6 @@ fn TurnDetail(
         .unwrap_or(0);
     let grade = grade_of(&turn);
     let endgame = turn.kind == "endgame";
-    let played_rank = turn.played.rank.or_else(|| {
-        turn.plays
-            .iter()
-            .position(|play| play.is_play_made(&turn.played))
-            .map(|at| at + 1)
-    });
-    let iterations = turn.best.iterations;
     let engine_tab = engine_tab_of(&turn);
     let event = turn.event;
     let summary = turn
@@ -1033,14 +1026,14 @@ fn TurnDetail(
                     span { class: "strong",
                         PlayText { play: turn.played.clone(), no_score: true }
                     }
-                    span { class: "number",
-                        if let Some(score) = turn.played.shown_score() { "{score} pts" }
+                    span { class: "mono strong",
+                        if let Some(score) = turn.played.shown_score() { "{score}" }
                     }
                     span { class: "number", "{value(&turn.played)}" }
                     span { class: "muted", "Best" }
                     span { class: "mono strong", "{turn.best.text}" }
-                    span { class: "number",
-                        if let Some(score) = turn.best.shown_score() { "{score} pts" }
+                    span { class: "mono strong",
+                        if let Some(score) = turn.best.shown_score() { "{score}" }
                     }
                     span { class: "number", "{value(&turn.best)}" }
                 }
@@ -1151,13 +1144,8 @@ fn TurnDetail(
                         }
                     }
                 }
-                div { class: "report-detail-foot muted small",
-                    span {
-                        "Top {turn.plays.len().min(SHOWN_PLAYS)} of the {turn.plays.len()} plays kept"
-                        if let Some(rank) = played_rank { " · played ranked {rank}" }
-                        if let Some(iterations) = iterations { " · best ran {iterations} iterations" }
-                    }
-                    if tab.is_some() || !game.path.is_empty() {
+                if tab.is_some() || !game.path.is_empty() {
+                    div { class: "report-detail-foot muted small",
                         button {
                             class: "link-button",
                             r#type: "button",

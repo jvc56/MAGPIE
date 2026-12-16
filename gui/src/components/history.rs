@@ -1,7 +1,7 @@
 use crate::bonus::{
-    after_challenge, answering_pass, challenge_bonus, challenged_play, is_lost_turn,
-    lost_turn_markable, note_text, phony_withdrawal, takes_bonus, BonusAddChip, BonusBadge,
-    ChallengePopover, LostTurnChip,
+    after_challenge, answering_pass, challenge_bonus, is_lost_turn, lost_turn_markable, note_text,
+    phony_withdrawal, takes_bonus, BonusAddChip, BonusBadge, ChallengePopover, LostTurnChip,
+    LostTurnMark,
 };
 use crate::game_analysis::TurnStatus;
 use crate::state::{AppState, HistoryGrades};
@@ -242,8 +242,6 @@ pub fn HistoryPanel() -> Element {
                                             if own.is_empty() { on_follow } else { own }
                                         };
                                         let who = record.players.get(event.player).cloned().unwrap_or_default();
-                                        // On a lost turn, the play challenged.
-                                        let challenged = challenged_play(&events, index);
                                         let can_lose = double && lost_turn_markable(&events, index, ended);
                                         // Whether its challenge bonus can be set here.
                                         let bonus_now = bonus_score.map_or(0, |points| points.max(0) as u32);
@@ -254,6 +252,12 @@ pub fn HistoryPanel() -> Element {
                                         // Whether its right-click opens: a bonus or
                                         // a lost turn to set.
                                         let can_challenge = can_bonus || (can_edit && !upcoming && can_lose);
+                                        // Whether the challenger's lost turn can be marked on
+                                        // it: not lost already.
+                                        let can_mark_lost = can_edit
+                                            && !upcoming
+                                            && can_lose
+                                            && challenge_lost(&record, &events, index) == Some(false);
                                         rsx! {
                                             td {
                                                 key: "{seat}",
@@ -311,9 +315,7 @@ pub fn HistoryPanel() -> Element {
                                                         }
                                                     }
                                                 },
-                                                // With a bonus, the word keeps its room and
-                                                // the cell grows a line for the rest.
-                                                div { class: if bonus_score.is_some_and(|points| points > 0) && !upcoming { "move-line with-bonus" } else { "move-line" },
+                                                div { class: "move-line",
                                                     if upcoming {
                                                         span { class: "mono muted", "•••" }
                                                     } else {
@@ -328,17 +330,7 @@ pub fn HistoryPanel() -> Element {
                                                         // A turn lost to a challenge is the challenger's:
                                                         // its mark goes in their column, on the pass.
                                                         if lost_here {
-                                                            LostTurnChip {
-                                                                lost: true,
-                                                                on_pass: true,
-                                                                shown: current,
-                                                                disabled: !can_edit,
-                                                                onchange: move |lose: bool| {
-                                                                    if let Some(play) = challenged {
-                                                                        state.set_lost_turn(play, lose);
-                                                                    }
-                                                                },
-                                                            }
+                                                            LostTurnMark {}
                                                         } else if passed && !lost_here {
                                                             span { class: "pass-badge", title: "A pass", "pass" }
                                                         } else if !phonies.is_empty() {
@@ -370,6 +362,14 @@ pub fn HistoryPanel() -> Element {
                                                         }
                                                         if let Some(points) = bonus_score.filter(|points| *points > 0) {
                                                             BonusBadge { total: points as u32 }
+                                                        }
+                                                        // Marking, under double challenge, the
+                                                        // challenger's lost turn on the play shown.
+                                                        if current && can_mark_lost {
+                                                            LostTurnChip {
+                                                                shown: current,
+                                                                onlose: move |_| state.set_lost_turn(index, true),
+                                                            }
                                                         }
                                                         if show_scores {
                                                             span { class: "num muted move-score", title: "{score_title}",
@@ -405,10 +405,9 @@ pub fn HistoryPanel() -> Element {
                                             // loses: marked here, where it is lost.
                                             if let Some(play) = losable {
                                                 LostTurnChip {
-                                                    lost: false,
                                                     shown: cursor == end,
                                                     disabled: !can_edit,
-                                                    onchange: move |lose: bool| state.set_lost_turn(play, lose),
+                                                    onlose: move |_| state.set_lost_turn(play, true),
                                                 }
                                             }
                                         }

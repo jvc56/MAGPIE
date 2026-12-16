@@ -14,11 +14,10 @@ pub const RACK_TILES: usize = 7;
 
 /// A rack typed as `text`, cut to the tiles a rack holds: a letter, a `?`
 /// or a bracketed multi-character letter is one tile, and spaces are none.
-/// When it was cut, how many tiles were typed, too.
-pub fn limit_rack(text: &str) -> (String, Option<usize>) {
+/// Whether it was cut, too.
+pub fn limit_rack(text: &str) -> (String, bool) {
     let mut tiles = 0;
     let mut inside = false;
-    let mut cut_at = None;
     for (at, letter) in text.char_indices() {
         if letter.is_whitespace() && !inside {
             continue;
@@ -27,16 +26,13 @@ pub fn limit_rack(text: &str) -> (String, Option<usize>) {
             inside = letter != ']';
             continue;
         }
-        if tiles == RACK_TILES && cut_at.is_none() {
-            cut_at = Some(at);
+        if tiles == RACK_TILES {
+            return (text[..at].trim_end().to_string(), true);
         }
         tiles += 1;
         inside = letter == '[';
     }
-    match cut_at {
-        Some(at) => (text[..at].trim_end().to_string(), Some(tiles)),
-        None => (text.to_string(), None),
-    }
+    (text.to_string(), false)
 }
 
 /// A rack typed as `text` without the tiles the unseen tiles (`pool`, as
@@ -878,17 +874,14 @@ mod tests {
 
     #[test]
     fn a_rack_holds_seven_tiles() {
-        assert_eq!(limit_rack("AEINRST"), ("AEINRST".to_string(), None));
-        assert_eq!(limit_rack("AEINRSTU"), ("AEINRST".to_string(), Some(8)));
+        assert_eq!(limit_rack("AEINRST"), ("AEINRST".to_string(), false));
+        assert_eq!(limit_rack("AEINRSTU"), ("AEINRST".to_string(), true));
         assert_eq!(
             limit_rack("A B C D E F ? G"),
-            ("A B C D E F ?".to_string(), Some(8))
+            ("A B C D E F ?".to_string(), true)
         );
-        assert_eq!(limit_rack("[CH]ABCDEF"), ("[CH]ABCDEF".to_string(), None));
-        assert_eq!(
-            limit_rack("[CH]ABCDEFG"),
-            ("[CH]ABCDEF".to_string(), Some(8))
-        );
+        assert_eq!(limit_rack("[CH]ABCDEF"), ("[CH]ABCDEF".to_string(), false));
+        assert_eq!(limit_rack("[CH]ABCDEFG"), ("[CH]ABCDEF".to_string(), true));
     }
 
     use super::{limit_rack, random_picks};

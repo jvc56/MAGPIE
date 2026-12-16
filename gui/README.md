@@ -262,7 +262,9 @@ click reverses it. A click on a game opens it to its turns, each
 with its bag, rack, play, best play (blank when the play was the best),
 grade and what it lost, its columns sortable too; a turn clicked opens to
 the board before it with the play made in amber, what was lost, and the
-analysis's best 10 plays (and the one made), win % to a hundredth. A play
+analysis's best 10 plays (and the one made), win % to a hundredth, each
+column left-aligned beside the one before it; the play made and the best
+have their scores and win % right after them. A play
 clicked there shows on the board in green instead (clicked again, the play
 made is back) and opens its plies (the sim's average score and bingo
 percentage at each), with Open at this turn ›, which opens the game there,
@@ -280,8 +282,11 @@ lists only its brilliancies); the ? by the Brilliancies heading says how
 they are found. Each opens its turn in the table. Every play the report
 lists has its score after it, but an exchange or a pass none, and a phony
 challenged off is marked phony and scores 0.
-The summary is at most about 1200 pixels wide, centred, and every part of
-a player's report as wide as the rest. Copy as text and Copy as CSV copy the
+The summary is as wide as Settings ▸ Appearance ▸ Report width (960
+pixels at first), centred, and every part of a player's report as wide as
+the rest; a table that needs more to show all it holds widens it, and a
+window narrower than that scrolls sideways. A table's headings stay at the
+top as it scrolls. Copy as text and Copy as CSV copy the
 summary, each saying Copied ✓ a moment once it has (as every copy button
 does, with no note); Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
@@ -387,8 +392,8 @@ pointing at it, or on a line under it with Settings ▸ Appearance ▸ Racks
 under the plays in the history. In the history, ↓ or → goes
 to the next move and ↑ or ← to the one before; in the box the rack is
 typed in, ← and → do the same. The box takes at most 7 tiles (a bracketed
-tile counts as one; more typed are left off, with a note of how many were
-typed), only the lexicon's letters and ? or . for a blank,
+tile counts as one; more typed are left off, with a note that a rack
+cannot hold more), only the lexicon's letters and ? or . for a blank,
 and a blank on the rack is an empty tile. ↓ in the box goes to the first
 play of the Engine tab shown, as from the tab's name. A tile with none left unseen
 isn't taken: the rack stays as it was, and a note says which letter ran
@@ -417,7 +422,7 @@ asks for a new one. The window's title names the game's file and the players, "c
 vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
 while the game has moves not yet saved. In the History
 tab, right-clicking a play opens what its challenge cost under the
-game's rule: Bonus to the player, − +5 +, under a bonus rule, and under
+game's rule: Challenge bonus for the player, − +5 +, under a bonus rule, and under
 double challenge an action that records the other player's lost turn,
 or takes it back, on any play of tiles: the lost turn is a pass right after the play, so on a play with
 moves after it (and no pass answering it) it asks first, and those moves
@@ -426,11 +431,13 @@ recorded or typed there. It stays open while they change; a click
 elsewhere or Esc closes it. Pointing at the turn shown (a play already
 selected, so that a click meant to go to a turn adds nothing) shows the
 rule's chip: +5 under a bonus rule, which adds one bonus, and under double
-challenge ✗ turn, on the turn to play after the last play made, the turn
-that is lost; − and + on the turn shown
-step the same. In the history a
-play's +5 badge goes on a line of its own, its row growing, when the row
-is too narrow for it; in the plays' tables it stays beside the play, the
+challenge ✗ turn, which records the challenger's lost turn after the play
+(on a play with moves after it, asking first, as the right-click's action
+does), and on the turn to play after the last play made, the turn that is
+lost; − and + on the turn shown
+step the same. In the history a chip or a play's +5 badge never changes
+its row's height (the play is cut short instead, when the row is too
+narrow); in the plays' tables the badge stays beside the play, the
 column widening. The challenge rule is the default for
 the lexicon unless one is selected (New game, or Settings ▸ History): double
 challenge for NWL and TWL, the challenge bonus for the rest; void is the
@@ -440,7 +447,8 @@ and has neither. The bonus's size is a setting of its own; a bonus of 0
 leaves plays without one. A turn lost to challenging a play is a pass with
 Macondo's `#note #unsuccessful-challenge` in the GCG (after the play's
 `(challenge)` line when it has a bonus too), shown in the history
-in the challenger's column as a red ✗ turn, which takes it back: a lost
+in the challenger's column as a red ✗ turn, a mark only (a click on it
+goes to the turn); the play's right-click takes it back: a lost
 turn the game ends on so far goes whole, its pass with it (its rack kept
 for the turn to play), while one with moves after it stays a pass.
 Recording it takes the rack typed for that turn (or the one recorded

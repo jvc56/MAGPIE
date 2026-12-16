@@ -620,6 +620,9 @@ pub struct Settings {
     /// The room between the columns of the Moves, Sim, Infer and PEG
     /// tables, in pixels.
     pub column_spacing: u32,
+    /// How wide a report (a Summary tab, a player's report) is, in
+    /// pixels: wider only where a table needs more to show all it holds.
+    pub report_width: u32,
     /// Whether the history shows each play's rack under it.
     pub history_racks: bool,
     /// Whether, in a game against MAGPIE, the history shows MAGPIE's
@@ -1202,6 +1205,7 @@ impl Default for Settings {
             compatible_graphics: false,
             layout: crate::layout::Layout::default(),
             column_spacing: DEFAULT_COLUMN_SPACING,
+            report_width: DEFAULT_REPORT_WIDTH,
             history_racks: false,
             magpie_racks: false,
             history_scores: false,
@@ -1465,6 +1469,9 @@ pub const DEFAULT_SIM_TO: u64 = 10_000;
 /// of it, in pixels.
 pub const DEFAULT_COLUMN_SPACING: u32 = 8;
 pub const COLUMN_SPACINGS: [u32; 7] = [4, 8, 12, 16, 24, 32, 48];
+/// A report's widths (Settings ▸ Appearance ▸ Report width), in pixels.
+pub const DEFAULT_REPORT_WIDTH: u32 = 960;
+pub const REPORT_WIDTHS: [u32; 7] = [720, 840, 960, 1080, 1200, 1440, 1680];
 
 /// The least and most text sizes of the History, Engine and Analysis tabs,
 /// in percent.

@@ -90,6 +90,7 @@ pub fn App() -> Element {
     let settings = state.settings.read().clone();
     let tile_style = settings.tile_style.attribute();
     let column_gap = settings.column_spacing;
+    let report_width = settings.report_width;
     // How blanks on the board look, and the tiles' sizes (Settings ▸
     // Appearance).
     let blanks = if settings.blank_lowercase {
@@ -117,7 +118,7 @@ pub fn App() -> Element {
         Fonts {}
         div {
             class: "app tiles-{tile_style} blanks-{blanks} blank-mark-{blank_mark} {summary_class}",
-            style: "--column-gap: {column_gap}px; --tile-text-scale: {tile_scale}; --rack-scale: {rack_scale}; --rack-grow: {rack_grow}; --blank-mark-scale: {blank_mark_scale};",
+            style: "--column-gap: {column_gap}px; --report-width: {report_width}px; --tile-text-scale: {tile_scale}; --rack-scale: {rack_scale}; --rack-grow: {rack_grow}; --blank-mark-scale: {blank_mark_scale};",
             TopBar {}
             crate::update::UpdateBanner {}
             Dock {}

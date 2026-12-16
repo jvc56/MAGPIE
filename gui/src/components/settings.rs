@@ -11,8 +11,8 @@ use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
     AppState, Dialog, PlyInfo, Publish, RlamcLevel, Settings, SettingsSection, Theme, TileOwner,
-    BLANK_MARK_WIDTHS, COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, PANEL_TEXT_SIZES, RACK_SIZES,
-    RLAMC_LEVELS, TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
+    BLANK_MARK_WIDTHS, COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, DEFAULT_REPORT_WIDTH,
+    PANEL_TEXT_SIZES, RACK_SIZES, REPORT_WIDTHS, RLAMC_LEVELS, TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
 };
 use crate::tabs::EngineTab;
 use dioxus::prelude::*;
@@ -1026,6 +1026,24 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                         value: "{spacing}",
                         selected: spacing == current.column_spacing,
                         if spacing == DEFAULT_COLUMN_SPACING { "{spacing} px (normal)" } else { "{spacing} px" }
+                    }
+                }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", "Report width:" }
+            select {
+                title: "How wide a Summary tab and a player's report are: wider only where a table needs more to show all it holds",
+                onchange: move |event| {
+                    if let Ok(width) = event.value().parse::<u32>() {
+                        settings.write().report_width = width;
+                    }
+                },
+                for width in REPORT_WIDTHS {
+                    option {
+                        value: "{width}",
+                        selected: width == current.report_width,
+                        if width == DEFAULT_REPORT_WIDTH { "{width} px (normal)" } else { "{width} px" }
                     }
                 }
             }

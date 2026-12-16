@@ -93,17 +93,6 @@ pub fn answering_pass(events: &[EventSummary], index: usize) -> Option<usize> {
     (is_pass(events, next) && events[next].player != event.player).then_some(next)
 }
 
-/// The play a pass at `pass` answers, as a turn lost to challenging it:
-/// the event before it, or before that play's challenge bonus.
-pub fn challenged_play(events: &[EventSummary], pass: usize) -> Option<usize> {
-    let before = pass.checked_sub(1)?;
-    let play = match before.checked_sub(1) {
-        Some(play) if challenge_bonus(events, play).is_some() => play,
-        _ => before,
-    };
-    (answering_pass(events, play) == Some(pass)).then_some(play)
-}
-
 /// The challenge bonus the play at `index` earned: the event after it, by
 /// the same player.
 pub fn challenge_bonus(events: &[EventSummary], index: usize) -> Option<&EventSummary> {
@@ -703,7 +692,7 @@ pub fn ChallengePopover(
         div {
             class: "challenge-popover",
             role: "dialog",
-            "aria-label": "Challenged, and it stood",
+            "aria-label": "Challenge",
             tabindex: "-1",
             style: "left: min({x}px, calc(100vw - 260px)); top: min({y}px, calc(100vh - 130px));",
             onmounted: move |element| async move {
@@ -715,10 +704,9 @@ pub fn ChallengePopover(
                     onclose.call(());
                 }
             },
-            div { class: "challenge-popover-head", "Challenged, and it stood" }
             if step > 0 {
                 div { class: "challenge-popover-row",
-                    span { "Bonus to {player}" }
+                    span { "Challenge bonus for {player}" }
                     BonusSteps { total, step, disabled, onchange: onbonus }
                 }
             }
@@ -768,53 +756,60 @@ pub fn BonusAddChip(
     }
 }
 
-/// A lost-turn chip: off, a faint chip on the turn to play that marks it
-/// lost to challenging the play before it; on, on the challenger's pass,
-/// a chip that takes the lost turn back. Clicks on it don't reach the cell beneath.
+/// An X of two straight strokes, then "turn": a lost turn's mark.
+#[component]
+fn LostTurnContent() -> Element {
+    rsx! {
+        svg {
+            class: "lost-turn-x",
+            view_box: "0 0 10 10",
+            "aria-hidden": "true",
+            path { d: "M2.2 2.2L7.8 7.8M7.8 2.2L2.2 7.8" }
+        }
+        "turn"
+    }
+}
+
+/// A turn lost to challenging the play before it (double challenge), on
+/// the challenger's pass: a mark only, which a click passes to the cell
+/// beneath; the play's right-click menu takes it back.
+#[component]
+pub fn LostTurnMark() -> Element {
+    rsx! {
+        span {
+            class: "bonus-add lost-turn on",
+            title: "Lost this turn challenging the play before it, which stood (double challenge). Right-click the play to take it back",
+            LostTurnContent {}
+        }
+    }
+}
+
+/// The lost-turn chip under double challenge: a faint chip on the play
+/// shown (or the turn to play after the last play) that marks the turn
+/// after the play lost to challenging it. On a play with moves after it,
+/// those moves go, once the user agrees (`set_lost_turn`). Clicks on it
+/// don't reach the cell beneath.
 #[component]
 pub fn LostTurnChip(
-    lost: bool,
-    /// On the challenger's pass, the turn they lost, rather than on the
-    /// play they challenged.
-    #[props(default)]
-    on_pass: bool,
     #[props(default)] shown: bool,
     #[props(default)] disabled: bool,
-    onchange: EventHandler<bool>,
+    onlose: EventHandler<()>,
 ) -> Element {
-    let class = match (lost, shown) {
-        (true, _) => "bonus-add lost-turn on",
-        (false, true) => "bonus-add lost-turn shown",
-        (false, false) => "bonus-add lost-turn",
-    };
-    let title = if on_pass || lost {
-        "Lost this turn challenging the play before it, which stood (double challenge): click to take it back"
-    } else {
-        "Challenged the play before this turn, and it stood: this turn is lost (double challenge)"
-    };
     rsx! {
         button {
-            class,
+            class: if shown { "bonus-add lost-turn shown" } else { "bonus-add lost-turn" },
             r#type: "button",
             disabled,
-            title,
-            "aria-pressed": lost,
-            "aria-label": "Challenged: the challenger lost a turn",
+            title: "The play was challenged and stood: the challenger loses the turn after it (double challenge; right-click for more)",
+            "aria-label": "The challenger lost the turn after the play",
             onmousedown: move |event| event.stop_propagation(),
             ondoubleclick: move |event| event.stop_propagation(),
             onkeydown: move |event| event.stop_propagation(),
             onclick: move |event| {
                 event.stop_propagation();
-                onchange.call(!lost);
+                onlose.call(());
             },
-            // An X of two straight strokes, then the word.
-            svg {
-                class: "lost-turn-x",
-                view_box: "0 0 10 10",
-                "aria-hidden": "true",
-                path { d: "M2.2 2.2L7.8 7.8M7.8 2.2L2.2 7.8" }
-            }
-            "turn"
+            LostTurnContent {}
         }
     }
 }
@@ -907,11 +902,8 @@ mod tests {
         ];
         assert_eq!(after_challenge(&events, 0), 2);
         assert_eq!(answering_pass(&events, 0), Some(2));
-        assert_eq!(challenged_play(&events, 2), Some(0));
         assert_eq!(answering_pass(&events, 3), Some(4));
-        assert_eq!(challenged_play(&events, 4), Some(3));
         assert_eq!(answering_pass(&events, 5), None);
-        assert_eq!(challenged_play(&events, 6), None);
     }
 
     #[test]

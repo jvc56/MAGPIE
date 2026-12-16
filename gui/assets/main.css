@@ -632,13 +632,28 @@ tr[tabindex]:focus-visible,
   display: none;
 }
 
-/* At most about 1200px of page, centred, the scrollbar still at the
-   window's edge; its tables as wide as their contents. */
+/* A column of the page, centred, the scrollbar still at the window's
+   edge: as wide as Settings ▸ Appearance ▸ Report width (--report-width),
+   or wider when a table needs more to show all it holds, then scrolling
+   sideways in a window narrower than that. The space over the column is
+   its first part's margin, not the view's padding: a table's headings
+   stick at the view's top edge, where no row shows above them. */
 .summary-view {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px max(20px, calc((100% - 1200px) / 2)) 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(min-content, var(--report-width, 960px)) minmax(0, 1fr);
+  align-content: start;
+  padding: 0 20px 24px;
+}
+
+.summary-view > * {
+  grid-column: 2;
+}
+
+.summary-view > :first-child {
+  margin-top: 16px;
 }
 
 .summary-head {
@@ -1014,16 +1029,19 @@ table.report-table tr.report-pending td {
   gap: 8px;
 }
 
+/* Played and Best, each with its score (in the play's style) and win %
+   right after it, every column as wide as its widest. */
 .report-moves {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 2px 12px;
+  grid-template-columns: repeat(4, auto);
+  justify-content: start;
+  gap: 2px 14px;
   align-items: baseline;
   font-size: 13px;
 }
 
 .report-moves .number {
-  text-align: right;
+  text-align: left;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1044,6 +1062,7 @@ table.report-table tr.report-pending td {
 
 table.report-plays {
   width: auto;
+  align-self: flex-start;
   border-collapse: collapse;
   font-size: 12px;
 }
@@ -1074,8 +1093,10 @@ table.report-plays tr.report-ply-row td {
   background: none;
 }
 
+/* Left-aligned, each column close to the one before it, the table only
+   as wide as its columns (not stretched across the turn's details). */
 table.report-plays .number {
-  text-align: right;
+  text-align: left;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2553,23 +2574,17 @@ tbody tr.selected {
   flex: none;
 }
 
-/* A play with a challenge bonus is never cut short for it. In the plays'
-   tables the bonus stays on the play's line, the column as wide as both;
-   in the history, with too little room, the bonus (and the score) goes on
-   a line under the move, and the row grows. */
-.play-line.with-bonus .play-text,
-.move-line.with-bonus .mono {
+/* A play with a challenge bonus is never cut short for it in the plays'
+   tables: the bonus stays on the play's line, the column as wide as both.
+   In the history the row keeps its height: the word is cut short there,
+   as without a bonus, when the cell is too narrow. */
+.play-line.with-bonus .play-text {
   flex: none;
   overflow: visible;
 }
 
 .choices.plays td.play-cell:has(.with-bonus) {
   overflow: visible;
-}
-
-.move-line.with-bonus {
-  flex-wrap: wrap;
-  row-gap: 2px;
 }
 
 /* Picking plays by dragging selects rows, not their text. */
@@ -3552,9 +3567,12 @@ table.history tbody tr:hover {
   align-self: center;
 }
 
-/* In the history the chip, shown on the event selected, takes no height
-   of its own: the row stays as tall with it as without. */
-.move-line > .bonus-add {
+/* In the history the chips and the bonus's badge take no height of their
+   own: a row stays as tall with them as without. */
+.move-line > .bonus-add,
+.move-line > .bonus-badge,
+.play-line > .bonus-add,
+.play-line > .bonus-badge {
   margin-block: -4px;
 }
 
@@ -3633,12 +3651,6 @@ table.history tbody tr:hover {
 
 .challenge-popover:focus {
   outline: none;
-}
-
-.challenge-popover-head {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--muted);
 }
 
 .challenge-popover-row {
