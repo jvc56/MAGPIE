@@ -1140,8 +1140,8 @@ fn history_settings(state: AppState, current: &Settings) -> Element {
             onchange: move |checked| settings.write().history_racks = checked,
         }
         CheckSetting {
-            label: "MAGPIE's racks, while playing it",
-            title: "In a game against MAGPIE, its racks show in the history too; off, they stay hidden",
+            label: "Show MAGPIE's racks in games against it",
+            title: "In a game against MAGPIE, the history shows the racks MAGPIE played from and the tiles it exchanged; off, they stay hidden, as across a board",
             checked: current.magpie_racks,
             onchange: move |checked| settings.write().magpie_racks = checked,
         }

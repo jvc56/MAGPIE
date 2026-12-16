@@ -887,7 +887,7 @@ impl TurnSearch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 16;
+pub const SETTINGS_VERSION: u32 = 17;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1012,6 +1012,11 @@ impl Settings {
         if self.version < 16 {
             self.show_heat_map = true;
             self.sim_heat_map = true;
+        }
+        // The history shows each play's score and the running totals by
+        // default.
+        if self.version < 17 {
+            self.history_scores = true;
         }
         self.version = SETTINGS_VERSION;
         self
@@ -1208,7 +1213,7 @@ impl Default for Settings {
             report_width: DEFAULT_REPORT_WIDTH,
             history_racks: false,
             magpie_racks: false,
-            history_scores: false,
+            history_scores: true,
             grade_marks: HistoryGrades::Analyzed,
             history_text_size: 100,
             engine_text_size: 100,

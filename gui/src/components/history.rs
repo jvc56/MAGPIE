@@ -35,6 +35,8 @@ pub fn HistoryPanel() -> Element {
     let hidden = settings.read().hide_spoilers;
     let show_racks = settings.read().history_racks;
     let show_scores = settings.read().history_scores;
+    // Scores edited for a what-if move the totals after them (score_edit.rs).
+    let shifts = state.score_shifts();
     let playing = state.session().is_some();
     let magpie_seat = state.hidden_magpie_seat();
     let busy = *state.busy.read() || *state.thinking.read();
@@ -219,7 +221,16 @@ pub fn HistoryPanel() -> Element {
                                             (None, Some(_)) => format!("{} for the play, taken back when it was challenged off", event.score),
                                             (None, None) => String::new(),
                                         };
-                                        let total = follow.map_or(event.total, |follow| follow.total);
+                                        let game_total = follow.map_or(event.total, |follow| follow.total);
+                                        let after = index + if follow.is_some() { 2 } else { 1 };
+                                        let shift = shifts.get(after).map_or(0, |shift| shift[event.player.min(1)]);
+                                        let total = game_total + shift;
+                                        let total_class = if shift != 0 { "num strong move-total edited" } else { "num strong move-total" };
+                                        let total_title = if shift != 0 {
+                                            format!("Edited, {}; {game_total} in the game", crate::score_edit::score_change(total, game_total))
+                                        } else {
+                                            String::new()
+                                        };
                                         let challenged_off = withdrawal.is_some();
                                         // The phony words the play formed.
                                         let phonies = record
@@ -378,7 +389,7 @@ pub fn HistoryPanel() -> Element {
                                                             span { class: "num muted move-score", title: "{score_title}",
                                                                 if challenged_off { "—" } else { "{score}" }
                                                             }
-                                                            span { class: "num strong move-total", "{total}" }
+                                                            span { class: "{total_class}", title: "{total_title}", "{total}" }
                                                         }
                                                     }
                                                 }
@@ -657,6 +668,34 @@ fn shown_status(
     }
 }
 
+/// Analyze game's mark on the turn it is analyzing: a ring whose arc goes
+/// round, an eighth of a turn at a time on a timer rather than by a CSS
+/// animation, which WebKitGTK paints the whole window again for, every
+/// frame (main.css); so only the mark is drawn again, a few times a second.
+#[component]
+fn RunningMark() -> Element {
+    let mut step = use_signal(|| 0u32);
+    use_future(move || async move {
+        loop {
+            crate::platform::sleep_ms(RUNNING_MARK_STEP_MS).await;
+            step.with_mut(|step| *step = (*step + 1) % 8);
+        }
+    });
+    let angle = *step.read() * 45;
+    rsx! {
+        span {
+            class: "turn-mark running",
+            style: "--turn: {angle}deg;",
+            title: "Being analyzed",
+            "aria-label": "Being analyzed",
+        }
+    }
+}
+
+/// How long the mark of the turn being analyzed waits between its steps
+/// round, in milliseconds.
+const RUNNING_MARK_STEP_MS: u64 = 125;
+
 #[component]
 fn TurnMark(status: TurnStatus) -> Element {
     match status {
@@ -664,7 +703,7 @@ fn TurnMark(status: TurnStatus) -> Element {
             span { class: "turn-mark queued", title: "Waiting to be analyzed", "aria-label": "Waiting to be analyzed", "○" }
         },
         TurnStatus::Running => rsx! {
-            span { class: "turn-mark running", title: "Being analyzed", "aria-label": "Being analyzed" }
+            RunningMark {}
         },
         TurnStatus::Failed => rsx! {
             span { class: "turn-mark failed", title: "Couldn't be analyzed", "aria-label": "Couldn't be analyzed", "⚠" }

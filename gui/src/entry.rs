@@ -748,14 +748,27 @@ impl AppState {
             }
             // Down takes the tiles on the board back to the rack.
             "ArrowDown" => self.recall_tiles(),
-            _ => self.type_letter(key),
+            _ => self.type_letter(key, false),
+        }
+    }
+
+    /// A key typed on the board with Shift: a letter puts down the blank
+    /// as that letter when the rack has a blank (or isn't known), and
+    /// otherwise the letter's own tile, as without Shift; any other key is
+    /// as without Shift.
+    pub fn type_shifted_key(self, key: &str) -> bool {
+        let mut chars = key.chars();
+        match (chars.next(), chars.next()) {
+            (Some(typed), None) if typed.is_alphabetic() => self.type_letter(key, true),
+            _ => self.type_key(key),
         }
     }
 
     /// Greedy typing (D48): a letter takes that tile from the rack, or the
     /// blank when the rack has no such tile; `?` asks for a blank's letter.
     /// With the rack unknown, any letter of the distribution goes down.
-    fn type_letter(self, key: &str) -> bool {
+    /// `as_blank` (Shift) takes the blank first, when the rack has one.
+    fn type_letter(self, key: &str, as_blank: bool) -> bool {
         let Some(cursor) = *self.typing.read() else {
             return false;
         };
@@ -780,12 +793,19 @@ impl AppState {
             return true;
         }
         let letter = if !self.rack_known() {
-            upper
+            if as_blank {
+                upper.to_lowercase()
+            } else {
+                upper
+            }
         } else {
             let remaining = self.remaining_rack();
-            if remaining.contains(&upper) {
+            let has_blank = remaining.iter().any(|letter| letter == "?");
+            if as_blank && has_blank {
+                upper.to_lowercase()
+            } else if remaining.contains(&upper) {
                 upper
-            } else if remaining.iter().any(|letter| letter == "?") {
+            } else if has_blank {
                 upper.to_lowercase()
             } else {
                 return true;
@@ -826,6 +846,33 @@ mod tests {
         let mut dom = VirtualDom::new(|| rsx! {});
         dom.rebuild_in_place();
         dom.in_scope(ScopeId::ROOT, || body(AppState::new()));
+    }
+
+    /// Shift with a letter puts the blank down as it, while the rack has a
+    /// blank, and the letter's own tile when it hasn't.
+    #[test]
+    fn shift_puts_the_blank_down_as_the_letter() {
+        with_state(|mut state| {
+            state
+                .record
+                .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
+            state.rack.set("AE?".into());
+            state.typing.set(Some(super::TypingCursor {
+                row: 7,
+                col: 7,
+                direction: super::Direction::Horizontal,
+            }));
+            assert!(state.type_shifted_key("A"));
+            assert!(state.type_key("a"));
+            assert!(state.type_shifted_key("E"));
+            let letters: Vec<String> = state
+                .draft
+                .read()
+                .iter()
+                .map(|tile| tile.letter.clone())
+                .collect();
+            assert_eq!(letters, ["a", "A", "E"]);
+        });
     }
 
     /// Against MAGPIE the engine plays from the rack it dealt: a rack typed

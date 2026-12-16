@@ -481,7 +481,13 @@ pub fn Board() -> Element {
                     Key::Enter if !event.modifiers().shift() => "Enter".into(),
                     _ => return,
                 };
-                if state.type_key(&key) {
+                // Shift with a letter puts down the blank as it.
+                let used = if event.modifiers().shift() {
+                    state.type_shifted_key(&key)
+                } else {
+                    state.type_key(&key)
+                };
+                if used {
                     event.prevent_default();
                 }
             },

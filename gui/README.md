@@ -101,13 +101,18 @@ is from the game's in an amber badge (380 +68), and the game's score
 under it (was 312) with a ↺ that puts it back. The
 analysis's status strip has a chip with the scores it was made with
 (Scores 380 – 355). An edit belongs to its turn, coming back with it, and
-lasts while the app runs. It changes nothing else: not the game, Analyze
+lasts while the app runs. It carries on to the player's later turns: each
+of them, to the game's end, has their score moved by as much, as do the
+history's totals after it (in amber, the game's total in their title),
+until another edit of that player's score, which ↺ on a later turn is
+too. It changes nothing else: not the game, Analyze
 game, the report, the turn's grade or annotation mode's files, and its
 results are kept apart from the real ones and not saved to disk, so
 putting the score back shows the turn's real analysis again. The Moves tab
 and inferences don't depend on the score. A sim with edited scores doesn't
 use the opening book, whose results are for the game's. Scores can't be
-edited in a game against MAGPIE or once the game is over.
+edited in a game against MAGPIE or once the game is over (where an earlier
+edit still shows).
 
 Help ▸ Keyboard shortcuts lists the
 shortcuts, Quackle's where it has one, and sets them: a key's button takes
@@ -274,8 +279,9 @@ the board is then). By game and One list choose between a row a game and
 every game's turns in one table, with a Game column, so a heading's sort
 orders the turns of all of them; All turns and Mistakes only (which opens
 every game with a mistake) select the turns listed, and Collapse all
-closes every row. Under the table, their biggest mistakes by win % lost,
-worst first, and under those their brilliancies: the 10 optimal sim plays
+closes every row. Under the table, their biggest mistakes by equity lost,
+worst first (its W% lost heading orders them by win % lost instead, and
+Eq lost back), and under those their brilliancies: the 10 optimal sim plays
 that score and leave alone had furthest behind, by static equity, the
 most first, marked ! or !! where they were 10 or 20 equity behind, the
 rest the plays that came close (a report from before the gap was kept
@@ -400,7 +406,10 @@ play of the Engine tab shown, as from the tab's name. A tile with none left unse
 isn't taken: the rack stays as it was, and a note says which letter ran
 out. After a new game or a move the
 keyboard goes to the box, when the rack is still to be typed. Clicking a
-square on the board and typing puts a play down from there; Space moves
+square on the board and typing puts a play down from there, a letter
+taking its own tile, or the blank when the rack has none of it; Shift
+with a letter takes the blank as that letter, when the rack has a blank,
+and its own tile otherwise; Space moves
 the arrow on a square, leaving it empty; Backspace takes
 back the last tile, and with none put down moves the start back a square,
 over any tiles already played. The New game
@@ -465,9 +474,9 @@ In a game against MAGPIE the panel is a scratch pad instead, for anything
 you want to keep track of; it stays with the game (and its tab) but not
 in its GCG. With no moves, as for a position opened from a CGP, the History tab
 says so instead. Settings ▸ History has what the history shows: each play's
-score and the running totals (off at first), the racks under the plays
-(off), MAGPIE's racks, while playing it (off: in a game against MAGPIE its
-racks stay hidden, as across a board), and Hide upcoming moves, which hides the moves after the position
+score and the running totals (on at first), the racks under the plays
+(off), Show MAGPIE's racks in games against it (off: in a game against
+MAGPIE its racks stay hidden, as across a board), and Hide upcoming moves, which hides the moves after the position
 shown. A move's grade from Analyze game (!!, ?, ...) goes before it; a
 play that formed a phony has its word in amber with a raised amber *, whether it
 stayed on or was challenged off (its title names the phony words); a phony

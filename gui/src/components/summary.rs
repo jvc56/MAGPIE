@@ -150,7 +150,8 @@ struct Mistake {
     turn: ReportTurn,
 }
 
-/// The run's biggest mistakes, by win % lost, then equity lost.
+/// The run's biggest mistakes, by equity lost, then win % lost, as the
+/// report's list has them at first.
 fn biggest_mistakes(run: &FolderRun) -> Vec<Mistake> {
     let mut mistakes: Vec<Mistake> = run
         .games
@@ -178,9 +179,9 @@ fn biggest_mistakes(run: &FolderRun) -> Vec<Mistake> {
     mistakes.sort_by(|first, second| {
         second
             .turn
-            .wpl
-            .total_cmp(&first.turn.wpl)
-            .then(second.turn.aeql.total_cmp(&first.turn.aeql))
+            .aeql
+            .total_cmp(&first.turn.aeql)
+            .then(second.turn.wpl.total_cmp(&first.turn.wpl))
     });
     mistakes.truncate(BIGGEST_MISTAKES);
     mistakes
@@ -255,12 +256,13 @@ fn summary_text(run: &FolderRun) -> String {
         text.push_str("\nBiggest mistakes\n");
         for mistake in mistakes {
             text.push_str(&format!(
-                "{} turn {}: {} played {}, best {} ({:.2}% win lost)\n",
+                "{} turn {}: {} played {}, best {} ({:.1} equity, {:.2}% win lost)\n",
                 run.games[mistake.game].name,
                 mistake.turn.turn,
                 mistake.name,
                 mistake.turn.played.text,
                 mistake.turn.best.text,
+                mistake.turn.aeql,
                 mistake.turn.wpl,
             ));
         }

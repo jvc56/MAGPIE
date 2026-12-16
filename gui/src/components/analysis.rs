@@ -233,10 +233,8 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             }
             div { class: "magpie-time",
                 span { class: "mono", "{thinking.clock()}" }
-                if thinking.budget > 0 {
-                    span { "· then it plays its best play" }
-                } else {
-                    span { "with no time limit · then it plays its best play" }
+                if thinking.budget == 0 {
+                    span { "with no time limit" }
                 }
                 button {
                     class: "magpie-play-now",

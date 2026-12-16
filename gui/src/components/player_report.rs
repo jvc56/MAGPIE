@@ -17,6 +17,27 @@ use std::collections::{HashMap, HashSet};
 /// How many mistakes the Biggest mistakes list has, at most.
 const LISTED_MISTAKES: usize = 10;
 
+/// What the Biggest mistakes list goes by: the equity lost (at first) or
+/// the win % lost, the other breaking ties.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum MistakeSort {
+    Equity,
+    Win,
+}
+
+/// The biggest mistakes first, by `by`.
+fn sort_mistakes<T>(mistakes: &mut [T], by: MistakeSort, turn: impl Fn(&T) -> &ReportTurn) {
+    mistakes.sort_by(|first, second| {
+        let (first, second) = (turn(first), turn(second));
+        let equity = second.aeql.total_cmp(&first.aeql);
+        let win = second.wpl.total_cmp(&first.wpl);
+        match by {
+            MistakeSort::Equity => equity.then(win),
+            MistakeSort::Win => win.then(equity),
+        }
+    });
+}
+
 /// How many plays the Brilliancies list has, at most: the brilliancies
 /// and the plays that came closest.
 const LISTED_BRILLIANCIES: usize = 10;
@@ -354,6 +375,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     let game_sort = use_signal(|| (GameSort::Order, false));
     let turn_sort = use_signal(|| (TurnSort::Order, false));
     let mut brilliancy_help = use_signal(|| false);
+    let mut mistake_sort = use_signal(|| MistakeSort::Equity);
     let records: Signal<HashMap<usize, GameRecord>> = use_signal(HashMap::new);
     let run_id = run.id;
     let (mut games, pending) = report_games(&run, &player);
@@ -436,13 +458,8 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                 .map(move |turn| (game.index, game.name.clone(), turn.clone()))
         })
         .collect();
-    mistakes.sort_by(|first, second| {
-        second
-            .2
-            .wpl
-            .total_cmp(&first.2.wpl)
-            .then(second.2.aeql.total_cmp(&first.2.aeql))
-    });
+    let by = *mistake_sort.read();
+    sort_mistakes(&mut mistakes, by, |mistake| &mistake.2);
     mistakes.truncate(LISTED_MISTAKES);
     let mut brilliancies: Vec<(usize, String, ReportTurn, Option<ReportMove>)> = games
         .iter()
@@ -667,13 +684,29 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                 if mistakes.is_empty() {
                     p { class: "muted report-none", "No mistakes." }
                 } else {
-                    div { class: "report-list-head", "aria-hidden": "true",
-                        span {}
-                        span {}
-                        span { "Mistake" }
-                        span { "Best play" }
-                        span { class: "number", "W% lost" }
-                        span { class: "number", "Eq lost" }
+                    // Its order, by the equity lost or the win %: the
+                    // figure's heading, its arrow on the one it goes by.
+                    div { class: "report-list-head",
+                        span { "aria-hidden": "true" }
+                        span { "aria-hidden": "true" }
+                        span { "aria-hidden": "true", "Mistake" }
+                        span { "aria-hidden": "true", "Best play" }
+                        for (column, label, about) in [
+                            (MistakeSort::Win, "W% lost", "Biggest by win % lost"),
+                            (MistakeSort::Equity, "Eq lost", "Biggest by equity lost"),
+                        ]
+                        {
+                            span { key: "{label}", class: "number",
+                                button {
+                                    class: if by == column { "sort-header sorted" } else { "sort-header" },
+                                    r#type: "button",
+                                    title: "{about}",
+                                    "aria-pressed": if by == column { "true" } else { "false" },
+                                    onclick: move |_| mistake_sort.set(column),
+                                    if by == column { "{label} ▾" } else { "{label}" }
+                                }
+                            }
+                        }
                     }
                     ol { class: "report-list",
                         for (rank, (index, name, turn)) in mistakes.into_iter().enumerate() {
@@ -1222,6 +1255,22 @@ fn MiniBoard(record: GameRecord, event: usize, play: String, made: bool) -> Elem
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mistakes_go_by_equity_lost_or_win_lost() {
+        let lost = |wpl: f64, aeql: f64| ReportTurn {
+            wpl,
+            aeql,
+            ..ReportTurn::default()
+        };
+        let mut mistakes = vec![lost(9.0, 10.0), lost(2.0, 30.0), lost(5.0, 30.0)];
+        sort_mistakes(&mut mistakes, MistakeSort::Equity, |turn| turn);
+        let order: Vec<f64> = mistakes.iter().map(|turn| turn.wpl).collect();
+        assert_eq!(order, [5.0, 2.0, 9.0]);
+        sort_mistakes(&mut mistakes, MistakeSort::Win, |turn| turn);
+        let order: Vec<f64> = mistakes.iter().map(|turn| turn.wpl).collect();
+        assert_eq!(order, [9.0, 5.0, 2.0]);
+    }
 
     fn turn(kind: &str, grade: &str, rank: usize, gap: Option<f64>) -> ReportTurn {
         ReportTurn {

@@ -1160,7 +1160,7 @@ table.report-plays tr.chosen:not(.played) td {
 .report-list-head,
 .report-list button {
   display: grid;
-  grid-template-columns: 18px 24px minmax(0, 1fr) minmax(0, 1fr) 58px 50px;
+  grid-template-columns: 18px 24px minmax(0, 1fr) minmax(0, 1fr) 64px 60px;
   gap: 8px;
   align-items: center;
 }
@@ -1504,7 +1504,9 @@ table.report-plays tr.chosen:not(.played) td {
   padding-right: 22px;
 }
 
-.panel-tabs.solo table.history thead th:last-child {
+/* The history's own headings only, not the analysis summary's in its foot,
+   whose last column's would stand apart from its figures. */
+.panel-tabs.solo table.history > thead > tr > th:last-child {
   padding-right: 22px;
 }
 
@@ -3847,6 +3849,11 @@ table.history.with-marks td.move-cell {
   text-align: right;
 }
 
+/* A total moved by a score edited for a what-if, as the edited score is. */
+.move-line .move-total.edited {
+  color: var(--edited);
+}
+
 td[tabindex]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -4991,7 +4998,16 @@ button.danger {
   height: 10px;
   border: 2px solid var(--border-strong);
   border-top-color: var(--accent);
+  border-right-color: var(--accent);
   border-radius: 50%;
+  /* Stepped round by history.rs's timer, not an animation (see the
+     meter strip's note). */
+  transform: rotate(var(--turn, 0deg));
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-mark.running {
+    transform: none;
+  }
 }
 
 /* The History tab's analysis: the bar at its foot (Analyze…, its menu
@@ -5153,7 +5169,8 @@ table.analysis-stats .analysis-more {
   color: var(--muted);
 }
 
-th button.sort-header {
+th button.sort-header,
+.report-list-head button.sort-header {
   min-height: 0;
   padding: 0;
   line-height: inherit;
@@ -5165,7 +5182,8 @@ th button.sort-header {
   cursor: pointer;
 }
 
-th button.sort-header:hover {
+th button.sort-header:hover,
+.report-list-head button.sort-header:hover {
   color: var(--text);
   text-decoration: underline;
 }

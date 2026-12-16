@@ -22,10 +22,13 @@ pub fn ScoresPanel() -> Element {
     // there the winner's box is lit as the player to move's is, with
     // "Winner" over the name, and the loser's stays unlit; a tie lights both.
     let over = state.game_over_here();
-    let spread = position.scores[0] - position.scores[1];
     let playing = state.session().is_some();
     let can_edit = state.can_edit_scores();
+    // Edited here, or carried on from an earlier turn's edit (at the end
+    // too, which can't be edited itself, its result by the scores shown).
     let edits = [state.score_edit(0), state.score_edit(1)];
+    let shown = [0, 1].map(|player| edits[player].unwrap_or(position.scores[player]));
+    let spread = shown[0] - shown[1];
     rsx! {
         div { class: "scores",
             button {
@@ -220,18 +223,24 @@ fn ScoreCard(
                     }
                 }
             } else {
-                div { class: "score-value", "{score}" }
+                div { class: "score-value", "{shown}",
+                    if let Some(change) = &change {
+                        span { class: "score-change", "aria-hidden": "true", "{change}" }
+                    }
+                }
             }
             if edited.is_some() {
                 div { class: "score-was",
                     span { "was {score}" }
-                    button {
-                        class: "score-reset",
-                        r#type: "button",
-                        title: "Back to the game's score, {score}",
-                        "aria-label": "Back to Player {player + 1}'s score in the game, {score}",
-                        onclick: move |_| state.set_score_edit(player, None),
-                        "↺"
+                    if can_edit {
+                        button {
+                            class: "score-reset",
+                            r#type: "button",
+                            title: "Back to the game's score, {score}",
+                            "aria-label": "Back to Player {player + 1}'s score in the game, {score}",
+                            onclick: move |_| state.set_score_edit(player, None),
+                            "↺"
+                        }
                     }
                 }
             }
