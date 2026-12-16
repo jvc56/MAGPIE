@@ -692,7 +692,8 @@ better, and those are the defaults now.
 8. **Candidates.** The first `-lamcfinalstatic` (10) are the top static
    plays; the rest are the best by the surrogate's mean, among all plays.
    There are as many as
-   the sim would simulate, unless `-lamcfinal` says otherwise.
+   the sim would simulate (with RLAMC on, at most 20), unless `-lamcfinal`
+   says otherwise.
 9. **The sim** of the candidates runs as usual, with what is left of the
    rollouts and time. It starts over with other seeds, so that plays the
    search favored for lucky draws do not get those draws again. Plays the
@@ -1662,6 +1663,21 @@ standard rollouts standing in) the 256-play search handed on the
 reference's best play at 77 of 80 positions against 75, the largest gain of
 the options screened. Its time was measured only with RLAMC's rollouts,
 so the standard sim keeps 128 and 12.
+
+With RLAMC on, the depth 0 search also hands the sim at most 20 plays
+(`-lamcfinal`) unless the user sets `-lamcfinal`: 20, or as many as the sim
+would simulate if fewer (its `-numplays`, the position's legal plays, or the
+play chooser's 15 candidates). It searches whenever the position has more
+than 20 plays, also when the sim would simulate every one of them. Handed `-numplays` plays (100 in the tests, 300 by default),
+RLAMC at bag 8-11, at about 10 rollouts a second on one thread, gave each
+play about 12 rollouts in 180 s, BAI never left round robin, and the choice
+was the best of 100 noisy means: on 59 bag 8-11 positions (CSW24, games
+from 730000, 512 continuations) RLAMC lost 1.38 win% (SE 0.58) to the
+standard sim, and handing on 20 plays turned that into +0.22 (SE 0.26),
+40 plays -0.18 (SE 0.27). At bag 4-7 (72 positions, games from 750000,
+`-minplayiterations 10 -it 8000`), handing on 20 plays beat handing on
+100 by +0.79 win% (SE 0.35, 95% +0.10 to +1.47) and took 124 s a choice
+against 161 s, as BAI settles sooner among fewer plays.
 
 The bag 4-7 head-to-head of 11-29/11-30 (CSW24, 180 positions, 512
 continuations of each chosen play, inference on) set the other defaults

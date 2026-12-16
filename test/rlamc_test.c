@@ -4077,7 +4077,25 @@ static void test_rlamc_sim_defaults(void) {
   config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);
   assert(sim_args.lamc_args.max_rounds == RLAMC_DEFAULT_LAMC_MAX_ROUNDS);
   assert(sim_args.lamc_args.max_evaluated == RLAMC_DEFAULT_LAMC_MAX_EVALUATED);
+  assert(sim_args.lamc_args.num_finalists == 0);
+  assert(sim_args.lamc_args.max_finalists == RLAMC_DEFAULT_LAMC_MAX_FINALISTS);
   config_destroy(config);
+  // RLAMC caps the plays handed on where -lamcfinal is not set; the user's
+  // -lamcfinal always stands; with RLAMC off nothing is capped.
+  const char *final_settings[] = {"-rlamc true -numplays 100",
+                                  "-rlamc true -numplays 100 -lamcfinal 40",
+                                  "-rlamc false -numplays 100"};
+  const int final_expected[] = {0, 40, 0};
+  const int max_expected[] = {RLAMC_DEFAULT_LAMC_MAX_FINALISTS, 0, 0};
+  for (int setting_idx = 0; setting_idx < 3; setting_idx++) {
+    config = rlamc_test_plain_config(final_settings[setting_idx]);
+    load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+    load_and_exec_config_or_die(config, "gen");
+    config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);
+    assert(sim_args.lamc_args.num_finalists == final_expected[setting_idx]);
+    assert(sim_args.lamc_args.max_finalists == max_expected[setting_idx]);
+    config_destroy(config);
+  }
 }
 
 // What the rlamc_test_command_sim run saw.

@@ -886,6 +886,17 @@ static void lamc_fill_explore_args(const LamcCtx *ctx, const SimArgs *sim_args,
   explore_args->resume_results = false;
 }
 
+int lamc_num_handed_on(const LamcArgs *args, const int baseline_plays) {
+  if (args->num_finalists > 0) {
+    return args->num_finalists;
+  }
+  if (args->max_finalists > args->static_finalists &&
+      args->max_finalists < baseline_plays) {
+    return args->max_finalists;
+  }
+  return baseline_plays;
+}
+
 const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
                                        LamcCtx **ctx_ptr,
                                        const int baseline_plays,
@@ -895,8 +906,7 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
   // When the places reserved for the top static plays are every place handed
   // on, and as many as the sim would simulate, the candidates are the sim's
   // own plays whatever the search finds: it would only spend rollouts.
-  const int num_handed_on =
-      args->num_finalists > 0 ? args->num_finalists : baseline_plays;
+  const int num_handed_on = lamc_num_handed_on(args, baseline_plays);
   if (num_handed_on == baseline_plays &&
       num_handed_on <= args->static_finalists) {
     return NULL;
@@ -908,7 +918,10 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
   Timer timer;
   ctimer_start(&timer);
   report->num_universe = lamc_build(ctx, sim_args);
-  if (ctx->num_universe <= baseline_plays) {
+  // The sim already simulates every play, and the search would hand on as
+  // many or more: it could change nothing.
+  if (ctx->num_universe <= baseline_plays &&
+      ctx->num_universe <= num_handed_on) {
     return NULL;
   }
 
@@ -943,8 +956,7 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
       .parent_worker_thread_index =
           sim_args->bai_options.parent_worker_thread_index,
       .thread_control = sim_args->thread_control,
-      .num_finalists =
-          args->num_finalists > 0 ? args->num_finalists : baseline_plays,
+      .num_finalists = num_handed_on,
   };
   const int rounds = lamc_search(ctx, args, ctx->explore_rvs, &limits);
   // A search that the time limit stopped before its first round has no fit

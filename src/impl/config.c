@@ -236,8 +236,9 @@ struct Config {
   bool p2_min_play_iterations_set;
   bool p1_time_limit_set;
   bool p2_time_limit_set;
-  // Whether the user has set -lamcevaluated and -lamcrounds: a sim with
-  // RLAMC on takes RLAMC's own depth 0 defaults for the ones not set.
+  // Whether the user has set -lamcevaluated and -lamcrounds (and -lamcfinal,
+  // lamc_num_finalists_set): a sim with RLAMC on takes RLAMC's own depth 0
+  // defaults for the ones not set.
   bool lamc_max_evaluated_set;
   bool lamc_max_rounds_set;
   // Each player's movegen budget for one move (-movebudget, -mb1, -mb2), and
@@ -430,6 +431,8 @@ struct Config {
   bool sim_lamc;
   bool p1_sim_lamc;
   bool p2_sim_lamc;
+  // Whether the user has set -lamcfinal (see lamc_max_evaluated_set).
+  bool lamc_num_finalists_set;
   // The LAMC settings: the run-wide ones (-lamc*), and each player's in
   // autoplay, which the -lamc* settings set too but a contribute task states
   // per player. Their enabled is unused: the three flags above say who
@@ -1711,7 +1714,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     usages[0] = "<number_of_plays>";
     examples[0] = "15";
     *text = "Specifies how many plays LAMC hands to the simulation. 0, the "
-            "default, hands it as many as numplays.";
+            "default, hands it as many as numplays; with rlamc on, at most "
+            "20.";
     break;
   case ARG_TOKEN_LAMC_FEATURES:
     usages[0] = "<feature_list>";
@@ -1784,7 +1788,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "(except a reply rlamcpeg chooses); rlamcdepth sets deeper levels. "
         "With RLAMC on, a simulation whose "
         "minplayiterations and tlim are not set takes 50 and 180, and one "
-        "whose lamcevaluated and lamcrounds are not set takes 256 and 24. "
+        "whose lamcevaluated and lamcrounds are not set takes 256 and 24, "
+        "and one whose lamcfinal is not set is handed at most 20 plays. "
         "Off by default.";
     break;
   case ARG_TOKEN_P1_RLAMC:
@@ -4902,8 +4907,9 @@ static void config_set_sim_args_pat_rollout(const Config *config,
 // set neither (RLAMC_DEFAULT_SIM_*): the standard sim's defaults suit its
 // fast rollouts, and with RLAMC's slow ones its 500-rollout minimum would
 // keep BAI in round robin for the whole time limit. Likewise for the depth 0
-// search's surrogate capacity and rounds (RLAMC_DEFAULT_LAMC_*), measured
-// only with RLAMC's rollouts. Call after config_set_sim_args_lamc.
+// search's surrogate capacity, rounds and plays handed on
+// (RLAMC_DEFAULT_LAMC_*), measured only with RLAMC's rollouts. Call after
+// config_set_sim_args_lamc.
 static void config_set_sim_args_rlamc(const Config *config,
                                       const RlamcArgs *rlamc_args,
                                       const bool min_play_iterations_set,
@@ -4918,6 +4924,9 @@ static void config_set_sim_args_rlamc(const Config *config,
   }
   if (!config->lamc_max_rounds_set) {
     sim_args->lamc_args.max_rounds = RLAMC_DEFAULT_LAMC_MAX_ROUNDS;
+  }
+  if (!config->lamc_num_finalists_set) {
+    sim_args->lamc_args.max_finalists = RLAMC_DEFAULT_LAMC_MAX_FINALISTS;
   }
   if (!min_play_iterations_set) {
     sim_args->bai_options.sample_minimum =
@@ -13315,13 +13324,15 @@ static void config_contribute_reset_player_settings(Config *config,
                                    : &config->p2_lamc_args);
   rlamc_args_set_defaults(p1 ? &config->p1_sim_rlamc : &config->p2_sim_rlamc);
   // A simulating player states its per-play minimum and time limit, and LAMC
-  // its max_evaluated and max_rounds, so RLAMC's own defaults for the ones
+  // its max_evaluated, max_rounds and num_finalists, so RLAMC's own defaults
+  // for the ones
   // the user has not set (config_set_sim_args_rlamc) never replace them.
   *(p1 ? &config->p1_min_play_iterations_set
        : &config->p2_min_play_iterations_set) = true;
   *(p1 ? &config->p1_time_limit_set : &config->p2_time_limit_set) = true;
   config->lamc_max_evaluated_set = true;
   config->lamc_max_rounds_set = true;
+  config->lamc_num_finalists_set = true;
   // Solving off: a request turns it on per player, and a contributor's
   // -eplies1 must not.
   autoplay_solver_settings_set_defaults(&config->solver_settings[p1 ? 0 : 1]);
@@ -16210,6 +16221,9 @@ static void config_load_lamc(Config *config, ErrorStack *error_stack) {
   if (config_get_parg_value(config, ARG_TOKEN_LAMC_EVALUATED, 0) != NULL) {
     config->lamc_max_evaluated_set = true;
   }
+  if (config_get_parg_value(config, ARG_TOKEN_LAMC_FINALISTS, 0) != NULL) {
+    config->lamc_num_finalists_set = true;
+  }
 }
 
 // Loads the LAMC, recursive search, rollout finish and autoplay static bag
@@ -17577,6 +17591,7 @@ typedef struct ConfigRolloutState {
   LamcArgs p2_lamc_args;
   bool lamc_max_evaluated_set;
   bool lamc_max_rounds_set;
+  bool lamc_num_finalists_set;
   RlamcArgs sim_rlamc;
   RlamcArgs p1_sim_rlamc;
   RlamcArgs p2_sim_rlamc;
@@ -17608,6 +17623,7 @@ static void config_rollout_state_save(const Config *config,
   state->p2_lamc_args = config->p2_lamc_args;
   state->lamc_max_evaluated_set = config->lamc_max_evaluated_set;
   state->lamc_max_rounds_set = config->lamc_max_rounds_set;
+  state->lamc_num_finalists_set = config->lamc_num_finalists_set;
   state->sim_rlamc = config->sim_rlamc;
   state->p1_sim_rlamc = config->p1_sim_rlamc;
   state->p2_sim_rlamc = config->p2_sim_rlamc;
@@ -17639,6 +17655,7 @@ static void config_rollout_state_restore(Config *config,
   config->p2_lamc_args = state->p2_lamc_args;
   config->lamc_max_evaluated_set = state->lamc_max_evaluated_set;
   config->lamc_max_rounds_set = state->lamc_max_rounds_set;
+  config->lamc_num_finalists_set = state->lamc_num_finalists_set;
   config->sim_rlamc = state->sim_rlamc;
   config->p1_sim_rlamc = state->p1_sim_rlamc;
   config->p2_sim_rlamc = state->p2_sim_rlamc;
@@ -19392,6 +19409,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->p2_time_limit_set = false;
   config->lamc_max_evaluated_set = false;
   config->lamc_max_rounds_set = false;
+  config->lamc_num_finalists_set = false;
   config->endgame_time_limit_seconds = 0;
   config->peg_time_limit_seconds = 0;
   config->num_threads = get_num_cores();
