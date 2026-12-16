@@ -780,6 +780,20 @@ impl Engine {
         at: usize,
         request: &AnalysisRequest,
     ) -> AnalysisHandle {
+        self.analyze_with_scores(game, at, request, None)
+    }
+
+    /// `analyze` with each player's score (the first player's first) set
+    /// in place of the position's, when `scores` has them: what a sim,
+    /// endgame or pre-endgame solve says for other scores. An inference
+    /// ignores them.
+    pub fn analyze_with_scores(
+        &self,
+        game: &GameRecord,
+        at: usize,
+        request: &AnalysisRequest,
+        scores: Option<[i32; 2]>,
+    ) -> AnalysisHandle {
         let wire = match request {
             AnalysisRequest::Sim(params) => Request::Analyze {
                 kind: "sim".into(),
@@ -804,6 +818,7 @@ impl Engine {
                 outcomes: None,
                 resume: false,
                 spread: false,
+                scores,
                 options: params.options.clone(),
             },
             AnalysisRequest::Endgame(params) => Request::Analyze {
@@ -829,6 +844,7 @@ impl Engine {
                 outcomes: None,
                 resume: false,
                 spread: false,
+                scores,
                 options: params.options.clone(),
             },
             AnalysisRequest::Infer(params) => Request::Analyze {
@@ -854,6 +870,7 @@ impl Engine {
                 outcomes: None,
                 resume: false,
                 spread: false,
+                scores: None,
                 options: params.options.clone(),
             },
             AnalysisRequest::Peg(params) => Request::Analyze {
@@ -879,6 +896,7 @@ impl Engine {
                 outcomes: params.outcomes,
                 resume: params.resume,
                 spread: params.spread,
+                scores,
                 options: params.options.clone(),
             },
         };

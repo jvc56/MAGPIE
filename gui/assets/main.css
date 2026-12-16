@@ -14,6 +14,10 @@
   --text: #e6e8ee;
   --muted: #a3a9b7;
   --phony: #e8a838;
+  /* A score edited for a what-if (score_edit.rs): its badge, ↺ and the
+     analysis's chip. */
+  --edited: #f5c96a;
+  --edited-text: #14110c;
   --accent: #4f8fea;
   --accent-text: #08111f;
   --selected: #2a3040;
@@ -69,6 +73,8 @@
   --text: #1b1e24;
   --muted: #5b6270;
   --phony: #a86a00;
+  --edited: #e0a630;
+  --edited-text: #14110c;
   --accent: #1f5fbf;
   --accent-text: #ffffff;
   --selected: #dbe7fa;
@@ -3289,6 +3295,99 @@ input.player-name {
   font-weight: 700;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
+}
+
+/* A score is a button that edits it for a what-if (components/side.rs),
+   looking as the plain number does until pointed at. */
+.scores button.score-value {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  column-gap: 0.25em;
+  width: 100%;
+  min-height: 0;
+  padding: 0 4px;
+  color: inherit;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-family: inherit;
+  cursor: text;
+  white-space: nowrap;
+}
+
+.scores button.score-value:hover {
+  border-color: var(--border-strong);
+}
+
+.scores .score-form {
+  display: flex;
+  justify-content: center;
+}
+
+.scores input.score-input {
+  width: 6ch;
+  max-width: 100%;
+  min-height: 0;
+  padding: 0 4px;
+  text-align: center;
+  border: 1px solid var(--edited);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+}
+
+/* An edited score: how far it is from the game's in an amber badge beside
+   it (under it in a box too narrow for both), then the game's score and ↺
+   to put it back. */
+.scores .score-change {
+  padding: 1px 0.45em;
+  border-radius: 999px;
+  vertical-align: middle;
+  font-size: max(11px, 0.4em);
+  font-weight: 700;
+  color: var(--edited-text);
+  background: var(--edited);
+}
+
+.scores .score-was {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: calc(11.5px * var(--scores-text-scale, 1));
+  line-height: 1.3;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.scores .score-reset {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--edited);
+  background: var(--panel);
+  border: 1px solid var(--edited);
+}
+
+.scores .score-reset:hover {
+  color: var(--edited-text);
+  background: var(--edited);
+}
+
+.stat-chip.edited-scores {
+  font-weight: 600;
+  color: var(--edited-text);
+  background: var(--edited);
 }
 
 /* The unseen tiles' panel: the head, then the tiles in a group for each

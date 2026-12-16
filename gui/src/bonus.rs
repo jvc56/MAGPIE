@@ -55,12 +55,14 @@ pub fn note_text(note: &str) -> String {
         .to_string()
 }
 
-/// `text` as a note, with the lost-turn mark first when `lost` is set.
+/// `text` as a note, with the lost-turn mark first when `lost` is set, on
+/// a line of its own: the GCG writes each line as a `#note` of its own,
+/// and Macondo reads the mark only as a `#note` line by itself.
 pub fn with_lost_turn(text: &str, lost: bool) -> String {
     let text = note_text(text);
     match (lost, text.is_empty()) {
         (true, true) => LOST_TURN.to_string(),
-        (true, false) => format!("{LOST_TURN} {text}"),
+        (true, false) => format!("{LOST_TURN}\n{text}"),
         (false, _) => text,
     }
 }
@@ -784,13 +786,17 @@ mod tests {
         );
         assert_eq!(
             with_lost_turn("close call", true),
-            "#unsuccessful-challenge close call"
+            "#unsuccessful-challenge\nclose call"
+        );
+        assert_eq!(
+            note_text("#unsuccessful-challenge\nclose call"),
+            "close call"
         );
         assert_eq!(with_lost_turn("", true), LOST_TURN);
         assert_eq!(with_lost_turn("#unsuccessful-challenge", false), "");
         assert_eq!(
             with_lost_turn("#unsuccessful-challenge x", true),
-            "#unsuccessful-challenge x"
+            "#unsuccessful-challenge\nx"
         );
     }
 

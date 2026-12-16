@@ -1,11 +1,15 @@
 use crate::appearance::UnseenView;
+use crate::score_edit::{parse_score, score_change};
 use crate::state::AppState;
 use dioxus::prelude::*;
 use magpie_client::types::{display_letter, split_letters};
 
 /// Each player's name in their color, with their score under it; the
 /// player to move has a wash of their color, a thicker band and an
-/// outline. Clicking a name edits it.
+/// outline. Clicking a name edits it, and clicking a score sets it to
+/// another for a what-if (score_edit.rs): an edited score has a badge with
+/// how far it is from the game's, and the game's under it with ↺ to put it
+/// back.
 #[component]
 pub fn ScoresPanel() -> Element {
     let state = use_context::<AppState>();
@@ -20,6 +24,8 @@ pub fn ScoresPanel() -> Element {
     let over = state.game_over_here();
     let spread = position.scores[0] - position.scores[1];
     let playing = state.session().is_some();
+    let can_edit = state.can_edit_scores();
+    let edits = [state.score_edit(0), state.score_edit(1)];
     rsx! {
         div { class: "scores",
             button {
@@ -37,6 +43,8 @@ pub fn ScoresPanel() -> Element {
                     player,
                     name: record.players[player].clone(),
                     score: position.scores[player],
+                    edited: edits[player],
+                    can_edit,
                     to_move: position.on_turn == player && !over,
                     result: if !over {
                         None
@@ -67,19 +75,48 @@ fn ScoreCard(
     player: usize,
     name: String,
     score: i32,
+    /// The score edited for a what-if, if it is.
+    edited: Option<i32>,
+    can_edit: bool,
     to_move: bool,
     result: Option<GameResult>,
 ) -> Element {
     let state = use_context::<AppState>();
     let mut editing = use_signal(|| false);
     let mut draft = use_signal(String::new);
+    let mut editing_score = use_signal(|| false);
+    let mut score_draft = use_signal(String::new);
+    // Sets the score typed: empty puts the game's back, and anything but a
+    // number changes nothing.
+    let set_typed_score = move || {
+        let typed = score_draft.read().clone();
+        let mut editing_score = editing_score;
+        editing_score.set(false);
+        if typed.trim().is_empty() {
+            state.set_score_edit(player, None);
+        } else if let Some(typed) = parse_score(&typed) {
+            state.set_score_edit(player, Some(typed));
+        }
+    };
+    let shown = edited.unwrap_or(score);
+    let change = edited.map(|edited| score_change(edited, score));
     let turn = match result {
         Some(GameResult::Won | GameResult::Tie) => " to-move result",
         Some(GameResult::Lost(_)) => " lost result",
         None if to_move => " to-move",
         None => "",
     };
-    let class = format!("card score owner-{player}{turn}");
+    let class = format!(
+        "card score owner-{player}{turn}{}",
+        if edited.is_some() { " edited" } else { "" }
+    );
+    let score_label = match edited {
+        Some(edited) => format!(
+            "Player {}'s score, {edited}, edited from the game's {score}; click to change it",
+            player + 1
+        ),
+        None => format!("Player {}'s score, {score}; click to change it", player + 1),
+    };
     let result_label = match result {
         Some(GameResult::Won) => "Winner".to_string(),
         Some(GameResult::Tie) => "Tie".to_string(),
@@ -138,7 +175,66 @@ fn ScoreCard(
                     }
                 }
             }
-            div { class: "score-value", "{score}" }
+            if *editing_score.read() {
+                form {
+                    class: "score-form",
+                    onsubmit: move |event| {
+                        event.prevent_default();
+                        set_typed_score();
+                    },
+                    input {
+                        class: "score-value score-input",
+                        "aria-label": "Player {player + 1}'s score",
+                        inputmode: "numeric",
+                        value: "{score_draft}",
+                        onmounted: move |element| async move {
+                            let _ = element.data().set_focus(true).await;
+                        },
+                        oninput: move |event| score_draft.set(event.value()),
+                        onkeydown: move |event| {
+                            if event.key() == Key::Escape {
+                                event.stop_propagation();
+                                editing_score.set(false);
+                            }
+                        },
+                        onblur: move |_| {
+                            if *editing_score.read() {
+                                set_typed_score();
+                            }
+                        },
+                    }
+                }
+            } else if can_edit {
+                button {
+                    class: "score-value",
+                    r#type: "button",
+                    title: "Click to set another score, for a sim, endgame or pre-endgame solve with it; the game keeps its own",
+                    "aria-label": "{score_label}",
+                    onclick: move |_| {
+                        score_draft.set(shown.to_string());
+                        editing_score.set(true);
+                    },
+                    "{shown}"
+                    if let Some(change) = &change {
+                        span { class: "score-change", "aria-hidden": "true", "{change}" }
+                    }
+                }
+            } else {
+                div { class: "score-value", "{score}" }
+            }
+            if edited.is_some() {
+                div { class: "score-was",
+                    span { "was {score}" }
+                    button {
+                        class: "score-reset",
+                        r#type: "button",
+                        title: "Back to the game's score, {score}",
+                        "aria-label": "Back to Player {player + 1}'s score in the game, {score}",
+                        onclick: move |_| state.set_score_edit(player, None),
+                        "↺"
+                    }
+                }
+            }
         }
     }
 }

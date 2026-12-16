@@ -1130,6 +1130,27 @@ void parse_gcg_events(GCGParser *gcg_parser, Game *game,
                      true, error_stack);
 }
 
+// Writes a note a line at a time, each line as a #note line of its own, as
+// Macondo does: a pragma it reads on a line of its own (its lost turn's
+// #unsuccessful-challenge) stays one. An empty line stays empty, which the
+// parser reads as the note going on.
+static void write_note_lines(StringBuilder *gcg_sb, const char *note) {
+  const char *line = note;
+  while (*line) {
+    const char *end = strchr(line, '\n');
+    const size_t length = end ? (size_t)(end - line) : string_length(line);
+    if (length > 0) {
+      string_builder_add_formatted_string(gcg_sb, "#%s ", GCG_NOTE_STRING);
+      string_builder_add_bytes(gcg_sb, line, length);
+    }
+    string_builder_add_char(gcg_sb, '\n');
+    if (!end) {
+      break;
+    }
+    line = end + 1;
+  }
+}
+
 void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
                             const GameHistory *game_history,
                             const bool star_last_played_move) {
@@ -1312,12 +1333,7 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
         gcg_sb, " %d\n", equity_to_int(game_event_get_cumulative_score(event)));
     const char *note = game_event_get_note(event);
     if (note) {
-      string_builder_add_formatted_string(gcg_sb, "#%s %s", GCG_NOTE_STRING,
-                                          note);
-      // If note does not end with newline, add one
-      if (note[string_length(note) - 1] != '\n') {
-        string_builder_add_char(gcg_sb, '\n');
-      }
+      write_note_lines(gcg_sb, note);
     }
   }
   if (!game_is_over) {

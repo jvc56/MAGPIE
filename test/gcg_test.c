@@ -1331,6 +1331,32 @@ void test_multiple_description_pragmas(GameHistory *game_history) {
   config_destroy(config);
 }
 
+// A note of several lines is written a #note line for each, as Macondo
+// writes and reads them, so a lost turn's #unsuccessful-challenge on a line
+// of its own stays a line Macondo knows; the note reads back the same.
+void test_note_lines_write(GameHistory *game_history) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
+  assert(test_parse_gcg("success", config, game_history) ==
+         ERROR_STATUS_SUCCESS);
+  GameEvent *event = game_history_get_event(game_history, 0);
+  game_event_set_note(event, "#unsuccessful-challenge\nclose call\n");
+  StringBuilder *gcg_sb = string_builder_create();
+  string_builder_add_gcg(gcg_sb, config_get_ld(config), game_history, false);
+  const char *output = string_builder_peek(gcg_sb);
+  assert(has_substring(output,
+                       "\n#note #unsuccessful-challenge\n#note close call\n"));
+  ErrorStack *error_stack = error_stack_create();
+  config_parse_gcg_string(config, output, game_history, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert_strings_equal(
+      game_event_get_note(game_history_get_event(game_history, 0)),
+      "#unsuccessful-challenge\nclose call\n");
+  error_stack_destroy(error_stack);
+  string_builder_destroy(gcg_sb);
+  config_destroy(config);
+}
+
 void test_description_write(GameHistory *game_history) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
@@ -1492,6 +1518,7 @@ void test_gcg(void) {
   test_success_board_layout_pragma(game_history);
   test_multiple_description_pragmas(game_history);
   test_description_write(game_history);
+  test_note_lines_write(game_history);
   test_success_trailing_overtime_penalty(game_history);
   game_history_destroy(game_history);
 }

@@ -265,6 +265,41 @@ pub async fn endgame_solves(engine: &Engine, platform: &impl Platform, gcg: &str
     assert!(best.moves.iter().any(|mv| mv.opponent_rack.is_some()));
 }
 
+/// A sim with each player's score set in place of the position's (a
+/// what-if): far ahead the player to move wins nearly always, and far
+/// behind nearly never.
+pub async fn sim_uses_edited_scores(engine: &Engine, platform: &impl Platform) {
+    let record = engine.import_gcg(GAME, "CSW21", None).await.unwrap();
+    let on_turn = record.position(1).unwrap().on_turn;
+    let mut best = Vec::new();
+    for lead in [400, -400] {
+        let mut scores = [0, 0];
+        scores[on_turn] = lead.max(0);
+        scores[1 - on_turn] = (-lead).max(0);
+        let handle = engine.analyze_with_scores(
+            &record,
+            1,
+            &AnalysisRequest::Sim(SimParams {
+                plies: 2,
+                iterations: 100,
+                num_plays: 3,
+                seed: 1,
+                rack: Some("DEIOSTU".into()),
+                inference: Some(false),
+                ..SimParams::default()
+            }),
+            Some(scores),
+        );
+        let events = collect_until_final(platform, handle.events(), 120).await;
+        let Some(AnalysisEvent::Finished(result)) = events.last() else {
+            panic!("the sim didn't finish: {events:?}");
+        };
+        best.push(result.snapshot.plays[0].win_pct);
+    }
+    assert!(best[0] > 95.0, "400 ahead: {best:?}");
+    assert!(best[1] < 5.0, "400 behind: {best:?}");
+}
+
 /// In review, the move played stays a candidate: a sim keeps it however it
 /// ranks, and an endgame values it in the same solve.
 pub async fn review_keeps_the_played_move(engine: &Engine, platform: &impl Platform, gcg: &str) {

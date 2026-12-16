@@ -139,6 +139,10 @@ pub enum Request {
         /// A pre-endgame solve's: rank the plays by mean spread.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         spread: bool,
+        /// Each player's score, the first player's first, set in place of
+        /// the position's: what the analysis says for other scores.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scores: Option<[i32; 2]>,
         /// More MAGPIE settings (`EngineOptions`).
         #[serde(skip_serializing_if = "crate::EngineOptions::is_empty")]
         options: crate::EngineOptions,

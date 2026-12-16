@@ -1834,6 +1834,9 @@ pub struct AppState {
     /// Racks typed at turns whose rack isn't recorded (the turn to play),
     /// by `position_key`, for coming back to them.
     pub typed_racks: Signal<std::collections::HashMap<String, String>>,
+    /// Scores edited at turns for what-if analysis (score_edit.rs), each
+    /// player's edit or `None`, by `position_key`.
+    pub score_edits: Signal<std::collections::HashMap<String, [Option<i32>; 2]>>,
     /// The opponent's tiles typed at turns ("Bob has", sims and pre-endgame
     /// solves), by `position_key`, in place of those the record knows from
     /// phonies the opponent took back; empty for none.
@@ -1988,6 +1991,7 @@ impl AppState {
             analysis_tab: Signal::new(crate::tabs::EngineTab::default()),
             stored_tabs: Signal::new(std::collections::HashMap::new()),
             typed_racks: Signal::new(std::collections::HashMap::new()),
+            score_edits: Signal::new(std::collections::HashMap::new()),
             opponent_racks: Signal::new(std::collections::HashMap::new()),
             phonies: Signal::new(std::collections::HashMap::new()),
             phony_off: Signal::new(std::collections::HashSet::new()),
@@ -2890,7 +2894,11 @@ impl AppState {
         let record = self.record.read().clone()?;
         self.stop_analysis();
         let at = *self.cursor.read();
-        let handle = Rc::new(engine.analyze(&record, at, &request));
+        // What-if scores, for the analyses they change (score_edit.rs).
+        let scores = self
+            .edited_scores()
+            .filter(|_| !matches!(request, AnalysisRequest::Infer(_)));
+        let handle = Rc::new(engine.analyze_with_scores(&record, at, &request, scores));
         // A solve that keeps no draw outcomes keeps no checkpoint either.
         let peg_checkpoint = match &request {
             AnalysisRequest::Peg(params) => Some(params.outcomes != Some(false)),

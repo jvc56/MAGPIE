@@ -81,7 +81,24 @@ Forward and End under the rack) when it is under 700 px wide. The two
 score boxes stay side by side however narrow their panel, and fill it once it is resized,
 their names and scores growing and shrinking with it. The round ⇄ button
 between them swaps the players' names, the moves staying where they are
-(not in a game against MAGPIE, which keeps its seats). Help ▸ Keyboard shortcuts lists the
+(not in a game against MAGPIE, which keeps its seats).
+
+Clicking a score sets it to another for a what-if: type a number and press
+Enter (Esc keeps the score). A sim, endgame or pre-endgame solve of that
+turn then runs for the edited scores, which the box shows with how far it
+is from the game's in an amber badge (380 +68), and the game's score
+under it (was 312) with a ↺ that puts it back. The
+analysis's status strip has a chip with the scores it was made with
+(Scores 380 – 355). An edit belongs to its turn, coming back with it, and
+lasts while the app runs. It changes nothing else: not the game, Analyze
+game, the report, the turn's grade or annotation mode's files, and its
+results are kept apart from the real ones and not saved to disk, so
+putting the score back shows the turn's real analysis again. The Moves tab
+and inferences don't depend on the score. A sim with edited scores doesn't
+use the opening book, whose results are for the game's. Scores can't be
+edited in a game against MAGPIE or once the game is over.
+
+Help ▸ Keyboard shortcuts lists the
 shortcuts, Quackle's where it has one, and sets them: a key's button takes
 the next key pressed (with Ctrl or Alt, or an F key; Backspace for none),
 a key two shortcuts share is flagged, and Default puts one or all back.

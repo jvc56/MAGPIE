@@ -46,9 +46,10 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     };
     // An endgame's spreads count from the position's, for the player to
     // move; its lines' moves after the first line up in columns of their own.
-    let start_spread = state.position().map_or(0, |position| {
-        position.scores[position.on_turn] - position.scores[1 - position.on_turn]
-    });
+    let start_spread = match (state.shown_scores(), state.position()) {
+        (Some(scores), Some(position)) => scores[position.on_turn] - scores[1 - position.on_turn],
+        _ => 0,
+    };
     // Whose turn each ply is, for its heading's color: the opponent's first.
     let mover = state.position().map_or(0, |position| position.on_turn);
     // None with the Line column off (Settings ▸ Endgame).
@@ -348,6 +349,12 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         endgame_clock,
         inferring_first,
     );
+    // The scores a sim or solve was made with, when they are edited ones
+    // (score_edit.rs), as the analysis's own chip.
+    let edited_scores = state
+        .edited_scores()
+        .filter(|_| matches!(tab, EngineTab::Sim | EngineTab::Solve))
+        .map(|[first, second]| format!("Scores {first} – {second}"));
     let status_strip = rsx! {
         // The analysis's status on one line under the results, a strip that
         // is its own progress meter (B5): it fills toward the time or
@@ -365,6 +372,13 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     span { class: "status-stats muted small", "Results from opening book simulations" }
                 } else {
                     span { class: "status-stats small",
+                        if let Some(label) = &edited_scores {
+                            span {
+                                class: "stat-chip edited-scores",
+                                title: "Made with edited scores, not the game's",
+                                "{label}"
+                            }
+                        }
                         for (index, chip) in status_chips.iter().enumerate() {
                             span { key: "{index}", class: "stat-chip", title: "{chip.title}",
                                 if !chip.lead.is_empty() {

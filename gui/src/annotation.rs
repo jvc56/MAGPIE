@@ -194,6 +194,10 @@ impl AppState {
     /// sim, pre-endgame or endgame running, else the one shown; empty with
     /// neither.
     fn engine_analysis_text(&self) -> String {
+        // Results for edited scores aren't the game's (score_edit.rs).
+        if self.edited_scores().is_some() {
+            return String::new();
+        }
         let shown = *self.analysis_tab.peek();
         let running = *self.running_tab.peek();
         let Some(tab) = [running, Some(shown)]

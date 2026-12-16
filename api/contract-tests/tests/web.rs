@@ -98,6 +98,12 @@ async fn sim_finishes_and_stops() {
 }
 
 #[wasm_bindgen_test]
+async fn sim_uses_edited_scores() {
+    let _turn = one_at_a_time().lock().await;
+    suite::sim_uses_edited_scores(&engine().await, &Browser).await;
+}
+
+#[wasm_bindgen_test]
 async fn endgame_solves() {
     let _turn = one_at_a_time().lock().await;
     suite::endgame_solves(&engine().await, &Browser, &success_gcg().await).await;

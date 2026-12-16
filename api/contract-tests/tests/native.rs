@@ -84,6 +84,11 @@ fn sim_finishes_and_stops() {
 }
 
 #[test]
+fn sim_uses_edited_scores() {
+    block_on(suite::sim_uses_edited_scores(&engine(), &Native));
+}
+
+#[test]
 fn endgame_solves() {
     block_on(suite::endgame_solves(&engine(), &Native, &success_gcg()));
 }

@@ -27,6 +27,7 @@ mod platform;
 mod play;
 mod report;
 mod review;
+mod score_edit;
 mod selection;
 mod share;
 mod shortcuts;

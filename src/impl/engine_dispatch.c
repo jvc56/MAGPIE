@@ -89,6 +89,8 @@ enum {
   MAGPIE_ENGINE_PLAIN_STATIC_MOVES = 1000,
   // The most challenge bonus points a sim's play may be simmed with.
   MAGPIE_ENGINE_MAX_SIM_BONUS = 1000,
+  // The largest score, either way, a request may set a player's to.
+  MAGPIE_ENGINE_MAX_EDITED_SCORE = 100000,
   MAGPIE_ENGINE_MAX_RACK_LENGTH = 128,
   MAGPIE_ENGINE_DEFAULT_ENDGAME_LINES = 5,
   // An analysis option's value is a plain word or number, no longer than this.
@@ -2000,6 +2002,42 @@ static void set_opponent_rack(const Config *config, const JsonValue *request,
   }
 }
 
+// Whether the request's "scores", when it has them, are two whole numbers
+// within MAGPIE_ENGINE_MAX_EDITED_SCORE either way.
+static bool edited_scores_are_safe(const JsonValue *request) {
+  const JsonValue *scores = json_object_get(request, "scores");
+  if (!scores || json_is_null(scores)) {
+    return true;
+  }
+  if (!json_is_array(scores) || json_array_length(scores) != 2) {
+    return false;
+  }
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    double score = 0;
+    if (!json_number(json_array_get(scores, player_idx), &score) ||
+        score != floor(score) || fabs(score) > MAGPIE_ENGINE_MAX_EDITED_SCORE) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Sets each player's score to the request's "scores" (the first player's
+// first, as the record lists them), in place of the position's: what an
+// analysis says for other scores. Without "scores" the position's stay.
+static void set_edited_scores(const Config *config, const JsonValue *request) {
+  const JsonValue *scores = json_object_get(request, "scores");
+  if (!scores || json_is_null(scores)) {
+    return;
+  }
+  Game *game = config_get_game(config);
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    const int64_t score = json_array_get_int_or(scores, player_idx, 0);
+    player_set_score(game_get_player(game, player_idx),
+                     int_to_equity((int)score));
+  }
+}
+
 // Whether the loaded position is a late-game one that runs without the word
 // map it was set up with (`wordmap`, the -wmp setting).
 static bool releases_late_game_wordmap(const MagpieEngine *engine,
@@ -2177,7 +2215,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   bool moves_valid = played_move_is_safe(played);
   free(joined_moves(request, "moves", NULL, &moves_valid));
   free(joined_moves(request, "keep", NULL, &moves_valid));
-  moves_valid = moves_valid && sim_adjustments_are_safe(request);
+  moves_valid = moves_valid && sim_adjustments_are_safe(request) &&
+                edited_scores_are_safe(request);
   char *option_arguments = analysis_option_arguments(request, kind);
   if (!option_arguments) {
     write_error_reply(reply, id, "An analysis setting isn't allowed.");
@@ -2239,7 +2278,11 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
                                 engine->data_paths, lexicon,
                                 DATA_FILEPATH_TYPE_OPENING_BOOK, book_errors)
                           : NULL;
-    const bool has_book = book_path && error_stack_is_empty(book_errors);
+    // A book's results are for the game's scores, so a sim with edited ones
+    // runs without it.
+    const JsonValue *scores = json_object_get(request, "scores");
+    const bool has_book = book_path && error_stack_is_empty(book_errors) &&
+                          (!scores || json_is_null(scores));
     free(book_path);
     error_stack_destroy(book_errors);
     char *with_book = get_formatted_string("%s -obook %s", settings,
@@ -2285,6 +2328,9 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   if (error_stack_is_empty(errors) &&
       (kind == ANALYSIS_KIND_SIM || kind == ANALYSIS_KIND_PEG)) {
     set_opponent_rack(config, request, errors);
+  }
+  if (error_stack_is_empty(errors) && !infer) {
+    set_edited_scores(config, request);
   }
   if (!error_stack_is_empty(errors)) {
     char *message = error_stack_get_string_and_reset(errors);

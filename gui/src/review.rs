@@ -73,6 +73,9 @@ pub struct Played {
     pub key: MoveKey,
 }
 
+/// What marks an analysis key whose analysis was made with edited scores.
+const SCORES_MARK: &str = "|scores=";
+
 /// The slot an analysis of `kind` is kept in: a sim's depends on its
 /// plies, and a pre-endgame solve's on whether it ranks by spread.
 pub fn slot(kind: AnalysisKind, settings: &Settings) -> String {
@@ -128,8 +131,17 @@ impl AppState {
         } else {
             String::new()
         };
+        // Scores edited for a what-if, for the analyses they change: a
+        // sim, endgame or pre-endgame solve (score_edit.rs).
+        let scores = if slot.starts_with("sim") || slot.starts_with("peg") || slot == "endgame" {
+            self.edited_scores()
+                .map(|[first, second]| format!("{SCORES_MARK}{first}/{second}"))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         Some(format!(
-            "{}|{cgp}|{rack}|{slot}|{hidden}{opponent}",
+            "{}|{cgp}|{rack}|{slot}|{hidden}{opponent}{scores}",
             record.lexicon
         ))
     }
@@ -157,7 +169,10 @@ impl AppState {
             inference,
         }
         .trimmed(played.as_ref());
-        crate::persist::save_analysis(&key, &analysis);
+        // A what-if's results last the run, as its edited scores do.
+        if !key.contains(SCORES_MARK) {
+            crate::persist::save_analysis(&key, &analysis);
+        }
         self.ran_analyses.write().insert(key.clone());
         self.saved.write().insert(key, analysis);
     }
@@ -178,7 +193,9 @@ impl AppState {
             status: SimStatus::default(),
             inference: None,
         };
-        crate::persist::save_analysis(key, &empty);
+        if !key.contains(SCORES_MARK) {
+            crate::persist::save_analysis(key, &empty);
+        }
     }
 
     /// Reads the analysis saved in earlier runs, and shows the turn's if it
