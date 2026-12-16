@@ -29,24 +29,35 @@ The window opens maximized (restored, 1440 by 960), its title the game's
 file and players, with * while it has changes not saved; on Linux under
 Wayland the title bar GTK draws is kept in step too.
 
-The panels start, from the left, as the scores over the history, the
-engine, the board over the rack, and the unseen tiles over the note. They
+The panels start in one of three arrangements, whichever gives the board
+the most room in the window (four columns winning a near tie): four
+columns, from the left the scores over the history, the engine, the board
+over the rack, and the unseen tiles over the note; three, with the unseen
+tiles and the note under the history (the column split 55/25/20); or, in
+a narrow, tall window, two, with the engine under the board and the rack,
+at least 280 pixels tall. While the layout is one of these and follows the
+window, resizing the window moves it to another as the board's room
+changes. The panels
 can be dragged by the grip in their corner (⠿) to another place and resized
 by the dividers between them (the rack's panel stays as tall as the rack
 and its arrows, whatever its divider is dragged to); Settings ▸ Appearance ▸
 Reset layout puts them back, and Settings ▸ Appearance ▸ Hide the notes
 hides the Notes panel (shown again, it goes back under the unseen tiles;
 dragged by its title, it goes anywhere). Until a divider between columns is dragged, the
-columns follow the window: the board's column is as wide as the board is
-tall, so the board is as big as the window's height lets it be, and the
-other columns share the rest. A tab (History or Engine) is dragged
+columns follow the window: the engine's column first gets the width its
+tables need (from its text size, Column spacing, and which sim columns are
+shown), then the board's column is as wide as the board is tall, so the
+board is as big as the window's height lets it be, and the other columns
+share the rest, the history and the unseen tiles up to a comfortable
+width, and any more to the engine. A tab (History or Engine) is dragged
 by its name: dropped beside a panel it becomes a box of its own there (at a
 panel's left or right edge, a new column), and dropped on a box's tabs it
 joins them, where the line shows; a box dragged by its grip onto another
 box's tabs, or onto the middle of a box of one tab, joins them too. A box
 of one tab shows no tab, only its grip. Each box shows the one of its tabs
 selected last.
-When the window is too narrow for every column beside the board (about 400
+When the window is too narrow for every column of a layout of your own
+beside the board (about 400
 pixels of squares, and for each other column the least its panels need:
 360 for the engine, 260 for the history, 200 for the note), the columns
 farthest from the board fold into rails at the window's
@@ -376,7 +387,8 @@ pointing at it, or on a line under it with Settings ▸ Appearance ▸ Racks
 under the plays in the history. In the history, ↓ or → goes
 to the next move and ↑ or ← to the one before; in the box the rack is
 typed in, ← and → do the same. The box takes at most 7 tiles (a bracketed
-tile counts as one), only the lexicon's letters and ? or . for a blank,
+tile counts as one; more typed are left off, with a note of how many were
+typed), only the lexicon's letters and ? or . for a blank,
 and a blank on the rack is an empty tile. ↓ in the box goes to the first
 play of the Engine tab shown, as from the tab's name. A tile with none left unseen
 isn't taken: the rack stays as it was, and a note says which letter ran
@@ -393,10 +405,12 @@ MAGPIE searches its moves as Analyze game searches a turn (Settings ▸
 Analysis), or with search settings of its own (Settings ▸ Analysis ▸
 Playing against MAGPIE): a sim with the Simulation settings, inferring
 your rack from your last play, with RLAMC late in the game as it says,
-then the pre-endgame and the endgame solved. Its sim's time limit is the
-whole turn's, the inference before it included (a steered inference gets
-at most a quarter of it); the Engine panel's MAGPIE tab
-shows its search, and its Play now stops it early: MAGPIE plays the best
+then the pre-endgame and the endgame solved. Its sim gets its whole time
+limit after the inference, unless Count the inference in MAGPIE's sim time
+(there, the same setting as Settings ▸ Simulation's) is on: then the limit
+covers the inference too (a steered inference gets at most a quarter of
+it). The Engine panel's MAGPIE tab shows its search and its clock ("3.1s
+inferring your rack, then up to 10s simming", "4.2s of up to 10s"), and its Play now stops it early: MAGPIE plays the best
 play it has found so far. MAGPIEdx ▸ Save GCG (Ctrl+S)
 writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
 asks for a new one. The window's title names the game's file and the players, "club.gcg - Ann

@@ -261,8 +261,11 @@ fn RackBar() -> Element {
                                         ),
                                     );
                                 }
-                                if cut {
-                                    state.note(format!("A rack holds {} tiles.", crate::entry::RACK_TILES));
+                                if let Some(typed_tiles) = cut {
+                                    state.note(format!(
+                                        "You typed {typed_tiles} tiles, and a rack holds {}: the rest were left off.",
+                                        crate::entry::RACK_TILES
+                                    ));
                                 }
                             },
                         }

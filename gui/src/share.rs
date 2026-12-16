@@ -128,10 +128,6 @@ impl AppState {
                 Ok(record) => {
                     self.play.set(None);
                     self.show_new_record(record, 0);
-                    self.note(match link.kind {
-                        ShareKind::Position => "Shared position opened.",
-                        ShareKind::Game => "Shared game opened.",
-                    });
                 }
                 Err(error) => {
                     self.report(format!("Couldn't open the shared link: {error}"));
@@ -197,20 +193,6 @@ impl AppState {
                 }
                 Ok(None) => {}
                 Err(error) => self.report(error),
-            }
-        });
-    }
-
-    /// Copies the game shown, as GCG text.
-    pub fn copy_gcg(self) {
-        let Some(record) = self.record.read().clone() else {
-            return;
-        };
-        spawn_forever(async move {
-            if crate::platform::copy_text(record.gcg).await {
-                self.note("Copied the game as GCG.");
-            } else {
-                self.report("Couldn't copy the game.");
             }
         });
     }

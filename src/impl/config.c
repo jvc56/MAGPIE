@@ -3537,8 +3537,10 @@ static void help_entry_fill(const Config *config, int token,
       examples[1] = "false";
       text = "Specifies whether a simulation's time limit counts the "
              "inference before it. When inference uses up the limit, the "
-             "simulation still gets a moment, as after a LAMC search. Off by "
-             "default: the time limit counts only the simulation.";
+             "simulation still gets a moment, as after a LAMC search, and "
+             "the inference's steering takes at most a quarter of the limit. "
+             "Off by default: the time limit counts only the simulation, "
+             "which starts once the inference is done.";
       break;
     case ARG_TOKEN_SIM_BAG_CYCLE:
       usages[0] = "<true_or_false>";

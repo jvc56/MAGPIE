@@ -672,11 +672,9 @@ impl AppState {
             let took =
                 crate::folder_run::duration_text((crate::platform::now_ms() - started) / 1000.0);
             match (completed, failed) {
-                // Stopped by the user, who needs no note to say so.
-                (false, _) => {}
-                (true, 0) => self.note(format!(
-                    "Analysis complete in {took}: every turn is graded."
-                )),
+                // Stopped by the user, or every turn graded, which the
+                // history's grades already show: no note.
+                (false, _) | (true, 0) => {}
                 (true, failed) => self.warn(format!(
                     "Analysis complete in {took}; {failed} turns could not be analyzed."
                 )),

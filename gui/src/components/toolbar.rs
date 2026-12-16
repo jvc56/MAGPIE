@@ -97,12 +97,6 @@ pub fn TopBar() -> Element {
         Callback::new(move |()| state.save_gcg_as()),
     )));
     game_items.push(Entry::Item(item(
-        "Copy GCG",
-        String::new(),
-        has_game,
-        Callback::new(move |()| state.copy_gcg()),
-    )));
-    game_items.push(Entry::Item(item(
         "Share…",
         String::new(),
         true,

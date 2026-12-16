@@ -280,6 +280,8 @@ function installDock(report) {
         const top = `${Math.round(stack.getBoundingClientRect().top)}px`;
         if (dockNow.style.getPropertyValue("--stack-top") !== top) dockNow.style.setProperty("--stack-top", top);
       }
+      // A better arrangement first: the app shows it, and the fit runs then.
+      if (arrange()) return;
       fold();
       for (let round = 0; round < MAX_FITS && fit(); round += 1) { /* again */ }
       centerRack();
@@ -299,6 +301,153 @@ function installDock(report) {
       observedArea = area;
     }
   }
+  // While the layout follows the window, the width goes out in order: the
+  // board's column first, as wide as the board is tall (the most the
+  // window's height allows); then the Engine's, wide enough for its
+  // columns (.dock's data-engine-want, src/layout.rs engine_need), which
+  // it keeps before the board's last pixels; then the history's to
+  // PREFER.history and the unseen tiles' to PREFER.unseen; what's left
+  // 40% to the history and 30% to the unseen tiles, to their CAP, and the
+  // rest to the Engine. With the Engine under the board, the board's panel
+  // is as tall as its square (--board-panel-h) and the Engine has the rest,
+  // ENGINE_LEAST_HEIGHT at least.
+  const PREFER = {history: 300, unseen: 220}, CAP = {history: 400, unseen: 300};
+  const SHARE = {history: 0.4, unseen: 0.3};
+  const ENGINE_LEAST_HEIGHT = 280, RACK_ONE = 64, RACK_TWO = 118;
+  // A column's role, from its panels (data-holds).
+  function roleOf(column) {
+    const holds = (column.dataset.holds || "").split(" ");
+    if (holds.includes("board")) return "board";
+    if (holds.includes("engine")) return "engine";
+    if (holds.includes("history")) return "history";
+    if (holds.includes("unseen")) return "unseen";
+    return "other";
+  }
+  const engineWant = (dock) => Number(dock.dataset.engineWant) || 0;
+  function contentWidth(dock) {
+    const style = getComputedStyle(dock);
+    return dock.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  }
+  // The board's measures: its panel's height and width besides the square,
+  // the rack's height for a board of a given side (one row from
+  // ONE_ROW_ROOM up, two below, scaled as the rack is now), and the
+  // columns' height.
+  function boardMetrics(dock) {
+    const panel = dock.querySelector('.dock-panel[data-panel="board"]');
+    const area = panel && panel.querySelector(".board-area");
+    const stack = dock.querySelector(".dock-column:not([data-folded]) > .dock-stack");
+    if (!area || !stack || !area.clientWidth) return null;
+    const style = getComputedStyle(area);
+    const padH = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    const padV = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    const rack = dock.querySelector(".rack-panel");
+    const rackPanel = rack && rack.closest(".dock-panel");
+    let scale = 1;
+    if (rackPanel && rackPanel.offsetHeight > 0) {
+      scale = rackPanel.offsetHeight / (rack.dataset.rows === "1" ? RACK_ONE : RACK_TWO);
+    }
+    return {
+      chromeW: panel.offsetWidth - (area.clientWidth - padH),
+      chromeH: panel.offsetHeight - (area.clientHeight - padV),
+      rackOne: RACK_ONE * scale,
+      rackTwo: RACK_TWO * scale,
+      height: stack.clientHeight,
+    };
+  }
+  // The board's biggest side in a column `height` tall, with `below` more
+  // under its rack.
+  function boardSide(metrics, height, below) {
+    const room = height - metrics.chromeH - SPLIT - below;
+    const one = room - metrics.rackOne;
+    return one >= ONE_ROW_ROOM ? one : Math.min(ONE_ROW_ROOM - 1, room - metrics.rackTwo);
+  }
+  // The board each arrangement (src/layout.rs, Arrangement) would give the
+  // window, the Engine keeping its need; one that can't give MIN_BOARD is
+  // left out.
+  const LEAST = {history: 260, unseen: 150, engine: 360};
+  function arrangementBoards(dock, metrics) {
+    const room = contentWidth(dock);
+    const need = Math.max(LEAST.engine, engineWant(dock));
+    const full = boardSide(metrics, metrics.height, 0);
+    const boards = {};
+    const four = Math.min(full, room - 3 * SPLIT - LEAST.history - need - LEAST.unseen - metrics.chromeW);
+    if (four >= MIN_BOARD) boards.four = four;
+    const stacked = Math.min(full, room - 2 * SPLIT - LEAST.history - need - metrics.chromeW);
+    if (stacked >= MIN_BOARD) boards.stacked = stacked;
+    const underColumn = room - SPLIT - LEAST.history;
+    if (underColumn >= need) {
+      const under = Math.min(underColumn - metrics.chromeW, boardSide(metrics, metrics.height, ENGINE_LEAST_HEIGHT + SPLIT));
+      if (under >= MIN_BOARD) boards.under = under;
+    }
+    return boards;
+  }
+  // The arrangement with the biggest board: four columns win a near tie
+  // (FOUR_SLACK), and the one shown wins a closer one (STAY_SLACK), so a
+  // window resized across the line doesn't flicker between them. The app
+  // changes the layout to it (src/layout.rs, rearrange) only while the
+  // layout follows the window in one of them (.dock's data-arrangement).
+  const FOUR_SLACK = 24, STAY_SLACK = 16, ARRANGE_SETTLE_MS = 600;
+  let arrangedAt = -Infinity;
+  function arrange() {
+    const dock = document.querySelector(".dock");
+    const current = dock && dock.dataset.arrangement;
+    if (!current || active || dock.dataset.fit !== "true") return false;
+    if (window.matchMedia("(max-width: 760px)").matches) return false;
+    // The app hasn't shown the last one asked for yet.
+    if (performance.now() - arrangedAt < ARRANGE_SETTLE_MS) return true;
+    const metrics = boardMetrics(dock);
+    if (!metrics) return false;
+    const boards = arrangementBoards(dock, metrics);
+    let best = null, bestScore = -Infinity;
+    for (const [key, board] of Object.entries(boards)) {
+      const score = board + (key === "four" ? FOUR_SLACK : 0) + (key === current ? STAY_SLACK : 0);
+      if (score > bestScore) {
+        best = key;
+        bestScore = score;
+      }
+    }
+    if (!best || best === current) return false;
+    arrangedAt = performance.now();
+    report({kind: "arrange", arrangement: best});
+    return true;
+  }
+  // The other columns' widths from `rest`: each its least, the Engine's to
+  // its need, the history's and unseen tiles' to PREFER, then SHARE of
+  // what's left to them (to CAP) and the rest to the Engine, or with no
+  // Engine column among them, to them all alike.
+  function allocate(others, rest, need) {
+    const widths = others.map(({column}) => columnMin(column));
+    const least = widths.reduce((sum, width) => sum + width, 0);
+    if (rest <= least) {
+      return widths.map((width) => width * rest / Math.max(1, least));
+    }
+    let spare = rest - least;
+    const raise = (role, upto) => others.forEach(({role: each}, at) => {
+      if (each !== role) return;
+      const add = Math.max(0, Math.min(spare, upto - widths[at]));
+      widths[at] += add;
+      spare -= add;
+    });
+    raise("engine", need);
+    raise("history", PREFER.history);
+    raise("unseen", PREFER.unseen);
+    const left = spare;
+    for (const role of ["history", "unseen"]) {
+      others.forEach(({role: each}, at) => {
+        if (each !== role) return;
+        const add = Math.max(0, Math.min(spare, left * SHARE[role], CAP[role] - widths[at]));
+        widths[at] += add;
+        spare -= add;
+      });
+    }
+    const engines = others.filter(({role}) => role === "engine").length;
+    const takers = engines > 0 ? "engine" : null;
+    const count = engines > 0 ? engines : others.length;
+    others.forEach(({role}, at) => {
+      if (takers === null || role === takers) widths[at] += spare / count;
+    });
+    return widths;
+  }
   // One round of the fit: true when it moved the columns.
   function fit() {
     const dock = document.querySelector(".dock");
@@ -314,27 +463,50 @@ function installDock(report) {
     const column = panel.closest(".dock-column");
     const index = columns.indexOf(column);
     if (index < 0 || columns.length < 2) return false;
-    const excess = area.clientWidth - area.clientHeight;
-    // Settled: the next change gets its own fits.
-    if (Math.abs(excess) <= FIT_SLACK) {
-      fits = 0;
-      return false;
-    }
     const widths = columns.map((each) => each.getBoundingClientRect().width);
     const room = widths.reduce((sum, width) => sum + width, 0);
-    const others = room - widths[index];
-    const least = columns.reduce((sum, each, at) => at === index ? sum : sum + columnMin(each), 0);
-    const most = room - least;
-    const target = Math.max(MIN_COLUMN, Math.min(widths[index] - excess, most));
-    if (Math.abs(target - widths[index]) <= FIT_SLACK || others <= 0) {
+    const roles = columns.map(roleOf);
+    const others = columns.map((each, at) => ({column: each, role: roles[at], at})).filter(({at}) => at !== index);
+    const need = engineWant(dock);
+    const metrics = boardMetrics(dock);
+    const engineUnder = (column.dataset.holds || "").split(" ").includes("engine");
+    let target;
+    if (engineUnder && metrics) {
+      // The board over the Engine: the column as wide as the board's
+      // square or the Engine's need, whichever is more, the others
+      // between their least and CAP; the board's panel as tall as its
+      // square.
+      const side = boardSide(metrics, metrics.height, ENGINE_LEAST_HEIGHT + SPLIT);
+      const want = Math.max(need, side + metrics.chromeW);
+      const othersLeast = others.reduce((sum, {column: each}) => sum + columnMin(each), 0);
+      const othersMost = others.reduce((sum, {column: each, role}) => sum + Math.max(columnMin(each), CAP[role] || columnMin(each)), 0);
+      target = room - Math.max(othersLeast, Math.min(othersMost, room - want));
+      const height = `${Math.round(metrics.chromeH + Math.max(0, Math.min(target - metrics.chromeW, side)))}px`;
+      if (dock.style.getPropertyValue("--board-panel-h") !== height) dock.style.setProperty("--board-panel-h", height);
+    } else {
+      if (dock.style.getPropertyValue("--board-panel-h")) dock.style.removeProperty("--board-panel-h");
+      const excess = area.clientWidth - area.clientHeight;
+      // The Engine keeps its need before the board's last pixels, unless
+      // that would leave the board less than MIN_BOARD.
+      const wants = (least) => others.reduce((sum, {column: each, role}) =>
+        sum + (role === "engine" && !least ? Math.max(columnMin(each), need) : columnMin(each)), 0);
+      let most = room - wants(false);
+      if (most < MIN_BOARD) most = room - wants(true);
+      target = Math.abs(excess) <= FIT_SLACK ? Math.min(widths[index], most)
+        : Math.max(MIN_COLUMN, Math.min(widths[index] - excess, most));
+    }
+    const shares = allocate(others, room - target, need);
+    const fitted = widths.slice();
+    fitted[index] = target;
+    others.forEach(({at}, slot) => { fitted[at] = shares[slot]; });
+    if (fitted.every((width, at) => Math.abs(width - widths[at]) <= FIT_SLACK)) {
       fits = 0;
       return false;
     }
-    const scale = (room - target) / others;
-    const fitted = widths.map((width, at) => Math.round(at === index ? target : width * scale));
+    const rounded = fitted.map((width) => Math.round(width));
     const sizes = all.map((each) => {
       const at = columns.indexOf(each);
-      return at < 0 ? (parseFloat(each.style.flexGrow) || MIN_COLUMN) : fitted[at];
+      return at < 0 ? (parseFloat(each.style.flexGrow) || MIN_COLUMN) : rounded[at];
     });
     fits += 1;
     all.forEach((each, at) => {

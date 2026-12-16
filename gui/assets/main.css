@@ -3706,7 +3706,16 @@ table.choices tr.shown .bonus-add,
   border-color: var(--text);
 }
 
-/* Double challenge: the turn after a play lost to challenging it. */
+/* Double challenge: the turn after a play lost to challenging it. A pill
+   as tall and as round as a pass's, with an X of two straight strokes. */
+.bonus-add.lost-turn {
+  height: 17px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font: 700 10px/1 var(--sans);
+  white-space: nowrap;
+}
+
 .bonus-add.lost-turn.on {
   visibility: visible;
   border: 1px solid #a33a3a;
@@ -3714,13 +3723,25 @@ table.choices tr.shown .bonus-add,
   color: #ffffff;
 }
 
-/* A pass, as a filled grey badge in place of the move. */
+.lost-turn-x {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+
+/* A pass, as a filled grey pill in place of the move. */
 .pass-badge {
   display: inline-flex;
   align-items: center;
+  box-sizing: border-box;
+  height: 17px;
   font: 700 10px/1 var(--sans);
-  padding: 3px 5px;
-  border-radius: 4px;
+  padding: 0 7px;
+  border-radius: 999px;
   white-space: nowrap;
   flex: none;
   background: color-mix(in srgb, var(--muted, #8a8f98) 30%, transparent);
@@ -5005,20 +5026,25 @@ table.history tfoot td {
 .analysis-player {
   cursor: default;
 }
-/* A player's analysis under their column: a row a figure, its total and
-   its mean a turn. */
+/* The players' analysis, side by side: a row a figure, its total and its
+   mean a turn. The columns hug their figures, 14px apart, rather than
+   spreading across the panel. */
 table.analysis-stats {
   border-collapse: collapse;
-  width: 100%;
+  width: auto;
 }
 table.history tfoot table.analysis-stats th,
 table.history tfoot table.analysis-stats td {
   position: static;
   border: 0;
   background: none;
-  padding: 1px 0 1px 6px;
-  font-size: 11px;
+  padding: 2px 0 2px 14px;
+  font-size: 12.5px;
   white-space: nowrap;
+}
+table.history tfoot table.analysis-stats tbody td {
+  font-weight: 600;
+  color: var(--text);
 }
 table.analysis-stats th:first-child {
   padding-left: 0;
@@ -5030,20 +5056,24 @@ table.analysis-stats thead th {
   color: var(--muted);
   font-weight: 400;
 }
+table.history tfoot table.analysis-stats thead th {
+  padding-bottom: 3px;
+}
 table.analysis-stats .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-table.analysis-stats thead th:first-child,
-table.analysis-stats tbody th {
-  width: 1%;
-}
 table.analysis-stats thead th.analysis-name {
-  max-width: 0;
-  width: 50%;
+  max-width: 9em;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 600;
+}
+table.history tfoot table.analysis-stats thead th:first-child {
+  padding-left: 0;
+}
+table.history tfoot table.analysis-stats tbody th {
+  padding-left: 0;
 }
 table.analysis-stats thead th.analysis-name.owner-text-0 {
   color: var(--owner-0);
@@ -5051,17 +5081,21 @@ table.analysis-stats thead th.analysis-name.owner-text-0 {
 table.analysis-stats thead th.analysis-name.owner-text-1 {
   color: var(--owner-1);
 }
-/* A mean a turn, indented under its total and smaller. */
+/* A mean a turn, indented under its total, smaller and grey. */
 table.history tfoot table.analysis-stats tr.per-turn th {
-  padding-left: 8px;
-  font-size: 10px;
+  padding-left: 10px;
+  font-size: 11.5px;
 }
 table.history tfoot table.analysis-stats tr.per-turn td {
-  font-size: 10px;
+  font-size: 11.5px;
+  font-weight: 400;
   color: var(--muted);
 }
+table.history tfoot table.analysis-stats tr.analysis-open th,
 table.history tfoot table.analysis-stats tr.analysis-open td {
-  padding-top: 3px;
+  padding-top: 5px;
+  font-size: 12px;
+  font-weight: 400;
 }
 .not-analyzed {
   font-size: 10px;
@@ -5074,7 +5108,7 @@ table.analysis-stats .analysis-more {
 .analysis-more {
   margin-top: 2px;
   padding-left: 0;
-  font-size: 11px;
+  font-size: 12px;
 }
 .owner-text-0 { color: var(--owner-0); font-weight: 600; }
 .owner-text-1 { color: var(--owner-1); font-weight: 600; }

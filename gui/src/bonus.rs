@@ -807,7 +807,14 @@ pub fn LostTurnChip(
                 event.stop_propagation();
                 onchange.call(!lost);
             },
-            "✗ turn"
+            // An X of two straight strokes, then the word.
+            svg {
+                class: "lost-turn-x",
+                view_box: "0 0 10 10",
+                "aria-hidden": "true",
+                path { d: "M2.2 2.2L7.8 7.8M7.8 2.2L2.2 7.8" }
+            }
+            "turn"
         }
     }
 }

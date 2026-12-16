@@ -151,8 +151,17 @@ fn Fonts() -> Element {
 fn Dock() -> Element {
     let state = use_context::<AppState>();
     let layout = state.settings.read().layout.clone().sanitized();
+    // While the layout follows the window in one of the default's shapes,
+    // assets/dock.js may change it to another; the Engine's columns need
+    // this much width.
+    let arrangement = if layout.fit {
+        layout.arrangement().map_or("", |each| each.key())
+    } else {
+        ""
+    };
+    let engine_want = crate::layout::engine_need(&state.settings.read());
     rsx! {
-        main { class: "dock", "data-fit": layout.fit,
+        main { class: "dock", "data-fit": layout.fit, "data-arrangement": arrangement, "data-engine-want": engine_want,
             for (column_idx, column) in layout.columns.iter().enumerate() {
                 Fragment { key: "column-{column_idx}",
                     if column_idx > 0 {
@@ -168,6 +177,8 @@ fn Dock() -> Element {
                         class: "dock-column",
                         style: "flex: {column.size} {column.size} 0px;",
                         "data-key": column.slots.first().map(|slot| slot.lead().key()).unwrap_or_default(),
+                        // Its panels, which tell assets/dock.js what the column is for.
+                        "data-holds": column.slots.iter().flat_map(|slot| slot.panels.iter()).map(|panel| panel.key()).collect::<Vec<_>>().join(" "),
                         // The least width the column keeps (assets/dock.js).
                         "data-min": column.slots.iter().flat_map(|slot| slot.panels.iter()).map(|panel| panel.min_width()).max().unwrap_or_default(),
                         DockRail { panels: column.slots.iter().flat_map(|slot| slot.panels.clone()).collect::<Vec<_>>() }

@@ -1383,6 +1383,12 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
         .collect();
     rsx! {
         MagpieSearchSelect {}
+        CheckSetting {
+            label: "Count the inference in MAGPIE's sim time",
+            title: "The same setting as Settings ▸ Sim's. On, MAGPIE's time limit for a sim includes inferring your rack first; off, it infers and then sims for its whole time limit",
+            checked: current.sim_time_includes_inference,
+            onchange: move |checked| settings.write().sim_time_includes_inference = checked,
+        }
         if current.magpie_own_search {
             NumberSetting {
                 label: "MAGPIE's seconds a sim",
@@ -2356,7 +2362,7 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
         }
         CheckSetting {
             label: "Count the inference in the time limit",
-            title: "Off, the sim gets its whole time limit after inferring the opponent's rack",
+            title: "On, a sim's time limit includes inferring the opponent's rack first. Off (the default), the sim gets its whole time limit after the inference",
             checked: current.sim_time_includes_inference,
             onchange: move |checked| settings.write().sim_time_includes_inference = checked,
         }

@@ -104,10 +104,10 @@ pub fn StatusBar() -> Element {
             if let Some(thinking) = magpie {
                 span { class: "status-magpie", title: "MAGPIE is choosing its move: the Engine panel's MAGPIE tab says more",
                     span { class: "magpie-dot", "aria-hidden": "true" }
-                    if thinking.budget > 0 {
-                        "MAGPIE: {thinking.doing()}, {thinking.elapsed:.1}s of up to {thinking.budget}s"
+                    if thinking.inferring() {
+                        "MAGPIE: {thinking.clock()}"
                     } else {
-                        "MAGPIE: {thinking.doing()}, {thinking.elapsed:.1}s"
+                        "MAGPIE: {thinking.doing()}, {thinking.clock()}"
                     }
                     if let Some(share) = thinking.share() {
                         span { class: "magpie-bar small", "aria-hidden": "true",

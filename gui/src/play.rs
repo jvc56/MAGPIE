@@ -36,6 +36,11 @@ pub struct Thinking {
     pub infers: bool,
     pub rlamc: bool,
     pub iterations: u64,
+    /// Whether its time limit starts once the inference is done (the
+    /// setting not to count the inference in it), and how long the
+    /// inference took, once it has.
+    pub limit_after_inference: bool,
+    pub inference_seconds: Option<f64>,
     /// A PEG or endgame's depth searched, and a PEG stage's plays solved,
     /// of how many.
     pub depth: Option<i32>,
@@ -52,15 +57,61 @@ impl Thinking {
         }
     }
 
+    /// Whether it is still inferring the opponent's rack, before its sim.
+    pub fn inferring(&self) -> bool {
+        self.infers && self.inference_seconds.is_none() && self.iterations == 0
+    }
+
+    /// The seconds its time limit has used: all of them, or, with a limit
+    /// that starts after the inference, those since the inference.
+    fn limited(&self) -> f64 {
+        if self.limit_after_inference && self.infers {
+            match self.inference_seconds {
+                Some(inference) => (self.elapsed - inference).max(0.0),
+                None => 0.0,
+            }
+        } else {
+            self.elapsed
+        }
+    }
+
     /// The share of its time limit used, from 0 to 1; none with no limit.
     pub fn share(&self) -> Option<f64> {
-        (self.budget > 0).then(|| (self.elapsed / self.budget as f64).clamp(0.0, 1.0))
+        (self.budget > 0).then(|| (self.limited() / self.budget as f64).clamp(0.0, 1.0))
+    }
+
+    /// Its time so far against its limit: "4.2s of up to 10s". A limit that
+    /// doesn't count the inference says the two apart: "3.1s inferring your
+    /// rack, then up to 10s simming", then "4.2s of up to 10s, after 3.1s
+    /// inferring".
+    pub fn clock(&self) -> String {
+        let budget = self.budget;
+        if budget == 0 {
+            return format!("{:.1}s", self.elapsed);
+        }
+        if self.limit_after_inference && self.infers {
+            return match self.inference_seconds {
+                Some(inference) if inference >= 0.05 => format!(
+                    "{:.1}s of up to {budget}s, after {inference:.1}s inferring",
+                    self.limited()
+                ),
+                Some(_) => format!("{:.1}s of up to {budget}s", self.limited()),
+                None => format!(
+                    "{:.1}s inferring your rack, then up to {budget}s simming",
+                    self.elapsed
+                ),
+            };
+        }
+        format!("{:.1}s of up to {budget}s", self.elapsed)
     }
 
     /// Takes in a snapshot's progress.
     fn take(&mut self, snapshot: &magpie_client::types::AnalysisSnapshot) {
         self.elapsed = (crate::platform::now_ms() - self.started_ms) / 1000.0;
         self.iterations = snapshot.iterations;
+        if snapshot.inference_seconds.is_some() {
+            self.inference_seconds = snapshot.inference_seconds;
+        }
         if let Some(peg) = &snapshot.peg {
             self.depth = (peg.depth > 0).then_some(peg.depth);
             self.solved = (peg.total > 0).then_some((peg.completed, peg.total));
@@ -348,18 +399,15 @@ impl AppState {
                 seed: crate::platform::random_seed() as u64,
             },
         );
-        // It needs only its best move.
+        // It needs only its best move. A sim's time limit counts the
+        // inference before it only as the setting says (Settings ▸ Sim).
         match &mut request {
             AnalysisRequest::Endgame(params) => params.lines = 1,
             AnalysisRequest::Peg(params) => params.outcomes = Some(false),
-            // Its time limit is the whole turn's, the inference that
-            // comes first included.
-            AnalysisRequest::Sim(params) => {
-                params.heat_map = false;
-                params.time_limit_includes_inference = true;
-            }
+            AnalysisRequest::Sim(params) => params.heat_map = false,
             _ => {}
         }
+        let limit_after_inference = matches!(&request, AnalysisRequest::Sim(params) if !params.time_limit_includes_inference);
         self.thinking.set(true);
         self.magpie_thinking.set(Some(Thinking {
             kind,
@@ -373,6 +421,8 @@ impl AppState {
             infers: kind == AnalysisKind::Sim && settings.sim_infer && bag != Some(0) && at > 0,
             rlamc: kind == AnalysisKind::Sim && search.rlamc_at(bag_or_full),
             iterations: 0,
+            limit_after_inference,
+            inference_seconds: None,
             depth: None,
             solved: None,
         }));
