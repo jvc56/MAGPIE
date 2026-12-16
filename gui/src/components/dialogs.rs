@@ -168,6 +168,7 @@ pub fn Dialogs() -> Element {
                     Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: phony.clone() } },
                     Dialog::CloseTab(id, ref name) => rsx! { CloseTabDialog { id, name: name.clone() } },
                     Dialog::LostTurnCuts { index, cuts } => rsx! { LostTurnCutsDialog { index, cuts } },
+                    Dialog::StopPlaying => rsx! { StopPlayingDialog {} },
                     Dialog::AnalyzeFolder(ref choice) => rsx! { AnalyzeFolderDialog { choice: choice.clone() } },
                     Dialog::Reset => rsx! { ResetDialog {} },
                 }
@@ -488,6 +489,30 @@ fn LostTurnCutsDialog(index: usize, cuts: usize) -> Element {
     }
 }
 
+/// Stopping a game against MAGPIE where it stands, to analyze or edit it.
+#[component]
+fn StopPlayingDialog() -> Element {
+    let state = use_context::<AppState>();
+    let mut dialog = state.dialog;
+    rsx! {
+        h2 { "Stop playing MAGPIE?" }
+        p {
+            "The game stays as it is, a game like any other: analyze it, edit it or carry it on yourself, with MAGPIE's racks shown. MAGPIE won't play in it again."
+        }
+        div { class: "actions",
+            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button {
+                class: "primary",
+                onclick: move |_| {
+                    dialog.set(None);
+                    state.stop_playing();
+                },
+                "Stop playing"
+            }
+        }
+    }
+}
+
 /// The positions a file or paste of several CGPs holds: choosing one opens
 /// it.
 #[component]
@@ -539,10 +564,10 @@ fn PhonyDialog(phony: crate::state::PhonyCommit) -> Element {
         [first @ .., last] => format!("{} and {last}", first.join(", ")),
         [] => String::new(),
     };
-    let (heading, them) = if phony.words.len() == 1 {
-        (format!("{words} is not in {lexicon}"), "it")
+    let heading = if phony.words.len() == 1 {
+        format!("{words} is not in {lexicon}")
     } else {
-        (format!("{words} are not in {lexicon}"), "them")
+        format!("{words} are not in {lexicon}")
     };
     let listing = phony.listing.is_some();
     let (stayed_title, off_title) = if listing {
@@ -560,7 +585,7 @@ fn PhonyDialog(phony: crate::state::PhonyCommit) -> Element {
     let off = phony.clone();
     rsx! {
         h2 { "{heading}" }
-        p { "{phony.text} forms {them}. Was it challenged off, or did it stay on the board?" }
+        p { "Was it challenged off, or did it stay on the board?" }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), "Cancel" }
             button {

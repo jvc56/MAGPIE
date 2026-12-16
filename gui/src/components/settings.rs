@@ -621,6 +621,12 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
             {threat_count_setting(settings, &current, None)}
         },
         SettingsSection::Simulation => rsx! {
+            CheckSetting {
+                label: "Sim when the Sim tab opens",
+                title: "Going to the Sim tab sims the turn shown at once, when it has no sim yet; off, Sim starts it",
+                checked: current.auto_sim,
+                onchange: move |checked| settings.write().auto_sim = checked,
+            }
             {plies_setting(settings, &current)}
             {sim_time_setting(settings, &current)}
             {sim_more_settings(settings, &current)}
@@ -630,7 +636,15 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
             {infer_settings(settings, &current)}
             {infer_more_settings(settings, &current)}
         },
-        SettingsSection::Endgame => endgame_settings(settings, &current),
+        SettingsSection::Endgame => rsx! {
+            CheckSetting {
+                label: "Solve when the Endgame tab opens",
+                title: "Going to the Endgame tab solves the turn shown at once, when it has no solve yet; off, Solve starts it",
+                checked: current.auto_endgame,
+                onchange: move |checked| settings.write().auto_endgame = checked,
+            }
+            {endgame_settings(settings, &current)}
+        },
         SettingsSection::Solver => rsx! {
             NumberSetting {
                 label: "Solver memory share",
@@ -643,6 +657,12 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
             }
         },
         SettingsSection::Peg => rsx! {
+            CheckSetting {
+                label: "Solve when the PEG tab opens",
+                title: "Going to the PEG tab solves the pre-endgame shown at once, when it has no solve yet; off, Solve starts it",
+                checked: current.auto_peg,
+                onchange: move |checked| settings.write().auto_peg = checked,
+            }
             {peg_settings(settings, &current)}
             {peg_more_settings(settings, &current)}
         },

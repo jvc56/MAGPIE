@@ -127,7 +127,7 @@ pub fn HistoryPanel() -> Element {
     let marked =
         (0..events.len()).any(|index| shown_status(state, &events, graded, index).is_some());
     rsx! {
-        div { class: "table-scroll",
+        div { class: "table-scroll history-scroll",
             table {
                 class: if marked { "history with-marks" } else { "history" },
                 // Down or right goes to the next event, up or left to the
@@ -329,72 +329,81 @@ pub fn HistoryPanel() -> Element {
                                                         }
                                                     }
                                                 },
-                                                div { class: "move-line",
-                                                    if upcoming {
-                                                        span { class: "mono muted", "•••" }
-                                                    } else {
-                                                        // The grade goes in the gutter before the play;
-                                                        // the play's chips after it;
-                                                        // a phony challenged off has an ✕ after it.
-                                                        if let Some(status) = shown_status(state, &events, graded, index) {
-                                                            span { class: "turn-mark-slot",
-                                                                TurnMark { status }
-                                                            }
-                                                        }
-                                                        // A turn lost to a challenge is the challenger's:
-                                                        // its mark goes in their column, on the pass.
-                                                        if lost_here {
-                                                            LostTurnMark {}
-                                                        } else if passed && !lost_here {
-                                                            span { class: "pass-badge", title: "A pass", "pass" }
-                                                        } else if !phonies.is_empty() {
-                                                            // A play that formed a phony, challenged
-                                                            // off or not: its word in amber, with a
-                                                            // raised *.
-                                                            span { class: "mono phony-word", title: "{phony_title}", "{description}" }
-                                                            span { class: "phony-star", title: "{phony_title}", "aria-hidden": "true", "*" }
+                                                div { class: "move-body",
+                                                    div { class: "move-line",
+                                                        if upcoming {
+                                                            span { class: "mono muted", "•••" }
                                                         } else {
-                                                            span { class: if passed { "mono lost-turn-text" } else { "mono" },
-                                                                title: if challenged_off { "Challenged off: an invalid play, taken back" } else { "" },
-                                                                "{description}"
+                                                            // The grade goes in the gutter before the play;
+                                                            // the play's chips after it;
+                                                            // a phony challenged off has an ✕ after it.
+                                                            if let Some(status) = shown_status(state, &events, graded, index) {
+                                                                span { class: "turn-mark-slot",
+                                                                    TurnMark { status }
+                                                                }
                                                             }
-                                                        }
-                                                        if challenged_off {
-                                                            OffMark {}
-                                                        }
-                                                        if !note.is_empty() {
-                                                            NoteMark { seat, who: who.clone(), description: description.clone(), note: note.clone() }
-                                                        }
-                                                        // Adding a bonus, under a bonus rule, to the
-                                                        // play shown.
-                                                        if current && can_bonus && bonus_now == 0 {
-                                                            BonusAddChip {
-                                                                points: bonus_points,
-                                                                shown: current,
-                                                                onadd: move |_| state.set_challenge_bonus(index, Some(bonus_points)),
+                                                            // A turn lost to a challenge is the challenger's:
+                                                            // its mark goes in their column, on the pass.
+                                                            if lost_here {
+                                                                LostTurnMark {}
+                                                            } else if passed && !lost_here {
+                                                                span { class: "pass-badge", title: "A pass", "pass" }
+                                                            } else if !phonies.is_empty() {
+                                                                // A play that formed a phony, challenged
+                                                                // off or not: its word in amber, with a
+                                                                // raised *.
+                                                                span { class: "mono phony-word", title: "{phony_title}", "{description}" }
+                                                                span { class: "phony-star", title: "{phony_title}", "aria-hidden": "true", "*" }
+                                                            } else {
+                                                                span { class: if passed { "mono lost-turn-text" } else { "mono" },
+                                                                    title: if challenged_off { "Challenged off: an invalid play, taken back" } else { "" },
+                                                                    "{description}"
+                                                                }
                                                             }
-                                                        }
-                                                        if let Some(points) = bonus_score.filter(|points| *points > 0) {
-                                                            BonusBadge { total: points as u32 }
-                                                        }
-                                                        // Marking, under double challenge, the turn
-                                                        // shown lost challenging the play before it.
-                                                        if let Some(play) = lost_to.filter(|_| current && !lost_here) {
-                                                            LostTurnChip {
-                                                                shown: current,
-                                                                onlose: move |_| state.set_lost_turn(play, true),
+                                                            if challenged_off {
+                                                                OffMark {}
                                                             }
-                                                        }
-                                                        if show_scores {
-                                                            span { class: "num muted move-score", title: "{score_title}",
-                                                                if challenged_off { "—" } else { "{score}" }
+                                                            if !note.is_empty() {
+                                                                NoteMark { seat, who: who.clone(), description: description.clone(), note: note.clone() }
                                                             }
-                                                            span { class: "{total_class}", title: "{total_title}", "{total}" }
                                                         }
                                                     }
-                                                }
-                                                if show_racks && !rack.is_empty() {
-                                                    div { class: "mono muted small", "{rack}" }
+                                                    // The play's chips, score and total: beside
+                                                    // the play, or under it (and its rack) in a
+                                                    // history too narrow for both (main.css).
+                                                    if !upcoming {
+                                                        span { class: "move-figures",
+                                                            // Adding a bonus, under a bonus rule, to the
+                                                            // play shown.
+                                                            if current && can_bonus && bonus_now == 0 {
+                                                                BonusAddChip {
+                                                                    points: bonus_points,
+                                                                    shown: current,
+                                                                    onadd: move |_| state.set_challenge_bonus(index, Some(bonus_points)),
+                                                                }
+                                                            }
+                                                            if let Some(points) = bonus_score.filter(|points| *points > 0) {
+                                                                BonusBadge { total: points as u32 }
+                                                            }
+                                                            // Marking, under double challenge, the turn
+                                                            // shown lost challenging the play before it.
+                                                            if let Some(play) = lost_to.filter(|_| current && !lost_here) {
+                                                                LostTurnChip {
+                                                                    shown: current,
+                                                                    onlose: move |_| state.set_lost_turn(play, true),
+                                                                }
+                                                            }
+                                                            if show_scores {
+                                                                span { class: "num muted move-score", title: "{score_title}",
+                                                                    if challenged_off { "—" } else { "{score}" }
+                                                                }
+                                                                span { class: "{total_class}", title: "{total_title}", "{total}" }
+                                                            }
+                                                        }
+                                                    }
+                                                    if show_racks && !rack.is_empty() {
+                                                        div { class: "mono muted small move-rack", "{rack}" }
+                                                    }
                                                 }
                                             }
                                         }
@@ -668,42 +677,17 @@ fn shown_status(
     }
 }
 
-/// Analyze game's mark on the turn it is analyzing: a ring whose arc goes
-/// round, an eighth of a turn at a time on a timer rather than by a CSS
-/// animation, which WebKitGTK paints the whole window again for, every
-/// frame (main.css); so only the mark is drawn again, a few times a second.
-#[component]
-fn RunningMark() -> Element {
-    let mut step = use_signal(|| 0u32);
-    use_future(move || async move {
-        loop {
-            crate::platform::sleep_ms(RUNNING_MARK_STEP_MS).await;
-            step.with_mut(|step| *step = (*step + 1) % 8);
-        }
-    });
-    let angle = *step.read() * 45;
-    rsx! {
-        span {
-            class: "turn-mark running",
-            style: "--turn: {angle}deg;",
-            title: "Being analyzed",
-            "aria-label": "Being analyzed",
-        }
-    }
-}
-
-/// How long the mark of the turn being analyzed waits between its steps
-/// round, in milliseconds.
-const RUNNING_MARK_STEP_MS: u64 = 125;
-
 #[component]
 fn TurnMark(status: TurnStatus) -> Element {
     match status {
         TurnStatus::Queued => rsx! {
             span { class: "turn-mark queued", title: "Waiting to be analyzed", "aria-label": "Waiting to be analyzed", "○" }
         },
+        // Still, not animated: WebKitGTK paints the whole window again for
+        // every frame of an animation (main.css). A filled ●, as the
+        // waiting turns' ○ filled in.
         TurnStatus::Running => rsx! {
-            RunningMark {}
+            span { class: "turn-mark running", title: "Being analyzed", "aria-label": "Being analyzed", "●" }
         },
         TurnStatus::Failed => rsx! {
             span { class: "turn-mark failed", title: "Couldn't be analyzed", "aria-label": "Couldn't be analyzed", "⚠" }

@@ -62,6 +62,8 @@ pub enum Dialog {
         index: usize,
         cuts: usize,
     },
+    /// Stopping a game against MAGPIE, to analyze or edit it: go on?
+    StopPlaying,
 }
 
 /// A pre-endgame draw's line on the board: the play (`ucgi`), the line's
@@ -133,6 +135,7 @@ impl Dialog {
             Dialog::AnalyzeFolder(_) => "Analyze games",
             Dialog::Reset => "Reset MAGPIE",
             Dialog::LostTurnCuts { .. } => "Mark the lost turn",
+            Dialog::StopPlaying => "Stop playing MAGPIE",
         }
     }
 }
@@ -697,6 +700,11 @@ pub struct Settings {
     pub sim_confidence: f64,
     pub sim_min_iterations: u32,
     pub sim_infer: bool,
+    /// Whether going to the Sim, PEG and Endgame tabs starts their analysis
+    /// of the turn shown at once, when it has none.
+    pub auto_sim: bool,
+    pub auto_peg: bool,
+    pub auto_endgame: bool,
     /// Whether a sim's time limit counts the inference before it
     /// (-tliminfer); off, the sim gets its whole limit after inferring.
     pub sim_time_includes_inference: bool,
@@ -1244,6 +1252,9 @@ impl Default for Settings {
             sim_confidence: 99.0,
             sim_min_iterations: 500,
             sim_infer: true,
+            auto_sim: true,
+            auto_peg: true,
+            auto_endgame: true,
             sim_time_includes_inference: false,
             sim_heat_map: true,
             show_heat_map: true,

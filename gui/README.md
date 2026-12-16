@@ -175,8 +175,9 @@ turn shown is left on the turn analyzed last, or comes back to the turn
 being analyzed; with the two in one box, or
 Settings ▸ Analysis ▸ Show each turn as it is analyzed off, the turn shown
 stays. Beside
-each move in the history a hollow dot marks it waiting, a spinner while it
-is analyzed, then its mark (a turn's grade shows once an analysis of it
+each move in the history a hollow dot marks it waiting, a filled blue dot
+while it is analyzed (still, as nothing in the window moves on its own),
+then its mark (a turn's grade shows once an analysis of it
 has run since the app started: Analyze game or the turn's own, or a report
 of the game's analysis, below, beside its file). Moves are
 graded on Macondo's scale, against the best move found, as the command
@@ -205,7 +206,8 @@ for one Analyze game skipped): their mistake index (0.2 an inaccuracy,
 turn, as the command line's `analyze` reports it: W% lost and Eq lost
 (the command line's adjusted equity lost: equity lost, or where a move
 kept more equity than the best but less win %, the win % it lost at 2.26
-points a percent); pointing at a row
+points a percent), and the bingos they missed (turns whose best play was a
+bingo, with none played); pointing at a row
 says what it is. Under each player's column, the Full analysis row's Open › opens that
 player's report on the game in a Summary tab of its own (below).
 
@@ -314,7 +316,11 @@ file, and Import… takes them from one (on another computer, say), keeping
 this computer's own: the definitions fetched, the browser's word maps and
 the window's graphics. A tab runs its analysis when it is
 opened and the position allows it, once a turn: results kept for the turn
-show instead, and Rerun (in Sim) or Run again runs it again. An analysis
+show instead, and Rerun (in Sim) or Run again runs it again. For Sim, PEG
+and Endgame that is a setting (Sim when the Sim tab opens, Solve when the
+PEG tab opens, Solve when the Endgame tab opens, in their sections of
+Settings, all on at first); off, the tab has a Sim or Solve button that
+starts it. An analysis
 keeps running when another tab is shown. A sim that infers first keeps its
 inference for the Infer tab, which shows it rather than inferring again.
 Clicking a tab's title leaves the keyboard on the titles: ← and → show
@@ -426,7 +432,10 @@ limit after the inference, unless Count the inference in MAGPIE's sim time
 covers the inference too (a steered inference gets at most a quarter of
 it). The Engine panel's MAGPIE tab shows its search and its clock ("3.1s
 inferring your rack, then up to 10s simming", "4.2s of up to 10s"), and its Play now stops it early: MAGPIE plays the best
-play it has found so far. MAGPIEdx ▸ Save GCG (Ctrl+S)
+play it has found so far. Stop playing, in the bar at the history's foot,
+ends the game against MAGPIE where it stands, once you agree: it is then
+a game like any other, to analyze, edit or carry on yourself, with
+MAGPIE's racks shown, and MAGPIE doesn't play in it again. MAGPIEdx ▸ Save GCG (Ctrl+S)
 writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
 asks for a new one. The window's title names the game's file and the players, "club.gcg - Ann
 vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
@@ -477,7 +486,9 @@ says so instead. Settings ▸ History has what the history shows: each play's
 score and the running totals (on at first), the racks under the plays
 (off), Show MAGPIE's racks in games against it (off: in a game against
 MAGPIE its racks stay hidden, as across a board), and Hide upcoming moves, which hides the moves after the position
-shown. A move's grade from Analyze game (!!, ?, ...) goes before it; a
+shown. The score, the total and a challenge bonus's chips go beside the
+play, or, in a history too narrow for both (a panel under about 460px
+wide, at its text size), on a line under the play and its rack. A move's grade from Analyze game (!!, ?, ...) goes before it; a
 play that formed a phony has its word in amber with a raised amber *, whether it
 stayed on or was challenged off (its title names the phony words); a phony
 challenged off is also followed by a red ✕, with — for its score. A pass is a

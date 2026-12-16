@@ -3575,8 +3575,8 @@ table.history tbody tr:hover {
 
 /* In the history the chips and the bonus's badge take no height of their
    own: a row stays as tall with them as without. */
-.move-line > .bonus-add,
-.move-line > .bonus-badge,
+.move-figures > .bonus-add,
+.move-figures > .bonus-badge,
 .play-line > .bonus-add,
 .play-line > .bonus-badge {
   margin-block: -4px;
@@ -3837,21 +3837,89 @@ table.history.with-marks td.move-cell {
 /* The play's score and the running total at the cell's right, each
    right-aligned in a column of its own width, so they line up down the
    history. */
-.move-line .move-score {
+/* A history cell: the play, then its chips, score and total, beside it
+   (the play cut short where they leave it too little room), and its rack
+   under them. */
+.move-body {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(min-content, 1fr);
+  column-gap: 8px;
+  align-items: baseline;
+}
+
+.move-body > * {
+  min-width: 0;
+}
+
+.move-body > .move-rack {
+  grid-column: 1 / -1;
+}
+
+.move-figures {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.move-figures .move-score {
   margin-left: auto;
   padding-left: 4px;
   min-width: 4ch;
   text-align: right;
 }
 
-.move-line .move-total {
+.move-figures .move-total {
   min-width: 3.5ch;
   text-align: right;
 }
 
 /* A total moved by a score edited for a what-if, as the edited score is. */
-.move-line .move-total.edited {
+.move-figures .move-total.edited {
   color: var(--edited);
+}
+
+/* A history too narrow for a play and its figures side by side (about
+   210px a column; the panel's text size scales it, as the scroll box is
+   inside its zoom): the figures go under the play and its rack, score and
+   total first, still lined up down the column, then the chips. */
+.history-scroll {
+  container-type: inline-size;
+}
+
+@container (max-width: 459px) {
+  .move-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .move-body > .move-figures {
+    grid-row: 3;
+    margin-top: 1px;
+  }
+
+  .move-body > .move-rack {
+    grid-row: 2;
+  }
+
+  .move-figures {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .move-figures .move-score {
+    order: -2;
+    margin-left: 0;
+    padding-left: 0;
+    text-align: left;
+  }
+
+  .move-figures .move-total {
+    order: -1;
+    text-align: left;
+  }
+
+  .move-figures:empty {
+    display: none;
+  }
 }
 
 td[tabindex]:focus-visible {
@@ -4994,20 +5062,7 @@ button.danger {
   color: var(--muted);
 }
 .turn-mark.running {
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--border-strong);
-  border-top-color: var(--accent);
-  border-right-color: var(--accent);
-  border-radius: 50%;
-  /* Stepped round by history.rs's timer, not an animation (see the
-     meter strip's note). */
-  transform: rotate(var(--turn, 0deg));
-}
-@media (prefers-reduced-motion: reduce) {
-  .turn-mark.running {
-    transform: none;
-  }
+  color: var(--accent);
 }
 
 /* The History tab's analysis: the bar at its foot (Analyze…, its menu
@@ -5106,6 +5161,8 @@ table.history tfoot table.analysis-stats thead th:first-child {
 }
 table.history tfoot table.analysis-stats tbody th {
   padding-left: 0;
+  /* A label wraps in a narrow history, its figures kept in view. */
+  white-space: normal;
 }
 table.analysis-stats thead th.analysis-name.owner-text-0 {
   color: var(--owner-0);

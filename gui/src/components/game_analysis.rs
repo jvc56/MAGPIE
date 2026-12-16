@@ -110,6 +110,17 @@ pub fn AnalysisBar() -> Element {
                     }
                 }
             } else {
+                // A game against MAGPIE stops where it stands, to be
+                // analyzed or edited at once.
+                if playing {
+                    button {
+                        r#type: "button",
+                        title: "Stop playing MAGPIE: the game stays as it is, to analyze or edit",
+                        "aria-haspopup": "dialog",
+                        onclick: move |_| dialog.set(Some(Dialog::StopPlaying)),
+                        "Stop playing"
+                    }
+                }
                 div {
                     class: "menu",
                     onkeydown: move |event| {
@@ -189,8 +200,8 @@ pub fn AnalysisBar() -> Element {
 /// The history's foot, once Analyze game graded a turn of the game (or a
 /// report of it did): a table across both columns, a label column and the
 /// players side by side, of the mistake index (when mistakes are sized),
-/// and the win % and adjusted equity their moves lost (analyze.c's WPL and
-/// AEqL), in all and a turn; under each player's, a link to their full
+/// the win % and adjusted equity their moves lost (analyze.c's WPL and
+/// AEqL), in all and a turn, and the bingos they missed; under each player's, a link to their full
 /// analysis of the game, in a Summary tab.
 #[component]
 pub fn AnalysisFoot() -> Element {
@@ -293,6 +304,12 @@ pub fn AnalysisFoot() -> Element {
                 .map(|loss| format!("{:.2}", loss.mean()))
         }),
     ));
+    rows.push((
+        "Bingos missed",
+        false,
+        "Turns where the best play was a bingo and no bingo was played",
+        each(&|summary| Some(summary.missed_bingos.to_string())),
+    ));
     let analyzed = [summaries[0].is_some(), summaries[1].is_some()];
     rsx! {
         tfoot { class: "analysis-foot",
@@ -382,6 +399,8 @@ struct PlayerSummary {
     mistake_index: Option<f64>,
     win_lost: Option<Loss>,
     adjusted_lost: Option<Loss>,
+    /// The turns whose best play was a bingo where no bingo was played.
+    missed_bingos: usize,
 }
 
 fn player_summary(turns: &[&GradedTurn], sized: bool) -> PlayerSummary {
@@ -394,6 +413,7 @@ fn player_summary(turns: &[&GradedTurn], sized: bool) -> PlayerSummary {
         }),
         win_lost: Loss::of(turns.iter().map(|turn| turn.grade.win_lost)),
         adjusted_lost: Loss::of(turns.iter().map(|turn| turn.grade.adjusted_equity_lost)),
+        missed_bingos: turns.iter().filter(|turn| turn.grade.missed_bingo).count(),
     }
 }
 
@@ -449,5 +469,9 @@ mod tests {
         let adjusted = summary.adjusted_lost.unwrap();
         assert!((adjusted.total - 10.52).abs() < 1e-9 && adjusted.turns == 2);
         assert_eq!(player_summary(&[], false).win_lost, None);
+        assert_eq!(summary.missed_bingos, 0);
+        let mut missed = graded(1, Grade::Large, 9.0, Some(30.0), Some(30.0));
+        missed.grade.missed_bingo = true;
+        assert_eq!(player_summary(&[&missed], true).missed_bingos, 1);
     }
 }

@@ -321,7 +321,7 @@ impl AppState {
             return;
         }
         let tab = *self.analysis_tab.read();
-        if !self.can_start_tab(tab) {
+        if !self.can_start_tab(tab) || !self.starts_by_itself(tab) {
             return;
         }
         // A sim starts again by itself when its plays' bonuses change.
@@ -338,6 +338,18 @@ impl AppState {
         }
         self.auto_started.set(Some(key));
         self.start_tab(tab);
+    }
+
+    /// Whether `tab`'s analysis starts by itself, as the settings have it
+    /// for the Sim, PEG and Endgame tabs.
+    pub(crate) fn starts_by_itself(&self, tab: EngineTab) -> bool {
+        let settings = self.settings.read();
+        match tab {
+            EngineTab::Sim => settings.auto_sim,
+            EngineTab::Solve if self.bag_tiles() == Some(0) => settings.auto_endgame,
+            EngineTab::Solve => settings.auto_peg,
+            EngineTab::Moves | EngineTab::Infer | EngineTab::Threats => true,
+        }
     }
 
     /// Reads what decides whether the tab shown's analysis starts by

@@ -357,6 +357,24 @@ impl AppState {
         }
     }
 
+    /// Stops playing MAGPIE, the game as it stands: a game like any other
+    /// from now on, to analyze, edit or annotate, with MAGPIE's racks shown.
+    /// A search MAGPIE has under way stops without playing its move.
+    pub fn stop_playing(mut self) {
+        if self.session().is_none() {
+            return;
+        }
+        self.play.set(None);
+        if let Some(handle) = self.magpie_search.peek().as_ref() {
+            handle.stop();
+        }
+        self.magpie_search.set(None);
+        self.magpie_thinking.set(None);
+        self.thinking.set(false);
+        let at = *self.cursor.peek();
+        self.go_to(at);
+    }
+
     /// Stops MAGPIE's search for its move: it plays the best play found so
     /// far (Play now).
     pub fn play_now(self) {

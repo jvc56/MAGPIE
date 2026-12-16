@@ -347,7 +347,32 @@ fn ActionBar(tab: EngineTab) -> Element {
                 ),
             )
         });
+    // A tab set not to start by itself (Settings) starts from its button.
+    let manual = !quiet
+        && idle_reason.is_none()
+        && running.is_none()
+        && state.review.read().is_none()
+        && state.session().is_none()
+        && !state.starts_by_itself(tab)
+        && state.can_start_tab(tab);
+    let start_label = match tab {
+        EngineTab::Sim => "Sim",
+        _ => "Solve",
+    };
     rsx! {
+        if manual {
+            div { class: "action-bar tab-waiting",
+                span { class: "muted",
+                    "{tab_name(&state, tab)} starts when you choose (Settings)."
+                }
+                button {
+                    class: "primary",
+                    title: "Run this analysis of the turn shown, with its settings",
+                    onclick: move |_| state.start_tab(tab),
+                    "{start_label}"
+                }
+            }
+        }
         if review_waits {
             div { class: "action-bar tab-waiting", role: "status",
                 span { class: "muted",
