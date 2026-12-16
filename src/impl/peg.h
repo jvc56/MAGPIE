@@ -267,12 +267,14 @@ typedef struct PegArgs {
   // zero-initialized PegArgs) computes exact spreads.
   bool first_win;
 
-  // Rank the candidates by mean spread, win% breaking only exact ties: the
-  // play that does best on spread, for a game too far gone for win% to tell
-  // the plays apart. Its endgames are solved for exact spreads, so first_win,
+  // Solve every endgame for its exact spread, so that the candidates' mean
+  // spreads are exact and break their ties in win% exactly: the play that
+  // does best on spread among those that win as often, as in a game too far
+  // gone for win% to tell the plays apart. first_win,
   // first_win_intermediate, early_cutoff and final_stage_cutoff must be off.
-  // False (peg_args_fill) ranks by win%.
-  bool rank_by_spread;
+  // False (peg_args_fill) looks only for wins. Either way the candidates rank
+  // by win% first.
+  bool exact_spread;
 
   // In an exhaustive solve (a single uncapped stage, PegArgs.stage_top_k =
   // {INT_MAX}), with first-win endgames: score candidates separately, and
@@ -418,7 +420,7 @@ static inline void peg_args_fill(
     TranspositionTable *shared_endgame_tt, PegCheckpoint *checkpoint,
     bool resume, PegArgs *peg_args) {
   peg_args->game = game;
-  peg_args->rank_by_spread = false;
+  peg_args->exact_spread = false;
   peg_args->thread_control = thread_control;
   peg_args->num_threads = num_threads;
   peg_args->tt_fraction_of_mem = 0;
@@ -506,7 +508,8 @@ typedef struct PegRankedCand {
   bool cut;            // stopped by PegArgs.early_cutoff once it could not
                        // reach the best: win_pct is the most it could have
                        // reached, and the counts are of the orderings solved
-  bool rank_by_spread; // ranked by mean spread first (PegArgs.rank_by_spread)
+  bool exact_spread;   // its spreads exact (PegArgs.exact_spread), mean
+                       // spread breaking its ties in win%
 } PegRankedCand;
 
 typedef struct PegResult {

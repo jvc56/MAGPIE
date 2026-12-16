@@ -237,7 +237,7 @@ fn summary_text(run: &FolderRun) -> String {
             .unwrap_or_default();
         let detail: Vec<String> = parts
             .iter()
-            .map(|part| format!("{} {:.1}% win lost", part.name, part.wpl))
+            .map(|part| format!("{} {:.2}% win lost", part.name, part.wpl))
             .collect();
         let took = game
             .seconds
@@ -255,7 +255,7 @@ fn summary_text(run: &FolderRun) -> String {
         text.push_str("\nBiggest mistakes\n");
         for mistake in mistakes {
             text.push_str(&format!(
-                "{} turn {}: {} played {}, best {} ({:.1}% win lost)\n",
+                "{} turn {}: {} played {}, best {} ({:.2}% win lost)\n",
                 run.games[mistake.game].name,
                 mistake.turn.turn,
                 mistake.name,

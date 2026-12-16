@@ -92,7 +92,7 @@ fn run_game_status(game: &RunGame, player: Option<&str>) -> String {
         RunGameState::Failed(_) => "failed".into(),
         RunGameState::Done | RunGameState::Reused => {
             crate::components::summary::game_win_lost(game, player)
-                .map_or_else(|| "analyzed".into(), |lost| format!("{lost:.1}% win lost"))
+                .map_or_else(|| "analyzed".into(), |lost| format!("{lost:.2}% win lost"))
         }
     }
 }

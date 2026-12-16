@@ -384,7 +384,7 @@ pub fn analysis_text(
                 values.push(("value", format!("{:+}", endgame.value)));
             } else {
                 if let Some(win) = choice.win_pct {
-                    values.push(("win", format!("{win:.1}")));
+                    values.push(("win", format!("{win:.2}")));
                 }
                 if let Some(peg) = &choice.peg {
                     if !peg.record.is_empty() {
@@ -533,7 +533,7 @@ pub fn results_picture(
             let rank = choice.rank.unwrap_or(0).to_string();
             let play = choice.mv.text.clone();
             let score = choice.mv.score.to_string();
-            let win = or_dash(choice.win_pct.map(|win| format!("{win:.1}")));
+            let win = or_dash(choice.win_pct.map(|win| format!("{win:.2}")));
             let cells = match kind {
                 None => vec![
                     rank,
@@ -759,7 +759,7 @@ mod tests {
         assert_eq!(picture.title, "Sim · 2 plies · 4000 iterations");
         assert_eq!(picture.rows.len(), 2);
         assert_eq!(picture.rows[0].cells[1], "8H SNOWKED");
-        assert_eq!(picture.rows[0].cells[4], "75.9");
+        assert_eq!(picture.rows[0].cells[4], "75.94");
         assert!(picture.rows[0].details.is_empty());
         settings.results_plies = PlyInfo::ScoresAndBingos;
         let picture = results_picture(
@@ -855,7 +855,7 @@ mod tests {
         // The defaults write what the file always held.
         assert_eq!(
             analysis_text(&choices, &status, false, &settings),
-            "SIM: 152544 iterations, 7s, done\n 1. 8H SNOWKED   90   75.9%  +46.6\n 2. 8E WONK      22   60.9%  +4.0"
+            "SIM: 152544 iterations, 7s, done\n 1. 8H SNOWKED   90   75.94%  +46.6\n 2. 8E WONK      22   60.90%  +4.0"
         );
         // A column emptied is left out; one typed is used.
         let sim = AnalysisOutput::Sim;

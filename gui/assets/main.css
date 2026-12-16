@@ -908,7 +908,7 @@ table.report-table tr.report-nest > td {
 }
 
 table.report-turns {
-  width: auto;
+  width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
   border-left: 2px solid var(--border-strong);
@@ -999,33 +999,6 @@ table.report-table tr.report-pending td {
 .rb-sq.other {
   background: color-mix(in srgb, var(--win) 30%, var(--tile));
   box-shadow: inset 0 0 0 2px var(--win);
-}
-
-.report-board-key {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.report-board-key span {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-}
-
-.report-board-key .key-played {
-  background: var(--tile-last);
-}
-
-.report-board-key .key-other {
-  background: color-mix(in srgb, var(--win) 30%, var(--tile));
-  box-shadow: inset 0 0 0 2px var(--win);
-}
-
-.report-board-key .link-button {
-  margin-left: 6px;
 }
 
 .report-no-board {
@@ -1122,6 +1095,18 @@ table.report-plays tr.chosen:not(.played) td {
   background: color-mix(in srgb, var(--win) 14%, transparent);
 }
 
+.report-phony-tag {
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid var(--phony);
+  color: var(--phony);
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
 .report-played-tag {
   margin-left: 6px;
   padding: 0 4px;
@@ -1141,15 +1126,10 @@ table.report-plays tr.chosen:not(.played) td {
   gap: 8px;
 }
 
-.report-pair {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
-  gap: 0 32px;
-  align-items: start;
-}
-
-.report-pair .report-hint {
-  min-height: 2.8em;
+/* Biggest mistakes, then Brilliancies under it. */
+.report-lists {
+  display: flex;
+  flex-direction: column;
 }
 
 .report-list-head,
@@ -1162,7 +1142,7 @@ table.report-plays tr.chosen:not(.played) td {
 
 .brilliancy-list.report-list-head,
 .brilliancy-list.report-list button {
-  grid-template-columns: 18px 24px minmax(0, 1fr) minmax(0, 1fr) 58px 58px 50px;
+  grid-template-columns: 18px 24px minmax(0, 1fr) minmax(0, 1fr) 72px;
 }
 
 .report-list-head {
@@ -1221,9 +1201,6 @@ table.report-plays tr.chosen:not(.played) td {
   white-space: nowrap;
 }
 
-.report-list-label {
-  display: none;
-}
 
 .report-none {
   margin: 0;
@@ -5974,4 +5951,15 @@ textarea.open-text {
 button.copied {
   color: var(--win);
   border-color: var(--win);
+}
+
+/* Every part of a player's report is as wide as the page's column. */
+table.summary-table.report-table {
+  width: 100%;
+}
+
+table.report-turns.one-list td.report-game-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

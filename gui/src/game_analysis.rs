@@ -289,8 +289,8 @@ impl TurnGrade {
             };
         }
         match (self.win_lost, self.equity_lost) {
-            (Some(win), Some(equity)) => format!("{win:.1}% win, {equity:.1} equity lost"),
-            (Some(win), None) => format!("{win:.1}% win lost"),
+            (Some(win), Some(equity)) => format!("{win:.2}% win, {equity:.1} equity lost"),
+            (Some(win), None) => format!("{win:.2}% win lost"),
             (None, Some(equity)) => format!("{equity:.1} equity lost"),
             (None, None) => String::new(),
         }
@@ -302,7 +302,7 @@ impl TurnGrade {
         let name = self.grade.name();
         if self.missed_bingo {
             let best = match self.best_win {
-                Some(win) => format!("{} ({win:.1}%)", self.best),
+                Some(win) => format!("{} ({win:.2}%)", self.best),
                 None => self.best.clone(),
             };
             let loss = self.loss_text();
@@ -323,7 +323,7 @@ impl TurnGrade {
             };
         }
         let best = match self.best_win {
-            Some(win) => format!("{} ({win:.1}%)", self.best),
+            Some(win) => format!("{} ({win:.2}%)", self.best),
             None => self.best.clone(),
         };
         format!("{name}: {}. Best was {best}", self.loss_text())

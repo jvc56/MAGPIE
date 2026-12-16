@@ -101,6 +101,38 @@ pub struct ReportMove {
     /// A sim's play: each ply of its rollouts, from the reply on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plies: Vec<PlyStat>,
+    /// The play made formed a phony and was challenged off. The engine's
+    /// report marks one with a `*` after the move instead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub phony: bool,
+}
+
+impl ReportMove {
+    /// A phony challenged off: it scored nothing.
+    pub fn is_phony(&self) -> bool {
+        self.phony || self.text.ends_with('*')
+    }
+
+    /// The move as the report shows it, without the engine's phony `*`.
+    pub fn shown_text(&self) -> &str {
+        self.text.trim_end_matches('*')
+    }
+
+    /// The score the report shows: 0 for a phony, and none for an
+    /// exchange or a pass, which can't score.
+    pub fn shown_score(&self) -> Option<i32> {
+        if self.is_phony() {
+            Some(0)
+        } else {
+            tiles_placed(&self.text).map(|_| self.score)
+        }
+    }
+
+    /// Whether this play of a turn's list is `played`, the play made: the
+    /// same move, or a phony's move without its `*`.
+    pub fn is_play_made(&self, played: &ReportMove) -> bool {
+        self.text == played.text || (played.is_phony() && self.text == played.shown_text())
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -263,6 +295,7 @@ fn report_move(choice: &Choice) -> ReportMove {
         spread: choice.endgame.as_ref().map(|line| line.value),
         gap: choice.plain_gap,
         plies: choice.plies.clone(),
+        phony: false,
     }
 }
 
@@ -424,14 +457,28 @@ impl AppState {
             .choices
             .iter()
             .find(|choice| choice.mv.key() == played)?;
+        // A phony challenged off: a sim keeps its move, a solve a pass,
+        // which the report shows as the phony, scoring nothing.
+        let (made, phony) = record.analyzed_move(at)?;
         let plays = analysis
             .choices
             .iter()
             .filter(|choice| choice.rank.is_some())
             .enumerate()
             .filter(|(index, choice)| *index < REPORT_PLAYS || choice.mv.key() == played)
-            .map(|(_, choice)| report_move(choice))
+            .map(|(_, choice)| ReportMove {
+                phony: phony && kind == AnalysisKind::Sim && choice.mv.key() == played,
+                ..report_move(choice)
+            })
             .collect();
+        let mut played_move = report_move(mine);
+        if phony {
+            played_move.phony = true;
+            played_move.score = 0;
+            if kind != AnalysisKind::Sim {
+                played_move.text = made;
+            }
+        }
         Some(ReportTurn {
             turn: 0,
             event: at,
@@ -446,7 +493,7 @@ impl AppState {
             mi: grade.grade.mistake_points(),
             missed_bingo: grade.missed_bingo,
             best: report_move(best),
-            played: report_move(mine),
+            played: played_move,
             plays,
         })
     }
@@ -472,6 +519,34 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn play(text: &str, score: i32, phony: bool) -> ReportMove {
+        ReportMove {
+            text: text.into(),
+            score,
+            phony,
+            ..ReportMove::default()
+        }
+    }
+
+    #[test]
+    fn a_phony_scores_nothing_and_an_exchange_or_pass_shows_no_score() {
+        assert_eq!(play("8D RETAINS", 74, false).shown_score(), Some(74));
+        // The app's report flags a phony; the engine's marks it with a *.
+        let flagged = play("8D QI", 22, true);
+        assert!(flagged.is_phony());
+        assert_eq!(flagged.shown_score(), Some(0));
+        let starred = play("8D QAT*", 0, false);
+        assert!(starred.is_phony());
+        assert_eq!(starred.shown_text(), "8D QAT");
+        assert_eq!(starred.shown_score(), Some(0));
+        assert_eq!(play("exch ABC", 0, false).shown_score(), None);
+        assert_eq!(play("-ABC", 0, false).shown_score(), None);
+        assert_eq!(play("pass", 0, false).shown_score(), None);
+        // The engine's phony is the same play as its move in the list.
+        assert!(play("8D QAT", 24, false).is_play_made(&starred));
+        assert!(!play("8D QI", 22, false).is_play_made(&starred));
+    }
 
     #[test]
     fn a_reports_moves_say_whether_a_bingo_was_missed() {

@@ -34,6 +34,8 @@ pub struct GameSnapshot {
     pub play: Option<PlaySession>,
     /// A game against MAGPIE's last position, which holds both racks.
     pub last_cgp: Option<String>,
+    /// A game against MAGPIE's scratch pad.
+    pub scratch: String,
     pub start_owners: Option<Vec<Vec<i8>>>,
     pub saved_path: Option<String>,
     /// The game as last saved, or as it came, which marks it unsaved.
@@ -298,6 +300,11 @@ impl AppState {
             rack: self.rack.peek().clone(),
             play,
             last_cgp: play.and_then(|_| Some(record.positions.last()?.cgp.clone())),
+            scratch: if play.is_some() {
+                self.scratch.peek().clone()
+            } else {
+                String::new()
+            },
             start_owners: self.start_owners.peek().clone(),
             saved_path: self.saved_path.peek().clone(),
             saved_gcg: saved_game.as_ref().map(|game| game.gcg.clone()),
@@ -390,7 +397,6 @@ impl AppState {
         if choice.downloads {
             self.remove_downloaded_data();
         }
-        self.note("The data you selected is reset.");
     }
 
     /// Takes the live tab out of its run's group, when another game comes
@@ -478,6 +484,7 @@ impl AppState {
     /// Puts a kept game in the app's signals and shows it as it was left.
     fn enter(mut self, snapshot: GameSnapshot) {
         self.play.set(snapshot.play);
+        self.scratch.set(snapshot.scratch.clone());
         self.start_owners.set(snapshot.start_owners.clone());
         self.saved_path.set(snapshot.saved_path.clone());
         if let Some(record) = snapshot.record.clone() {
@@ -867,6 +874,7 @@ impl AppState {
                         rack: snapshot.rack.clone(),
                         play: snapshot.play,
                         last_cgp: snapshot.last_cgp.clone(),
+                        scratch: snapshot.scratch.clone(),
                         start_owners: snapshot.start_owners.clone(),
                         saved_path: snapshot.saved_path.clone(),
                         saved_gcg: snapshot.saved_gcg.clone(),
@@ -917,6 +925,7 @@ impl AppState {
                         rack: game.rack,
                         play: game.play,
                         last_cgp: game.last_cgp,
+                        scratch: game.scratch,
                         start_owners: game.start_owners,
                         saved_path: game.saved_path,
                         saved_game: None,

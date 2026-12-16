@@ -837,8 +837,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             td { class: "num strong",
                                                 title: if peg.cut { "Cut short: this value is the maximum this play could win" } else { "" },
                                                 match choice.win_pct {
-                                                    Some(win) if peg.cut => format!("≤{win:.1}%"),
-                                                    Some(win) => format!("{win:.1}%"),
+                                                    Some(win) if peg.cut => format!("≤{win:.2}%"),
+                                                    Some(win) => format!("{win:.2}%"),
                                                     None => "…".to_string(),
                                                 }
                                             }
@@ -892,7 +892,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                             }
                                             td { class: "num strong", title: if choice.win_pct.is_some() { margin_title("Win %") } else { String::new() },
-                                                if let Some(win) = choice.win_pct { "{win:.1}%" }
+                                                if let Some(win) = choice.win_pct { "{win:.2}%" }
                                                 if choice.win_pct.is_some() {
                                                     small { class: "margin", "{margin(choice.win_error)}" }
                                                 }
@@ -1421,7 +1421,7 @@ fn PicksMenu(
                     onclose.call(());
                     state.clear_picks();
                 },
-                span { "Unpick all" }
+                span { "Deselect all" }
             }
         }
     }

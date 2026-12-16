@@ -257,8 +257,8 @@ impl AnalysisOutput {
             AnalysisColumn {
                 key: "win",
                 label: "Win %",
-                default: " {win:5}%",
-                fields: "{win}, to a tenth",
+                default: " {win:6}%",
+                fields: "{win}, to a hundredth",
             },
             AnalysisColumn {
                 key: "equity",
@@ -301,8 +301,8 @@ impl AnalysisOutput {
             AnalysisColumn {
                 key: "win",
                 label: "Win %",
-                default: " {win:5}%",
-                fields: "{win}, to a tenth",
+                default: " {win:6}%",
+                fields: "{win}, to a hundredth",
             },
             AnalysisColumn {
                 key: "record",
@@ -500,7 +500,7 @@ mod tests {
             .iter()
             .find(|column| column.key == "win")
             .unwrap();
-        assert_eq!(sim.format(&settings, win), " {win:5}%");
+        assert_eq!(sim.format(&settings, win), " {win:6}%");
         sim.set_format(&mut settings, win, "");
         assert_eq!(sim.format(&settings, win), "");
         sim.set_format(&mut settings, win, win.default);

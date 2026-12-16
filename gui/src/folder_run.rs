@@ -889,6 +889,7 @@ impl AppState {
             rack: String::new(),
             play: None,
             last_cgp: None,
+            scratch: String::new(),
             start_owners: None,
             saved_path: Some(path.to_string()),
             saved_game: record.clone(),

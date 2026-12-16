@@ -174,7 +174,7 @@ impl AppState {
             settings.players[0].trim().to_string()
         };
         if crate::state::same_player_names(&human_name, "MAGPIE") {
-            self.report("MAGPIE is the computer's name: pick another for yourself.");
+            self.report("MAGPIE is the computer's name: choose another name for yourself.");
             return;
         }
         let mut names = [human_name.as_str(), "MAGPIE"];
@@ -201,6 +201,7 @@ impl AppState {
             match dealt.await {
                 Ok(update) => {
                     self.play.set(Some(session));
+                    self.scratch.set(String::new());
                     let end = update.record.event_count();
                     self.show_new_record(update.record, end);
                     self.busy.set(false);
@@ -351,7 +352,12 @@ impl AppState {
         match &mut request {
             AnalysisRequest::Endgame(params) => params.lines = 1,
             AnalysisRequest::Peg(params) => params.outcomes = Some(false),
-            AnalysisRequest::Sim(params) => params.heat_map = false,
+            // Its time limit is the whole turn's, the inference that
+            // comes first included.
+            AnalysisRequest::Sim(params) => {
+                params.heat_map = false;
+                params.time_limit_includes_inference = true;
+            }
             _ => {}
         }
         self.thinking.set(true);

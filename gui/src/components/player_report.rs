@@ -22,7 +22,7 @@ const LISTED_MISTAKES: usize = 10;
 const LISTED_BRILLIANCIES: usize = 10;
 
 /// How a brilliancy is found, behind the Brilliancies heading's ?.
-const BRILLIANCY_RULE: &str = "A brilliancy is a play the sim found optimal (the best, or within 0.25% win of it) that scoring and leave alone put well behind: 10 or more equity behind the best play by plain static equity (score and leave, without PAT or dynamic leaves) is great (!), 20 or more brilliant (!!). These are equity, not points. The list has the 10 optimal plays furthest behind the best static play, the furthest first.";
+const BRILLIANCY_RULE: &str = "A brilliancy is a play the sim found optimal (the best, or within 0.25% win of it) that scoring and leave alone put well behind: 10 or more equity behind the best play by plain static equity (score and leave, without PAT or dynamic leaves) is great (!), 20 or more brilliant (!!).";
 
 /// How many of a turn's plays its detail lists, best first; the play made
 /// is listed too when it ranks lower.
@@ -44,6 +44,80 @@ struct ReportGame {
     tab: Option<TabId>,
     /// Its file, read for its boards when its tab was closed.
     path: String,
+}
+
+impl ReportGame {
+    fn game_ref(&self) -> GameRef {
+        GameRef {
+            index: self.index,
+            name: self.name.clone(),
+            lexicon: self.lexicon.clone(),
+            tab: self.tab,
+            path: self.path.clone(),
+        }
+    }
+}
+
+/// What a turn's row needs of its game: its place in the run, its name,
+/// and where to read its boards from.
+#[derive(Clone, Debug, PartialEq)]
+struct GameRef {
+    index: usize,
+    name: String,
+    lexicon: String,
+    tab: Option<TabId>,
+    /// Its file, read for its boards when its tab was closed.
+    path: String,
+}
+
+/// A column of a turns table, to sort it by. `Order` is the games' order
+/// in the run, then the turns'.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TurnSort {
+    Order,
+    Game,
+    Turn,
+    Bag,
+    Rack,
+    Played,
+    Best,
+    Grade,
+    Wpl,
+    Eql,
+}
+
+/// Sorts a turns table's `rows` by `column`, ties in the run's order
+/// either way.
+fn sort_turns(rows: &mut [(GameRef, ReportTurn)], column: TurnSort, descending: bool) {
+    rows.sort_by(|(first_game, first), (second_game, second)| {
+        let ordering = match column {
+            TurnSort::Order => std::cmp::Ordering::Equal,
+            TurnSort::Game => first_game
+                .name
+                .to_lowercase()
+                .cmp(&second_game.name.to_lowercase()),
+            TurnSort::Turn => first.turn.cmp(&second.turn),
+            TurnSort::Bag => first.bag.cmp(&second.bag),
+            TurnSort::Rack => first.rack.cmp(&second.rack),
+            TurnSort::Played => first.played.shown_text().cmp(second.played.shown_text()),
+            TurnSort::Best => first.best.text.cmp(&second.best.text),
+            // Best grade first; a turn not graded after every grade.
+            TurnSort::Grade => match (grade_of(first), grade_of(second)) {
+                (Some(one), Some(other)) => one.cmp(&other),
+                (one, other) => one.is_none().cmp(&other.is_none()),
+            },
+            TurnSort::Wpl => first.wpl.total_cmp(&second.wpl),
+            TurnSort::Eql => first.aeql.total_cmp(&second.aeql),
+        };
+        let ordering = if descending {
+            ordering.reverse()
+        } else {
+            ordering
+        };
+        ordering
+            .then(first_game.index.cmp(&second_game.index))
+            .then(first.event.cmp(&second.event))
+    });
 }
 
 /// A game of the run with nothing for the player yet: waiting, running or
@@ -275,7 +349,10 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
         open
     });
     let mut mistakes_only = use_signal(|| false);
+    // The turns in one list, over every game, rather than under each.
+    let mut flat = use_signal(|| false);
     let game_sort = use_signal(|| (GameSort::Order, false));
+    let turn_sort = use_signal(|| (TurnSort::Order, false));
     let mut brilliancy_help = use_signal(|| false);
     let records: Signal<HashMap<usize, GameRecord>> = use_signal(HashMap::new);
     let run_id = run.id;
@@ -292,6 +369,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     }
     let open_now = open.read().clone();
     let only = *mistakes_only.read();
+    let one_list = *flat.read();
 
     // Their totals.
     let count = games.len() as f64;
@@ -322,8 +400,26 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
         .collect();
     let listed = shown_turns
         .iter()
-        .filter(|(index, _)| open_now.contains(&game_key(*index)))
+        .filter(|(index, _)| one_list || open_now.contains(&game_key(*index)))
         .count();
+    // The one list's rows, sorted as its headings say.
+    let flat_rows: Vec<(GameRef, ReportTurn)> = if one_list {
+        let mut rows: Vec<(GameRef, ReportTurn)> = games
+            .iter()
+            .flat_map(|game| {
+                let game_ref = game.game_ref();
+                game.turns
+                    .iter()
+                    .filter(|turn| !only || is_mistake(turn))
+                    .map(move |turn| (game_ref.clone(), turn.clone()))
+            })
+            .collect();
+        let (column, descending) = *turn_sort.read();
+        sort_turns(&mut rows, column, descending);
+        rows
+    } else {
+        Vec::new()
+    };
     let count_text = if only {
         format!("{listed} of {} mistakes listed", shown_turns.len())
     } else {
@@ -358,7 +454,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                     let next = turn
                         .plays
                         .iter()
-                        .find(|play| play.text != turn.played.text)
+                        .find(|play| !play.is_play_made(&turn.played))
                         .cloned();
                     (game.index, game.name.clone(), turn.clone(), next)
                 })
@@ -410,11 +506,26 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
             }
         }
         section { class: "summary-section report-games",
-            h3 { "Games" }
-            p { class: "muted report-hint",
-                "Click a game to list its turns, and a turn for its board and plays. Any number can be open at once. Mistakes only opens every game with a mistake and lists just those turns."
-            }
+            h3 { if one_list { "Turns" } else { "Games" } }
             div { class: "report-bar",
+                div { class: "segmented", role: "group", "aria-label": "How the turns are listed",
+                    button {
+                        r#type: "button",
+                        class: if !one_list { "active" } else { "" },
+                        "aria-pressed": !one_list,
+                        title: "A row a game, each opening to its turns",
+                        onclick: move |_| flat.set(false),
+                        "By game"
+                    }
+                    button {
+                        r#type: "button",
+                        class: if one_list { "active" } else { "" },
+                        "aria-pressed": one_list,
+                        title: "Every game's turns in one table, to sort them all by a column",
+                        onclick: move |_| flat.set(true),
+                        "One list"
+                    }
+                }
                 div { class: "segmented", role: "group", "aria-label": "Turns listed",
                     button {
                         r#type: "button",
@@ -447,6 +558,9 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                 button { r#type: "button", onclick: move |_| open.write().clear(), "Collapse all" }
                 span { class: "muted report-count", "aria-live": "polite", "{count_text}" }
             }
+            if one_list {
+                TurnTable { run: run_id, rows: flat_rows, open, mistakes_only, records, sort: turn_sort, show_game: !single }
+            } else {
             table { class: "summary-table report-table",
                 thead {
                     tr {
@@ -480,12 +594,15 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                     open.insert(toggle_key.clone());
                                 }
                             };
-                            let listed: Vec<ReportTurn> = game
+                            let game_ref = game.game_ref();
+                            let mut listed: Vec<(GameRef, ReportTurn)> = game
                                 .turns
                                 .iter()
                                 .filter(|turn| !only || is_mistake(turn))
-                                .cloned()
+                                .map(|turn| (game_ref.clone(), turn.clone()))
                                 .collect();
+                            let (column, descending) = *turn_sort.read();
+                            sort_turns(&mut listed, column, descending);
                             rsx! {
                                 tr {
                                     key: "{key}",
@@ -522,7 +639,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                 if is_open {
                                     tr { key: "{key}-turns", class: "report-nest",
                                         td { colspan: "12",
-                                            TurnTable { run: run_id, game: game.clone(), turns: listed, open, mistakes_only, records }
+                                            TurnTable { run: run_id, rows: listed, open, mistakes_only, records, sort: turn_sort, show_game: false }
                                         }
                                     }
                                 }
@@ -542,8 +659,9 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                     }
                 }
             }
+            }
         }
-        div { class: "report-pair",
+        div { class: "report-lists",
             section { class: "summary-section",
                 h3 { "Biggest mistakes" }
                 if mistakes.is_empty() {
@@ -571,12 +689,11 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                             span { class: "muted number", "{rank + 1}" }
                                             GradeMark { grade }
                                             span { class: "report-list-play",
-                                                span { class: "mono", "{turn.played.text}" }
+                                                PlayText { play: turn.played.clone() }
                                                 span { class: "muted small", if single { "Turn {turn.turn}" } else { "{name}, turn {turn.turn}" } }
                                             }
                                             span { class: "report-list-alt",
-                                                span { class: "muted small report-list-label", "Best " }
-                                                span { class: "mono", "{turn.best.text} {turn.best.score}" }
+                                                PlayText { play: turn.best.clone() }
                                             }
                                             span { class: "number", "{turn.wpl:.2}" }
                                             span { class: "number", "{turn.aeql:.1}" }
@@ -618,14 +735,11 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                         span { "Play" }
                         span { "Next best play" }
                         span { class: "number", title: "How far behind the best static play it was, in static equity (score and leave)", "Eq behind" }
-                        span { class: "number", "W% ahead" }
-                        span { class: "number", "Win %" }
                     }
                     ol { class: "report-list brilliancy-list",
                         for (rank, (index, name, turn, next)) in brilliancies.into_iter().enumerate() {
                             {
                                 let grade = grade_of(&turn).filter(|_| is_brilliancy(&turn));
-                                let by = ahead(&turn, &next);
                                 let gap = brilliancy_gap(&turn);
                                 let shown = turn.clone();
                                 rsx! {
@@ -637,23 +751,16 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                             span { class: "muted number", "{rank + 1}" }
                                             GradeMark { grade }
                                             span { class: "report-list-play",
-                                                span { class: "mono", "{turn.played.text}" }
+                                                PlayText { play: turn.played.clone() }
                                                 span { class: "muted small", if single { "Turn {turn.turn}" } else { "{name}, turn {turn.turn}" } }
                                             }
                                             span { class: "report-list-alt",
                                                 if let Some(next) = next {
-                                                    span { class: "muted small report-list-label", "Next best " }
-                                                    span { class: "mono", "{next.text} {next.score}" }
+                                                    PlayText { play: next }
                                                 }
                                             }
                                             span { class: if grade.is_some() { "number" } else { "number muted" },
                                                 if let Some(gap) = gap { "{gap:.1}" } else { "—" }
-                                            }
-                                            span { class: "number",
-                                                if let Some(by) = by { "+{by:.2}" } else { "—" }
-                                            }
-                                            span { class: "number",
-                                                if let Some(win) = turn.played.win { "{win:.1}" } else { "—" }
                                             }
                                         }
                                     }
@@ -662,6 +769,29 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// A play as the report lists it: the move, then its score in the same
+/// font (none for an exchange or a pass), and a phony's tag.
+#[component]
+fn PlayText(
+    play: ReportMove,
+    /// Leaves the score out, for a table that has it in a column.
+    #[props(default)]
+    no_score: bool,
+) -> Element {
+    let text = play.shown_text().to_string();
+    let score = play.shown_score().filter(|_| !no_score);
+    let phony = play.is_phony();
+    rsx! {
+        span { class: "mono report-play-text",
+            "{text}"
+            if let Some(score) = score { " {score}" }
+            if phony {
+                span { class: "report-phony-tag", title: "A phony, challenged off: it scored nothing", "phony" }
             }
         }
     }
@@ -678,37 +808,47 @@ fn GradeMark(grade: Option<Grade>) -> Element {
     }
 }
 
-/// A game's turns, each opening to its board and plays.
+/// Turns, each opening to its board and plays: a game's, or with
+/// `show_game`, every game's in one list, with a column for the game.
 #[component]
 fn TurnTable(
     run: RunId,
-    game: ReportGame,
-    turns: Vec<ReportTurn>,
+    rows: Vec<(GameRef, ReportTurn)>,
     open: Signal<HashSet<String>>,
     mistakes_only: Signal<bool>,
     records: Signal<HashMap<usize, GameRecord>>,
+    sort: Signal<(TurnSort, bool)>,
+    show_game: bool,
 ) -> Element {
     let open_now = open.read().clone();
+    let columns = if show_game { "10" } else { "9" };
     rsx! {
-        table { class: "report-turns",
+        table { class: if show_game { "report-turns one-list" } else { "report-turns" },
             thead {
                 tr {
                     th { class: "caret-cell" }
-                    th { class: "number", "Turn" }
-                    th { class: "number", "Bag" }
-                    th { "Rack" }
-                    th { "Played" }
-                    th { "Best" }
-                    th { "Grade" }
-                    th { class: "number", "W% lost" }
-                    th { class: "number", title: ADJUSTED_ABOUT, "Eq lost" }
+                    if show_game {
+                        SortHeader { label: "Game", column: TurnSort::Game, sort, class: "", title: "" }
+                    }
+                    SortHeader { label: "Turn", column: TurnSort::Turn, sort, class: "number", title: "" }
+                    SortHeader { label: "Bag", column: TurnSort::Bag, sort, class: "number", title: "Tiles in the bag", high_first: true }
+                    SortHeader { label: "Rack", column: TurnSort::Rack, sort, class: "", title: "" }
+                    SortHeader { label: "Played", column: TurnSort::Played, sort, class: "", title: "" }
+                    SortHeader { label: "Best", column: TurnSort::Best, sort, class: "", title: "" }
+                    SortHeader { label: "Grade", column: TurnSort::Grade, sort, class: "", title: "" }
+                    SortHeader { label: "W% lost", column: TurnSort::Wpl, sort, class: "number", title: "", high_first: true }
+                    SortHeader { label: "Eq lost", column: TurnSort::Eql, sort, class: "number", title: ADJUSTED_ABOUT, high_first: true }
                 }
             }
             tbody {
-                if turns.is_empty() {
-                    tr { td { colspan: "9", class: "muted", "No mistakes in this game." } }
+                if rows.is_empty() {
+                    tr {
+                        td { colspan: columns, class: "muted",
+                            if show_game { "No mistakes." } else { "No mistakes in this game." }
+                        }
+                    }
                 }
-                for turn in turns {
+                for (game, turn) in rows {
                     {
                         let key = turn_key(game.index, turn.event);
                         let is_open = open_now.contains(&key);
@@ -744,12 +884,17 @@ fn TurnTable(
                                         if is_open { "▾" } else { "▸" }
                                     }
                                 }
+                                if show_game {
+                                    td { class: "report-game-name", title: "{game.name}", "{game.name}" }
+                                }
                                 td { class: "number", "{turn.turn}" }
                                 td { class: "number", "{turn.bag}" }
                                 td { class: "mono", "{turn.rack}" }
-                                td { class: "mono", "{turn.played.text}" }
+                                td {
+                                    PlayText { play: turn.played.clone(), no_score: true }
+                                }
                                 td { class: "mono",
-                                    if turn.best.text != turn.played.text {
+                                    if !turn.best.is_play_made(&turn.played) {
                                         "{turn.best.text}"
                                     }
                                 }
@@ -769,7 +914,7 @@ fn TurnTable(
                             }
                             if is_open {
                                 tr { key: "{key}-detail", class: "report-detail",
-                                    td { colspan: "9",
+                                    td { colspan: columns,
                                         TurnDetail { turn: turn.clone(), run, game: game.clone(), records }
                                     }
                                 }
@@ -789,7 +934,7 @@ fn TurnTable(
 fn TurnDetail(
     turn: ReportTurn,
     run: RunId,
-    game: ReportGame,
+    game: GameRef,
     records: Signal<HashMap<usize, GameRecord>>,
 ) -> Element {
     let state = use_context::<AppState>();
@@ -829,7 +974,7 @@ fn TurnDetail(
     let chosen_now = *chosen.read();
     let chosen_play = chosen_now
         .and_then(|at| turn.plays.get(at))
-        .filter(|play| play.text != turn.played.text)
+        .filter(|play| !play.is_play_made(&turn.played))
         .cloned();
     let mover = turn.player;
     let num_plies = turn
@@ -843,7 +988,7 @@ fn TurnDetail(
     let played_rank = turn.played.rank.or_else(|| {
         turn.plays
             .iter()
-            .position(|play| play.text == turn.played.text)
+            .position(|play| play.is_play_made(&turn.played))
             .map(|at| at + 1)
     });
     let iterations = turn.best.iterations;
@@ -860,7 +1005,7 @@ fn TurnDetail(
                 .map(|spread| format!("{spread:+}"))
                 .unwrap_or_default()
         } else {
-            play.win.map(|win| format!("{win:.1}%")).unwrap_or_default()
+            play.win.map(|win| format!("{win:.2}%")).unwrap_or_default()
         }
     };
     rsx! {
@@ -870,24 +1015,8 @@ fn TurnDetail(
                     Some(record) => rsx! {
                         if let Some(other) = chosen_play.clone() {
                             MiniBoard { record: record.clone(), event, play: other.text.clone(), made: false }
-                            div { class: "report-board-key muted small",
-                                span { class: "key-other" }
-                                span { class: "mono", " {other.text}" }
-                                if let Some(rank) = other.rank { " (ranked {rank})" }
-                                button {
-                                    class: "link-button",
-                                    r#type: "button",
-                                    title: "Show the play made on the board",
-                                    onclick: move |_| chosen.set(None),
-                                    "Show played"
-                                }
-                            }
                         } else {
-                            MiniBoard { record: record.clone(), event, play: turn.played.text.clone(), made: true }
-                            div { class: "report-board-key muted small",
-                                span { class: "key-played" }
-                                " Played · click a play to see it here"
-                            }
+                            MiniBoard { record: record.clone(), event, play: turn.played.shown_text().to_string(), made: true }
                         }
                     },
                     None if failed => rsx! {
@@ -901,12 +1030,18 @@ fn TurnDetail(
             div { class: "report-turn-info",
                 div { class: "report-moves",
                     span { class: "muted", "Played" }
-                    span { class: "mono strong", "{turn.played.text}" }
-                    span { class: "number", "{turn.played.score} pts" }
+                    span { class: "strong",
+                        PlayText { play: turn.played.clone(), no_score: true }
+                    }
+                    span { class: "number",
+                        if let Some(score) = turn.played.shown_score() { "{score} pts" }
+                    }
                     span { class: "number", "{value(&turn.played)}" }
                     span { class: "muted", "Best" }
                     span { class: "mono strong", "{turn.best.text}" }
-                    span { class: "number", "{turn.best.score} pts" }
+                    span { class: "number",
+                        if let Some(score) = turn.best.shown_score() { "{score} pts" }
+                    }
                     span { class: "number", "{value(&turn.best)}" }
                 }
                 div { class: "report-losses",
@@ -937,9 +1072,11 @@ fn TurnDetail(
                             }
                         }
                         tbody {
-                            for (at, play) in turn.plays.iter().enumerate().filter(|(at, play)| *at < SHOWN_PLAYS || play.text == turn.played.text) {
+                            for (at, play) in turn.plays.iter().enumerate().filter(|(at, play)| *at < SHOWN_PLAYS || play.is_play_made(&turn.played)) {
                                 {
-                                    let is_played = play.text == turn.played.text;
+                                    let is_played = play.is_play_made(&turn.played);
+                                    let phony = play.is_phony() || (is_played && turn.played.is_phony());
+                                    let score = if phony { Some(0) } else { play.shown_score() };
                                     let is_best = play.text == turn.best.text;
                                     let class = match (is_best, is_played) {
                                         (true, true) => "best played",
@@ -964,12 +1101,17 @@ fn TurnDetail(
                                             },
                                             td { class: "number muted", "{play.rank.unwrap_or(at + 1)}" }
                                             td { class: "mono",
-                                                "{play.text}"
+                                                "{play.shown_text()}"
                                                 if is_played {
                                                     span { class: "report-played-tag", "played" }
                                                 }
+                                                if phony {
+                                                    span { class: "report-phony-tag", title: "A phony, challenged off: it scored nothing", "phony" }
+                                                }
                                             }
-                                            td { class: "number", "{play.score}" }
+                                            td { class: "number",
+                                                if let Some(score) = score { "{score}" }
+                                            }
                                             td { class: "number",
                                                 if let Some(equity) = play.equity { "{equity:.1}" }
                                             }
@@ -1109,6 +1251,49 @@ mod tests {
             },
             ..ReportTurn::default()
         }
+    }
+
+    #[test]
+    fn one_list_sorts_every_games_turns_together() {
+        let game = |index: usize, name: &str| GameRef {
+            index,
+            name: name.into(),
+            lexicon: String::new(),
+            tab: None,
+            path: String::new(),
+        };
+        let row = |index: usize, name: &str, event: usize, wpl: f64, grade: &str| {
+            (
+                game(index, name),
+                ReportTurn {
+                    event,
+                    turn: event + 1,
+                    wpl,
+                    grade: grade.into(),
+                    kind: "sim".into(),
+                    ..ReportTurn::default()
+                },
+            )
+        };
+        let mut rows = vec![
+            row(1, "Second", 4, 2.5, "small"),
+            row(0, "First", 6, 9.0, "large"),
+            row(0, "First", 2, 0.0, "none"),
+            row(1, "Second", 0, 0.0, "optimal"),
+        ];
+        let order = |rows: &[(GameRef, ReportTurn)]| -> Vec<(usize, usize)> {
+            rows.iter()
+                .map(|(game, turn)| (game.index, turn.event))
+                .collect()
+        };
+        sort_turns(&mut rows, TurnSort::Order, false);
+        assert_eq!(order(&rows), vec![(0, 2), (0, 6), (1, 0), (1, 4)]);
+        // Most win % lost first, across the games; ties in the run's order.
+        sort_turns(&mut rows, TurnSort::Wpl, true);
+        assert_eq!(order(&rows), vec![(0, 6), (1, 4), (0, 2), (1, 0)]);
+        // Best grade first, a turn not graded last.
+        sort_turns(&mut rows, TurnSort::Grade, false);
+        assert_eq!(order(&rows), vec![(1, 0), (1, 4), (0, 6), (0, 2)]);
     }
 
     #[test]

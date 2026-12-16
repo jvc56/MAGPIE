@@ -2252,8 +2252,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
           : "false");
   if (peg) {
     // Outcomes kept (the default) give each move's draw outcomes and the
-    // checkpoint a resumed solve carries on from. "spread" ranks the plays
-    // by mean spread rather than win%.
+    // checkpoint a resumed solve carries on from. "spread" solves every
+    // endgame for its exact spread, which breaks the plays' ties in win%.
     char *with_peg = get_formatted_string(
         "%s -pegjson true -pegoutcomes %s -pegspread %s -pegtlim %lld",
         settings,

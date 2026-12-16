@@ -166,8 +166,10 @@ pub struct PegParams {
     /// same position).
     #[serde(default)]
     pub resume: bool,
-    /// Rank the plays by mean spread rather than win%: the best play for
-    /// spread, in a game too far gone for win% to tell the plays apart.
+    /// Solve every endgame for its exact spread: the plays still rank by
+    /// win%, their exact mean spreads breaking its ties, as in a game too
+    /// far gone for win% to tell the plays apart. Off, the solve looks only
+    /// for wins.
     #[serde(default)]
     pub spread: bool,
     #[serde(default)]

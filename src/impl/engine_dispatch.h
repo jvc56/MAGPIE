@@ -48,7 +48,8 @@
 //              eventIndex, rack, seconds (0: a complete solve), outcomes
 //              (keep each move's draw outcomes and a checkpoint; default
 //              true), resume (carry on from the last solve's checkpoint),
-//              spread (rank the plays by mean spread; default false);
+//              spread (exact spreads breaking ties in win%; default
+//              false: wins only);
 //              kind "infer": gcg, lexicon, eventIndex (infers the play
 //              before it; needs no rack);
 //              a sim, endgame or peg also takes played ("8D RETAINS", "ex

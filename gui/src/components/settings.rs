@@ -597,7 +597,9 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
                 }
                 section { class: "settings-pane", "aria-label": "{section.name()}",
                     h3 { "{section.name()}" }
-                    p { class: "muted small", "{section.about()}" }
+                    if !section.about().is_empty() {
+                        p { class: "muted small", "{section.about()}" }
+                    }
                     div { class: "settings-grid", {section_settings(state, section)} }
                 }
             }
@@ -1709,7 +1711,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 class: "value-chip",
                 r#type: "button",
                 "aria-pressed": current.peg_ignore_spread,
-                title: if current.peg_ignore_spread { "The solve ranks the plays by win % alone: click to rank them by average spread, for a game too far gone for win % to tell the plays apart" } else { "The solve ranks the plays by their average spread, win % breaking ties: click to rank by win % alone" },
+                title: if current.peg_ignore_spread { "The solve looks only for wins and ranks the plays by win %: click to also solve for exact spreads, which break ties in win %" } else { "The solve ranks the plays by win %, their exact average spreads breaking ties: click to look only for wins, which is faster" },
                 onclick: move |_| {
                     let now = settings.read().peg_ignore_spread;
                     settings.write().peg_ignore_spread = !now;
@@ -2370,7 +2372,7 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             onchange: move |checked| settings.write().sim_finish = checked,
         }
         CheckSetting {
-            label: "Pick the plays by LAMC",
+            label: "Select the plays by LAMC",
             title: "Locally Adaptive Monte Carlo searches for the plays to simulate, beyond the best by static equity",
             checked: current.sim_lamc,
             onchange: move |checked| settings.write().sim_lamc = checked,
@@ -2514,7 +2516,7 @@ fn peg_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
         }
         CheckSetting {
             label: "Ignore spread",
-            title: "Rank the plays by win % alone (on at first). Off, they rank by their average spread, win % breaking ties: the best play for spread, for a game too far gone for win % to tell the plays apart. Its endgames are then solved for exact spreads, so it is slower. Analyze game always ignores spread.",
+            title: "Look only for wins (on at first): the plays rank by win %. Off, every endgame is solved for its exact spread too, and the plays rank by win % with their average spreads breaking ties, as in a game too far gone for win % to tell the plays apart; it is slower. Analyze game always ignores spread.",
             checked: current.peg_ignore_spread,
             onchange: move |checked| settings.write().peg_ignore_spread = checked,
         }

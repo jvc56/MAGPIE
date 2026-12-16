@@ -123,6 +123,11 @@
 #include <string.h>
 #include <time.h>
 
+// The share of a sim's time limit that the steering of its inference may
+// take, when the limit counts the inference (-tliminfer), as autoplay's play
+// chooser gives it of a turn's budget.
+static const double SIM_STEER_BUDGET_FRACTION = 0.25;
+
 enum {
   // The most plays threats generates, however many are asked for: it
   // allocates a move for each up front.
@@ -404,7 +409,8 @@ struct Config {
   bool show_bu;
   // PEG pessimistic opponent model (-pegpess, the default); else rational.
   bool peg_pessimistic;
-  // PEG ranks its plays by mean spread (-pegspread); else by win%.
+  // PEG solves every endgame for its exact spread, which breaks ties in win%
+  // (-pegspread); else it looks only for wins.
   bool peg_rank_spread;
   // Whether -pegncaps, -pegndepth and -pegnstrides were given. They set the
   // nested schedule of both autoplay players (solver_settings) and of the peg
@@ -3345,12 +3351,14 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_PEG_SPREAD:
       usages[0] = "<true/false>";
       examples[0] = "true";
-      text = "PEG ranking. false (the default) ranks the plays by win%, mean "
-             "spread breaking ties. true ranks them by mean spread, win% "
-             "breaking ties: the best play for spread, in a game too far gone "
-             "for win% to tell the plays apart. Its endgames are solved for "
-             "exact spreads (never first-win) and no play is cut early, so it "
-             "is slower.";
+      text = "PEG spread. Either way the plays rank by win%, mean spread "
+             "breaking ties. false (the default) looks only for wins: its "
+             "endgames may be solved first-win, which tells a win from a loss "
+             "but not by how much, so a tie in win% may stay unbroken. true "
+             "solves every endgame for its exact spread (never first-win) and "
+             "cuts no play early, so every play's mean spread is exact and "
+             "breaks its ties exactly, as in a game too far gone for win% to "
+             "tell the plays apart; it is slower.";
       break;
     case ARG_TOKEN_PEG_NESTED:
       usages[0] = "<true/false>";
@@ -5064,6 +5072,13 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
   sim_args->bag_cycle = config->sim_bag_cycle;
   sim_args->time_limit_includes_inference =
       config->sim_time_limit_includes_inference;
+  // A time limit that counts the inference bounds its steering too, which
+  // otherwise takes as long as its rollouts do.
+  if (config->sim_with_inference && config->sim_time_limit_includes_inference &&
+      config->time_limit_seconds > 0) {
+    sim_args->inference_args.steer_time_limit_seconds =
+        config->time_limit_seconds * SIM_STEER_BUDGET_FRACTION;
+  }
   sim_args->use_census_rollout = config->sim_census_rollout;
   config_set_sim_args_lamc(&config->lamc_args, config->sim_lamc, sim_args);
   config_set_sim_args_rlamc(config, &config->sim_rlamc,
@@ -6385,10 +6400,10 @@ void config_fill_peg_args(Config *config, PegArgs *peg_args) {
   // A solve that keeps every candidate in one stage, the complete one or
   // -pegtopk all, searches its endgames -pegplies deep.
   peg_args->exhaustive_plies = config->peg_plies;
-  // Ranked by spread, every endgame is solved for its exact spread, and no
-  // play is cut for its win%.
+  // With spread, every endgame is solved for its exact spread, and no play is
+  // cut for its win%, so every play's mean spread is exact.
   if (config->peg_rank_spread) {
-    peg_args->rank_by_spread = true;
+    peg_args->exact_spread = true;
     peg_args->first_win = false;
     peg_args->first_win_intermediate = false;
     peg_args->early_cutoff = false;

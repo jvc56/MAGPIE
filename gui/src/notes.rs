@@ -89,6 +89,10 @@ impl AppState {
 #[component]
 pub fn NoteBox() -> Element {
     let state = use_context::<AppState>();
+    // Against MAGPIE the panel is a scratch pad, kept with the game.
+    if state.session().is_some() {
+        return rsx! { ScratchPad {} };
+    }
     let Some((index, play)) = state.note_target() else {
         return rsx! {
             div { class: "note-box",
@@ -145,6 +149,32 @@ pub fn NoteBox() -> Element {
                         disabled: !can_edit,
                     }
                 }
+            }
+        }
+    }
+}
+
+/// A game against MAGPIE's scratch pad, in place of the notes: anything
+/// typed (tracking, the unseen tiles worked out, plans), kept with the game
+/// but not in its GCG.
+#[component]
+fn ScratchPad() -> Element {
+    let mut scratch = use_context::<AppState>().scratch;
+    rsx! {
+        div { class: "note-box",
+            label { r#for: "scratch-pad", class: "note-label",
+                span { class: "strong", "Scratch pad" }
+                span { class: "muted", " for this game" }
+            }
+            textarea {
+                id: "scratch-pad",
+                class: "note-text scratch-pad",
+                placeholder: "Anything you want to keep track of in this game",
+                spellcheck: "false",
+                value: "{scratch}",
+                oninput: move |event| scratch.set(event.value()),
+                // Typing here isn't a shortcut or a board key.
+                onkeydown: move |event| event.stop_propagation(),
             }
         }
     }

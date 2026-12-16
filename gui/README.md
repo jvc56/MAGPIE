@@ -45,7 +45,7 @@ panel's left or right edge, a new column), and dropped on a box's tabs it
 joins them, where the line shows; a box dragged by its grip onto another
 box's tabs, or onto the middle of a box of one tab, joins them too. A box
 of one tab shows no tab, only its grip. Each box shows the one of its tabs
-picked last.
+selected last.
 When the window is too narrow for every column beside the board (about 400
 pixels of squares, and for each other column the least its panels need:
 360 for the engine, 260 for the history, 200 for the note), the columns
@@ -224,7 +224,7 @@ the others' are read back from disk as their turns are shown, a sim's best
 MAGPIEdx ▸ Analyze… (desktop) analyzes GCG files, or every GCG in a folder, one
 game at a time, as Analyze game does. Its dialog takes GCG files or a
 folder dropped on its drop zone or chosen from it, a path typed (Enter)
-or chosen with Choose a folder…, or All games open in tabs, which analyzes
+or chosen with Choose a folder…, or All open games, which analyzes
 each tab's game as it is there, saved or not (a game against MAGPIE still
 being played, and a game with no moves, are left out), and lists the players the games name, with
 how many games each is in: Both analyzes both players of each game; a name
@@ -238,7 +238,7 @@ the run, and the history's bar says which turn and game it is at, with Stop
 all games, which ends the whole run; Stop in the Engine panel ends only the
 turn's search.
 The Summary tab follows the run, as one player's report: the run's
-player, or with both players of each game analyzed, the one picked in
+player, or with both players of each game analyzed, the one selected in
 its Player menu (the one with the most games at first). First their
 totals, in a grid under a blue heading band: the mistake index, win % and
 equity lost (adjusted, as in the history) and bingos missed, a row for
@@ -249,24 +249,28 @@ opponent, turns, mistake index, W% and Eq lost in all and per turn, and
 bingos missed; a click on any column's heading sorts by it, and a second
 click reverses it. A click on a game opens it to its turns, each
 with its bag, rack, play, best play (blank when the play was the best),
-grade and what it lost; a turn clicked opens to the board before it with
-the play made in amber, what was lost, and the analysis's best 10 plays
-(and the one made). A play clicked there shows on the board in green
-instead (Show played puts the play made back) and opens its plies (the
-sim's average score and bingo percentage at each), with Open at this
-turn ›, which opens the game there, at its analysis (reading it from its
-file again if its tab was closed, as the board is then). All turns and
-Mistakes only
-(which opens every game with a mistake) pick the turns listed, and
-Collapse all closes every row. Last, their biggest mistakes by win %
-lost, worst first, beside their brilliancies: the 10 optimal sim plays
-that score and leave alone had furthest behind, the most first, marked !
-or !! where they were 10 or 20 points behind, the rest the plays that came
-close (a report from before the gap was kept lists only its
-brilliancies); the ? by the Brilliancies heading says how they are found. Each opens its turn
-in the table.
-The summary is at most about 1200 pixels wide, centred, and its tables
-only as wide as their columns. Copy as text and Copy as CSV copy the
+grade and what it lost, its columns sortable too; a turn clicked opens to
+the board before it with the play made in amber, what was lost, and the
+analysis's best 10 plays (and the one made), win % to a hundredth. A play
+clicked there shows on the board in green instead (clicked again, the play
+made is back) and opens its plies (the sim's average score and bingo
+percentage at each), with Open at this turn ›, which opens the game there,
+at its analysis (reading it from its file again if its tab was closed, as
+the board is then). By game and One list choose between a row a game and
+every game's turns in one table, with a Game column, so a heading's sort
+orders the turns of all of them; All turns and Mistakes only (which opens
+every game with a mistake) select the turns listed, and Collapse all
+closes every row. Under the table, their biggest mistakes by win % lost,
+worst first, and under those their brilliancies: the 10 optimal sim plays
+that score and leave alone had furthest behind, by static equity, the
+most first, marked ! or !! where they were 10 or 20 equity behind, the
+rest the plays that came close (a report from before the gap was kept
+lists only its brilliancies); the ? by the Brilliancies heading says how
+they are found. Each opens its turn in the table. Every play the report
+lists has its score after it, but an exchange or a pass none, and a phony
+challenged off is marked phony and scores 0.
+The summary is at most about 1200 pixels wide, centred, and every part of
+a player's report as wide as the rest. Copy as text and Copy as CSV copy the
 summary, each saying Copied ✓ a moment once it has (as every copy button
 does, with no note); Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
@@ -389,7 +393,9 @@ MAGPIE searches its moves as Analyze game searches a turn (Settings ▸
 Analysis), or with search settings of its own (Settings ▸ Analysis ▸
 Playing against MAGPIE): a sim with the Simulation settings, inferring
 your rack from your last play, with RLAMC late in the game as it says,
-then the pre-endgame and the endgame solved; the Engine panel's MAGPIE tab
+then the pre-endgame and the endgame solved. Its sim's time limit is the
+whole turn's, the inference before it included (a steered inference gets
+at most a quarter of it); the Engine panel's MAGPIE tab
 shows its search, and its Play now stops it early: MAGPIE plays the best
 play it has found so far. MAGPIEdx ▸ Save GCG (Ctrl+S)
 writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
@@ -412,7 +418,7 @@ step the same. In the history a
 play's +5 badge goes on a line of its own, its row growing, when the row
 is too narrow for it; in the plays' tables it stays beside the play, the
 column widening. The challenge rule is the default for
-the lexicon unless one is picked (New game, or Settings ▸ History): double
+the lexicon unless one is selected (New game, or Settings ▸ History): double
 challenge for NWL and TWL, the challenge bonus for the rest; void is the
 other choice. It is the rule of new games, and the only one whose
 challenge costs are offered; a game against MAGPIE keeps its rule, which MAGPIE plays by,
@@ -430,7 +436,10 @@ recorded, and its chip isn't offered. The
 Notes panel, under the unseen tiles, keeps a note on
 the move at the cursor (or the last move) in the game's GCG, saved as it is
 typed. A play and its withdrawal or challenge bonus, two lines in the GCG,
-share one note: the play's, or the next line's when the play has none. With no moves, as for a position opened from a CGP, the History tab
+share one note: the play's, or the next line's when the play has none.
+In a game against MAGPIE the panel is a scratch pad instead, for anything
+you want to keep track of; it stays with the game (and its tab) but not
+in its GCG. With no moves, as for a position opened from a CGP, the History tab
 says so instead. Settings ▸ History has what the history shows: each play's
 score and the running totals (off at first), the racks under the plays
 (off), MAGPIE's racks, while playing it (off: in a game against MAGPIE its
@@ -498,11 +507,12 @@ which made the window slow to answer. The PEG tab
 groups its plays by how deep each is solved, with a heading for each
 depth; its columns sort when their names are chosen, and each play shows
 its wins, ties and losses (and its mean spread, once the solve has one).
-It lists every play the solve has scored, and ranks them by win % alone
-while the status line's Ignore spread chip (Settings ▸ Pre-endgame ▸
-Ignore spread) is on, as at first; off, by mean spread: in a game far from
-close, where every play wins or loses, that finds the play that keeps the
-spread best, solving every draw out in full.
+It lists every play the solve has scored, ranked by win %. While the
+status line's Ignore spread chip (Settings ▸ Pre-endgame ▸ Ignore spread)
+is on, as at first, the solve looks only for wins; off, it solves every
+draw out in full for its exact spread, and the plays' mean spreads break
+their ties in win %: in a game far from close, where every play wins or
+loses, that finds the play that keeps the spread best.
 The status line gives the stage, the depth and the plays solved. Choosing
 a PEG play opens its draws under it, and choosing it again closes them.
 Each draw has the tiles drawn (/ between draws, letters together drawn in
@@ -530,7 +540,7 @@ under it at first, a shade apart, unless set to go plain and unlabelled
 under it), and a shown bonus label stays as it is, in black or white to
 read on it. Ply says which turn after the
 play (1, the reply), and Bingos only counts only the bingos played at
-that ply, not every move. Its settings pick the
+that ply, not every move. Its settings choose the
 ramp's two colors (Settings ▸ Appearance ▸ Colors has them too) and give
 the hottest square's share of the rollouts at that ply. The Infer tab heads its inference with the move inferred as the history
 writes it, "13C FEE · 26" (exch 3 for an exchange), and how many racks
@@ -566,7 +576,7 @@ disc or a tinted tile, in the Blank mark color (dark red at first, as the
 letter is), and for the square or circle, how thick its line is. Colors of your own: the accent, blue at first, of every
 outline, tab, button and link; and each player's color, blue and green at
 first, which fills their tiles in an endgame line or a threat (as a light
-tint), and the tiles of a play not yet made, picked or being placed, for
+tint), and the tiles of a play not yet made, selected or being placed, for
 the player to move; marks who played each tile; and tints the score box of the player
 to move. Each has Default, and Default colors puts them all back. The
 unseen tiles list the letters in order, then the blanks (or the blanks
@@ -641,8 +651,9 @@ over, or during it too, as Settings ▸ Game setup ▸ Show definitions says
 (or never). Escape or a click elsewhere closes it; the row's ⋯ forgets
 the definitions.
 
-MAGPIEdx ▸ Open GCG… takes a GCG file dropped on its drop zone or chosen
-from it, which opens at once, or GCG text, a CGP or a share link pasted
+MAGPIEdx ▸ Open GCG… takes GCG files dropped on its drop zone or chosen
+from it, which open at once (the first as the dialog says, each of the
+others in a new tab), or GCG text, a CGP or a share link pasted
 into the box under it (Enter opens it). MAGPIEdx ▸ Share… makes a link to the
 position shown, or to the whole game, with Copy link beside it, then
 copies the position as a CGP or the game as GCG, or saves the GCG; Open a

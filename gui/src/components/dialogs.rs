@@ -329,7 +329,7 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
                 player.set(None);
                 found.set(state.open_games_choice());
             },
-            if open_count == 1 { "The game open in a tab" } else { "All {open_count} games open in tabs" }
+            "All open games"
         }
         div { class: "or-rule muted small", span {} "or" span {} }
         div { class: "folder-path",
@@ -762,32 +762,49 @@ fn OpenGcgDialog() -> Element {
     });
     let error = gcg_error.read().clone();
     let busy = *state.busy.read();
-    // A file chosen or dropped opens at once.
-    let open_file = move |file: dioxus::html::FileData| async move {
-        let name = file.name();
-        state.log_gcg(
-            "chooser.selection",
-            serde_json::json!({ "name": name, "bytes": file.size() }),
-        );
-        let started = crate::platform::now_ms();
-        match file.read_string().await {
-            Ok(contents) => {
-                state.log_gcg(
-                    "file.read",
-                    serde_json::json!({
-                        "bytes": contents.len(),
-                        "elapsedMs": (crate::platform::now_ms() - started).round(),
-                    }),
-                );
-                let new_tab = state.game_tabs.peek().dialog_new_tab;
-                state.open_gcg_in(contents, name, new_tab);
-            }
-            Err(failure) => {
-                let message = failure.to_string();
-                state.log_gcg("file.error", serde_json::json!({ "message": message }));
-                gcg_error.set(Some(format!("Couldn't read {name}: {message}")));
+    // The files chosen or dropped open at once: the first as the dialog
+    // says, the others each in a new tab.
+    let open_files = move |files: Vec<dioxus::html::FileData>| async move {
+        if files.is_empty() {
+            state.log_gcg("chooser.cancel", serde_json::Value::Null);
+            return;
+        }
+        let mut read = Vec::new();
+        let mut failed = Vec::new();
+        for file in files {
+            let name = file.name();
+            state.log_gcg(
+                "chooser.selection",
+                serde_json::json!({ "name": name, "bytes": file.size() }),
+            );
+            let started = crate::platform::now_ms();
+            match file.read_string().await {
+                Ok(contents) => {
+                    state.log_gcg(
+                        "file.read",
+                        serde_json::json!({
+                            "bytes": contents.len(),
+                            "elapsedMs": (crate::platform::now_ms() - started).round(),
+                        }),
+                    );
+                    read.push((contents, name));
+                }
+                Err(failure) => {
+                    let message = failure.to_string();
+                    state.log_gcg("file.error", serde_json::json!({ "message": message }));
+                    failed.push(format!("Couldn't read {name}: {message}"));
+                }
             }
         }
+        if read.is_empty() {
+            gcg_error.set(Some(failed.join("\n")));
+            return;
+        }
+        if !failed.is_empty() {
+            state.report(failed.join("\n"));
+        }
+        let new_tab = state.game_tabs.peek().dialog_new_tab;
+        state.open_gcgs(read, new_tab);
     };
     // Pasted GCG text (it has lines, or starts as a GCG does) opens as it
     // is; a link, a game's id, a path or a CGP is imported.
@@ -818,22 +835,17 @@ fn OpenGcgDialog() -> Element {
             ondrop: move |event| async move {
                 event.prevent_default();
                 dragging.set(false);
-                if let Some(file) = event.files().into_iter().next() {
-                    open_file(file).await;
-                }
+                open_files(event.files()).await;
             },
             input {
                 class: "visually-hidden",
                 r#type: "file",
+                multiple: true,
                 accept: ".gcg,.cgp,text/plain",
-                "aria-label": "GCG file",
+                "aria-label": "GCG files",
                 disabled: busy,
                 onchange: move |event| async move {
-                    let Some(file) = event.files().into_iter().next() else {
-                        state.log_gcg("chooser.cancel", serde_json::Value::Null);
-                        return;
-                    };
-                    open_file(file).await;
+                    open_files(event.files()).await;
                 },
             }
             svg {
@@ -845,9 +857,9 @@ fn OpenGcgDialog() -> Element {
                 path { d: "M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" }
             }
             span { class: "drop-title",
-                if *dragging.read() { "Drop to open the game" } else { "Drop a GCG file here" }
+                if *dragging.read() { "Drop to open the games" } else { "Drop GCG files here" }
             }
-            span { class: "muted small", "or click to choose one" }
+            span { class: "muted small", "or click to choose them: each game after the first opens in a new tab" }
         }
         div { class: "or-rule muted small", span {} "or" span {} }
         textarea {

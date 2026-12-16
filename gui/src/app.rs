@@ -49,10 +49,11 @@ pub fn App() -> Element {
     use_effect(move || {
         let cursor = *state.cursor.read();
         let play = state.session();
+        let scratch = state.scratch.read().clone();
         let start_owners = state.start_owners.read().clone();
         let saved_path = state.saved_path.read().clone();
         if let Some(record) = state.record.read().as_ref() {
-            crate::persist::save_autosave(record, cursor, play, start_owners, saved_path);
+            crate::persist::save_autosave(record, cursor, play, scratch, start_owners, saved_path);
         }
     });
     // The game tabs, kept for the next run (T5).

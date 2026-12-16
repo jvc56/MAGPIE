@@ -77,7 +77,7 @@ pub struct Played {
 const SCORES_MARK: &str = "|scores=";
 
 /// The slot an analysis of `kind` is kept in: a sim's depends on its
-/// plies, and a pre-endgame solve's on whether it ranks by spread.
+/// plies, and a pre-endgame solve's on whether it solves for exact spreads.
 pub fn slot(kind: AnalysisKind, settings: &Settings) -> String {
     match kind {
         AnalysisKind::Peg if !settings.peg_ignore_spread => "pegspread".into(),

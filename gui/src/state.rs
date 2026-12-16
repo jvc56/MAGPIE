@@ -212,9 +212,7 @@ impl SettingsSection {
     /// A line on what the section's settings are for.
     pub fn about(self) -> &'static str {
         match self {
-            SettingsSection::Appearance => {
-                "How the board, its tiles and colors look, and the panels' text and layout."
-            }
+            SettingsSection::Appearance => "",
             SettingsSection::History => {
                 "What the game's history shows of each move, and the text's size."
             }
@@ -1835,6 +1833,9 @@ pub struct AppState {
     /// The game against MAGPIE, if one is on, and whether MAGPIE is
     /// choosing its move.
     pub play: Signal<Option<crate::play::PlaySession>>,
+    /// The scratch pad of a game against MAGPIE, which the Notes panel
+    /// holds in its place (notes.rs).
+    pub scratch: Signal<String>,
     pub thinking: Signal<bool>,
     /// What MAGPIE's search for its move is doing, while it runs.
     pub magpie_thinking: Signal<Option<crate::play::Thinking>>,
@@ -2027,6 +2028,7 @@ impl AppState {
             auto_started: Signal::new(None),
             choices: Signal::new(Vec::new()),
             play: Signal::new(None),
+            scratch: Signal::new(String::new()),
             thinking: Signal::new(false),
             magpie_thinking: Signal::new(None),
             magpie_search: Signal::new(None),
@@ -2425,6 +2427,7 @@ impl AppState {
                             last.cgp = cgp;
                         }
                         self.play.set(Some(session));
+                        self.scratch.set(saved.scratch);
                         self.set_record(record, saved.cursor);
                         self.after_live_turn();
                         return;
@@ -2542,6 +2545,74 @@ impl AppState {
         let fallback = self.settings.read().lexicon.clone();
         self.gcg_error.set(None);
         self.busy.set(true);
+        spawn_forever(async move {
+            if let Err(error) = self.load_gcg(engine, text, source, fallback, new_tab).await {
+                self.gcg_error.set(Some(error));
+            }
+            self.busy.set(false);
+        });
+    }
+
+    /// Opens several GCG files, `(text, name)`, one after another: the
+    /// first as the Open GCG dialog says (in place or in a new tab), the
+    /// rest each in a new tab. Those that don't open are listed after.
+    pub fn open_gcgs(mut self, files: Vec<(String, String)>, new_tab: bool) {
+        if files.len() == 1 {
+            let (text, source) = files.into_iter().next().unwrap_or_default();
+            self.open_gcg_in(text, source, new_tab);
+            return;
+        }
+        let Some(engine) = self.engine() else {
+            self.gcg_error.set(Some(
+                "The engine isn't ready yet. Try again in a moment.".into(),
+            ));
+            return;
+        };
+        let fallback = self.settings.read().lexicon.clone();
+        self.gcg_error.set(None);
+        self.busy.set(true);
+        spawn_forever(async move {
+            let mut failed = Vec::new();
+            let mut opened = 0;
+            for (text, source) in files {
+                let in_new_tab = new_tab || opened > 0;
+                match self
+                    .load_gcg(
+                        engine.clone(),
+                        text,
+                        source.clone(),
+                        fallback.clone(),
+                        in_new_tab,
+                    )
+                    .await
+                {
+                    Ok(()) => opened += 1,
+                    Err(error) => failed.push(format!("{source}: {error}")),
+                }
+            }
+            self.busy.set(false);
+            if !failed.is_empty() {
+                let list = failed.join("\n");
+                if opened == 0 {
+                    self.gcg_error
+                        .set(Some(format!("Couldn't open these games:\n{list}")));
+                } else {
+                    self.report(format!("Couldn't open these games:\n{list}"));
+                }
+            }
+        });
+    }
+
+    /// Reads a game from its GCG text and shows it, in a new tab or in
+    /// place of the one shown; the error if it doesn't open.
+    async fn load_gcg(
+        mut self,
+        engine: Engine,
+        text: String,
+        source: String,
+        fallback: String,
+        new_tab: bool,
+    ) -> Result<(), String> {
         let started = crate::platform::now_ms();
         self.log_gcg(
             "load.start",
@@ -2552,7 +2623,7 @@ impl AppState {
             }),
         );
         let elapsed = move || (crate::platform::now_ms() - started).round();
-        spawn_forever(async move {
+        {
             let header = engine.gcg_header(&text, &fallback).await;
             let stage = match &header {
                 Ok(header) => {
@@ -2595,6 +2666,7 @@ impl AppState {
                     }
                     self.load_report_grades();
                     self.dialog.set(None);
+                    Ok(())
                 }
                 Err(error) => {
                     self.log_gcg(
@@ -2605,11 +2677,10 @@ impl AppState {
                             "elapsedMs": elapsed(),
                         }),
                     );
-                    self.gcg_error.set(Some(error.to_string()));
+                    Err(error.to_string())
                 }
             }
-            self.busy.set(false);
-        });
+        }
     }
 
     /// Lists the best moves by static equity, as many as Plays says.
