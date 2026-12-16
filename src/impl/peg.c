@@ -5394,16 +5394,16 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
       // and a deadline stops it partway. The previous stage's leader stays
       // first, and a protected straggler peg_select_survivors appended after
       // the top-K cut comes next rather than last, so a tight time budget
-      // drops neither before the others. The stage is kept only if it scored
-      // the leader (see below).
+      // drops neither before the others. Once a halving stage has ranked the
+      // set, a stage is kept only if it scored the leader (see below).
       const Move stage_leader = ranked[0].move;
       peg_force_protected_to_front(ranked + 1, eval_count - 1, protect_moves,
                                    n_protect);
       // Candidates that don't advance past this stage reached only
       // prev_fidelity (their last scoring). Record them before they fall out of
       // `ranked`. Saved n_graded so the capture can be undone if the stage ends
-      // up contributing nothing (fewer than 2 candidates finished, or not the
-      // leader).
+      // up contributing nothing (fewer than 2 candidates finished, or not a
+      // leader that had to finish).
       const int n_graded_before_stage = n_graded;
       peg_graded_append(graded, graded_fidelity, &n_graded, ranked, eval_count,
                         live_count, prev_fidelity);
@@ -5610,18 +5610,21 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
       // still running, after others have finished. Ranking those without it
       // would drop the play every shallower stage preferred, for want of time
       // rather than on its merits. A cut candidate counts as scored: it was
-      // proved worse than the best.
+      // proved worse than the best. Only a leader some halving stage ranked
+      // (prev_fidelity > 0) is held to this: the greedy seed's leader is a
+      // weaker choice than the best of the candidates this stage finished.
+      const bool leader_required = prev_fidelity > 0;
       bool leader_scored = false;
       for (int cand_idx = 0; cand_idx < done_count && !leader_scored;
            cand_idx++) {
         leader_scored = compare_moves_without_equity(&ranked[cand_idx].move,
                                                      &stage_leader, true) == -1;
       }
-      // Too few finished, or not the leader: nothing to compare at this depth,
-      // so discard the partial work and undo this stage's drop capture,
-      // leaving every candidate at its previous depth (as if the stage never
-      // ran).
-      if (done_count < min_stage_count || !leader_scored) {
+      // Too few finished, or not a leader that had to finish: nothing to
+      // compare at this depth, so discard the partial work and undo this
+      // stage's drop capture, leaving every candidate at its previous depth (as
+      // if the stage never ran).
+      if (done_count < min_stage_count || (leader_required && !leader_scored)) {
         n_graded = n_graded_before_stage;
         free(restaged);
         // Frees memory this stage still owns: stage_outcomes[0, done_count)

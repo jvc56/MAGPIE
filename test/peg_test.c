@@ -1172,9 +1172,8 @@ static void peg_test_cut_stage_at_rank(int stage_idx, int cand_rank,
   }
 }
 
-// A halving stage cut short is kept only if it scored the previous stage's
-// leader, so a play every shallower stage preferred never drops out of the
-// choice for want of time. Two protected stragglers on this 1-in-bag board,
+// A halving stage scores the previous stage's leader first and protected
+// stragglers right after it. Two protected stragglers on this 1-in-bag board,
 // on one thread, give the first halving stage five candidates; cut after it
 // has scored two, it must have scored the leader and one protected play, and
 // keep both. (Had it scored the protected plays first, it would have kept
