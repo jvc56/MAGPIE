@@ -1028,6 +1028,38 @@ pub enum Publish {
     Save,
 }
 
+/// How much of a sim's plies the results image shows under each play.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlyInfo {
+    #[default]
+    None,
+    /// Each ply's mean score.
+    Scores,
+    /// Each ply's mean score and bingo chance.
+    ScoresAndBingos,
+}
+
+impl PlyInfo {
+    pub const ALL: [PlyInfo; 3] = [PlyInfo::None, PlyInfo::Scores, PlyInfo::ScoresAndBingos];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            PlyInfo::None => "none",
+            PlyInfo::Scores => "scores",
+            PlyInfo::ScoresAndBingos => "bingos",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PlyInfo::None => "None",
+            PlyInfo::Scores => "Mean scores",
+            PlyInfo::ScoresAndBingos => "Mean scores and bingo %",
+        }
+    }
+}
+
 /// Annotation mode (desktop): the files it writes each time the game
 /// changes, as WatchGCG writes them, the engine's analysis, and a picture
 /// of the board. An output's path is in `folder` unless it is absolute; an
@@ -1071,6 +1103,16 @@ pub struct AnnotationSettings {
     /// board's in the app.
     pub image_own_look: bool,
     pub image_look: crate::appearance::BoardLook,
+    /// The results image's file, a PNG or (named `.jpg`) a JPEG, of the
+    /// Engine tab shown: Moves, Sim or Solve; none when empty. Its width in
+    /// pixels, how many plays it lists, how much of a sim's plies it
+    /// shows, and whether it has the endgame's lines or the pre-endgame's
+    /// draws (platform/results_image.rs).
+    pub results_image: String,
+    pub results_width: u32,
+    pub results_plays: u32,
+    pub results_plies: PlyInfo,
+    pub results_lines: bool,
     /// The format each file is written in, by `OutputFile::key`, where it
     /// isn't the default (output_format.rs).
     pub formats: std::collections::BTreeMap<String, String>,
@@ -1103,6 +1145,11 @@ impl Default for AnnotationSettings {
             image_size: 1000,
             image_own_look: false,
             image_look: crate::appearance::BoardLook::default(),
+            results_image: "results.png".into(),
+            results_width: 1000,
+            results_plays: 5,
+            results_plies: PlyInfo::None,
+            results_lines: true,
             formats: std::collections::BTreeMap::new(),
             analysis_columns: std::collections::BTreeMap::new(),
         }
@@ -1429,7 +1476,7 @@ pub const PANEL_TEXT_SIZES: (u32, u32) = (70, 250);
 /// their panel).
 pub const UNSEEN_TEXT_SIZES: [u32; 12] = [70, 80, 90, 100, 120, 140, 160, 180, 200, 240, 280, 320];
 /// The thicknesses a blank's inset square or circle can have, in percent.
-pub const BLANK_MARK_WIDTHS: [u32; 7] = [50, 100, 150, 200, 250, 300, 400];
+pub const BLANK_MARK_WIDTHS: [u32; 7] = [25, 50, 75, 100, 125, 150, 200];
 /// The sizes the tiles' letters can be, in percent.
 pub const TILE_TEXT_SIZES: [u32; 13] =
     [70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 200];

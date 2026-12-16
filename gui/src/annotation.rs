@@ -4,13 +4,17 @@
 //! WatchGCG keep working, and a picture of the board. The game is the one
 //! in the app as each move is committed, or as it was last saved. Every
 //! few seconds it writes what the app's engine is working on, its sim,
-//! pre-endgame or endgame, to the analysis file.
+//! pre-endgame or endgame, to the analysis file, and a picture of the
+//! Engine tab shown's results to the results image.
 
 use crate::appearance::BoardLook;
+use crate::components::peg_outcomes::{group_outcomes, line_moves, sort_outcomes, GroupedOutcome};
 use crate::output_format::{render, render_cell, AnalysisOutput, OutputFile};
 use crate::platform::annotate;
-use crate::platform::BoardPicture;
-use crate::state::{AnalysisKind, AnnotationSettings, AppState, Choice, Publish, SimStatus, Theme};
+use crate::platform::{BoardPicture, ResultsDetail, ResultsPicture, ResultsRow};
+use crate::state::{
+    AnalysisKind, AnnotationSettings, AppState, Choice, PlyInfo, Publish, SimStatus, Theme,
+};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -20,6 +24,10 @@ use magpie_client::types::GameRecord;
 const WATCH_MS: u64 = 500;
 /// How many of the engine's plays the analysis file lists.
 const ANALYSIS_ROWS: usize = 10;
+/// The most plays the results image lists, and the most draws of the
+/// pre-endgame's best play it shows.
+const MOST_RESULTS_PLAYS: u32 = 20;
+const RESULTS_DRAWS: usize = 6;
 
 /// Where annotation mode stands.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -52,6 +60,7 @@ impl AppState {
         spawn_forever(async move {
             let mut last_written: Option<Written> = None;
             let mut last_analysis: Option<(String, String)> = None;
+            let mut last_results: Option<(String, u32, Option<ResultsPicture>)> = None;
             let mut next_analysis = 0.0;
             loop {
                 {
@@ -84,6 +93,24 @@ impl AppState {
                                 let mut status = self.annotation.write();
                                 status.failed = true;
                                 status.message = error;
+                            }
+                        }
+                    }
+                    if !settings.results_image.trim().is_empty() {
+                        let picture = self.engine_results_picture(&settings).await;
+                        let key = (
+                            settings.results_image.clone(),
+                            settings.results_width,
+                            picture,
+                        );
+                        if last_results.as_ref() != Some(&key) {
+                            match annotate::write_results(&settings, key.2.as_ref()) {
+                                Ok(()) => last_results = Some(key),
+                                Err(error) => {
+                                    let mut status = self.annotation.write();
+                                    status.failed = true;
+                                    status.message = error;
+                                }
                             }
                         }
                     }
@@ -141,12 +168,7 @@ impl AppState {
             settings.image_look.clone()
         } else {
             let app = self.settings.peek().clone();
-            let light = match app.theme {
-                Theme::Light => true,
-                Theme::Dark => false,
-                Theme::System => prefers_light().await,
-            };
-            BoardLook::of(&app, light)
+            BoardLook::of(&app, self.app_light().await)
         };
         Some(BoardPicture {
             last: crate::components::board::last_move_squares(previous.as_ref(), &position),
@@ -188,6 +210,71 @@ impl AppState {
                 status.message = error;
             }
         }
+    }
+
+    /// Whether the app shows its light theme.
+    async fn app_light(&self) -> bool {
+        let theme = self.settings.peek().theme;
+        match theme {
+            Theme::Light => true,
+            Theme::Dark => false,
+            Theme::System => prefers_light().await,
+        }
+    }
+
+    /// The results image's picture of the Engine tab shown (Moves,
+    /// Threats, Sim or Solve), in the board image's theme; `None` with
+    /// nothing to show, or with the scores edited, whose results aren't
+    /// the game's.
+    async fn engine_results_picture(
+        &self,
+        settings: &AnnotationSettings,
+    ) -> Option<ResultsPicture> {
+        if self.edited_scores().is_some() {
+            return None;
+        }
+        let tab = *self.analysis_tab.peek();
+        let running = *self.running_tab.peek() == Some(tab);
+        let choices = self.choices.peek().clone();
+        let status = self.sim.peek().clone();
+        // The pre-endgame's best play's draws, with its lines.
+        let draws = if tab == EngineTab::Solve
+            && status.kind == AnalysisKind::Peg
+            && settings.results_lines
+        {
+            match (
+                choices.iter().find(|choice| choice.rank == Some(1)),
+                self.engine.peek().clone(),
+            ) {
+                (Some(best), Some(engine)) => engine
+                    .peg_outcomes(&best.mv.text)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|outcomes| {
+                        let mut grouped = group_outcomes(&outcomes.rows);
+                        sort_outcomes(&mut grouped);
+                        grouped
+                    }),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let light = if settings.image_own_look {
+            settings.image_look.light
+        } else {
+            self.app_light().await
+        };
+        results_picture(
+            tab,
+            &choices,
+            &status,
+            running,
+            settings,
+            draws.as_deref(),
+            light,
+        )
     }
 
     /// What the engine is working on, as the analysis file shows it: the
@@ -353,6 +440,230 @@ pub fn analysis_text(
     lines.join("\n")
 }
 
+/// The results image's picture of an Engine tab: its title, then its best
+/// plays (as many as the settings say), each with the details the
+/// settings ask for: a sim's plies, an endgame play's line, and the
+/// pre-endgame's best play's `draws`. `None` for a tab with no plays, or
+/// one it doesn't picture (Infer).
+pub fn results_picture(
+    tab: EngineTab,
+    choices: &[Choice],
+    status: &SimStatus,
+    running: bool,
+    settings: &AnnotationSettings,
+    draws: Option<&[GroupedOutcome]>,
+    light: bool,
+) -> Option<ResultsPicture> {
+    let count = settings.results_plays.clamp(1, MOST_RESULTS_PLAYS) as usize;
+    let ranked: Vec<&Choice> = choices
+        .iter()
+        .filter(|choice| choice.rank.is_some())
+        .take(count)
+        .collect();
+    if ranked.is_empty() {
+        return None;
+    }
+    let kind = match tab {
+        EngineTab::Moves | EngineTab::Threats => None,
+        EngineTab::Sim | EngineTab::Solve => Some(status.kind),
+        EngineTab::Infer => return None,
+    };
+    let state = if running { " · running" } else { "" };
+    let plies = ranked
+        .iter()
+        .map(|choice| choice.plies.len())
+        .max()
+        .unwrap_or(0);
+    let title = match kind {
+        None if tab == EngineTab::Threats => "Threats".to_string(),
+        None => "Moves".to_string(),
+        Some(AnalysisKind::Sim) => format!(
+            "Sim · {plies} {} · {} iterations{state}",
+            if plies == 1 { "ply" } else { "plies" },
+            status.iterations
+        ),
+        Some(AnalysisKind::Peg) => format!("Pre-endgame · depth {}{state}", status.depth),
+        Some(AnalysisKind::Endgame) => format!(
+            "Endgame · depth {}{}{state}",
+            status.depth,
+            if status.searched_out {
+                ", searched out"
+            } else {
+                ""
+            }
+        ),
+        Some(AnalysisKind::Infer) => return None,
+    };
+    let heads: &[(&str, bool)] = match kind {
+        None => &[
+            ("#", true),
+            ("Play", false),
+            ("Leave", false),
+            ("Score", true),
+            ("Equity", true),
+        ],
+        Some(AnalysisKind::Sim) => &[
+            ("#", true),
+            ("Play", false),
+            ("Leave", false),
+            ("Score", true),
+            ("Win %", true),
+            ("Equity", true),
+            ("Iterations", true),
+        ],
+        Some(AnalysisKind::Peg) => &[
+            ("#", true),
+            ("Play", false),
+            ("Score", true),
+            ("Win %", true),
+            ("W–T–L", true),
+            ("Spread", true),
+        ],
+        _ => &[
+            ("#", true),
+            ("Play", false),
+            ("Score", true),
+            ("Spread", true),
+        ],
+    };
+    let or_dash = |value: Option<String>| value.unwrap_or_else(|| "—".into());
+    let rows = ranked
+        .iter()
+        .map(|choice| {
+            let rank = choice.rank.unwrap_or(0).to_string();
+            let play = choice.mv.text.clone();
+            let score = choice.mv.score.to_string();
+            let win = or_dash(choice.win_pct.map(|win| format!("{win:.1}")));
+            let cells = match kind {
+                None => vec![
+                    rank,
+                    play,
+                    choice.mv.leave.clone(),
+                    score,
+                    format!("{:.1}", choice.mv.equity),
+                ],
+                Some(AnalysisKind::Sim) => vec![
+                    rank,
+                    play,
+                    choice.mv.leave.clone(),
+                    score,
+                    win,
+                    or_dash(choice.sim_equity.map(|equity| format!("{equity:+.1}"))),
+                    choice.rollouts.to_string(),
+                ],
+                Some(AnalysisKind::Peg) => {
+                    let peg = choice.peg.as_ref();
+                    vec![
+                        rank,
+                        play,
+                        score,
+                        win,
+                        or_dash(
+                            peg.map(|peg| peg.record.clone())
+                                .filter(|record| !record.is_empty()),
+                        ),
+                        or_dash(
+                            peg.and_then(|peg| peg.spread)
+                                .map(|spread| format!("{spread:+.1}")),
+                        ),
+                    ]
+                }
+                _ => vec![
+                    rank,
+                    play,
+                    score,
+                    or_dash(
+                        choice
+                            .endgame
+                            .as_ref()
+                            .map(|endgame| format!("{:+}", endgame.value)),
+                    ),
+                ],
+            };
+            let mut details = Vec::new();
+            if kind == Some(AnalysisKind::Sim) && !choice.plies.is_empty() {
+                if settings.results_plies != PlyInfo::None {
+                    details.push(ResultsDetail {
+                        label: "Score".into(),
+                        cells: choice
+                            .plies
+                            .iter()
+                            .enumerate()
+                            .map(|(ply, stat)| format!("P{} {:.1}", ply + 1, stat.score))
+                            .collect(),
+                        grid: true,
+                    });
+                }
+                if settings.results_plies == PlyInfo::ScoresAndBingos {
+                    details.push(ResultsDetail {
+                        label: "Bingo".into(),
+                        cells: choice
+                            .plies
+                            .iter()
+                            .enumerate()
+                            .map(|(ply, stat)| format!("P{} {:.1}%", ply + 1, stat.bingo))
+                            .collect(),
+                        grid: true,
+                    });
+                }
+            }
+            if settings.results_lines {
+                if let Some(endgame) = &choice.endgame {
+                    // The line after the play.
+                    let moves: Vec<String> = endgame
+                        .line
+                        .iter()
+                        .skip(usize::from(
+                            endgame
+                                .line
+                                .first()
+                                .is_some_and(|step| step.mv.text == choice.mv.text),
+                        ))
+                        .map(|step| step.mv.text.clone())
+                        .collect();
+                    if !moves.is_empty() {
+                        details.push(ResultsDetail {
+                            label: "Line".into(),
+                            cells: moves,
+                            grid: false,
+                        });
+                    }
+                }
+                if choice.rank == Some(1) {
+                    let total: i64 =
+                        draws.map_or(0, |draws| draws.iter().map(|draw| draw.weight).sum());
+                    for draw in draws.unwrap_or_default().iter().take(RESULTS_DRAWS) {
+                        let sequence = if draw.sequence.is_empty() {
+                            "—"
+                        } else {
+                            draw.sequence.as_str()
+                        };
+                        details.push(ResultsDetail {
+                            label: format!(
+                                "{sequence}  {:+}  {:.0}%",
+                                draw.margin,
+                                100.0 * draw.weight as f64 / total.max(1) as f64
+                            ),
+                            cells: line_moves(&draw.pv),
+                            grid: false,
+                        });
+                    }
+                }
+            }
+            ResultsRow { cells, details }
+        })
+        .collect();
+    Some(ResultsPicture {
+        title,
+        columns: heads
+            .iter()
+            .map(|(head, numeric)| (head.to_string(), *numeric))
+            .collect(),
+        rows,
+        light,
+    })
+}
+
 /// Whether the system asks for the light theme, as the page sees it.
 async fn prefers_light() -> bool {
     let mut eval =
@@ -403,6 +714,129 @@ mod tests {
             endgame: None,
             peg: None,
         }
+    }
+
+    #[test]
+    fn the_results_picture_has_the_plays_and_the_details_asked_for() {
+        let mut choices = vec![
+            sim_play("8H SNOWKED", 90, 75.94, 46.6, 1),
+            sim_play("8E WONK", 22, 60.9, 4.0, 2),
+            sim_play("8E WONKS", 24, 50.0, 2.0, 3),
+        ];
+        choices[0].plies = vec![
+            magpie_client::types::PlyStat {
+                score: 31.04,
+                bingo: 12.5,
+                score_error: 0.0,
+                bingo_error: 0.0,
+            },
+            magpie_client::types::PlyStat {
+                score: 28.4,
+                bingo: 20.0,
+                score_error: 0.0,
+                bingo_error: 0.0,
+            },
+        ];
+        let status = SimStatus {
+            kind: AnalysisKind::Sim,
+            iterations: 4000,
+            ..SimStatus::default()
+        };
+        let mut settings = AnnotationSettings {
+            results_plays: 2,
+            ..AnnotationSettings::default()
+        };
+        let picture = results_picture(
+            EngineTab::Sim,
+            &choices,
+            &status,
+            false,
+            &settings,
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(picture.title, "Sim · 2 plies · 4000 iterations");
+        assert_eq!(picture.rows.len(), 2);
+        assert_eq!(picture.rows[0].cells[1], "8H SNOWKED");
+        assert_eq!(picture.rows[0].cells[4], "75.9");
+        assert!(picture.rows[0].details.is_empty());
+        settings.results_plies = PlyInfo::ScoresAndBingos;
+        let picture = results_picture(
+            EngineTab::Sim,
+            &choices,
+            &status,
+            true,
+            &settings,
+            None,
+            false,
+        )
+        .unwrap();
+        assert!(picture.title.ends_with("running"));
+        assert_eq!(picture.rows[0].details.len(), 2);
+        assert_eq!(picture.rows[0].details[0].cells, ["P1 31.0", "P2 28.4"]);
+        assert_eq!(picture.rows[0].details[1].cells, ["P1 12.5%", "P2 20.0%"]);
+        // The Moves tab: static equity; Infer: none.
+        let moves = results_picture(
+            EngineTab::Moves,
+            &choices,
+            &status,
+            false,
+            &settings,
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(moves.title, "Moves");
+        assert_eq!(moves.rows[0].cells[4], "46.6");
+        assert!(moves.rows[0].details.is_empty());
+        assert!(results_picture(
+            EngineTab::Infer,
+            &choices,
+            &status,
+            false,
+            &settings,
+            None,
+            false
+        )
+        .is_none());
+        // The pre-endgame's best play's draws, with lines asked for.
+        let peg = SimStatus {
+            kind: AnalysisKind::Peg,
+            depth: 3,
+            ..SimStatus::default()
+        };
+        let draws = [GroupedOutcome {
+            sequence: "E/S".into(),
+            margin: 12,
+            weight: 3,
+            pv: "8A WE → pass".into(),
+        }];
+        let picture = results_picture(
+            EngineTab::Solve,
+            &choices,
+            &peg,
+            false,
+            &settings,
+            Some(&draws),
+            false,
+        )
+        .unwrap();
+        assert_eq!(picture.title, "Pre-endgame · depth 3");
+        assert_eq!(picture.rows[0].details[0].label, "E/S  +12  100%");
+        assert_eq!(picture.rows[0].details[0].cells, ["8A WE", "pass"]);
+        settings.results_lines = false;
+        let picture = results_picture(
+            EngineTab::Solve,
+            &choices,
+            &peg,
+            false,
+            &settings,
+            Some(&draws),
+            false,
+        )
+        .unwrap();
+        assert!(picture.rows[0].details.is_empty());
     }
 
     #[test]

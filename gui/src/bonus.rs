@@ -161,6 +161,22 @@ fn with_total_moved(line: &str, delta: i64) -> String {
     format!("{}{}", &trimmed[..start], total + delta)
 }
 
+/// `gcg` without its last event, and the notes on it.
+pub fn without_last_event(gcg: &str) -> Option<String> {
+    let mut lines: Vec<&str> = gcg.lines().collect();
+    let last = lines.iter().rposition(|line| line.starts_with('>'))?;
+    let mut end = last + 1;
+    while lines.get(end).is_some_and(|line| line.starts_with("#note")) {
+        end += 1;
+    }
+    lines.drain(last..end);
+    let mut text = lines.join("\n");
+    if gcg.ends_with('\n') {
+        text.push('\n');
+    }
+    Some(text)
+}
+
 /// The nickname an event line is recorded under.
 fn nickname_of(line: &str) -> Option<&str> {
     line.strip_prefix('>')?.split(':').next()
@@ -411,7 +427,7 @@ impl AppState {
     /// Marks the turn after the play at `index` as lost to challenging it
     /// (double challenge), or unmarks it. A pass by the other player right
     /// after the play is marked in its note; with the play last in the game,
-    /// marking it records that pass. The turn shown stays the same.
+    /// marking it records that pass, and unmarking it takes the pass away.
     pub fn set_lost_turn(self, index: usize, lost: bool) {
         self.set_lost_turn_confirmed(index, lost, false);
     }
@@ -428,6 +444,38 @@ impl AppState {
             return;
         };
         let events = record.events();
+        // A lost turn the game ends on so far is taken back whole: without
+        // its mark it would be a pass nobody made.
+        if let Some(pass) = answering_pass(&events, index).filter(|pass| {
+            !lost && !record.ended && pass + 1 == events.len() && is_lost_turn(record.note(*pass))
+        }) {
+            let Some(gcg) = without_last_event(&record.gcg) else {
+                return;
+            };
+            let rack = events[pass].rack.clone();
+            self.stop_analysis();
+            self.busy.set(true);
+            spawn_forever(async move {
+                match engine
+                    .import_gcg(&gcg, &record.lexicon, Some(&record.lexicon))
+                    .await
+                {
+                    Ok(updated) => {
+                        let end = updated.event_count();
+                        self.set_record(updated, end);
+                        // The challenger's rack stays, for the turn they play.
+                        if self.rack.read().is_empty() && !rack.is_empty() {
+                            self.rack.set(rack);
+                        }
+                    }
+                    Err(error) => {
+                        self.report(format!("The lost turn couldn't be taken back: {error}"))
+                    }
+                }
+                self.busy.set(false);
+            });
+            return;
+        }
         let action = if let Some(pass) = answering_pass(&events, index) {
             let note = with_lost_turn(record.note(pass), lost);
             if note == record.note(pass) {
@@ -461,7 +509,7 @@ impl AppState {
                     .and_then(|position| record.players.get(position.on_turn).cloned())
                     .unwrap_or_else(|| "the challenger".into());
                 self.report(format!(
-                    "Type {challenger}'s rack for the turn after the play first: their lost turn is a pass, which needs it."
+                    "{challenger} needs a nonempty rack for a challenge turn loss"
                 ));
                 return;
             }
@@ -623,9 +671,9 @@ pub fn BonusSteps(
 }
 
 /// A play's challenges, opened by right-clicking it: its challenge bonus
-/// to `player` (`BonusSteps`, when `step` is more than 0) and a switch for
-/// `challenger`'s lost turn, whatever the game's rule (off, with why, when
-/// `lost` is `None`), in a popover at the pointer (`x`, `y`) that stays open while they
+/// to `player` (`BonusSteps`, when `step` is more than 0) and an action that
+/// marks `challenger`'s lost turn, or takes it back (none when `lost` is
+/// `None`), in a popover at the pointer (`x`, `y`) that stays open while they
 /// change. A click elsewhere or Esc closes it.
 #[component]
 pub fn ChallengePopover(
@@ -675,21 +723,16 @@ pub fn ChallengePopover(
                 }
             }
             if let Some(lost) = lost {
-                div { class: "challenge-popover-row",
-                    span { "{challenger} lost a turn" }
-                    button {
-                        class: "toggle-switch",
-                        r#type: "button",
-                        role: "switch",
-                        "aria-checked": lost,
-                        "aria-label": "{challenger} lost a turn",
-                        title: "The challenger lost their turn: a pass after the play, noted {LOST_TURN}",
-                        disabled,
-                        onclick: move |_| onlost.call(!lost),
-                        span { class: "switch-track",
-                            span { class: "switch-knob" }
-                        }
-                    }
+                button {
+                    class: if lost { "challenge-action undo" } else { "challenge-action" },
+                    r#type: "button",
+                    title: if lost { "Take the lost turn back".to_string() } else { format!("The challenger lost their turn: a pass after the play, noted {LOST_TURN}") },
+                    disabled,
+                    onclick: move |_| {
+                        onlost.call(!lost);
+                        onclose.call(());
+                    },
+                    if lost { "↺ {challenger} didn't lose a turn" } else { "✗ {challenger} lost a turn" }
                 }
             }
         }
@@ -725,9 +768,9 @@ pub fn BonusAddChip(
     }
 }
 
-/// A play's lost-turn chip: under double challenge off, a faint chip
-/// that marks the next turn as lost to challenging the play; on (any
-/// rule), a chip that unmarks it. Clicks on it don't reach the cell beneath.
+/// A lost-turn chip: off, a faint chip on the turn to play that marks it
+/// lost to challenging the play before it; on, on the challenger's pass,
+/// a chip that takes the lost turn back. Clicks on it don't reach the cell beneath.
 #[component]
 pub fn LostTurnChip(
     lost: bool,
@@ -744,12 +787,10 @@ pub fn LostTurnChip(
         (false, true) => "bonus-add lost-turn shown",
         (false, false) => "bonus-add lost-turn",
     };
-    let title = if on_pass {
-        "Lost this turn challenging the play before it, which stood (double challenge): click to unmark it"
-    } else if lost {
-        "The other player challenged this play and lost their turn (double challenge): click to unmark it"
+    let title = if on_pass || lost {
+        "Lost this turn challenging the play before it, which stood (double challenge): click to take it back"
     } else {
-        "The other player challenged this play and it stood: they lose their turn (double challenge)"
+        "Challenged the play before this turn, and it stood: this turn is lost (double challenge)"
     };
     rsx! {
         button {
@@ -774,6 +815,16 @@ pub fn LostTurnChip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_event_goes_with_its_notes() {
+        let gcg = "#player1 a A\n#player2 b B\n>a: AEINRST 8D RETAINS +66 66\n>b: DEIOSTU - +0 0\n#note #unsuccessful-challenge\n";
+        assert_eq!(
+            without_last_event(gcg).unwrap(),
+            "#player1 a A\n#player2 b B\n>a: AEINRST 8D RETAINS +66 66\n"
+        );
+        assert_eq!(without_last_event("#player1 a A\n"), None);
+    }
 
     #[test]
     fn a_lost_turn_is_a_mark_in_the_note() {

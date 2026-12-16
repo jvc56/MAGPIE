@@ -398,15 +398,16 @@ vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
 while the game has moves not yet saved. In the History
 tab, right-clicking a play opens what its challenge cost under the
 game's rule: Bonus to the player, − +5 +, under a bonus rule, and under
-double challenge a switch for the other player's lost turn, on any play
-of tiles: the lost turn is a pass right after the play, so on a play with
+double challenge an action that records the other player's lost turn,
+or takes it back, on any play of tiles: the lost turn is a pass right after the play, so on a play with
 moves after it (and no pass answering it) it asks first, and those moves
 come off the game. The pass takes the challenger's rack for that turn, as
 recorded or typed there. It stays open while they change; a click
 elsewhere or Esc closes it. Pointing at the turn shown (a play already
 selected, so that a click meant to go to a turn adds nothing) shows the
 rule's chip: +5 under a bonus rule, which adds one bonus, and under double
-challenge ✗ turn, on the last play made only; − and + on the turn shown
+challenge ✗ turn, on the turn to play after the last play made, the turn
+that is lost; − and + on the turn shown
 step the same. In the history a
 play's +5 badge goes on a line of its own, its row growing, when the row
 is too narrow for it; in the plays' tables it stays beside the play, the
@@ -419,8 +420,11 @@ and has neither. The bonus's size is a setting of its own; a bonus of 0
 leaves plays without one. A turn lost to challenging a play is a pass with
 Macondo's `#note #unsuccessful-challenge` in the GCG (after the play's
 `(challenge)` line when it has a bonus too), shown in the history
-in the challenger's column as a red ✗ turn, which unmarks it; recording it takes the rack typed for that turn (or the
-one recorded there), so type the rack before recording the lost turn. A play that
+in the challenger's column as a red ✗ turn, which takes it back: a lost
+turn the game ends on so far goes whole, its pass with it (its rack kept
+for the turn to play), while one with moves after it stays a pass.
+Recording it takes the rack typed for that turn (or the one recorded
+there), so type the rack before recording the lost turn. A play that
 goes out ends the game, so challenging it costs no turn: no pass is
 recorded, and its chip isn't offered. The
 Notes panel, under the unseen tiles, keeps a note on
@@ -590,7 +594,14 @@ the sim, pre-endgame or endgame running, else of the one shown, in
 columns whose formats Settings ▸ Annotation ▸ Analysis sets for each of
 the three: a heading, rank, play, score, win %, equity, iterations, record,
 spread, value and the endgame's line, each written from fields in braces,
-and left out when its format is empty. The Lexicons window
+and left out when its format is empty. As often, the results image
+(results.png at first, in the board image's theme) pictures the Engine
+tab shown, Moves, Threats, Sim or Solve: its best plays as a table, as
+many as Settings ▸ Annotation ▸ Results image says (5 at first), with a
+sim's mean score, or score and bingo %, at each ply under each play if
+asked, and the endgame plays' lines and the pre-endgame's best play's
+draws unless turned off; with nothing to show (or the scores edited) it
+is a blank strip. The Lexicons window
 lists the lexica by language, the newest editions first and the older ones
 after them. The round button by a downloaded lexicon's name chooses the
 default lexicon, the one new games use, and games and positions

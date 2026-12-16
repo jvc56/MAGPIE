@@ -1705,7 +1705,7 @@ fn InferenceView(inference: Inference) -> Element {
             }
             if inference.racks == 0 {
                 p { class: "muted small",
-                    "No rack fits: the play was far from the best with every rack it could have come from."
+                    "No racks found: the play was too far from the best options for every rack it could have been played from."
                 }
             } else {
                 div { class: "muted small", "{racks} racks found" }

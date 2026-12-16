@@ -11,6 +11,8 @@ mod desktop;
 pub mod installer;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lexicon_files;
+#[cfg(not(target_arch = "wasm32"))]
+mod results_image;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(not(target_arch = "wasm32"))]
@@ -80,6 +82,43 @@ pub struct BoardPicture {
     pub look: crate::appearance::BoardLook,
 }
 
+/// What annotation mode's results image shows (platform/results_image.rs):
+/// the Engine tab shown's best plays, a row each, with lines of detail
+/// under a play (its plies, its endgame line, its draws).
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub struct ResultsPicture {
+    /// What the results are, and how far along: "Sim · 2 plies · 4,000
+    /// iterations".
+    pub title: String,
+    /// The columns' headings, and whether each holds numbers (set right).
+    pub columns: Vec<(String, bool)>,
+    pub rows: Vec<ResultsRow>,
+    pub light: bool,
+}
+
+/// A play of the results image: its cells, a column each, and the lines
+/// under it.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub struct ResultsRow {
+    pub cells: Vec<String>,
+    pub details: Vec<ResultsDetail>,
+}
+
+/// A line of detail under a play: a label, then its cells, each as wide
+/// as the widest cell of its kind, so they line up from play to play; the
+/// cells of a long line (an endgame line) wrap.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub struct ResultsDetail {
+    pub label: String,
+    pub cells: Vec<String>,
+    /// Cells laid out as a grid of equal columns (plies), rather than
+    /// written one after another (a line's moves).
+    pub grid: bool,
+}
+
 /// Whether this build has annotation mode, which watches a GCG file and
 /// writes files beside it: desktop alone.
 pub const ANNOTATION: bool = cfg!(not(target_arch = "wasm32"));
@@ -112,6 +151,13 @@ pub mod annotate {
     }
 
     pub fn write_output(_: &AnnotationSettings, _: &str, _: &str) -> Result<(), String> {
+        Err("Annotation mode is for the desktop app.".into())
+    }
+
+    pub fn write_results(
+        _: &AnnotationSettings,
+        _: Option<&super::ResultsPicture>,
+    ) -> Result<(), String> {
         Err("Annotation mode is for the desktop app.".into())
     }
 

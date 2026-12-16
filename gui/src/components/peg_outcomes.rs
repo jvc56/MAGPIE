@@ -188,7 +188,7 @@ fn group_draws<'a, K: Ord + Clone>(
 
 /// Sorts the draws best first for the player to move: by spread, then
 /// the likelier first, then by their draws.
-fn sort_outcomes(rows: &mut [GroupedOutcome]) {
+pub(crate) fn sort_outcomes(rows: &mut [GroupedOutcome]) {
     rows.sort_by(|first, second| {
         second
             .margin
@@ -206,7 +206,7 @@ fn ends_passing(moves: &[String]) -> bool {
 }
 
 /// A draw's line, a move a cell.
-fn line_moves(pv: &str) -> Vec<String> {
+pub(crate) fn line_moves(pv: &str) -> Vec<String> {
     pv.split(" → ")
         .map(str::trim)
         .filter(|text| !text.is_empty())

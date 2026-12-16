@@ -46,7 +46,7 @@ const FONT_FAMILY: &str =
     "Inter, 'Helvetica Neue', Arial, 'Liberation Sans', Arimo, 'DejaVu Sans', sans-serif";
 
 /// Text for an SVG document, its markup characters escaped.
-fn escaped(text: &str) -> String {
+pub(super) fn escaped(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -345,8 +345,8 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                         }
                     }
                     BlankMark::InsetSquare => {
-                        let inset = square * 0.09;
-                        let stroke = (tile_size * 0.04 * mark_scale).max(1.0);
+                        let inset = (square * 0.09).round();
+                        let stroke = (tile_size * 0.08 * mark_scale).round().max(1.0);
                         let _ = write!(
                             svg,
                             r##"<rect x="{}" y="{}" width="{}" height="{}" rx="3" fill="none" stroke="{blank_mark}" stroke-width="{stroke}"/>"##,
@@ -389,20 +389,27 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
 }
 
 /// Saves the board picture to `path`, `size` pixels square: a JPEG when
-/// its name ends `.jpg` or `.jpeg`, else a PNG. It is written beside the
-/// file and moved over it, so a scene reading it never gets half a picture.
+/// its name ends `.jpg` or `.jpeg`, else a PNG.
 pub fn save_board_image(picture: &BoardPicture, size: u32, path: &Path) -> Result<(), String> {
     let size = size.clamp(100, 8000);
+    save_svg(&board_svg(picture, size), size, size, path)
+}
+
+/// Draws `svg`, `width` by `height` pixels, and saves it to `path`: a
+/// JPEG when its name ends `.jpg` or `.jpeg`, else a PNG. It is written
+/// beside the file and moved over it, so a scene reading it never gets
+/// half a picture.
+pub(super) fn save_svg(svg: &str, width: u32, height: u32, path: &Path) -> Result<(), String> {
     let failed =
         |error: &dyn std::fmt::Display| format!("Couldn't write {}: {error}", path.display());
-    let svg = board_svg(picture, size);
     let resolvers = usvg::Resolvers {
         font: &*FONTS,
         ..usvg::Resolvers::default()
     };
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &resolvers)
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers)
         .map_err(|error| failed(&error))?;
-    let mut pixmap = tiny_skia::Pixmap::new(size, size).ok_or_else(|| failed(&"no room for it"))?;
+    let mut pixmap =
+        tiny_skia::Pixmap::new(width, height).ok_or_else(|| failed(&"no room for it"))?;
     resvg::render(
         &tree,
         tiny_skia::Transform::identity(),
@@ -421,7 +428,7 @@ pub fn save_board_image(picture: &BoardPicture, size: u32, path: &Path) -> Resul
             .collect();
         let mut bytes = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 92)
-            .encode(&rgb, size, size, image::ExtendedColorType::Rgb8)
+            .encode(&rgb, width, height, image::ExtendedColorType::Rgb8)
             .map_err(|error| failed(&error))?;
         bytes
     } else {

@@ -799,6 +799,18 @@ pub fn write_output(settings: &AnnotationSettings, name: &str, text: &str) -> Re
         .map_err(|error| format!("Couldn't write {}: {error}", path.display()))
 }
 
+/// Saves the results image, `picture`, or with nothing to show a blank
+/// one, where the settings name it; nothing without a name.
+pub fn write_results(
+    settings: &AnnotationSettings,
+    picture: Option<&super::ResultsPicture>,
+) -> Result<(), String> {
+    let Some(path) = output_path(settings, &settings.results_image) else {
+        return Ok(());
+    };
+    super::results_image::save_results_image(picture, settings.results_width, &path)
+}
+
 /// Asks for a file (with one of `extensions`, when there are any) or a
 /// folder; `None` when cancelled.
 pub async fn pick_path(folder: bool, extensions: &[&str]) -> Option<String> {

@@ -71,8 +71,23 @@ pub fn HistoryPanel() -> Element {
             Some((rows.len() - 1, seat))
         }
     };
-    // The play at the turn shown (or whose bonus is shown), when it can
-    // take a challenge bonus, the move to come not hidden.
+    // Under double challenge, the game's last play, when its challenger's
+    // lost turn can be marked on the turn to play.
+    let losable = last_event
+        .map(|last| {
+            if last > 0 && challenge_bonus(&events, last - 1).is_some() {
+                last - 1
+            } else {
+                last
+            }
+        })
+        .filter(|play| {
+            double
+                && can_edit
+                && !(hidden && *play >= cursor)
+                && after_challenge(&events, *play) == end
+                && lost_turn_markable(&events, *play, ended)
+        });
     // The play whose challenges are open, from right-clicking it, and
     // where: its bonus, and its challenger's lost turn.
     let mut bonus_menu = use_signal(|| None::<(usize, f64, f64)>);
@@ -227,15 +242,9 @@ pub fn HistoryPanel() -> Element {
                                             if own.is_empty() { on_follow } else { own }
                                         };
                                         let who = record.players.get(event.player).cloned().unwrap_or_default();
-                                        // The turn after the play: lost to challenging it, or can be.
-                                        let pass = answering_pass(&events, index);
                                         // On a lost turn, the play challenged.
                                         let challenged = challenged_play(&events, index);
-                                        let lost = pass.is_some_and(|pass| is_lost_turn(record.note(pass)));
                                         let can_lose = double && lost_turn_markable(&events, index, ended);
-                                        // Its chip marks the lost turn on the game's last
-                                        // play, right after it was made.
-                                        let last_play = after_challenge(&events, index) == end;
                                         // Whether its challenge bonus can be set here.
                                         let bonus_now = bonus_score.map_or(0, |points| points.max(0) as u32);
                                         let can_bonus = can_edit
@@ -350,16 +359,6 @@ pub fn HistoryPanel() -> Element {
                                                         if !note.is_empty() {
                                                             NoteMark { seat, who: who.clone(), description: description.clone(), note: note.clone() }
                                                         }
-                                                        // Marking the challenger's lost turn, on the play
-                                                        // that stood; once marked, it shows on their pass.
-                                                        if current && !lost && can_edit && can_lose && last_play {
-                                                            LostTurnChip {
-                                                                lost,
-                                                                shown: current,
-                                                                disabled: !can_edit,
-                                                                onchange: move |lose: bool| state.set_lost_turn(index, lose),
-                                                            }
-                                                        }
                                                         // Adding a bonus, under a bonus rule, to the
                                                         // play shown.
                                                         if current && can_bonus && bonus_now == 0 {
@@ -402,6 +401,16 @@ pub fn HistoryPanel() -> Element {
                                         },
                                         div { class: "move-line",
                                             span { class: "muted", "to play" }
+                                            // The turn the challenger of the last play
+                                            // loses: marked here, where it is lost.
+                                            if let Some(play) = losable {
+                                                LostTurnChip {
+                                                    lost: false,
+                                                    shown: cursor == end,
+                                                    disabled: !can_edit,
+                                                    onchange: move |lose: bool| state.set_lost_turn(play, lose),
+                                                }
+                                            }
                                         }
                                     }
                                 } else {

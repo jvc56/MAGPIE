@@ -843,10 +843,6 @@ table.summary-table td.state.failed {
   border-top-color: var(--border-strong);
 }
 
-.report-fig-value.total {
-  font-size: 20px;
-}
-
 .report-hint {
   margin: -4px 0 10px;
   font-size: 12px;
@@ -2427,6 +2423,9 @@ button.value-chip:hover {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   overflow-x: auto;
+  /* Room under the last row for the sideways scrollbar, which would
+     otherwise be drawn over it. */
+  padding-bottom: 12px;
 }
 .ply-detail .ply-label {
   justify-self: start;
@@ -3052,12 +3051,17 @@ tbody tr.played td:first-child {
   color: var(--tile-text);
 }
 
+/* A border, its width and place in whole pixels, so its four sides are
+   drawn alike (a fractional inset shadow drew some sides thicker). */
 .app.blank-mark-inset .square.tile.blank::after {
   content: "";
   position: absolute;
   inset: 9%;
+  inset: round(9%, 1px);
+  box-sizing: border-box;
   border-radius: 3px;
-  box-shadow: inset 0 0 0 max(1px, calc(0.04em * var(--blank-mark-scale, 1))) var(--blank-mark);
+  border: max(1px, calc(0.08em * var(--blank-mark-scale, 1))) solid var(--blank-mark);
+  border-width: max(1px, round(calc(0.08em * var(--blank-mark-scale, 1)), 1px));
   pointer-events: none;
 }
 
@@ -3667,8 +3671,31 @@ table.history tbody tr:hover {
   gap: 12px;
 }
 
-.challenge-popover-row .toggle-switch {
-  padding: 0 2px;
+/* Marking the challenger's lost turn, or taking it back: an action. */
+.challenge-action {
+  align-self: stretch;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #a33a3a;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.challenge-action:hover:not(:disabled) {
+  background: #a33a3a;
+  color: #ffffff;
+}
+
+.challenge-action.undo {
+  border-color: var(--border-strong);
+}
+
+.challenge-action.undo:hover:not(:disabled) {
+  background: var(--bg-hover, var(--border));
+  color: var(--text);
 }
 
 /* The challenge bonus heading the plays' right-click menu. */

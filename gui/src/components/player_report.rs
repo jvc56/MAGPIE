@@ -22,7 +22,7 @@ const LISTED_MISTAKES: usize = 10;
 const LISTED_BRILLIANCIES: usize = 10;
 
 /// How a brilliancy is found, behind the Brilliancies heading's ?.
-const BRILLIANCY_RULE: &str = "A brilliancy is a play the sim found optimal (the best, or within 0.25% win of it) that scoring and leave alone put well behind: 10 or more points behind the best play by plain static equity (score and leave, without PAT or dynamic leaves) is great (!), 20 or more brilliant (!!). The list has the 10 optimal plays furthest behind, the most first.";
+const BRILLIANCY_RULE: &str = "A brilliancy is a play the sim found optimal (the best, or within 0.25% win of it) that scoring and leave alone put well behind: 10 or more equity behind the best play by plain static equity (score and leave, without PAT or dynamic leaves) is great (!), 20 or more brilliant (!!). These are equity, not points. The list has the 10 optimal plays furthest behind the best static play, the furthest first.";
 
 /// How many of a turn's plays its detail lists, best first; the play made
 /// is listed too when it ranks lower.
@@ -283,10 +283,11 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     let (sort_column, descending) = *game_sort.read();
     sort_games(&mut games, sort_column, descending);
     if games.is_empty() {
+        if !pending.is_empty() {
+            return rsx! {};
+        }
         return rsx! {
-            p { class: "muted report-empty",
-                if pending.is_empty() { "No game of {player}'s is analyzed yet." } else { "No game of {player}'s is analyzed yet: the run is on it." }
-            }
+            p { class: "muted report-empty", "No game of {player}'s is analyzed yet." }
         };
     }
     let open_now = open.read().clone();
@@ -307,7 +308,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
         ("Mistake index", format!("{:.2}", mi / count), format!("{:.2}", per_turn(mi)), format!("{mi:.2}"), "Mistake index: 0.2 for an inaccuracy, 0.5 for a mistake, 1 for a blunder"),
         ("Win % lost", format!("{:.2}", wpl / count), format!("{:.2}", per_turn(wpl)), format!("{wpl:.2}"), "Win % lost against the best play"),
         ("Equity lost", format!("{:.2}", aeql / count), format!("{:.2}", per_turn(aeql)), format!("{aeql:.1}"), "Equity lost against the best play, or where a play kept more equity than the best but less win %, the win % it lost at 2.26 points a percent"),
-        ("Bingos missed", format!("{:.2}", missed / count), format!("{:.1}%", per_turn(missed) * 100.0), format!("{missed:.0}"), "Turns where the best play was a bingo and no bingo was played: a game, the share of turns, and in all"),
+        ("Bingos missed", format!("{:.2}", missed / count), format!("{:.1}%", per_turn(missed) * 100.0), format!("{missed:.0}"), "Turns where the best play was a bingo and no bingo was played: per game, the share of turns, and in all"),
     ];
 
     // The table's count of turns listed.
@@ -381,20 +382,20 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
         .count();
 
     rsx! {
-        section { class: "report-figs", "aria-label": "{player}'s totals, a game and a turn",
+        section { class: "report-figs", "aria-label": "{player}'s totals, per game and per turn",
             span { class: "report-fig-head report-fig-corner" }
             for (label, _, _, _, about) in figures.iter() {
                 span { key: "head-{label}", class: "report-fig-head", title: "{about}", "{label}" }
             }
             span { class: "report-fig-row", title: "Each figure's average over the games",
-                "A game"
+                "per Game"
                 small { if games_count == 1 { "1 game" } else { "{games_count} games" } }
             }
             for (label, game, _, _, about) in figures.iter() {
                 b { key: "game-{label}", class: "report-fig-value", title: "{about}", "{game}" }
             }
             span { class: "report-fig-row turn", title: "Each figure's average over the turns",
-                "A turn"
+                "per Turn"
                 small { if turns == 1 { "1 turn" } else { "{turns} turns" } }
             }
             for (label, _, turn, _, about) in figures.iter() {
@@ -571,12 +572,11 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                             GradeMark { grade }
                                             span { class: "report-list-play",
                                                 span { class: "mono", "{turn.played.text}" }
-                                                span { class: "muted small", if single { "Turn {turn.turn} · bag {turn.bag}" } else { "{name}, turn {turn.turn} · bag {turn.bag}" } }
+                                                span { class: "muted small", if single { "Turn {turn.turn}" } else { "{name}, turn {turn.turn}" } }
                                             }
                                             span { class: "report-list-alt",
                                                 span { class: "muted small report-list-label", "Best " }
-                                                span { class: "mono", "{turn.best.text}" }
-                                                span { class: "muted small", " {turn.best.score} pts" }
+                                                span { class: "mono", "{turn.best.text} {turn.best.score}" }
                                             }
                                             span { class: "number", "{turn.wpl:.2}" }
                                             span { class: "number", "{turn.aeql:.1}" }
@@ -605,7 +605,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                     p { class: "muted report-hint", "{BRILLIANCY_RULE}" }
                 }
                 if !brilliancies.is_empty() && brilliant_count == 0 {
-                    p { class: "muted report-hint", "None got there; these came closest." }
+                    p { class: "muted report-hint", "No brilliancies were found; these plays came closest." }
                 } else if !brilliancies.is_empty() && brilliant_count < brilliancies.len() {
                     p { class: "muted report-hint", "The plays without a mark came close." }
                 }
@@ -617,7 +617,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                         span {}
                         span { "Play" }
                         span { "Next best play" }
-                        span { class: "number", title: "How far behind the best play score and leave alone had it", "Behind" }
+                        span { class: "number", title: "How far behind the best static play it was, in static equity (score and leave)", "Eq behind" }
                         span { class: "number", "W% ahead" }
                         span { class: "number", "Win %" }
                     }
@@ -638,13 +638,12 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                             GradeMark { grade }
                                             span { class: "report-list-play",
                                                 span { class: "mono", "{turn.played.text}" }
-                                                span { class: "muted small", if single { "Turn {turn.turn} · bag {turn.bag}" } else { "{name}, turn {turn.turn} · bag {turn.bag}" } }
+                                                span { class: "muted small", if single { "Turn {turn.turn}" } else { "{name}, turn {turn.turn}" } }
                                             }
                                             span { class: "report-list-alt",
                                                 if let Some(next) = next {
                                                     span { class: "muted small report-list-label", "Next best " }
-                                                    span { class: "mono", "{next.text}" }
-                                                    span { class: "muted small", " {next.score} pts" }
+                                                    span { class: "mono", "{next.text} {next.score}" }
                                                 }
                                             }
                                             span { class: if grade.is_some() { "number" } else { "number muted" },

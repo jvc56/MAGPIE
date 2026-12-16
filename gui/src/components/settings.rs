@@ -10,7 +10,7 @@ use crate::layout::NotesPlace;
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
-    AppState, Dialog, Publish, RlamcLevel, Settings, SettingsSection, Theme, TileOwner,
+    AppState, Dialog, PlyInfo, Publish, RlamcLevel, Settings, SettingsSection, Theme, TileOwner,
     BLANK_MARK_WIDTHS, COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, PANEL_TEXT_SIZES, RACK_SIZES,
     RLAMC_LEVELS, TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
 };
@@ -126,7 +126,7 @@ fn AnnotationSettingsView() -> Element {
             span {
                 class: if status.failed { "annotation-status failed" } else { "annotation-status muted small" },
                 role: "status",
-                if has_folder { "{status.message}" } else { "Name an output folder to turn it on." }
+                if has_folder { "{status.message}" } else { "Name an output folder to turn on Annotation mode." }
             }
         }
         label { class: "setting-row",
@@ -287,6 +287,56 @@ fn AnnotationSettingsView() -> Element {
         }
         if current.image_own_look {
             {image_look_settings(settings, &current.image_look)}
+        }
+        h4 { class: "settings-subhead", "Results image" }
+        p { class: "grid-note muted",
+            "A picture of the Engine tab shown, Moves, Threats, Sim or Solve: its best plays as a table, written as often as the analysis file, in the board image's theme. A PNG, or a JPEG when the name ends .jpg. Leave the name empty to save none."
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", "File:" }
+            input {
+                r#type: "text",
+                class: "path-input output-name",
+                spellcheck: "false",
+                value: "{current.results_image}",
+                onchange: move |event| settings.write().annotation.results_image = event.value().trim().to_string(),
+            }
+        }
+        NumberSetting {
+            label: "Width (pixels)",
+            value: f64::from(current.results_width),
+            min: 100.0,
+            max: 8000.0,
+            step: 50.0,
+            onchange: move |width: f64| settings.write().annotation.results_width = width as u32,
+        }
+        NumberSetting {
+            label: "Plays",
+            title: "How many of the best plays the image lists",
+            value: f64::from(current.results_plays),
+            min: 1.0,
+            max: 20.0,
+            onchange: move |plays: f64| settings.write().annotation.results_plays = plays as u32,
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "What a sim's image shows of each ply under each play", "Ply info:" }
+            select {
+                onchange: move |event| {
+                    let chosen = PlyInfo::ALL.into_iter().find(|info| info.key() == event.value());
+                    if let Some(info) = chosen {
+                        settings.write().annotation.results_plies = info;
+                    }
+                },
+                for info in PlyInfo::ALL {
+                    option { value: info.key(), selected: info == current.results_plies, "{info.label()}" }
+                }
+            }
+        }
+        CheckSetting {
+            label: "Endgame and pre-endgame lines",
+            title: "An endgame play's line under it, and the pre-endgame's best play's draws, each with its line",
+            checked: current.results_lines,
+            onchange: move |on: bool| settings.write().annotation.results_lines = on,
         }
     }
 }
