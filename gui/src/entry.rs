@@ -426,7 +426,19 @@ impl AppState {
 
     /// Draws a random rack from the tiles not on the board (the bag and the
     /// other rack), in alphabetical order; the shown tab then analyzes it.
-    pub fn draw_random_rack(mut self) {
+    pub fn draw_random_rack(self) {
+        self.draw_rack_keeping(false);
+    }
+
+    /// Draws the player on turn's rack after a commit (Settings ▸ Game setup
+    /// ▸ Draw a random rack after each commit): what they kept from their
+    /// last move, when the record has their rack, and random tiles for the
+    /// rest.
+    pub fn draw_rack_after_commit(self) {
+        self.draw_rack_keeping(true);
+    }
+
+    fn draw_rack_keeping(mut self, keep_leave: bool) {
         if !self.can_draw_rack() {
             return;
         }
@@ -436,16 +448,35 @@ impl AppState {
         let Some(distribution) = self.distribution.read().clone() else {
             return;
         };
+        let leave: Vec<String> = if keep_leave {
+            self.record
+                .read()
+                .as_ref()
+                .map(|record| record.leave_before(*self.cursor.read(), position.on_turn))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let pool: Vec<String> = distribution
-            .unseen(&position, &[])
+            .unseen(&position, &leave)
             .into_iter()
             .flat_map(|(letter, count)| std::iter::repeat_n(letter, count as usize))
             .collect();
         let seed = u64::from(crate::platform::random_seed());
-        let tiles: Vec<String> = random_picks(pool.len(), RACK_TILES, seed)
-            .into_iter()
-            .map(|index| pool[index].clone())
-            .collect();
+        let wanted = RACK_TILES.saturating_sub(leave.len());
+        let mut tiles = leave;
+        tiles.extend(
+            random_picks(pool.len(), wanted, seed)
+                .into_iter()
+                .map(|index| pool[index].clone()),
+        );
+        // In the distribution's order, the kept tiles among the drawn.
+        tiles.sort_by_key(|tile| {
+            distribution
+                .letters
+                .iter()
+                .position(|entry| magpie_client::types::display_letter(&entry.letter) == tile)
+        });
         self.rack_typing.set(false);
         self.edit_rack(&join_letters(&tiles));
     }

@@ -269,8 +269,16 @@ impl ReportTurn {
             played_win: self.played.win,
             best_win: self.best.win,
             win_lost: (!endgame).then_some(self.wpl),
-            equity_lost: (!endgame).then_some(self.eql),
-            adjusted_equity_lost: (!endgame).then_some(self.aeql),
+            equity_lost: if endgame {
+                spread_lost.map(f64::from)
+            } else {
+                Some(self.eql)
+            },
+            adjusted_equity_lost: if endgame {
+                spread_lost.map(f64::from)
+            } else {
+                Some(self.aeql)
+            },
             spread_lost,
             plain_gap: None,
             missed_bingo: self.is_missed_bingo(),
@@ -370,7 +378,32 @@ pub fn read_report(gcg_path: Option<&str>, gcg: &str) -> Option<AnalysisReport> 
     let text = gcg_path
         .and_then(|path| crate::platform::read_file(&report_path(path)))
         .or_else(|| crate::platform::load_record(REPORTS, gcg))?;
-    serde_json::from_str(&text).ok()
+    let mut report: AnalysisReport = serde_json::from_str(&text).ok()?;
+    report.count_endgame_spread();
+    Some(report)
+}
+
+impl AnalysisReport {
+    /// Counts each endgame turn's spread lost as its equity lost, and the
+    /// totals with them, as reports made before they counted (or by the
+    /// engine's `analyze`) didn't.
+    fn count_endgame_spread(&mut self) {
+        let mut changed = false;
+        for turn in self.turns.iter_mut().filter(|turn| turn.kind == "endgame") {
+            let (Some(best), Some(played)) = (turn.best.spread, turn.played.spread) else {
+                continue;
+            };
+            let lost = f64::from((best - played).max(0));
+            if turn.eql != lost || turn.aeql != lost {
+                turn.eql = lost;
+                turn.aeql = lost;
+                changed = true;
+            }
+        }
+        if changed {
+            self.totals = totals(&self.turns, self.analyzed);
+        }
+    }
 }
 
 /// Keeps a game's report beside its GCG file, or where that can't be
@@ -548,6 +581,39 @@ mod tests {
         // The engine's phony is the same play as its move in the list.
         assert!(play("8D QAT", 24, false).is_play_made(&starred));
         assert!(!play("8D QI", 22, false).is_play_made(&starred));
+    }
+
+    #[test]
+    fn an_endgame_turns_spread_lost_counts_as_its_equity_lost() {
+        let spread = |value: i32| ReportMove {
+            spread: Some(value),
+            ..play("8D QI", 22, false)
+        };
+        let sim = ReportTurn {
+            kind: "sim".into(),
+            eql: 3.0,
+            aeql: 4.0,
+            ..ReportTurn::default()
+        };
+        let endgame = ReportTurn {
+            kind: "endgame".into(),
+            grade: "small".into(),
+            best: spread(20),
+            played: spread(12),
+            ..ReportTurn::default()
+        };
+        let mut report = AnalysisReport {
+            analyzed: [true, false],
+            turns: vec![sim, endgame],
+            ..AnalysisReport::default()
+        };
+        report.count_endgame_spread();
+        assert_eq!((report.turns[1].eql, report.turns[1].aeql), (8.0, 8.0));
+        assert_eq!(report.totals.len(), 1);
+        assert_eq!((report.totals[0].eql, report.totals[0].aeql), (11.0, 12.0));
+        let grade = report.turns[1].grade().unwrap();
+        assert_eq!(grade.equity_lost, Some(8.0));
+        assert_eq!(grade.adjusted_equity_lost, Some(8.0));
     }
 
     #[test]

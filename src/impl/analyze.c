@@ -362,11 +362,16 @@ static const char *turn_grade_csv_label(const TurnResult *tr,
 // tracked here; this can happen with near-tied Wp/Eq values where the actual
 // play still ranked below best on the sim's own ordering, so it is not
 // treated as a logic error -- AEqL is just 0, same as when actual was best.
+// Only a sim's turn converts: an endgame's or a pre-endgame solve's equity is
+// a spread, and a play that kept more of it lost no equity.
 static double compute_adjusted_equity_lost(const TurnResult *tr,
                                            double equity_lost,
                                            double win_pct_lost) {
   if (tr->actual.rank_idx == 0 || (equity_lost < 0.0 && win_pct_lost < 0.0)) {
     return 0.0;
+  }
+  if (tr->was_endgame || tr->was_peg) {
+    return equity_lost > 0.0 ? equity_lost : 0.0;
   }
   if (equity_lost < 0.0) {
     return win_pct_lost * WPL_TO_EQL_CONVERSION_FACTOR;

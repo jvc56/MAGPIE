@@ -42,6 +42,7 @@
 #include "../ent/words.h"
 #include "../str/letter_distribution_string.h"
 #include "../str/move_string.h"
+#include "../str/peg_string.h"
 #include "../str/rack_string.h"
 #include "../util/fileproxy.h"
 #include "../util/io_util.h"
@@ -977,6 +978,14 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
     }
   }
   json_write_array_end(sb);
+  // The play or plays being solved, and their draws (the PEG tab's In
+  // progress table).
+  json_write_raw_key(sb, "working", first);
+  if (armed) {
+    string_builder_add_peg_working_json(sb, snapshot, config_get_game(config));
+  } else {
+    string_builder_add_string(sb, "null");
+  }
   free(snapshot);
 }
 

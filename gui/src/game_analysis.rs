@@ -269,9 +269,9 @@ pub struct TurnGrade {
     /// Win % lost, equity lost (points), and for an endgame spread lost.
     pub win_lost: Option<f64>,
     pub equity_lost: Option<f64>,
-    /// Equity lost, or where the move kept more equity than the best (the
-    /// best being the best by win %), the win % it lost as equity
-    /// (`WIN_TO_EQUITY`): analyze.c's AEqL.
+    /// Equity lost, or where a sim's move kept more equity than the best
+    /// (the best being the best by win %), the win % it lost as equity
+    /// (`WIN_TO_EQUITY`): analyze.c's AEqL. An endgame's is its spread lost.
     pub adjusted_equity_lost: Option<f64>,
     pub spread_lost: Option<i32>,
     /// For a play that sims best, how far behind the best play it was by
@@ -399,8 +399,11 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
                 f64::from(SPREAD_MEDIUM),
             )
         };
+        // The spread lost is the equity lost, in an endgame's points.
         return Some(TurnGrade {
             spread_lost: Some(lost),
+            equity_lost: Some(f64::from(lost)),
+            adjusted_equity_lost: Some(f64::from(lost)),
             ..base(grade, AnalysisKind::Endgame)
         });
     }
@@ -419,8 +422,11 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
         _ => None,
     };
     let equity_lost = raw_equity_lost.map(|lost| lost.max(0.0));
+    // A sim's play that kept more equity than the best but less win % lost
+    // that win % as equity; a pre-endgame solve's (whose equity, when it
+    // has one, is a mean spread) only what equity it lost.
     let adjusted_equity_lost = raw_equity_lost.map(|lost| {
-        if is_best || (lost < 0.0 && raw_win_lost < 0.0) {
+        if is_best || (lost < 0.0 && (raw_win_lost < 0.0 || kind != AnalysisKind::Sim)) {
             0.0
         } else if lost < 0.0 {
             raw_win_lost * WIN_TO_EQUITY
@@ -1122,7 +1128,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::EndgameChoice;
+    use crate::state::{EndgameChoice, PegChoice};
     use magpie_client::types::{Direction, Move, MoveKind};
 
     fn play(text: &str, equity: f64, win: f64, rank: usize) -> Choice {
@@ -1257,6 +1263,22 @@ mod tests {
         assert_eq!(equity, Some(0.0));
         assert!((adjusted.unwrap() - 2.0 * WIN_TO_EQUITY).abs() < 1e-9);
         assert_eq!(lost(2), (Some(6.0), Some(6.0)));
+        // A pre-endgame solve's play that kept more equity but less win %
+        // lost no equity: only a sim's turns count win % as equity.
+        let mut solved = choices.clone();
+        for choice in &mut solved {
+            choice.peg = Some(PegChoice {
+                spread: choice.sim_equity,
+                record: String::new(),
+                depth: 1,
+                cut: false,
+                outcomes: None,
+            });
+        }
+        let key = solved[1].mv.key();
+        let grade = grade_turn(&solved, &key, RULES).unwrap();
+        assert_eq!(grade.kind, AnalysisKind::Peg);
+        assert_eq!(grade.adjusted_equity_lost, Some(0.0));
     }
 
     #[test]
@@ -1350,6 +1372,23 @@ mod tests {
         // Far ahead, C still wins: graded by the 22 points it costs.
         assert_eq!(grade(2, 100, false), Grade::Optimal);
         assert_eq!(grade(2, 100, true), Grade::Large);
+        // The spread lost is the equity lost, however the result grades.
+        let lost = grade_turn(
+            &choices,
+            &choices[2].mv.key(),
+            GradeRules {
+                spread: 100,
+                bag: 0,
+                endgame_spread: false,
+                sized: true,
+                phony: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(lost.spread_lost, Some(22));
+        assert_eq!(lost.equity_lost, Some(22.0));
+        assert_eq!(lost.adjusted_equity_lost, Some(22.0));
+        assert_eq!(lost.win_lost, None);
     }
 
     #[test]

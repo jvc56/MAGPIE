@@ -53,7 +53,7 @@ const SHOWN_PLAYS: usize = 10;
 const PHONY_TITLE: &str = "A phony, challenged off: it scored nothing";
 
 /// What a table's Eq lost is: analyze.c's adjusted equity lost.
-const ADJUSTED_ABOUT: &str = "Equity lost against the best play, or where a play kept more equity than the best but less win %, the win % it lost at 2.26 points a percent";
+const ADJUSTED_ABOUT: &str = "Equity lost against the best play (in an endgame, the spread lost), or where a sim's play kept more equity than the best but less win %, the win % it lost at 2.26 points a percent";
 
 /// One of the player's games: its place in the run, their seat, their part,
 /// and their turns.
@@ -410,7 +410,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     let figures: Vec<(&str, String, String, String, &str)> = vec![
         ("Mistake index", format!("{:.2}", mi / count), format!("{:.2}", per_turn(mi)), format!("{mi:.2}"), "Mistake index: 0.2 for an inaccuracy, 0.5 for a mistake, 1 for a blunder"),
         ("Win % lost", format!("{:.2}", wpl / count), format!("{:.2}", per_turn(wpl)), format!("{wpl:.2}"), "Win % lost against the best play"),
-        ("Equity lost", format!("{:.2}", aeql / count), format!("{:.2}", per_turn(aeql)), format!("{aeql:.1}"), "Equity lost against the best play, or where a play kept more equity than the best but less win %, the win % it lost at 2.26 points a percent"),
+        ("Equity lost", format!("{:.2}", aeql / count), format!("{:.2}", per_turn(aeql)), format!("{aeql:.1}"), "Equity lost against the best play (in an endgame, the spread lost), or where a sim's play kept more equity than the best but less win %, the win % it lost at 2.26 points a percent"),
         ("Bingos missed", format!("{:.2}", missed / count), format!("{:.1}%", per_turn(missed) * 100.0), format!("{missed:.0}"), "Turns where the best play was a bingo and no bingo was played: per game, the share of turns, and in all"),
     ];
 

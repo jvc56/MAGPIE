@@ -319,6 +319,83 @@ pub struct PegStatus {
     pub total: u32,
     pub done: bool,
     pub plays: Vec<PegPlay>,
+    /// The play or plays being solved, and their draws; `None` between
+    /// them and once done.
+    #[serde(default)]
+    pub working: Option<PegWorking>,
+}
+
+/// What a pre-endgame solve is working on: one play alone, with each of its
+/// draws, or several plays at once (`at_once` of them), each with the draw
+/// it is on.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PegWorking {
+    #[serde(default)]
+    pub at_once: u32,
+    /// The play solved alone, how long it has taken, its draws solved of
+    /// all, and each draw.
+    #[serde(default, rename = "move")]
+    pub mv: Option<String>,
+    #[serde(default)]
+    pub seconds: f64,
+    #[serde(default)]
+    pub draws_done: u32,
+    #[serde(default)]
+    pub draws_total: u32,
+    #[serde(default)]
+    pub draws: Vec<PegDrawProgress>,
+    /// The plays solved at once, the longest running first.
+    #[serde(default)]
+    pub plays: Vec<PegPlayProgress>,
+}
+
+/// A play solved at once with others: its draws solved of all, how long it
+/// has taken, and the draw it is on, if any.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PegPlayProgress {
+    #[serde(rename = "move")]
+    pub mv: String,
+    #[serde(default)]
+    pub draws_done: u32,
+    #[serde(default)]
+    pub draws_total: u32,
+    #[serde(default)]
+    pub seconds: f64,
+    #[serde(default)]
+    pub draw: Option<PegDrawProgress>,
+}
+
+/// One draw of a play being solved: its tiles (`-/W` for a pass, which
+/// draws nothing and leaves W), whether it is queued, running, done or
+/// stopped, its draw orders won and tied of all once done, its time, its
+/// mean spread when known, and while running the endgame its search is in
+/// (`depth`, root plays searched of all), or `nested` when it works through
+/// later draws rather than one endgame.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PegDrawProgress {
+    pub draw: String,
+    pub state: String,
+    #[serde(default)]
+    pub wins: i64,
+    #[serde(default)]
+    pub ties: i64,
+    #[serde(default)]
+    pub orderings: i64,
+    #[serde(default)]
+    pub seconds: Option<f64>,
+    #[serde(default)]
+    pub spread: Option<f64>,
+    #[serde(default)]
+    pub depth: Option<i32>,
+    #[serde(default)]
+    pub root_done: u32,
+    #[serde(default)]
+    pub root_total: u32,
+    #[serde(default)]
+    pub nested: bool,
 }
 
 /// A move of an endgame line.

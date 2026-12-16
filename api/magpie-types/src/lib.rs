@@ -18,8 +18,8 @@ pub mod wire;
 pub use analysis::{
     AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameMove,
     EndgameParams, EndgameStatus, EngineOptions, HeatMap, HeatMapPly, InferParams, Inference,
-    InferredLeave, LetterOdds, PegOutcome, PegOutcomes, PegParams, PegPlay, PegStatus, PlyStat,
-    SimAdjustment, SimParams, SimPlay,
+    InferredLeave, LetterOdds, PegDrawProgress, PegOutcome, PegOutcomes, PegParams, PegPlay,
+    PegPlayProgress, PegStatus, PegWorking, PlyStat, SimAdjustment, SimParams, SimPlay,
 };
 pub use config::{EngineBudget, EngineConfig, TablePolicy};
 pub use data::{

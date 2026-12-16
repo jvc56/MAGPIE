@@ -91,6 +91,9 @@ void peg_pool_submit_and_wait_reentrant(PegPool *pool, PegPoolFn fn,
 // caller can queue what comes next while it runs. Every batch queued this way
 // must be waited for with peg_pool_wait, which frees it. The pool must not be
 // NULL, and the batch's items run as peg_pool_submit_and_wait's do.
+// peg_pool_wait helps with the batch's own queued items only, then sleeps
+// until they finish, and returns as soon as they have: never in the middle of
+// another batch's item.
 PegPoolBatch *peg_pool_submit(PegPool *pool, PegPoolFn fn, void *const *args,
                               int n);
 void peg_pool_wait(PegPool *pool, PegPoolBatch *batch, int helper_worker_idx);

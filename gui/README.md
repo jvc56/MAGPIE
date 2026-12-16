@@ -189,9 +189,10 @@ under 0.5% or over 99.5% to win, equity lost grades instead (under 1 point
 optimal, then up to 15 and 30 points). In an endgame a move that loses the
 result is a blunder; one that keeps it is sized by the spread it costs
 (up to 7 and 15 points), or with Grade endgames on Win or loss is optimal
-however many points it costs. An endgame turn has spread lost rather than
-equity or win % lost, so it adds nothing to a player's equity and win %
-lost. A sim's move graded optimal (the best or not) that was 10 or more points behind the
+however many points it costs. An endgame turn's spread lost is its
+equity lost (whichever way it is graded), and it adds nothing to win %
+lost. A pre-endgame turn's solve looks only for wins, so its plays have no
+equity: it adds only win % lost. A sim's move graded optimal (the best or not) that was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
 leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
 every mistake is just ? a mistake. Settings ▸ History ▸ Grade marks shows
@@ -207,9 +208,10 @@ label column and the players side by side (a greyed name and dashes
 for one Analyze game skipped): their mistake index (0.2 an inaccuracy,
 0.5 a mistake, 1 a blunder), and what their moves lost, in all and a
 turn, as the command line's `analyze` reports it: W% lost and Eq lost
-(the command line's adjusted equity lost: equity lost, or where a move
-kept more equity than the best but less win %, the win % it lost at 2.26
-points a percent), and the bingos they missed (turns whose best play was a
+(the command line's adjusted equity lost: equity lost, an endgame's
+spread lost, or where a sim's move kept more equity than the best but less
+win %, the win % it lost at 2.26 points a percent; a pre-endgame's or an
+endgame's move never converts win %), and the bingos they missed (turns whose best play was a
 bingo, with none played); pointing at a row
 says what it is. Under each player's column, the Full analysis row's Open › opens that
 player's report on the game in a Summary tab of its own (below).
@@ -500,7 +502,9 @@ filled grey "pass" badge. A move with a note has a bubble beside it that shows t
 pointed at, and the two players can't share a name; the
 dice beside the rack (Ctrl+R) draws a random rack from the tiles not on the
 board (and with Settings ▸ Game setup ▸ Draw a random rack after each
-commit on, each commit draws the next player's, when the record has none),
+commit on, each commit draws the next player's, when the record has none:
+what they kept from their last move, when the record has the rack they
+played it from, and random tiles for the rest),
 and the pencil (Ctrl+Shift+R) opens the box to type the rack in,
 its letters selected. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
@@ -564,7 +568,19 @@ is on, as at first, the solve looks only for wins; off, it solves every
 draw out in full for its exact spread, and the plays' mean spreads break
 their ties in win %: in a game far from close, where every play wins or
 loses, that finds the play that keeps the spread best.
-The status line gives the stage, the depth and the plays solved. Choosing
+The status line gives the stage, the depth and the plays solved. While a
+solve runs, an In progress table above the ranking shows what it is
+working on (its heading folds it, and it stays folded until opened). A
+play solved alone, as the first play is, and every play is with Ignore
+spread off, has a row for each of its draws: the tiles drawn (-/W for a
+pass's or an exchange's draw, which leaves W in the bag), won, tied or
+lost (or how many of each) once solved, solving or waiting, the draw's own
+time, its mean spread, and for the draw being solved, the endgame's depth
+and the first plays searched at it of all (nested for a draw that leaves
+tiles in the bag). Its heading has the play, how long it has been solved
+for and its draws done. Plays solved at once have a row each, longest
+first: the draws done, the time, and the draw being solved with its depth
+and first plays searched. Choosing
 a PEG play opens its draws under it, and choosing it again closes them.
 Each draw has the tiles drawn (/ between draws, letters together drawn in
 any order), the final spread, how many of the possible draws go that way

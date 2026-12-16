@@ -486,6 +486,12 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 InferenceView { inference }
             }
         }
+        // A pre-endgame solve's play or plays in progress, and their draws.
+        if tab == EngineTab::Solve && sim.kind == AnalysisKind::Peg && sim.running && !sim.searched_out {
+            if let Some(working) = sim.peg_working.clone() {
+                super::peg_progress::PegProgress { working }
+            }
+        }
         if tab != EngineTab::Infer && !choices.is_empty() && !inferring_first {
             div { class: "table-scroll choices-scroll",
                 table {

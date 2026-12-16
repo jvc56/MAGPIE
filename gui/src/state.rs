@@ -361,6 +361,10 @@ pub struct SimStatus {
     pub stage: i32,
     pub completed: u32,
     pub total: u32,
+    /// What a pre-endgame solve is working on: the play or plays being
+    /// solved, and their draws (the PEG tab's In progress table).
+    #[serde(skip)]
+    pub peg_working: Option<magpie_client::types::PegWorking>,
     /// Paused in place; the engine keeps its results.
     pub paused: bool,
     /// Whether the engine has said every worker stopped: until then a pause
@@ -702,6 +706,8 @@ pub struct Settings {
     /// of the turn shown at once, when it has none.
     pub auto_sim: bool,
     pub auto_peg: bool,
+    /// Whether the PEG tab's In progress table is open, or folded shut.
+    pub peg_progress_open: bool,
     pub auto_endgame: bool,
     /// Whether a sim's time limit counts the inference before it
     /// (-tliminfer); off, the sim gets its whole limit after inferring.
@@ -1272,6 +1278,7 @@ impl Default for Settings {
             sim_confidence: 99.0,
             sim_min_iterations: 500,
             sim_infer: true,
+            peg_progress_open: true,
             auto_sim: true,
             auto_peg: true,
             auto_endgame: true,
@@ -3217,6 +3224,9 @@ impl AppState {
                 sim.completed = peg.completed;
                 sim.total = peg.total;
                 sim.searched_out = peg.done;
+                if sim.peg_working != peg.working {
+                    sim.peg_working = peg.working.clone();
+                }
             }
             if let Some(endgame) = &snapshot.endgame {
                 let mut sim = self.sim.write();
@@ -3826,7 +3836,7 @@ impl AppState {
                 && self.rack.peek().is_empty()
                 && self.recorded_rack().is_empty()
             {
-                self.draw_random_rack();
+                self.draw_rack_after_commit();
             }
         });
     }

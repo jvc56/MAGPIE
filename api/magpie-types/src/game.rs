@@ -168,6 +168,50 @@ impl GameRecord {
             .is_some_and(|snapshot| !snapshot.phonies.is_empty())
     }
 
+    /// What `player` kept from their last move before event `at`: the rack
+    /// they held less the tiles they put down or threw in, all of it after a
+    /// pass or a phony taken off. Empty when that rack wasn't recorded, an
+    /// exchange recorded only its count, or they haven't moved.
+    pub fn leave_before(&self, at: usize, player: usize) -> Vec<String> {
+        let events = self.events();
+        let end = at.min(events.len());
+        // A play, exchange or pass: not a phony's `--`, a challenge bonus or
+        // the end's rack points.
+        let Some(index) = (0..end).rev().find(|&index| {
+            let event = &events[index];
+            event.player == player
+                && event.description != "--"
+                && !event.description.starts_with('(')
+        }) else {
+            return Vec::new();
+        };
+        let event = &events[index];
+        let mut rack = crate::letters::split_letters(&event.rack);
+        let taken_off = events
+            .get(index + 1)
+            .is_some_and(|next| next.description == "--" && next.player == player);
+        if rack.is_empty() || taken_off {
+            return rack;
+        }
+        let used = if let Some(thrown) = event.description.strip_prefix('-') {
+            if thrown.chars().any(|letter| letter.is_ascii_digit()) {
+                return Vec::new();
+            }
+            crate::letters::split_letters(thrown)
+        } else {
+            let (Ok(before), Ok(after)) = (self.position(index), self.position(index + 1)) else {
+                return Vec::new();
+            };
+            placed_tiles(&before, &after)
+        };
+        for letter in used {
+            if let Some(found) = rack.iter().position(|held| *held == letter) {
+                rack.remove(found);
+            }
+        }
+        rack
+    }
+
     /// The note on event `index` (counted from 0), if any.
     pub fn note(&self, index: usize) -> &str {
         index
@@ -267,6 +311,32 @@ impl EventSummary {
             total,
         }
     }
+}
+
+/// The tiles on `after`'s board that weren't on `before`'s, as rack letters
+/// (`?` a blank).
+fn placed_tiles(before: &Position, after: &Position) -> Vec<String> {
+    let mut placed = Vec::new();
+    for (row, squares) in after.board.iter().enumerate() {
+        for (col, square) in squares.iter().enumerate() {
+            let Some(tile) = square else {
+                continue;
+            };
+            let was_empty = before
+                .board
+                .get(row)
+                .and_then(|row| row.get(col))
+                .is_none_or(|square| square.is_none());
+            if was_empty {
+                placed.push(if tile.blank {
+                    "?".to_string()
+                } else {
+                    tile.letter.clone()
+                });
+            }
+        }
+    }
+    placed
 }
 
 /// How a phony is penalised.
@@ -373,6 +443,51 @@ mod tests {
         assert_eq!(exchange.description, "-ABC");
         let phony = EventSummary::from_gcg_line(">bob: ABCDEFG -- -12 8", 1);
         assert_eq!((phony.description.as_str(), phony.score), ("--", -12));
+    }
+
+    #[test]
+    fn a_leave_is_the_rack_less_what_went() {
+        let board = |row8: &str| {
+            let mut rows = vec!["15"; 15];
+            rows[7] = row8;
+            rows.join("/")
+        };
+        let snapshot = |cgp: String, on_turn| PositionSnapshot {
+            cgp,
+            on_turn,
+            owners: Vec::new(),
+            note: String::new(),
+            known: Default::default(),
+            phonies: String::new(),
+        };
+        let empty = board("15");
+        let played = board("3RAId8");
+        let gcg = GameRecord::new_gcg("CSW24", ["Alice", "Bob"])
+            + ">Alice: ADEIRS? 8D RAId +10 10\n"
+            + ">Bob: BCEFGHO -BCF +0 0\n";
+        let record = GameRecord {
+            lexicon: "CSW24".into(),
+            gcg,
+            players: ["Alice".into(), "Bob".into()],
+            ended: false,
+            played_out: false,
+            positions: vec![
+                snapshot(format!("{empty} ADEIRS?/ 0/0 0"), 0),
+                snapshot(format!("{played} BCEFGHO/ 0/10 0"), 1),
+                snapshot(format!("{played} / 10/0 1"), 0),
+            ],
+        };
+        assert_eq!(record.leave_before(2, 0), ["D", "E", "S"]);
+        assert_eq!(record.leave_before(2, 1), ["E", "G", "H", "O"]);
+        assert!(record.leave_before(0, 0).is_empty());
+        // A phony taken off keeps the whole rack.
+        let phony = GameRecord {
+            gcg: GameRecord::new_gcg("CSW24", ["Alice", "Bob"])
+                + ">Alice: ADEIRS? 8D RAId +10 10\n"
+                + ">Alice: ADEIRS? -- -10 0\n",
+            ..record
+        };
+        assert_eq!(phony.leave_before(2, 0).len(), 7);
     }
 
     #[test]

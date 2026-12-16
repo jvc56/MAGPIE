@@ -7,7 +7,7 @@
 
 use crate::analysis::{
     AnalysisEvent, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameStatus, Inference,
-    PegPlay, PegStatus, SimPlay,
+    PegPlay, PegStatus, PegWorking, SimPlay,
 };
 use crate::error::EngineError;
 use crate::game::{GameRecord, GameUpdate, PositionSnapshot};
@@ -306,6 +306,8 @@ pub struct WireEvent {
     #[serde(default)]
     pub elapsed: f64,
     #[serde(default)]
+    pub working: Option<PegWorking>,
+    #[serde(default)]
     pub lines: Vec<EndgameLine>,
     #[serde(default)]
     pub played: Option<EndgameLine>,
@@ -344,6 +346,7 @@ impl WireEvent {
                         total: self.total,
                         done: self.done,
                         plays,
+                        working: self.working,
                     }),
                 ),
                 Err(error) => return AnalysisEvent::Failed(error),

@@ -6083,3 +6083,75 @@ table.report-turns.one-list td.report-game-name {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* The PEG tab's In progress table, above the ranking while a solve runs:
+   a header that folds it, then a row a draw (or a play, when several are
+   solved at once), the running ones tinted. */
+.peg-progress {
+  flex: none;
+  margin: 0 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: clip;
+}
+
+.peg-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 0;
+  background: var(--bg-raised);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+}
+
+.peg-progress-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.peg-progress-scroll {
+  max-height: 260px;
+  overflow: auto;
+}
+
+table.peg-progress-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+table.peg-progress-table th,
+table.peg-progress-table td {
+  padding: 3px 10px;
+  text-align: left;
+  white-space: nowrap;
+  border-top: 1px solid var(--border);
+}
+
+table.peg-progress-table th {
+  color: var(--muted);
+  font-weight: 600;
+  border-top: none;
+}
+
+table.peg-progress-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+table.peg-progress-table tr.running td {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+table.peg-progress-table .win { color: var(--win); }
+table.peg-progress-table .loss { color: var(--loss); }
+table.peg-progress-table .tie { color: var(--phony); }
+table.peg-progress-table .accent { color: var(--accent); }
