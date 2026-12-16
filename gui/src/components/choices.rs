@@ -52,7 +52,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     };
     // Whose turn each ply is, for its heading's color: the opponent's first.
     let mover = state.position().map_or(0, |position| position.on_turn);
-    // None with the Line column off (Settings ▸ Endgame).
+    // None with the Line column off (Settings ▸ Endgame and PEG).
     let line_cols = if settings.show_endgame_line {
         choices
             .iter()

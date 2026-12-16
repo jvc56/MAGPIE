@@ -167,16 +167,15 @@ pub enum SettingsSection {
     Simulation,
     Rlamc,
     Inference,
-    Endgame,
-    Solver,
-    Peg,
+    /// The Endgame and PEG tabs, and what their solvers share.
+    EndgamePeg,
     Analyze,
     Annotation,
     Session,
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 14] = [
+    pub const ALL: [SettingsSection; 12] = [
         SettingsSection::Appearance,
         SettingsSection::History,
         SettingsSection::GameSetup,
@@ -185,9 +184,7 @@ impl SettingsSection {
         SettingsSection::Simulation,
         SettingsSection::Rlamc,
         SettingsSection::Inference,
-        SettingsSection::Endgame,
-        SettingsSection::Solver,
-        SettingsSection::Peg,
+        SettingsSection::EndgamePeg,
         SettingsSection::Analyze,
         SettingsSection::Annotation,
         SettingsSection::Session,
@@ -203,9 +200,7 @@ impl SettingsSection {
             SettingsSection::Simulation => "Simulation",
             SettingsSection::Rlamc => "RLAMC",
             SettingsSection::Inference => "Inference",
-            SettingsSection::Endgame => "Endgame",
-            SettingsSection::Solver => "Solver",
-            SettingsSection::Peg => "PEG",
+            SettingsSection::EndgamePeg => "Endgame and PEG",
             SettingsSection::Analyze => "Analysis",
             SettingsSection::Annotation => "Annotation",
             SettingsSection::Session => "Session",
@@ -233,9 +228,9 @@ impl SettingsSection {
                 "Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their own, a level of search inside another."
             }
             SettingsSection::Inference => "The Infer tab, and the inference a sim makes first.",
-            SettingsSection::Endgame => "The Endgame tab, with the bag empty.",
-            SettingsSection::Solver => "What the endgame and pre-endgame solvers share.",
-            SettingsSection::Peg => "The PEG tab, with 1 to 7 tiles in the bag.",
+            SettingsSection::EndgamePeg => {
+                "The Endgame tab, with the bag empty, the PEG tab, with 1 to 7 tiles in the bag, and what their solvers share."
+            }
             SettingsSection::Analyze => {
                 "Going through a game's turns; Analyze game: whose moves, how much time per turn, and how it grades them; and how MAGPIE searches its moves when you play it."
             }
@@ -684,6 +679,9 @@ pub struct Settings {
     /// The points the +bonus button beside Commit gives a play challenged
     /// off unsuccessfully (MAGPIE's -cb).
     pub challenge_bonus: u32,
+    /// Whether committing a move draws a random rack for the next player
+    /// (as Random rack does) when the record has none for them.
+    pub random_rack_after_commit: bool,
     /// When clicking a played tile shows the definitions of the words
     /// through it, for a lexicon with definitions (definitions.rs).
     pub show_definitions: crate::definitions::ShowDefinitions,
@@ -897,7 +895,7 @@ impl TurnSearch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 17;
+pub const SETTINGS_VERSION: u32 = 18;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1038,6 +1036,10 @@ impl Settings {
         if self.version < 17 {
             self.history_scores = true;
         }
+        // Analyze game grades endgames on spread lost by default.
+        if self.version < 18 {
+            self.analysis_endgame_spread = true;
+        }
         self.version = SETTINGS_VERSION;
         self
     }
@@ -1121,10 +1123,10 @@ pub struct AnnotationSettings {
     /// Which game the outputs show: each move as it is committed, or the
     /// game as last saved.
     pub publish: Publish,
-    /// Whether the rack typed for the turn to play, once typed (the rack's
-    /// box left), saves the game with it as a `#rack` line, which the
-    /// outputs show too: the unseen tiles less the rack.
-    pub save_rack: bool,
+    /// Whether setting the rack of the turn to play (once the rack's box
+    /// is left) publishes too: the game in the app with the rack after it
+    /// as a `#rack` line, so the unseen tiles leave it out.
+    pub publish_rack: bool,
     /// The board image's file, a PNG or (named `.jpg`) a JPEG; none when
     /// empty. Its width in pixels.
     pub image: String,
@@ -1171,7 +1173,7 @@ impl Default for AnnotationSettings {
             analysis: "analysis.txt".into(),
             analysis_seconds: 2,
             publish: Publish::Save,
-            save_rack: false,
+            publish_rack: false,
             image: "board.png".into(),
             image_size: 1000,
             image_own_look: false,
@@ -1215,7 +1217,7 @@ impl Default for Settings {
             analysis_peg_seconds: 600,
             analysis_endgame_seconds: 300,
             analysis_peg_max_bag: 2,
-            analysis_endgame_spread: false,
+            analysis_endgame_spread: true,
             analysis_rlamc: crate::game_analysis::AnalysisRlamc::Late,
             analysis_rlamc_bag: 14,
             analysis_sized: true,
@@ -1263,6 +1265,7 @@ impl Default for Settings {
             unseen_min_px: DEFAULT_UNSEEN_MIN_PX,
             unseen_max_px: DEFAULT_UNSEEN_MAX_PX,
             challenge_bonus: 5,
+            random_rack_after_commit: false,
             show_definitions: crate::definitions::ShowDefinitions::GameOver,
             definitions_fetched: Vec::new(),
             sim_iterations: 0,
@@ -3817,6 +3820,14 @@ impl AppState {
                 Err(error) => self.report(error),
             }
             self.busy.set(false);
+            // The next player's rack, drawn at random (Settings ▸ Game
+            // setup), when the record has none for them.
+            if self.settings.peek().random_rack_after_commit
+                && self.rack.peek().is_empty()
+                && self.recorded_rack().is_empty()
+            {
+                self.draw_random_rack();
+            }
         });
     }
 

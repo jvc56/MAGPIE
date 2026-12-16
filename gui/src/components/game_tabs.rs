@@ -295,9 +295,14 @@ pub fn TabStrip() -> Element {
             class: "game-tabs",
             role: "tablist",
             "aria-label": "Games",
+            // Whole pixels, and only a change: a window being resized
+            // reports every frame.
             onresize: move |event| {
                 if let Ok(size) = event.get_content_box_size() {
-                    width.set(size.width);
+                    let shown = size.width.round();
+                    if *width.peek() != shown {
+                        width.set(shown);
+                    }
                 }
             },
             for unit in strip {

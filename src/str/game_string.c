@@ -115,9 +115,13 @@ void string_builder_add_player_row(const LetterDistribution *ld,
     string_builder_add_player_on_turn_color(game_string, game_string_options);
   }
 
-  string_builder_add_formatted_string(game_string, "%s %-*s", player_marker,
-                                      (int)player_name_max_length + 2,
+  // Padded to columns, not bytes: a name such as "César" has letters of more
+  // than one byte, as a rack's multi-character letters have.
+  string_builder_add_formatted_string(game_string, "%s %s", player_marker,
                                       player_name);
+  const size_t player_name_width = visual_string_length(player_name);
+  string_builder_add_spaces(
+      game_string, (int)(player_name_max_length + 2 - player_name_width));
 
   if (player_on_turn && should_print_escape_codes(game_string_options) &&
       game_string_option_has_on_turn_color(game_string_options) && !game_over) {
@@ -125,11 +129,17 @@ void string_builder_add_player_row(const LetterDistribution *ld,
   }
 
   const Rack *player_rack = player_get_rack(player);
-  string_builder_add_rack(game_string, player_rack, ld, false);
-  string_builder_add_formatted_string(
-      game_string, "%*s%d",
-      RACK_DISPLAY_WIDTH - rack_get_total_letters(player_rack), "",
-      equity_to_int(player_get_score(player)));
+  StringBuilder *rack_sb = string_builder_create();
+  string_builder_add_rack(rack_sb, player_rack, ld, false);
+  const int rack_width =
+      (int)visual_string_length(string_builder_peek(rack_sb));
+  string_builder_add_string(game_string, string_builder_peek(rack_sb));
+  string_builder_destroy(rack_sb);
+  if (rack_width < RACK_DISPLAY_WIDTH) {
+    string_builder_add_spaces(game_string, RACK_DISPLAY_WIDTH - rack_width);
+  }
+  string_builder_add_formatted_string(game_string, "%d",
+                                      equity_to_int(player_get_score(player)));
 }
 
 void string_builder_add_board_square_color(
@@ -374,8 +384,8 @@ void string_builder_add_game_internal(
     player2_name = game_history_player_get_name(game_history, 1);
   }
 
-  const size_t player1_name_length = string_length(player1_name);
-  const size_t player2_name_length = string_length(player2_name);
+  const size_t player1_name_length = visual_string_length(player1_name);
+  const size_t player2_name_length = visual_string_length(player2_name);
   size_t player_name_max_length = player1_name_length;
   if (player2_name_length > player_name_max_length) {
     player_name_max_length = player2_name_length;

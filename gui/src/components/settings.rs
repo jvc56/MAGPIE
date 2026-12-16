@@ -144,10 +144,10 @@ fn AnnotationSettingsView() -> Element {
             }
         }
         CheckSetting {
-            label: "Save after setting a rack",
-            title: "Once the rack of the turn to play is typed (its box left), the game is saved with it as a #rack line, and the files show it: the unseen tiles less the rack. Only a game saved to a file before is saved.",
-            checked: current.save_rack,
-            onchange: move |on: bool| settings.write().annotation.save_rack = on,
+            label: "Publish after setting a rack",
+            title: "Once the rack of the turn to play is typed (its box left), the files show the game in the app with it: the unseen tiles less the rack. The rack is in the files when the game is published otherwise too.",
+            checked: current.publish_rack,
+            onchange: move |on: bool| settings.write().annotation.publish_rack = on,
         }
         p { class: "grid-note muted",
             "The last play's definition comes from the game's lexicon's definitions, imported in Lexicons ▸ Import definitions…."
@@ -642,7 +642,8 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
             {infer_settings(settings, &current)}
             {infer_more_settings(settings, &current)}
         },
-        SettingsSection::Endgame => rsx! {
+        SettingsSection::EndgamePeg => rsx! {
+            h4 { class: "settings-subhead", "Endgame" }
             CheckSetting {
                 label: "Solve when the Endgame tab opens",
                 title: "Going to the Endgame tab solves the turn shown at once, when it has no solve yet; off, Solve starts it",
@@ -650,8 +651,16 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
                 onchange: move |checked| settings.write().auto_endgame = checked,
             }
             {endgame_settings(settings, &current)}
-        },
-        SettingsSection::Solver => rsx! {
+            h4 { class: "settings-subhead", "PEG" }
+            CheckSetting {
+                label: "Solve when the PEG tab opens",
+                title: "Going to the PEG tab solves the pre-endgame shown at once, when it has no solve yet; off, Solve starts it",
+                checked: current.auto_peg,
+                onchange: move |checked| settings.write().auto_peg = checked,
+            }
+            {peg_settings(settings, &current)}
+            {peg_more_settings(settings, &current)}
+            h4 { class: "settings-subhead", "Both" }
             NumberSetting {
                 label: "Solver memory share",
                 title: "The share of memory the endgame and pre-endgame solvers' transposition table takes, at most 0.5",
@@ -661,16 +670,6 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
                 step: 0.05,
                 onchange: move |fraction| settings.write().tt_fraction = fraction,
             }
-        },
-        SettingsSection::Peg => rsx! {
-            CheckSetting {
-                label: "Solve when the PEG tab opens",
-                title: "Going to the PEG tab solves the pre-endgame shown at once, when it has no solve yet; off, Solve starts it",
-                checked: current.auto_peg,
-                onchange: move |checked| settings.write().auto_peg = checked,
-            }
-            {peg_settings(settings, &current)}
-            {peg_more_settings(settings, &current)}
         },
         SettingsSection::Analyze => analyze_settings(settings, &current),
         SettingsSection::Annotation => rsx! {
@@ -1230,6 +1229,12 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
             max: 100.0,
             onchange: move |points: f64| settings.write().challenge_bonus = points as u32,
         }
+        CheckSetting {
+            label: "Draw a random rack after each commit",
+            title: "Once a move is committed, the next player gets a random rack from the unseen tiles, as Random rack draws, when the record has none for them; not in a game against MAGPIE, which deals its own",
+            checked: current.random_rack_after_commit,
+            onchange: move |checked| settings.write().random_rack_after_commit = checked,
+        }
         label { class: "setting-row",
             span {
                 class: "setting-label",
@@ -1629,8 +1634,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
         EngineTab::Moves | EngineTab::Threats => SettingsSection::MoveGeneration,
         EngineTab::Sim => SettingsSection::Simulation,
         EngineTab::Infer => SettingsSection::Inference,
-        EngineTab::Solve if endgame => SettingsSection::Endgame,
-        EngineTab::Solve => SettingsSection::Peg,
+        EngineTab::Solve => SettingsSection::EndgamePeg,
     };
     let chips = match tab {
         EngineTab::Moves => rsx! {

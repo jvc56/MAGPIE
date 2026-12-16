@@ -1120,16 +1120,11 @@ table.report-plays tr.chosen:not(.played) td {
   background: color-mix(in srgb, var(--win) 14%, transparent);
 }
 
-.report-phony-tag {
-  margin-left: 6px;
-  padding: 0 4px;
-  border-radius: 3px;
-  border: 1px solid var(--phony);
+.report-phony-star {
+  margin-left: 1px;
   color: var(--phony);
   font-family: var(--sans);
-  font-size: 10px;
-  font-weight: 600;
-  vertical-align: 1px;
+  font-weight: 800;
 }
 
 .report-played-tag {

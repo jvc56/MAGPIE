@@ -62,7 +62,7 @@ impl AppState {
             let mut last_analysis: Option<(String, String)> = None;
             let mut last_results: Option<(String, u32, Option<ResultsPicture>)> = None;
             let mut next_analysis = 0.0;
-            let mut last_rack: Option<String> = None;
+            let mut racks = RackPublish::default();
             loop {
                 {
                     let status = self.annotation.peek();
@@ -71,21 +71,14 @@ impl AppState {
                     }
                 }
                 let settings = self.settings.peek().annotation.clone();
-                // The rack set for the turn to play, saved once with the game.
-                if settings.save_rack {
-                    self.save_rack(&mut last_rack);
-                }
-                if let Some(record) = self.published(settings.publish) {
+                let published = if settings.publish_rack {
+                    self.published_with_rack(settings.publish, &mut racks)
+                } else {
+                    self.published(settings.publish)
+                };
+                if let Some(record) = published {
                     let picture = self.board_picture(&settings, &record).await;
-                    let gcg = match settings
-                        .save_rack
-                        .then(|| self.rack_line(&record))
-                        .flatten()
-                    {
-                        Some(line) => with_line(&record.gcg, &line),
-                        None => record.gcg.clone(),
-                    };
-                    let key = (gcg, settings.clone(), picture);
+                    let key = (record.gcg.clone(), settings.clone(), picture);
                     if last_written.as_ref() != Some(&key) {
                         self.annotation_update(&settings, &key.0, key.2.as_ref());
                         last_written = Some(key);
@@ -183,27 +176,40 @@ impl AppState {
         Some(format!("#rack{} {rack}", shown.on_turn + 1))
     }
 
-    /// Saves the game with the rack set for the turn to play, once for each
-    /// rack (`last` is the line saved last), when it has a file: not
-    /// otherwise, which would ask for one at each rack.
-    fn save_rack(mut self, last: &mut Option<String>) {
-        let Some(record) = self.record.peek().clone() else {
-            return;
-        };
-        let Some(line) = self.rack_line(&record) else {
-            return;
-        };
-        if last.as_ref() == Some(&line) {
-            return;
+    /// The game the outputs show with Publish after setting a rack on: as
+    /// Publish on says, with the rack set for the turn to play after it;
+    /// and each time a rack is set there, the game in the app with it,
+    /// until the next save when published on save.
+    fn published_with_rack(&self, publish: Publish, racks: &mut RackPublish) -> Option<GameRecord> {
+        if let Some(current) = self.record.peek().clone() {
+            match self.rack_line(&current) {
+                Some(line) if racks.line.as_ref() != Some(&line) => {
+                    racks.line = Some(line.clone());
+                    racks.saved = self
+                        .saved_game
+                        .peek()
+                        .as_ref()
+                        .map(|saved| saved.gcg.clone());
+                    racks.game = Some(with_rack(current, &line));
+                }
+                Some(_) => {}
+                None => racks.line = None,
+            }
         }
-        *last = Some(line.clone());
-        let Some(path) = self.saved_path.peek().clone() else {
-            return;
-        };
-        match crate::platform::write_text_file(&path, &with_line(&record.gcg, &line)) {
-            Ok(()) => self.saved_game.set(Some(record)),
-            Err(error) => self.report(error),
+        let base = self.published(publish)?;
+        if publish == Publish::Save {
+            // A save since the rack was set is newer.
+            if let Some(game) = &racks.game {
+                if racks.saved.as_ref() == Some(&base.gcg) {
+                    return Some(game.clone());
+                }
+            }
+            racks.game = None;
         }
+        Some(match self.rack_line(&base) {
+            Some(line) => with_rack(base, &line),
+            None => base,
+        })
     }
 
     /// The game the outputs show: the one in the app, or as last saved.
@@ -730,7 +736,21 @@ pub fn results_picture(
     })
 }
 
-/// Whether the system asks for the light theme, as the page sees it.
+/// What Publish after setting a rack last published: the rack line set,
+/// the game in the app with it, and the saved game's GCG then.
+#[derive(Default)]
+struct RackPublish {
+    line: Option<String>,
+    game: Option<GameRecord>,
+    saved: Option<String>,
+}
+
+/// `record` with the rack line `line` after its GCG.
+fn with_rack(mut record: GameRecord, line: &str) -> GameRecord {
+    record.gcg = with_line(&record.gcg, line);
+    record
+}
+
 /// `gcg` with `line` after it.
 fn with_line(gcg: &str, line: &str) -> String {
     let mut text = gcg.to_string();
@@ -742,6 +762,7 @@ fn with_line(gcg: &str, line: &str) -> String {
     text
 }
 
+/// Whether the system asks for the light theme, as the page sees it.
 async fn prefers_light() -> bool {
     let mut eval =
         document::eval("dioxus.send(window.matchMedia('(prefers-color-scheme: light)').matches);");

@@ -187,9 +187,11 @@ line's `analyze -mistakes true` grades them: optimal under 0.25% win lost
 ?? a blunder (more). With more than 7 tiles in the bag and the best move
 under 0.5% or over 99.5% to win, equity lost grades instead (under 1 point
 optimal, then up to 15 and 30 points). In an endgame a move that loses the
-result is a blunder; one that keeps it is optimal, or with Grade
-endgames on Exact spread is sized by the spread it costs (up to 7 and 15
-points). A sim's move graded optimal (the best or not) that was 10 or more points behind the
+result is a blunder; one that keeps it is sized by the spread it costs
+(up to 7 and 15 points), or with Grade endgames on Win or loss is optimal
+however many points it costs. An endgame turn has spread lost rather than
+equity or win % lost, so it adds nothing to a player's equity and win %
+lost. A sim's move graded optimal (the best or not) that was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
 leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
 every mistake is just ? a mistake. Settings ▸ History ▸ Grade marks shows
@@ -291,7 +293,8 @@ rest the plays that came close (a report from before the gap was kept
 lists only its brilliancies); the ? by the Brilliancies heading says how
 they are found. Each opens its turn in the table. Every play the report
 lists has its score after it, but an exchange or a pass none, and a phony
-challenged off is marked phony and scores 0.
+challenged off has its word in amber with a raised amber *, as the
+history marks it, and scores 0.
 The summary is as wide as Settings ▸ Appearance ▸ Report width (960
 pixels at first), centred, and every part of a player's report as wide as
 the rest; a table that needs more to show all it holds widens it, and a
@@ -496,7 +499,9 @@ challenged off is also followed by a red ✕, with — for its score. A pass is 
 filled grey "pass" badge. A move with a note has a bubble beside it that shows the note when
 pointed at, and the two players can't share a name; the
 dice beside the rack (Ctrl+R) draws a random rack from the tiles not on the
-board, and the pencil (Ctrl+Shift+R) opens the box to type the rack in,
+board (and with Settings ▸ Game setup ▸ Draw a random rack after each
+commit on, each commit draws the next player's, when the record has none),
+and the pencil (Ctrl+Shift+R) opens the box to type the rack in,
 its letters selected. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
 link, a GCG's link, or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
@@ -516,7 +521,7 @@ before solving; a dot between it and the play marks the move played. Each
 line gives its first move's score, the spread at the end of the line and
 the value (the spread the player to move gains), both for the player to
 move; the depth of the search that valued it, which grows as the search
-goes deeper; with Settings ▸ Endgame ▸ Line column on (off at first), then
+goes deeper; with Settings ▸ Endgame and PEG ▸ Line column on (off at first), then
 the line's moves a column each, and the rack points of whoever goes out. Choosing a play opens its line under it, a row a move
 with its score, the spread after it and the value through it, and a row
 for the tiles left on the rack of whoever didn't go out, with the points
@@ -645,10 +650,11 @@ turns it off); an Annotating chip at the left of the status bar says
 so, and opens these settings. While it is on, the files below are written in the
 output folder each time the game is saved (where you save it; no other
 GCG is written), or, with Publish on: Each commit, each time a move is
-committed. With Save after setting a rack on, a rack typed for the turn to
-play, once the rack's box is left, goes after the game as a #rack line,
-in the files (the unseen tiles less the rack) and in the game's file,
-which is saved then (a game not yet saved to a file is not). The files:
+committed. With Publish after setting a rack on, typing the rack of the
+turn to play (once the rack's box is left) publishes too: the game in the
+app, with the rack after it as a #rack line, so the unseen tiles leave
+the rack out (the rack is in the files whenever the game they show ends
+at that turn). The files:
 the scores, unseen tiles and their
 count, the last play with its definition (from the game's lexicon's
 definitions, from its Defs badge in Lexicons), the blanks, the players'

@@ -49,6 +49,9 @@ const BRILLIANCY_RULE: &str = "A brilliancy is a play the sim found optimal (the
 /// is listed too when it ranks lower.
 const SHOWN_PLAYS: usize = 10;
 
+/// A phony's word and its *, as the history marks them.
+const PHONY_TITLE: &str = "A phony, challenged off: it scored nothing";
+
 /// What a table's Eq lost is: analyze.c's adjusted equity lost.
 const ADJUSTED_ABOUT: &str = "Equity lost against the best play, or where a play kept more equity than the best but less win %, the win % it lost at 2.26 points a percent";
 
@@ -808,7 +811,8 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
 }
 
 /// A play as the report lists it: the move, then its score in the same
-/// font (none for an exchange or a pass), and a phony's tag.
+/// font (none for an exchange or a pass); a phony in amber with a raised *,
+/// as the history has it.
 #[component]
 fn PlayText(
     play: ReportMove,
@@ -821,11 +825,13 @@ fn PlayText(
     let phony = play.is_phony();
     rsx! {
         span { class: "mono report-play-text",
-            "{text}"
-            if let Some(score) = score { " {score}" }
             if phony {
-                span { class: "report-phony-tag", title: "A phony, challenged off: it scored nothing", "phony" }
+                span { class: "phony-word", title: "{PHONY_TITLE}", "{text}" }
+                span { class: "report-phony-star", title: "{PHONY_TITLE}", "*" }
+            } else {
+                "{text}"
             }
+            if let Some(score) = score { " {score}" }
         }
     }
 }
@@ -1129,12 +1135,14 @@ fn TurnDetail(
                                             },
                                             td { class: "number muted", "{play.rank.unwrap_or(at + 1)}" }
                                             td { class: "mono",
-                                                "{play.shown_text()}"
+                                                if phony {
+                                                    span { class: "phony-word", title: "{PHONY_TITLE}", "{play.shown_text()}" }
+                                                    span { class: "report-phony-star", title: "{PHONY_TITLE}", "*" }
+                                                } else {
+                                                    "{play.shown_text()}"
+                                                }
                                                 if is_played {
                                                     span { class: "report-played-tag", "played" }
-                                                }
-                                                if phony {
-                                                    span { class: "report-phony-tag", title: "A phony, challenged off: it scored nothing", "phony" }
                                                 }
                                             }
                                             td { class: "number", "{score}" }

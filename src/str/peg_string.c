@@ -1386,8 +1386,12 @@ static void peg_append_live_candidate(StringBuilder *sb,
   const LetterDistribution *ld = game_get_ld(game);
   StringBuilder *move_sb = string_builder_create();
   string_builder_add_move(move_sb, board, &snap->evaluating_move, ld, false);
-  string_builder_add_formatted_string(sb, "Currently working on %s\n",
-                                      string_builder_peek(move_sb));
+  // The candidate's own time, since a draw's Time is only that draw's solve:
+  // the candidate's draws can wait for a thread, and its time includes
+  // preparing them.
+  string_builder_add_formatted_string(
+      sb, "Currently working on %s for %.1fs\n", string_builder_peek(move_sb),
+      (double)(now_ns - snap->eval_start_ns) / 1e9);
   string_builder_destroy(move_sb);
   const int n_draws = snap->draws_queued + snap->draws_running +
                       snap->draws_done + snap->draws_stopped;

@@ -53,8 +53,19 @@ function installDock(report) {
       item.style.flex = `${sizes[at]} ${sizes[at]} 0px`;
     });
   }
+  // A mouse can report many moves a frame: the sizes follow the last of
+  // them once a frame, rather than restyling the dock for each.
+  let resizeFrame = 0, resizeAt = 0;
   function moveResize(event) {
-    const delta = (active.vertical ? event.clientX : event.clientY) - active.start;
+    resizeAt = active.vertical ? event.clientX : event.clientY;
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      if (active && active.kind === "resize") resizeTo(resizeAt);
+    });
+  }
+  function resizeTo(at) {
+    const delta = at - active.start;
     const sizes = active.sizes.slice();
     const before = active.index, after = active.index + 1;
     const total = sizes[before] + sizes[after];
@@ -65,6 +76,12 @@ function installDock(report) {
     apply(sizes);
   }
   function endResize() {
+    // The last move, if its frame hasn't come yet.
+    if (resizeFrame) {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = 0;
+      resizeTo(resizeAt);
+    }
     if (active.current) {
       const sizes = active.current.map((size) => Math.round(size));
       report(active.vertical ? {kind: "columns", sizes} : {kind: "slots", column: active.column, sizes});
