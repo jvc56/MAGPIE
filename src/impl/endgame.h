@@ -339,6 +339,13 @@ static inline void endgame_args_fill(
 void pvline_extend_from_tt(PVLine *pv_line, Game *game_copy,
                            TranspositionTable *tt, int solving_player,
                            int max_depth);
+// pvline_extend_from_tt, with the moves past the table's played out as
+// `policy`'s leaf playouts play them (its face weight, going out's bonus and
+// its stuck-tile conservation), so the line ends as the solve valued the
+// position where its search stopped; with no policy, the greedy playout.
+void pvline_extend_as_played_out(PVLine *pv_line, Game *game_copy,
+                                 TranspositionTable *tt, int solving_player,
+                                 int max_depth, const EndgameCtx *policy);
 // Allocate an empty endgame context (reused across solves). Returns a single
 // EndgameCtx; pre-creating it lets a caller hold a stable pointer before any
 // concurrent observer (e.g. an injection monitor) reads it.

@@ -215,15 +215,29 @@ pub fn Board() -> Element {
             .filter_map(|tile| tile.step)
             .max()
             .unwrap_or(0);
-        let line = preview
-            .as_ref()
-            .and_then(|choice| choice.endgame.as_ref())
-            .map(|endgame| endgame.line.clone())
-            .unwrap_or_default();
-        line.iter()
+        // Each move's score: an endgame line's, or a pre-endgame play's and
+        // then its draw's line's, as the solver writes them.
+        let scores: Vec<i32> = match (preview.as_ref(), peg_line.as_ref()) {
+            (Some(choice), Some(line)) if choice.peg.is_some() && line.ucgi == choice.mv.ucgi => {
+                std::iter::once(choice.mv.score)
+                    .chain(line.moves.iter().map(|text| {
+                        crate::components::peg_outcomes::split_score(text)
+                            .1
+                            .unwrap_or(0)
+                    }))
+                    .collect()
+            }
+            _ => preview
+                .as_ref()
+                .and_then(|choice| choice.endgame.as_ref())
+                .map(|endgame| endgame.line.iter().map(|step| step.mv.score).collect())
+                .unwrap_or_default(),
+        };
+        scores
+            .iter()
             .take(steps)
             .enumerate()
-            .filter_map(|(step, line_move)| {
+            .filter_map(|(step, score)| {
                 let tiles: Vec<(usize, usize)> = preview_tiles
                     .iter()
                     .filter(|tile| tile.step == Some(step + 1))
@@ -236,7 +250,7 @@ pub fn Board() -> Element {
                                 && (tile.row, tile.col) == (row, col)
                         })
                 };
-                badge_square(&tiles, earlier).map(|at| (at, line_move.mv.score))
+                badge_square(&tiles, earlier).map(|at| (at, *score))
             })
             .collect()
     };
@@ -633,6 +647,7 @@ fn peg_line_tiles(
     put(&mut board, placed, mover, 1);
     for (move_idx, text) in line.moves.iter().take(line.through).enumerate() {
         let player = if move_idx % 2 == 0 { 1 - mover } else { mover };
+        let (text, _) = crate::components::peg_outcomes::split_score(text);
         let placed =
             magpie_client::types::typed_placement_squares(&board, text).unwrap_or_default();
         put(&mut board, placed, player, move_idx + 2);

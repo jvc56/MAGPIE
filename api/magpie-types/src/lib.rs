@@ -19,7 +19,7 @@ pub use analysis::{
     AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameMove,
     EndgameParams, EndgameStatus, EngineOptions, HeatMap, HeatMapPly, InferParams, Inference,
     InferredLeave, LetterOdds, PegDrawProgress, PegOutcome, PegOutcomes, PegParams, PegPlay,
-    PegPlayProgress, PegStatus, PegWorking, PlyStat, SimAdjustment, SimParams, SimPlay,
+    PegPlayProgress, PegStatus, PegWorking, PlyStat, SimAdjustment, SimParams, SimPlay, SolvedLine,
 };
 pub use config::{EngineBudget, EngineConfig, TablePolicy};
 pub use data::{

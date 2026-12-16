@@ -664,21 +664,19 @@ static int greedy_playout_for_display(PVLine *pv_line, int start_idx,
   return num_moves - start_idx;
 }
 
-// Extend the PV by probing the transposition table for moves beyond
-// what the search PV already contains. Existing PV moves (which have
-// correct scores) are preserved; only new moves are appended.
-void pvline_extend_from_tt(PVLine *pv_line, Game *game_copy,
-                           TranspositionTable *tt, int solving_player,
-                           int max_depth) {
-  MoveList *move_list =
-      move_list_create_small(ENDGAME_MOVELIST_INITIAL_CAPACITY);
-
+// Plays the PV's moves on game_copy, then appends the transposition table's
+// moves beyond them, up to max_depth, playing those too. Existing PV moves
+// (which have correct scores) are preserved; only new moves are appended.
+// Returns the line's length, or -1 when the game ends within the PV's own
+// moves (the line then stays as it is).
+static int pvline_extend_tt_moves(PVLine *pv_line, Game *game_copy,
+                                  TranspositionTable *tt, int solving_player,
+                                  int max_depth, MoveList *move_list) {
   // Play existing PV moves to advance game state to where extension begins.
   // These moves already have correct scores in their metadata.
   for (int i = 0; i < pv_line->num_moves; i++) {
     if (game_get_game_end_reason(game_copy) != GAME_END_REASON_NONE) {
-      small_move_list_destroy(move_list);
-      return;
+      return -1;
     }
     small_move_to_move(move_list->spare_move, &pv_line->moves[i],
                        game_get_board(game_copy));
@@ -739,14 +737,26 @@ void pvline_extend_from_tt(PVLine *pv_line, Game *game_copy,
   // Preserve original negamax_depth from the search. TT-extended moves
   // are from cached entries, not the current depth's negamax search.
   // The | separator in PV display marks the search depth boundary.
+  return num_moves;
+}
 
-  // Greedy playout: if game isn't over, extend PV with highest-scoring moves.
-  // This handles cases where the search PV was truncated (e.g., parallel search
-  // effects) and TT entries were overwritten.
-  num_moves +=
-      greedy_playout_for_display(pv_line, num_moves, game_copy, move_list);
-
-  pv_line->num_moves = num_moves;
+// Extend the PV by probing the transposition table for moves beyond
+// what the search PV already contains, then by a greedy playout.
+void pvline_extend_from_tt(PVLine *pv_line, Game *game_copy,
+                           TranspositionTable *tt, int solving_player,
+                           int max_depth) {
+  MoveList *move_list =
+      move_list_create_small(ENDGAME_MOVELIST_INITIAL_CAPACITY);
+  int num_moves = pvline_extend_tt_moves(pv_line, game_copy, tt, solving_player,
+                                         max_depth, move_list);
+  if (num_moves >= 0) {
+    // Greedy playout: if game isn't over, extend PV with highest-scoring
+    // moves. This handles cases where the search PV was truncated (e.g.,
+    // parallel search effects) and TT entries were overwritten.
+    num_moves +=
+        greedy_playout_for_display(pv_line, num_moves, game_copy, move_list);
+    pv_line->num_moves = num_moves;
+  }
   small_move_list_destroy(move_list);
 }
 
@@ -6722,4 +6732,114 @@ bool endgame_add_worker(EndgameCtx *solver) {
   atomic_store(&solver->live_workers, ordinal + 1);
   cpthread_mutex_unlock(&solver->add_mutex);
   return true;
+}
+
+// One step of pvline_extend_as_played_out's playout: the play `policy`'s leaf
+// playouts would choose among `plays`, the side to move's every play (with
+// the pass). Without stuck tiles, its score, plus the face value of the tiles
+// it places times the playout's face weight, plus going out's bonus (twice
+// the opponent's rack, and the playout's extra); with the solving player's
+// opponent stuck (`opp_stuck_frac`), the solving player keeps tiles back as
+// the conservation bonus has it (and passes at a cost), and the opponent
+// plays for score and going out.
+static const SmallMove *played_out_step(const EndgameCtx *policy,
+                                        const Game *game, const MoveList *plays,
+                                        float opp_stuck_frac) {
+  const int on_turn = game_get_player_on_turn_index(game);
+  const LetterDistribution *ld = game_get_ld(game);
+  const Rack *own_rack = player_get_rack(game_get_player(game, on_turn));
+  const Rack *opp_rack = player_get_rack(game_get_player(game, 1 - on_turn));
+  const int stm_tiles = rack_get_total_letters(own_rack);
+  const bool conserve =
+      opp_stuck_frac > 0.0F && on_turn == policy->solving_player;
+  int go_out_bonus = 0;
+  if (opp_stuck_frac == 0.0F) {
+    go_out_bonus = equity_to_int(calculate_end_rack_points(opp_rack, ld) +
+                                 policy->playout_out_bonus_extra);
+  } else if (!conserve) {
+    go_out_bonus = equity_to_int(calculate_end_rack_points(opp_rack, ld));
+  }
+  int pass_penalty = 0;
+  if (conserve && policy->forced_pass_bypass) {
+    pass_penalty = (int)((float)(equity_to_int(rack_get_score(ld, own_rack)) +
+                                 equity_to_int(rack_get_score(ld, opp_rack))) *
+                         opp_stuck_frac);
+  }
+  const SmallMove *best = NULL;
+  int best_adjusted = INT32_MIN;
+  for (int move_idx = 0; move_idx < plays->count; move_idx++) {
+    const SmallMove *candidate = plays->small_moves[move_idx];
+    int adjusted = small_move_get_score(candidate);
+    if (small_move_goes_out(candidate, stm_tiles)) {
+      adjusted += go_out_bonus;
+    }
+    if (conserve) {
+      adjusted -=
+          small_move_is_pass(candidate)
+              ? pass_penalty
+              : compute_conservation_bonus(candidate, policy->tile_face_values,
+                                           opp_stuck_frac);
+    } else if (opp_stuck_frac == 0.0F) {
+      adjusted +=
+          policy->playout_face_weight *
+          compute_played_tiles_face_value(candidate, policy->tile_face_values);
+    }
+    if (best == NULL || adjusted > best_adjusted) {
+      best_adjusted = adjusted;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+void pvline_extend_as_played_out(PVLine *pv_line, Game *game_copy,
+                                 TranspositionTable *tt, int solving_player,
+                                 int max_depth, const EndgameCtx *policy) {
+  if (policy == NULL) {
+    pvline_extend_from_tt(pv_line, game_copy, tt, solving_player, max_depth);
+    return;
+  }
+  MoveList *move_list =
+      move_list_create_small(ENDGAME_MOVELIST_INITIAL_CAPACITY);
+  int num_moves = pvline_extend_tt_moves(pv_line, game_copy, tt, solving_player,
+                                         max_depth, move_list);
+  if (num_moves >= 0) {
+    // The playout's stuck tiles are those of the position it starts from, as
+    // a leaf's are, fixed for the whole playout.
+    const float opp_stuck_frac =
+        policy->use_heuristics &&
+                game_get_game_end_reason(game_copy) == GAME_END_REASON_NONE
+            ? compute_initial_stuck_fraction(policy, game_copy)
+            : 0.0F;
+    while (num_moves < MAX_VARIANT_LENGTH &&
+           game_get_game_end_reason(game_copy) == GAME_END_REASON_NONE) {
+      const MoveGenArgs args = {
+          .game = game_copy,
+          .move_list = move_list,
+          .move_record_type = MOVE_RECORD_ALL_SMALL,
+          .move_sort_type = MOVE_SORT_SCORE,
+          .override_kwg = NULL,
+          .eq_margin_movegen = 0,
+          .target_equity = EQUITY_MAX_VALUE,
+      };
+      generate_moves(&args);
+      if (move_list->count == 0) {
+        break;
+      }
+      // Both passing would only repeat the position: the game ends there.
+      if (move_list->count == 1 &&
+          small_move_is_pass(move_list->small_moves[0]) &&
+          game_get_consecutive_scoreless_turns(game_copy) >= 1) {
+        break;
+      }
+      const SmallMove step =
+          *played_out_step(policy, game_copy, move_list, opp_stuck_frac);
+      small_move_to_move(move_list->spare_move, &step,
+                         game_get_board(game_copy));
+      play_move(move_list->spare_move, game_copy, NULL);
+      pv_line->moves[num_moves++] = step;
+    }
+    pv_line->num_moves = num_moves;
+  }
+  small_move_list_destroy(move_list);
 }

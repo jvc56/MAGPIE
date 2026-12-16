@@ -324,6 +324,7 @@ struct PegPoll {
 void peg_scenario_rows_destroy(PegPerScenario *rows, int count) {
   for (int row_idx = 0; row_idx < count; row_idx++) {
     free(rows[row_idx].pv);
+    free(rows[row_idx].stop_cgp);
   }
   free(rows);
 }
@@ -337,6 +338,8 @@ static PegPerScenario *peg_scenario_rows_copy(const PegPerScenario *rows,
   memcpy(copy, rows, (size_t)count * sizeof(*copy));
   for (int row_idx = 0; row_idx < count; row_idx++) {
     copy[row_idx].pv = string_duplicate_allow_null(rows[row_idx].pv);
+    copy[row_idx].stop_cgp =
+        string_duplicate_allow_null(rows[row_idx].stop_cgp);
   }
   return copy;
 }
@@ -1605,6 +1608,9 @@ typedef struct PegScenarioCapture {
   char *pending_pv;
   int pending_pv_searched;
   int32_t pending_line_spread;
+  char *pending_stop_cgp;
+  int32_t pending_stop_spread;
+  bool pending_stop_mover_to_move;
 } PegScenarioCapture;
 
 // The exact early cutoff of one candidate (PegArgs.early_cutoff), shared by
@@ -3028,21 +3034,33 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
     // The search's own moves (with the playout of the leaf they reached,
     // when the line has it, after negamax_depth), then, where they stop
     // before the game's end (where the table cut the line short), the line
-    // played out as the endgame display plays it: the table's moves, then
-    // greedily, as the depth-limited leaves are valued.
+    // played out: the table's moves, then as the solve's leaf playouts
+    // play, as its depth-limited leaves are valued.
     PVLine line_moves = *pv;
     const int searched =
         pv->negamax_depth > 0 && pv->negamax_depth < pv->num_moves
             ? pv->negamax_depth
             : pv->num_moves;
     Game *extend_game = game_duplicate(game);
-    pvline_extend_from_tt(
-        &line_moves, extend_game, peg_worker_get_endgame_tt(ctx->worker),
-        game_get_player_on_turn_index(game), MAX_VARIANT_LENGTH);
+    pvline_extend_as_played_out(&line_moves, extend_game,
+                                peg_worker_get_endgame_tt(ctx->worker),
+                                game_get_player_on_turn_index(game),
+                                MAX_VARIANT_LENGTH, ctx->worker->eg_ctx);
     game_destroy(extend_game);
     Game *pv_game = game_duplicate(game);
     StringBuilder *line = string_builder_create();
     for (int move_idx = 0; move_idx < line_moves.num_moves; move_idx++) {
+      // Where the search stopped, when the line goes on past it.
+      if (move_idx == searched &&
+          game_get_game_end_reason(pv_game) == GAME_END_REASON_NONE) {
+        free(ctx->capture->pending_stop_cgp);
+        ctx->capture->pending_stop_cgp = game_get_cgp(pv_game, true);
+        ctx->capture->pending_stop_spread = equity_to_int(
+            player_get_score(game_get_player(pv_game, ctx->mover_idx)) -
+            player_get_score(game_get_player(pv_game, 1 - ctx->mover_idx)));
+        ctx->capture->pending_stop_mover_to_move =
+            game_get_player_on_turn_index(pv_game) == ctx->mover_idx;
+      }
       Move move;
       small_move_to_move(&move, &line_moves.moves[move_idx],
                          game_get_board(pv_game));
@@ -3051,6 +3069,11 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
       }
       string_builder_add_move(line, game_get_board(pv_game), &move,
                               game_get_ld(pv_game), false);
+      // A placement with its score: "8D WORD 30".
+      if (move_get_type(&move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+        string_builder_add_formatted_string(
+            line, " %d", equity_to_int(move_get_score(&move)));
+      }
       play_move(&move, pv_game, NULL);
     }
     ctx->capture->pending_pv = string_builder_dump_and_destroy(line, NULL);
@@ -3115,9 +3138,15 @@ static void peg_capture_row(PegScenarioCapture *capture,
   row->pv = capture->pending_pv;
   row->pv_searched = capture->pending_pv_searched;
   row->line_spread = capture->pending_line_spread;
+  row->stop_cgp = capture->pending_stop_cgp;
+  row->stop_spread = capture->pending_stop_spread;
+  row->stop_mover_to_move = capture->pending_stop_mover_to_move;
   capture->pending_pv = NULL;
   capture->pending_pv_searched = 0;
   capture->pending_line_spread = 0;
+  capture->pending_stop_cgp = NULL;
+  capture->pending_stop_spread = 0;
+  capture->pending_stop_mover_to_move = false;
   row->scenario_idx = capture->count;
   peg_tiles_to_string(capture->ld, mover_drawn, k_drawn, row->drawn,
                       sizeof(row->drawn));
@@ -3298,6 +3327,8 @@ static void peg_eval_split(PegEvalCtx *ctx, const MachineLetter *mover_drawn,
   if (ctx->capture != NULL) {
     free(ctx->capture->pending_pv);
     ctx->capture->pending_pv = NULL;
+    free(ctx->capture->pending_stop_cgp);
+    ctx->capture->pending_stop_cgp = NULL;
   }
 
   if (ctx->interrupted || n_orderings == 0 || cut_short) {

@@ -226,6 +226,28 @@ pub struct PegOutcome {
     /// wins (whose margin is then a bound).
     #[serde(default, rename = "lineSpread")]
     pub line_spread: Option<i32>,
+    /// Where the search stopped, as a CGP, when the line goes on past it
+    /// before the game's end: `Engine::solve_line` solves the rest exactly.
+    #[serde(default, rename = "stopCgp")]
+    pub stop_cgp: Option<String>,
+    /// The mover's spread at `stop_cgp`, and whether the mover is to move
+    /// there.
+    #[serde(default, rename = "stopSpread")]
+    pub stop_spread: i32,
+    #[serde(default, rename = "stopMoverToMove")]
+    pub stop_mover_to_move: bool,
+}
+
+/// A line's rest solved exactly (`Engine::solve_line`): the endgame's best
+/// line from where a pre-endgame line's search stopped.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SolvedLine {
+    /// Whether the search finished (else its time ran out, and the line is
+    /// the best it found).
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub lines: Vec<EndgameLine>,
 }
 
 /// Inference settings: what the player who just moved most likely kept,

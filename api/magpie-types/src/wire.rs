@@ -157,6 +157,13 @@ pub enum Request {
         #[serde(rename = "move")]
         mv: String,
     },
+    /// The endgame at `cgp` solved exactly within `seconds`, on an engine
+    /// handle of its own: the rest of a pre-endgame line.
+    SolveLine {
+        lexicon: String,
+        cgp: String,
+        seconds: u32,
+    },
     /// Downloads data files into the engine's first data folder.
     #[serde(rename_all = "camelCase")]
     Download {

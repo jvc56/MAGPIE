@@ -913,6 +913,8 @@ mod tests {
             exact: true,
             searched: 0,
             line_spread: None,
+            stop: None,
+            solved: false,
         }];
         let picture = results_picture(
             EngineTab::Solve,

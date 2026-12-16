@@ -10,6 +10,7 @@
 #include "../compat/memory_info.h"
 #include "../def/board_defs.h"
 #include "../def/equity_defs.h"
+#include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/rack_defs.h"
@@ -93,6 +94,9 @@ enum {
   // The largest score, either way, a request may set a player's to.
   MAGPIE_ENGINE_MAX_EDITED_SCORE = 100000,
   MAGPIE_ENGINE_MAX_RACK_LENGTH = 128,
+  // The longest CGP a solveLine request takes, and its longest time limit.
+  MAGPIE_ENGINE_MAX_CGP_LENGTH = 1024,
+  MAGPIE_ENGINE_MAX_LINE_SECONDS = 60,
   MAGPIE_ENGINE_DEFAULT_ENDGAME_LINES = 5,
   // An analysis option's value is a plain word or number, no longer than this.
   MAGPIE_ENGINE_MAX_OPTION_VALUE_LENGTH = 32,
@@ -252,6 +256,9 @@ struct MagpieEngine {
   // request), on a handle of their own, made on first use, so that they never
   // touch the game or analysis the GUI shows.
   Magpie *command;
+  // The rest of a line solved exactly (the solveLine request), on a handle of
+  // its own, made on first use, so that the analysis keeps its results.
+  Magpie *line_solver;
 };
 
 void magpie_engine_process_setup(void) {
@@ -288,6 +295,7 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->wordmap = NULL;
   engine->release_check = NULL;
   engine->command = NULL;
+  engine->line_solver = NULL;
   return engine;
 }
 
@@ -354,6 +362,7 @@ void magpie_engine_destroy(MagpieEngine *engine) {
     magpie_await(engine->command);
     magpie_destroy(engine->command);
   }
+  magpie_destroy(engine->line_solver);
   magpie_destroy(engine->analysis);
   browser_game_context_destroy(engine->game);
   free(engine->data_paths);
@@ -1045,6 +1054,22 @@ static bool played_move_is_safe(const char *played) {
     const unsigned char letter = (unsigned char)*cursor;
     if ((letter < ' ' || letter == 127) || letter == '"' || letter == '\'' ||
         letter == '\\' || letter == ';' || letter == ',') {
+      return false;
+    }
+  }
+  return true;
+}
+
+// A position's CGP: printable, and nothing that could end the command it goes
+// into or start another: no quotes, backslashes or semicolons.
+static bool cgp_text_is_safe(const char *cgp) {
+  if (*cgp == '\0' || strlen(cgp) > MAGPIE_ENGINE_MAX_CGP_LENGTH) {
+    return false;
+  }
+  for (const char *cursor = cgp; *cursor; cursor++) {
+    const unsigned char letter = (unsigned char)*cursor;
+    if ((letter < ' ' || letter == 127) || letter == '"' || letter == '\'' ||
+        letter == '\\' || letter == ';') {
       return false;
     }
   }
@@ -3448,6 +3473,57 @@ static void request_command(MagpieEngine *engine, const JsonValue *request,
   json_write_object_end(reply);
 }
 
+// Solves the endgame at `cgp`, the position where a pre-endgame line's search
+// stopped, for the rest of the line exactly, within `seconds`, and replies
+// with its line as an endgame analysis's lines are written. It runs on a
+// handle of its own, without the word map or rack info table, with a small
+// transposition table: the analysis keeps its results and its tables.
+static void request_solve_line(MagpieEngine *engine, const JsonValue *request,
+                               StringBuilder *reply, int64_t id) {
+  const char *lexicon = string_or_empty(request, "lexicon");
+  const char *cgp = string_or_empty(request, "cgp");
+  const int64_t seconds = json_get_int64_or(request, "seconds", 10);
+  if (!lexicon_name_is_safe(lexicon) || !cgp_text_is_safe(cgp) || seconds < 1 ||
+      seconds > MAGPIE_ENGINE_MAX_LINE_SECONDS) {
+    write_error_reply(reply, id, "Invalid line to solve.");
+    return;
+  }
+  if (!engine->line_solver) {
+    engine->line_solver =
+        magpie_create_with_options(engine->data_paths, NULL, false);
+  }
+  char *settings = get_formatted_string(
+      "set -lex %s -wmp false -rit false -threads %d -ttfraction 0.02 "
+      "-eplies %d -etopk 1 -etlim %lld",
+      lexicon, engine->threads, MAX_SEARCH_DEPTH, (long long)seconds);
+  char *load = get_formatted_string("cgp %s", cgp);
+  const char *commands[] = {settings, load, "endgame"};
+  cmd_exit_code code = MAGPIE_SUCCESS;
+  for (size_t command_idx = 0;
+       command_idx < sizeof(commands) / sizeof(commands[0]) &&
+       code == MAGPIE_SUCCESS;
+       command_idx++) {
+    code = magpie_run_sync_human_readable(engine->line_solver,
+                                          commands[command_idx]);
+  }
+  free(settings);
+  free(load);
+  if (code != MAGPIE_SUCCESS) {
+    char *error = magpie_get_and_clear_error(engine->line_solver);
+    write_error_reply(
+        reply, id,
+        error && error[0] != '\0' ? error : "The line could not be solved.");
+    free(error);
+    return;
+  }
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  write_endgame_lines(reply, cmd_api_get_config(engine->line_solver),
+                      (double)seconds, true, &first);
+  json_write_object_end(reply);
+}
+
 static void request_command_status(MagpieEngine *engine, StringBuilder *reply,
                                    int64_t id) {
   bool first = true;
@@ -3545,6 +3621,8 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_import_lexicon(engine, request, reply, id);
     } else if (strings_equal(type, "command")) {
       request_command(engine, request, reply, id);
+    } else if (strings_equal(type, "solveLine")) {
+      request_solve_line(engine, request, reply, id);
     } else if (strings_equal(type, "commandStatus")) {
       request_command_status(engine, reply, id);
     } else if (strings_equal(type, "commandStop")) {

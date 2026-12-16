@@ -130,24 +130,21 @@ fn AnnotationSettingsView() -> Element {
             }
         }
         h4 { class: "settings-subhead", "Publish" }
-        p { class: "grid-note muted",
-            "When the files are written: on any of these that are on, each showing the game as of the last of them."
-        }
         CheckSetting {
             label: "After each commit",
-            title: "When a move is committed (or the game in the app otherwise changes), the files show the game in the app",
+            title: "Update the output files when a move is committed.",
             checked: current.publish_commit,
             onchange: move |on: bool| settings.write().annotation.publish_commit = on,
         }
         CheckSetting {
             label: "After each save",
-            title: "When the game is saved, the files show the game as saved",
+            title: "Update the output files when the game is saved.",
             checked: current.publish_save,
             onchange: move |on: bool| settings.write().annotation.publish_save = on,
         }
         CheckSetting {
             label: "After setting a rack",
-            title: "Once the rack of the turn to play is typed (its box left), the files show the game in the app with it: the unseen tiles less the rack. The rack is in the files whenever the game they show ends at that turn.",
+            title: "Update the output files when the rack is set.",
             checked: current.publish_rack,
             onchange: move |on: bool| settings.write().annotation.publish_rack = on,
         }

@@ -6156,7 +6156,7 @@ table.peg-progress-table .loss { color: var(--loss); }
 table.peg-progress-table .tie { color: var(--phony); }
 table.peg-progress-table .accent { color: var(--accent); }
 
-/* A PEG draw's line past the search, played out greedily: muted, as an
+/* A PEG draw's line past the search, played out: muted, as an
    endgame line's moves past its exact search. */
 .peg-outcomes .played-out,
 .peg-outcomes tr.played-out td.step-play {
@@ -6173,4 +6173,16 @@ table.peg-progress-table .accent { color: var(--accent); }
   font-family: var(--sans);
   font-style: italic;
   margin: 2px 0;
+}
+
+/* Solve exactly, in the note where a line's search stopped, and what it
+   found once it has. */
+.peg-outcomes .playout-start button {
+  font-style: normal;
+  margin-left: 0.4em;
+  padding: 0 0.5em;
+}
+
+.peg-outcomes .playout-start.solved {
+  color: var(--accent);
 }

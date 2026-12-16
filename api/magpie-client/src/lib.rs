@@ -28,8 +28,8 @@ use magpie_types::{share_profile, valid_share_token};
 use magpie_types::{
     AnalysisEvent, AnalysisRequest, BookDownload, ChallengeRule, CommandStatus, DataFile,
     Distribution, DownloadStatus, EngineConfig, EngineError, GameAction, GameRecord, GameUpdate,
-    GcgHeader, GenOpts, HeatMap, LexiconInfo, Move, PegOutcomes, ShareKind, SharedLink, TypedMove,
-    WordmapStatus, PROTOCOL_VERSION,
+    GcgHeader, GenOpts, HeatMap, LexiconInfo, Move, PegOutcomes, ShareKind, SharedLink, SolvedLine,
+    TypedMove, WordmapStatus, PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -533,6 +533,25 @@ impl Engine {
             })
             .await?;
         reply_field(&reply, "outcomes")
+    }
+
+    /// The endgame at `cgp` (a pre-endgame line's `stop_cgp`) solved
+    /// exactly within `seconds`, apart from the analysis, whose results
+    /// stay: its best line, from the player to move there.
+    pub async fn solve_line(
+        &self,
+        lexicon: &str,
+        cgp: &str,
+        seconds: u32,
+    ) -> Result<SolvedLine, EngineError> {
+        let reply = self
+            .call(Request::SolveLine {
+                lexicon: lexicon.to_string(),
+                cgp: cgp.to_string(),
+                seconds,
+            })
+            .await?;
+        serde_json::from_value(reply).map_err(|error| EngineError::Protocol(error.to_string()))
     }
 
     /// Starts downloading `files` from `base_url` into the engine's data

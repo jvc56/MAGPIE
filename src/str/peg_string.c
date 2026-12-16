@@ -2308,6 +2308,13 @@ char *peg_poll_outcomes_json(PegPoll *poll, const Board *board,
             json, ",\"searched\":%d,\"lineSpread\":%d", row->pv_searched,
             row->line_spread);
       }
+      if (row->stop_cgp) {
+        string_builder_add_string(json, ",\"stopCgp\":");
+        string_builder_add_json_string(json, row->stop_cgp);
+        string_builder_add_formatted_string(
+            json, ",\"stopSpread\":%d,\"stopMoverToMove\":%s", row->stop_spread,
+            row->stop_mover_to_move ? "true" : "false");
+      }
       string_builder_add_char(json, '}');
     }
     string_builder_add_string(json, "]}");

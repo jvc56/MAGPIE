@@ -596,6 +596,13 @@ typedef struct PegPerScenario {
   // finds spreads, and an estimate of it when it looks only for wins (its
   // mover_total then a bound). 0 when pv is NULL.
   int32_t line_spread;
+  // Where the search stopped, as a CGP (the player to move first), when pv
+  // goes on past it before the game's end; NULL otherwise. An exact endgame
+  // from there finds the rest of the line in place of its playout.
+  char *stop_cgp;
+  // The mover's spread at stop_cgp, and whether the mover is to move there.
+  int32_t stop_spread;
+  bool stop_mover_to_move;
 } PegPerScenario;
 
 void peg_scenario_rows_destroy(PegPerScenario *rows, int count);

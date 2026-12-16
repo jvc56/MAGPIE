@@ -2038,6 +2038,10 @@ pub struct AppState {
     /// Draws of finished pre-endgame solves, by analysis key and play, for
     /// turns whose solve the engine holds no longer.
     pub draw_cache: Signal<crate::components::peg_outcomes::DrawCache>,
+    /// Draws' lines whose rest was solved exactly (Solve exactly), by the
+    /// CGP of where their search stopped.
+    pub solved_lines:
+        Signal<std::collections::HashMap<String, crate::components::peg_outcomes::SolvedRest>>,
     /// Whether a word list is being imported as a lexicon (lexicons.rs).
     pub lexicon_import: Signal<bool>,
     /// The position being edited, if any (editor.rs).
@@ -2144,6 +2148,7 @@ impl AppState {
             heat_source: Signal::new(None),
             heat_cache: Signal::new(Default::default()),
             draw_cache: Signal::new(Default::default()),
+            solved_lines: Signal::new(Default::default()),
             lexicon_import: Signal::new(false),
             start_owners: Signal::new(None),
             annotation: Signal::new(Default::default()),

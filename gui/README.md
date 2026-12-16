@@ -589,7 +589,8 @@ and first plays searched. Choosing
 a PEG play opens its draws under it, and choosing it again closes them.
 Each draw has the tiles drawn (/ between draws, letters together drawn in
 any order), the final spread, how many of the possible draws go that way
-of how many (and the share), and its line, a move a column. A solve that
+of how many (and the share), and its line, a move a column, each
+placement with its score (L1 JA(D)E 40). A solve that
 looked only for wins finds a draw's result and not its spread (its
 endgames only prove a win, tie or loss, so the number they end on is a
 bound, and the line one that reaches the result): its draws show instead
@@ -597,9 +598,17 @@ the spread their line ends with, an estimate marked ≈ (≈+12), and its
 plays the mean of their draws' estimates, ≈ and in italics, which the
 Spread column sorts by too. A line that the search stopped short of the
 game's end (its depth, or a position it had solved before) goes on to the
-end as the solver values the position where it stops: played out greedily,
-the moves past the search muted, and in a draw's opened line under a note
-saying so. The spread shown is the one the whole line ends with. Clicking a
+end as the solver values the position where it stops: played out as its
+own playouts play (for score, going out, the face value of the tiles
+played, and keeping tiles back while the opponent has tiles stuck), the
+moves past the search muted, and in a draw's opened line under a note
+saying so. The spread shown is the one the whole line ends with. That
+note's Solve exactly solves the rest of the line as an endgame of its own
+(up to 10 seconds, apart from the solve, whose results stay), puts its
+line in place of the playout, and says the spread it ends with beside the
+playout's; the draw then shows that spread, without ≈. The board shows a
+line's moves with their scores in bubbles, as it does an endgame line's.
+Clicking a
 draw opens its line under it too (any number open at once), indented, a
 move a row after who makes it (the opponent first, after the play), the
 moves lined up under each other; a move in either shows the board
@@ -678,10 +687,9 @@ turns it off); an Annotating chip at the left of the status bar says
 so, and opens these settings. While it is on, the files below are written in the
 output folder each time the game is saved (where you save it; no other
 GCG is written), as its Publish switches say, any of them on together:
-After each save (on at first), After each commit (each time a move is
-committed), and After setting a rack: typing the rack of the turn to play
-(once the rack's box is left) publishes the game in the app, with the
-rack after it as a #rack line, so the unseen tiles leave
+After each save (on at first), After each commit, and After setting a
+rack: typing the rack of the turn to play (once the rack's box is left)
+publishes the game in the app, with the rack after it as a #rack line, so the unseen tiles leave
 the rack out (the rack is in the files whenever the game they show ends
 at that turn). The files:
 the scores, unseen tiles and their

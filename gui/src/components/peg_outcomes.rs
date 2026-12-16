@@ -30,6 +30,64 @@ pub struct GroupedOutcome {
     pub searched: usize,
     /// The spread the line ends with: without `exact`, the estimate shown.
     pub line_spread: Option<i32>,
+    /// Where the search stopped, when the line goes on past it: the
+    /// position to solve the rest from exactly, the mover's spread there,
+    /// and whether the mover is to move there.
+    pub stop: Option<LineStop>,
+    /// Whether the line's rest was solved exactly (Solve exactly), its
+    /// `line_spread` then that solve's.
+    pub solved: bool,
+}
+
+/// Where a draw's line's search stopped (`PegOutcome::stop_cgp`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LineStop {
+    pub cgp: String,
+    pub spread: i32,
+    pub mover_to_move: bool,
+}
+
+/// The rest of a draw's line solved exactly from where its search stopped
+/// (`Engine::solve_line`), by the stop's CGP in `AppState::solved_lines`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SolvedRest {
+    Solving,
+    /// The moves (with their scores, as the solver writes a line's), the
+    /// mover's final spread, and whether the search finished in its time.
+    Solved {
+        moves: Vec<String>,
+        spread: i32,
+        finished: bool,
+    },
+    Failed(String),
+}
+
+/// How long Solve exactly searches a line's rest, in seconds.
+const SOLVE_LINE_SECONDS: u32 = 10;
+
+/// A move of a line as the solver writes it, "8D WORD 30" (a placement
+/// with its score), split into the move and its score.
+pub(crate) fn split_score(text: &str) -> (&str, Option<i32>) {
+    match text.rsplit_once(' ') {
+        Some((mv, score))
+            if !score.is_empty() && score.chars().all(|letter| letter.is_ascii_digit()) =>
+        {
+            (mv, score.parse().ok())
+        }
+        _ => (text, None),
+    }
+}
+
+/// An endgame line's moves as a draw's line writes them: a placement with
+/// its score.
+fn solved_moves(line: &magpie_client::types::EndgameLine) -> Vec<String> {
+    line.moves
+        .iter()
+        .map(|step| match step.mv.kind {
+            magpie_client::types::MoveKind::Place => format!("{} {}", step.mv.text, step.mv.score),
+            _ => step.mv.text.clone(),
+        })
+        .collect()
 }
 
 fn signed(spread: i32) -> String {
@@ -45,6 +103,9 @@ impl GroupedOutcome {
     /// the spread its line ends with, an estimate (≈+12), or failing that
     /// the result: win, tie or loss.
     pub fn result_text(&self) -> String {
+        if let (true, Some(spread)) = (self.solved, self.line_spread) {
+            return signed(spread);
+        }
         if self.exact {
             return signed(self.margin);
         }
@@ -240,12 +301,22 @@ pub fn group_outcomes(rows: &[PegOutcome], exact: bool) -> Vec<GroupedOutcome> {
             row.drawn.as_str(),
             row.remaining.as_str(),
             row.weight,
-            (margin, row.line_spread, row.pv.clone(), row.searched),
+            (
+                margin,
+                row.line_spread,
+                row.pv.clone(),
+                row.searched,
+                row.stop_cgp.clone().map(|cgp| LineStop {
+                    cgp,
+                    spread: row.stop_spread,
+                    mover_to_move: row.stop_mover_to_move,
+                }),
+            ),
         )
     }))
     .into_iter()
     .map(
-        |(sequence, weight, (margin, line_spread, pv, searched))| GroupedOutcome {
+        |(sequence, weight, (margin, line_spread, pv, searched, stop))| GroupedOutcome {
             sequence,
             margin,
             weight,
@@ -253,6 +324,8 @@ pub fn group_outcomes(rows: &[PegOutcome], exact: bool) -> Vec<GroupedOutcome> {
             exact,
             searched,
             line_spread,
+            stop,
+            solved: false,
         },
     )
     .collect()
@@ -315,7 +388,118 @@ fn ends_passing(moves: &[String]) -> bool {
 }
 
 /// A move of a draw's line past the search's own.
-const PLAYED_OUT_TITLE: &str = "Past the search: the line played out greedily to the game's end, as the search values the positions where it stops. Choose it to show the board through this move";
+const PLAYED_OUT_TITLE: &str = "Past the search: the line played out to the game's end as the solver plays out the positions where its search stops, which values them. Choose it to show the board through this move";
+
+/// Where a shown draw's line's search stopped: the move it stopped before,
+/// the spread the playout ended with, and the rest solved exactly, if it
+/// was.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StopShown {
+    column: usize,
+    playout_spread: Option<i32>,
+    stop: LineStop,
+    rest: Option<SolvedRest>,
+}
+
+/// Solves the rest of a draw's line exactly from where its search stopped,
+/// keeping what it finds in `AppState::solved_lines`.
+fn solve_rest(state: AppState, stop: LineStop, lexicon: String) {
+    let mut solved = state.solved_lines;
+    let engine = state.engine.peek().clone();
+    solved.write().insert(stop.cgp.clone(), SolvedRest::Solving);
+    dioxus::core::spawn_forever(async move {
+        let result = match engine {
+            Some(engine) => engine
+                .solve_line(&lexicon, &stop.cgp, SOLVE_LINE_SECONDS)
+                .await
+                .map_err(|error| error.to_string()),
+            None => Err("The engine isn't ready.".to_string()),
+        };
+        let rest = match result {
+            Ok(found) => match found.lines.first() {
+                Some(line) => SolvedRest::Solved {
+                    moves: solved_moves(line),
+                    // The line's value is the player to move's there.
+                    spread: stop.spread
+                        + if stop.mover_to_move {
+                            line.value
+                        } else {
+                            -line.value
+                        },
+                    finished: found.status == "finished",
+                },
+                None => SolvedRest::Failed("The solve found no line.".into()),
+            },
+            Err(error) => SolvedRest::Failed(error),
+        };
+        solved.write().insert(stop.cgp, rest);
+    });
+}
+
+/// The note in a draw's opened line where its search stopped: the playout
+/// after it, with Solve exactly, or the rest solved exactly.
+#[component]
+fn LineStopNote(stop: StopShown, lexicon: String) -> Element {
+    let state = use_context::<AppState>();
+    let playout = stop
+        .playout_spread
+        .map(|spread| format!(" (the playout ended ≈{})", signed(spread)))
+        .unwrap_or_default();
+    let solve = {
+        let line_stop = stop.stop.clone();
+        let lexicon = lexicon.clone();
+        move |event: MouseEvent| {
+            event.stop_propagation();
+            solve_rest(state, line_stop.clone(), lexicon.clone());
+        }
+    };
+    let solve_button = rsx! {
+        button {
+            class: "quiet small",
+            title: "Solve the rest of this line exactly from where the search stopped, in place of the playout: an endgame of its own, for up to {SOLVE_LINE_SECONDS} seconds",
+            onclick: solve,
+            onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
+            "Solve exactly"
+        }
+    };
+    match stop.rest {
+        None => rsx! {
+            div { class: "playout-start small", title: PLAYED_OUT_TITLE,
+                "Past the search, played out as the solver values it: "
+                {solve_button}
+            }
+        },
+        Some(SolvedRest::Solving) => rsx! {
+            div { class: "playout-start small", role: "status", "Solving the rest exactly…" }
+        },
+        Some(SolvedRest::Solved {
+            spread,
+            finished: true,
+            ..
+        }) => rsx! {
+            div { class: "playout-start solved small",
+                title: "The rest of the line from here is an endgame solved exactly",
+                "Solved exactly from here: ends {signed(spread)}{playout}"
+            }
+        },
+        Some(SolvedRest::Solved {
+            spread,
+            finished: false,
+            ..
+        }) => rsx! {
+            div { class: "playout-start solved small",
+                title: "The endgame from here ran out of time: the line is the best it found",
+                "The best line found in {SOLVE_LINE_SECONDS} s from here: ends {signed(spread)}{playout}"
+            }
+        },
+        Some(SolvedRest::Failed(error)) => rsx! {
+            div { class: "playout-start small",
+                "Couldn't solve the rest: {error} "
+                {solve_button}
+            }
+        },
+    }
+}
 
 /// A draw's line, a move a cell.
 pub(crate) fn line_moves(pv: &str) -> Vec<String> {
@@ -366,7 +550,6 @@ pub fn PegOutcomesView(
         // The engine keeps only its last solve's draws: those of the solve
         // shown, unless another (with other scores, say) came after it.
         let engines = state.engine_holds_peg_shown();
-        // Else those kept when the solve finished.
         // Else those kept when the solve finished: the tab's own solve's,
         // or Analyze game's.
         let kept = {
@@ -413,21 +596,53 @@ pub fn PegOutcomesView(
     let mut grouped = group_outcomes(&rows, exact);
     sort_outcomes(&mut grouped);
     let hidden = grouped.len().saturating_sub(FIRST_ROWS);
-    let shown: Vec<(GroupedOutcome, Vec<String>)> = grouped
+    let solved_lines = state.solved_lines.read().clone();
+    // Each draw with its line's moves and, for a line that goes on past its
+    // search, where it stopped, the playout's spread, and its rest solved
+    // exactly (in place of the playout) once Solve exactly has run.
+    let shown: Vec<(GroupedOutcome, Vec<String>, Option<StopShown>)> = grouped
         .into_iter()
         .take(if show_all() { usize::MAX } else { FIRST_ROWS })
-        .map(|row| {
-            let moves = line_moves(&row.pv);
-            (row, moves)
+        .map(|mut row| {
+            let mut moves = line_moves(&row.pv);
+            let stop = row.stop.clone().map(|stop| {
+                let rest = solved_lines.get(&stop.cgp).cloned();
+                let stopped = StopShown {
+                    column: row.searched.min(moves.len()),
+                    playout_spread: row.line_spread,
+                    stop,
+                    rest,
+                };
+                if let Some(SolvedRest::Solved {
+                    moves: rest,
+                    spread,
+                    ..
+                }) = &stopped.rest
+                {
+                    moves.truncate(stopped.column);
+                    moves.extend(rest.iter().cloned());
+                    row.searched = moves.len();
+                    row.line_spread = Some(*spread);
+                    row.solved = true;
+                }
+                stopped
+            });
+            (row, moves, stop)
         })
         .collect();
     // The line columns: a move a column, then whether the game ends there.
     let line_cols = shown
         .iter()
-        .map(|(_, moves)| moves.len())
+        .map(|(_, moves, _)| moves.len())
         .max()
         .unwrap_or(0);
-    let any_passing = shown.iter().any(|(_, moves)| ends_passing(moves));
+    let any_passing = shown.iter().any(|(_, moves, _)| ends_passing(moves));
+    let lexicon = state
+        .record
+        .read()
+        .as_ref()
+        .map(|record| record.lexicon.clone())
+        .unwrap_or_default();
     let header_cols = line_cols + usize::from(any_passing);
     let all_cols = 3 + header_cols;
     // Who makes each move of a line: the opponent first, after the play.
@@ -472,7 +687,7 @@ pub fn PegOutcomesView(
                 tbody {
                     // `row_index` and not `index`, which is the play's place
                     // among the choices, which a move of the line picks.
-                    for (row_index, (row, moves)) in shown.into_iter().enumerate() {
+                    for (row_index, (row, moves, stop)) in shown.into_iter().enumerate() {
                         {
                             let has_line = !moves.is_empty();
                             let open = has_line && open_draws.contains(&row.sequence);
@@ -526,7 +741,7 @@ pub fn PegOutcomesView(
                                     }
                                     td {
                                         class: if row.margin > 0 { "num winning" } else if row.margin < 0 { "num losing" } else { "num" },
-                                        title: if exact { "The final spread for the player to move" } else if row.line_spread.is_some() { "An estimate of the final spread for the player to move: the spread its line ends with. The solve proved the result (win, tie or loss), not the spread" } else { "The result for the player to move: the solve found no spreads" },
+                                        title: if row.solved { "The final spread for the player to move, with the line's rest solved exactly from where its search stopped" } else if exact { "The final spread for the player to move" } else if row.line_spread.is_some() { "An estimate of the final spread for the player to move: the spread its line ends with. The solve proved the result (win, tie or loss), not the spread" } else { "The result for the player to move: the solve found no spreads" },
                                         "{row.result_text()}"
                                     }
                                     td { class: "num", title: "How many of the possible draws go this way",
@@ -618,8 +833,11 @@ pub fn PegOutcomesView(
                                                     peg_line.set(Some(preview.clone()));
                                                 }
                                             };
-                                            let playout_starts = column == row.searched
-                                                && row.played_out(column, moves.len());
+                                            // The note where the search stopped, with
+                                            // Solve exactly or what it found.
+                                            let stop_here = stop
+                                                .clone()
+                                                .filter(|stop| stop.column == column);
                                             rsx! {
                                                 tr {
                                                     key: "{row_index}-step-{column}",
@@ -647,10 +865,8 @@ pub fn PegOutcomesView(
                                                         }
                                                     },
                                                     td { colspan: "{all_cols}", class: "mono step-play",
-                                                        if playout_starts {
-                                                            div { class: "playout-start small", title: PLAYED_OUT_TITLE,
-                                                                "Past the search, played out greedily:"
-                                                            }
+                                                        if let Some(stop) = stop_here {
+                                                            LineStopNote { stop, lexicon: lexicon.clone() }
                                                         }
                                                         span { class: "muted step-number", "{column + 2}." }
                                                         span { class: "step-who", style: "{who_width}", if column % 2 == 0 { "{opponent}" } else { "{mover}" } }
@@ -700,7 +916,19 @@ mod tests {
             pv: String::new(),
             searched: 0,
             line_spread: None,
+            stop_cgp: None,
+            stop_spread: 0,
+            stop_mover_to_move: false,
         }
+    }
+
+    #[test]
+    fn splits_a_line_moves_score() {
+        assert_eq!(split_score("8D WORD 30"), ("8D WORD", Some(30)));
+        assert_eq!(split_score("7H E(N)O(L) 17"), ("7H E(N)O(L)", Some(17)));
+        assert_eq!(split_score("8D WORD"), ("8D WORD", None));
+        assert_eq!(split_score("pass"), ("pass", None));
+        assert_eq!(split_score("(exch ABC)"), ("(exch ABC)", None));
     }
 
     #[test]
@@ -724,6 +952,8 @@ mod tests {
                     exact: true,
                     searched: 0,
                     line_spread: None,
+                    stop: None,
+                    solved: false,
                 },
                 GroupedOutcome {
                     sequence: "I/A/B".into(),
@@ -733,6 +963,8 @@ mod tests {
                     exact: true,
                     searched: 0,
                     line_spread: None,
+                    stop: None,
+                    solved: false,
                 },
             ]
         );
