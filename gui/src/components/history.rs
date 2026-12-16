@@ -1,7 +1,7 @@
 use crate::bonus::{
-    after_challenge, answering_pass, challenge_bonus, is_lost_turn, lost_turn_markable, note_text,
-    phony_withdrawal, takes_bonus, BonusAddChip, BonusBadge, ChallengePopover, LostTurnChip,
-    LostTurnMark,
+    after_challenge, answering_pass, challenge_bonus, is_lost_turn, lost_turn_markable,
+    lost_turn_play, note_text, phony_withdrawal, takes_bonus, BonusAddChip, BonusBadge,
+    ChallengePopover, LostTurnChip, LostTurnMark,
 };
 use crate::game_analysis::TurnStatus;
 use crate::state::{AppState, HistoryGrades};
@@ -252,12 +252,14 @@ pub fn HistoryPanel() -> Element {
                                         // Whether its right-click opens: a bonus or
                                         // a lost turn to set.
                                         let can_challenge = can_bonus || (can_edit && !upcoming && can_lose);
-                                        // Whether the challenger's lost turn can be marked on
-                                        // it: not lost already.
-                                        let can_mark_lost = can_edit
-                                            && !upcoming
-                                            && can_lose
-                                            && challenge_lost(&record, &events, index) == Some(false);
+                                        // Under double challenge, the play before this turn
+                                        // that it can be lost challenging: the turn becomes
+                                        // a pass in place of its move.
+                                        let lost_to = if double && can_edit && !upcoming {
+                                            lost_turn_play(&events, index)
+                                        } else {
+                                            None
+                                        };
                                         rsx! {
                                             td {
                                                 key: "{seat}",
@@ -288,16 +290,17 @@ pub fn HistoryPanel() -> Element {
                                                     // and unmark it.
                                                     let modified = event.modifiers().ctrl() || event.modifiers().alt() || event.modifiers().meta();
                                                     if double {
-                                                        if let (false, true, Key::Character(key)) = (modified, can_edit && can_lose && !upcoming, event.key()) {
+                                                        // This turn lost, or not.
+                                                        if let (false, Some(play), Key::Character(key)) = (modified, lost_to, event.key()) {
                                                             let lose = match key.as_str() {
-                                                                "+" | "=" => Some(true),
-                                                                "-" | "_" => Some(false),
+                                                                "+" | "=" if !lost_here => Some(true),
+                                                                "-" | "_" if lost_here => Some(false),
                                                                 _ => None,
                                                             };
                                                             if let Some(lose) = lose {
                                                                 event.prevent_default();
                                                                 event.stop_propagation();
-                                                                state.set_lost_turn(index, lose);
+                                                                state.set_lost_turn(play, lose);
                                                             }
                                                         }
                                                         return;
@@ -363,12 +366,12 @@ pub fn HistoryPanel() -> Element {
                                                         if let Some(points) = bonus_score.filter(|points| *points > 0) {
                                                             BonusBadge { total: points as u32 }
                                                         }
-                                                        // Marking, under double challenge, the
-                                                        // challenger's lost turn on the play shown.
-                                                        if current && can_mark_lost {
+                                                        // Marking, under double challenge, the turn
+                                                        // shown lost challenging the play before it.
+                                                        if let Some(play) = lost_to.filter(|_| current && !lost_here) {
                                                             LostTurnChip {
                                                                 shown: current,
-                                                                onlose: move |_| state.set_lost_turn(index, true),
+                                                                onlose: move |_| state.set_lost_turn(play, true),
                                                             }
                                                         }
                                                         if show_scores {

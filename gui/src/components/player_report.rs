@@ -1060,8 +1060,8 @@ fn TurnDetail(
                                 th { class: "number", "#" }
                                 th { "Move" }
                                 th { class: "number", "Score" }
-                                th { class: "number", "Equity" }
                                 th { class: "number", if endgame { "Spread" } else { "Win %" } }
+                                th { class: "number", "Equity" }
                             }
                         }
                         tbody {
@@ -1069,7 +1069,9 @@ fn TurnDetail(
                                 {
                                     let is_played = play.is_play_made(&turn.played);
                                     let phony = play.is_phony() || (is_played && turn.played.is_phony());
-                                    let score = if phony { Some(0) } else { play.shown_score() };
+                                    // A phony challenged off, an exchange or a pass
+                                    // scored nothing.
+                                    let score = if phony { 0 } else { play.shown_score().unwrap_or(0) };
                                     let is_best = play.text == turn.best.text;
                                     let class = match (is_best, is_played) {
                                         (true, true) => "best played",
@@ -1102,13 +1104,11 @@ fn TurnDetail(
                                                     span { class: "report-phony-tag", title: "A phony, challenged off: it scored nothing", "phony" }
                                                 }
                                             }
-                                            td { class: "number",
-                                                if let Some(score) = score { "{score}" }
-                                            }
+                                            td { class: "number", "{score}" }
+                                            td { class: "number", "{value(play)}" }
                                             td { class: "number",
                                                 if let Some(equity) = play.equity { "{equity:.1}" }
                                             }
-                                            td { class: "number", "{value(play)}" }
                                         }
                                         if is_open {
                                             tr { key: "{at}-plies", class: "report-ply-row",

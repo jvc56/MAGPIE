@@ -93,6 +93,26 @@ pub fn answering_pass(events: &[EventSummary], index: usize) -> Option<usize> {
     (is_pass(events, next) && events[next].player != event.player).then_some(next)
 }
 
+/// The play the turn at `index` can be lost challenging (double
+/// challenge): the other player's play of tiles right before it (before its
+/// challenge bonus, when it has one). Marking the turn lost
+/// (`set_lost_turn` on that play) makes it a pass in place of the move
+/// made, the moves after it deleted, or marks it, when it is a pass.
+pub fn lost_turn_play(events: &[EventSummary], index: usize) -> Option<usize> {
+    let event = events.get(index)?;
+    let before = index.checked_sub(1)?;
+    let play = match before.checked_sub(1) {
+        Some(play) if challenge_bonus(events, play).is_some() => play,
+        _ => before,
+    };
+    let at_end = event.description.starts_with('(');
+    (after_challenge(events, play) == index
+        && events[play].player != event.player
+        && !at_end
+        && takes_bonus(events, play))
+    .then_some(play)
+}
+
 /// The challenge bonus the play at `index` earned: the event after it, by
 /// the same player.
 pub fn challenge_bonus(events: &[EventSummary], index: usize) -> Option<&EventSummary> {
@@ -904,6 +924,14 @@ mod tests {
         assert_eq!(answering_pass(&events, 0), Some(2));
         assert_eq!(answering_pass(&events, 3), Some(4));
         assert_eq!(answering_pass(&events, 5), None);
+        // Each turn after a play of the other player's can be lost
+        // challenging it, past its bonus; a turn after one's own, or the
+        // first, can't.
+        assert_eq!(lost_turn_play(&events, 2), Some(0));
+        assert_eq!(lost_turn_play(&events, 4), Some(3));
+        assert_eq!(lost_turn_play(&events, 6), Some(5));
+        assert_eq!(lost_turn_play(&events, 3), None);
+        assert_eq!(lost_turn_play(&events, 0), None);
     }
 
     #[test]

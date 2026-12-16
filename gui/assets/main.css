@@ -644,6 +644,10 @@ tr[tabindex]:focus-visible,
   overflow: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(min-content, var(--report-width, 960px)) minmax(0, 1fr);
+  /* Each part as tall as it is: an auto row would shrink a part that
+     clips its overflow (the totals) once the page is taller than the
+     window. */
+  grid-auto-rows: max-content;
   align-content: start;
   padding: 0 20px 24px;
 }

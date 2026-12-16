@@ -262,7 +262,8 @@ click reverses it. A click on a game opens it to its turns, each
 with its bag, rack, play, best play (blank when the play was the best),
 grade and what it lost, its columns sortable too; a turn clicked opens to
 the board before it with the play made in amber, what was lost, and the
-analysis's best 10 plays (and the one made), win % to a hundredth, each
+analysis's best 10 plays (and the one made): their score (0 for an
+exchange or a pass), win % to a hundredth and equity, each
 column left-aligned beside the one before it; the play made and the best
 have their scores and win % right after them. A play
 clicked there shows on the board in green instead (clicked again, the play
@@ -426,16 +427,17 @@ game's rule: Challenge bonus for the player, − +5 +, under a bonus rule, and u
 double challenge an action that records the other player's lost turn,
 or takes it back, on any play of tiles: the lost turn is a pass right after the play, so on a play with
 moves after it (and no pass answering it) it asks first, and those moves
-come off the game. The pass takes the challenger's rack for that turn, as
+are deleted. The pass takes the challenger's rack for that turn, as
 recorded or typed there. It stays open while they change; a click
 elsewhere or Esc closes it. Pointing at the turn shown (a play already
 selected, so that a click meant to go to a turn adds nothing) shows the
 rule's chip: +5 under a bonus rule, which adds one bonus, and under double
-challenge ✗ turn, which records the challenger's lost turn after the play
-(on a play with moves after it, asking first, as the right-click's action
-does), and on the turn to play after the last play made, the turn that is
-lost; − and + on the turn shown
-step the same. In the history a chip or a play's +5 badge never changes
+challenge ✗ turn, on a turn after the other player's play of tiles, which
+marks that turn lost to challenging the play: a pass in place of the move
+made there, which with the moves after it is deleted once you agree (a
+pass is just marked), and on the turn to play after the last play made,
+the turn that is lost; + on the turn shown marks it lost, and − on a lost
+turn takes it back. In the history a chip or a play's +5 badge never changes
 its row's height (the play is cut short instead, when the row is too
 narrow); in the plays' tables the badge stays beside the play, the
 column widening. The challenge rule is the default for

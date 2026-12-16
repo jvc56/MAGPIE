@@ -457,10 +457,22 @@ fn LostTurnCutsDialog(index: usize, cuts: usize) -> Element {
     } else {
         format!("the {cuts} moves")
     };
+    // The play challenged, by its move.
+    let play = state
+        .record
+        .read()
+        .as_ref()
+        .and_then(|record| {
+            record
+                .events()
+                .get(index)
+                .map(|event| event.description.clone())
+        })
+        .unwrap_or_else(|| "the play".into());
     rsx! {
-        h2 { "Remove the moves after this play?" }
+        h2 { "Delete the moves after {play}?" }
         p {
-            "The challenger's lost turn is a pass right after the play, so {moves} after it come off the game. This can't be undone, except by reopening the saved file."
+            "The challenger's lost turn is a pass right after {play}, so {moves} after it are deleted. This can't be undone, except by reopening the saved file."
         }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), "Cancel" }
@@ -470,7 +482,7 @@ fn LostTurnCutsDialog(index: usize, cuts: usize) -> Element {
                     dialog.set(None);
                     state.set_lost_turn_confirmed(index, true, true);
                 },
-                "Remove them and mark the lost turn"
+                "Delete them and mark the lost turn"
             }
         }
     }
