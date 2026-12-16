@@ -48,6 +48,13 @@ char *peg_build_outcomes_string_rows(const PegPerScenario *rows, int n_rows);
 // Caller frees the returned JSON string.
 char *peg_snapshot_get_json(const PegPollSnapshot *snapshot, const Game *game);
 
+// The mean, over `move`'s draws in `outcomes`, of the spread each draw's line
+// ends with (PegPerScenario.line_spread), weighted by the draws: an estimate
+// of its mean spread from a solve that looks only for wins. False when the
+// outcomes lack the move or one of its draws has no line.
+bool peg_outcomes_line_spread_mean(const PegCandOutcomes *outcomes, int count,
+                                   const Move *move, double *mean);
+
 // What the solve is working on, as JSON (the "working" field of
 // peg_snapshot_get_json): the candidate solved alone, its time and each of its
 // draws; or the candidates solved at once, each with its draws done of all,

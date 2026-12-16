@@ -10,7 +10,7 @@ use crate::layout::NotesPlace;
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
-    AppState, Dialog, PlyInfo, Publish, RlamcLevel, Settings, SettingsSection, Theme, TileOwner,
+    AppState, Dialog, PlyInfo, RlamcLevel, Settings, SettingsSection, Theme, TileOwner,
     BLANK_MARK_WIDTHS, COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, DEFAULT_REPORT_WIDTH,
     PANEL_TEXT_SIZES, RACK_SIZES, REPORT_WIDTHS, RLAMC_LEVELS, TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
 };
@@ -129,25 +129,32 @@ fn AnnotationSettingsView() -> Element {
                 if has_folder { "{status.message}" } else { "Name an output folder to turn on Annotation mode." }
             }
         }
-        label { class: "setting-row",
-            span { class: "setting-label", title: "Which game the files show: the one in the app as each move is committed, or the game as it was last saved", "Publish on:" }
-            select {
-                onchange: move |event| {
-                    settings.write().annotation.publish = if event.value() == "save" {
-                        Publish::Save
-                    } else {
-                        Publish::Commit
-                    };
-                },
-                option { value: "commit", selected: current.publish == Publish::Commit, "Each commit" }
-                option { value: "save", selected: current.publish == Publish::Save, "Each save" }
-            }
+        h4 { class: "settings-subhead", "Publish" }
+        p { class: "grid-note muted",
+            "When the files are written: on any of these that are on, each showing the game as of the last of them."
         }
         CheckSetting {
-            label: "Publish after setting a rack",
-            title: "Once the rack of the turn to play is typed (its box left), the files show the game in the app with it: the unseen tiles less the rack. The rack is in the files when the game is published otherwise too.",
+            label: "After each commit",
+            title: "When a move is committed (or the game in the app otherwise changes), the files show the game in the app",
+            checked: current.publish_commit,
+            onchange: move |on: bool| settings.write().annotation.publish_commit = on,
+        }
+        CheckSetting {
+            label: "After each save",
+            title: "When the game is saved, the files show the game as saved",
+            checked: current.publish_save,
+            onchange: move |on: bool| settings.write().annotation.publish_save = on,
+        }
+        CheckSetting {
+            label: "After setting a rack",
+            title: "Once the rack of the turn to play is typed (its box left), the files show the game in the app with it: the unseen tiles less the rack. The rack is in the files whenever the game they show ends at that turn.",
             checked: current.publish_rack,
             onchange: move |on: bool| settings.write().annotation.publish_rack = on,
+        }
+        if !(current.publish_commit || current.publish_save || current.publish_rack) {
+            p { class: "grid-note muted", role: "status",
+                "With all three off, the game isn't written (the analysis still is)."
+            }
         }
         p { class: "grid-note muted",
             "The last play's definition comes from the game's lexicon's definitions, imported in Lexicons ▸ Import definitions…."

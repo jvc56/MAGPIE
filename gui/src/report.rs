@@ -268,7 +268,7 @@ impl ReportTurn {
             best: self.best.text.clone(),
             played_win: self.played.win,
             best_win: self.best.win,
-            win_lost: (!endgame).then_some(self.wpl),
+            win_lost: Some(self.wpl),
             equity_lost: if endgame {
                 spread_lost.map(f64::from)
             } else {
@@ -338,8 +338,11 @@ fn totals(turns: &[ReportTurn], analyzed: [bool; 2]) -> Vec<ReportTotals> {
 /// The settings Analyze game's results depend on, as a report records
 /// them: a report made with others is analyzed again.
 pub fn settings_fingerprint(settings: &Settings) -> String {
+    // losses=2: endgame turns count their spread lost as equity lost and
+    // their result lost as win % lost, so a report made before is made again
+    // when Analyze game next runs on the game.
     format!(
-        "gui lexicon={} plies={} seconds={} plays={} infer={} peg-bag={} peg-seconds={} \
+        "gui losses=2 lexicon={} plies={} seconds={} plays={} infer={} peg-bag={} peg-seconds={} \
          endgame-seconds={} endgame-spread={} rlamc={} rlamc-bag={} rlamc-seconds={} sized={}",
         settings.lexicon,
         settings.plies,

@@ -91,10 +91,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         sim.seconds
     };
-    // A pre-endgame solve's mean spreads, once it has any.
-    let peg_spreads = choices
-        .iter()
-        .any(|choice| choice.peg.as_ref().is_some_and(|peg| peg.spread.is_some()));
+    // A pre-endgame solve's mean spreads (or their estimates), once it has
+    // any.
+    let peg_spreads = choices.iter().any(|choice| {
+        choice
+            .peg
+            .as_ref()
+            .is_some_and(|peg| peg.spread.or(peg.spread_estimate).is_some())
+    });
     // The endgame lines opened under their rows, by first move: several
     // can be open at once, to compare them.
     let mut expanded = use_signal(Vec::<String>::new);
@@ -239,9 +243,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         sim.seconds
     };
-    // A limit that starts after the inference fills from there.
+    // A limit that starts after the inference fills from there; a sim
+    // that has iterations but no inference time inferred nothing (at the
+    // game's first move, say), and its limit counts from the start.
     let clock = if sim.limit_after_inference {
-        (clock - sim.inference_seconds.unwrap_or(clock)).max(0.0)
+        let inferred =
+            sim.inference_seconds
+                .unwrap_or(if sim.iterations > 0 { 0.0 } else { clock });
+        (clock - inferred).max(0.0)
     } else {
         clock
     };
@@ -850,11 +859,20 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                             }
                                             if peg_spreads {
-                                                td { class: "num",
-                                                    match peg.spread {
-                                                        Some(spread) => format!("{spread:+.1}"),
-                                                        None => String::new(),
-                                                    }
+                                                match (peg.spread, peg.spread_estimate) {
+                                                    (Some(spread), _) => rsx! {
+                                                        td { class: "num", "{spread:+.1}" }
+                                                    },
+                                                    (None, Some(estimate)) => rsx! {
+                                                        td {
+                                                            class: "num estimate",
+                                                            title: "An estimate: the solve looked only for wins (Ignore spread), which proves each draw's result but not its spread. This is the mean of the spreads its draws' lines end with, each played out to the game's end",
+                                                            "≈{estimate:+.1}"
+                                                        }
+                                                    },
+                                                    (None, None) => rsx! {
+                                                        td { class: "num" }
+                                                    },
                                                 }
                                             }
                                             td { class: "wtl mono", "{peg.record}" }

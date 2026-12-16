@@ -283,6 +283,11 @@ const PegResult *config_get_peg_result(const Config *config);
 // Copies the pre-endgame solve's live ranking into *snapshot. Safe while the
 // peg command runs on another thread. Returns false before any solve began.
 bool config_read_peg_poll(Config *config, PegPollSnapshot *snapshot);
+// Copies the draw outcomes the running or last pre-endgame solve kept, each
+// play's (none when it kept none). The caller frees them with
+// peg_cand_outcomes_destroy_array.
+void config_copy_peg_outcomes(Config *config, PegCandOutcomes **outcomes,
+                              int *count);
 AutoplayResults *config_get_autoplay_results(const Config *config);
 const char *config_get_settings_filename(const Config *config);
 const char *config_get_current_exec_name(const Config *config);

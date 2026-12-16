@@ -818,6 +818,17 @@ bool config_read_peg_poll(Config *config, PegPollSnapshot *snapshot) {
   return armed;
 }
 
+void config_copy_peg_outcomes(Config *config, PegCandOutcomes **outcomes,
+                              int *count) {
+  cpthread_mutex_lock(&config->peg_status_mutex);
+  *outcomes = NULL;
+  *count = 0;
+  if (peg_poll_is_armed(config->peg_poll)) {
+    peg_poll_copy_outcomes(config->peg_poll, outcomes, count);
+  }
+  cpthread_mutex_unlock(&config->peg_status_mutex);
+}
+
 AutoplayResults *config_get_autoplay_results(const Config *config) {
   return config->autoplay_results;
 }

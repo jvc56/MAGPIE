@@ -1271,6 +1271,32 @@ static bool peg_moves_match(const Move *m1, const Move *m2) {
   return true;
 }
 
+bool peg_outcomes_line_spread_mean(const PegCandOutcomes *outcomes, int count,
+                                   const Move *move, double *mean) {
+  for (int index = 0; index < count; index++) {
+    const PegCandOutcomes *one = &outcomes[index];
+    if (!peg_moves_match(&one->move, move)) {
+      continue;
+    }
+    double weighted = 0.0;
+    int64_t weight = 0;
+    for (int row_idx = 0; row_idx < one->n_rows; row_idx++) {
+      const PegPerScenario *row = &one->rows[row_idx];
+      if (row->pv == NULL) {
+        return false;
+      }
+      weighted += (double)row->line_spread * (double)row->weight;
+      weight += row->weight;
+    }
+    if (weight <= 0) {
+      return false;
+    }
+    *mean = weighted / (double)weight;
+    return true;
+  }
+  return false;
+}
+
 // Return a heap-allocated depth label string. Caller frees.
 static char *peg_fidelity_label(int fidelity) {
   if (fidelity == 0) {
@@ -2277,6 +2303,11 @@ char *peg_poll_outcomes_json(PegPoll *poll, const Board *board,
           json, ",\"weight\":%" PRId64 ",\"margin\":%d,\"pv\":", row->weight,
           row->mover_total);
       string_builder_add_json_string(json, row->pv ? row->pv : "");
+      if (row->pv) {
+        string_builder_add_formatted_string(
+            json, ",\"searched\":%d,\"lineSpread\":%d", row->pv_searched,
+            row->line_spread);
+      }
       string_builder_add_char(json, '}');
     }
     string_builder_add_string(json, "]}");

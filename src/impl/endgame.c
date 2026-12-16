@@ -670,10 +670,6 @@ static int greedy_playout_for_display(PVLine *pv_line, int start_idx,
 void pvline_extend_from_tt(PVLine *pv_line, Game *game_copy,
                            TranspositionTable *tt, int solving_player,
                            int max_depth) {
-  if (!tt) {
-    return;
-  }
-
   MoveList *move_list =
       move_list_create_small(ENDGAME_MOVELIST_INITIAL_CAPACITY);
 
@@ -692,7 +688,8 @@ void pvline_extend_from_tt(PVLine *pv_line, Game *game_copy,
   // Extend PV from TT
   int num_moves = pv_line->num_moves;
 
-  while (num_moves < max_depth &&
+  // Without a table, only the greedy playout below extends the line.
+  while (tt != NULL && num_moves < max_depth &&
          game_get_game_end_reason(game_copy) == GAME_END_REASON_NONE) {
     int on_turn = game_get_player_on_turn_index(game_copy);
     const Player *solving = game_get_player(game_copy, solving_player);

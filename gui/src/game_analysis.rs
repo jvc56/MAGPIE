@@ -286,9 +286,10 @@ impl TurnGrade {
     /// What the move lost, as the history's hover and the turn list say it.
     pub fn loss_text(&self) -> String {
         if let Some(spread) = self.spread_lost {
-            return match spread {
-                0 => "no spread lost".into(),
-                spread => format!("{spread} spread lost"),
+            return match (spread, self.win_lost.filter(|win| *win > 0.0)) {
+                (_, Some(win)) => format!("{spread} spread, {win:.0}% win lost"),
+                (0, None) => "no spread lost".into(),
+                (spread, None) => format!("{spread} spread lost"),
             };
         }
         match (self.win_lost, self.equity_lost) {
@@ -399,9 +400,12 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
                 f64::from(SPREAD_MEDIUM),
             )
         };
-        // The spread lost is the equity lost, in an endgame's points.
+        // The spread lost is the equity lost, in an endgame's points, and
+        // the result lost the win % lost: a win counts 100%, a tie 50%.
+        let win_of = |value: i32| 50.0 * f64::from(result(value) + 1);
         return Some(TurnGrade {
             spread_lost: Some(lost),
+            win_lost: Some((win_of(best_line.value) - win_of(my_line.value)).max(0.0)),
             equity_lost: Some(f64::from(lost)),
             adjusted_equity_lost: Some(f64::from(lost)),
             ..base(grade, AnalysisKind::Endgame)
@@ -598,7 +602,9 @@ impl AppState {
             sized: settings.analysis_sized,
             phony: record.analyzed_move(at).is_some_and(|(_, phony)| phony),
         };
-        grade_turn(&analysis.choices, &played, rules)
+        // A later analysis that can't grade the move (one without it, say)
+        // leaves the report's grade.
+        grade_turn(&analysis.choices, &played, rules).or_else(from_report)
     }
 
     /// What the history shows beside the move at event `at`.
@@ -687,13 +693,18 @@ impl AppState {
         let tab_id = self.game_tabs.peek().live;
         spawn_forever(async move {
             let started = crate::platform::now_ms();
-            let Some((completed, failed)) = self.review_record(tab_id, record, analyzed).await
+            let Some((completed, failed, analyzed_now)) =
+                self.review_record(tab_id, record, analyzed).await
             else {
                 return;
             };
             let took =
                 crate::folder_run::duration_text((crate::platform::now_ms() - started) / 1000.0);
             match (completed, failed) {
+                // Every turn analyzed before: nothing ran, which says so.
+                (true, 0) if analyzed_now == 0 => self.note(
+                    "This game was already fully analyzed: every turn's analysis is kept from before.",
+                ),
                 // Stopped by the user, or every turn graded, which the
                 // history's grades already show: no note.
                 (false, _) | (true, 0) => {}
@@ -707,14 +718,15 @@ impl AppState {
     /// Analyzes the turns of the players `analyzed` of `record`, the game of
     /// tab `tab_id`, that have no analysis kept, in order, each at its own
     /// position, grading each as it is done; then keeps the game's report
-    /// (report.rs). Returns whether it ran to its end, and how many turns
-    /// couldn't be analyzed; `None` when it couldn't start.
+    /// (report.rs). Returns whether it ran to its end, how many turns
+    /// couldn't be analyzed, and how many it analyzed (not found analyzed
+    /// before); `None` when it couldn't start.
     pub(crate) async fn review_record(
         mut self,
         tab_id: crate::game_tabs::TabId,
         record: GameRecord,
         analyzed: [bool; 2],
-    ) -> Option<(bool, usize)> {
+    ) -> Option<(bool, usize, usize)> {
         let engine = self.engine()?;
         // The game's own distribution, which the game shown may not have
         // loaded yet: without it no turn could be queued.
@@ -725,8 +737,16 @@ impl AppState {
         }
         let mut record = record;
         let mut failed = 0;
+        let mut analyzed_now = 0;
         let mut turns = self
-            .review_pass(&engine, tab_id, &record, analyzed, &mut failed)
+            .review_pass(
+                &engine,
+                tab_id,
+                &record,
+                analyzed,
+                &mut failed,
+                &mut analyzed_now,
+            )
             .await;
         // A game that grew meanwhile (a live game's new turns) has its new
         // turns analyzed too, and one edited (a challenge bonus, a note) is
@@ -741,7 +761,14 @@ impl AppState {
             }
             record = grown;
             turns = self
-                .review_pass(&engine, tab_id, &record, analyzed, &mut failed)
+                .review_pass(
+                    &engine,
+                    tab_id,
+                    &record,
+                    analyzed,
+                    &mut failed,
+                    &mut analyzed_now,
+                )
                 .await;
         }
         let completed = self.review.read().is_some();
@@ -758,7 +785,7 @@ impl AppState {
         if self.game_tabs.peek().live == tab_id && !self.has_results() {
             self.restore_saved();
         }
-        Some((completed, failed))
+        Some((completed, failed, analyzed_now))
     }
 
     /// The game tab `id` holds now, when it is loaded.
@@ -774,8 +801,8 @@ impl AppState {
     }
 
     /// One pass of Analyze game over the turns of `record` with no analysis
-    /// kept, counting those that fail in `failed`; returns every turn of
-    /// the players analyzed.
+    /// kept, counting those that fail in `failed` and those it takes on in
+    /// `analyzed_now`; returns every turn of the players analyzed.
     async fn review_pass(
         mut self,
         engine: &magpie_client::Engine,
@@ -783,6 +810,7 @@ impl AppState {
         record: &GameRecord,
         analyzed: [bool; 2],
         failed: &mut usize,
+        analyzed_now: &mut usize,
     ) -> Vec<usize> {
         let events = record.events();
         let turns: Vec<usize> = (0..record.event_count())
@@ -811,6 +839,7 @@ impl AppState {
         self.review_tab.set(Some(tab_id));
         let total = turns.len();
         let already = total - todo.len();
+        *analyzed_now += todo.len();
         self.review.set(Some(crate::review::ReviewProgress {
             done: already,
             total,
@@ -885,6 +914,16 @@ impl AppState {
                                     }
                                     if !maps.is_empty() {
                                         self.heat_cache.write().keep(turn.key.clone(), maps);
+                                    }
+                                }
+                                // A solve's draws likewise.
+                                if turn.kind == AnalysisKind::Peg {
+                                    let draws = crate::components::peg_outcomes::fetch_draws(
+                                        &engine, &choices,
+                                    )
+                                    .await;
+                                    if !draws.is_empty() {
+                                        self.draw_cache.write().keep(turn.key.clone(), draws);
                                     }
                                 }
                                 // A sim's inference is kept with it, for the
@@ -1269,6 +1308,7 @@ mod tests {
         for choice in &mut solved {
             choice.peg = Some(PegChoice {
                 spread: choice.sim_equity,
+                spread_estimate: None,
                 record: String::new(),
                 depth: 1,
                 cut: false,
@@ -1388,7 +1428,24 @@ mod tests {
         assert_eq!(lost.spread_lost, Some(22));
         assert_eq!(lost.equity_lost, Some(22.0));
         assert_eq!(lost.adjusted_equity_lost, Some(22.0));
-        assert_eq!(lost.win_lost, None);
+        // Far ahead, C still wins: no win % lost.
+        assert_eq!(lost.win_lost, Some(0.0));
+        // From 0, C loses the game A wins, and B ties from 10 down.
+        let from = |index: usize, spread: i32| {
+            let rules = GradeRules {
+                spread,
+                bag: 0,
+                endgame_spread: true,
+                sized: true,
+                phony: false,
+            };
+            grade_turn(&choices, &choices[index].mv.key(), rules)
+                .unwrap()
+                .win_lost
+        };
+        assert_eq!(from(2, 0), Some(100.0));
+        assert_eq!(from(1, -10), Some(50.0));
+        assert_eq!(from(0, -10), Some(0.0));
     }
 
     #[test]

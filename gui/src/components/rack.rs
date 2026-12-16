@@ -146,12 +146,19 @@ fn RackBar() -> Element {
                         path { d: "M4 4l5 5" }
                     }
                 }
+                // Always there: with no tiles on the board, it puts the
+                // rack in order.
                 button {
                     class: "icon-button",
-                    title: "Return the tiles to the rack",
-                    "aria-label": "Return the tiles to the rack",
-                    disabled: !placed,
-                    onclick: move |_| state.return_tiles(),
+                    title: if placed { "Return the tiles to the rack, and put it in order" } else { "Put the rack in order" },
+                    "aria-label": "Return the tiles to the rack, and put it in order",
+                    disabled: !placed && letters.is_empty(),
+                    onclick: move |_| {
+                        if !state.draft.peek().is_empty() {
+                            state.return_tiles();
+                        }
+                        state.sort_rack();
+                    },
                     svg {
                         view_box: "0 0 24 24",
                         width: "22",

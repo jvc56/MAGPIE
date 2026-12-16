@@ -886,9 +886,13 @@ static const Rack *rack_on_turn(const Config *config) {
 // Writes one ranked pre-endgame play: its move, then its win chance and mean
 // spread (null when unknown) over the bag orderings, how many it won, tied and
 // lost (null when it was cut short), and the depth it was solved to.
+// A play whose solve found no spread (one that looks only for wins) has
+// "spreadEstimate": the mean of the spreads its draws' lines end with, from
+// `outcomes` (null without them).
 static void write_peg_row(StringBuilder *sb, const PegRankedCand *row,
                           int depth, const Board *board, const Rack *rack,
-                          const LetterDistribution *ld) {
+                          const LetterDistribution *ld,
+                          const PegCandOutcomes *outcomes, int outcome_count) {
   bool first = true;
   json_write_object_start(sb);
   write_move_fields(sb, &row->move, board, rack, ld, &first);
@@ -901,6 +905,12 @@ static void write_peg_row(StringBuilder *sb, const PegRankedCand *row,
   json_write_raw_key(sb, "spread", &first);
   if (row->spread_unknown || !isfinite(row->mean_spread)) {
     string_builder_add_string(sb, "null");
+    double estimate = 0.0;
+    if (row->weight_sum > 0 &&
+        peg_outcomes_line_spread_mean(outcomes, outcome_count, &row->move,
+                                      &estimate)) {
+      json_write_double_field(sb, "spreadEstimate", estimate, &first);
+    }
   } else {
     string_builder_add_formatted_string(sb, "%.4f", row->mean_spread);
   }
@@ -948,6 +958,20 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
     // The current stage's ranking, then the plays the last stage ranked that
     // the current one has not reached or dropped, at the last stage's depth.
     const Game *game = config_get_game(config);
+    // The draws' lines, for the estimates of plays solved with no spreads.
+    bool any_unknown = false;
+    for (int row_idx = 0; row_idx < snapshot->n_entries; row_idx++) {
+      any_unknown = any_unknown || snapshot->entries[row_idx].spread_unknown;
+    }
+    for (int row_idx = 0; row_idx < snapshot->n_baseline_entries; row_idx++) {
+      any_unknown =
+          any_unknown || snapshot->baseline_entries[row_idx].spread_unknown;
+    }
+    PegCandOutcomes *outcomes = NULL;
+    int outcome_count = 0;
+    if (any_unknown) {
+      config_copy_peg_outcomes(config, &outcomes, &outcome_count);
+    }
     int written = 0;
     for (int row_idx = 0; row_idx < snapshot->n_entries; row_idx++) {
       if (written++ > 0) {
@@ -955,7 +979,7 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
       }
       write_peg_row(sb, &snapshot->entries[row_idx], snapshot->fidelity_plies,
                     game_get_board(game), rack_on_turn(config),
-                    config_get_ld(config));
+                    config_get_ld(config), outcomes, outcome_count);
     }
     for (int row_idx = 0; row_idx < snapshot->n_baseline_entries; row_idx++) {
       const PegRankedCand *row = &snapshot->baseline_entries[row_idx];
@@ -974,8 +998,10 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
         string_builder_add_char(sb, ',');
       }
       write_peg_row(sb, row, snapshot->baseline_fidelity, game_get_board(game),
-                    rack_on_turn(config), config_get_ld(config));
+                    rack_on_turn(config), config_get_ld(config), outcomes,
+                    outcome_count);
     }
+    peg_cand_outcomes_destroy_array(outcomes, outcome_count);
   }
   json_write_array_end(sb);
   // The play or plays being solved, and their draws (the PEG tab's In

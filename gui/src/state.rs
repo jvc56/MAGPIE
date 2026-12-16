@@ -276,6 +276,10 @@ pub struct Choice {
 pub struct PegChoice {
     /// Mean spread over the draw orders, when known.
     pub spread: Option<f64>,
+    /// Without `spread` (a solve that looks only for wins), an estimate of
+    /// it: the mean of the spreads its draws' lines end with.
+    #[serde(default)]
+    pub spread_estimate: Option<f64>,
     /// Wins, ties and losses over the draw orders, as "5–1–2"; empty when
     /// the move was cut short.
     pub record: String,
@@ -901,7 +905,7 @@ impl TurnSearch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 18;
+pub const SETTINGS_VERSION: u32 = 19;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1046,6 +1050,21 @@ impl Settings {
         if self.version < 18 {
             self.analysis_endgame_spread = true;
         }
+        // Annotation publishes on any of commit, save and setting a rack,
+        // each a switch, where Publish on chose commit or save; Analyze
+        // game's sims take 15 seconds, and RLAMC with 11 tiles or fewer in
+        // the bag.
+        if self.version < 19 {
+            self.annotation.publish_commit = self.annotation.publish == Publish::Commit;
+            self.annotation.publish_save = self.annotation.publish == Publish::Save;
+            if self.review_seconds == 10 {
+                self.review_seconds = 15;
+            }
+            if self.analysis_rlamc_bag == 14 {
+                self.analysis_rlamc = crate::game_analysis::AnalysisRlamc::Late;
+                self.analysis_rlamc_bag = 11;
+            }
+        }
         self.version = SETTINGS_VERSION;
         self
     }
@@ -1126,12 +1145,18 @@ pub struct AnnotationSettings {
     /// endgame, written every `analysis_seconds`.
     pub analysis: String,
     pub analysis_seconds: u64,
-    /// Which game the outputs show: each move as it is committed, or the
-    /// game as last saved.
+    /// What Publish on was before its choices became switches (settings
+    /// version 19): read only to bring older settings up to date.
+    #[serde(skip_serializing)]
     pub publish: Publish,
-    /// Whether setting the rack of the turn to play (once the rack's box
-    /// is left) publishes too: the game in the app with the rack after it
-    /// as a `#rack` line, so the unseen tiles leave it out.
+    /// Publish when a move is committed: the game in the app.
+    pub publish_commit: bool,
+    /// Publish when the game is saved: the game as saved.
+    pub publish_save: bool,
+    /// Publish when the rack of the turn to play is set (once the rack's
+    /// box is left): the game in the app with the rack after it as a
+    /// `#rack` line, so the unseen tiles leave it out. The outputs show the
+    /// game as of the last of the three.
     pub publish_rack: bool,
     /// The board image's file, a PNG or (named `.jpg`) a JPEG; none when
     /// empty. Its width in pixels.
@@ -1179,6 +1204,8 @@ impl Default for AnnotationSettings {
             analysis: "analysis.txt".into(),
             analysis_seconds: 2,
             publish: Publish::Save,
+            publish_commit: false,
+            publish_save: true,
             publish_rack: false,
             image: "board.png".into(),
             image_size: 1000,
@@ -1217,7 +1244,7 @@ impl Default for Settings {
             magpie_search: TurnSearch::default(),
             hide_spoilers: false,
             auto_analyze: crate::review::AutoAnalyze::Off,
-            review_seconds: 10,
+            review_seconds: 15,
             analysis_player: None,
             analysis_rlamc_seconds: 180,
             analysis_peg_seconds: 600,
@@ -1225,7 +1252,7 @@ impl Default for Settings {
             analysis_peg_max_bag: 2,
             analysis_endgame_spread: true,
             analysis_rlamc: crate::game_analysis::AnalysisRlamc::Late,
-            analysis_rlamc_bag: 14,
+            analysis_rlamc_bag: 11,
             analysis_sized: true,
             analysis_follow: true,
             tabs_in_memory: 3,
@@ -1357,6 +1384,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             endgame: None,
             peg: Some(PegChoice {
                 spread: play.spread,
+                spread_estimate: play.spread_estimate,
                 record: match (play.wins, play.ties, play.losses) {
                     (Some(wins), Some(ties), Some(losses)) => {
                         format!("{wins}–{ties}–{losses}")
@@ -2007,6 +2035,9 @@ pub struct AppState {
     pub heat_source: Signal<Option<String>>,
     /// Heat maps of the sims Analyze game finished.
     pub heat_cache: Signal<crate::heat_map::HeatCache>,
+    /// Draws of finished pre-endgame solves, by analysis key and play, for
+    /// turns whose solve the engine holds no longer.
+    pub draw_cache: Signal<crate::components::peg_outcomes::DrawCache>,
     /// Whether a word list is being imported as a lexicon (lexicons.rs).
     pub lexicon_import: Signal<bool>,
     /// The position being edited, if any (editor.rs).
@@ -2112,6 +2143,7 @@ impl AppState {
             heat_map: Signal::new(None),
             heat_source: Signal::new(None),
             heat_cache: Signal::new(Default::default()),
+            draw_cache: Signal::new(Default::default()),
             lexicon_import: Signal::new(false),
             start_owners: Signal::new(None),
             annotation: Signal::new(Default::default()),
@@ -3166,6 +3198,13 @@ impl AppState {
                 if let (true, Some(key)) = (with_results, self.analysis_key.take()) {
                     self.in_tab(tab, || self.save_analysis(key));
                 }
+                // A solve's draws, kept for once the engine moves on.
+                if with_results
+                    && tab == EngineTab::Solve
+                    && self.in_tab(tab, || self.sim.peek().kind) == AnalysisKind::Peg
+                {
+                    self.keep_draws();
+                }
                 // A sim to a number of iterations a play goes on by rounds;
                 // stopped, it stops.
                 if completed && tab == EngineTab::Sim {
@@ -3177,6 +3216,27 @@ impl AppState {
             }
         }
         false
+    }
+
+    /// Keeps the draws of the pre-endgame solve just finished, which the
+    /// engine holds until its next solve, under the solve's key.
+    fn keep_draws(self) {
+        let Some(key) = self.peg_resumable.peek().clone() else {
+            return;
+        };
+        let Some(engine) = self.engine() else {
+            return;
+        };
+        let choices = self.in_tab(EngineTab::Solve, || self.choices.peek().clone());
+        let mut cache = self.draw_cache;
+        let resumable = self.peg_resumable;
+        spawn_forever(async move {
+            let draws = crate::components::peg_outcomes::fetch_draws(&engine, &choices).await;
+            // Unless another solve started meanwhile.
+            if !draws.is_empty() && resumable.peek().as_ref() == Some(&key) {
+                cache.write().keep(key, draws);
+            }
+        });
     }
 
     pub(crate) fn show_analysis_event(mut self, event: AnalysisEvent) {

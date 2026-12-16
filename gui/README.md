@@ -81,7 +81,8 @@ and maximum size): they grow as the bag empties, and with the panel, and
 scroll when even the minimum size doesn't fit. Unseen tiles show as says how: the letters written
 out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
 the tiles seen greyed out. The rack has four buttons either side: Start,
-Back, Shuffle and Return tiles, then Type the rack, Random rack, Forward
+Back, Shuffle and Return tiles (which also puts the rack in order, so it
+is there with no tiles on the board too), then Type the rack, Random rack, Forward
 and End. In a game against MAGPIE the rack is the one dealt, and neither
 types nor draws another. With its panel right over or under the board, the rack is
 centered on the board's squares, not their row numbers, sliding off their
@@ -152,13 +153,15 @@ History, the game's moves and its analysis; and Engine, the analyses of the
 turn shown. Analyze… (in the bar at the history's foot) asks whose moves to
 analyze, both players' or one's, and analyzes each of their turns that has
 a recorded rack and no analysis kept, each at its own position, and the turns can be
-visited meanwhile. A phony is analyzed as challenged off, whether it was
+visited meanwhile. A game whose every turn has its analysis kept says it
+was already fully analyzed. A phony is analyzed as challenged off, whether it was
 or stayed on the board, so a phony that stayed on is never graded great
 or brilliant: simulated as a pass that showed its tiles, which the opponent's RLAMC searches then deal
 the player, or solved as a pass in a pre-endgame or endgame. A sim's
 inference is kept with it, so the Infer tab shows it at that turn rather
 than inferring again. A turn with tiles in the bag is simulated, with RLAMC
-late in the game, and one with the bag empty solved; a pre-endgame is
+late in the game (at first 15 seconds a sim, and RLAMC with 11 or fewer
+tiles in the bag), and one with the bag empty solved; a pre-endgame is
 solved exactly with up to 2 tiles in the bag, and simulated with more, as
 Settings ▸ Analysis sets (Analysis settings, in the bar, opens it, and
 History settings opens Settings ▸ History). While the turn shown is
@@ -190,8 +193,9 @@ optimal, then up to 15 and 30 points). In an endgame a move that loses the
 result is a blunder; one that keeps it is sized by the spread it costs
 (up to 7 and 15 points), or with Grade endgames on Win or loss is optimal
 however many points it costs. An endgame turn's spread lost is its
-equity lost (whichever way it is graded), and it adds nothing to win %
-lost. A pre-endgame turn's solve looks only for wins, so its plays have no
+equity lost (whichever way it is graded), and the result it loses its win
+% lost: a win counts 100% and a tie 50%, so a move that turns a win into a
+loss loses 100%, and one that keeps the result none. A pre-endgame turn's solve looks only for wins, so its plays have no
 equity: it adds only win % lost. A sim's move graded optimal (the best or not) that was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
 leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
@@ -544,7 +548,8 @@ list yet (a sim inferring the opponent's rack first, an endgame or PEG
 starting), the panel says what it is doing where its results go. The
 strip is its own progress
 meter: it fills toward the time limit (for a sim, from the end of its
-inference, which the limit doesn't count unless Settings ▸ Simulation ▸
+inference, or from its start with nothing to infer, as at the game's first
+move, which the limit doesn't count unless Settings ▸ Simulation ▸
 Count the inference in the time limit is on), or a sim's iteration limit, a step
 at each redraw, stays plain with an accent edge at its left while an
 analysis with no limit runs, and turns green once it ends, with Pause and
@@ -585,18 +590,25 @@ a PEG play opens its draws under it, and choosing it again closes them.
 Each draw has the tiles drawn (/ between draws, letters together drawn in
 any order), the final spread, how many of the possible draws go that way
 of how many (and the share), and its line, a move a column. A solve that
-looked only for wins, with no time limit, finds a draw's result and not its
-spread (its endgames only prove a win, tie or loss, so the number they end
-on is a bound, and the line one that reaches the result): its draws show
-win, tie or loss under Result instead, as its plays show no mean spread. Clicking a
+looked only for wins finds a draw's result and not its spread (its
+endgames only prove a win, tie or loss, so the number they end on is a
+bound, and the line one that reaches the result): its draws show instead
+the spread their line ends with, an estimate marked ≈ (≈+12), and its
+plays the mean of their draws' estimates, ≈ and in italics, which the
+Spread column sorts by too. A line that the search stopped short of the
+game's end (its depth, or a position it had solved before) goes on to the
+end as the solver values the position where it stops: played out greedily,
+the moves past the search muted, and in a draw's opened line under a note
+saying so. The spread shown is the one the whole line ends with. Clicking a
 draw opens its line under it too (any number open at once), indented, a
 move a row after who makes it (the opponent first, after the play), the
 moves lined up under each other; a move in either shows the board
 through it when chosen. The best 8 draws show first, and Show all shows the rest.
-Results kept from an earlier solve have no draws until it runs again (the
-engine keeps only its last solve's, so results kept for other scores, the
-game's or edited ones, have none while another solve came after them), and
-a play cut short has none. A line that ends with both players passing says
+The engine keeps only its last solve's draws, so the app keeps the draws
+of the best 40 plays of each solve as it finishes (Analyze game's and the
+tab's own, the last 48 solves, until the app quits), and a turn solved
+before shows them from there. Results kept from an earlier run of the app
+have no draws until the solve runs again, and a play cut short has none. A line that ends with both players passing says
 the game ends there: the position would only repeat, so the solver scores
 it as six scoreless turns end a game, each player losing their rack's
 value.
@@ -665,10 +677,11 @@ it on, for streams, once an output folder is named (clearing the folder
 turns it off); an Annotating chip at the left of the status bar says
 so, and opens these settings. While it is on, the files below are written in the
 output folder each time the game is saved (where you save it; no other
-GCG is written), or, with Publish on: Each commit, each time a move is
-committed. With Publish after setting a rack on, typing the rack of the
-turn to play (once the rack's box is left) publishes too: the game in the
-app, with the rack after it as a #rack line, so the unseen tiles leave
+GCG is written), as its Publish switches say, any of them on together:
+After each save (on at first), After each commit (each time a move is
+committed), and After setting a rack: typing the rack of the turn to play
+(once the rack's box is left) publishes the game in the app, with the
+rack after it as a #rack line, so the unseen tiles leave
 the rack out (the rack is in the files whenever the game they show ends
 at that turn). The files:
 the scores, unseen tiles and their

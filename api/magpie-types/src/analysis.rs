@@ -216,6 +216,16 @@ pub struct PegOutcome {
     pub margin: i32,
     #[serde(default)]
     pub pv: String,
+    /// How many of the line's moves the endgame search found; the rest
+    /// play it out to the game's end greedily, as the search values the
+    /// positions where it stops. 0 for all of them (or an older engine).
+    #[serde(default)]
+    pub searched: usize,
+    /// The spread the line ends with for the mover: the draw's spread when
+    /// the solve finds spreads, an estimate of it when it looks only for
+    /// wins (whose margin is then a bound).
+    #[serde(default, rename = "lineSpread")]
+    pub line_spread: Option<i32>,
 }
 
 /// Inference settings: what the player who just moved most likely kept,
@@ -291,6 +301,10 @@ pub struct PegPlay {
     /// Its mean spread over the draw orders, in points, when known.
     #[serde(default)]
     pub spread: Option<f64>,
+    /// Without `spread` (a solve that looks only for wins), the mean of the
+    /// spreads its draws' lines end with: an estimate.
+    #[serde(default)]
+    pub spread_estimate: Option<f64>,
     /// How many draw orders it wins, ties and loses; `None` when cut.
     #[serde(default)]
     pub wins: Option<i64>,

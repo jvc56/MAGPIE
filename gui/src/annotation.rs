@@ -12,9 +12,7 @@ use crate::components::peg_outcomes::{group_outcomes, line_moves, sort_outcomes,
 use crate::output_format::{render, render_cell, AnalysisOutput, OutputFile};
 use crate::platform::annotate;
 use crate::platform::{BoardPicture, ResultsDetail, ResultsPicture, ResultsRow};
-use crate::state::{
-    AnalysisKind, AnnotationSettings, AppState, Choice, PlyInfo, Publish, SimStatus, Theme,
-};
+use crate::state::{AnalysisKind, AnnotationSettings, AppState, Choice, PlyInfo, SimStatus, Theme};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -62,7 +60,7 @@ impl AppState {
             let mut last_analysis: Option<(String, String)> = None;
             let mut last_results: Option<(String, u32, Option<ResultsPicture>)> = None;
             let mut next_analysis = 0.0;
-            let mut racks = RackPublish::default();
+            let mut publishing = PublishState::default();
             loop {
                 {
                     let status = self.annotation.peek();
@@ -71,11 +69,7 @@ impl AppState {
                     }
                 }
                 let settings = self.settings.peek().annotation.clone();
-                let published = if settings.publish_rack {
-                    self.published_with_rack(settings.publish, &mut racks)
-                } else {
-                    self.published(settings.publish)
-                };
+                let published = self.published(&settings, &mut publishing);
                 if let Some(record) = published {
                     let picture = self.board_picture(&settings, &record).await;
                     let key = (record.gcg.clone(), settings.clone(), picture);
@@ -176,48 +170,52 @@ impl AppState {
         Some(format!("#rack{} {rack}", shown.on_turn + 1))
     }
 
-    /// The game the outputs show with Publish after setting a rack on: as
-    /// Publish on says, with the rack set for the turn to play after it;
-    /// and each time a rack is set there, the game in the app with it,
-    /// until the next save when published on save.
-    fn published_with_rack(&self, publish: Publish, racks: &mut RackPublish) -> Option<GameRecord> {
-        if let Some(current) = self.record.peek().clone() {
-            match self.rack_line(&current) {
-                Some(line) if racks.line.as_ref() != Some(&line) => {
-                    racks.line = Some(line.clone());
-                    racks.saved = self
-                        .saved_game
-                        .peek()
-                        .as_ref()
-                        .map(|saved| saved.gcg.clone());
-                    racks.game = Some(with_rack(current, &line));
-                }
-                Some(_) => {}
-                None => racks.line = None,
+    /// The game the outputs show: as of the last of the events whose
+    /// switches are on, a commit (the game in the app), a save (the game
+    /// as saved) or a rack set for the turn to play (the game in the app
+    /// with it); with the rack set after it whenever it ends at that turn.
+    /// `None` until one has happened, or with every switch off.
+    fn published(
+        &self,
+        settings: &AnnotationSettings,
+        state: &mut PublishState,
+    ) -> Option<GameRecord> {
+        let current = self.record.peek().clone();
+        let saved = self.saved_game.peek().clone();
+        let rack_line = current.as_ref().and_then(|record| self.rack_line(record));
+        let current_gcg = current.as_ref().map(|record| record.gcg.clone());
+        let saved_gcg = saved.as_ref().map(|record| record.gcg.clone());
+        // At the start, what each shows now: the game in the app over the
+        // saved one, as it is the newer.
+        let started = state.started;
+        state.started = true;
+        if settings.publish_save && (!started || state.saved != saved_gcg) {
+            if let Some(saved) = saved {
+                state.game = Some(saved);
             }
         }
-        let base = self.published(publish)?;
-        if publish == Publish::Save {
-            // A save since the rack was set is newer.
-            if let Some(game) = &racks.game {
-                if racks.saved.as_ref() == Some(&base.gcg) {
-                    return Some(game.clone());
-                }
+        if settings.publish_commit && (!started || state.record != current_gcg) {
+            if let Some(current) = current.clone() {
+                state.game = Some(current);
             }
-            racks.game = None;
         }
-        Some(match self.rack_line(&base) {
-            Some(line) => with_rack(base, &line),
-            None => base,
+        if settings.publish_rack && state.rack != rack_line {
+            if let (Some(current), Some(line)) = (current, rack_line.as_ref()) {
+                state.game = Some(with_rack(current, line));
+            }
+        }
+        state.record = current_gcg;
+        state.saved = saved_gcg;
+        state.rack = rack_line;
+        // Every switch off publishes nothing.
+        if !(settings.publish_commit || settings.publish_save || settings.publish_rack) {
+            state.game = None;
+        }
+        let game = state.game.clone()?;
+        Some(match self.rack_line(&game) {
+            Some(line) => with_rack(game, &line),
+            None => game,
         })
-    }
-
-    /// The game the outputs show: the one in the app, or as last saved.
-    fn published(&self, publish: Publish) -> Option<GameRecord> {
-        match publish {
-            Publish::Commit => self.record.peek().clone(),
-            Publish::Save => self.saved_game.peek().clone(),
-        }
     }
 
     /// The picture of the board after the game's last move, in the
@@ -736,13 +734,16 @@ pub fn results_picture(
     })
 }
 
-/// What Publish after setting a rack last published: the rack line set,
-/// the game in the app with it, and the saved game's GCG then.
+/// What annotation mode last published, and what it last saw of the
+/// events that publish: the game in the app's GCG, the saved game's, and the
+/// rack line set.
 #[derive(Default)]
-struct RackPublish {
-    line: Option<String>,
+struct PublishState {
+    started: bool,
     game: Option<GameRecord>,
+    record: Option<String>,
     saved: Option<String>,
+    rack: Option<String>,
 }
 
 /// `record` with the rack line `line` after its GCG.
@@ -910,6 +911,8 @@ mod tests {
             weight: 3,
             pv: "8A WE → pass".into(),
             exact: true,
+            searched: 0,
+            line_spread: None,
         }];
         let picture = results_picture(
             EngineTab::Solve,

@@ -588,6 +588,14 @@ typedef struct PegPerScenario {
   int32_t mover_total;
   // Endgame continuation for bag emptiers; NULL for non-emptiers/greedy.
   char *pv;
+  // How many of pv's moves the endgame search found; the rest play the line
+  // out to the game's end greedily (pvline_extend_from_tt), as the search's
+  // depth-limited leaves are valued. 0 when pv is NULL.
+  int pv_searched;
+  // The mover's spread at the end of pv: the draw's spread when the solve
+  // finds spreads, and an estimate of it when it looks only for wins (its
+  // mover_total then a bound). 0 when pv is NULL.
+  int32_t line_spread;
 } PegPerScenario;
 
 void peg_scenario_rows_destroy(PegPerScenario *rows, int count);

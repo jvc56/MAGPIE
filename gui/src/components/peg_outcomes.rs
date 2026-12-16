@@ -25,19 +25,43 @@ pub struct GroupedOutcome {
     pub weight: i64,
     pub pv: String,
     pub exact: bool,
+    /// How many of the line's moves the search found; the rest play it out
+    /// greedily (0: all of them).
+    pub searched: usize,
+    /// The spread the line ends with: without `exact`, the estimate shown.
+    pub line_spread: Option<i32>,
+}
+
+fn signed(spread: i32) -> String {
+    if spread > 0 {
+        format!("+{spread}")
+    } else {
+        spread.to_string()
+    }
 }
 
 impl GroupedOutcome {
-    /// The final spread for the player to move (+12, -3, 0), or without
-    /// it, the result: win, tie or loss.
+    /// The final spread for the player to move (+12, -3, 0); without it,
+    /// the spread its line ends with, an estimate (≈+12), or failing that
+    /// the result: win, tie or loss.
     pub fn result_text(&self) -> String {
-        match (self.exact, self.margin.signum()) {
-            (true, 1) => format!("+{}", self.margin),
-            (true, _) => self.margin.to_string(),
-            (false, 1) => "win".into(),
-            (false, 0) => "tie".into(),
-            (false, _) => "loss".into(),
+        if self.exact {
+            return signed(self.margin);
         }
+        if let Some(estimate) = self.line_spread {
+            return format!("≈{}", signed(estimate));
+        }
+        match self.margin.signum() {
+            1 => "win".into(),
+            0 => "tie".into(),
+            _ => "loss".into(),
+        }
+    }
+
+    /// Whether the move at `column` of its line is past the search, played
+    /// out greedily.
+    pub fn played_out(&self, column: usize, moves: usize) -> bool {
+        self.searched > 0 && self.searched < moves && column >= self.searched
     }
 }
 
@@ -149,6 +173,59 @@ fn factor(sequences: &[String]) -> Vec<Form> {
         .collect()
 }
 
+/// How many of a finished solve's plays, best first, keep their draws, and
+/// of how many solves, the latest kept.
+pub const KEPT_DRAW_PLAYS: usize = 40;
+const KEPT_DRAW_SOLVES: usize = 48;
+
+/// The draws of finished pre-endgame solves, by the analysis key they were
+/// kept under and the play: the engine keeps only its last solve's, so a
+/// turn solved before (by Analyze game, or before another solve) shows them
+/// from here.
+#[derive(Clone, Debug, Default)]
+pub struct DrawCache {
+    order: std::collections::VecDeque<String>,
+    draws: std::collections::HashMap<String, std::collections::HashMap<String, PegOutcomes>>,
+}
+
+impl DrawCache {
+    /// Keeps a solve's draws, forgetting the oldest solve's past
+    /// `KEPT_DRAW_SOLVES`.
+    pub fn keep(&mut self, key: String, draws: std::collections::HashMap<String, PegOutcomes>) {
+        self.order.retain(|each| *each != key);
+        self.order.push_back(key.clone());
+        self.draws.insert(key, draws);
+        while self.order.len() > KEPT_DRAW_SOLVES {
+            if let Some(oldest) = self.order.pop_front() {
+                self.draws.remove(&oldest);
+            }
+        }
+    }
+
+    pub fn get(&self, key: &str, play: &str) -> Option<&PegOutcomes> {
+        self.draws.get(key)?.get(play)
+    }
+}
+
+/// Fetches the draws of a finished solve's best plays (not those cut
+/// short) from the engine, which still holds them, to keep.
+pub async fn fetch_draws(
+    engine: &magpie_client::Engine,
+    choices: &[crate::state::Choice],
+) -> std::collections::HashMap<String, PegOutcomes> {
+    let mut draws = std::collections::HashMap::new();
+    for choice in choices
+        .iter()
+        .filter(|choice| choice.peg.as_ref().is_some_and(|peg| !peg.cut))
+        .take(KEPT_DRAW_PLAYS)
+    {
+        if let Ok(Some(outcomes)) = engine.peg_outcomes(&choice.mv.text).await {
+            draws.insert(choice.mv.text.clone(), outcomes);
+        }
+    }
+    draws
+}
+
 /// Groups draws with the same tiles drawn, margin and line.
 /// The draws grouped; with `exact` false (a solve with no spreads), each
 /// by its result alone.
@@ -163,17 +240,21 @@ pub fn group_outcomes(rows: &[PegOutcome], exact: bool) -> Vec<GroupedOutcome> {
             row.drawn.as_str(),
             row.remaining.as_str(),
             row.weight,
-            (margin, row.pv.clone()),
+            (margin, row.line_spread, row.pv.clone(), row.searched),
         )
     }))
     .into_iter()
-    .map(|(sequence, weight, (margin, pv))| GroupedOutcome {
-        sequence,
-        margin,
-        weight,
-        pv,
-        exact,
-    })
+    .map(
+        |(sequence, weight, (margin, line_spread, pv, searched))| GroupedOutcome {
+            sequence,
+            margin,
+            weight,
+            pv,
+            exact,
+            searched,
+            line_spread,
+        },
+    )
     .collect()
 }
 
@@ -220,6 +301,7 @@ pub(crate) fn sort_outcomes(rows: &mut [GroupedOutcome]) {
         second
             .margin
             .cmp(&first.margin)
+            .then(second.line_spread.cmp(&first.line_spread))
             .then(second.weight.cmp(&first.weight))
             .then_with(|| first.sequence.cmp(&second.sequence))
     });
@@ -231,6 +313,9 @@ pub(crate) fn sort_outcomes(rows: &mut [GroupedOutcome]) {
 fn ends_passing(moves: &[String]) -> bool {
     moves.len() >= 2 && moves[moves.len() - 2..].iter().all(|text| text == "pass")
 }
+
+/// A move of a draw's line past the search's own.
+const PLAYED_OUT_TITLE: &str = "Past the search: the line played out greedily to the game's end, as the search values the positions where it stops. Choose it to show the board through this move";
 
 /// A draw's line, a move a cell.
 pub(crate) fn line_moves(pv: &str) -> Vec<String> {
@@ -281,11 +366,24 @@ pub fn PegOutcomesView(
         // The engine keeps only its last solve's draws: those of the solve
         // shown, unless another (with other scores, say) came after it.
         let engines = state.engine_holds_peg_shown();
+        // Else those kept when the solve finished.
+        // Else those kept when the solve finished: the tab's own solve's,
+        // or Analyze game's.
+        let kept = {
+            let settings = state.settings.peek().clone();
+            [
+                crate::review::slot(crate::state::AnalysisKind::Peg, &settings),
+                crate::review::analysis_slot(crate::state::AnalysisKind::Peg, &settings),
+            ]
+            .iter()
+            .filter_map(|slot| state.analysis_key(slot))
+            .find_map(|key| state.draw_cache.peek().get(&key, &query).cloned())
+        };
         let query = query.clone();
         let engine = state.engine.peek().clone();
         async move {
             if !engines {
-                return None;
+                return kept;
             }
             engine?.peg_outcomes(&query).await.ok().flatten()
         }
@@ -363,7 +461,7 @@ pub fn PegOutcomesView(
                         if exact {
                             th { class: "num", title: "Spread: the final spread for the player to move", "S" }
                         } else {
-                            th { class: "num", title: "Whether the player to move wins, ties or loses after the draw. With Settings ▸ Pre-endgame ▸ Ignore spread on and no time limit, the solve finds only that: not the final spread, and a line that gets there rather than the best", "Result" }
+                            th { class: "num", title: "An estimate of the final spread for the player to move (≈), or without one, whether they win, tie or lose. With Settings ▸ Pre-endgame ▸ Ignore spread on, the solve proves each draw's result, not its spread, and its line is one that gets there rather than the best: the estimate is the spread that line ends with, played out to the game's end", "S" }
                         }
                         th { class: "num", title: "Weight: how many of the possible draws go this way", "W" }
                         if line_cols > 0 {
@@ -428,7 +526,7 @@ pub fn PegOutcomesView(
                                     }
                                     td {
                                         class: if row.margin > 0 { "num winning" } else if row.margin < 0 { "num losing" } else { "num" },
-                                        title: if exact { "The final spread for the player to move" } else { "The result for the player to move: the solve found no spreads" },
+                                        title: if exact { "The final spread for the player to move" } else if row.line_spread.is_some() { "An estimate of the final spread for the player to move: the spread its line ends with. The solve proved the result (win, tie or loss), not the spread" } else { "The result for the player to move: the solve found no spreads" },
                                         "{row.result_text()}"
                                     }
                                     td { class: "num", title: "How many of the possible draws go this way",
@@ -462,9 +560,14 @@ pub fn PegOutcomesView(
                                                 } else {
                                                     td {
                                                         key: "m{column}",
-                                                        class: if shown { "mono small line-move shown-step" } else { "mono small line-move" },
+                                                        class: match (shown, row.played_out(column, moves.len())) {
+                                                            (true, true) => "mono small line-move shown-step played-out",
+                                                            (true, false) => "mono small line-move shown-step",
+                                                            (false, true) => "mono small line-move played-out",
+                                                            (false, false) => "mono small line-move",
+                                                        },
                                                         tabindex: "0",
-                                                        title: "Show the board through this move, after the play",
+                                                        title: if row.played_out(column, moves.len()) { PLAYED_OUT_TITLE } else { "Show the board through this move, after the play" },
                                                         "aria-current": if shown { "step" } else { "false" },
                                                         onclick: {
                                                             let mut show = show.clone();
@@ -515,12 +618,19 @@ pub fn PegOutcomesView(
                                                     peg_line.set(Some(preview.clone()));
                                                 }
                                             };
+                                            let playout_starts = column == row.searched
+                                                && row.played_out(column, moves.len());
                                             rsx! {
                                                 tr {
                                                     key: "{row_index}-step-{column}",
-                                                    class: if shown { "step-row shown-step" } else { "step-row" },
+                                                    class: match (shown, row.played_out(column, moves.len())) {
+                                                        (true, true) => "step-row shown-step played-out",
+                                                        (true, false) => "step-row shown-step",
+                                                        (false, true) => "step-row played-out",
+                                                        (false, false) => "step-row",
+                                                    },
                                                     tabindex: "0",
-                                                    title: "Show the board through this move",
+                                                    title: if row.played_out(column, moves.len()) { PLAYED_OUT_TITLE } else { "Show the board through this move" },
                                                     "aria-current": if shown { "step" } else { "false" },
                                                     onclick: {
                                                         let mut show = show.clone();
@@ -537,6 +647,11 @@ pub fn PegOutcomesView(
                                                         }
                                                     },
                                                     td { colspan: "{all_cols}", class: "mono step-play",
+                                                        if playout_starts {
+                                                            div { class: "playout-start small", title: PLAYED_OUT_TITLE,
+                                                                "Past the search, played out greedily:"
+                                                            }
+                                                        }
                                                         span { class: "muted step-number", "{column + 2}." }
                                                         span { class: "step-who", style: "{who_width}", if column % 2 == 0 { "{opponent}" } else { "{mover}" } }
                                                         "{text}"
@@ -583,6 +698,8 @@ mod tests {
             weight: 1,
             margin,
             pv: String::new(),
+            searched: 0,
+            line_spread: None,
         }
     }
 
@@ -605,6 +722,8 @@ mod tests {
                     weight: 2,
                     pv: String::new(),
                     exact: true,
+                    searched: 0,
+                    line_spread: None,
                 },
                 GroupedOutcome {
                     sequence: "I/A/B".into(),
@@ -612,6 +731,8 @@ mod tests {
                     weight: 1,
                     pv: String::new(),
                     exact: true,
+                    searched: 0,
+                    line_spread: None,
                 },
             ]
         );

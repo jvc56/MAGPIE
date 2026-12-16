@@ -705,6 +705,28 @@ static bool peg_poll_move_protected(const PegPoll *poll, const Move *move) {
   return false;
 }
 
+// The index of the lowest-ranked of `entries` that is not protected, or -1
+// when every one is.
+static int peg_poll_lowest_unprotected(const PegPoll *poll,
+                                       const PegRankedCand *entries,
+                                       int count) {
+  for (int entry_idx = count - 1; entry_idx >= 0; entry_idx--) {
+    if (!peg_poll_move_protected(poll, &entries[entry_idx].move)) {
+      return entry_idx;
+    }
+  }
+  return -1;
+}
+
+// Takes entries[remove_idx] out of the `count` entries, moving those below it
+// up a place.
+static void peg_poll_remove_entry(PegRankedCand *entries, int count,
+                                  int remove_idx) {
+  for (int entry_idx = remove_idx; entry_idx + 1 < count; entry_idx++) {
+    entries[entry_idx] = entries[entry_idx + 1];
+  }
+}
+
 // Puts `cand` in the solved rows in rank order, in place of the last row when
 // they are full.
 static void peg_poll_insert_solved(PegPollSnapshot *out,
@@ -913,13 +935,24 @@ static bool peg_poll_upsert(PegPoll *poll, const PegRankedCand *cand) {
   int i;
   if (snap->n_entries < PEG_POLL_MAX_ENTRIES) {
     i = snap->n_entries++;
-  } else if (peg_cand_compare(cand, &snap->entries[PEG_POLL_MAX_ENTRIES - 1]) <
-             0) {
-    i = PEG_POLL_MAX_ENTRIES - 1;
   } else {
-    snap->version++;
-    cpthread_mutex_unlock(&poll->mutex);
-    return false; // full and outranked — still counted done, but not inserted
+    // Full: the new candidate takes the place of the lowest entry that is
+    // not protected, if it outranks it or is protected itself, so the moves
+    // the caller protected (the move played, in review) stay listed however
+    // low they rank.
+    const int evict_idx =
+        peg_poll_lowest_unprotected(poll, snap->entries, PEG_POLL_MAX_ENTRIES);
+    const bool takes_place =
+        evict_idx >= 0 &&
+        (peg_poll_move_protected(poll, &cand->move) ||
+         peg_cand_compare(cand, &snap->entries[evict_idx]) < 0);
+    if (!takes_place) {
+      snap->version++;
+      cpthread_mutex_unlock(&poll->mutex);
+      return false; // full and outranked — still counted done, not inserted
+    }
+    peg_poll_remove_entry(snap->entries, PEG_POLL_MAX_ENTRIES, evict_idx);
+    i = PEG_POLL_MAX_ENTRIES - 1;
   }
   while (i > 0 && peg_cand_compare(&snap->entries[i - 1], cand) > 0) {
     snap->entries[i] = snap->entries[i - 1];
@@ -952,6 +985,19 @@ static void peg_poll_replace(PegPoll *poll, const PegRankedCand *ranked, int n,
   cpthread_mutex_lock(&poll->mutex);
   for (int i = 0; i < k; i++) {
     poll->s.entries[i] = ranked[i];
+  }
+  // A protected move ranked past the top K takes the place of the lowest
+  // unprotected entry, keeping rank order.
+  for (int ranked_idx = k; ranked_idx < n; ranked_idx++) {
+    if (!peg_poll_move_protected(poll, &ranked[ranked_idx].move)) {
+      continue;
+    }
+    const int evict_idx = peg_poll_lowest_unprotected(poll, poll->s.entries, k);
+    if (evict_idx < 0) {
+      break;
+    }
+    peg_poll_remove_entry(poll->s.entries, k, evict_idx);
+    poll->s.entries[k - 1] = ranked[ranked_idx];
   }
   poll->s.n_entries = k;
   poll->s.stage = stage;
@@ -1557,6 +1603,8 @@ typedef struct PegScenarioCapture {
   int capacity;
   const LetterDistribution *ld;
   char *pending_pv;
+  int pending_pv_searched;
+  int32_t pending_line_spread;
 } PegScenarioCapture;
 
 // The exact early cutoff of one candidate (PegArgs.early_cutoff), shared by
@@ -2977,11 +3025,27 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
             ? endgame_results_get_multi_pvline(ctx->worker->eg_results, 0)
             : endgame_results_get_pvline(ctx->worker->eg_results,
                                          ENDGAME_RESULT_BEST);
+    // The search's own moves (with the playout of the leaf they reached,
+    // when the line has it, after negamax_depth), then, where they stop
+    // before the game's end (where the table cut the line short), the line
+    // played out as the endgame display plays it: the table's moves, then
+    // greedily, as the depth-limited leaves are valued.
+    PVLine line_moves = *pv;
+    const int searched =
+        pv->negamax_depth > 0 && pv->negamax_depth < pv->num_moves
+            ? pv->negamax_depth
+            : pv->num_moves;
+    Game *extend_game = game_duplicate(game);
+    pvline_extend_from_tt(
+        &line_moves, extend_game, peg_worker_get_endgame_tt(ctx->worker),
+        game_get_player_on_turn_index(game), MAX_VARIANT_LENGTH);
+    game_destroy(extend_game);
     Game *pv_game = game_duplicate(game);
     StringBuilder *line = string_builder_create();
-    for (int move_idx = 0; move_idx < pv->num_moves; move_idx++) {
+    for (int move_idx = 0; move_idx < line_moves.num_moves; move_idx++) {
       Move move;
-      small_move_to_move(&move, &pv->moves[move_idx], game_get_board(pv_game));
+      small_move_to_move(&move, &line_moves.moves[move_idx],
+                         game_get_board(pv_game));
       if (move_idx > 0) {
         string_builder_add_string(line, " → ");
       }
@@ -2990,6 +3054,22 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
       play_move(&move, pv_game, NULL);
     }
     ctx->capture->pending_pv = string_builder_dump_and_destroy(line, NULL);
+    ctx->capture->pending_pv_searched = searched;
+    // The spread the line ends with for the mover. A line that stops where
+    // both would only pass ends as six scoreless turns end the game, each
+    // player losing their rack's value.
+    Equity line_scores[2];
+    for (int side = 0; side < 2; side++) {
+      const Player *player = game_get_player(
+          pv_game, side == 0 ? ctx->mover_idx : 1 - ctx->mover_idx);
+      line_scores[side] = player_get_score(player);
+      if (game_get_game_end_reason(pv_game) == GAME_END_REASON_NONE) {
+        line_scores[side] -=
+            rack_get_score(game_get_ld(pv_game), player_get_rack(player));
+      }
+    }
+    ctx->capture->pending_line_spread =
+        equity_to_int(line_scores[0] - line_scores[1]);
     game_destroy(pv_game);
   }
   const int eg_val =
@@ -3033,7 +3113,11 @@ static void peg_capture_row(PegScenarioCapture *capture,
   }
   PegPerScenario *row = &capture->rows[capture->count];
   row->pv = capture->pending_pv;
+  row->pv_searched = capture->pending_pv_searched;
+  row->line_spread = capture->pending_line_spread;
   capture->pending_pv = NULL;
+  capture->pending_pv_searched = 0;
+  capture->pending_line_spread = 0;
   row->scenario_idx = capture->count;
   peg_tiles_to_string(capture->ld, mover_drawn, k_drawn, row->drawn,
                       sizeof(row->drawn));

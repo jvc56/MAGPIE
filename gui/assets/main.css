@@ -6155,3 +6155,22 @@ table.peg-progress-table .win { color: var(--win); }
 table.peg-progress-table .loss { color: var(--loss); }
 table.peg-progress-table .tie { color: var(--phony); }
 table.peg-progress-table .accent { color: var(--accent); }
+
+/* A PEG draw's line past the search, played out greedily: muted, as an
+   endgame line's moves past its exact search. */
+.peg-outcomes .played-out,
+.peg-outcomes tr.played-out td.step-play {
+  color: var(--muted);
+}
+
+/* An estimated spread, from a solve that proved only results. */
+.choices td.estimate {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.peg-outcomes .playout-start {
+  font-family: var(--sans);
+  font-style: italic;
+  margin: 2px 0;
+}

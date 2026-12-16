@@ -751,8 +751,8 @@ impl AppState {
         self.update_run_game(run, index, |each| {
             each.seconds = Some(seconds);
             each.state = match result {
-                Some((true, _)) => RunGameState::Done,
-                Some((false, _)) => RunGameState::Waiting,
+                Some((true, _, _)) => RunGameState::Done,
+                Some((false, _, _)) => RunGameState::Waiting,
                 None => RunGameState::Failed("The engine isn't ready".into()),
             };
             each.report = report;
