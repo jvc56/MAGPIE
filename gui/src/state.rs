@@ -2952,6 +2952,14 @@ impl AppState {
             return false;
         }
         drop(sim);
+        self.engine_holds_peg_shown()
+    }
+
+    /// Whether the engine's last pre-endgame solve, whose draws it keeps,
+    /// is the one shown: for this position, rack, opponent's tiles and
+    /// scores (edited or not). Another solve after it, or a solve shown
+    /// from before (kept for other scores, or from disk), has none here.
+    pub fn engine_holds_peg_shown(&self) -> bool {
         let slot = crate::review::slot(AnalysisKind::Peg, &self.settings.read());
         let key = self.analysis_key(&slot);
         key.is_some() && *self.peg_resumable.read() == key

@@ -541,12 +541,18 @@ The status line gives the stage, the depth and the plays solved. Choosing
 a PEG play opens its draws under it, and choosing it again closes them.
 Each draw has the tiles drawn (/ between draws, letters together drawn in
 any order), the final spread, how many of the possible draws go that way
-of how many (and the share), and its line, a move a column. Clicking a
+of how many (and the share), and its line, a move a column. A solve that
+looked only for wins, with no time limit, finds a draw's result and not its
+spread (its endgames only prove a win, tie or loss, so the number they end
+on is a bound, and the line one that reaches the result): its draws show
+win, tie or loss under Result instead, as its plays show no mean spread. Clicking a
 draw opens its line under it too (any number open at once), indented, a
 move a row after who makes it (the opponent first, after the play), the
 moves lined up under each other; a move in either shows the board
 through it when chosen. The best 8 draws show first, and Show all shows the rest.
-Results kept from an earlier solve have no draws until it runs again, and
+Results kept from an earlier solve have no draws until it runs again (the
+engine keeps only its last solve's, so results kept for other scores, the
+game's or edited ones, have none while another solve came after them), and
 a play cut short has none. A line that ends with both players passing says
 the game ends there: the position would only repeat, so the solver scores
 it as six scoreless turns end a game, each player losing their rack's

@@ -605,6 +605,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 let open = can_open && expanded.read().contains(&choice.mv.ucgi);
                                 let draws_text = choice.mv.text.clone();
                                 let draws_cut = choice.peg.as_ref().is_some_and(|peg| peg.cut);
+                                let draws_exact = choice.peg.as_ref().is_some_and(|peg| peg.spread.is_some());
                                 let unsolved = peg_depth.is_some_and(|depth| choice.peg.as_ref().is_some_and(|peg| peg.depth < depth));
                                 let open_ucgi = choice.mv.ucgi.clone();
                                 let key_ucgi = choice.mv.ucgi.clone();
@@ -963,7 +964,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     // Keyed by its move, which it fetches once: a key
                                                     // counts only on a list's items.
                                                     for move_text in std::iter::once(draws_text) {
-                                                        PegOutcomesView { key: "{move_text}", move_text: move_text.clone(), cut: draws_cut, ucgi: line_first.clone(), index }
+                                                        PegOutcomesView { key: "{move_text}", move_text: move_text.clone(), cut: draws_cut, ucgi: line_first.clone(), index, exact: draws_exact }
                                                     }
                                                 }
                                             }

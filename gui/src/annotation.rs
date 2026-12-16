@@ -246,13 +246,16 @@ impl AppState {
                 choices.iter().find(|choice| choice.rank == Some(1)),
                 self.engine.peek().clone(),
             ) {
-                (Some(best), Some(engine)) => engine
+                // The engine's draws are its last solve's: the one shown's
+                // only while no other came after it.
+                (Some(best), Some(engine)) if self.engine_holds_peg_shown() => engine
                     .peg_outcomes(&best.mv.text)
                     .await
                     .ok()
                     .flatten()
                     .map(|outcomes| {
-                        let mut grouped = group_outcomes(&outcomes.rows);
+                        let exact = best.peg.as_ref().is_some_and(|peg| peg.spread.is_some());
+                        let mut grouped = group_outcomes(&outcomes.rows, exact);
                         sort_outcomes(&mut grouped);
                         grouped
                     }),
@@ -640,8 +643,8 @@ pub fn results_picture(
                         };
                         details.push(ResultsDetail {
                             label: format!(
-                                "{sequence}  {:+}  {:.0}%",
-                                draw.margin,
+                                "{sequence}  {}  {:.0}%",
+                                draw.result_text(),
                                 100.0 * draw.weight as f64 / total.max(1) as f64
                             ),
                             cells: line_moves(&draw.pv),
@@ -811,6 +814,7 @@ mod tests {
             margin: 12,
             weight: 3,
             pv: "8A WE → pass".into(),
+            exact: true,
         }];
         let picture = results_picture(
             EngineTab::Solve,

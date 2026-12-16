@@ -13,13 +13,32 @@ const FIRST_ROWS: usize = 8;
 
 /// Outcomes grouped: the draw sequence in blocks (`/` between them;
 /// letters within a block in any order), the margin, how many draws, and
-/// the line.
+/// the line. A solve that looked only for wins (Ignore spread, with no
+/// time limit) finds each draw's result and not its final spread: its
+/// endgames search a window around a tie, so the number they end with is
+/// only a bound, and the line one that reaches the result. Then the margin
+/// is the result's sign and `exact` is false.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroupedOutcome {
     pub sequence: String,
     pub margin: i32,
     pub weight: i64,
     pub pv: String,
+    pub exact: bool,
+}
+
+impl GroupedOutcome {
+    /// The final spread for the player to move (+12, -3, 0), or without
+    /// it, the result: win, tie or loss.
+    pub fn result_text(&self) -> String {
+        match (self.exact, self.margin.signum()) {
+            (true, 1) => format!("+{}", self.margin),
+            (true, _) => self.margin.to_string(),
+            (false, 1) => "win".into(),
+            (false, 0) => "tie".into(),
+            (false, _) => "loss".into(),
+        }
+    }
 }
 
 fn sorted_letters(text: &str) -> String {
@@ -131,13 +150,20 @@ fn factor(sequences: &[String]) -> Vec<Form> {
 }
 
 /// Groups draws with the same tiles drawn, margin and line.
-pub fn group_outcomes(rows: &[PegOutcome]) -> Vec<GroupedOutcome> {
+/// The draws grouped; with `exact` false (a solve with no spreads), each
+/// by its result alone.
+pub fn group_outcomes(rows: &[PegOutcome], exact: bool) -> Vec<GroupedOutcome> {
     group_draws(rows.iter().map(|row| {
+        let margin = if exact {
+            row.margin
+        } else {
+            row.margin.signum()
+        };
         (
             row.drawn.as_str(),
             row.remaining.as_str(),
             row.weight,
-            (row.margin, row.pv.clone()),
+            (margin, row.pv.clone()),
         )
     }))
     .into_iter()
@@ -146,6 +172,7 @@ pub fn group_outcomes(rows: &[PegOutcome]) -> Vec<GroupedOutcome> {
         margin,
         weight,
         pv,
+        exact,
     })
     .collect()
 }
@@ -222,7 +249,15 @@ pub(crate) fn line_moves(pv: &str) -> Vec<String> {
 /// Show all. Choosing a move of a line shows the board through it, after
 /// the play (`ucgi`, the choice at `index`).
 #[component]
-pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize) -> Element {
+pub fn PegOutcomesView(
+    move_text: String,
+    cut: bool,
+    ucgi: String,
+    index: usize,
+    /// Whether the solve found the play's spreads (`PegResult.spread`), so
+    /// its draws' are exact; without, only their results are known.
+    exact: bool,
+) -> Element {
     let state = use_context::<AppState>();
     let mut peg_line = state.peg_line;
     let shown_line = peg_line
@@ -243,9 +278,17 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
     let query = move_text.clone();
     let outcomes = use_resource(move || {
         let _ = progress();
+        // The engine keeps only its last solve's draws: those of the solve
+        // shown, unless another (with other scores, say) came after it.
+        let engines = state.engine_holds_peg_shown();
         let query = query.clone();
         let engine = state.engine.peek().clone();
-        async move { engine?.peg_outcomes(&query).await.ok().flatten() }
+        async move {
+            if !engines {
+                return None;
+            }
+            engine?.peg_outcomes(&query).await.ok().flatten()
+        }
     });
     let fetched = outcomes.read().clone();
     let Some(fetched) = fetched else {
@@ -269,7 +312,7 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
         };
     }
     let total: i64 = rows.iter().map(|row| row.weight).sum::<i64>().max(1);
-    let mut grouped = group_outcomes(&rows);
+    let mut grouped = group_outcomes(&rows, exact);
     sort_outcomes(&mut grouped);
     let hidden = grouped.len().saturating_sub(FIRST_ROWS);
     let shown: Vec<(GroupedOutcome, Vec<String>)> = grouped
@@ -317,7 +360,11 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
                 thead {
                     tr {
                         th { "aria-label": "Draw", title: "The tiles drawn, in order. Click a draw for its line" }
-                        th { class: "num", title: "Spread: the final spread for the player to move", "S" }
+                        if exact {
+                            th { class: "num", title: "Spread: the final spread for the player to move", "S" }
+                        } else {
+                            th { class: "num", title: "Whether the player to move wins, ties or loses after the draw. With Settings ▸ Pre-endgame ▸ Ignore spread on and no time limit, the solve finds only that: not the final spread, and a line that gets there rather than the best", "Result" }
+                        }
                         th { class: "num", title: "Weight: how many of the possible draws go this way", "W" }
                         if line_cols > 0 {
                             th { colspan: "{header_cols}", title: "The line played out after the draw", "Line" }
@@ -381,8 +428,8 @@ pub fn PegOutcomesView(move_text: String, cut: bool, ucgi: String, index: usize)
                                     }
                                     td {
                                         class: if row.margin > 0 { "num winning" } else if row.margin < 0 { "num losing" } else { "num" },
-                                        title: "The final spread for the player to move",
-                                        if row.margin > 0 { "+{row.margin}" } else { "{row.margin}" }
+                                        title: if exact { "The final spread for the player to move" } else { "The result for the player to move: the solve found no spreads" },
+                                        "{row.result_text()}"
                                     }
                                     td { class: "num", title: "How many of the possible draws go this way",
                                         "{row.weight} / {total} ({100.0 * row.weight as f64 / total as f64:.1}%)"
@@ -547,7 +594,7 @@ mod tests {
             outcome("E", "BA", 5),
             outcome("I", "AB", -3),
         ];
-        let mut grouped = group_outcomes(&rows);
+        let mut grouped = group_outcomes(&rows, true);
         sort_outcomes(&mut grouped);
         assert_eq!(
             grouped,
@@ -556,16 +603,36 @@ mod tests {
                     sequence: "E/AB".into(),
                     margin: 5,
                     weight: 2,
-                    pv: String::new()
+                    pv: String::new(),
+                    exact: true,
                 },
                 GroupedOutcome {
                     sequence: "I/A/B".into(),
                     margin: -3,
                     weight: 1,
-                    pv: String::new()
+                    pv: String::new(),
+                    exact: true,
                 },
             ]
         );
+        assert_eq!(grouped[0].result_text(), "+5");
+        assert_eq!(grouped[1].result_text(), "-3");
+        // A solve with no spreads: each draw's number is only a bound, so
+        // the draws show (and group by) their results.
+        let rows = [
+            outcome("E", "AB", 5),
+            outcome("E", "BA", 9),
+            outcome("I", "AB", -3),
+        ];
+        let mut grouped = group_outcomes(&rows, false);
+        sort_outcomes(&mut grouped);
+        assert_eq!(grouped.len(), 2);
+        assert_eq!(
+            (grouped[0].sequence.as_str(), grouped[0].weight),
+            ("E/AB", 2)
+        );
+        assert_eq!(grouped[0].result_text(), "win");
+        assert_eq!(grouped[1].result_text(), "loss");
         assert_eq!(
             line_moves("8D WORD → 9E (pass) → "),
             ["8D WORD", "9E (pass)"]
