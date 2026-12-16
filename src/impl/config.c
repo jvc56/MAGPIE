@@ -1714,8 +1714,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     usages[0] = "<number_of_plays>";
     examples[0] = "15";
     *text = "Specifies how many plays LAMC hands to the simulation. 0, the "
-            "default, hands it as many as numplays; with rlamc on, the "
-            "default is 20, or numplays if fewer.";
+            "default, hands it as many as numplays; with rlamc on, at most "
+            "20.";
     break;
   case ARG_TOKEN_LAMC_FEATURES:
     usages[0] = "<feature_list>";
@@ -1788,7 +1788,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "(except a reply rlamcpeg chooses); rlamcdepth sets deeper levels. "
         "With RLAMC on, a simulation whose "
         "minplayiterations and tlim are not set takes 50 and 180, and one "
-        "whose lamcevaluated and lamcrounds are not set takes 256 and 24. "
+        "whose lamcevaluated and lamcrounds are not set takes 256 and 24, "
+        "and one whose lamcfinal is not set is handed at most 20 plays. "
         "Off by default.";
     break;
   case ARG_TOKEN_P1_RLAMC:
@@ -4925,10 +4926,7 @@ static void config_set_sim_args_rlamc(const Config *config,
     sim_args->lamc_args.max_rounds = RLAMC_DEFAULT_LAMC_MAX_ROUNDS;
   }
   if (!config->lamc_num_finalists_set) {
-    sim_args->lamc_args.num_finalists =
-        sim_args->num_plays < RLAMC_DEFAULT_LAMC_NUM_FINALISTS
-            ? sim_args->num_plays
-            : RLAMC_DEFAULT_LAMC_NUM_FINALISTS;
+    sim_args->lamc_args.max_finalists = RLAMC_DEFAULT_LAMC_MAX_FINALISTS;
   }
   if (!min_play_iterations_set) {
     sim_args->bai_options.sample_minimum =

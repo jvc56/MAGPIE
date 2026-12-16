@@ -692,7 +692,8 @@ better, and those are the defaults now.
 8. **Candidates.** The first `-lamcfinalstatic` (10) are the top static
    plays; the rest are the best by the surrogate's mean, among all plays.
    There are as many as
-   the sim would simulate, unless `-lamcfinal` says otherwise.
+   the sim would simulate (with RLAMC on, at most 20), unless `-lamcfinal`
+   says otherwise.
 9. **The sim** of the candidates runs as usual, with what is left of the
    rollouts and time. It starts over with other seeds, so that plays the
    search favored for lucky draws do not get those draws again. Plays the
@@ -1663,9 +1664,11 @@ reference's best play at 77 of 80 positions against 75, the largest gain of
 the options screened. Its time was measured only with RLAMC's rollouts,
 so the standard sim keeps 128 and 12.
 
-With RLAMC on, the depth 0 search also hands the sim 20 plays
-(`-lamcfinal`), or `-numplays` if fewer, unless the user sets
-`-lamcfinal`. Handed `-numplays` plays (100 in the tests, 300 by default),
+With RLAMC on, the depth 0 search also hands the sim at most 20 plays
+(`-lamcfinal`) unless the user sets `-lamcfinal`: 20, or as many as the sim
+would simulate if fewer (its `-numplays`, the position's legal plays, or the
+play chooser's 15 candidates). It searches whenever the position has more
+than 20 plays, also when the sim would simulate every one of them. Handed `-numplays` plays (100 in the tests, 300 by default),
 RLAMC at bag 8-11, at about 10 rollouts a second on one thread, gave each
 play about 12 rollouts in 180 s, BAI never left round robin, and the choice
 was the best of 100 noisy means: on 59 bag 8-11 positions (CSW24, games

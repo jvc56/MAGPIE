@@ -84,12 +84,12 @@ enum {
   // and the rounds to fill it. docs/lamc-plan.md, "Sim defaults with RLAMC".
   RLAMC_DEFAULT_LAMC_MAX_EVALUATED = 256,
   RLAMC_DEFAULT_LAMC_MAX_ROUNDS = 24,
-  // The plays the depth 0 search hands on to the sim while RLAMC is on, for
-  // a -lamcfinal the user has not set, and at most the sim's -numplays.
-  // Handed -numplays (100 to 300) plays, RLAMC's slow rollouts at bag 8-11
-  // gave each about 12 and BAI chose the best of 100 noisy means.
+  // The most plays the depth 0 search hands on to the sim while RLAMC is on,
+  // for a -lamcfinal the user has not set (LamcArgs.max_finalists). Handed
+  // -numplays (100 to 300) plays, RLAMC's slow rollouts at bag 8-11 gave
+  // each about 12 and BAI chose the best of 100 noisy means.
   // docs/lamc-plan.md, "Sim defaults with RLAMC".
-  RLAMC_DEFAULT_LAMC_NUM_FINALISTS = 20,
+  RLAMC_DEFAULT_LAMC_MAX_FINALISTS = 20,
   // The sim's own defaults while RLAMC is on, for the values the user has
   // not set: a per-play minimum of 50 rollouts (the standard sim's 500 would
   // take RLAMC's whole time in round robin) and a 180 s time limit (the

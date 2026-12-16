@@ -110,6 +110,11 @@ typedef struct LamcReport {
 const MoveList *lamc_choose_candidates(const SimArgs *sim_args, LamcCtx **ctx,
                                        int baseline_plays, LamcReport *report);
 
+// The plays a search hands on to a sim that would simulate baseline_plays
+// plays without it: num_finalists if set, else baseline_plays capped by
+// max_finalists where that cap exceeds static_finalists.
+int lamc_num_handed_on(const LamcArgs *args, int baseline_plays);
+
 // For tests: the built play (its index) that the last search evaluated
 // eval_idx-th, in the order it first sampled them; the play embedding's
 // columns, and a built play's row in it.

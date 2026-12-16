@@ -2076,6 +2076,44 @@ static void test_lamc_search_without_rounds(void) {
   config_destroy(config);
 }
 
+// The plays a search hands on: -lamcfinal if set, else the sim's own plays,
+// capped by max_finalists (RLAMC's default) where that cap leaves the search
+// a place to fill beyond the top static plays.
+static void test_lamc_num_handed_on(void) {
+  LamcArgs args;
+  lamc_args_set_defaults(&args);
+  assert(lamc_num_handed_on(&args, 100) == 100);
+  args.max_finalists = 20;
+  assert(lamc_num_handed_on(&args, 100) == 20);
+  // The play chooser's sim of 15, or a sim of 8 plays, keeps its own.
+  assert(lamc_num_handed_on(&args, 15) == 15);
+  assert(lamc_num_handed_on(&args, 8) == 8);
+  // A cap no larger than the top static plays reserved is ignored.
+  args.static_finalists = 20;
+  assert(lamc_num_handed_on(&args, 100) == 100);
+  args.num_finalists = 40;
+  assert(lamc_num_handed_on(&args, 100) == 40);
+}
+
+// A sim that would simulate every legal play still has the search choose
+// fewer when -lamcfinal asks for fewer: the opening rack VVWWQXZ has 72
+// plays, under -numplays 100.
+static void test_lamc_hands_on_fewer_than_every_play(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 100 -plies 2 -threads 1 -sinfer false -lamc true "
+      "-lamcfinal 20 -iterations 3000 -minplayiterations 10 -scond none "
+      "-tlim 0 -seed 1 -savesettings false -hr false");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 VVWWQXZ/ 0/0 0");
+  load_and_exec_config_or_die(config, "gen");
+  assert(move_list_get_count(config_get_move_list(config)) == 72);
+  load_and_exec_config_or_die(config, "sim");
+  assert(sim_results_get_number_of_plays(config_get_sim_results(config)) == 20);
+  config_destroy(config);
+}
+
 // After a search, BAI draws from seeds other than the search's
 // (SIM_LAMC_SEED_SALT in simmer.c): every arm's n-th sample shares its seed,
 // so on the search's seeds BAI's first samples of each candidate would
@@ -3110,6 +3148,8 @@ void test_lamc(void) {
   test_lamc_sim_added_plays_counted();
   test_lamc_evaluated_limit_per_search();
   test_lamc_search_without_rounds();
+  test_lamc_num_handed_on();
+  test_lamc_hands_on_fewer_than_every_play();
   test_lamc_sim_draws_other_seeds();
   test_lamc_sim();
   test_lamc_search_keeps_to_share();
