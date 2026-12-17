@@ -86,6 +86,13 @@ pub fn browser_budget() -> magpie_types::EngineBudget {
     web::browser_budget()
 }
 
+/// Whether this browser is on a phone or tablet, by its user agent, as the
+/// budget decides.
+#[cfg(all(feature = "web", target_arch = "wasm32"))]
+pub fn browser_is_mobile() -> bool {
+    web::browser_device().mobile
+}
+
 #[cfg_attr(feature = "mock", allow(dead_code))]
 fn configure_request(config: &EngineConfig) -> Request {
     Request::Configure {

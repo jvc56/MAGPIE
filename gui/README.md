@@ -347,8 +347,8 @@ and Endgame or PEG), each with its own results and its most used settings;
 More opens the Settings window (the Settings button in the top row), which
 has every setting, a section at a time; its Export… saves them all to a
 file, and Import… takes them from one (on another computer, say), keeping
-this computer's own: the definitions fetched, the browser's word maps and
-the window's graphics. A tab runs its analysis when it is
+this computer's own: the definitions fetched, the browser's word maps,
+Build word maps automatically and the window's graphics. A tab runs its analysis when it is
 opened and the position allows it, once a turn: results kept for the turn
 show instead, and Rerun (in Sim) or Run again runs it again. For Sim, PEG
 and Endgame that is a setting (Sim when the Sim tab opens, Solve when the
@@ -752,9 +752,21 @@ comes back at once. Under them, Delete all of these (and with them the
 lexicon itself, when you downloaded it) takes a second click to confirm,
 and is off for a downloaded lexicon the game shown is in. On the web only
 definitions can be deleted. On desktop, Settings ▸ Lookup tables ▸ Use
-word maps (on at first) uses a lexicon's word map whenever it is built,
-and builds one for each lexicon downloaded; a word map deleted stays
-deleted until built again. Import a word list… builds a lexicon from a text file of a
+word maps (on at first) uses a lexicon's word map whenever it is built.
+Build word maps automatically (on at first, but off on a phone or tablet)
+builds a lexicon's word map when a game is started, opened or switched to
+in it and it has none or one out of date, with a note saying so: move generation and sims run about
+3 times as fast, for about 50 to 520 MB of disk per lexicon (180 MB for
+CSW24), and how to delete a word map (the ⋯ menu at the end of its row in
+Lexicons). The note's bar shows how far the build has come and how long it
+has taken, with Stop, then how long it took. Until it's built, analysis
+runs without it (on the web, it waits).
+Downloading a lexicon builds none. A word map deleted is built again the
+next time a game in its lexicon starts or opens; turn the setting off to
+keep it deleted. A build stopped with Stop, or that failed, is tried again
+the next time a game begins in its lexicon; a game that begins while
+another build runs has its lexicon's built after it. In a browser, Use word maps is on at first but on
+a phone or tablet, and builds and uses them for English lexica. Import a word list… builds a lexicon from a text file of a
 word a line (anything after a line's first word is left out): it is given
 a name, a language, and the lexicon of that language whose leaves it plays
 with, and then has a row like any lexicon's, to build its word map and

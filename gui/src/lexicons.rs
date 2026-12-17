@@ -175,6 +175,81 @@ pub fn wordmap_is_stale(lexicon: &str) -> bool {
     }
 }
 
+/// The size of each downloadable lexicon's word map, in MB (10^6 bytes),
+/// as `convert text2wordmap` built them on 2026-12-17. OSPS49 can't have
+/// one.
+const WORDMAP_MB: [(&str, u32); 20] = [
+    ("CSW07", 170),
+    ("CSW12", 171),
+    ("CSW15", 176),
+    ("CSW21", 178),
+    ("CSW24", 179),
+    ("DISC2", 244),
+    ("DSW25", 518),
+    ("FRA20", 209),
+    ("NWL20", 123),
+    ("NWL23", 128),
+    ("OSW1", 48),
+    ("OSW2", 49),
+    ("OSW3", 51),
+    ("OSW4", 51),
+    ("OSWI", 155),
+    ("RD29", 437),
+    ("TWL06", 116),
+    ("TWL14", 120),
+    ("TWL98", 111),
+    ("WOW24", 127),
+];
+
+/// How much faster move generation runs with a word map: measured
+/// 2026-12-17 at 2.5 to 3.3 times as fast across CSW24, NWL23, FRA20,
+/// DISC2, DSW25 and RD29 (static autoplay), and 3.2 for a 2-ply CSW24 sim.
+const WORDMAP_SPEEDUP: &str = "about 3 times as fast";
+
+/// The space `lexicon`'s word map takes, as people say it: "about 180 MB",
+/// to the nearest 10 MB; a lexicon not measured (one imported) says a few
+/// hundred MB.
+pub fn wordmap_size_text(lexicon: &str) -> String {
+    match WORDMAP_MB.iter().find(|(name, _)| *name == lexicon) {
+        Some((_, megabytes)) => {
+            let tens = ((megabytes + 5) / 10).max(1);
+            format!("about {} MB", tens * 10)
+        }
+        None => "a few hundred MB".to_string(),
+    }
+}
+
+/// The message that says a game's lexicon's word map is being built: what
+/// it gives, the space it takes, how to get the space back (and, in the
+/// browser, that analysis waits for it), and the setting that turns this
+/// off.
+pub fn wordmap_build_note(lexicon: &str, stale: bool, web: bool) -> String {
+    let what = if stale {
+        format!("The {lexicon} word map is out of date, so it's being built again.")
+    } else {
+        format!("Building the {lexicon} word map.")
+    };
+    let size = wordmap_size_text(lexicon);
+    let (room, delete) = if web {
+        (
+            "of this browser's storage",
+            "Analysis waits until it's built. It stays in this browser's storage until the \
+             site's data is cleared.",
+        )
+    } else {
+        (
+            "of disk space",
+            "To delete a word map, open MAGPIEdx ▸ Lexicons… and choose Delete word map from \
+             the ⋯ menu at the end of its lexicon's row.",
+        )
+    };
+    format!(
+        "{what} It makes move generation and sims {WORDMAP_SPEEDUP}, and takes {size} \
+         {room}. {delete} To stop word maps from being built by themselves, turn off \
+         Settings ▸ Lookup tables ▸ Build word maps automatically."
+    )
+}
+
 impl AppState {
     /// The engine's config, with the table settings (D13).
     pub(crate) fn engine_config(&self) -> magpie_client::types::EngineConfig {
@@ -208,7 +283,8 @@ impl AppState {
     }
 
     /// Turns the browser's word maps on or off (D3), in the running engine
-    /// too, and lists the lexica again to show which have one.
+    /// too, and lists the lexica again to show which have one; on, the game
+    /// shown's is built if it isn't.
     pub fn set_web_wordmaps(mut self, on: bool) {
         self.settings.write().web_wordmaps = on;
         let Some(engine) = self.engine() else { return };
@@ -218,7 +294,91 @@ impl AppState {
                 self.report(error);
             }
             self.refresh_lexica().await;
+            if on {
+                self.build_shown_games_wordmap();
+            }
         });
+    }
+
+    /// Turns building word maps by themselves on or off; on, the game
+    /// shown's is built if it isn't.
+    pub fn set_build_wordmaps(mut self, on: bool) {
+        self.settings.write().build_wordmaps = on;
+        if on {
+            self.build_shown_games_wordmap();
+        }
+    }
+
+    fn build_shown_games_wordmap(self) {
+        let lexicon = self
+            .record
+            .peek()
+            .as_ref()
+            .map(|record| record.lexicon.clone());
+        if let Some(lexicon) = lexicon {
+            self.build_missing_wordmap(&lexicon);
+        }
+    }
+
+    /// With Build word maps automatically on and word maps used, a game
+    /// started, opened or shown in `lexicon` builds its word map when it has
+    /// none (one deleted too) or one out of date, saying so, every time,
+    /// even after a build stopped or failed. While another table builds, it
+    /// waits for that build to end (the last such game's lexicon).
+    pub(crate) fn build_missing_wordmap(mut self, lexicon: &str) {
+        let web = crate::platform::WEB;
+        {
+            let settings = self.settings.peek();
+            let used = if web {
+                settings.web_wordmaps
+            } else {
+                settings.wordmaps
+            };
+            if !settings.build_wordmaps || !used {
+                return;
+            }
+        }
+        if self.engine().is_none() {
+            return;
+        }
+        let Some(known) = self
+            .lexica
+            .peek()
+            .iter()
+            .find(|known| known.name == lexicon)
+            .cloned()
+        else {
+            return;
+        };
+        let stale = !web && known.has_wordmap && wordmap_is_stale(lexicon);
+        if !known.wordmap_supported || (known.has_wordmap && !stale) {
+            return;
+        }
+        let running = self
+            .wordmap_build
+            .peek()
+            .as_ref()
+            .map(|build| build.lexicon == lexicon && build.table != "rit");
+        match running {
+            Some(true) => return,
+            Some(false) => {
+                self.wordmap_pending.set(Some(lexicon.to_string()));
+                return;
+            }
+            None => {}
+        }
+        self.note_wordmap_build(lexicon, wordmap_build_note(lexicon, stale, web));
+        self.start_table_build(lexicon.to_string(), false, false);
+    }
+
+    /// Builds the word map a game started while another table was building
+    /// waits for, if it still needs one.
+    fn build_pending_wordmap(mut self) {
+        let pending = self.wordmap_pending.peek().clone();
+        if let Some(lexicon) = pending {
+            self.wordmap_pending.set(None);
+            self.build_missing_wordmap(&lexicon);
+        }
     }
 
     /// A word map build that was running when the page last closed may have
@@ -247,10 +407,14 @@ impl AppState {
         self.reconfigure();
     }
 
-    /// Turns the desktop's word maps on or off, in the running engine too.
+    /// Turns the desktop's word maps on or off, in the running engine too;
+    /// on, the game shown's is built if it isn't.
     pub fn set_wordmaps(mut self, on: bool) {
         self.settings.write().wordmaps = on;
         self.reconfigure();
+        if on {
+            self.build_shown_games_wordmap();
+        }
     }
 
     /// Turns the opening book on or off (D20), in the running engine too.
@@ -363,19 +527,9 @@ impl AppState {
                     }
                 }
                 Ok(_) => {
+                    // Its word map is built when a game is shown in it
+                    // (build_missing_wordmap), not now.
                     self.refresh_lexica().await;
-                    // With word maps on, the new lexicon's is built now,
-                    // as the engine builds none on its own.
-                    let wants_wordmap = !crate::platform::WEB
-                        && self.settings.peek().wordmaps
-                        && self.lexica.peek().iter().any(|lexicon| {
-                            lexicon.name == name
-                                && lexicon.wordmap_supported
-                                && !lexicon.has_wordmap
-                        });
-                    if wants_wordmap {
-                        self.build_table(name.clone(), false);
-                    }
                     let mut ready = name.clone();
                     if let Some(first) = ready.get_mut(0..1) {
                         first.make_ascii_uppercase();
@@ -387,9 +541,16 @@ impl AppState {
         }
     }
 
-    /// Builds a lexicon's word map (desktop), or with `rack_info_table` its
-    /// rack info table, then lists the lexica again.
-    pub fn build_table(mut self, name: String, rack_info_table: bool) {
+    /// Builds a lexicon's word map, or with `rack_info_table` its rack info
+    /// table (desktop), then lists the lexica again and says it's ready. A
+    /// word map built here is built again by itself when out of date.
+    pub fn build_table(self, name: String, rack_info_table: bool) {
+        self.start_table_build(name, rack_info_table, true);
+    }
+
+    /// As `build_table`, saying the table is ready when `announce`: a word
+    /// map building by itself said so as it started.
+    fn start_table_build(mut self, name: String, rack_info_table: bool, announce: bool) {
         let Some(engine) = self.engine() else { return };
         if self.wordmap_build.read().is_some() {
             return;
@@ -418,7 +579,11 @@ impl AppState {
                 if crate::platform::WEB {
                     crate::platform::save_text(WORDMAP_BUILD_FILE, "");
                 }
+                if !rack_info_table {
+                    self.end_wordmap_build_note(&name, false);
+                }
                 self.report(format!("Couldn't build the {name} {what}: {error}"));
+                self.build_pending_wordmap();
                 return;
             }
             let status = loop {
@@ -439,6 +604,9 @@ impl AppState {
                     build_error: Some(error),
                     ..
                 }) => {
+                    if !rack_info_table {
+                        self.end_wordmap_build_note(&name, false);
+                    }
                     if !error.contains("cancelled") {
                         self.report(format!("Couldn't build the {name} {what}: {error}"));
                     }
@@ -452,10 +620,23 @@ impl AppState {
                         }
                     }
                     self.refresh_lexica().await;
-                    self.note(format!("The {name} {what} is ready."));
+                    // The note following the build says it's built once
+                    // the lexica say the word map is there.
+                    if !rack_info_table {
+                        self.end_wordmap_build_note(&name, true);
+                    }
+                    if announce {
+                        self.note(format!("The {name} {what} is ready."));
+                    }
                 }
-                Err(error) => self.report(format!("Couldn't build the {name} {what}: {error}")),
+                Err(error) => {
+                    if !rack_info_table {
+                        self.end_wordmap_build_note(&name, false);
+                    }
+                    self.report(format!("Couldn't build the {name} {what}: {error}"));
+                }
             }
+            self.build_pending_wordmap();
         });
     }
 
@@ -635,6 +816,49 @@ mod tests {
         assert_eq!(description("WOW24", "english"), "WGPO Official Words 2024");
         assert_eq!(description("NWL23", "english"), "NASPA Word List 2023");
         assert_eq!(description("FRA20", "french"), "French");
+    }
+
+    #[test]
+    fn word_map_sizes_round_to_ten_mb() {
+        assert_eq!(wordmap_size_text("CSW24"), "about 180 MB");
+        assert_eq!(wordmap_size_text("OSW1"), "about 50 MB");
+        assert_eq!(wordmap_size_text("DSW25"), "about 520 MB");
+        assert_eq!(wordmap_size_text("MINE"), "a few hundred MB");
+    }
+
+    #[test]
+    fn every_downloadable_word_map_has_a_size() {
+        for lexicon in &manifest().lexica {
+            let measured = WORDMAP_MB.iter().any(|(name, _)| *name == lexicon.name);
+            assert_eq!(measured, lexicon.name != "OSPS49", "{}", lexicon.name);
+        }
+    }
+
+    #[test]
+    fn the_build_note_says_size_speed_and_setting() {
+        let note = wordmap_build_note("NWL23", false, false);
+        assert!(note.starts_with("Building the NWL23 word map."), "{note}");
+        assert!(note.contains("about 3 times as fast"), "{note}");
+        assert!(note.contains("about 130 MB of disk space"), "{note}");
+        assert!(!note.contains("analysis runs without it"), "{note}");
+        assert!(
+            note.contains("MAGPIEdx ▸ Lexicons… and choose Delete word map"),
+            "{note}"
+        );
+        assert!(
+            note.contains("Settings ▸ Lookup tables ▸ Build word maps automatically"),
+            "{note}"
+        );
+        let web = wordmap_build_note("CSW24", true, true);
+        assert!(
+            web.starts_with("The CSW24 word map is out of date"),
+            "{web}"
+        );
+        assert!(
+            web.contains("about 180 MB of this browser's storage"),
+            "{web}"
+        );
+        assert!(web.contains("Analysis waits"), "{web}");
     }
 
     #[test]

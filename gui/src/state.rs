@@ -609,13 +609,16 @@ pub struct Settings {
     #[serde(default)]
     pub opening_book: bool,
     /// Whether the desktop engine uses a lexicon's word map whenever it is
-    /// built (on by default), rather than never; the app builds one after a
-    /// download, and one deleted stays deleted.
+    /// built (on by default), rather than never.
     pub wordmaps: bool,
-    /// Whether the browser builds, keeps and uses word maps (D3, web): off
-    /// by default, and turned off after a build that stopped the page.
-    #[serde(default)]
+    /// Whether the browser builds, keeps and uses word maps (D3, web): on
+    /// by default but on a phone or tablet, and turned off after a build
+    /// that stopped the page.
     pub web_wordmaps: bool,
+    /// Whether a game started, opened or shown in a lexicon whose word map
+    /// isn't built (or is out of date) builds it, while word maps are used
+    /// (lexicons.rs): on by default but on a phone or tablet.
+    pub build_wordmaps: bool,
     /// Whether the desktop app looks for a newer release at startup (D37).
     pub check_updates: bool,
     /// How many threads the engine uses; 0 for the device's budget (every
@@ -916,7 +919,7 @@ impl TurnSearch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 19;
+pub const SETTINGS_VERSION: u32 = 20;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1075,6 +1078,11 @@ impl Settings {
                 self.analysis_rlamc = crate::game_analysis::AnalysisRlamc::Late;
                 self.analysis_rlamc_bag = 11;
             }
+        }
+        // The browser uses word maps by default but on a phone or tablet,
+        // where they were off by default.
+        if self.version < 20 {
+            self.web_wordmaps = crate::platform::WEB && !crate::platform::mobile_device();
         }
         self.version = SETTINGS_VERSION;
         self
@@ -1276,7 +1284,8 @@ impl Default for Settings {
             rack_info_table: false,
             opening_book: true,
             wordmaps: true,
-            web_wordmaps: false,
+            web_wordmaps: crate::platform::WEB && !crate::platform::mobile_device(),
+            build_wordmaps: !crate::platform::mobile_device(),
             check_updates: true,
             threads: 0,
             analysis_redraw_ms: DEFAULT_ANALYSIS_REDRAW_MS,
@@ -1901,6 +1910,9 @@ pub struct AppState {
     pub download: Signal<Option<crate::lexicons::Download>>,
     /// The word map build running, if any (desktop).
     pub wordmap_build: Signal<Option<magpie_client::types::WordmapStatus>>,
+    /// The lexicon of a game started while another table was building,
+    /// whose word map is built once that build ends (lexicons.rs).
+    pub wordmap_pending: Signal<Option<String>>,
     pub distribution: Signal<Option<Distribution>>,
     /// The lexicon `distribution` belongs to.
     pub distribution_lexicon: Signal<String>,
@@ -2121,6 +2133,7 @@ impl AppState {
             lexica: Signal::new(Vec::new()),
             download: Signal::new(None),
             wordmap_build: Signal::new(None),
+            wordmap_pending: Signal::new(None),
             distribution: Signal::new(None),
             distribution_lexicon: Signal::new(String::new()),
             distributions: Signal::new(std::collections::HashMap::new()),
@@ -2376,6 +2389,9 @@ impl AppState {
         self.start_owners.set(None);
         self.saved_path.set(None);
         self.report_grades.write().clear();
+        // A game started or opened builds its lexicon's word map if it has
+        // none, whatever the game before was in.
+        self.build_missing_wordmap(&record.lexicon);
         // Analyze game's marks were the last game's, unless it is analyzing
         // this one (a live game followed).
         if !self.reviewing_live()
@@ -2427,6 +2443,7 @@ impl AppState {
         if lexicon_changed {
             self.distribution_lexicon.set(lexicon.clone());
             self.distribution.set(None);
+            self.build_missing_wordmap(&lexicon);
             self.load_distribution(lexicon);
         }
     }
@@ -4574,6 +4591,13 @@ mod tests {
         let peg: Settings =
             serde_json::from_str(r#"{"version": 7, "analysisPegMaxBag": 0}"#).unwrap();
         assert_eq!(peg.upgraded().analysis_peg_max_bag, 0);
+        // Version 20: word maps build by themselves (off on a phone), and
+        // the browser uses them but on a phone; desktop is neither.
+        let wordmaps: Settings =
+            serde_json::from_str(r#"{"version": 19, "webWordmaps": false}"#).unwrap();
+        let wordmaps = wordmaps.upgraded();
+        assert!(wordmaps.build_wordmaps);
+        assert!(!wordmaps.web_wordmaps);
         let current: Settings =
             serde_json::from_str(&serde_json::to_string(&Settings::default()).unwrap()).unwrap();
         assert_eq!(current.version, SETTINGS_VERSION);

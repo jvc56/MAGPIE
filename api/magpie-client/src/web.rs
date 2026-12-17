@@ -75,8 +75,13 @@ unsafe impl Sync for WebTransport {}
 
 /// The budget for this browser's device.
 pub(crate) fn browser_budget() -> magpie_types::EngineBudget {
+    web_budget(browser_device())
+}
+
+/// What this browser says about its device.
+pub(crate) fn browser_device() -> WebDevice {
     let Some(window) = web_sys::window() else {
-        return web_budget(WebDevice::default());
+        return WebDevice::default();
     };
     let navigator = window.navigator();
     let user_agent = navigator.user_agent().unwrap_or_default();
@@ -89,11 +94,11 @@ pub(crate) fn browser_budget() -> magpie_types::EngineBudget {
     let memory_gb = js_sys::Reflect::get(&navigator, &JsValue::from_str("deviceMemory"))
         .ok()
         .and_then(|memory| memory.as_f64());
-    web_budget(WebDevice {
+    WebDevice {
         cores: navigator.hardware_concurrency() as u32,
         mobile,
         memory_gb,
-    })
+    }
 }
 
 /// An absolute URL for a path under the web root, which is itself resolved

@@ -1288,9 +1288,15 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
         if !crate::platform::WEB {
             CheckSetting {
                 label: "Use word maps",
-                title: "Faster move generation, for a few hundred MB of disk and memory per lexicon: a lexicon's word map is used whenever it is built. A download builds the new lexicon's; Lexicons builds or deletes them.",
+                title: "Faster move generation, for a few hundred MB of disk and memory per lexicon: a lexicon's word map is used whenever it is built. Lexicons builds or deletes them.",
                 checked: current.wordmaps,
                 onchange: move |checked| state.set_wordmaps(checked),
+            }
+            CheckSetting {
+                label: "Build word maps automatically",
+                title: "While word maps are used, a game started or opened in a lexicon without one (or whose word map was deleted) builds it, saying so: move generation and sims about 3 times as fast, for about 50 to 520 MB of disk per lexicon.",
+                checked: current.build_wordmaps,
+                onchange: move |checked| state.set_build_wordmaps(checked),
             }
             CheckSetting {
                 label: "Use rack info tables",
@@ -1308,9 +1314,15 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
         if crate::platform::WEB {
             CheckSetting {
                 label: "Use word maps",
-                title: "Faster move generation in English lexica. Each is built in this browser and kept in its storage, about 180 MB. Build them in Lexicons.",
+                title: "Faster move generation in English lexica. Each is built in this browser and kept in its storage, about 50 to 180 MB. Build them in Lexicons.",
                 checked: current.web_wordmaps,
                 onchange: move |checked| state.set_web_wordmaps(checked),
+            }
+            CheckSetting {
+                label: "Build word maps automatically",
+                title: "While word maps are used, a game shown in an English lexicon without one builds it, saying so: move generation and sims about 3 times as fast, for about 50 to 180 MB of this browser's storage. Off by default on a phone or tablet.",
+                checked: current.build_wordmaps,
+                onchange: move |checked| state.set_build_wordmaps(checked),
             }
         }
     }

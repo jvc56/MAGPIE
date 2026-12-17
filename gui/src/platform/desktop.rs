@@ -328,6 +328,11 @@ fn installed_data_dir() -> Option<PathBuf> {
     .find(|path| path.is_dir())
 }
 
+/// Never a phone or tablet.
+pub fn mobile_device() -> bool {
+    false
+}
+
 /// The engine's data folders: `MAGPIE_DATA` (a list, for development), or
 /// the user's then the installed data (§7.1), then, in a build from the
 /// repository, its `data/`.

@@ -385,9 +385,15 @@ impl AppState {
         }
         self.rack_typing.set(true);
         spawn_forever(async move {
-            // Once the box is drawn.
+            // Once the box is drawn. A message box open (a word map
+            // building for the new game) keeps the keyboard, and gives it
+            // to the rack's box when it closes (toasts.rs).
             crate::platform::sleep_ms(30).await;
-            document::eval("document.getElementById('rack-input')?.focus();");
+            document::eval(
+                "const box = document.getElementById('rack-input'); \
+                 if (box && document.querySelector('.message-box')) { window.magpieMessageFocus = box; } \
+                 else { box?.focus(); }",
+            );
         });
     }
 

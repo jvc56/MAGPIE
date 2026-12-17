@@ -10,6 +10,12 @@ pub fn launch(app: fn() -> Element) {
     dioxus::LaunchBuilder::web().launch(app);
 }
 
+/// Whether this is a phone or tablet, by the browser's user agent, as the
+/// engine's budget decides (D29).
+pub fn mobile_device() -> bool {
+    magpie_client::browser_is_mobile()
+}
+
 /// The web engine (§7.2): the worker under the site's `engine/`, with its
 /// data under `data/`, on this device's budget (D29).
 pub fn engine_config() -> EngineConfig {

@@ -92,7 +92,8 @@ impl crate::state::AppState {
 
     /// Takes the settings in `text`, a file Export settings wrote, in place
     /// of these. What belongs to this computer stays as it is: the
-    /// definitions it fetched, the browser's word maps and the window's
+    /// definitions it fetched, the browser's word maps, whether word maps
+    /// build by themselves (off by default on a phone) and the window's
     /// graphics; and a default lexicon it doesn't have stays this one.
     pub fn import_settings(mut self, text: &str) {
         let Some(imported) = parse_settings(text) else {
@@ -105,6 +106,7 @@ impl crate::state::AppState {
         let current = self.settings.peek().clone();
         imported.definitions_fetched = current.definitions_fetched.clone();
         imported.web_wordmaps = current.web_wordmaps;
+        imported.build_wordmaps = current.build_wordmaps;
         imported.compatible_graphics = current.compatible_graphics;
         let known = self
             .lexica

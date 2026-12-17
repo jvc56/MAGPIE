@@ -518,6 +518,7 @@ impl AppState {
     }
 
     fn show_entered(mut self, record: GameRecord, snapshot: &GameSnapshot) {
+        self.build_missing_wordmap(&record.lexicon);
         self.set_record(record, snapshot.cursor);
         self.load_report_grades();
         if !snapshot.rack.is_empty() && *self.rack.peek() != snapshot.rack {

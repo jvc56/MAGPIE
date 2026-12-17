@@ -6471,3 +6471,24 @@ tr.report-turn.graph-hover > td {
   padding: 0 2px;
   font-size: 12px;
 }
+
+/* A word map build's progress in the message box that says it started
+   (toasts.rs): its bar, how far and how long, and Stop. */
+.message-build {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.message-build progress {
+  flex: 1;
+  height: 8px;
+  accent-color: var(--accent);
+}
+
+.message-build-status {
+  min-width: 7.5em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

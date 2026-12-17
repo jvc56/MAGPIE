@@ -447,7 +447,7 @@ Decided 2026-12-06. Where a decision was your answer, its "Why" says so; the res
 |---|---|---|
 | D1 | Phones are supported only through the web build. No native iOS or Android apps. | — |
 | D2 | *Replaced by D21, D22, and D45.* | — |
-| D3 | WMP: desktop builds it on a lexicon's first use and uses it by default. The web keeps its current behaviour: off by default, built on the device when the user turns it on, released for late-game searches on phones. No WMP for OSPS49, which can't have one. | — |
+| D3 | WMP: desktop builds it on a lexicon's first use and uses it by default. The web keeps its current behaviour: off by default, built on the device when the user turns it on, released for late-game searches on phones. No WMP for OSPS49, which can't have one. Revised 2026-12-17: a game started, opened or shown in a lexicon without one (deleted too) builds it, with a note, under Build word maps automatically, on by default but on phones and tablets; browsers off phones and tablets use word maps by default; a download builds none. | — |
 | D4 | Phones in portrait get one column: board at full width, rack, then tabs (Choices / History / Settings, as D58). Wide screens use the Quackle-style layout (D58). | — |
 | D5 | Touch input: tap a tile and then a square, as well as drag and typed entry. Drag runs in the ported `tile-drag.mjs` (§6.1). | — |
 | D6 | Phone budgets start from `device-budget.mjs` (§7.2). The screen is kept awake during an analysis. The game autosaves when the tab is hidden. Users can raise the limits up to the web's caps. | — |

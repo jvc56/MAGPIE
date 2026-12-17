@@ -67,6 +67,28 @@ pub struct Toast {
     pub kind: ToastKind,
     pub text: String,
     pub tag: Option<ToastTag>,
+    /// The word map build the message is about, whose progress its box
+    /// shows under the text.
+    pub build: Option<BuildProgress>,
+}
+
+/// A word map build a message box follows: its lexicon, when it started,
+/// and once it ended, when and whether it built the word map.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuildProgress {
+    pub lexicon: String,
+    pub started_ms: f64,
+    pub ended: Option<(f64, bool)>,
+}
+
+/// Seconds as a build's time says them: tenths under 10 s.
+pub fn seconds_text(ms: f64) -> String {
+    let seconds = (ms / 1000.0).max(0.0);
+    if seconds < 10.0 {
+        format!("{seconds:.1} s")
+    } else {
+        format!("{seconds:.0} s")
+    }
 }
 
 static NEXT_TOAST: AtomicU64 = AtomicU64::new(1);
@@ -92,6 +114,39 @@ impl AppState {
         self.toast(ToastKind::Note, note.to_string(), None);
     }
 
+    /// Shows a note about `lexicon`'s word map build, with its progress,
+    /// until it is closed.
+    pub(crate) fn note_wordmap_build(self, lexicon: &str, note: impl ToString) {
+        let build = BuildProgress {
+            lexicon: lexicon.to_string(),
+            started_ms: crate::platform::now_ms(),
+            ended: None,
+        };
+        self.push_toast(ToastKind::Note, note.to_string(), None, Some(build));
+    }
+
+    /// Marks the message following `lexicon`'s word map build as ended,
+    /// having built it or not.
+    pub(crate) fn end_wordmap_build_note(mut self, lexicon: &str, built: bool) {
+        let following = |toast: &Toast| {
+            toast
+                .build
+                .as_ref()
+                .is_some_and(|build| build.lexicon == lexicon && build.ended.is_none())
+        };
+        if !self.toasts.peek().iter().any(following) {
+            return;
+        }
+        let now = crate::platform::now_ms();
+        for toast in self.toasts.write().iter_mut() {
+            if following(toast) {
+                if let Some(build) = toast.build.as_mut() {
+                    build.ended = Some((now, built));
+                }
+            }
+        }
+    }
+
     /// Takes away the errors about `tag`, now put right.
     pub(crate) fn put_right(mut self, tag: ToastTag) {
         if self
@@ -108,7 +163,17 @@ impl AppState {
         self.toasts.write().retain(|toast| toast.id != id);
     }
 
-    fn toast(mut self, kind: ToastKind, text: String, tag: Option<ToastTag>) {
+    fn toast(self, kind: ToastKind, text: String, tag: Option<ToastTag>) {
+        self.push_toast(kind, text, tag, None);
+    }
+
+    fn push_toast(
+        mut self,
+        kind: ToastKind,
+        text: String,
+        tag: Option<ToastTag>,
+        build: Option<BuildProgress>,
+    ) {
         let text = text.trim().to_string();
         if text.is_empty() {
             return;
@@ -123,6 +188,7 @@ impl AppState {
                 kind,
                 text,
                 tag,
+                build,
             });
         }
     }
@@ -146,6 +212,7 @@ pub fn Toasts() -> Element {
                 kind: ToastKind::Error,
                 title: "The engine couldn't start".to_string(),
                 text: error.clone(),
+                progress: None,
                 waiting: 0,
                 onclose: move |_| engine_seen.set(Some(error.clone())),
             }
@@ -157,6 +224,7 @@ pub fn Toasts() -> Element {
                     kind: toast.kind,
                     title: String::new(),
                     text: toast.text,
+                    progress: toast.build,
                     waiting,
                     onclose: move |_| state.dismiss_toast(toast.id),
                 }
@@ -165,14 +233,16 @@ pub fn Toasts() -> Element {
     }
 }
 
-/// A message in a box over the app: its text, Copy for an error or a
-/// warning (to paste into a report), and OK, which Enter and Escape press
-/// too. How many more wait after it.
+/// A message in a box over the app: its text, the progress of the word
+/// map build it is about, Copy for an error or a warning (to paste into a
+/// report), and OK, which Enter and Escape press too. How many more wait
+/// after it.
 #[component]
 fn MessageBox(
     kind: ToastKind,
     title: String,
     text: String,
+    progress: Option<BuildProgress>,
     waiting: usize,
     onclose: EventHandler<()>,
 ) -> Element {
@@ -210,6 +280,9 @@ fn MessageBox(
                 },
                 h2 { "{heading}" }
                 p { class: "message-text", "{text}" }
+                if let Some(progress) = progress {
+                    BuildMeter { progress }
+                }
                 div { class: "actions",
                     if waiting > 0 {
                         span { class: "muted small message-waiting",
@@ -238,6 +311,60 @@ fn MessageBox(
                         },
                         onclick: move |_| close(),
                         "OK"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A word map build's progress bar, with how far it has come and how long
+/// it has taken, and Stop; once it ends, how long it took.
+#[component]
+fn BuildMeter(progress: BuildProgress) -> Element {
+    let build = progress;
+    let state = use_context::<AppState>();
+    // Redrawn as the time passes, while the build runs.
+    let mut tick = use_signal(|| 0u32);
+    use_future(move || async move {
+        loop {
+            crate::platform::sleep_ms(200).await;
+            tick += 1;
+        }
+    });
+    let _ = tick.read();
+    let running = state
+        .wordmap_build
+        .read()
+        .as_ref()
+        .filter(|status| status.lexicon == build.lexicon && status.table != "rit")
+        .map(|status| status.fraction());
+    let label = format!("Building the {} word map", build.lexicon);
+    match build.ended {
+        Some((ended_ms, built)) => {
+            let took = seconds_text(ended_ms - build.started_ms);
+            rsx! {
+                div { class: "message-build",
+                    progress { max: "100", value: if built { "100" } else { "0" }, "aria-label": "{label}" }
+                    span { class: "message-build-status",
+                        if built { "Built in {took} ✓" } else { "Stopped after {took}" }
+                    }
+                }
+            }
+        }
+        None => {
+            let fraction = running.unwrap_or(0.0);
+            let percent = (fraction * 100.0).round();
+            let elapsed = seconds_text(crate::platform::now_ms() - build.started_ms);
+            rsx! {
+                div { class: "message-build",
+                    progress { max: "100", value: "{percent}", "aria-label": "{label}" }
+                    span { class: "message-build-status", "{percent}% · {elapsed}" }
+                    button {
+                        r#type: "button",
+                        title: "Stop building the word map",
+                        onclick: move |_| state.cancel_wordmap(),
+                        "Stop"
                     }
                 }
             }
