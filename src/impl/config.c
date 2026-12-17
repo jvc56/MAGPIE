@@ -530,6 +530,11 @@ struct Config {
   // archive that inference alongside the sim's results. Cleared whenever
   // sim_results is invalidated.
   bool sim_used_valid_inference;
+  // Whether the next sims that infer use the inference already in
+  // inference_results rather than inferring again: set by a caller that knows
+  // those results are a finished sim inference of the same position with the
+  // same inference settings (engine_dispatch.c, a sim run again).
+  bool sim_reuse_inference;
 };
 
 void parsed_arg_create(Config *config, arg_token_t arg_token, const char *name,
@@ -916,6 +921,14 @@ void config_init_game(Config *config) {
   } else {
     config_game_update(config, config->game);
   }
+}
+
+void config_set_sim_reuse_inference(Config *config, const bool reuse) {
+  config->sim_reuse_inference = reuse;
+}
+
+bool config_get_sim_used_valid_inference(const Config *config) {
+  return config->sim_used_valid_inference;
 }
 
 void config_set_sim_candidate_adjustments(
@@ -5268,6 +5281,11 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
   args.num_candidate_adjustments = config->num_sim_adjustments;
   if (!config_sim_infers(config)) {
     args.use_inference = false;
+  } else if (config->sim_reuse_inference) {
+    // The inference in inference_results is this position's: the sim draws
+    // from it without inferring, so it took no time of this sim's.
+    args.use_precomputed_inference = true;
+    inference_results_set_elapsed_seconds(config->inference_results, 0.0);
   }
   if (sim_ctx) {
     simulate(&args, sim_ctx, sim_results, error_stack);

@@ -356,7 +356,11 @@ PEG tab opens, Solve when the Endgame tab opens, in their sections of
 Settings, all on at first); off, the tab has a Sim or Solve button that
 starts it. An analysis
 keeps running when another tab is shown. A sim that infers first keeps its
-inference for the Infer tab, which shows it rather than inferring again.
+inference for the Infer tab, which shows it rather than inferring again,
+and a sim run again at the same turn, with other plies, plays or limits,
+draws from that inference without inferring (its time limit all the sim's);
+other inference settings, an edited rack or score, or an Infer in between
+infer again.
 Clicking a tab's title leaves the keyboard on the titles: ← and → show
 the tab beside it and ↓ goes to the first play in its list (the tabs'
 shortcuts go straight to the plays). One analysis runs at a time: a tab

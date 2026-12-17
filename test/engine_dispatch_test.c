@@ -510,6 +510,80 @@ static void assert_endgame_solves(MagpieEngine *engine, int id) {
 
 // The opponent's tiles a sim deals them, typed in place of those the record
 // knows from their phonies: tiles that are unseen run, others are refused.
+// The inference a finished sim's event reports it took, failing when it
+// reports none.
+static double sim_inference_seconds(const char *finished) {
+  const char *inference_field = strstr(finished, "\"inferenceSeconds\":");
+  if (!inference_field) {
+    log_fatal("a sim that infers lacks its inference time: %s", finished);
+  }
+  return strtod(inference_field + strlen("\"inferenceSeconds\":"), NULL);
+}
+
+// Runs a sim of the test game's second turn, with the given settings after
+// the position's, and returns its finished event.
+static char *run_inferring_sim(MagpieEngine *engine, const char *settings) {
+  char *before = get_formatted_string(
+      "{\"id\":26,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+      "\"CSW21\",\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"seed\":3,"
+      "\"inference\":true,%s",
+      settings);
+  char *analyze = request_with_game(before, "}");
+  free(before);
+  assert_reply_has(engine, analyze, "\"started\":true");
+  free(analyze);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"stopped\":false") ||
+      has_substring(finished, "\"error\":")) {
+    log_fatal("an inferring sim failed: %s", finished);
+  }
+  return finished;
+}
+
+// A sim run again with other settings of its own draws from the last sim's
+// inference rather than inferring again, and says it took no time; one with
+// other inference settings, or after another analysis, infers again.
+static void test_engine_sim_reuses_inference(MagpieEngine *engine) {
+  char *first = run_inferring_sim(
+      engine, "\"plies\":2,\"numPlays\":5,\"iterations\":100");
+  if (sim_inference_seconds(first) <= 0.0) {
+    log_fatal("the first sim inferred in no time: %s", first);
+  }
+  free(first);
+  char *again =
+      run_inferring_sim(engine, "\"plies\":1,\"numPlays\":3,\"iterations\":60");
+  if (sim_inference_seconds(again) != 0.0 ||
+      !has_substring(again, "\"inference\":{\"played\":\"AEINRST\",")) {
+    log_fatal("a sim run again didn't draw from the last inference: %s", again);
+  }
+  free(again);
+  char *other_margin =
+      run_inferring_sim(engine, "\"plies\":1,\"numPlays\":3,\"iterations\":60,"
+                                "\"options\":{\"imargin\":\"3\"}");
+  if (sim_inference_seconds(other_margin) <= 0.0) {
+    log_fatal("a sim with another inference margin didn't infer: %s",
+              other_margin);
+  }
+  free(other_margin);
+  // An explicit infer replaces the sim's inference.
+  char *infer_request =
+      request_with_game("{\"id\":27,\"type\":\"analyze\",\"kind\":\"infer\","
+                        "\"lexicon\":\"CSW21\",\"eventIndex\":1,\"rack\":\"\"",
+                        "}");
+  assert_reply_has(engine, infer_request, "\"started\":true");
+  free(infer_request);
+  bool saw_snapshot = false;
+  free(poll_until_finished(engine, &saw_snapshot));
+  char *after_infer =
+      run_inferring_sim(engine, "\"plies\":1,\"numPlays\":3,\"iterations\":60,"
+                                "\"options\":{\"imargin\":\"3\"}");
+  if (sim_inference_seconds(after_infer) <= 0.0) {
+    log_fatal("a sim after an infer didn't infer again: %s", after_infer);
+  }
+  free(after_infer);
+}
+
 static void test_engine_opponent_rack(MagpieEngine *engine) {
   char *known = request_with_game(
       "{\"id\":40,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
@@ -1312,6 +1386,7 @@ void test_engine_dispatch(void) {
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
     test_engine_requests(engine);
     test_engine_sim(engine);
+    test_engine_sim_reuses_inference(engine);
     test_engine_opponent_rack(engine);
     test_engine_sim_adjustments(engine);
     test_engine_endgame(engine);

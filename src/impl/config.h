@@ -267,6 +267,15 @@ MoveList *config_get_move_list(const Config *config);
 // Empties the move list, for a list built move by move (addmoves), and
 // marks the sim results stale.
 void config_reset_move_list_and_invalidate_sim_results(Config *config);
+// Whether the next sims that infer draw from the inference already in the
+// inference results instead of inferring again. Only for a caller that knows
+// those results are a finished sim inference of the position the sim is
+// given, with the same inference settings (a sim run again with other
+// settings of its own).
+void config_set_sim_reuse_inference(Config *config, bool reuse);
+// Whether the last sim inferred (or drew from a reused inference) and its
+// inference finished, not interrupted.
+bool config_get_sim_used_valid_inference(const Config *config);
 // How the next sims treat some of their plays besides playing them (a
 // challenge bonus, or challenged off; see SimArgs.candidate_adjustments),
 // copied; none clears them, as resetting the move list does.

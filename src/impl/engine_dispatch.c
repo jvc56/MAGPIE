@@ -227,6 +227,14 @@ struct MagpieEngine {
   // Whether late-game searches keep the word map. A phone releases it for
   // the endgame's memory (D3).
   bool late_game_wordmap;
+  // What the inference in the analysis handle's results was inferred from:
+  // the position, and the settings of the inference itself
+  // (sim_inference_key), when the last analysis was a sim whose inference
+  // finished; NULL otherwise. A sim of the same position with the same
+  // inference settings, whatever its own, draws from that inference rather
+  // than inferring again. The running sim's, kept once it finishes.
+  char *sim_inference_key;
+  char *running_sim_inference_key;
   // The running analysis, if any.
   analysis_kind_t analysis_kind;
   int64_t analysis_id;
@@ -309,6 +317,8 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->words_lexicon = NULL;
   engine->words_kwg = NULL;
   engine->words_ld = NULL;
+  engine->sim_inference_key = NULL;
+  engine->running_sim_inference_key = NULL;
   return engine;
 }
 
@@ -385,6 +395,8 @@ void magpie_engine_destroy(MagpieEngine *engine) {
   free(engine->wmp);
   free(engine->rit);
   free(engine->pending_analyze);
+  free(engine->sim_inference_key);
+  free(engine->running_sim_inference_key);
   string_builder_destroy(engine->queued_events);
   free(engine);
 }
@@ -2243,6 +2255,89 @@ static char *analysis_option_arguments(const JsonValue *request,
   return string_builder_dump_and_destroy(sb, NULL);
 }
 
+// What a sim's inference is inferred from, as text: the lexicon, the game
+// and the turn, the racks, the scores, and the request's settings of the
+// inference itself (in analysis_options' order). The sim's own settings
+// (plies, plays, limits, RLAMC and the rest) are left out, since they don't
+// change its inference.
+static char *sim_inference_key(const JsonValue *request, const char *lexicon,
+                               const char *rack) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_formatted_string(sb, "%s\n%d\n%s\n%s\n", lexicon,
+                                      json_get_int_or(request, "eventIndex", 0),
+                                      rack, string_or_empty(request, "gcg"));
+  const JsonValue *opponent_rack = json_object_get(request, "opponentRack");
+  if (opponent_rack && !json_is_null(opponent_rack)) {
+    string_builder_add_formatted_string(
+        sb, "opponent %s\n", string_or_empty(request, "opponentRack"));
+  }
+  const JsonValue *scores = json_object_get(request, "scores");
+  if (scores && !json_is_null(scores)) {
+    string_builder_add_formatted_string(
+        sb, "scores %lld %lld\n",
+        (long long)json_array_get_int_or(scores, 0, 0),
+        (long long)json_array_get_int_or(scores, 1, 0));
+  }
+  const JsonValue *options = json_object_get(request, "options");
+  if (options && json_is_object(options)) {
+    for (size_t option_idx = 0;
+         option_idx < sizeof(analysis_options) / sizeof(analysis_options[0]);
+         option_idx++) {
+      const AnalysisOption *option = &analysis_options[option_idx];
+      const char *value = json_get_string_or_null(options, option->name);
+      if (option->infer && value) {
+        string_builder_add_formatted_string(sb, "-%s %s\n", option->name,
+                                            value);
+      }
+    }
+  }
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
+// Before an analysis starts: whether a sim draws from the last sim's
+// inference, which it does when it infers from the same thing. Any other
+// analysis, or a sim that infers from something else, may replace that
+// inference, so it is forgotten.
+static void reuse_sim_inference_if_same(MagpieEngine *engine, Config *config,
+                                        const JsonValue *request,
+                                        analysis_kind_t kind,
+                                        const char *lexicon, const char *rack) {
+  char *key = kind == ANALYSIS_KIND_SIM &&
+                      json_get_bool_or(request, "inference", engine->inference)
+                  ? sim_inference_key(request, lexicon, rack)
+                  : NULL;
+  const bool reuse = key && engine->sim_inference_key &&
+                     strings_equal(key, engine->sim_inference_key);
+  config_set_sim_reuse_inference(config, reuse);
+  if (!reuse) {
+    free(engine->sim_inference_key);
+    engine->sim_inference_key = NULL;
+  }
+  free(engine->running_sim_inference_key);
+  engine->running_sim_inference_key = key;
+}
+
+// Once an analysis finished: the running sim's inference is kept for the
+// next sim when it finished, not interrupted (a sim at a game's first move,
+// or one the opening book answered, inferred nothing).
+static void keep_finished_sim_inference(MagpieEngine *engine,
+                                        const Config *config,
+                                        cmd_exit_code result) {
+  char *key = engine->running_sim_inference_key;
+  engine->running_sim_inference_key = NULL;
+  free(engine->sim_inference_key);
+  engine->sim_inference_key = NULL;
+  if (key && result == MAGPIE_SUCCESS &&
+      !config_get_opening_book_record(config) &&
+      config_get_sim_used_valid_inference(config) &&
+      !inference_results_get_interrupted(
+          config_get_inference_results(config))) {
+    engine->sim_inference_key = key;
+  } else {
+    free(key);
+  }
+}
+
 static void request_analyze(MagpieEngine *engine, const JsonValue *request,
                             const char *request_json, StringBuilder *reply,
                             int64_t id) {
@@ -2463,9 +2558,11 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     break;
   }
   }
+  reuse_sim_inference_if_same(engine, config, request, kind, lexicon, rack);
   const cmd_exit_code started = magpie_run_async(engine->analysis, command);
   free(command);
   if (started != MAGPIE_SUCCESS) {
+    keep_finished_sim_inference(engine, config, started);
     reply_with_handle_error(engine, reply, id, "The analysis could not start.");
     return;
   }
@@ -3930,6 +4027,7 @@ char *magpie_engine_poll(MagpieEngine *engine) {
       // The command's thread has finished its work, so this returns at once.
       const cmd_exit_code result = magpie_await(engine->analysis);
       const Config *config = cmd_api_get_config(engine->analysis);
+      keep_finished_sim_inference(engine, config, result);
       write_snapshot_event(engine, events, "finished", &first_event);
       bool first = false;
       json_write_raw_key(events, "stopped", &first);
