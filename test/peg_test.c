@@ -1,5 +1,7 @@
 #include "peg_test.h"
 
+#include "../src/compat/cpthread.h"
+#include "../src/compat/cpthread_defs.h"
 #include "../src/compat/ctime.h"
 #include "../src/compat/memory_info.h"
 #include "../src/def/equity_defs.h"
@@ -998,6 +1000,9 @@ static bool peg_graded_tiers_are_ranked(const PegResult *result) {
 enum {
   // How many candidates the stage after the greedy seed keeps.
   PEG_STAGE_ORDER_TOP_K = 4,
+  // The candidates and halving stages of the held-leader solves.
+  PEG_LEADER_HOLD_CANDS = 3,
+  PEG_LEADER_HOLD_STAGES = 2,
 };
 
 // user_data for peg_test_note_stage_order.
@@ -2361,9 +2366,216 @@ static void test_peg_discarded_stage_outcomes(void) {
     assert(result.cand_outcomes[outcome_idx].fidelity == 2);
   }
 
+  // The poll went back to stage 1 with the result: its ranking, the finished
+  // candidates its solved rows are read from, and its outcomes. The stage it
+  // discarded had finished one candidate and published that one's outcomes.
+  PegPollSnapshot snapshot;
+  peg_poll_read(poll, &snapshot);
+  assert(snapshot.stage == 1);
+  assert(snapshot.fidelity_plies == 2);
+  assert(snapshot.n_entries == 2);
+  assert(snapshot.n_solved_rows == 2);
+  for (int cand_idx = 0; cand_idx < 2; cand_idx++) {
+    assert_moves_are_equal(&snapshot.entries[cand_idx].move,
+                           &result.top_cands[cand_idx].move);
+    assert_moves_are_equal(&snapshot.solved_rows[cand_idx].move,
+                           &result.top_cands[cand_idx].move);
+    assert(snapshot.solved_rows[cand_idx].win_count ==
+           result.top_cands[cand_idx].win_count);
+  }
+  PegCandOutcomes *poll_outcomes = NULL;
+  int n_poll_outcomes = 0;
+  peg_poll_copy_outcomes(poll, &poll_outcomes, &n_poll_outcomes);
+  assert(n_poll_outcomes == 2);
+  for (int outcome_idx = 0; outcome_idx < n_poll_outcomes; outcome_idx++) {
+    assert(poll_outcomes[outcome_idx].fidelity == 2);
+  }
+  peg_cand_outcomes_destroy_array(poll_outcomes, n_poll_outcomes);
+
   peg_result_destroy(&result);
   peg_poll_destroy(poll);
   validated_moves_destroy(moves);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+// user_data for peg_test_hold_stage_leader.
+typedef struct PegLeaderHoldContext {
+  ThreadControl *thread_control;
+  cpthread_mutex_t mutex;
+  cpthread_cond_t cond;
+  // Scenarios scored, by halving stage (stage 1 first) and candidate.
+  int scored[PEG_LEADER_HOLD_STAGES][PEG_LEADER_HOLD_CANDS];
+  // The stage whose leader is held, or 0 to hold none and only count.
+  int hold_stage;
+  // Scenarios of that stage's other candidates still to score.
+  int others_left;
+  bool leader_held;
+} PegLeaderHoldContext;
+
+// Counts each scenario scored. In hold_stage, the thread that scores the
+// leader's first scenario waits here until every scenario of the other
+// candidates is scored, then interrupts the solve: its draw has a second
+// ordering it now abandons, so the leader is the one candidate left
+// unfinished. The others' last scenarios each end a draw, which nothing stops
+// after this callback, so they all finish.
+static void peg_test_hold_stage_leader(int stage_idx, int cand_rank,
+                                       int scenario_idx, int32_t value,
+                                       int64_t weight, void *user_data) {
+  (void)scenario_idx;
+  (void)value;
+  (void)weight;
+  PegLeaderHoldContext *context = user_data;
+  if (stage_idx < 1 || stage_idx > PEG_LEADER_HOLD_STAGES) {
+    return;
+  }
+  cpthread_mutex_lock(&context->mutex);
+  context->scored[stage_idx - 1][cand_rank]++;
+  if (stage_idx == context->hold_stage) {
+    if (cand_rank != 0) {
+      context->others_left--;
+      if (context->others_left == 0) {
+        cpthread_cond_broadcast(&context->cond);
+      }
+    } else if (!context->leader_held) {
+      context->leader_held = true;
+      while (context->others_left > 0) {
+        cpthread_cond_wait(&context->cond, &context->mutex);
+      }
+      thread_control_set_status(context->thread_control,
+                                THREAD_CONTROL_STATUS_USER_INTERRUPT);
+    }
+  }
+  cpthread_mutex_unlock(&context->mutex);
+}
+
+// Solves `args`, whose callback is peg_test_hold_stage_leader on `context`,
+// holding hold_stage's leader until the stage's others_left other scenarios are
+// scored, which must leave the solve interrupted.
+static void peg_test_solve_holding_leader(const PegArgs *args,
+                                          PegLeaderHoldContext *context,
+                                          int hold_stage, int others_left,
+                                          PegResult *result,
+                                          ErrorStack *error_stack) {
+  thread_control_set_status(context->thread_control,
+                            THREAD_CONTROL_STATUS_STARTED);
+  context->hold_stage = hold_stage;
+  context->others_left = others_left;
+  context->leader_held = false;
+  memset(result, 0, sizeof(*result));
+  peg_solve(args, result, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(context->leader_held);
+}
+
+// A halving stage cut short with its leader unfinished and two others finished
+// is discarded if a halving stage ranked that leader, and kept if only the
+// greedy seed did. On one thread the leader always finishes first, so this
+// takes two: one is held on the leader while the other finishes the rest (see
+// peg_test_hold_stage_leader). Three one-tile plays on a board with three
+// different tiles in the bag (A, E and R), with the opponent's rack known, have
+// six scenarios each: three draws, and two orderings of the two tiles left in
+// the bag.
+static void test_peg_cut_stage_needs_ranked_leader(void) {
+  Config *config = config_create_or_die("set -threads 2 -s1 score -s2 score");
+  load_and_exec_config_or_die(
+      config, "cgp BEDEL10/R1R9U2/O1IT1Q5OM2/W1BIDI4YUM2/N2XI5AT3/E3G4T1R3/"
+              "S1VOILE2OKA3/T3T1DISPACED1/9AWE1O1/9Z1s1FA/14R/13GO/13AH/"
+              "3JUVIE4UTA/INRO3FLENCHES ?ANNOPY/EEGILNS 344/368 0 -lex CSW21");
+  const Game *game = config_get_game(config);
+  ThreadControl *thread_control = config_get_thread_control(config);
+  ErrorStack *error_stack = error_stack_create();
+  const Move *only_moves[PEG_LEADER_HOLD_CANDS];
+  MoveList *move_list = NULL;
+  const int n_only = peg_collect_moves_with_tiles_played(
+      game, 1, PEG_LEADER_HOLD_CANDS, only_moves, &move_list);
+  assert(n_only == PEG_LEADER_HOLD_CANDS);
+
+  PegLeaderHoldContext context;
+  memset(&context, 0, sizeof(context));
+  context.thread_control = thread_control;
+  cpthread_mutex_init(&context.mutex);
+  cpthread_cond_init(&context.cond);
+  static const int stage_top_k[] = {PEG_LEADER_HOLD_CANDS,
+                                    PEG_LEADER_HOLD_CANDS};
+  PegArgs args;
+  memset(&args, 0, sizeof(args));
+  args.game = game;
+  args.thread_control = thread_control;
+  args.num_threads = 2;
+  args.opp_rack_known = true;
+  args.only_moves = only_moves;
+  args.n_only_moves = n_only;
+  args.stage_top_k = stage_top_k;
+  args.num_stages = PEG_LEADER_HOLD_STAGES;
+  args.on_scenario_done = peg_test_hold_stage_leader;
+  args.user_data = &context;
+
+  // Uncut, for each stage's scenario counts.
+  PegResult full;
+  memset(&full, 0, sizeof(full));
+  peg_solve(&args, &full, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(full.last_completed_stage == PEG_LEADER_HOLD_STAGES);
+  int others[PEG_LEADER_HOLD_STAGES] = {0};
+  for (int stage_idx = 0; stage_idx < PEG_LEADER_HOLD_STAGES; stage_idx++) {
+    for (int cand_idx = 0; cand_idx < PEG_LEADER_HOLD_CANDS; cand_idx++) {
+      assert(context.scored[stage_idx][cand_idx] == 6);
+      if (cand_idx > 0) {
+        others[stage_idx] += context.scored[stage_idx][cand_idx];
+      }
+    }
+  }
+
+  // The greedy seed's ranking, whose leader leads stage 1, and stage 1's,
+  // whose leader leads stage 2.
+  args.on_scenario_done = NULL;
+  args.greedy_seed_only = true;
+  PegResult seed;
+  memset(&seed, 0, sizeof(seed));
+  peg_solve(&args, &seed, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(seed.n_top_cands == PEG_LEADER_HOLD_CANDS);
+  args.greedy_seed_only = false;
+  args.num_stages = 1;
+  PegResult stage_one;
+  memset(&stage_one, 0, sizeof(stage_one));
+  peg_solve(&args, &stage_one, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(stage_one.last_completed_stage == 1);
+  assert(stage_one.n_top_cands == PEG_LEADER_HOLD_CANDS);
+  args.num_stages = PEG_LEADER_HOLD_STAGES;
+  args.on_scenario_done = peg_test_hold_stage_leader;
+
+  // Stage 1 cut without the seed's leader: kept, with the two it finished.
+  PegResult cut_one;
+  peg_test_solve_holding_leader(&args, &context, 1, others[0], &cut_one,
+                                error_stack);
+  assert(cut_one.last_completed_stage == 1);
+  assert(cut_one.last_stage_partial);
+  assert(cut_one.n_top_cands == PEG_LEADER_HOLD_CANDS - 1);
+  assert(peg_find_top_cand(&cut_one, &seed.top_cands[0].move) == NULL);
+
+  // Stage 2 cut without stage 1's leader: discarded, leaving stage 1's
+  // ranking as it was.
+  PegResult cut_two;
+  peg_test_solve_holding_leader(&args, &context, 2, others[1], &cut_two,
+                                error_stack);
+  assert(cut_two.last_completed_stage == 1);
+  assert(!cut_two.last_stage_partial);
+  assert(cut_two.n_top_cands == PEG_LEADER_HOLD_CANDS);
+  assert_moves_are_equal(&cut_two.best_move, &stage_one.top_cands[0].move);
+  for (int cand_idx = 0; cand_idx < PEG_LEADER_HOLD_CANDS; cand_idx++) {
+    assert_moves_are_equal(&cut_two.top_cands[cand_idx].move,
+                           &stage_one.top_cands[cand_idx].move);
+  }
+
+  peg_result_destroy(&cut_two);
+  peg_result_destroy(&cut_one);
+  peg_result_destroy(&stage_one);
+  peg_result_destroy(&seed);
+  peg_result_destroy(&full);
+  move_list_destroy(move_list);
   error_stack_destroy(error_stack);
   config_destroy(config);
 }
@@ -3220,6 +3432,7 @@ void test_peg(void) {
   test_peg_stopped_seed_keeps_top_equity();
   test_peg_protected_keeps_stage_order();
   test_peg_partial_stage_keeps_leader();
+  test_peg_cut_stage_needs_ranked_leader();
   test_peg_spent_budget_reports_unscored();
   test_peg_main_opp_models();
   test_peg_main_pnoprune();
