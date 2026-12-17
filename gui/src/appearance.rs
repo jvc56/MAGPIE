@@ -478,6 +478,17 @@ impl UnseenView {
     }
 }
 
+/// The label of the board's row (`is_row`) or column `index`, from 0:
+/// rows numbered from 1 and columns lettered from A, or, with `letter_rows`
+/// (Settings ▸ Appearance ▸ Label rows with letters), the other way round.
+pub fn board_label(index: usize, is_row: bool, letter_rows: bool) -> String {
+    if is_row != letter_rows {
+        (index + 1).to_string()
+    } else {
+        char::from(b'A' + (index % 26) as u8).to_string()
+    }
+}
+
 /// How the board looks in the picture annotation mode saves: the app's
 /// own (`BoardLook::of`), or the image's own (Settings ▸ Annotation mode).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -489,6 +500,9 @@ pub struct BoardLook {
     pub premium_style: PremiumStyle,
     /// Whether the rows' numbers and the columns' letters are shown.
     pub coordinates: bool,
+    /// Whether the rows are labeled with letters and the columns with
+    /// numbers instead (`board_label`).
+    pub letter_rows: bool,
     pub tile_style: TileStyle,
     /// The size of the tiles' letters, in percent of their first.
     pub tile_text_size: u32,
@@ -508,6 +522,7 @@ impl Default for BoardLook {
             premium_labels: true,
             premium_style: PremiumStyle::Filled,
             coordinates: true,
+            letter_rows: false,
             tile_style: TileStyle::default(),
             tile_text_size: 100,
             blank_lowercase: true,
@@ -532,6 +547,7 @@ impl BoardLook {
                 PremiumStyle::Filled
             },
             coordinates: true,
+            letter_rows: settings.letter_rows,
             tile_style: settings.tile_style,
             tile_text_size: settings.tile_text_size,
             blank_lowercase: settings.blank_lowercase,
@@ -637,6 +653,17 @@ pub fn custom_style(colors: &BTreeMap<String, String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn board_labels_letter_the_columns_or_the_rows() {
+        // Row 8 (H8, the centre of a 15 by 15 board) and column H.
+        assert_eq!(board_label(7, true, false), "8");
+        assert_eq!(board_label(7, false, false), "H");
+        assert_eq!(board_label(7, true, true), "H");
+        assert_eq!(board_label(7, false, true), "8");
+        assert_eq!(board_label(20, false, false), "U");
+        assert_eq!(board_label(20, false, true), "21");
+    }
 
     #[test]
     fn the_square_fills_are_the_stylesheets() {

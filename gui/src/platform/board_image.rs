@@ -163,7 +163,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
             palette.muted
         );
         for col in 0..dim {
-            let letter = char::from(b'A' + (col % 26) as u8);
+            let letter = crate::appearance::board_label(col, false, look.letter_rows);
             let _ = write!(
                 svg,
                 r##"<text x="{}" y="{}" text-anchor="middle">{letter}</text>"##,
@@ -177,7 +177,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                 r##"<text x="{}" y="{}" text-anchor="end">{}</text>"##,
                 MARGIN + GUTTER - 3.0,
                 at(row) + square / 2.0 + BASELINE_BELOW_MIDDLE * 12.0,
-                row + 1
+                crate::appearance::board_label(row, true, look.letter_rows)
             );
         }
         svg.push_str("</g>");
@@ -510,6 +510,25 @@ mod tests {
             &usvg::Resolvers::default(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn lettered_rows_swap_the_labels() {
+        let usual = board_svg(&picture(BoardLook::default()), 800);
+        let swapped = board_svg(
+            &picture(BoardLook {
+                letter_rows: true,
+                ..BoardLook::default()
+            }),
+            800,
+        );
+        // Column O's label across the top, and row 15's down the side; or
+        // with lettered rows, column 15 and row O.
+        assert!(usual.contains(r#"text-anchor="middle">O</text>"#));
+        assert!(usual.contains(r#"text-anchor="end">15</text>"#));
+        assert!(swapped.contains(r#"text-anchor="middle">15</text>"#));
+        assert!(swapped.contains(r#"text-anchor="end">O</text>"#));
+        assert!(!swapped.contains(r#"text-anchor="end">15</text>"#));
     }
 
     #[test]

@@ -599,6 +599,10 @@ pub struct Settings {
     /// Whether empty premium squares are filled with their bonuses' colors,
     /// or plain, as the other squares, always or while the heat map shows.
     pub premium_style: crate::appearance::PremiumStyle,
+    /// Whether the board's rows are labeled with letters and its columns
+    /// with numbers, rather than the rows with numbers and the columns with
+    /// letters. Only the labels: moves keep their usual coordinates.
+    pub letter_rows: bool,
     /// How a played tile shows who played it.
     pub tile_owner: TileOwner,
     /// Whether the engine loads a lexicon's rack info table (D13, desktop):
@@ -1280,6 +1284,7 @@ impl Default for Settings {
             players: ["Player 1".into(), "Player 2".into()],
             premium_labels: true,
             premium_style: crate::appearance::PremiumStyle::default(),
+            letter_rows: false,
             tile_owner: TileOwner::None,
             rack_info_table: false,
             opening_book: true,

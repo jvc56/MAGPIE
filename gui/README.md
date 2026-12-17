@@ -690,7 +690,10 @@ one shuffled, sorted or dragged keeps its order until the rack changes. Settings
 Appearance sets how empty premium squares look (filled with their bonuses'
 colors at first; filled but plain, as the other squares, and unlabelled
 while the heat map shows; or always plain) and whether they
-say TW, DW, TL and DL, how tiles look (flat at first, or raised), their color, letters'
+say TW, DW, TL and DL, whether the board's rows are labeled with letters and
+its columns with numbers (Label rows with letters and columns with numbers;
+off, rows are numbered and columns lettered, and either way moves keep
+their usual coordinates, 8D across and D8 down), how tiles look (flat at first, or raised), their color, letters'
 color, border (none at first) and letter size, the rack's size, and how a
 blank on the board shows: its letter's case and color, and its mark, a
 inset square at first, or a thin circle, none (the color only), a tinted

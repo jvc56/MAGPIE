@@ -2,8 +2,6 @@ use crate::state::AppState;
 use dioxus::prelude::*;
 use magpie_client::types::{BoardLayout, Bonus, Direction, Position};
 
-const COLUMNS: &str = "ABCDEFGHIJKLMNOPQRSTU";
-
 /// A tile the board shows ahead of play: of the selected move, or of an
 /// endgame line, with who plays it and at which of its moves.
 struct PreviewTile {
@@ -95,6 +93,12 @@ pub fn Board() -> Element {
     let distribution = state.distribution.read().clone();
     let premium_labels = state.settings.read().premium_labels;
     let premium_style = state.settings.read().premium_style;
+    // Rows lettered and columns numbered (Settings ▸ Appearance), or the
+    // usual way round.
+    let letter_rows = state.settings.read().letter_rows;
+    let label = move |index: usize, is_row: bool| {
+        crate::appearance::board_label(index, is_row, letter_rows)
+    };
     let tile_owner = state.settings.read().tile_owner.attribute();
     // Who played each tile: 0, 1, or -1 when unknown (a game that starts
     // from a position).
@@ -310,7 +314,8 @@ pub fn Board() -> Element {
     let mut squares: Vec<Square> = Vec::with_capacity(dim * dim);
     for row in 0..dim {
         for col in 0..dim {
-            let name = format!("{}{}", &COLUMNS[col..=col], row + 1);
+            // Named as its labels say: H8, or 8H with lettered rows.
+            let name = format!("{}{}", label(col, false), label(row, true));
             let placed = position
                 .as_ref()
                 .and_then(|position| position.tile(row, col));
@@ -512,12 +517,12 @@ pub fn Board() -> Element {
                 div { class: "board-row", role: "row",
                     div { class: "coord corner", role: "columnheader", "aria-label": "Rows and columns" }
                     for col in 0..dim {
-                        div { class: "coord col-label", key: "c{col}", role: "columnheader", "{&COLUMNS[col..=col]}" }
+                        div { class: "coord col-label", key: "c{col}", role: "columnheader", {label(col, false)} }
                     }
                 }
                 for row in 0..dim {
                     div { class: "board-row", key: "row{row}", role: "row",
-                        div { class: "coord row-label", role: "rowheader", "{row + 1}" }
+                        div { class: "coord row-label", role: "rowheader", {label(row, true)} }
                         for col in 0..dim {
                             {
                                 let square = &squares[row * dim + col];

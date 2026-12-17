@@ -402,6 +402,12 @@ fn image_look_settings(
             checked: look.coordinates,
             onchange: move |on: bool| edit(&|look| look.coordinates = on),
         }
+        CheckSetting {
+            label: "Label rows with letters and columns with numbers",
+            title: "Rows A, B, C… down the side and columns 1, 2, 3… across the top, rather than the other way round",
+            checked: look.letter_rows,
+            onchange: move |on: bool| edit(&|look| look.letter_rows = on),
+        }
         label { class: "setting-row",
             span { class: "setting-label", "Tiles:" }
             select {
@@ -805,6 +811,12 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             label: "Label premium squares (TW, DW, TL, DL)",
             checked: current.premium_labels,
             onchange: move |checked| settings.write().premium_labels = checked,
+        }
+        CheckSetting {
+            label: "Label rows with letters and columns with numbers",
+            title: "Rows A, B, C… down the side of the board and columns 1, 2, 3… across the top, rather than the other way round. Moves keep their usual coordinates (8D across, D8 down).",
+            checked: current.letter_rows,
+            onchange: move |checked| settings.write().letter_rows = checked,
         }
         label { class: "setting-row",
             span { class: "setting-label", title: "How empty premium squares look: filled with their bonuses' colors, or plain, as the other squares, always or only while the heat map shows (then without their labels too)", "Premium squares:" }

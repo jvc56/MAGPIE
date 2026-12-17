@@ -19,6 +19,7 @@ The GUI's own: not MAGPIE settings.
 | Theme | — | Yes | Settings | Theme | Dark | Dark, light, or the system's. |
 | Who played each tile | — | Yes | Settings | Who played each tile | Not shown | A strip along the foot or the top, a corner tab, a tile color, or a ring. |
 | Premium square labels | — | Yes | Settings | Label premium squares (TW, DW, TL, DL) | on | The start square's star always shows. Premium squares plain while the heat map shows hide the labels then. |
+| Board labels | — | Yes | Settings ▸ Appearance | Label rows with letters and columns with numbers | off | Off, rows are numbered 1, 2, 3… and columns lettered A, B, C…; on, the other way round, on the board, in its squares' spoken names and in the board picture. Moves keep their usual coordinates (8D across, D8 down). |
 | Premium squares | — | Yes | Settings ▸ Appearance | Premium squares | Filled with their colors | Always filled with their bonuses' colors; filled, but plain (the other squares' fill) and unlabelled while the heat map shows; or always plain, the labels muted. A heated square blends over its fill either way. The board image (no heat map) is filled or plain. |
 | Grade marks | — | Yes | Settings ▸ History | Grade marks | analyzed | Analyzed shows a move's grade (!!, ?, ...) only for the players Analyze game last analyzed in the game (those it ran for here, else those its report graded); all, for both players on every play graded; off, for neither. |
 | Hiding the moves to come | — | Yes | Settings ▸ History | Hide upcoming moves | off | |
@@ -65,7 +66,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 | Analysis | — | Yes | Settings | Analysis: Write it every (seconds) | 2 | The analysis file gets the best plays (10) of the sim, pre-endgame or endgame running in the app, else of the Sim or Solve tab shown, with their win %, equity, record and spread, or an endgame's value and best line; empty with none. Written only when it changes. |
 | Analysis columns | — | Yes | Settings | Analysis: a table for Sim, PEG and Endgame | a heading, rank, play and score, then win % and equity (Sim), win %, record and spread (PEG), or value and the line (Endgame) | Each column's format, in fields in braces; an empty format leaves the column out, and Default puts one back. Columns are joined by spaces, and the play column is padded to its widest play. |
 | Board image | — | Yes | Settings | Board image: File, Width (pixels) | board.png, 1000 | A picture of the board after the published game's last move, in the output folder: a PNG, or a JPEG for a name ending .jpg or .jpeg. An empty name saves none. |
-| Board image's look | — | Yes | Settings | Look: Same as the app, Its own | Same as the app | Its own starts from the app's and has the theme, premium squares and their labels, row numbers and column letters, tile style and letter size, who played each tile, blank letters and marks, and the players' and tiles' colors. |
+| Board image's look | — | Yes | Settings | Look: Same as the app, Its own | Same as the app | Its own starts from the app's and has the theme, premium squares and their labels, row numbers and column letters (and which of them are letters), tile style and letter size, who played each tile, blank letters and marks, and the players' and tiles' colors. |
 
 ## Game setup options
 
