@@ -219,3 +219,35 @@ mod tests {
         assert_eq!(distribution.tile_score("NY", false), 10);
     }
 }
+
+/// A word looked up (`Engine::words`): a blank's letter in lower case, the
+/// letters that hook it in front and behind, and whether it stays a word
+/// without its first letter (`inner_front`) or its last (`inner_back`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LookedUpWord {
+    pub word: String,
+    /// Its length in letters (a letter may take more than one character).
+    #[serde(default)]
+    pub length: usize,
+    #[serde(default)]
+    pub front_hooks: Vec<String>,
+    #[serde(default)]
+    pub back_hooks: Vec<String>,
+    #[serde(default)]
+    pub inner_front: bool,
+    #[serde(default)]
+    pub inner_back: bool,
+}
+
+/// What a words request found: the words the letters spell, `truncated`
+/// when there were more than the engine lists.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WordLookup {
+    #[serde(default)]
+    pub lexicon: String,
+    #[serde(default)]
+    pub words: Vec<LookedUpWord>,
+    #[serde(default)]
+    pub truncated: bool,
+}

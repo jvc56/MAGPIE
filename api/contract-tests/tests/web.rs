@@ -80,6 +80,12 @@ async fn lexica_and_distribution() {
 }
 
 #[wasm_bindgen_test]
+async fn words_are_looked_up() {
+    let _turn = one_at_a_time().lock().await;
+    suite::words_are_looked_up(&engine().await).await;
+}
+
+#[wasm_bindgen_test]
 async fn import_commit_and_generate() {
     let _turn = one_at_a_time().lock().await;
     suite::import_commit_and_generate(&engine().await).await;

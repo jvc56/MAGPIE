@@ -164,6 +164,13 @@ pub enum Request {
         cgp: String,
         seconds: u32,
     },
+    /// The words of `lexicon` that `letters` (`?` a blank) spell, by
+    /// `mode` (`anagrams` or `subanagrams`), each with its hooks.
+    Words {
+        lexicon: String,
+        letters: String,
+        mode: String,
+    },
     /// Downloads data files into the engine's first data folder.
     #[serde(rename_all = "camelCase")]
     Download {

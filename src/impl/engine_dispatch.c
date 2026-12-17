@@ -12,6 +12,7 @@
 #include "../def/equity_defs.h"
 #include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
+#include "../def/kwg_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/rack_defs.h"
 #include "../ent/bag.h"
@@ -65,6 +66,7 @@
 #include "rack_draw.h"
 #include "rack_info_table_maker.h"
 #include "wmp_maker.h"
+#include "word_lookup.h"
 #include "xs_game.h"
 #include "xs_position.h"
 #include <inttypes.h>
@@ -97,6 +99,9 @@ enum {
   // The longest CGP a solveLine request takes, and its longest time limit.
   MAGPIE_ENGINE_MAX_CGP_LENGTH = 1024,
   MAGPIE_ENGINE_MAX_LINE_SECONDS = 60,
+  // The most words a words request lists, and the longest letters it takes.
+  MAGPIE_ENGINE_MAX_LOOKUP_WORDS = 2000,
+  MAGPIE_ENGINE_MAX_LOOKUP_TEXT = 128,
   MAGPIE_ENGINE_DEFAULT_ENDGAME_LINES = 5,
   // An analysis option's value is a plain word or number, no longer than this.
   MAGPIE_ENGINE_MAX_OPTION_VALUE_LENGTH = 32,
@@ -259,6 +264,11 @@ struct MagpieEngine {
   // The rest of a line solved exactly (the solveLine request), on a handle of
   // its own, made on first use, so that the analysis keeps its results.
   Magpie *line_solver;
+  // The lexicon a words request looked up last, when the game context
+  // didn't hold it: its word graph and letter distribution, loaded once.
+  char *words_lexicon;
+  KWG *words_kwg;
+  LetterDistribution *words_ld;
 };
 
 void magpie_engine_process_setup(void) {
@@ -296,6 +306,9 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->release_check = NULL;
   engine->command = NULL;
   engine->line_solver = NULL;
+  engine->words_lexicon = NULL;
+  engine->words_kwg = NULL;
+  engine->words_ld = NULL;
   return engine;
 }
 
@@ -363,6 +376,9 @@ void magpie_engine_destroy(MagpieEngine *engine) {
     magpie_destroy(engine->command);
   }
   magpie_destroy(engine->line_solver);
+  free(engine->words_lexicon);
+  kwg_destroy(engine->words_kwg);
+  ld_destroy(engine->words_ld);
   magpie_destroy(engine->analysis);
   browser_game_context_destroy(engine->game);
   free(engine->data_paths);
@@ -3524,6 +3540,180 @@ static void request_solve_line(MagpieEngine *engine, const JsonValue *request,
   json_write_object_end(reply);
 }
 
+// Lets go of the lexicon the words request loaded for itself.
+static void release_words_tables(MagpieEngine *engine) {
+  free(engine->words_lexicon);
+  kwg_destroy(engine->words_kwg);
+  ld_destroy(engine->words_ld);
+  engine->words_lexicon = NULL;
+  engine->words_kwg = NULL;
+  engine->words_ld = NULL;
+}
+
+// The word graph and letter distribution of `lexicon` for a words request:
+// the game context's when it holds the lexicon (the web worker drops the
+// files of the lexicon in play), else a copy loaded once and kept until
+// another lexicon is looked up. False, with an error pushed, when it can't
+// be loaded.
+static bool words_tables(MagpieEngine *engine, const char *lexicon,
+                         const KWG **kwg, const LetterDistribution **ld,
+                         ErrorStack *errors) {
+  const Config *game_config = browser_game_context_get_config(engine->game);
+  if (game_config && config_holds_lexicon(game_config, lexicon)) {
+    release_words_tables(engine);
+    *kwg = players_data_get_kwg(config_get_players_data(game_config), 0);
+    *ld = config_get_ld(game_config);
+    return *kwg != NULL && *ld != NULL;
+  }
+  if (!engine->words_lexicon ||
+      !strings_equal(engine->words_lexicon, lexicon)) {
+    release_words_tables(engine);
+    KWG *loaded_kwg = kwg_create(engine->data_paths, lexicon, errors);
+    char *ld_name = error_stack_is_empty(errors)
+                        ? ld_get_default_name_from_lexicon_name(lexicon, errors)
+                        : NULL;
+    LetterDistribution *loaded_ld =
+        error_stack_is_empty(errors)
+            ? ld_create(engine->data_paths, ld_name, errors)
+            : NULL;
+    free(ld_name);
+    if (!error_stack_is_empty(errors)) {
+      kwg_destroy(loaded_kwg);
+      ld_destroy(loaded_ld);
+      return false;
+    }
+    engine->words_lexicon = string_duplicate(lexicon);
+    engine->words_kwg = loaded_kwg;
+    engine->words_ld = loaded_ld;
+  }
+  *kwg = engine->words_kwg;
+  *ld = engine->words_ld;
+  return true;
+}
+
+// The letters of a hook set as an array of strings, in machine letter order.
+static void write_hook_letters(StringBuilder *sb, const char *key,
+                               uint64_t hooks, const LetterDistribution *ld,
+                               bool *first) {
+  json_write_array_start(sb, key, first);
+  StringBuilder *letter = string_builder_create();
+  bool any = false;
+  for (int ml = 1; ml < ld_get_size(ld); ml++) {
+    if ((hooks & ((uint64_t)1 << ml)) == 0) {
+      continue;
+    }
+    if (any) {
+      string_builder_add_char(sb, ',');
+    }
+    any = true;
+    string_builder_clear(letter);
+    string_builder_add_user_visible_letter(letter, ld, (MachineLetter)ml);
+    json_write_quoted(sb, string_builder_peek(letter));
+  }
+  string_builder_destroy(letter);
+  json_write_array_end(sb);
+}
+
+// A looked-up word's fields: the word (a blank's letter in lower case), its
+// length in letters, its hooks and its inner hooks.
+static void write_lookup_entry_fields(StringBuilder *sb,
+                                      const WordLookupEntry *entry,
+                                      const LetterDistribution *ld,
+                                      bool *first) {
+  StringBuilder *word = string_builder_create();
+  for (int letter_idx = 0; letter_idx < entry->length; letter_idx++) {
+    string_builder_add_user_visible_letter(word, ld,
+                                           entry->letters[letter_idx]);
+  }
+  json_write_string_field(sb, "word", string_builder_peek(word), first);
+  string_builder_destroy(word);
+  json_write_int_field(sb, "length", entry->length, first);
+  write_hook_letters(sb, "frontHooks", entry->front_hooks, ld, first);
+  write_hook_letters(sb, "backHooks", entry->back_hooks, ld, first);
+  json_write_raw_key(sb, "innerFront", first);
+  string_builder_add_string(sb, entry->inner_front ? "true" : "false");
+  json_write_raw_key(sb, "innerBack", first);
+  string_builder_add_string(sb, entry->inner_back ? "true" : "false");
+}
+
+// "words" {lexicon, letters, mode} -> the words the letters spell
+// ("words"), with their hooks: with all of them ("anagrams"), or with two
+// or more ("subanagrams"). A blank is "?".
+static void request_words(MagpieEngine *engine, const JsonValue *request,
+                          StringBuilder *reply, int64_t id) {
+  const char *lexicon = string_or_empty(request, "lexicon");
+  const char *text = string_or_empty(request, "letters");
+  const char *mode = string_or_empty(request, "mode");
+  const bool subanagrams = strings_equal(mode, "subanagrams");
+  if (!lexicon_name_is_safe(lexicon) ||
+      strlen(text) > MAGPIE_ENGINE_MAX_LOOKUP_TEXT ||
+      !(subanagrams || strings_equal(mode, "anagrams"))) {
+    write_error_reply(reply, id, "Invalid lexicon, letters or mode.");
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  const KWG *kwg = NULL;
+  const LetterDistribution *ld = NULL;
+  if (!words_tables(engine, lexicon, &kwg, &ld, errors)) {
+    char *message = error_stack_is_empty(errors)
+                        ? string_duplicate("The lexicon could not be loaded.")
+                        : error_stack_get_string_and_reset(errors);
+    write_error_reply(reply, id, message);
+    free(message);
+    error_stack_destroy(errors);
+    return;
+  }
+  error_stack_destroy(errors);
+  MachineLetter letters[MAGPIE_ENGINE_MAX_LOOKUP_TEXT];
+  const int letter_count =
+      ld_str_to_mls(ld, text, false, letters, MAGPIE_ENGINE_MAX_LOOKUP_TEXT);
+  if (letter_count < 0) {
+    char *message =
+        get_formatted_string("Those aren't letters of %s.", lexicon);
+    write_error_reply(reply, id, message);
+    free(message);
+    return;
+  }
+  int blanks = 0;
+  for (int letter_idx = 0; letter_idx < letter_count; letter_idx++) {
+    if (letters[letter_idx] == BLANK_MACHINE_LETTER) {
+      blanks++;
+    }
+  }
+  if (letter_count >= MAX_KWG_STRING_LENGTH) {
+    char *message = get_formatted_string("Type no more than %d letters.",
+                                         MAX_KWG_STRING_LENGTH - 1);
+    write_error_reply(reply, id, message);
+    free(message);
+    return;
+  }
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_string_field(reply, "lexicon", lexicon, &first);
+  WordLookupEntry *entries =
+      malloc_or_die(sizeof(WordLookupEntry) * MAGPIE_ENGINE_MAX_LOOKUP_WORDS);
+  bool truncated = false;
+  const int found =
+      word_lookup_anagrams(kwg, letters, letter_count, blanks, subanagrams,
+                           entries, MAGPIE_ENGINE_MAX_LOOKUP_WORDS, &truncated);
+  json_write_array_start(reply, "words", &first);
+  for (int entry_idx = 0; entry_idx < found; entry_idx++) {
+    if (entry_idx > 0) {
+      string_builder_add_char(reply, ',');
+    }
+    bool entry_first = true;
+    json_write_object_start(reply);
+    write_lookup_entry_fields(reply, &entries[entry_idx], ld, &entry_first);
+    json_write_object_end(reply);
+  }
+  json_write_array_end(reply);
+  free(entries);
+  json_write_raw_key(reply, "truncated", &first);
+  string_builder_add_string(reply, truncated ? "true" : "false");
+  json_write_object_end(reply);
+}
+
 static void request_command_status(MagpieEngine *engine, StringBuilder *reply,
                                    int64_t id) {
   bool first = true;
@@ -3623,6 +3813,8 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_command(engine, request, reply, id);
     } else if (strings_equal(type, "solveLine")) {
       request_solve_line(engine, request, reply, id);
+    } else if (strings_equal(type, "words")) {
+      request_words(engine, request, reply, id);
     } else if (strings_equal(type, "commandStatus")) {
       request_command_status(engine, reply, id);
     } else if (strings_equal(type, "commandStop")) {

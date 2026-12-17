@@ -55,6 +55,18 @@ pub async fn lexica_and_distribution(engine: &Engine) {
     assert_eq!(distribution.tile_score("q", true), 0);
 }
 
+pub async fn words_are_looked_up(engine: &Engine) {
+    let lookup = engine.words("CSW21", "CARE", "anagrams").await.unwrap();
+    let words: Vec<&str> = lookup.words.iter().map(|word| word.word.as_str()).collect();
+    assert_eq!(words, ["ACER", "ACRE", "CARE", "RACE"]);
+    let care = &lookup.words[2];
+    assert_eq!(care.front_hooks, ["S"]);
+    assert!(care.inner_front && care.inner_back);
+    let blank = engine.words("CSW21", "QI?", "anagrams").await.unwrap();
+    assert!(blank.words.iter().any(|word| word.word == "QIs"));
+    assert!(engine.words("CSW21", "QI", "build").await.is_err());
+}
+
 /// The on-turn rack the generate tests use, and a count.
 fn opts_with(count: u32) -> GenOpts {
     GenOpts {

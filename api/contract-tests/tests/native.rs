@@ -69,6 +69,11 @@ fn lexica_and_distribution() {
 }
 
 #[test]
+fn words_are_looked_up() {
+    block_on(suite::words_are_looked_up(&engine()));
+}
+
+#[test]
 fn import_commit_and_generate() {
     block_on(suite::import_commit_and_generate(&engine()));
 }

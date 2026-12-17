@@ -41,6 +41,9 @@ pub enum Dialog {
     Lexicons,
     /// The keyboard shortcuts (shortcuts.rs).
     Shortcuts,
+    /// Anagram Search: a word checked, and the words letters spell
+    /// (words.rs).
+    Words,
     /// Every setting, a section at a time (components/settings.rs).
     Settings(SettingsSection),
     /// Follow a woogles.io game as it is played (live.rs).
@@ -127,6 +130,7 @@ impl Dialog {
             Dialog::BlankPicker => "Choose the blank's letter",
             Dialog::Lexicons => "Lexicons",
             Dialog::Shortcuts => "Keyboard shortcuts",
+            Dialog::Words => "Anagram Search",
             Dialog::Settings(_) => "Settings",
             Dialog::FollowWoogles => "Follow a Woogles game",
             Dialog::Positions(_) => "Choose a position",
@@ -650,6 +654,8 @@ pub struct Settings {
     /// The size of the score boxes' names and scores, in percent of the
     /// size they take from their room.
     pub scores_text_size: u32,
+    /// The size of Anagram Search's words and box, in percent (words.rs).
+    pub anagram_text_size: u32,
     /// Annotation mode's (annotation.rs).
     pub annotation: AnnotationSettings,
     /// Colors of your own, by part (`ColorSlot::key`), as `#rrggbb`.
@@ -1280,6 +1286,7 @@ impl Default for Settings {
             unseen_text_size: 100,
             notes_text_size: 100,
             scores_text_size: 100,
+            anagram_text_size: 100,
             annotation: AnnotationSettings::default(),
             colors: std::collections::BTreeMap::new(),
             tile_style: crate::appearance::TileStyle::default(),
@@ -2044,6 +2051,8 @@ pub struct AppState {
         Signal<std::collections::HashMap<String, crate::components::peg_outcomes::SolvedRest>>,
     /// Whether a word list is being imported as a lexicon (lexicons.rs).
     pub lexicon_import: Signal<bool>,
+    /// The Words window's search, kept for the next time it opens.
+    pub words_search: Signal<crate::words::WordsSearch>,
     /// The position being edited, if any (editor.rs).
     /// Who played the tiles of an edited position's start, which its CGP
     /// can't say.
@@ -2150,6 +2159,7 @@ impl AppState {
             draw_cache: Signal::new(Default::default()),
             solved_lines: Signal::new(Default::default()),
             lexicon_import: Signal::new(false),
+            words_search: Signal::new(Default::default()),
             start_owners: Signal::new(None),
             annotation: Signal::new(Default::default()),
             live: Signal::new(Default::default()),

@@ -114,6 +114,7 @@
 #include "wmp_move_gen_test.h"
 #include "wmp_test.h"
 #include "woadwage_test.h"
+#include "word_lookup_test.h"
 #include "word_map_embedding_test.h"
 #include "word_prune_test.h"
 #include "word_test.h"
@@ -196,6 +197,7 @@ static TestEntry test_table[] = {
     {"apsolvers", test_autoplay_solvers},
     {"contribute", test_contribute},
     {"words", test_words},
+    {"wordlookup", test_word_lookup},
     {"woadwage", test_woadwage},
     {"wordprune", test_word_prune},
     {"kwgmaker", test_kwg_maker},

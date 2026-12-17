@@ -26,7 +26,7 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 42] = [
+pub const BINDINGS: [Binding; 43] = [
     binding("newGame", "New game", "Ctrl+N"),
     binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
     binding("open", "Open a GCG", "Ctrl+O"),
@@ -116,6 +116,11 @@ pub const BINDINGS: [Binding; 42] = [
     binding("inferTab", "Show the Infer tab", "Ctrl+3"),
     binding("threatsTab", "Show the Threats tab", "Ctrl+4"),
     binding("solveTab", "Show the Endgame or PEG tab", "Ctrl+5"),
+    binding(
+        "words",
+        "Open Anagram Search: check a word, or list the words letters spell",
+        "Ctrl+D",
+    ),
     binding("settings", "Open Settings", "Ctrl+,"),
     binding("help", "List the keyboard shortcuts", "Ctrl+/"),
     binding("quit", "Quit (desktop)", "Ctrl+Q"),
@@ -450,6 +455,7 @@ impl AppState {
                 crate::state::SettingsSection::default(),
             ))),
             "help" => self.dialog.set(Some(Dialog::Shortcuts)),
+            "words" => self.dialog.set(Some(Dialog::Words)),
             "solveTab" => {
                 if self.solve_tab_offered() {
                     self.open_tab(EngineTab::Solve);

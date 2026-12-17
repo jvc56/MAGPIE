@@ -132,8 +132,8 @@ challenge, in the history, marks and unmarks the lost turn of the
 challenger of the last play made; Ctrl+Shift+A
 analyzes the game shown, as Analyze… does, for the players it was last
 asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
-Infer, Threats and Endgame or PEG tabs; Ctrl+, opens Settings and Ctrl+/
-the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
+Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Anagram Search, Ctrl+,
+Settings and Ctrl+/ the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
 loads the game in a new tab. The MAGPIEdx menu groups its items under
 Game, Save and share, Analysis (where Reopen summary has the last closed,
@@ -749,6 +749,19 @@ shows their definitions in a popover at that square, once the game is
 over, or during it too, as Settings ▸ Game setup ▸ Show definitions says
 (or never). Escape or a click elsewhere closes it; the row's ⋯ forgets
 the definitions.
+
+MAGPIEdx ▸ Anagram Search… (Ctrl+D) lists the words the letters typed (?
+or . a blank) spell in the game's lexicon, or another picked beside the
+box, in alphabetical order: Anagrams with every letter, or Subanagrams with
+two or more (a group a length, longest first); No words found when there
+are none. The words, in the tiles' font, run down the middle, each between
+dots that show when it stays a word without its first or last letter
+(inner hooks), its front hooks to its left and its back hooks and
+definition to its right. A blank's letter is in upper case and green, and
+clicking a word looks it up. Ctrl+=, Ctrl+− and Ctrl+0 size its text,
+wherever the focus is in the window, as Settings ▸ Appearance ▸ Anagram
+Search text does. Escape closes the window, and it opens again on the same
+search.
 
 MAGPIEdx ▸ Open GCG… takes GCG files dropped on its drop zone or chosen
 from it, which open at once (the first as the dialog says, each of the

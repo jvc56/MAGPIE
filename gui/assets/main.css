@@ -6186,3 +6186,156 @@ table.peg-progress-table .accent { color: var(--accent); }
 .peg-outcomes .playout-start.solved {
   color: var(--accent);
 }
+
+/* Anagram Search (words.rs): the letters and the lexicon, which words,
+   then the words listed, in the tiles' font, in a column down the middle
+   between their hooks, each beside its inner hooks' dots, the definitions
+   to the right. Sizes scale with --words-scale, Settings ▸
+   Appearance ▸ Anagram Search text. */
+.dialog.words-dialog {
+  width: min(1100px, 96vw);
+  height: min(900px, 92vh);
+  overflow: hidden;
+}
+
+.words-window {
+  --words-scale: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.words-controls {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.words-input {
+  min-width: 0;
+  font-family: var(--tile-font);
+  font-weight: 800;
+  font-size: calc(22px * var(--words-scale));
+  letter-spacing: 0.08em;
+  color: var(--text);
+  text-transform: uppercase;
+}
+
+.words-modes {
+  align-self: center;
+  width: min(420px, 100%);
+}
+
+.words-results {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.words-hint {
+  text-align: center;
+  margin-top: 24px;
+}
+
+.words-count {
+  margin: 0;
+  text-align: center;
+}
+
+.words-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 4px;
+  align-items: baseline;
+}
+
+.words-row {
+  display: contents;
+}
+
+.words-group {
+  grid-column: 1 / -1;
+  padding-top: 10px;
+  text-align: center;
+  color: var(--muted);
+  font-size: calc(13px * var(--words-scale));
+  font-weight: 600;
+}
+
+.words-hooks {
+  color: var(--muted);
+  font-size: calc(15px * var(--words-scale));
+  white-space: nowrap;
+}
+
+.words-hooks.front {
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+
+.words-word {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.words-after {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.words-after .words-hooks.back {
+  flex: none;
+  min-width: 4ch;
+}
+
+/* A long definition wraps under itself, beside the word's first line. */
+.words-definition {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: calc(13px * var(--words-scale));
+  color: var(--text);
+}
+
+/* As a link button, but in the text's colour: button.link's accent would
+   otherwise win. */
+button.link.words-pick {
+  font-family: var(--tile-font);
+  font-size: calc(22px * var(--words-scale));
+  font-weight: 800;
+  color: var(--text);
+  padding: 0;
+  letter-spacing: 0.05em;
+}
+
+.words-inner {
+  visibility: hidden;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: calc(20px * var(--words-scale));
+}
+
+.words-inner.on {
+  visibility: visible;
+}
+
+.words-blank {
+  color: var(--win);
+}
+
+.words-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}

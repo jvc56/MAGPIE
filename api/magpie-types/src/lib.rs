@@ -32,7 +32,7 @@ pub use game::{
     PositionSnapshot,
 };
 pub use letters::{display_letter, join_letters, split_letters};
-pub use lexicon::{Distribution, DistributionLetter, LexiconInfo};
+pub use lexicon::{Distribution, DistributionLetter, LexiconInfo, LookedUpWord, WordLookup};
 pub use moves::{
     display_move_text, engine_move_text, move_key, placement_text, typed_placement_squares,
     typed_placement_tiles, Direction, GenOpts, Move, MoveKey, MoveKind, TypedMove,

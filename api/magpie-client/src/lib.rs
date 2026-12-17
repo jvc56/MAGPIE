@@ -29,7 +29,7 @@ use magpie_types::{
     AnalysisEvent, AnalysisRequest, BookDownload, ChallengeRule, CommandStatus, DataFile,
     Distribution, DownloadStatus, EngineConfig, EngineError, GameAction, GameRecord, GameUpdate,
     GcgHeader, GenOpts, HeatMap, LexiconInfo, Move, PegOutcomes, ShareKind, SharedLink, SolvedLine,
-    TypedMove, WordmapStatus, PROTOCOL_VERSION,
+    TypedMove, WordLookup, WordmapStatus, PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -549,6 +549,24 @@ impl Engine {
                 lexicon: lexicon.to_string(),
                 cgp: cgp.to_string(),
                 seconds,
+            })
+            .await?;
+        serde_json::from_value(reply).map_err(|error| EngineError::Protocol(error.to_string()))
+    }
+
+    /// The words of `lexicon` that `letters` (`?` a blank) spell, by
+    /// `mode` (`anagrams` or `subanagrams`), each with its hooks.
+    pub async fn words(
+        &self,
+        lexicon: &str,
+        letters: &str,
+        mode: &str,
+    ) -> Result<WordLookup, EngineError> {
+        let reply = self
+            .call(Request::Words {
+                lexicon: lexicon.to_string(),
+                letters: letters.to_string(),
+                mode: mode.to_string(),
             })
             .await?;
         serde_json::from_value(reply).map_err(|error| EngineError::Protocol(error.to_string()))

@@ -35,6 +35,7 @@ mod state;
 mod tabs;
 mod toasts;
 mod update;
+mod words;
 
 fn main() {
     // The desktop engine runs in a copy of this executable (D24); in that

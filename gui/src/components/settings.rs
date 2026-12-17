@@ -949,6 +949,24 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         {text_size_select(settings, current, crate::layout::PanelId::Scores, "Score boxes' text")}
         {text_size_select(settings, current, crate::layout::PanelId::Notes, "Note text")}
         label { class: "setting-row",
+            span { class: "setting-label", "Anagram Search text:" }
+            select {
+                title: "In Anagram Search, Ctrl+= and Ctrl+− change it too, and Ctrl+0 puts it back",
+                onchange: move |event| {
+                    if let Ok(size) = event.value().parse::<u32>() {
+                        settings.write().set_anagram_text_size(size);
+                    }
+                },
+                for size in (PANEL_TEXT_SIZES.0..=PANEL_TEXT_SIZES.1).step_by(10) {
+                    option {
+                        value: "{size}",
+                        selected: size == current.anagram_text_size,
+                        if size == 100 { "100% (normal)" } else { "{size}%" }
+                    }
+                }
+            }
+        }
+        label { class: "setting-row",
             span { class: "setting-label", "Unseen tiles show as:" }
             select {
                 title: "The unseen tiles written out as letters, each letter with its count, or the whole tile set with the tiles seen greyed out",

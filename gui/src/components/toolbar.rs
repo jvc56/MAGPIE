@@ -149,6 +149,12 @@ pub fn TopBar() -> Element {
     }
     game_items.push(Entry::Heading("MAGPIE"));
     game_items.push(Entry::Item(item(
+        "Anagram Search…",
+        key("words"),
+        true,
+        show(Dialog::Words),
+    )));
+    game_items.push(Entry::Item(item(
         "Lexicons…",
         String::new(),
         true,

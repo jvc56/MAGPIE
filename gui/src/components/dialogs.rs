@@ -92,7 +92,7 @@ const CHALLENGE_RULES: [(ChallengeRule, &str, &str, &str); 3] = [
 
 /// Focuses a dialog's first field once the dialog has taken focus, its
 /// text selected to be typed over.
-async fn focus_after_dialog(element: MountedEvent) {
+pub(crate) async fn focus_after_dialog(element: MountedEvent) {
     crate::platform::sleep_ms(30).await;
     let _ = element.data().set_focus(true).await;
     let _ = document::eval("document.activeElement?.select?.()");
@@ -141,6 +141,7 @@ pub fn Dialogs() -> Element {
                 class: match dialog {
                     Dialog::Settings(_) => "dialog wide",
                     Dialog::Lexicons => "dialog lexicons-dialog",
+                    Dialog::Words => "dialog words-dialog",
                     _ => "dialog",
                 },
                 role: "dialog",
@@ -162,6 +163,7 @@ pub fn Dialogs() -> Element {
                     Dialog::BlankPicker => rsx! { BlankPickerDialog {} },
                     Dialog::Lexicons => rsx! { super::lexicons::LexiconsDialog {} },
                     Dialog::Shortcuts => rsx! { ShortcutsDialog {} },
+                    Dialog::Words => rsx! { crate::words::WordsDialog {} },
                     Dialog::FollowWoogles => rsx! { crate::live::FollowWooglesDialog {} },
                     Dialog::Settings(section) => rsx! { super::settings::SettingsDialog { section } },
                     Dialog::Positions(ref positions) => rsx! { PositionsDialog { positions: positions.clone() } },
