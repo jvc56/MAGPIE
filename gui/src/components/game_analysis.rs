@@ -311,6 +311,36 @@ pub fn AnalysisFoot() -> Element {
         each(&|summary| Some(summary.missed_bingos.to_string())),
     ));
     let analyzed = [summaries[0].is_some(), summaries[1].is_some()];
+    // The win % graph: the moves to come stay hidden with spoilers, and
+    // MAGPIE's exchanges its own, as the history keeps them.
+    let hidden_from = state
+        .settings
+        .read()
+        .hide_spoilers
+        .then(|| *state.cursor.read());
+    let graph_names: [String; 2] = [0, 1].map(|seat| names.get(seat).cloned().unwrap_or_default());
+    let shows_graph = state.settings.read().win_graph_history;
+    let graph_turns = state
+        .record
+        .read()
+        .clone()
+        .filter(|_| shows_graph)
+        .map(|record| {
+            crate::win_graph::record_turns(
+                &record,
+                |at| {
+                    state.turn_grade(at).map(|grade| crate::win_graph::TurnWin {
+                        played: grade.played_win,
+                        best: grade.best_win,
+                        grade: Some(grade.grade),
+                    })
+                },
+                hidden_from,
+                state.hidden_magpie_seat(),
+            )
+        })
+        .unwrap_or_default();
+    let mut graph_hover = state.win_graph_hover;
     rsx! {
         tfoot { class: "analysis-foot",
             tr {
@@ -364,6 +394,16 @@ pub fn AnalysisFoot() -> Element {
                                     }
                                 }
                             }
+                        }
+                    }
+                    // Hidden, only its heading, with Show.
+                    if !shows_graph || !graph_turns.is_empty() {
+                        crate::win_graph::WinGraph {
+                            turns: graph_turns,
+                            names: graph_names,
+                            report: false,
+                            onhover: move |event| graph_hover.set(event),
+                            onpick: move |at| state.visit(at),
                         }
                     }
                 }

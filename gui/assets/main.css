@@ -6339,3 +6339,135 @@ button.link.words-pick {
   align-items: center;
   gap: 8px;
 }
+
+/* The win % graph (win_graph.rs): under the history's analysis summary
+   and under a game's turns in a report. */
+.win-graph {
+  margin-top: 8px;
+  min-width: 0;
+}
+.win-graph-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 18px;
+  margin: 0 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.win-graph-say {
+  flex: 1 1 auto;
+  text-align: right;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.win-graph-plot {
+  position: relative;
+  width: 100%;
+  cursor: pointer;
+  outline: none;
+}
+.win-graph-plot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+/* The pointer's place is the plot's own, whatever it is over. */
+.win-graph-svg-box,
+.win-graph-tip {
+  pointer-events: none;
+}
+.win-graph-svg {
+  display: block;
+  overflow: visible;
+}
+.win-graph-svg .wg-edge {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.win-graph-svg .wg-half {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  stroke-linecap: round;
+}
+.win-graph-svg .wg-line {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.win-graph-svg .wg-fill-0 { fill: var(--owner-0); }
+.win-graph-svg .wg-lone { fill: var(--text); }
+.win-graph-svg .wg-fill-1 { fill: var(--owner-1); }
+.win-graph-svg .wg-best {
+  fill: var(--panel);
+  stroke-width: 1.5;
+}
+.win-graph-svg .wg-dot,
+.win-graph-svg .wg-hover {
+  stroke: var(--panel);
+  stroke-width: 2;
+}
+.win-graph-svg .wg-cross {
+  stroke: var(--muted);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+.win-graph-svg .wg-name {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  dominant-baseline: middle;
+}
+.win-graph-svg .wg-tick {
+  fill: var(--muted);
+  font-size: 11px;
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
+.wg-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+.wg-bg-0 { background: var(--owner-0); }
+.wg-bg-1 { background: var(--owner-1); }
+.wg-grade .grade-mark {
+  margin-right: 2px;
+}
+.win-graph-tip {
+  position: absolute;
+  z-index: 2;
+  background: var(--control);
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+  color: var(--text);
+}
+/* The turn the graph points at, in the history and in a report. */
+table.history td.move-cell.graph-hover,
+tr.report-turn.graph-hover > td {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.win-graph-hit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.win-graph-head .win-graph-hide {
+  margin-left: auto;
+  padding: 0 2px;
+  font-size: 12px;
+}

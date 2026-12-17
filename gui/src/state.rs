@@ -580,6 +580,11 @@ pub struct Settings {
     pub analysis_rlamc: crate::game_analysis::AnalysisRlamc,
     pub analysis_rlamc_bag: u32,
     pub analysis_sized: bool,
+    /// Whether the win % graph shows under the history's analysis summary,
+    /// and under a game's turns in a report (win_graph.rs); hidden, its
+    /// heading's Show shows it.
+    pub win_graph_history: bool,
+    pub win_graph_report: bool,
     /// Whether Analyze game goes to each turn as it reaches it, showing its
     /// analysis in the Engine panel, while the history and Engine panels
     /// are apart and you haven't gone elsewhere.
@@ -1260,6 +1265,8 @@ impl Default for Settings {
             analysis_rlamc: crate::game_analysis::AnalysisRlamc::Late,
             analysis_rlamc_bag: 11,
             analysis_sized: true,
+            win_graph_history: true,
+            win_graph_report: true,
             analysis_follow: true,
             tabs_in_memory: 3,
             players: ["Player 1".into(), "Player 2".into()],
@@ -2053,6 +2060,9 @@ pub struct AppState {
     pub lexicon_import: Signal<bool>,
     /// The Words window's search, kept for the next time it opens.
     pub words_search: Signal<crate::words::WordsSearch>,
+    /// The event of the turn the history's win % graph points at, which
+    /// its cell lights up for.
+    pub win_graph_hover: Signal<Option<usize>>,
     /// The position being edited, if any (editor.rs).
     /// Who played the tiles of an edited position's start, which its CGP
     /// can't say.
@@ -2160,6 +2170,7 @@ impl AppState {
             solved_lines: Signal::new(Default::default()),
             lexicon_import: Signal::new(false),
             words_search: Signal::new(Default::default()),
+            win_graph_hover: Signal::new(None),
             start_owners: Signal::new(None),
             annotation: Signal::new(Default::default()),
             live: Signal::new(Default::default()),

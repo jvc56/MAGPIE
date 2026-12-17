@@ -35,6 +35,7 @@ mod state;
 mod tabs;
 mod toasts;
 mod update;
+mod win_graph;
 mod words;
 
 fn main() {

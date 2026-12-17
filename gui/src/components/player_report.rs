@@ -65,6 +65,10 @@ struct ReportGame {
     lexicon: String,
     part: PlayerGame,
     turns: Vec<ReportTurn>,
+    /// Every turn the report has, both players', for its win % graph.
+    all_turns: Vec<ReportTurn>,
+    /// Its players, the first first.
+    players: [String; 2],
     tab: Option<TabId>,
     /// Its file, read for its boards when its tab was closed.
     path: String,
@@ -281,6 +285,15 @@ fn report_games(run: &FolderRun, player: &str) -> (Vec<ReportGame>, Vec<PendingG
                     .cloned()
                     .collect();
                 turns.sort_by_key(|turn| turn.event);
+                let mut all_turns = report.turns.clone();
+                all_turns.sort_by_key(|turn| turn.event);
+                let players = [0, 1].map(|seat| {
+                    if game.players[seat].is_empty() {
+                        report.players[seat].clone()
+                    } else {
+                        game.players[seat].clone()
+                    }
+                });
                 games.push(ReportGame {
                     index,
                     name: game.name.clone(),
@@ -288,6 +301,8 @@ fn report_games(run: &FolderRun, player: &str) -> (Vec<ReportGame>, Vec<PendingG
                     lexicon: report.lexicon.clone(),
                     part,
                     turns,
+                    all_turns,
+                    players,
                     tab: game.tab,
                     path: game.path.clone(),
                 });
@@ -380,6 +395,9 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     let mut brilliancy_help = use_signal(|| false);
     let mut mistake_sort = use_signal(|| MistakeSort::Equity);
     let records: Signal<HashMap<usize, GameRecord>> = use_signal(HashMap::new);
+    // The turn a game's win % graph points at: its game and event.
+    let graph_hover = use_signal(|| None::<(usize, usize)>);
+    let shows_graph = use_context::<AppState>().settings.read().win_graph_report;
     let run_id = run.id;
     let (mut games, pending) = report_games(&run, &player);
     let (sort_column, descending) = *game_sort.read();
@@ -579,7 +597,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                 span { class: "muted report-count", "aria-live": "polite", "{count_text}" }
             }
             if one_list {
-                TurnTable { run: run_id, rows: flat_rows, open, mistakes_only, records, sort: turn_sort, show_game: !single }
+                TurnTable { run: run_id, rows: flat_rows, open, mistakes_only, records, sort: turn_sort, show_game: !single, hovered: graph_hover }
             } else {
             table { class: "summary-table report-table",
                 thead {
@@ -659,7 +677,29 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                 if is_open {
                                     tr { key: "{key}-turns", class: "report-nest",
                                         td { colspan: "12",
-                                            TurnTable { run: run_id, rows: listed, open, mistakes_only, records, sort: turn_sort, show_game: false }
+                                            TurnTable { run: run_id, rows: listed, open, mistakes_only, records, sort: turn_sort, show_game: false, hovered: graph_hover }
+                                            if shows_graph {
+                                            ReportGraph {
+                                                game: game_ref.clone(),
+                                                all_turns: game.all_turns.clone(),
+                                                own: game.turns.clone(),
+                                                players: game.players.clone(),
+                                                records,
+                                                open,
+                                                mistakes_only,
+                                                hovered: graph_hover,
+                                            }
+                                            } else {
+                                                // Hidden, only its heading, with
+                                                // Show: the game isn't read.
+                                                crate::win_graph::WinGraph {
+                                                    turns: Vec::new(),
+                                                    names: game.players.clone(),
+                                                    report: true,
+                                                    onhover: move |_| {},
+                                                    onpick: move |_| {},
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -858,8 +898,10 @@ fn TurnTable(
     records: Signal<HashMap<usize, GameRecord>>,
     sort: Signal<(TurnSort, bool)>,
     show_game: bool,
+    hovered: Signal<Option<(usize, usize)>>,
 ) -> Element {
     let open_now = open.read().clone();
+    let pointed = *hovered.read();
     let columns = if show_game { "10" } else { "9" };
     rsx! {
         table { class: if show_game { "report-turns one-list" } else { "report-turns" },
@@ -905,7 +947,11 @@ fn TurnTable(
                             tr {
                                 key: "{key}",
                                 id: turn_row_id(game.index, turn.event),
-                                class: if is_open { "report-turn open" } else { "report-turn" },
+                                class: format!(
+                                    "report-turn{}{}",
+                                    if is_open { " open" } else { "" },
+                                    if pointed == Some((game.index, turn.event)) { " graph-hover" } else { "" },
+                                ),
                                 onclick: {
                                     let mut toggle = toggle.clone();
                                     move |_| toggle()
@@ -969,14 +1015,15 @@ fn TurnTable(
 /// A turn opened: the board before it with the play made, or the play
 /// chosen in the list; the play made and the best side by side with what
 /// was lost; and the plays the analysis kept.
-#[component]
-fn TurnDetail(
-    turn: ReportTurn,
-    run: RunId,
-    game: GameRef,
+/// The game of `game`, for its boards and its win % graph: from its tab,
+/// else read once into `records` (from its tab's GCG, else its file); and
+/// whether reading it failed.
+fn use_game_record(
+    state: &AppState,
+    game: &GameRef,
     records: Signal<HashMap<usize, GameRecord>>,
-) -> Element {
-    let state = use_context::<AppState>();
+) -> (Option<GameRecord>, bool) {
+    let state = *state;
     let index = game.index;
     // Its tab, unless that was closed.
     let tab = game.tab.filter(|tab| {
@@ -987,7 +1034,7 @@ fn TurnDetail(
     let cached = records.read().get(&index).cloned();
     let record = held.or(cached);
     // A game restored but not shown yet, or whose tab was closed, is read
-    // once for its boards: from its tab, else from its file.
+    // once: from its tab, else from its file.
     let needs = record
         .is_none()
         .then(|| (source, game.path.clone(), game.lexicon.clone()));
@@ -1007,6 +1054,74 @@ fn TurnDetail(
         }
     });
     let failed = matches!(*load.read(), Some(None));
+    (record, failed)
+}
+
+/// A game's win % graph, under its turns: from the game read, else from
+/// the report's turns alone. Pointing at a turn of the player's lights its
+/// row up; clicking one opens it.
+#[component]
+fn ReportGraph(
+    game: GameRef,
+    all_turns: Vec<ReportTurn>,
+    own: Vec<ReportTurn>,
+    players: [String; 2],
+    records: Signal<HashMap<usize, GameRecord>>,
+    open: Signal<HashSet<String>>,
+    mistakes_only: Signal<bool>,
+    hovered: Signal<Option<(usize, usize)>>,
+) -> Element {
+    let state = use_context::<AppState>();
+    let (record, _) = use_game_record(&state, &game, records);
+    let turns = match record.as_ref() {
+        Some(record) => crate::win_graph::record_turns(
+            record,
+            |at| {
+                all_turns
+                    .iter()
+                    .find(|turn| turn.event == at)
+                    .map(crate::win_graph::TurnWin::of_report)
+            },
+            None,
+            None,
+        ),
+        None => crate::win_graph::report_turns(&all_turns),
+    };
+    if turns.is_empty() {
+        return rsx! {};
+    }
+    let index = game.index;
+    let mut hovered = hovered;
+    rsx! {
+        crate::win_graph::WinGraph {
+            turns,
+            names: players,
+            report: true,
+            onhover: move |event: Option<usize>| hovered.set(event.map(|at| (index, at))),
+            onpick: move |at: usize| {
+                if let Some(turn) = own.iter().find(|turn| turn.event == at) {
+                    show_turn(open, mistakes_only, index, turn);
+                }
+            },
+        }
+    }
+}
+
+#[component]
+fn TurnDetail(
+    turn: ReportTurn,
+    run: RunId,
+    game: GameRef,
+    records: Signal<HashMap<usize, GameRecord>>,
+) -> Element {
+    let state = use_context::<AppState>();
+    let index = game.index;
+    // Its tab, unless that was closed.
+    let tab = game.tab.filter(|tab| {
+        let tabs = state.game_tabs.read();
+        tabs.live == *tab || tabs.get(*tab).is_some()
+    });
+    let (record, failed) = use_game_record(&state, &game, records);
     // The play chosen in the list, by its place there: the board shows it
     // in place of the play made, and its plies are open.
     let mut chosen = use_signal(|| None::<usize>);

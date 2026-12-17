@@ -377,14 +377,14 @@ impl AppState {
         let Some(record) = self.record.peek().clone() else {
             return;
         };
-        let events = record.events();
+        // Both players' turns, for the game's win % graph; the totals and
+        // the lists are the player's alone, the one analyzed.
         let turns: Vec<usize> = (0..record.event_count())
             .filter(|at| record.analyzed_move(*at).is_some())
-            .filter(|at| events.get(*at).is_some_and(|event| event.player == seat))
             .collect();
         let analyzed = [seat == 0, seat == 1];
         let built = self.game_report(&record, &turns, analyzed);
-        let report = if built.turns.is_empty() {
+        let report = if !built.turns.iter().any(|turn| turn.player == seat) {
             let path = self.saved_path.peek().clone();
             match read_report(path.as_deref(), &record.gcg) {
                 Some(report) => report,

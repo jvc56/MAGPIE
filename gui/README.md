@@ -220,6 +220,24 @@ bingo, with none played); pointing at a row
 says what it is. Under each player's column, the Full analysis row's Open › opens that
 player's report on the game in a Summary tab of its own (below).
 
+Under that table, the win % graph tracks the first player's win % after
+each turn, from 100% (their name at the top) to 0% (the second player's
+name at the bottom), with a dashed line at 50% and the area between the
+line and 50% shaded in the colour of whoever leads. The line starts at the
+first turn's win % (the first turn analyzed, when it wasn't), joins across
+a turn not analyzed (an endgame's, or the other player's when only one was
+analyzed), and in a game over ends at its result. A mistake has a dot in its grade's colour, and a hollow dot
+marks the best play's win % where it differs. Pointing at a turn lights
+its history cell up and says on the graph's Win % line its number, the
+move and the win % (the first player's, with their colour's dot after the
+second player's move), with its grade for a mistake; a click (or the arrow
+keys and Enter, with the graph focused) goes to the turn. With spoilers
+hidden, it stops at the turn shown. The Hide at the right of its Win %
+heading hides it, leaving the heading with Show, which shows it again;
+Settings ▸ Analysis ▸ Win % graph under the history's summary (on) does
+the same. A report's graph is shown or hidden apart from it, in its own
+place or by Settings ▸ Analysis ▸ Win % graph in reports (on).
+
 Analyze game also writes a report of its analysis: one JSON file per game,
 `game.analysis.json` beside `game.gcg` (a game never saved goes to the
 app's data folder instead), with each turn analyzed (its rack, kind,
@@ -276,7 +294,13 @@ opponent, turns, mistake index, W% and Eq lost in all and per turn, and
 bingos missed; a click on any column's heading sorts by it, and a second
 click reverses it. A click on a game opens it to its turns, each
 with its bag, rack, play, best play (blank when the play was the best),
-grade and what it lost, its columns sortable too; a turn clicked opens to
+grade and what it lost, its columns sortable too, and under them the
+game's win % graph, as the history has it, taller, both players' turns
+(read from the game, or from the report alone while it can't be): pointing
+at a turn says beside it whose move it was, the move and its score, the
+win % and the grade, and lights its row up, and a click opens a turn of
+the player's; its Hide and Show hide and show the graph in every report;
+a turn clicked opens to
 the board before it with the play made in amber, what was lost, and the
 analysis's best 10 plays (and the one made): their score (0 for an
 exchange or a pass), win % to a hundredth and equity, each

@@ -1435,6 +1435,18 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             checked: current.analysis_sized,
             onchange: move |on| settings.write().analysis_sized = on,
         }
+        CheckSetting {
+            label: "Win % graph under the history's summary",
+            title: "The first player's win % after each turn, under the history's analysis summary; hidden, the graph's heading has Show",
+            checked: current.win_graph_history,
+            onchange: move |on| settings.write().win_graph_history = on,
+        }
+        CheckSetting {
+            label: "Win % graph in reports",
+            title: "The first player's win % after each turn, under a game's turns in an analysis report; hidden, the graph's heading has Show",
+            checked: current.win_graph_report,
+            onchange: move |on| settings.write().win_graph_report = on,
+        }
         h4 { class: "settings-subhead", "Playing against MAGPIE" }
         {magpie_search_settings(settings, current)}
     }

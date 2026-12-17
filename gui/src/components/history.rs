@@ -14,6 +14,8 @@ pub fn HistoryPanel() -> Element {
     let settings = state.settings;
     let record = state.record.read().clone();
     let cursor = *state.cursor.read();
+    // The turn the win % graph points at, under the analysis summary.
+    let graph_hover = *state.win_graph_hover.read();
     let Some(record) = record else {
         return rsx! { div { class: "empty", "No game." } };
     };
@@ -274,7 +276,11 @@ pub fn HistoryPanel() -> Element {
                                         rsx! {
                                             td {
                                                 key: "{seat}",
-                                                class: if current { "move-cell selected" } else { "move-cell" },
+                                                class: format!(
+                                                    "move-cell{}{}",
+                                                    if current { " selected" } else { "" },
+                                                    if graph_hover == Some(index) { " graph-hover" } else { "" },
+                                                ),
                                                 tabindex: "0",
                                                 "aria-current": if current { "step" } else { "false" },
                                                 // The rack, when it has no line of its own.
