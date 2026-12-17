@@ -19,8 +19,8 @@ pub fn manifest() -> &'static DataManifest {
 
 /// The current edition of each language's list, in the order lists show
 /// them (D53); every other lexicon is under "Older lexica".
-pub const CURRENT_LEXICA: [&str; 7] = [
-    "CSW24", "NWL23", "FRA20", "DISC2", "RD29", "DSW25", "OSPS49",
+pub const CURRENT_LEXICA: [&str; 8] = [
+    "CSW24", "NWL23", "WOW24", "FRA20", "DISC2", "RD29", "DSW25", "OSPS49",
 ];
 
 /// `names` as lists show them (D53): the current editions in their order,
@@ -51,6 +51,9 @@ pub fn description(name: &str, distribution: &str) -> String {
     }
     if let Some(year) = year("TWL") {
         return format!("Tournament Word List {year}");
+    }
+    if let Some(year) = year("WOW") {
+        return format!("WGPO Official Words {year}");
     }
     let mut language = distribution.to_string();
     if let Some(first) = language.get_mut(0..1) {
@@ -625,6 +628,13 @@ mod tests {
         ]);
         assert_eq!(current, ["CSW24", "NWL23", "RD29", "OSPS49"]);
         assert_eq!(older, ["CSW07", "CSW21", "TWL06"]);
+    }
+
+    #[test]
+    fn known_lists_are_described_by_name() {
+        assert_eq!(description("WOW24", "english"), "WGPO Official Words 2024");
+        assert_eq!(description("NWL23", "english"), "NASPA Word List 2023");
+        assert_eq!(description("FRA20", "french"), "French");
     }
 
     #[test]

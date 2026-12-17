@@ -74,7 +74,9 @@ fn file_name(lexicon: &str) -> String {
 
 /// Reads a TSV of `WORD<tab>definition` lines: a word is upper-cased, and a
 /// line without a tab, or with nothing before or after it, is left out, as
-/// are `#` lines. A later line for a word replaces an earlier one.
+/// are `#` lines. A later line for a word replaces an earlier one. Lexical
+/// symbols after a word (ZAX#, QI$, ABOx) aren't part of it: a word in
+/// capitals ends at its last capital, which leaves out a lower-case x.
 pub fn parse(text: &str) -> HashMap<String, String> {
     let mut table = HashMap::new();
     for line in text.trim_start_matches('\u{feff}').lines() {
@@ -84,11 +86,13 @@ pub fn parse(text: &str) -> HashMap<String, String> {
         let Some((word, definition)) = line.split_once('\t') else {
             continue;
         };
-        // Lexicon symbols after a word (ZAX#, QI$) aren't part of it.
-        let word = word
-            .trim()
-            .trim_end_matches(|symbol: char| !symbol.is_alphanumeric())
-            .to_uppercase();
+        let word = word.trim();
+        let word = if word.chars().any(char::is_uppercase) {
+            word.trim_end_matches(|symbol: char| !symbol.is_uppercase())
+        } else {
+            word.trim_end_matches(|symbol: char| !symbol.is_alphanumeric())
+        }
+        .to_uppercase();
         let definition = definition.trim();
         if word.is_empty() || definition.is_empty() {
             continue;
@@ -135,97 +139,67 @@ pub fn import(lexicon: &str, text: &str) -> Result<usize, String> {
     Ok(count)
 }
 
-/// CSW's crowdsourced definitions (github.com/jvc56/CrowdsourcedDefs):
-/// each edition is a folder of `editions/`, holding a TSV of every word
-/// with its definition, as `import` takes. Other lexica's definitions are
-/// imported from a file.
-const CROWDSOURCED_TREE: &str =
-    "https://api.github.com/repos/jvc56/CrowdsourcedDefs/git/trees/main?recursive=1";
-const CROWDSOURCED_FILES: &str = "https://raw.githubusercontent.com/jvc56/CrowdsourcedDefs/main/";
+/// MAGPIE-DATA's definitions: `defs/<LEXICON>.tsv` holds a line for each
+/// of a lexicon's words, the word and its lexical symbols, a tab, and its
+/// definition, as `import` takes. From main, so a correction reaches the
+/// app without a release.
+const DEFINITIONS_FILES: &str = "https://raw.githubusercontent.com/jvc56/MAGPIE-DATA/main/defs/";
 
-/// Whether a lexicon's definitions download from the crowdsourced ones:
-/// Collins Scrabble Words, on desktop (the web's storage can't hold them).
+/// The lexica with definitions in MAGPIE-DATA, and each file's size in MB.
+const DEFINED_LEXICA: [(&str, u32); 3] = [("CSW24", 18), ("NWL23", 11), ("WOW24", 10)];
+
+/// The lexicon whose definitions file `lexicon` downloads: its own, else,
+/// for an older edition of a list with one, the current edition's (CSW24
+/// for CSW21, NWL23 for NWL20 or TWL06), whose words are mostly its.
+pub fn definitions_source(lexicon: &str) -> Option<&'static str> {
+    let upper = lexicon.to_uppercase();
+    if let Some((own, _)) = DEFINED_LEXICA.iter().find(|(name, _)| *name == upper) {
+        return Some(own);
+    }
+    if upper.starts_with("CSW") {
+        Some("CSW24")
+    } else if upper.starts_with("NWL") || upper.starts_with("TWL") {
+        Some("NWL23")
+    } else {
+        None
+    }
+}
+
+/// Whether a lexicon's definitions download from MAGPIE-DATA, on desktop
+/// (the web's storage can't hold them).
 pub fn downloads_definitions(lexicon: &str) -> bool {
-    !crate::platform::WEB && lexicon.to_uppercase().starts_with("CSW")
+    !crate::platform::WEB && definitions_source(lexicon).is_some()
 }
 
-/// An edition's number, as its folder names it ("1.1"), for ordering.
-fn edition_number(name: &str) -> Option<Vec<u32>> {
-    name.split('.').map(|part| part.parse().ok()).collect()
+/// About how big the definitions `lexicon` downloads are, as the Lexicons
+/// window says it: "about 18 MB".
+pub fn download_size(lexicon: &str) -> String {
+    let megabytes = definitions_source(lexicon)
+        .and_then(|source| DEFINED_LEXICA.iter().find(|(name, _)| *name == source))
+        .map_or(0, |(_, megabytes)| *megabytes);
+    format!("about {megabytes} MB")
 }
 
-/// The TSV to download for `lexicon` among the repository's paths: the
-/// latest edition's file named for the lexicon (csw24.tsv for CSW24), else
-/// the latest edition's TSV. With its edition.
-fn latest_definitions(paths: &[String], lexicon: &str) -> Option<(String, String)> {
-    let own = format!("{}.tsv", lexicon.to_lowercase());
-    let mut found: Vec<(Vec<u32>, bool, String, String)> = paths
-        .iter()
-        .filter_map(|path| {
-            let mut parts = path.split('/');
-            let (Some("editions"), Some(edition), Some(file), None) =
-                (parts.next(), parts.next(), parts.next(), parts.next())
-            else {
-                return None;
-            };
-            if !file.to_lowercase().ends_with(".tsv") {
-                return None;
-            }
-            let number = edition_number(edition)?;
-            Some((
-                number,
-                file.to_lowercase() == own,
-                edition.to_string(),
-                path.clone(),
-            ))
-        })
-        .collect();
-    // Named for the lexicon first, then the latest edition.
-    found.sort();
-    let named = found.iter().rev().find(|(_, named, ..)| *named);
-    named
-        .or_else(|| found.last())
-        .map(|(_, _, edition, path)| (edition.clone(), path.clone()))
-}
-
-/// The latest crowdsourced definitions for a CSW lexicon, as a TSV, and
-/// their edition.
-async fn fetch_definitions(lexicon: &str) -> Result<(String, String), String> {
-    let tree = crate::platform::installer::fetch_text(
-        CROWDSOURCED_TREE.to_string(),
-        "application/vnd.github+json",
-        None,
-    )
-    .await
-    .map_err(|error| format!("Couldn't list the crowdsourced definitions: {error}"))?;
-    let tree: serde_json::Value = serde_json::from_str(&tree).map_err(|error| error.to_string())?;
-    let paths: Vec<String> = tree["tree"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(|entry| entry["path"].as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    let (edition, path) = latest_definitions(&paths, lexicon)
-        .ok_or("The crowdsourced definitions have no TSV to download")?;
+/// The definitions `lexicon` downloads, as a TSV, and whose they are.
+async fn fetch_definitions(lexicon: &str) -> Result<(String, &'static str), String> {
+    let source = definitions_source(lexicon)
+        .ok_or_else(|| format!("MAGPIE-DATA has no definitions for {lexicon}"))?;
     let text = crate::platform::installer::fetch_text(
-        format!("{CROWDSOURCED_FILES}{path}"),
+        format!("{DEFINITIONS_FILES}{source}.tsv"),
         "text/plain",
         None,
     )
     .await
-    .map_err(|error| format!("Couldn't download the crowdsourced definitions: {error}"))?;
-    Ok((text, edition))
+    .map_err(|error| format!("Couldn't download the definitions: {error}"))?;
+    Ok((text, source))
 }
 
-/// Downloads the latest crowdsourced definitions for a CSW lexicon and
-/// keeps them as its definitions: the number of words, and the edition.
-pub async fn download_definitions(lexicon: String) -> Result<(usize, String), String> {
-    let (text, edition) = fetch_definitions(&lexicon).await?;
+/// Downloads a lexicon's definitions from MAGPIE-DATA and keeps them as its
+/// definitions: the number of words, and the lexicon they're of.
+pub async fn download_definitions(lexicon: String) -> Result<(usize, &'static str), String> {
+    let (text, source) = fetch_definitions(&lexicon).await?;
     let count = import(&lexicon, &text)?;
-    Ok((count, edition))
+    Ok((count, source))
 }
 
 /// The size of a lexicon's definitions as kept: 0 for none.
@@ -359,7 +333,7 @@ impl AppState {
         true
     }
 
-    /// Downloads a CSW lexicon's crowdsourced definitions, one lexicon at
+    /// Downloads a lexicon's definitions from MAGPIE-DATA, one lexicon at
     /// a time, saying how it went.
     pub fn download_definitions(mut self, lexicon: String) {
         if self.definitions_download.peek().is_some() {
@@ -368,18 +342,23 @@ impl AppState {
         self.definitions_download.set(Some(lexicon.clone()));
         spawn_forever(async move {
             match download_definitions(lexicon.clone()).await {
-                Ok((count, edition)) => self.note(format!(
-                    "Downloaded {lexicon}'s definitions: {count} words, from the crowdsourced definitions' edition {edition}."
+                Ok((count, source)) if source.eq_ignore_ascii_case(&lexicon) => self.note(format!(
+                    "Downloaded {lexicon}'s definitions: {count} words."
                 )),
-                Err(error) => self.report(format!("Couldn't download {lexicon}'s definitions: {error}")),
+                Ok((count, source)) => self.note(format!(
+                    "Downloaded {source}'s definitions for {lexicon}: {count} words."
+                )),
+                Err(error) => self.report(format!(
+                    "Couldn't download {lexicon}'s definitions: {error}"
+                )),
             }
             self.definitions_download.set(None);
         });
     }
 
-    /// Gets the crowdsourced definitions of the current CSW edition (an
-    /// older one's are a click away) if it hasn't had them yet, so CSW
-    /// comes with definitions:
+    /// Gets the definitions of each current lexicon MAGPIE-DATA has them
+    /// for (CSW24, NWL23 and WOW24; an older edition's are a click away) if
+    /// it hasn't had them yet, so these lexica come with definitions:
     /// once each, so definitions deleted stay deleted (the Lexicons window
     /// offers them again, or a file of one's own). Quietly; a download that
     /// fails is tried again at the next start.
@@ -514,47 +493,35 @@ pub fn DefinitionsPopover(shown: ShownDefinitions, flip: bool, low: bool) -> Ele
 mod tests {
     use super::*;
 
-    /// Downloads the real file (about 18 MB): run by hand, with --ignored.
+    /// Downloads the real files (about 39 MB): run by hand, with --ignored.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     #[ignore]
-    fn the_crowdsourced_definitions_download() {
-        let (text, edition) =
-            futures::executor::block_on(fetch_definitions("CSW24")).expect("downloaded");
-        let table = parse(&text);
-        assert!(table.len() > 250_000, "{} words", table.len());
-        assert!(table.contains_key("QI") && table.contains_key("AA"));
-        assert!(edition_number(&edition).is_some());
+    fn magpie_datas_definitions_download() {
+        for (lexicon, words) in [("CSW24", 280_887), ("NWL23", 196_601), ("WOW24", 195_383)] {
+            let (text, source) =
+                futures::executor::block_on(fetch_definitions(lexicon)).expect("downloaded");
+            assert_eq!(source, lexicon);
+            let table = parse(&text);
+            assert_eq!(table.len(), words, "{lexicon}");
+            assert!(table.contains_key("QI") && table.contains_key("AA"));
+        }
     }
 
     #[test]
-    fn the_latest_edition_named_for_the_lexicon_is_downloaded() {
-        let paths: Vec<String> = [
-            "README.md",
-            "editions",
-            "editions/1",
-            "editions/1/CSW24.zip",
-            "editions/1/csw24.tsv",
-            "editions/1.1/csw24.tsv",
-            "editions/2/CSW24defs.csv",
-            "editions/2/csw24.tsv",
-            "editions/10/csw27.tsv",
-        ]
-        .map(str::to_string)
-        .to_vec();
-        assert_eq!(
-            latest_definitions(&paths, "CSW24"),
-            Some(("2".to_string(), "editions/2/csw24.tsv".to_string()))
-        );
-        // No file of its own: the latest edition's.
-        assert_eq!(
-            latest_definitions(&paths, "CSW21"),
-            Some(("10".to_string(), "editions/10/csw27.tsv".to_string()))
-        );
-        assert_eq!(latest_definitions(&paths[..4], "CSW24"), None);
-        assert!(downloads_definitions("CSW24") != crate::platform::WEB);
-        assert!(!downloads_definitions("NWL23"));
+    fn a_lexicon_downloads_its_own_definitions_or_its_current_editions() {
+        assert_eq!(definitions_source("CSW24"), Some("CSW24"));
+        assert_eq!(definitions_source("nwl23"), Some("NWL23"));
+        assert_eq!(definitions_source("WOW24"), Some("WOW24"));
+        assert_eq!(definitions_source("CSW21"), Some("CSW24"));
+        assert_eq!(definitions_source("TWL06"), Some("NWL23"));
+        assert_eq!(definitions_source("FRA20"), None);
+        assert_eq!(download_size("CSW21"), "about 18 MB");
+        assert_eq!(download_size("WOW24"), "about 10 MB");
+        assert!(downloads_definitions("NWL23") != crate::platform::WEB);
+        assert!(!downloads_definitions("RD29"));
     }
+
     use magpie_client::types::Tile;
 
     #[test]
@@ -563,6 +530,14 @@ mod tests {
         assert_eq!(table.len(), 2);
         assert_eq!(table["QI"], "vital force");
         assert_eq!(table["ZAX"], "a tool for cutting slates");
+    }
+
+    #[test]
+    fn a_words_lexical_symbols_are_left_out() {
+        let table = parse("ABOx\tan offensive word [n ABOS]\nABOUNDINGLY$x\tin an abounding manner [adv]\nAARTI#+\tan Indian ceremony\n");
+        let mut words: Vec<&str> = table.keys().map(String::as_str).collect();
+        words.sort();
+        assert_eq!(words, ["AARTI", "ABO", "ABOUNDINGLY"]);
     }
 
     #[test]

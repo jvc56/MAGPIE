@@ -32,7 +32,7 @@ OPTIONAL_TABLES = ["{lexicon}.pat", "{lexicon}_inftemp.csv", "{lexicon}_pegadjus
 # The engine's lexicon-name prefixes and their letter distributions
 # (ld_get_default_name_from_lexicon_name in src/ent/letter_distribution.h).
 DISTRIBUTION_PREFIXES = [
-    ("english", ["CSW", "NWL", "OSPD", "OSW", "TWL", "America", "CEL"]),
+    ("english", ["CSW", "NWL", "OSPD", "OSW", "TWL", "WOW", "America", "CEL"]),
     ("german", ["RD"]),
     ("norwegian", ["NSF"]),
     ("catalan", ["DISC"]),

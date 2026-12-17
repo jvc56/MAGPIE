@@ -67,23 +67,23 @@ typedef struct DataFetchChunk {
 // data-<version>.tgz.* at that commit).
 static const DataFetchChunk data_fetch_chunks[] = {
     {"aa", 41943040,
-     "2e38a2e8ca09d2a49738bbcc85f6a274d5b2dd5f540421a37f4fd40ef6fab7c1"},
+     "b816327f90ba6c3b1cbf8d914a8badeddd8db5e1c9bc0a0cc5bcd4cee17169c0"},
     {"ab", 41943040,
-     "9c88e6e6c0618fa0f1cc4e9f3bd7fdcda14acd6593778f972f780effda127588"},
+     "1c86eed162ba4928667747db2eb9aec80d4646d9782bacb080e3d09b48ea8db6"},
     {"ac", 41943040,
-     "44367939360d7430e0befb05a45b73b5eade2e97451dd17cf266f47713bdf016"},
+     "211bf9404e753c05644cce5b9cc79ff7327fc247a4f18ee204a02ccad460e908"},
     {"ad", 41943040,
-     "9fd7672122256b128b5cb5a2a5d443b76f39fa7482b13072384c39b9dba9257d"},
+     "20d6df47580ab4c7c6b01eb30983ea864f690b833da077c4e4f1cfbcc71f28e5"},
     {"ae", 41943040,
-     "8a03196980dad88f2ba8de086ef32c62bb70b8c2d3df60a7e277bafae25fd599"},
+     "4862e3a3c9e981e7605708592bbbfceab437b9bcf0483ebea8999db90c363b3a"},
     {"af", 41943040,
-     "7634a588bf1f878274a32405fa00dfdc0146782f5d4f22fc940dab14d9d9a86b"},
+     "abf273d089eb0f8ae29d20a0dfb57b7aa76e21bc804bdf22d03c926c0caedcc6"},
     {"ag", 41943040,
-     "38e4ddaebad2a881a1835d8501cdbd6daaa55adccd5c0b783199cc83f87a4061"},
+     "d1675adc1c9ad277f7397a8fc401feb8d25d6a6a1719187912ea98ba574cf521"},
     {"ah", 41943040,
-     "20dd7187d6ae706e124c6e13b5383466eb35f7979823345c41096fa27fabcb7b"},
-    {"ai", 5876111,
-     "6d080e2bf1d3114d00c0beebf36786c621ee26eca5e2097116c650076dab8efc"},
+     "434995e58ec5dab704942cc05748578c04d072b53ee251c96df116fee2aaaf31"},
+    {"ai", 9118686,
+     "59c99efc219f7e414f808883d39c29c33ac7d71f30ed200ba445e81d0fd7fa10"},
 };
 
 typedef struct DataFetchBook {

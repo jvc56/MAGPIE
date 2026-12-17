@@ -59,7 +59,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-37
+          key: downloaded-data-files-38
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -112,7 +112,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-37
+          key: downloaded-data-files-38
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -195,7 +195,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: windows-data
-          key: windows-data-files-37
+          key: windows-data-files-38
           enableCrossOsArchive: true
           fail-on-cache-miss: true
 
@@ -288,7 +288,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-37
+          key: downloaded-data-files-38
 
       - name: Download data files
         if: steps.cache-datafiles.outputs.cache-hit != 'true'

@@ -1,7 +1,7 @@
 {
  "version": 1,
- "commit": "3b1623500183f37d7b2374a8532ea3c93ae915cf",
- "baseUrl": "https://raw.githubusercontent.com/jvc56/MAGPIE-DATA/3b1623500183f37d7b2374a8532ea3c93ae915cf/data",
+ "commit": "ecf85bfb6a16f47a26c4d3a87144242107cb0cf5",
+ "baseUrl": "https://raw.githubusercontent.com/jvc56/MAGPIE-DATA/ecf85bfb6a16f47a26c4d3a87144242107cb0cf5/data",
  "common": [
   {
    "path": "layouts/standard15.txt",
@@ -790,6 +790,42 @@
      "source": "strategy/TWL98_pegadjust.csv",
      "sha256": "f08f27514ea51880c2ae9c72cc1b51327e0e7bc657735d5c43d15358dc3925cb",
      "bytes": 293
+    }
+   ]
+  },
+  {
+   "name": "WOW24",
+   "distribution": "english",
+   "files": [
+    {
+     "path": "lexica/WOW24.kwg",
+     "source": "lexica/WOW24.kwg",
+     "sha256": "22bf8027a63bef05364544a11760d492d5bad99b727ec42c43214a94b0364e51",
+     "bytes": 3612656
+    },
+    {
+     "path": "lexica/WOW24.klv2",
+     "source": "lexica/NWL23.klv2",
+     "sha256": "8ff8db0d2eacf3482041e6dd51957bdc0ccc777184f91ea29d868c253c45fa03",
+     "bytes": 3667340
+    },
+    {
+     "path": "strategy/WOW24.pat",
+     "source": "strategy/NWL23.pat",
+     "sha256": "d5e29503741b19441ec0cbbd87a6093da665d983b674132a801d92185555d14e",
+     "bytes": 3557
+    },
+    {
+     "path": "strategy/WOW24_inftemp.csv",
+     "source": "strategy/NWL23_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/WOW24_pegadjust.csv",
+     "source": "strategy/NWL23_pegadjust.csv",
+     "sha256": "d44b2dc5a035c81d809534dde9860556e76931a3f034d7b91700480699057cdc",
+     "bytes": 292
     }
    ]
   }

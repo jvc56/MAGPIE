@@ -205,7 +205,7 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                     if row.has_definitions {
                         span { class: "lexicon-badge ok", title: "Has definitions: click a played tile to see them", "✓ Defs" }
                     } else if state.definitions_download.read().as_deref() == Some(row.name.as_str()) {
-                        span { class: "lexicon-badge running pulse", title: "Downloading the crowdsourced definitions", "Defs…" }
+                        span { class: "lexicon-badge running pulse", title: "Downloading the definitions", "Defs…" }
                     } else if crate::definitions::downloads_definitions(&row.name) {
                         DefinitionsChoice { lexicon: name.clone(), definitions_revision }
                     } else if web {
@@ -251,6 +251,20 @@ fn import_definitions_file(
     });
 }
 
+/// What + Defs ▸ Download the definitions downloads: the lexicon's own, or
+/// its current edition's.
+fn definitions_title(lexicon: &str) -> String {
+    match crate::definitions::definitions_source(lexicon) {
+        Some(source) if source.eq_ignore_ascii_case(lexicon) => {
+            format!("{source}'s definitions, from MAGPIE-DATA (github.com/jvc56/MAGPIE-DATA)")
+        }
+        Some(source) => format!(
+            "{source}'s definitions, from MAGPIE-DATA (github.com/jvc56/MAGPIE-DATA): {lexicon}'s words that {source} has"
+        ),
+        None => String::new(),
+    }
+}
+
 /// Places the definitions choice under its button, as PLACE_MENU does.
 const PLACE_DEFINITIONS_MENU: &str = r#"
 const menu = document.getElementById('definitions-menu');
@@ -269,9 +283,10 @@ if (menu && button) {
 }
 "#;
 
-/// A CSW lexicon without definitions (they came by themselves, so these
-/// were deleted, or couldn't be downloaded): + Defs offers the crowdsourced
-/// definitions' latest edition, or a file of one's own.
+/// A lexicon without definitions that MAGPIE-DATA has some for (they came
+/// by themselves, so these were deleted, or couldn't be downloaded, or the
+/// lexicon is an older edition): + Defs offers MAGPIE-DATA's, or a file of
+/// one's own.
 #[component]
 fn DefinitionsChoice(lexicon: String, definitions_revision: Signal<u32>) -> Element {
     let state = use_context::<AppState>();
@@ -281,7 +296,7 @@ fn DefinitionsChoice(lexicon: String, definitions_revision: Signal<u32>) -> Elem
         span { class: "definitions-choice",
             button {
                 class: "lexicon-badge get definitions-choice-button",
-                title: "Definitions: download the crowdsourced ones, or use a file of your own. Clicking a played tile then shows the definitions of the words through it.",
+                title: "Definitions: download MAGPIE's, or use a file of your own. Clicking a played tile then shows the definitions of the words through it.",
                 "aria-haspopup": "menu",
                 "aria-expanded": *open.read(),
                 onclick: move |_| {
@@ -311,7 +326,7 @@ fn DefinitionsChoice(lexicon: String, definitions_revision: Signal<u32>) -> Elem
                         class: "lexicon-menu-item",
                         role: "menuitem",
                         disabled: busy,
-                        title: "The latest edition of the crowdsourced CSW definitions (github.com/jvc56/CrowdsourcedDefs)",
+                        title: "{definitions_title(&lexicon)}",
                         onclick: {
                             let lexicon = lexicon.clone();
                             move |_| {
@@ -319,8 +334,8 @@ fn DefinitionsChoice(lexicon: String, definitions_revision: Signal<u32>) -> Elem
                                 open.set(false);
                             }
                         },
-                        span { "Download the crowdsourced definitions" }
-                        span { class: "muted", "about 18 MB" }
+                        span { "Download the definitions" }
+                        span { class: "muted", "{crate::definitions::download_size(&lexicon)}" }
                     }
                     button {
                         class: "lexicon-menu-item",
@@ -527,14 +542,14 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                                     span { "Delete definitions" }
                                     span { class: "muted", "frees {size_text(bytes)}" }
                                 }
-                                // CSW's crowdsourced definitions gain editions:
-                                // the latest replaces these.
+                                // MAGPIE-DATA's definitions get corrections:
+                                // the latest replace these.
                                 if crate::definitions::downloads_definitions(&name) {
                                     button {
                                         class: "lexicon-menu-item",
                                         role: "menuitem",
                                         disabled: state.definitions_download.read().is_some(),
-                                        title: "Download the latest edition of the crowdsourced CSW definitions, in place of these",
+                                        title: "Download the latest of MAGPIE's definitions, in place of these",
                                         onclick: {
                                             let name = name.clone();
                                             move |_| {
@@ -543,7 +558,7 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                                             }
                                         },
                                         span { "Download the latest definitions" }
-                                        span { class: "muted", "about 18 MB" }
+                                        span { class: "muted", "{crate::definitions::download_size(&name)}" }
                                     }
                                 }
                                 button {

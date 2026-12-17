@@ -758,15 +758,16 @@ deleted until built again. Import a word list… builds a lexicon from a text fi
 word a line (anything after a line's first word is left out): it is given
 a name, a language, and the lexicon of that language whose leaves it plays
 with, and then has a row like any lexicon's, to build its word map and
-rack info table. On desktop the current CSW edition comes with
-definitions: the latest edition of the crowdsourced CSW definitions
-(github.com/jvc56/CrowdsourcedDefs, about 18 MB) downloads by itself, once,
-when MAGPIE first finds the lexicon (tried again at the next start if it
-couldn't). Deleted, they stay deleted, and a CSW lexicon without definitions
-has + Defs, which offers to download the crowdsourced ones or use a file of
-your own; the row's ⋯ has Download the latest definitions to take a newer
-edition, and Use your own definitions file…. For any other
-lexicon the Defs badge imports a TSV of a word and its
+rack info table. On desktop CSW24, NWL23 and WOW24 come with
+definitions: MAGPIE-DATA's (its defs folder, github.com/jvc56/MAGPIE-DATA;
+about 18, 11 and 10 MB) download by themselves, once, when MAGPIE first
+finds the lexicon (tried again at the next start if it couldn't). An older
+CSW edition takes CSW24's, and an older NWL or a TWL takes NWL23's, from
++ Defs. Deleted, they stay deleted, and such a lexicon without definitions
+has + Defs, which offers to download them or use a file of your own; the
+row's ⋯ has Download the latest definitions to take corrections, and Use
+your own definitions file…. A word's lexical symbols in a file (ZAX#,
+ABOx) aren't part of it. For any other lexicon the Defs badge imports a TSV of a word and its
 definition a line, a tab between them, as a lexicon's definitions; then
 clicking a played tile outlines the words through it, across and down, and
 shows their definitions in a popover at that square, once the game is

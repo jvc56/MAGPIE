@@ -704,7 +704,7 @@ pub struct Settings {
     /// When clicking a played tile shows the definitions of the words
     /// through it, for a lexicon with definitions (definitions.rs).
     pub show_definitions: crate::definitions::ShowDefinitions,
-    /// The CSW lexica whose crowdsourced definitions came by themselves
+    /// The lexica whose MAGPIE-DATA definitions came by themselves
     /// (definitions.rs): deleting them doesn't bring them back, and the
     /// Lexicons window offers them, or a file of one's own.
     pub definitions_fetched: Vec<String>,

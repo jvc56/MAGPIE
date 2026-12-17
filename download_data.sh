@@ -13,7 +13,7 @@ TESTDATA_VERSION="20260101"
 # src/impl/data_fetch.h, which CI checks it matches. MAGPIE-DATA rebuilds a
 # data version in place, so a commit, unlike its main branch, always gives the
 # data this MAGPIE was pinned to.
-DATA_COMMIT="3b1623500183f37d7b2374a8532ea3c93ae915cf"
+DATA_COMMIT="ecf85bfb6a16f47a26c4d3a87144242107cb0cf5"
 
 # GitHub repository details
 REPO_OWNER="jvc56"
