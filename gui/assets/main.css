@@ -1480,12 +1480,14 @@ table.report-plays tr.chosen:not(.played) td {
 }
 
 /* A panel without a header is carried by the grip in its corner, which
-   shows fully while the pointer is over the panel. */
+   shows fully while the pointer is over the panel. It sits over the sticky
+   table headings (th, z-index 2) that reach the corner, as the history's
+   do, which would otherwise take its press. */
 .corner-grip {
   position: absolute;
   top: 3px;
   right: 5px;
-  z-index: 2;
+  z-index: 3;
   padding: 2px 3px;
   opacity: 0.35;
 }
