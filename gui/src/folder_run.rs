@@ -1,6 +1,6 @@
 //! MAGPIEdx ▸ Analyze…: Analyze game over GCG files dropped or chosen, or every
 //! GCG of a folder, a game at a time (D1). Each game gets a tab, several
-//! grouped under the run's Summary tab (D2); the players analyzed are both, or one asked for by name (D3);
+//! grouped under the run's Summary tab (D2); the players analyzed are both, or those asked for by name (D3);
 //! each game's report goes beside its GCG (D4), and a game whose report was
 //! made with the same settings is not analyzed again (D5), which is also
 //! how a stopped run resumes. The Summary tab (components/summary.rs) shows
@@ -50,7 +50,7 @@ pub enum RunGameState {
     Done,
     /// Its report, made with these settings, was used as it was (D5).
     Reused,
-    /// The player asked for doesn't play in it.
+    /// None of the players asked for plays in it.
     Skipped,
     Failed(String),
 }
@@ -82,8 +82,9 @@ pub struct FolderRun {
     /// Its Summary tab: none for a single game.
     pub tab: Option<TabId>,
     pub folder: String,
-    /// The one player analyzed, by name; `None` for both of each game.
-    pub player: Option<String>,
+    /// The players analyzed, by name: in a game between two of them, both;
+    /// empty for both players of each game.
+    pub picked: Vec<String>,
     pub games: Vec<RunGame>,
     pub running: bool,
     pub stopped: bool,
@@ -100,11 +101,34 @@ pub struct FolderRun {
 pub const MAX_CLOSED_RUNS: usize = 8;
 
 impl FolderRun {
+    /// Whether the run analyzes `name`'s moves.
+    pub fn analyzes(&self, name: &str) -> bool {
+        self.picked.is_empty() || self.picked.iter().any(|picked| picked == name)
+    }
+
+    /// The one player the run analyzes, when it was asked for just one.
+    pub fn only_player(&self) -> Option<String> {
+        match self.picked.as_slice() {
+            [only] => Some(only.clone()),
+            _ => None,
+        }
+    }
+
+    /// Whose moves the run analyzes, when it was asked for some players:
+    /// "Josh's moves", "Josh and Will's moves", "Josh, Will and Ann's moves".
+    pub fn whose_moves(&self) -> Option<String> {
+        let (last, rest) = self.picked.split_last()?;
+        if rest.is_empty() {
+            return Some(format!("{last}'s moves"));
+        }
+        Some(format!("{} and {last}'s moves", rest.join(", ")))
+    }
+
     /// The player in every game of the run: the one analyzed, else one
     /// whose name every game has.
     pub fn common_player(&self) -> Option<String> {
-        if let Some(player) = &self.player {
-            return Some(player.clone());
+        if let Some(player) = self.only_player() {
+            return Some(player);
         }
         let first = self.games.first()?;
         first
@@ -167,12 +191,13 @@ fn player_names(texts: &[String]) -> Vec<(String, usize)> {
     counts
 }
 
-/// The seats `name` plays in a game between `players`; both for no name.
-pub fn seats_of(players: &[String; 2], name: Option<&str>) -> [bool; 2] {
-    match name {
-        None => [true, true],
-        Some(name) => [players[0] == name, players[1] == name],
+/// The seats `names` play in a game between `players`: both when two of
+/// them play each other, and both for no names.
+pub fn seats_of(players: &[String; 2], names: &[String]) -> [bool; 2] {
+    if names.is_empty() {
+        return [true, true];
     }
+    players.clone().map(|player| names.contains(&player))
 }
 
 /// The games at `paths`, dropped, typed or chosen: each a GCG file, or a
@@ -294,10 +319,10 @@ impl AppState {
         }
     }
 
-    /// Starts a run over `choice`'s games for `player` (`None`: both of
-    /// each game), its Summary tab shown until a game is analyzed, which
-    /// shows instead.
-    pub fn start_folder_run(mut self, choice: FolderChoice, player: Option<String>) {
+    /// Starts a run over `choice`'s games for the players `picked` (none:
+    /// both of each game), its Summary tab shown until a game is analyzed,
+    /// which shows instead.
+    pub fn start_folder_run(mut self, choice: FolderChoice, picked: Vec<String>) {
         // Several games get a Summary tab; one is just its own tab.
         let summary = choice.count() > 1;
         let (run, tab) = {
@@ -353,7 +378,7 @@ impl AppState {
             id: run,
             tab,
             folder: choice.folder,
-            player,
+            picked,
             games,
             running: true,
             stopped: false,
@@ -434,7 +459,7 @@ impl AppState {
             id: run,
             tab: Some(tab),
             folder: label.clone(),
-            player: Some(name),
+            picked: vec![name],
             games: vec![RunGame {
                 path,
                 name: label,
@@ -603,14 +628,7 @@ impl AppState {
             }
             if game.open {
                 if !self
-                    .run_open_game(
-                        run,
-                        index,
-                        game,
-                        first.tab,
-                        first.player.as_deref(),
-                        &fingerprint,
-                    )
+                    .run_open_game(run, index, game, first.tab, &first.picked, &fingerprint)
                     .await
                 {
                     break;
@@ -624,7 +642,7 @@ impl AppState {
                 continue;
             };
             let players = gcg_players(&text);
-            let seats = seats_of(&players, first.player.as_deref());
+            let seats = seats_of(&players, &first.picked);
             self.update_run_game(run, index, |each| {
                 each.players = players.clone();
                 each.seats = seats;
@@ -768,7 +786,7 @@ impl AppState {
         index: usize,
         game: &RunGame,
         summary: Option<TabId>,
-        player: Option<&str>,
+        picked: &[String],
         fingerprint: &str,
     ) -> bool {
         let Some(tab) = game.tab else { return true };
@@ -780,7 +798,7 @@ impl AppState {
             return true;
         };
         let players = gcg_players(&open.gcg);
-        let seats = seats_of(&players, player);
+        let seats = seats_of(&players, picked);
         self.update_run_game(run, index, |each| {
             each.players = players.clone();
             each.seats = seats;
@@ -1026,6 +1044,36 @@ mod tests {
     }
 
     #[test]
+    fn a_run_analyzes_the_players_picked() {
+        let run = |picked: &[&str]| FolderRun {
+            id: 0,
+            tab: None,
+            folder: String::new(),
+            picked: picked.iter().map(|name| name.to_string()).collect(),
+            games: Vec::new(),
+            running: false,
+            stopped: false,
+            closed: false,
+            started_ms: 0.0,
+            seconds: None,
+        };
+        let both = run(&[]);
+        assert!(both.analyzes("Josh") && both.only_player().is_none());
+        assert_eq!(both.whose_moves(), None);
+        let one = run(&["Josh"]);
+        assert!(one.analyzes("Josh") && !one.analyzes("Will"));
+        assert_eq!(one.only_player().as_deref(), Some("Josh"));
+        assert_eq!(one.whose_moves().as_deref(), Some("Josh's moves"));
+        let two = run(&["Josh", "Will"]);
+        assert!(two.analyzes("Will") && !two.analyzes("Ann") && two.only_player().is_none());
+        assert_eq!(two.whose_moves().as_deref(), Some("Josh and Will's moves"));
+        assert_eq!(
+            run(&["Josh", "Will", "Ann"]).whose_moves().as_deref(),
+            Some("Josh, Will and Ann's moves")
+        );
+    }
+
+    #[test]
     fn a_folders_players_are_listed_by_their_games() {
         let game = |one: &str, two: &str| format!("#player1 {one} {one}\n#player2 {two} {two}\n");
         let texts = vec![
@@ -1044,8 +1092,19 @@ mod tests {
             ]
         );
         let players = ["Josh".to_string(), "Cresta".to_string()];
-        assert_eq!(seats_of(&players, Some("Cresta")), [false, true]);
-        assert_eq!(seats_of(&players, Some("Will")), [false, false]);
-        assert_eq!(seats_of(&players, None), [true, true]);
+        let names = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(seats_of(&players, &names(&["Cresta"])), [false, true]);
+        assert_eq!(seats_of(&players, &names(&["Will"])), [false, false]);
+        assert_eq!(seats_of(&players, &names(&["Will", "Josh"])), [true, false]);
+        assert_eq!(
+            seats_of(&players, &names(&["Cresta", "Josh"])),
+            [true, true]
+        );
+        assert_eq!(seats_of(&players, &[]), [true, true]);
     }
 }

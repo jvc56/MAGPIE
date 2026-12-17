@@ -103,6 +103,9 @@ fn run_lines(run: Option<&FolderRun>, grouped: &[ShownTab]) -> Vec<RunLine> {
     let mut listed = Vec::new();
     if let Some(run) = run {
         let common = run.common_player();
+        // A game's win % lost: the player in every game's, when the run
+        // analyzes them, else the analyzed players' together.
+        let shown = common.clone().filter(|name| run.analyzes(name));
         for game in &run.games {
             let tab = game
                 .tab
@@ -112,7 +115,7 @@ fn run_lines(run: Option<&FolderRun>, grouped: &[ShownTab]) -> Vec<RunLine> {
                 tab,
                 label: run_game_label(&game.players, common.as_deref()),
                 hover: game.name.clone(),
-                status: run_game_status(game, common.as_deref()),
+                status: run_game_status(game, shown.as_deref()),
             });
         }
     }
@@ -319,8 +322,8 @@ pub fn TabStrip() -> Element {
                             .collect();
                         let lines = run_lines(found, &grouped);
                         let count = lines.len();
-                        let heading = match found.and_then(|run| run.player.clone()) {
-                            Some(player) => format!("{} · {player}'s moves", summary.label),
+                        let heading = match found.and_then(FolderRun::whose_moves) {
+                            Some(whose) => format!("{} · {whose}", summary.label),
                             None => summary.label.clone(),
                         };
                         let progress = found.map(|run| {

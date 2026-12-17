@@ -246,22 +246,22 @@ fn ResetDialog() -> Element {
 }
 
 /// Analyze…: GCG files or a folder of them, dropped, chosen or typed, then
-/// whose moves: both players of each game, or one player by name, those
-/// who play the most games first (D3).
+/// whose moves: both players of each game, or players picked by name, one
+/// or several, those who play the most games first (D3).
 #[component]
 fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
     let mut folder = use_signal(|| choice.folder.clone());
     let mut found = use_signal(|| choice.clone());
-    // The player picked; `None` for both of each game.
-    let mut player = use_signal(|| None::<String>);
+    // The players picked, in the list's order; none for both of each game.
+    let mut player = use_signal(Vec::<String>::new);
     // Files being dragged over the drop zone.
     let mut dragging = use_signal(|| false);
     let mut look = move |paths: Vec<String>| {
         let looked = crate::folder_run::games_choice(&paths);
         folder.set(looked.folder.clone());
-        player.set(None);
+        player.set(Vec::new());
         found.set(looked);
     };
     // Files dropped or chosen, by their paths: a folder dropped is a path
@@ -329,7 +329,7 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
             title: "Analyze the game of every open tab",
             onclick: move |_| {
                 folder.set(String::new());
-                player.set(None);
+                player.set(Vec::new());
                 found.set(state.open_games_choice());
             },
             "All open games"
@@ -373,24 +373,36 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
         if count > 0 {
             fieldset { class: "folder-players",
                 legend { "Select the moves to analyze in {count} {games}" }
+                p { class: "muted small", "Tick one player or several: a game between two of them has both analyzed, and a game with none of them is skipped." }
                 label {
                     input {
-                        r#type: "radio",
-                        name: "folder-player",
-                        checked: picked.is_none(),
-                        onchange: move |_| player.set(None),
+                        r#type: "checkbox",
+                        checked: picked.is_empty(),
+                        onchange: move |_| player.set(Vec::new()),
                     }
                     "Both players of each game"
                 }
                 for (name, played) in current.names.clone() {
                     label { key: "{name}",
                         input {
-                            r#type: "radio",
-                            name: "folder-player",
-                            checked: picked.as_deref() == Some(name.as_str()),
+                            r#type: "checkbox",
+                            checked: picked.contains(&name),
                             onchange: {
                                 let name = name.clone();
-                                move |_| player.set(Some(name.clone()))
+                                let names = current.names.clone();
+                                move |event: FormEvent| {
+                                    let on = event.checked();
+                                    let mut now = player.read().clone();
+                                    now.retain(|each| *each != name);
+                                    if on {
+                                        now.push(name.clone());
+                                    }
+                                    // In the list's order, most games first.
+                                    now.sort_by_key(|each| {
+                                        names.iter().position(|(listed, _)| listed == each)
+                                    });
+                                    player.set(now);
+                                }
                             },
                         }
                         "{name}"

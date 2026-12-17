@@ -113,14 +113,14 @@ pub(crate) fn game_win_lost(
     (!parts.is_empty()).then(|| parts.iter().map(|part| part.wpl).sum())
 }
 
-/// The run's players' totals, most games first; only the run's player
-/// when it analyzed one.
+/// The run's players' totals, most games first; only the run's players
+/// when it was asked for some.
 fn players_totals(run: &FolderRun) -> Vec<PlayerTotals> {
     let mut players: Vec<PlayerTotals> = Vec::new();
     for (index, game) in run.games.iter().enumerate() {
         let Some(report) = &game.report else { continue };
         for part in player_games(index, &game.players, report) {
-            if run.player.as_ref().is_some_and(|name| *name != part.name) {
+            if !run.analyzes(&part.name) {
                 continue;
             }
             match players.iter_mut().find(|each| each.name == part.name) {
@@ -174,7 +174,7 @@ fn biggest_mistakes(run: &FolderRun) -> Vec<Mistake> {
                     turn: turn.clone(),
                 })
         })
-        .filter(|mistake| run.player.as_ref().is_none_or(|name| *name == mistake.name))
+        .filter(|mistake| run.analyzes(&mistake.name))
         .collect();
     mistakes.sort_by(|first, second| {
         second
@@ -287,7 +287,7 @@ fn summary_csv(run: &FolderRun) -> String {
     for (index, game) in run.games.iter().enumerate() {
         let Some(report) = &game.report else { continue };
         for part in player_games(index, &game.players, report) {
-            if run.player.as_ref().is_some_and(|name| *name != part.name) {
+            if !run.analyzes(&part.name) {
                 continue;
             }
             csv.push_str(&format!(
@@ -318,9 +318,8 @@ pub fn shown_run(state: &AppState) -> Option<crate::game_tabs::RunId> {
     }
 }
 
-/// The Summary tab shown, over the panels: one player's report (one the
-/// run analyzed, or the one picked when it analyzed both players of each
-/// game).
+/// The Summary tab shown, over the panels: one player's report (the one
+/// the run analyzed, or the one picked of those it analyzed).
 #[component]
 pub fn SummaryView() -> Element {
     let state = use_context::<AppState>();
@@ -379,13 +378,13 @@ pub fn SummaryView() -> Element {
             None => format!("All {total} games done."),
         }
     };
-    // One player at a time: the run's, or the one picked (most games
-    // first) when it analyzed both players of each game.
+    // One player at a time: the run's one, or the one picked (most games
+    // first) of the players it analyzed.
     let names: Vec<String> = players_totals(&run)
         .into_iter()
         .map(|player| player.name)
         .collect();
-    let player = run.player.clone().or_else(|| {
+    let player = run.only_player().or_else(|| {
         picked
             .read()
             .clone()
@@ -393,7 +392,9 @@ pub fn SummaryView() -> Element {
             .or_else(|| names.first().cloned())
     });
     let mut scoped = run.clone();
-    scoped.player = player.clone();
+    if let Some(player) = &player {
+        scoped.picked = vec![player.clone()];
+    }
     let whose = player.clone().map_or_else(
         || "No player's games analyzed yet".to_string(),
         |name| format!("{name}'s moves"),
@@ -410,7 +411,7 @@ pub fn SummaryView() -> Element {
                     }
                 }
                 div { class: "summary-actions",
-                    if run.player.is_none() && names.len() > 1 {
+                    if run.only_player().is_none() && names.len() > 1 {
                         label { class: "report-player",
                             span { class: "muted", "Player" }
                             select {
@@ -522,12 +523,12 @@ mod tests {
         }
     }
 
-    fn run(player: Option<&str>) -> FolderRun {
+    fn run(picked: &[&str]) -> FolderRun {
         FolderRun {
             id: 1,
             tab: Some(2),
             folder: "/games/club".into(),
-            player: player.map(String::from),
+            picked: picked.iter().map(|name| name.to_string()).collect(),
             games: vec![
                 game(
                     ["Josh", "Cresta"],
@@ -552,28 +553,39 @@ mod tests {
 
     #[test]
     fn a_players_totals_gather_their_games() {
-        let players = players_totals(&run(None));
+        let players = players_totals(&run(&[]));
         assert_eq!(players[0].name, "Josh");
         assert_eq!(players[0].games.len(), 2);
         assert_eq!(players[0].turns(), 3);
-        let only = players_totals(&run(Some("Josh")));
+        let only = players_totals(&run(&["Josh"]));
         assert_eq!(only.len(), 1);
+        // Several picked: each of them, and none of the others.
+        let two: Vec<String> = players_totals(&run(&["Josh", "Ather"]))
+            .into_iter()
+            .map(|player| player.name)
+            .collect();
+        assert_eq!(two, vec!["Josh", "Ather"]);
     }
 
     #[test]
     fn the_biggest_mistakes_come_first_and_only_the_players_asked_for() {
-        let mistakes = biggest_mistakes(&run(None));
+        let mistakes = biggest_mistakes(&run(&[]));
         let lost: Vec<f64> = mistakes.iter().map(|mistake| mistake.turn.wpl).collect();
         assert_eq!(lost, vec![9.0, 5.0, 1.0]);
-        let joshs = biggest_mistakes(&run(Some("Josh")));
+        let joshs = biggest_mistakes(&run(&["Josh"]));
         assert_eq!(joshs.len(), 1);
         assert_eq!(joshs[0].name, "Josh");
+        let theirs = biggest_mistakes(&run(&["Josh", "Cresta"]));
+        let lost: Vec<f64> = theirs.iter().map(|mistake| mistake.turn.wpl).collect();
+        assert_eq!(lost, vec![9.0, 1.0]);
     }
 
     #[test]
     fn the_csv_has_a_row_for_each_player_of_each_game() {
-        let csv = summary_csv(&run(None));
+        let csv = summary_csv(&run(&[]));
         assert_eq!(csv.lines().count(), 5);
         assert!(csv.contains("Josh-Cresta.gcg,Cresta,1,9.00"));
+        // Josh's two games and Cresta's one, without Ather's.
+        assert_eq!(summary_csv(&run(&["Josh", "Cresta"])).lines().count(), 4);
     }
 }

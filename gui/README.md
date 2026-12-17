@@ -272,8 +272,9 @@ folder dropped on its drop zone or chosen from it, a path typed (Enter)
 or chosen with Choose a folder…, or All open games, which analyzes
 each tab's game as it is there, saved or not (a game against MAGPIE still
 being played, and a game with no moves, are left out), and lists the players the games name, with
-how many games each is in: Both analyzes both players of each game; a name
-analyzes that player's moves only, skipping the games they aren't in. One
+how many games each is in: Both players of each game analyzes both; ticking
+names analyzes those players' moves only, one or several (both players of a
+game between two of them), skipping the games none of them is in. One
 game opens in a tab of its own; several open in a run's chip in the tab
 strip: its Σ Summary tab, a menu of its games (each with the win % it lost, or
 how it stands), and the one of its games shown, inside the chip. Each game's report goes beside its GCG, and a game whose
@@ -283,8 +284,8 @@ the run, and the history's bar says which turn and game it is at, with Stop
 all games, which ends the whole run; Stop in the Engine panel ends only the
 turn's search.
 The Summary tab follows the run, as one player's report: the run's
-player, or with both players of each game analyzed, the one selected in
-its Player menu (the one with the most games at first). First their
+player, or with several players or both of each game analyzed, the one
+selected in its Player menu (the one with the most games at first). First their
 totals, in a grid under a blue heading band: the mistake index, win % and
 equity lost (adjusted, as in the history) and bingos missed, a row for
 their average a game (with the count of games) and one for a turn (with
