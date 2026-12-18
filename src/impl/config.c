@@ -6617,13 +6617,16 @@ void config_peg(Config *config, ErrorStack *error_stack) {
 }
 
 void impl_peg(Config *config, ErrorStack *error_stack) {
-  if (search_memory_is_bounded()) {
-    endgame_results_lock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
-    endgame_results_reset(config->endgame_results);
-    endgame_ctx_destroy(config->endgame_ctx);
-    config->endgame_ctx = NULL;
-    endgame_results_unlock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
-  }
+  // PEG makes its own endgame table, as large as the endgame solver's, which
+  // the solver keeps between solves: free the solver's first, so the two
+  // never take memory at once. An analysis of several games otherwise held
+  // both, half the memory, from an endgame turn to the next game's pre-endgame
+  // turn. The next endgame solve makes its table again.
+  endgame_results_lock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
+  endgame_results_reset(config->endgame_results);
+  endgame_ctx_destroy(config->endgame_ctx);
+  config->endgame_ctx = NULL;
+  endgame_results_unlock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
 
   if (!config_has_game_data(config)) {
     error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
