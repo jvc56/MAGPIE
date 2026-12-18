@@ -2093,6 +2093,9 @@ pub struct AppState {
     pub definitions_shown: Signal<Option<crate::definitions::ShownDefinitions>>,
     /// The lexicon whose definitions are downloading (definitions.rs).
     pub definitions_download: Signal<Option<String>>,
+    /// Counts the data manifests the app has taken (lexicons.rs), for what
+    /// lists the lexica to show a new one's.
+    pub manifest_revision: Signal<u32>,
     /// An endgame line shown on the board through some of its moves: the
     /// line's first move (`ucgi`) and how many moves.
     pub line_preview: Signal<Option<(String, usize)>>,
@@ -2221,6 +2224,7 @@ impl AppState {
             saved_game: Signal::new(None),
             definitions_shown: Signal::new(None),
             definitions_download: Signal::new(None),
+            manifest_revision: Signal::new(0),
             line_preview: Signal::new(None),
             peg_line: Signal::new(None),
             infer_sort: Signal::new((crate::components::choices::InferSort::Kept, true)),
@@ -2532,6 +2536,7 @@ impl AppState {
                         Err(error) => self.report(error),
                     }
                     self.check_for_update();
+                    self.check_data_manifest_at_startup();
                 }
                 Err(error) => self.engine_error.set(Some(error.to_string())),
             }

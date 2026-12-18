@@ -145,24 +145,36 @@ pub fn import(lexicon: &str, text: &str) -> Result<usize, String> {
 /// app without a release.
 const DEFINITIONS_FILES: &str = "https://raw.githubusercontent.com/jvc56/MAGPIE-DATA/main/defs/";
 
-/// The lexica with definitions in MAGPIE-DATA, and each file's size in MB.
+/// The size of each of MAGPIE-DATA's definitions files, in MB: an
+/// estimate, since the files are on main and may change. One not listed
+/// (a new edition's) is taken to be its list's newest listed one's.
 const DEFINED_LEXICA: [(&str, u32); 3] = [("CSW24", 18), ("NWL23", 11), ("WOW24", 10)];
 
-/// The lexicon whose definitions file `lexicon` downloads: its own, else,
-/// for an older edition of a list with one, the current edition's (CSW24
-/// for CSW21, NWL23 for NWL20 or TWL06), whose words are mostly its.
-pub fn definitions_source(lexicon: &str) -> Option<&'static str> {
+/// The definitions file `lexicon` downloads (`defs/<name>.tsv`): the one
+/// the manifest names for it, else, for an older edition of a list with
+/// definitions, its current edition's (CSW24 for CSW21, NWL23 for NWL20 or
+/// TWL06), whose words are mostly its.
+pub fn definitions_source(lexicon: &str) -> Option<String> {
+    let manifest = crate::lexicons::manifest();
     let upper = lexicon.to_uppercase();
-    if let Some((own, _)) = DEFINED_LEXICA.iter().find(|(name, _)| *name == upper) {
+    if let Some(own) = manifest
+        .lexicon(&upper)
+        .and_then(|entry| entry.definitions.clone())
+    {
         return Some(own);
     }
-    if upper.starts_with("CSW") {
-        Some("CSW24")
+    let families: &[&str] = if upper.starts_with("CSW") {
+        &["CSW"]
     } else if upper.starts_with("NWL") || upper.starts_with("TWL") {
-        Some("NWL23")
+        &["NWL"]
     } else {
-        None
-    }
+        return None;
+    };
+    manifest
+        .lexica
+        .iter()
+        .filter(|entry| entry.current && families.contains(&crate::lexicons::family(&entry.name)))
+        .find_map(|entry| entry.definitions.clone())
 }
 
 /// Whether a lexicon's definitions download from MAGPIE-DATA, on desktop
@@ -175,13 +187,13 @@ pub fn downloads_definitions(lexicon: &str) -> bool {
 /// window says it: "about 18 MB".
 pub fn download_size(lexicon: &str) -> String {
     let megabytes = definitions_source(lexicon)
-        .and_then(|source| DEFINED_LEXICA.iter().find(|(name, _)| *name == source))
-        .map_or(0, |(_, megabytes)| *megabytes);
+        .and_then(|source| crate::lexicons::size_by_family(&DEFINED_LEXICA, &source))
+        .unwrap_or(0);
     format!("about {megabytes} MB")
 }
 
 /// The definitions `lexicon` downloads, as a TSV, and whose they are.
-async fn fetch_definitions(lexicon: &str) -> Result<(String, &'static str), String> {
+async fn fetch_definitions(lexicon: &str) -> Result<(String, String), String> {
     let source = definitions_source(lexicon)
         .ok_or_else(|| format!("MAGPIE-DATA has no definitions for {lexicon}"))?;
     let text = crate::platform::installer::fetch_text(
@@ -196,7 +208,7 @@ async fn fetch_definitions(lexicon: &str) -> Result<(String, &'static str), Stri
 
 /// Downloads a lexicon's definitions from MAGPIE-DATA and keeps them as its
 /// definitions: the number of words, and the lexicon they're of.
-pub async fn download_definitions(lexicon: String) -> Result<(usize, &'static str), String> {
+pub async fn download_definitions(lexicon: String) -> Result<(usize, String), String> {
     let (text, source) = fetch_definitions(&lexicon).await?;
     let count = import(&lexicon, &text)?;
     Ok((count, source))
@@ -374,7 +386,7 @@ impl AppState {
             .map(|lexicon| lexicon.name.clone())
             .filter(|name| {
                 downloads_definitions(name)
-                    && crate::lexicons::CURRENT_LEXICA.contains(&name.as_str())
+                    && crate::lexicons::is_current(name)
                     && !fetched.contains(name)
             })
             .partition(|name| has_definitions(name));
@@ -510,11 +522,11 @@ mod tests {
 
     #[test]
     fn a_lexicon_downloads_its_own_definitions_or_its_current_editions() {
-        assert_eq!(definitions_source("CSW24"), Some("CSW24"));
-        assert_eq!(definitions_source("nwl23"), Some("NWL23"));
-        assert_eq!(definitions_source("WOW24"), Some("WOW24"));
-        assert_eq!(definitions_source("CSW21"), Some("CSW24"));
-        assert_eq!(definitions_source("TWL06"), Some("NWL23"));
+        assert_eq!(definitions_source("CSW24"), Some("CSW24".to_string()));
+        assert_eq!(definitions_source("nwl23"), Some("NWL23".to_string()));
+        assert_eq!(definitions_source("WOW24"), Some("WOW24".to_string()));
+        assert_eq!(definitions_source("CSW21"), Some("CSW24".to_string()));
+        assert_eq!(definitions_source("TWL06"), Some("NWL23".to_string()));
         assert_eq!(definitions_source("FRA20"), None);
         assert_eq!(download_size("CSW21"), "about 18 MB");
         assert_eq!(download_size("WOW24"), "about 10 MB");

@@ -108,8 +108,20 @@ function takeString(pointer) {
   }
 }
 
+// Each file is requested with its SHA-256 in the URL, when the manifest
+// gives it, so a copy of an older file in the browser's HTTP cache is never
+// used after the site is redeployed with new data.
+function dataUrl(path) {
+  const url = new URL(path, dataBase);
+  const sha256 = manifest && manifest.sha256 && manifest.sha256[path];
+  if (sha256) {
+    url.searchParams.set("sha256", sha256);
+  }
+  return url;
+}
+
 async function fetchBytes(path) {
-  const response = await fetch(new URL(path, dataBase));
+  const response = await fetch(dataUrl(path));
   if (!response.ok) {
     throw new Error(`Could not download ${path} (HTTP ${response.status}).`);
   }
@@ -340,6 +352,32 @@ async function keepBuiltWordmap(reply) {
   }
 }
 
+// The MAGPIE-DATA release manifest the site's data came from, which the app
+// reads for which editions are current: the site serves its own copy, as
+// it serves the data, whatever URL the request names.
+let manifestFetch = null;
+
+function fetchReleaseManifest() {
+  manifestFetch = {finished: false};
+  const fetching = manifestFetch;
+  fetch(new URL("release-manifest.json", dataBase), {cache: "no-cache"})
+    .then((response) => {
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      return response.json();
+    })
+    .then((released) => {
+      fetching.manifest = released;
+    })
+    .catch((error) => {
+      fetching.fetchError = `Could not read the data manifest: ${error.message}`;
+    })
+    .finally(() => {
+      fetching.finished = true;
+    });
+}
+
 async function lexicaReply(id) {
   const saved = await savedWordmaps();
   return JSON.stringify({
@@ -369,6 +407,15 @@ async function handle(line) {
   try {
     if (request.type === "lexica") {
       postLine(await lexicaReply(id));
+      return;
+    }
+    if (request.type === "fetchManifest") {
+      fetchReleaseManifest();
+      postLine(JSON.stringify({id, started: true}));
+      return;
+    }
+    if (request.type === "manifestStatus") {
+      postLine(JSON.stringify({id, ...(manifestFetch || {})}));
       return;
     }
     if (request.type === "buildWordmap" &&
@@ -472,7 +519,8 @@ async function start(handshake) {
     // import.meta.url, not self.location: a worker can be given a blob: address.
     locateFile: (path) => new URL(path, import.meta.url).href,
   });
-  const response = await fetch(new URL("manifest.json", dataBase));
+  // Revalidated, since it names the files of the data deployed now.
+  const response = await fetch(new URL("manifest.json", dataBase), {cache: "no-cache"});
   if (!response.ok) {
     throw new Error(
       `Could not download the data manifest (HTTP ${response.status}).`);

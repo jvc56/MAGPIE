@@ -197,9 +197,14 @@ typedef struct DataDownload {
 
 // A check for newer releases (D37), on its own thread: what the GitHub API's
 // list of releases answered, checked to be JSON.
+// A JSON document fetched on its own thread: the release list (D37) or
+// MAGPIE-DATA's data manifest.
 typedef struct ReleaseCheck {
   cpthread_t thread;
   char *url;
+  // The Accept header to send, and what the document is, for its errors.
+  const char *accept;
+  const char *what;
   // The rest under the mutex.
   cpthread_mutex_t mutex;
   bool finished;
@@ -280,6 +285,9 @@ struct MagpieEngine {
   WordmapBuild *wordmap;
   // The last release check, running or finished, if any.
   ReleaseCheck *release_check;
+  // The last fetch of MAGPIE-DATA's data manifest, running or finished, if
+  // any.
+  ReleaseCheck *manifest_fetch;
   // Command lines run as the command line program runs them (the command
   // request), on a handle of their own, made on first use, so that they never
   // touch the game or analysis the GUI shows.
@@ -327,6 +335,7 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->download = NULL;
   engine->wordmap = NULL;
   engine->release_check = NULL;
+  engine->manifest_fetch = NULL;
   engine->command = NULL;
   engine->line_solver = NULL;
   engine->words_lexicon = NULL;
@@ -394,6 +403,7 @@ void magpie_engine_destroy(MagpieEngine *engine) {
   }
   data_download_destroy(engine->download);
   release_check_destroy(engine->release_check);
+  release_check_destroy(engine->manifest_fetch);
   wordmap_build_destroy(engine->wordmap);
   if (engine->command) {
     magpie_stop_current_command(engine->command);
@@ -2901,8 +2911,8 @@ static void *release_check_run(void *argument) {
   if (!chttp_is_available()) {
     error = string_duplicate("This build can't reach the internet.");
   } else {
-    const char *const headers[] = {"Accept: application/vnd.github+json",
-                                   "User-Agent: MAGPIE"};
+    char *accept = get_formatted_string("Accept: %s", check->accept);
+    const char *const headers[] = {accept, "User-Agent: MAGPIE"};
     const ChttpRequest request = {
         .method = CHTTP_GET,
         .url = check->url,
@@ -2915,7 +2925,7 @@ static void *release_check_run(void *argument) {
     if (!error_stack_is_empty(errors)) {
       error = error_stack_get_string_and_reset(errors);
     } else if (response.status_code != 200) {
-      error = get_formatted_string("The release list answered HTTP %ld.",
+      error = get_formatted_string("%s answered HTTP %ld.", check->what,
                                    response.status_code);
     } else {
       JsonValue *parsed = json_parse(response.body, errors);
@@ -2930,11 +2940,12 @@ static void *release_check_run(void *argument) {
         }
         json_destroy(parsed);
       } else {
-        error = string_duplicate("The release list isn't JSON.");
+        error = get_formatted_string("%s isn't JSON.", check->what);
       }
       error_stack_reset(errors);
     }
     chttp_response_destroy(&response);
+    free(accept);
   }
   error_stack_destroy(errors);
   cpthread_mutex_lock(&check->mutex);
@@ -2945,30 +2956,36 @@ static void *release_check_run(void *argument) {
   return NULL;
 }
 
-// "checkReleases" url -> started: fetches the release list at url (GitHub's
-// API) on its own thread, for the app to look for a newer release (D37).
-static void request_check_releases(MagpieEngine *engine,
-                                   const JsonValue *request,
-                                   StringBuilder *reply, int64_t id) {
-  const char *url = json_get_string_or_null(request, "url");
+// Starts fetching the JSON at `url` into `*slot`, on its own thread, unless a
+// fetch there is still running; replies started, or the error.
+static void start_json_fetch(ReleaseCheck **slot, const char *url,
+                             const char *accept, const char *what,
+                             StringBuilder *reply, int64_t id) {
   if (!url || (!has_prefix("https://", url) && !has_prefix("http://", url))) {
-    write_error_reply(reply, id, "A release check needs an http(s) url.");
+    char *message = get_formatted_string("%s needs an http(s) url.", what);
+    write_error_reply(reply, id, message);
+    free(message);
     return;
   }
-  if (engine->release_check) {
-    cpthread_mutex_lock(&engine->release_check->mutex);
-    const bool running = !engine->release_check->finished;
-    cpthread_mutex_unlock(&engine->release_check->mutex);
+  if (*slot) {
+    cpthread_mutex_lock(&(*slot)->mutex);
+    const bool running = !(*slot)->finished;
+    cpthread_mutex_unlock(&(*slot)->mutex);
     if (running) {
-      write_error_reply(reply, id, "A release check is already running.");
+      char *message =
+          get_formatted_string("%s is already being fetched.", what);
+      write_error_reply(reply, id, message);
+      free(message);
       return;
     }
   }
-  release_check_destroy(engine->release_check);
+  release_check_destroy(*slot);
   ReleaseCheck *check = calloc_or_die(1, sizeof(ReleaseCheck));
   check->url = string_duplicate(url);
+  check->accept = accept;
+  check->what = what;
   cpthread_mutex_init(&check->mutex);
-  engine->release_check = check;
+  *slot = check;
   cpthread_create(&check->thread, release_check_run, check);
   bool first = true;
   json_write_object_start(reply);
@@ -2978,28 +2995,65 @@ static void request_check_releases(MagpieEngine *engine,
   json_write_object_end(reply);
 }
 
-// "releaseCheckStatus" -> finished, releases? (the list as it came),
-// checkError?; nothing when there has been no check.
-static void request_release_check_status(const MagpieEngine *engine,
-                                         StringBuilder *reply, int64_t id) {
+// Replies finished, the document as it came under `key`, and the error under
+// `error_key`; nothing when there has been no fetch.
+static void write_json_fetch_status(ReleaseCheck *check, const char *key,
+                                    const char *error_key, StringBuilder *reply,
+                                    int64_t id) {
   bool first = true;
   json_write_object_start(reply);
   json_write_int_field(reply, "id", id, &first);
-  ReleaseCheck *check = engine->release_check;
   if (check) {
     cpthread_mutex_lock(&check->mutex);
     json_write_raw_key(reply, "finished", &first);
     string_builder_add_string(reply, check->finished ? "true" : "false");
     if (check->body) {
-      json_write_raw_key(reply, "releases", &first);
+      json_write_raw_key(reply, key, &first);
       string_builder_add_string(reply, check->body);
     }
     if (check->error) {
-      json_write_string_field(reply, "checkError", check->error, &first);
+      json_write_string_field(reply, error_key, check->error, &first);
     }
     cpthread_mutex_unlock(&check->mutex);
   }
   json_write_object_end(reply);
+}
+
+// "checkReleases" url -> started: fetches the release list at url (GitHub's
+// API) on its own thread, for the app to look for a newer release (D37).
+static void request_check_releases(MagpieEngine *engine,
+                                   const JsonValue *request,
+                                   StringBuilder *reply, int64_t id) {
+  start_json_fetch(
+      &engine->release_check, json_get_string_or_null(request, "url"),
+      "application/vnd.github+json", "The release list", reply, id);
+}
+
+// "releaseCheckStatus" -> finished, releases? (the list as it came),
+// checkError?; nothing when there has been no check.
+static void request_release_check_status(const MagpieEngine *engine,
+                                         StringBuilder *reply, int64_t id) {
+  write_json_fetch_status(engine->release_check, "releases", "checkError",
+                          reply, id);
+}
+
+// "fetchManifest" url -> started: fetches MAGPIE-DATA's data manifest at url
+// (the latest release's) on its own thread, for the app to learn of new
+// editions of lexica and changed files with no new MAGPIE.
+static void request_fetch_manifest(MagpieEngine *engine,
+                                   const JsonValue *request,
+                                   StringBuilder *reply, int64_t id) {
+  start_json_fetch(&engine->manifest_fetch,
+                   json_get_string_or_null(request, "url"), "application/json",
+                   "The data manifest", reply, id);
+}
+
+// "manifestStatus" -> finished, manifest? (as it came), fetchError?; nothing
+// when there has been no fetch.
+static void request_manifest_status(const MagpieEngine *engine,
+                                    StringBuilder *reply, int64_t id) {
+  write_json_fetch_status(engine->manifest_fetch, "manifest", "fetchError",
+                          reply, id);
 }
 
 // "download": baseUrl, files: [{path, source, sha256, bytes}] -> started,
@@ -3947,6 +4001,10 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_check_releases(engine, request, reply, id);
     } else if (strings_equal(type, "releaseCheckStatus")) {
       request_release_check_status(engine, reply, id);
+    } else if (strings_equal(type, "fetchManifest")) {
+      request_fetch_manifest(engine, request, reply, id);
+    } else if (strings_equal(type, "manifestStatus")) {
+      request_manifest_status(engine, reply, id);
     } else if (strings_equal(type, "distribution")) {
       request_distribution(engine, request, reply, id);
     } else if (strings_equal(type, "game")) {

@@ -218,6 +218,11 @@ pub enum Request {
         url: String,
     },
     ReleaseCheckStatus,
+    /// Fetches MAGPIE-DATA's data manifest at `url` (the latest release's).
+    FetchManifest {
+        url: String,
+    },
+    ManifestStatus,
     /// A share link's token from a CGP or GCG (`encodePosition`,
     /// `encodeGame`), or back (`decodePosition`, `decodeGame`).
     Xs {

@@ -90,7 +90,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # The share links' frozen files are only in the data tarball; the rest
-      # is checked against gui/data-manifest.json's SHA-256s as it is staged.
+      # is checked against the SHA-256s in the manifest of the data release
+      # data-release.txt names (gui/data-manifest.json) as it is staged.
       - name: Get datafile cache
         id: cache-datafiles
         uses: actions/cache@v4

@@ -171,6 +171,10 @@ impl MockTransport {
             "commandStatus" => json!({"running": false, "status": "", "output": ""}),
             "buildWordmap" | "checkReleases" => json!({"started": true}),
             "releaseCheckStatus" => json!({"finished": true, "releases": []}),
+            "fetchManifest" => json!({"started": true}),
+            "manifestStatus" => {
+                json!({"finished": true, "fetchError": "The mock engine fetches nothing."})
+            }
             "wordmapStatus" => {
                 json!({"lexicon": "CSW24", "stage": 4, "completed": 1, "total": 1, "finished": true})
             }

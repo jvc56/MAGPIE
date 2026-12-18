@@ -114,6 +114,11 @@
 //              API) on its own thread, for the app's update check (D37)
 //   releaseCheckStatus -> finished, releases? (the list as it came),
 //              checkError? (nothing when there has been no check)
+//   fetchManifest url -> started: fetches MAGPIE-DATA's data manifest at url
+//              (the latest release's) on its own thread, for the app to learn
+//              of new editions and changed files with no new MAGPIE
+//   manifestStatus -> finished, manifest? (as it came), fetchError? (nothing
+//              when there has been no fetch)
 //   command    line, background -> output, error?: runs a command line as
 //              the command line program runs it, its output formatted for
 //              display, on a handle of its own (made on first use) that never

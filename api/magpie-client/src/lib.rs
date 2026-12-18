@@ -647,6 +647,28 @@ impl Engine {
             .map_err(|error| EngineError::Protocol(error.to_string()))
     }
 
+    /// Starts fetching MAGPIE-DATA's data manifest at `url`;
+    /// `manifest_status` follows it.
+    pub async fn fetch_manifest(&self, url: &str) -> Result<(), EngineError> {
+        self.call(Request::FetchManifest { url: url.into() })
+            .await
+            .map(|_| ())
+    }
+
+    /// How the last fetch of the data manifest is going; `None` when there
+    /// was none.
+    pub async fn manifest_status(
+        &self,
+    ) -> Result<Option<magpie_types::ManifestStatus>, EngineError> {
+        let reply = self.call(Request::ManifestStatus).await?;
+        if reply.get("finished").is_none() {
+            return Ok(None);
+        }
+        serde_json::from_value(reply)
+            .map(Some)
+            .map_err(|error| EngineError::Protocol(error.to_string()))
+    }
+
     /// Stops the download before its next file.
     pub async fn cancel_download(&self) -> Result<(), EngineError> {
         self.call(Request::CancelDownload).await.map(|_| ())

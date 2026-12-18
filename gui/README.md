@@ -794,7 +794,20 @@ Settings ▸ Game names it, with Change in Lexicons…. A lexicon not yet downlo
 button and size; a downloaded one has four badges: Word map, Rack info,
 Book and Defs. A badge is green when its file is there, a dashed button
 that builds, downloads or imports it when not, amber when out of date,
-and filled as it builds or downloads, with × to stop that. The ⋯ at a
+and filled as it builds or downloads, with × to stop that. The lexica,
+which edition of each list is the newest, their files and their books are
+those of MAGPIE-DATA's latest data release (github.com/jvc56/MAGPIE-DATA
+releases), whose manifest the desktop app reads at startup at most once a
+day and when Lexicons… opens at most once an hour, keeping the last one in
+its data folder (until then it goes by the one it was built with). A new
+edition shows as soon as a release lists it, with its download button. A
+downloaded lexicon whose files a later release changed has an amber
+↻ Update, which downloads only the files that changed, nothing being
+downloaded before you click; a game already open in it uses the new files
+once MAGPIEdx restarts. A changed opening book has ↻ Book, which downloads
+the new one in its place. The web app reads the manifest of the data its
+site serves, so it has a new release's lexica once the site is deployed
+again. The ⋯ at a
 row's end lists the lexicon's files in your data folder with their sizes,
 each with Delete and the space it frees: word map, rack info table,
 opening book, definitions; what came with MAGPIE isn't listed, since it
@@ -870,8 +883,9 @@ engine and its data go there:
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp \
   -e EM_CACHE=/src/.gui-docker-cache/emcache -v $PWD:/src -w /src \
   emscripten/emsdk:6.0.12 make -f Makefile-wasm -j magpie_gui_worker
-# The lexica: gui/public/data/, every one data-manifest.json pins (about
-# 180 MB), from data/ where it matches and otherwise downloaded
+# The lexica: gui/public/data/, every one of MAGPIE-DATA's latest data
+# release (about 180 MB; --release <tag>, or pinned for data-release.txt's),
+# from data/ where it matches and otherwise downloaded
 python3 gui/scripts/package_web_data.py
 # The app
 ./gui/docker/run.sh sh -c 'cd gui && dx build --platform web'
@@ -946,7 +960,9 @@ release tags, and `.github/workflows/deploy-web.yml` deploys the site by
 hand. Locally:
 
 ```bash
-# The data every package ships: CSW24, NWL23 and the share links' files
+# The data every package ships: CSW24, NWL23 and the share links' files, of
+# the data release data-release.txt names, whose manifest.json
+# gui/data-manifest.json must be (the manifest built into the app)
 python3 gui/scripts/package_desktop.py stage-data /tmp/stage
 # Linux: a .deb from a release build, in the toolchain image (Ubuntu 22.04)
 ./gui/docker/run.sh sh -c 'cd gui && dx build --platform linux --release'

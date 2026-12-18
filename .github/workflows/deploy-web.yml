@@ -109,8 +109,10 @@ jobs:
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
         run: ./download_data.sh
 
+      # The latest data release's lexica: deploying after a data release
+      # brings its new editions and changed files to the web.
       - name: Package the web data
-        run: python3 gui/scripts/package_web_data.py
+        run: python3 gui/scripts/package_web_data.py --release latest
 
       - name: Build the web app
         run: cd gui && dx build --platform web --release
