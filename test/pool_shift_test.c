@@ -1322,6 +1322,29 @@ static void test_pool_shift_exact_sim(const char *set_cmd) {
 // which only a census makes. For a lexicon whose data has none, the sums are
 // the same whatever the values: writes a table of made-up values for the
 // lexicon's leaves, some racks without one, and tests with it.
+// A set that asks for the exact leave values of leaves without a rack value
+// table (OSPS49's) fails, as MAGPIEdx's engine finds when it falls back to
+// the linear shift. The set loaded the new lexicon, and its letter
+// distribution, before it failed: the game is made again for it, so that
+// setting the linear shift instead generates moves of the new distribution.
+static void test_pool_shift_exact_unavailable(void) {
+  Config *config =
+      config_create_or_die("set -lex CSW21 -wmp false -threads 1 -numplays 3");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
+  load_and_exec_config_or_die(config, "generate");
+  assert_config_exec_status(config, "set -lex OSPS49 -poolshift exact",
+                            ERROR_STATUS_FILEPATH_FILE_NOT_FOUND);
+  load_and_exec_config_or_die(config, "set -lex OSPS49 -poolshift 1.2");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_POLISH_CGP);
+  assert_config_pool_shift(config, 1200, 1200);
+  load_and_exec_config_or_die(config, "rack AEIKNOR");
+  load_and_exec_config_or_die(config, "generate");
+  assert(ld_get_size(game_get_ld(config_get_game(config))) ==
+         ld_get_size(config_get_ld(config)));
+  assert(move_list_get_count(config_get_move_list(config)) == 3);
+  config_destroy(config);
+}
+
 static void test_pool_shift_exact_made_up(void) {
   char *tmp_dir = test_platform_make_temporary_directory("magpie_poolshift_");
   char *lexica_dir = get_formatted_string("%s/lexica", tmp_dir);
@@ -1368,6 +1391,7 @@ static void test_pool_shift_exact_made_up(void) {
 void test_pool_shift(void) {
   test_pool_shift_table();
   test_pool_shift_config();
+  test_pool_shift_exact_unavailable();
   // The word map has its own leave bounds and its own cache of a rack's
   // subracks.
   test_pool_shift_movegen("set -lex CSW21 -wmp false -s1 equity -s2 equity "

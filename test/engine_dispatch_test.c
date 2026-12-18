@@ -1,5 +1,6 @@
 #include "engine_dispatch_test.h"
 
+#include "../src/compat/cfile.h"
 #include "../src/compat/ctime.h"
 #include "../src/def/board_defs.h"
 #include "../src/def/letter_distribution_defs.h"
@@ -1352,6 +1353,110 @@ static void test_engine_pause(MagpieEngine *engine) {
 
 // A command line runs on a handle of its own, at once or in the background,
 // and its output comes back as the command line prints it.
+// The moves of a generate request with the engine's pool shift set to
+// pool_shift first.
+static char *moves_with_pool_shift(MagpieEngine *engine, const char *pool_shift,
+                                   const char *generate) {
+  char *configure = get_formatted_string(
+      "{\"id\":120,\"type\":\"configure\",\"poolShift\":\"%s\"}", pool_shift);
+  assert_reply_has(engine, configure, "{\"id\":120}");
+  free(configure);
+  return engine_request(engine, generate);
+}
+
+// Sims with the engine's pool shift, which finish without an error.
+static void assert_sim_finishes(MagpieEngine *engine, const char *analyze) {
+  assert_reply_has(engine, analyze, "\"started\":true}");
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"stopped\":false") ||
+      has_substring(finished, "\"error\":")) {
+    log_fatal("unexpected sim result: %s", finished);
+  }
+  free(finished);
+}
+
+// A generate request for the second turn of a game in lexicon, after the
+// RETAINS ENGINE_TEST_GAME opens with (79 tiles in the bag).
+static char *second_turn_generate(const char *lexicon) {
+  return get_formatted_string(
+      "{\"id\":123,\"type\":\"generate\",\"lexicon\":\"%s\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"count\":10,\"gcg\":"
+      "\"#character-encoding UTF-8\\n#lexicon %s\\n#player1 a A\\n"
+      "#player2 b B\\n>a: AEINRST 8D RETAINS +66 66\\n\"}",
+      lexicon, lexicon);
+}
+
+// The moves of `generate` with the pool shift off, linear at 1.2 and exact,
+// and whether the exact leave values are what they are expected to be: their
+// own, or the linear shift's in their place.
+static void assert_pool_shifted_moves(MagpieEngine *engine,
+                                      const char *generate, bool exact_values) {
+  char *off = moves_with_pool_shift(engine, "0", generate);
+  char *linear = moves_with_pool_shift(engine, "1.2", generate);
+  char *exact = moves_with_pool_shift(engine, "exact", generate);
+  if (!has_substring(exact, "\"equity\":") || strings_equal(off, linear) ||
+      strings_equal(off, exact) ||
+      strings_equal(linear, exact) != !exact_values) {
+    log_fatal("expected %s from the exact leave values, off, linear and exact "
+              "moves:\n%s\n%s\n%s",
+              exact_values ? "their own values" : "the linear shift", off,
+              linear, exact);
+  }
+  free(off);
+  free(linear);
+  free(exact);
+}
+
+// The pool shift the GUI configures: the exact leave values change the moves'
+// equities from the linear shift's and from none. Leaves without a rack value
+// table (OSPS49's), or with one made for other leaves (the test data's CSW21
+// leaves, which come before the data's), play with the linear shift at 1.2 in
+// their place, in static move generation and in analyses alike, rather than
+// fail.
+static void test_engine_pool_shift(MagpieEngine *engine) {
+  assert_reply_has(engine,
+                   "{\"id\":121,\"type\":\"configure\","
+                   "\"poolShift\":\"most\"}",
+                   "Invalid engine settings.");
+  assert_reply_has(engine,
+                   "{\"id\":122,\"type\":\"configure\","
+                   "\"poolShift\":\"11\"}",
+                   "Invalid engine settings.");
+  char *generate = second_turn_generate("CSW24");
+  assert_pool_shifted_moves(engine, generate, true);
+  free(generate);
+  generate = second_turn_generate("CSW21");
+  assert_pool_shifted_moves(engine, generate, false);
+  free(generate);
+  assert_pool_shifted_moves(
+      engine,
+      "{\"id\":124,\"type\":\"generate\",\"lexicon\":\"OSPS49\","
+      "\"eventIndex\":0,\"rack\":\"AEIKNOR\",\"count\":10,\"gcg\":"
+      "\"#character-encoding UTF-8\\n#lexicon OSPS49\\n#player1 a A\\n"
+      "#player2 b B\\n\"}",
+      false);
+  // The engine's pool shift is "exact" now: a sim builds the exact leaves of
+  // its pool, or plays with the linear shift without a rack value table.
+  assert_sim_finishes(
+      engine,
+      "{\"id\":125,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+      "\"CSW24\",\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,"
+      "\"numPlays\":5,\"iterations\":50,\"seed\":3,\"inference\":false,"
+      "\"gcg\":\"#character-encoding UTF-8\\n#lexicon CSW24\\n"
+      "#player1 a A\\n#player2 b B\\n>a: AEINRST 8D RETAINS +66 66\\n\"}");
+  assert_sim_finishes(
+      engine, "{\"id\":126,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+              "\"OSPS49\",\"eventIndex\":0,\"rack\":\"AEIKNOR\",\"plies\":2,"
+              "\"numPlays\":5,\"iterations\":50,\"seed\":3,\"inference\":false,"
+              "\"gcg\":\"#character-encoding UTF-8\\n#lexicon OSPS49\\n"
+              "#player1 a A\\n#player2 b B\\n\"}");
+  assert_reply_has(engine,
+                   "{\"id\":127,\"type\":\"configure\","
+                   "\"poolShift\":\"0\"}",
+                   "{\"id\":127}");
+}
+
 static void test_engine_command(MagpieEngine *engine) {
   assert_reply_has(engine,
                    "{\"id\":1,\"type\":\"command\",\"line\":\"set -lex "
@@ -1413,6 +1518,12 @@ static void test_engine_import_lexicon(void) {
   string_builder_add_string(sb, "}");
   char *import = string_builder_dump_and_destroy(sb, NULL);
   assert_reply_has(engine, import, "\"words\":3");
+  // With the full racks' values of its leaves, for the exact leave values.
+  char *rvt_path = get_formatted_string("%s/lexica/MYWORDS.rvt", directory);
+  if (!cfile_access(rvt_path, CFILE_ACCESS_READ)) {
+    log_fatal("the import wrote no %s", rvt_path);
+  }
+  free(rvt_path);
   // Again: the name is taken.
   assert_reply_has(engine, import, "already a lexicon named MYWORDS");
   free(import);
@@ -1466,6 +1577,7 @@ void test_engine_dispatch(void) {
     test_engine_xs(engine);
     test_engine_pause(engine);
     test_engine_late_game_wordmap(engine);
+    test_engine_pool_shift(engine);
     test_engine_command(engine);
     test_engine_import_lexicon();
   } else {

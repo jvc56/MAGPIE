@@ -12,6 +12,7 @@
 #include "../ent/game_history.h"
 #include "../ent/move.h"
 #include "../ent/player.h"
+#include "../ent/pool_shift.h"
 #include "../ent/rack.h"
 #include "../ent/validated_move.h"
 #include "../ent/words.h"
@@ -127,10 +128,47 @@ struct BrowserGameContext {
   char *lexicon;
   char *data_paths;
   bool restricted;
+  // The pool shift its configuration takes, or NULL for MAGPIE's default
+  // (browser_game_context_set_pool_shift).
+  char *pool_shift;
 };
 
-static BrowserGameContext browser_game_default_context = {
-    .config = NULL, .lexicon = NULL, .data_paths = NULL, .restricted = true};
+static BrowserGameContext browser_game_default_context = {.config = NULL,
+                                                          .lexicon = NULL,
+                                                          .data_paths = NULL,
+                                                          .restricted = true,
+                                                          .pool_shift = NULL};
+
+char *browser_game_pool_shift_fallback(void) {
+  return get_formatted_string("%d.%03d",
+                              POOL_SHIFT_EXACT_ROLLOUT_WEIGHT_MILLI / 1000,
+                              POOL_SHIFT_EXACT_ROLLOUT_WEIGHT_MILLI % 1000);
+}
+
+void browser_game_run_set_with_pool_shift(Config *config,
+                                          const char *set_command,
+                                          const char *pool_shift,
+                                          ErrorStack *error_stack) {
+  char *command = pool_shift ? get_formatted_string("%s -poolshift %s",
+                                                    set_command, pool_shift)
+                             : string_duplicate(set_command);
+  char *output = NULL;
+  run_str_api_command(config, error_stack, command, &output);
+  free(output);
+  free(command);
+  if (error_stack_is_empty(error_stack) || !pool_shift ||
+      !strings_iequal(pool_shift, "exact")) {
+    return;
+  }
+  // Whatever else failed fails again, and says so.
+  error_stack_reset(error_stack);
+  char *fallback = browser_game_pool_shift_fallback();
+  command = get_formatted_string("%s -poolshift %s", set_command, fallback);
+  run_str_api_command(config, error_stack, command, &output);
+  free(output);
+  free(command);
+  free(fallback);
+}
 
 static void browser_game_context_reset(BrowserGameContext *context) {
   config_destroy(context->config);
@@ -149,6 +187,7 @@ BrowserGameContext *browser_game_context_create(const char *data_paths) {
   context->lexicon = NULL;
   context->data_paths = string_duplicate(data_paths);
   context->restricted = false;
+  context->pool_shift = NULL;
   return context;
 }
 
@@ -158,7 +197,33 @@ void browser_game_context_destroy(BrowserGameContext *context) {
   }
   browser_game_context_reset(context);
   free(context->data_paths);
+  free(context->pool_shift);
   free(context);
+}
+
+void browser_game_context_set_pool_shift(BrowserGameContext *context,
+                                         const char *pool_shift) {
+  if ((pool_shift == NULL && context->pool_shift == NULL) ||
+      (pool_shift != NULL && context->pool_shift != NULL &&
+       strings_equal(pool_shift, context->pool_shift))) {
+    return;
+  }
+  free(context->pool_shift);
+  context->pool_shift = pool_shift ? string_duplicate(pool_shift) : NULL;
+  if (!context->config) {
+    return;
+  }
+  // MAGPIE keeps a setting until it is set again, so going back to its
+  // default sets the default.
+  ErrorStack *error_stack = error_stack_create();
+  browser_game_run_set_with_pool_shift(
+      context->config, "set", context->pool_shift ? context->pool_shift : "0",
+      error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    // The next action loads the lexicon again, and says what fails.
+    browser_game_context_reset(context);
+  }
+  error_stack_destroy(error_stack);
 }
 
 Config *browser_game_context_get_config(const BrowserGameContext *context) {
@@ -528,9 +593,8 @@ char *browser_game_context_action(
             ? get_formatted_string("set -lex %s", lexicon)
             : get_formatted_string("set -lex %s -pegadjust auto -inftemps auto",
                                    lexicon);
-    char *output = NULL;
-    run_str_api_command(config, error_stack, command, &output);
-    free(output);
+    browser_game_run_set_with_pool_shift(config, command, context->pool_shift,
+                                         error_stack);
     free(command);
   }
   if (error_stack_is_empty(error_stack)) {
