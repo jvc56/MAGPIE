@@ -63,6 +63,14 @@ its drop zone or choose them. You can also paste GCG text, a CGP or a
 share link into the box under it. Several files open in tabs of their
 own.
 
+On desktop, GCG files also open the way documents do: name them when you
+start the app (`magpiedx game1.gcg game2.gcg`), or on a Mac open them with
+MAGPIE from the Finder (double-click, Open With, or drop them on its Dock
+icon), whether or not it's running already. Each opens in a new tab beside
+the one shown, and the games you had open stay, unless the tab shown holds
+only a new game with nothing played yet, which the first file replaces. A file already open in a tab, unchanged, shows
+that tab.
+
 **From the Load box** in the top bar, type or paste any of these and press
 Enter or click **Load** (Ctrl+Shift+Enter, or Ctrl+click on Load, opens it
 in a new tab):

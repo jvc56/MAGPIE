@@ -948,7 +948,7 @@ impl AppState {
     /// The tab that has the game of the file at `path` open already, as it
     /// is (`gcg`, when known, the game it must still hold): a run uses it
     /// rather than opening the game again.
-    fn open_tab_of(&self, path: &str, gcg: Option<&str>) -> Option<TabId> {
+    pub(crate) fn open_tab_of(&self, path: &str, gcg: Option<&str>) -> Option<TabId> {
         let tabs = self.game_tabs.peek();
         tabs.tabs.iter().find_map(|tab| {
             let (saved_path, shown_gcg, unsaved) = if tab.id == tabs.live {
