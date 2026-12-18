@@ -199,6 +199,7 @@ static const HelpOptionRow session_rows[] = {
     HELP_ROW(EXEC_MODE),         HELP_ROW(SHOW_PROMPT),
     HELP_ROW(AUTOSAVE_GCG),      HELP_ROW(FG_REQUIRED),
     HELP_ROW(SAVE_SETTINGS),     HELP_ROW(SETTINGS_VERSION),
+    HELP_ROW(DATA_RELEASE),
 };
 
 static const HelpOptionGroup option_groups[NUMBER_OF_HELP_OPTION_GROUPS] = {

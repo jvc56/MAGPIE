@@ -12,13 +12,14 @@ Crossword game engine in C (C99 with some C11). Move generation, Monte Carlo sim
 
 `data/` and `testdata/` are gitignored. Missing file errors = run these scripts.
 
-**Taking a MAGPIE-DATA rebuild.** MAGPIE-DATA rebuilds `data-<DATA_VERSION>.tgz`
-in place, and MAGPIE downloads it from a pinned MAGPIE-DATA commit. To move to
-a rebuild, set `DATA_FETCH_COMMIT` (`src/impl/data_fetch.h`) and `DATA_COMMIT`
-(`download_data.sh`) to that commit, re-pin the chunk sizes and SHA-256s in
-`src/impl/data_fetch.c`, and bump the CI data cache keys
-(`downloaded-data-files-N`, `windows-data-files-N`,
-`downloaded-data-files-wasm-N`).
+**Taking a new MAGPIE-DATA release.** MAGPIE-DATA publishes its data as
+GitHub releases, tagged `data-YYYYMMDD` and never changed once published
+(MAGPIE-DATA's `release/README.md`). Users' `magpie data fetch` and MAGPIEdx
+take the latest by themselves; development and CI stay on the one named in
+`data-release.txt`. To move to another, set its tag there: the CI data cache
+keys follow that file. `MAGPIE_DATA_RELEASE=latest ./download_data.sh` tries
+the latest without changing it. Also refresh `gui/data-manifest.json`, the
+app's built-in manifest, with that release's `manifest.json`.
 
 ## Build
 

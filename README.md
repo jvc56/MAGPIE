@@ -192,13 +192,18 @@ A browser version of MAGPIE runs at
 ### Data on first run
 
 MAGPIE's data (lexica, leaves, board layouts, letter distributions and win
-percentage tables) is a separate, versioned download of about 340 MB. The
+percentage tables) is a separate download of about 345 MB, published as
+[MAGPIE-DATA releases](https://github.com/jvc56/MAGPIE-DATA/releases). The
 released executables offer to download it on first run, and `data fetch`
-downloads or updates it at any time:
+downloads the latest at any time, so a new edition of a lexicon arrives with
+no new MAGPIE:
 
 ```
 magpie> data fetch
 ```
+
+`data fetch -release <tag>` downloads a given release (`data-20260925`) in
+place of the latest.
 
 The opening books are too big for it, so each is its own download, which
 `data fetch book` makes (CSW24's is 632 MB, and 1.3 GB unpacked):

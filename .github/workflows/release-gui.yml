@@ -98,7 +98,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-38
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
 
       - name: Download data files
         if: steps.cache-datafiles.outputs.cache-hit != 'true'

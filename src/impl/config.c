@@ -1347,9 +1347,9 @@ static void config_print_data_fetch_progress(void *context,
   thread_control_print_formatted((ThreadControl *)context, "%s\n", message);
 }
 
-// data fetch [<base url>]: downloads the data into the first data path.
-// data fetch book [<name>]: downloads an opening book there, or every one.
-// See src/impl/data_fetch.h.
+// data fetch [<base url>] [-release <tag>]: downloads the data into the first
+// data path. data fetch book [<name>] [-release <tag>]: downloads an opening
+// book there, or every one. See src/impl/data_fetch.h.
 void execute_data(Config *config, ErrorStack *error_stack) {
   const char *subcommand = config_get_parg_value(config, ARG_TOKEN_DATA, 0);
   if (!strings_iequal(subcommand, "fetch")) {
@@ -1370,12 +1370,14 @@ void execute_data(Config *config, ErrorStack *error_stack) {
                              book));
     return;
   }
+  const char *release =
+      config_get_parg_value(config, ARG_TOKEN_DATA_RELEASE, 0);
   char *data_dir = cpath_list_first(config->data_paths);
   if (fetches_books) {
-    data_fetch_book(book, NULL, data_dir, config_print_data_fetch_progress,
+    data_fetch_book(book, release, data_dir, config_print_data_fetch_progress,
                     config->thread_control, error_stack);
   } else {
-    data_fetch(what, data_dir, config_print_data_fetch_progress,
+    data_fetch(what, release, data_dir, config_print_data_fetch_progress,
                config->thread_control, error_stack);
   }
   free(data_dir);
@@ -4124,19 +4126,28 @@ static void help_entry_fill(const Config *config, int token,
       usages[1] = "fetch book [<name>]";
       examples[0] = "fetch";
       examples[1] = "fetch book CSW24";
-      text = "Downloads the data set this version of MAGPIE goes with into the "
-             "first data path. It holds lexica, leaves, layouts, letter "
-             "distributions and win percentages, about 340 MB. Like "
-             "download_data.sh, this checks every part against the SHA-256 "
-             "MAGPIE pins for it. Does "
-             "nothing if that data version is already there. <base_url> "
-             "fetches the same parts from a mirror. 'fetch book' downloads "
-             "the opening book <name> (a lexicon, such as CSW24), or every "
+      examples[2] = "fetch -release data-20260925";
+      text = "Downloads MAGPIE-DATA's latest data release into the first data "
+             "path. It holds lexica, leaves, layouts, letter distributions "
+             "and win percentages, about 345 MB, and new editions of lexica "
+             "arrive in it with no new MAGPIE: run it again to get them. The "
+             "release's manifest gives the download's SHA-256, which it is "
+             "checked against before anything is unpacked. Does nothing if "
+             "that release is already there. -release <tag> fetches that "
+             "release instead of the latest, and <base_url> the release whose "
+             "manifest.json is at that address. 'fetch book' downloads the "
+             "opening book <name> (a lexicon, such as CSW24), or every "
              "opening book without one, into books/ in the first data path, "
              "as download_data.sh --book does: they are too big for the data "
              "set (CSW24's is a 632 MB download and 1.3 GB on disk). Each is "
-             "checked against the SHA-256 MAGPIE pins for it, and a book that "
-             "is already the pinned one is left alone.";
+             "checked against the SHA-256 the manifest gives it, and a book "
+             "that is already that one is left alone.";
+      break;
+    case ARG_TOKEN_DATA_RELEASE:
+      usages[0] = "<tag>";
+      examples[0] = "data-20260925";
+      text = "The MAGPIE-DATA release 'data fetch' downloads, in place of the "
+             "latest.";
       break;
     case ARG_TOKEN_BUILDERS:
       usages[0] = "";
@@ -6165,12 +6176,12 @@ static void config_load_opening_book(Config *config, ErrorStack *error_stack) {
   OpeningBook *book =
       opening_book_create(config->data_paths, name, error_stack);
   if (book == NULL) {
-    if (error_stack_top(error_stack) == ERROR_STATUS_FILEPATH_FILE_NOT_FOUND &&
-        data_fetch_is_known_book(name)) {
+    if (error_stack_top(error_stack) == ERROR_STATUS_FILEPATH_FILE_NOT_FOUND) {
       error_stack_push(
           error_stack, ERROR_STATUS_FILEPATH_FILE_NOT_FOUND,
           get_formatted_string("the %s opening book is not installed; 'data "
-                               "fetch book %s' downloads it",
+                               "fetch book %s' downloads it, if MAGPIE-DATA "
+                               "has one",
                                name, name));
     }
     return;
@@ -11283,6 +11294,24 @@ static char *config_updated_ld_name(const Config *config,
   return string_duplicate(ld_get_name(config->ld));
 }
 
+// A lexicon missing from data `data fetch` put there may be a newer edition
+// than that data holds: says how to get the latest.
+static void config_add_lexicon_fetch_hint(const Config *config,
+                                          ErrorStack *error_stack) {
+  if (error_stack_top(error_stack) != ERROR_STATUS_FILEPATH_FILE_NOT_FOUND) {
+    return;
+  }
+  char *data_dir = cpath_list_first(config->data_paths);
+  const bool fetched =
+      data_dir && data_fetch_get_state(data_dir) == DATA_FETCH_STATE_FETCHED;
+  free(data_dir);
+  if (fetched) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_FILEPATH_FILE_NOT_FOUND,
+        string_duplicate("Run `magpie data fetch` to get the latest lexica."));
+  }
+}
+
 static void config_load_lexicon_dependent_data_internal(
     Config *config, const char *new_lexicon_name,
     const char *new_p1_lexicon_name, const char *new_p2_lexicon_name,
@@ -11454,6 +11483,7 @@ static void config_load_lexicon_dependent_data_internal(
                    updated_p2_lexicon_name, false, error_stack);
 
   if (!error_stack_is_empty(error_stack)) {
+    config_add_lexicon_fetch_hint(config, error_stack);
     return;
   }
 
@@ -19703,6 +19733,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_P2_NAME, "p2", 1, 1, set_player_two_name, generic, false);
 
   arg(ARG_TOKEN_DATA_PATH, "path", 1, 1);
+  arg(ARG_TOKEN_DATA_RELEASE, "release", 1, 1);
   arg(ARG_TOKEN_BINGO_BONUS, "bb", 1, 1);
   arg(ARG_TOKEN_CHALLENGE_BONUS, "cb", 1, 1);
   arg(ARG_TOKEN_BOARD_LAYOUT, "bdn", 1, 1);
@@ -20460,6 +20491,7 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_VERSION:
     case ARG_TOKEN_BUILDERS:
     case ARG_TOKEN_DATA:
+    case ARG_TOKEN_DATA_RELEASE:
     case ARG_TOKEN_SET:
     case ARG_TOKEN_CGP:
     case ARG_TOKEN_MOVES:

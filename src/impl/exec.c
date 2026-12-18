@@ -473,11 +473,14 @@ static void print_data_fetch_progress(void *context, const char *message) {
   write_to_stream_out("%s\n", message);
 }
 
-// Fetches the data into `data_path`, reporting progress. Returns false, having
-// printed why, if it failed.
-static bool fetch_data(const char *data_path, const char *base_url) {
+// Fetches the data into `data_path`, from the manifest at `base_url`, or
+// release `release`'s, or the latest release's, reporting progress. Returns
+// false, having printed why, if it failed.
+static bool fetch_data(const char *data_path, const char *base_url,
+                       const char *release) {
   ErrorStack *error_stack = error_stack_create();
-  data_fetch(base_url, data_path, print_data_fetch_progress, NULL, error_stack);
+  data_fetch(base_url, release, data_path, print_data_fetch_progress, NULL,
+             error_stack);
   const bool fetched = error_stack_is_empty(error_stack);
   error_stack_print_and_reset(error_stack);
   error_stack_destroy(error_stack);
@@ -501,11 +504,13 @@ static bool is_data_fetch_command(int argc, char *argv[]) {
          strings_iequal(argv[2], "fetch");
 }
 
-// Fetches opening book `name` (every book for NULL) into `data_path`'s
-// books/, reporting progress. Returns false, having printed why, if it failed.
-static bool fetch_book(const char *data_path, const char *name) {
+// Fetches opening book `name` (every book for NULL) of release `release` (the
+// latest for NULL) into `data_path`'s books/, reporting progress. Returns
+// false, having printed why, if it failed.
+static bool fetch_book(const char *data_path, const char *name,
+                       const char *release) {
   ErrorStack *error_stack = error_stack_create();
-  data_fetch_book(name, NULL, data_path, print_data_fetch_progress, NULL,
+  data_fetch_book(name, release, data_path, print_data_fetch_progress, NULL,
                   error_stack);
   const bool fetched = error_stack_is_empty(error_stack);
   error_stack_print_and_reset(error_stack);
@@ -513,20 +518,26 @@ static bool fetch_book(const char *data_path, const char *name) {
   return fetched;
 }
 
-// Runs a command-line `data fetch [<base url>] [-path <dir>]`, or `data fetch
-// book [<name>] [-path <dir>]`, before there is any data to start MAGPIE
-// with, so before the options parser, which needs the data. Returns whether
-// what was asked for was fetched, having said why not.
+// Runs a command-line `data fetch [<base url>] [-release <tag>] [-path
+// <dir>]`, or `data fetch book [<name>] [-release <tag>] [-path <dir>]`,
+// before there is any data to start MAGPIE with, so before the options parser,
+// which needs the data. Returns whether what was asked for was fetched, having
+// said why not.
 static bool run_data_fetch_command(const char *data_path, int argc,
                                    char *argv[]) {
   // `book`, a base URL, or nothing; then, after `book`, a book's name.
   const char *first = NULL;
   const char *second = NULL;
+  const char *release = NULL;
   for (int arg_idx = 3; arg_idx < argc; arg_idx++) {
-    if (strings_equal(argv[arg_idx], "-path")) {
+    if (strings_equal(argv[arg_idx], "-path") ||
+        strings_equal(argv[arg_idx], "-release")) {
       if (arg_idx + 1 == argc) {
-        write_to_stream_err("-path needs a directory\n");
+        write_to_stream_err("%s needs a value\n", argv[arg_idx]);
         return false;
+      }
+      if (strings_equal(argv[arg_idx], "-release")) {
+        release = argv[arg_idx + 1];
       }
       arg_idx++;
     } else if (argv[arg_idx][0] != '-' && !first) {
@@ -535,9 +546,10 @@ static bool run_data_fetch_command(const char *data_path, int argc,
                strings_iequal(first, "book")) {
       second = argv[arg_idx];
     } else {
-      write_to_stream_err("data fetch takes a base URL and -path, and data "
-                          "fetch book a book's name and -path; '%s' can only "
-                          "be used once the data is there\n",
+      write_to_stream_err("data fetch takes a base URL, -release and -path, "
+                          "and data fetch book a book's name, -release and "
+                          "-path; '%s' can only be used once the data is "
+                          "there\n",
                           argv[arg_idx]);
       return false;
     }
@@ -547,9 +559,9 @@ static bool run_data_fetch_command(const char *data_path, int argc,
     return false;
   }
   if (first && strings_iequal(first, "book")) {
-    return fetch_book(data_path, second);
+    return fetch_book(data_path, second, release);
   }
-  return fetch_data(data_path, first);
+  return fetch_data(data_path, first, release);
 }
 
 // With no data where MAGPIE looks, or what an unfinished fetch left, either
@@ -583,7 +595,7 @@ static bool get_missing_data(const char *data_path, data_fetch_state_t state,
                  strings_iequal(answer, "yes"));
   free(answer);
   if (yes) {
-    (void)fetch_data(data_path, NULL);
+    (void)fetch_data(data_path, NULL, NULL);
   } else {
     write_to_stream_out("You can download them later with: data fetch\n");
   }
@@ -617,12 +629,6 @@ void process_command_default(int argc, char *argv[]) {
     // Fetched at the prompt, or not.
     state = data_fetch_get_state(data_path);
   }
-  if (state == DATA_FETCH_STATE_OUTDATED &&
-      !is_data_fetch_command(argc, argv)) {
-    write_to_stream_err("The data in %s is not the version this MAGPIE goes "
-                        "with (%s); 'data fetch' updates it.\n",
-                        data_path, DATA_FETCH_VERSION);
-  }
   // Data from `data fetch` comes without wordmaps, which are thirty times the
   // size of their lexica, so a lexicon's is built the first time it is used.
   // Data put there otherwise (download_data.sh, then convert_lexica.sh) is
@@ -631,8 +637,7 @@ void process_command_default(int argc, char *argv[]) {
                                   .use_wmp = true,
                                   .auto_tables = true,
                                   .build_missing_wordmaps =
-                                      state == DATA_FETCH_STATE_CURRENT ||
-                                      state == DATA_FETCH_STATE_OUTDATED};
+                                      state == DATA_FETCH_STATE_FETCHED};
   if (!process_command_internal(argc, argv, &config_args)) {
     io_wait_before_close();
   }
