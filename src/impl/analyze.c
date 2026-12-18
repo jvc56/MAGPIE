@@ -43,6 +43,7 @@
 #include "plain_static.h"
 #include "simmer.h"
 #include <assert.h>
+#include <float.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1618,6 +1619,35 @@ static double analyze_plain_static_gap(AnalyzeCtx *ctx, const Move *actual,
   return plain_static_gap(ctx->plain_move_list, actual, opening);
 }
 
+// The highest mean equity among the plays a sim kept.
+static double analyze_top_sim_equity(const SimResults *sim_results) {
+  double top = -DBL_MAX;
+  const int num_plays = sim_results_get_number_of_plays(sim_results);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const double equity = stat_get_mean(simmed_play_get_equity_stat(
+        sim_results_get_simmed_play(sim_results, play_idx)));
+    if (equity > top) {
+      top = equity;
+    }
+  }
+  return top;
+}
+
+// Whether an optimal sim turn's play may be marked great or brilliant. With
+// the result all but certain (the best play's win chance within
+// MISTAKE_DECIDED_WIN_PCT of 0 or 100), every play wins or loses as surely,
+// so only one within MISTAKE_DECIDED_EQUITY_OPTIMAL_MAX of the highest equity
+// any simmed play had may be: otherwise a play losing 30 equity in a decided
+// game, near the end, would be brilliant for being far down the plain
+// static ranking.
+static bool analyze_sim_play_markable(const TurnResult *tr,
+                                      const SimResults *sim_results) {
+  const bool certain = tr->best.win_pct < MISTAKE_DECIDED_WIN_PCT ||
+                       tr->best.win_pct > 100.0 - MISTAKE_DECIDED_WIN_PCT;
+  return !certain || analyze_top_sim_equity(sim_results) - tr->actual.equity <
+                         MISTAKE_DECIDED_EQUITY_OPTIMAL_MAX;
+}
+
 // The mark a sim turn's play earns when the turn is optimal: great or
 // brilliant when it was far enough down the plain static ranking.
 static play_mark_t analyze_play_mark(AnalyzeCtx *ctx, const Move *actual,
@@ -1840,7 +1870,8 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   turn_result->was_endgame = false;
   turn_result->used_inference = use_inference_for_this_turn;
   turn_result->play_mark = PLAY_MARK_NONE;
-  if (compute_mistake_size(turn_result) == MISTAKE_NONE) {
+  if (compute_mistake_size(turn_result) == MISTAKE_NONE &&
+      analyze_sim_play_markable(turn_result, ctx->sim_results)) {
     turn_result->play_mark =
         analyze_play_mark(ctx, &gmr.actual_move_or_pass_if_phony,
                           vertical_opening_is_transposable);

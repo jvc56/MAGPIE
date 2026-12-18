@@ -462,20 +462,33 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
     // The best play's win chance all but certain, either way.
     let certain = !(DECIDED_WIN..=100.0 - DECIDED_WIN).contains(&best_win);
     let decided = rules.bag >= DECIDED_BAG && certain;
-    // How far down the plain static ranking the play was. A pre-endgame
-    // whose result is all but certain (the best play's win chance within
+    // How far down the plain static ranking the play was. A turn whose
+    // result is all but certain (the best play's win chance within
     // DECIDED_WIN of 0 or 100) has many plays as good as the best by win %:
-    // a play there is marked only for losing no spread, when its solve
-    // found spreads.
+    // a play there is marked only for losing no equity, a sim's against the
+    // highest equity any simmed play had, and a pre-endgame's no spread,
+    // when its solve found spreads. Otherwise, late in a decided game, a
+    // play losing 30 equity was brilliant for being far down that ranking.
     let plain_gap = mine.plain_gap.filter(|_| {
-        kind == AnalysisKind::Sim
-            || !certain
-            || match (
-                best.peg.as_ref().and_then(|peg| peg.spread),
-                mine.peg.as_ref().and_then(|peg| peg.spread),
-            ) {
-                (Some(best_spread), Some(my_spread)) => best_spread - my_spread < EQUITY_OPTIMAL,
-                _ => false,
+        !certain
+            || match kind {
+                AnalysisKind::Sim => {
+                    let top = choices
+                        .iter()
+                        .filter_map(|choice| choice.sim_equity)
+                        .fold(f64::NEG_INFINITY, f64::max);
+                    mine.sim_equity
+                        .is_some_and(|my_equity| top - my_equity < EQUITY_OPTIMAL)
+                }
+                _ => match (
+                    best.peg.as_ref().and_then(|peg| peg.spread),
+                    mine.peg.as_ref().and_then(|peg| peg.spread),
+                ) {
+                    (Some(best_spread), Some(my_spread)) => {
+                        best_spread - my_spread < EQUITY_OPTIMAL
+                    }
+                    _ => false,
+                },
             }
     });
     let grade = if is_best {
@@ -1451,6 +1464,40 @@ mod tests {
         let turn = grade_turn(&endgame, &endgame[1].mv.key(), rules).unwrap();
         assert_eq!(turn.grade, Grade::Optimal);
         assert_eq!(turn.plain_gap, None);
+    }
+
+    #[test]
+    fn a_sim_play_in_a_certain_result_is_marked_only_for_losing_no_equity() {
+        // Late (few tiles in the bag), so graded on win %, and every play
+        // wins all but surely: as good as the best by win %, all optimal.
+        let late = GradeRules { bag: 5, ..RULES };
+        let mut choices = vec![
+            play("A", 40.0, 99.9, 1),
+            play("B", 10.0, 99.8, 2),
+            play("C", 45.0, 99.7, 3),
+        ];
+        choices[0].sim_equity = Some(40.0);
+        choices[1].sim_equity = Some(10.0);
+        choices[2].sim_equity = Some(45.0);
+        for choice in &mut choices {
+            choice.plain_gap = Some(25.0);
+        }
+        let grade = |choices: &[Choice], index: usize| {
+            grade_turn(choices, &choices[index].mv.key(), late)
+                .unwrap()
+                .grade
+        };
+        // B loses 35 equity on the most any play had: no brilliancy.
+        assert_eq!(grade(&choices, 1), Grade::Optimal);
+        // A, the best by win %, loses 5 on C: none either.
+        assert_eq!(grade(&choices, 0), Grade::Optimal);
+        // C has the most equity.
+        assert_eq!(grade(&choices, 2), Grade::Brilliant);
+        // A result still in doubt marks by win % alone.
+        for (choice, win) in choices.iter_mut().zip([60.0, 59.9, 59.8]) {
+            choice.win_pct = Some(win);
+        }
+        assert_eq!(grade(&choices, 1), Grade::Brilliant);
     }
 
     #[test]
