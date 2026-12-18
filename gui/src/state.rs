@@ -2059,6 +2059,9 @@ pub struct AppState {
     /// The column the Infer tab sorts its letters by, and whether high to
     /// low.
     pub infer_sort: Signal<(crate::components::choices::InferSort, bool)>,
+    /// The column the Infer tab sorts its likeliest racks by, and whether
+    /// high to low.
+    pub rack_sort: Signal<(crate::components::choices::RackSort, bool)>,
     /// The selected sim play's heat map, by its ucgi (heat_map.rs); which
     /// of them the board shows; and the analysis key of the position and
     /// sim the engine's heat maps are for.
@@ -2181,6 +2184,7 @@ impl AppState {
             line_preview: Signal::new(None),
             peg_line: Signal::new(None),
             infer_sort: Signal::new((crate::components::choices::InferSort::Kept, true)),
+            rack_sort: Signal::new((crate::components::choices::RackSort::Pct, true)),
             heat_map: Signal::new(None),
             heat_source: Signal::new(None),
             heat_cache: Signal::new(Default::default()),

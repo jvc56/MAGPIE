@@ -6,8 +6,8 @@ use crate::tabs::EngineTab;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    display_move_text, BagMeasures, EndgameMove, Inference, InferenceSummary, InferredTiles,
-    LetterOdds,
+    display_move_text, BagMeasures, EndgameMove, Inference, InferenceSummary, InferredLeave,
+    InferredTiles, LetterOdds,
 };
 use std::collections::HashMap;
 
@@ -1675,6 +1675,37 @@ fn rank_letters(
     });
 }
 
+/// A column of the Infer tab's likeliest racks, to sort them by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RackSort {
+    /// The tiles kept, alphabetically.
+    Kept,
+    /// An exchange's tiles thrown back, alphabetically.
+    Threw,
+    /// How likely the rack is.
+    Pct,
+    /// The leave's value.
+    Value,
+}
+
+/// Sorts the racks by `column`, ties likeliest first either way.
+fn rank_racks(leaves: &mut [InferredLeave], column: RackSort, descending: bool) {
+    leaves.sort_by(|a, b| {
+        let ordering = match column {
+            RackSort::Kept => a.leave.cmp(&b.leave),
+            RackSort::Threw => a.exchanged.cmp(&b.exchanged),
+            RackSort::Pct => a.pct.total_cmp(&b.pct),
+            RackSort::Value => a.equity.total_cmp(&b.equity),
+        };
+        let ordering = if descending {
+            ordering.reverse()
+        } else {
+            ordering
+        };
+        ordering.then_with(|| b.pct.total_cmp(&a.pct))
+    });
+}
+
 /// The move an inference is of, as the history writes it ("13C FEE"),
 /// "exch 3" for an exchange or "pass": the last move before the cursor
 /// (past a challenge bonus), or the inference's tiles when it isn't a
@@ -1896,6 +1927,15 @@ fn InferenceView(inference: Inference) -> Element {
     };
     let mut letters = inference.letters.clone();
     rank_letters(&mut letters, &thrown, sort_column, descending);
+    let rack_sort = state.rack_sort;
+    let (rack_column, racks_descending) = *rack_sort.read();
+    // Sorted by the tiles thrown back, a tile placement's go by likelihood.
+    let rack_column = match rack_column {
+        RackSort::Threw if !exchange => RackSort::Pct,
+        column => column,
+    };
+    let mut leaves = inference.leaves.clone();
+    rank_racks(&mut leaves, rack_column, racks_descending);
     rsx! {
         section { class: "inference", "aria-label": "Inference",
             div { class: "inference-play mono strong",
@@ -1953,14 +1993,16 @@ fn InferenceView(inference: Inference) -> Element {
                         table { class: "choices",
                             thead {
                                 tr {
-                                    th { "Kept" }
-                                    if exchange { th { "Threw" } }
-                                    th { class: "num", title: "The chance they kept this, given the play", "%" }
-                                    th { class: "num", title: "What the leave is worth, in points", "Value" }
+                                    SortHeader { label: "Kept", column: RackSort::Kept, sort: rack_sort, class: "", title: "The tiles kept, alphabetically" }
+                                    if exchange {
+                                        SortHeader { label: "Threw", column: RackSort::Threw, sort: rack_sort, class: "", title: "The tiles thrown back, alphabetically" }
+                                    }
+                                    SortHeader { label: "%", column: RackSort::Pct, sort: rack_sort, class: "num", title: "The chance they kept this, given the play", high_first: true }
+                                    SortHeader { label: "Value", column: RackSort::Value, sort: rack_sort, class: "num", title: "What the leave is worth, in points", high_first: true }
                                 }
                             }
                             tbody {
-                                for (index, leave) in inference.leaves.iter().take(20).enumerate() {
+                                for (index, leave) in leaves.iter().take(20).enumerate() {
                                     tr { key: "{index}",
                                         td { class: "mono", "{leave.leave}" }
                                         if exchange {
@@ -2008,6 +2050,35 @@ mod tests {
         assert!((z(68.27) - 1.0).abs() < 0.001);
         assert_eq!(confidence_z(0.0), None);
         assert_eq!(confidence_z(100.0), None);
+    }
+
+    #[test]
+    fn racks_sort_by_their_columns() {
+        let leave = |kept: &str, threw: &str, pct: f64, equity: f64| InferredLeave {
+            leave: kept.into(),
+            exchanged: Some(threw.into()),
+            pct,
+            draws: 1,
+            equity,
+        };
+        let mut leaves = vec![
+            leave("ER", "AIOU", 5.0, 3.0),
+            leave("AE", "IOUV", 9.0, 1.0),
+            leave("ST", "AEIO", 2.0, 20.0),
+        ];
+        let order = |leaves: &[InferredLeave]| -> Vec<String> {
+            leaves.iter().map(|leave| leave.leave.clone()).collect()
+        };
+        super::rank_racks(&mut leaves, RackSort::Pct, true);
+        assert_eq!(order(&leaves), ["AE", "ER", "ST"]);
+        super::rank_racks(&mut leaves, RackSort::Value, true);
+        assert_eq!(order(&leaves), ["ST", "ER", "AE"]);
+        super::rank_racks(&mut leaves, RackSort::Kept, false);
+        assert_eq!(order(&leaves), ["AE", "ER", "ST"]);
+        super::rank_racks(&mut leaves, RackSort::Kept, true);
+        assert_eq!(order(&leaves), ["ST", "ER", "AE"]);
+        super::rank_racks(&mut leaves, RackSort::Threw, false);
+        assert_eq!(order(&leaves), ["ST", "ER", "AE"]);
     }
 
     #[test]
