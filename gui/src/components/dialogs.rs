@@ -142,6 +142,7 @@ pub fn Dialogs() -> Element {
                     Dialog::Settings(_) => "dialog wide",
                     Dialog::Lexicons => "dialog lexicons-dialog",
                     Dialog::Words => "dialog words-dialog",
+                    Dialog::Guide => "dialog guide-dialog",
                     _ => "dialog",
                 },
                 role: "dialog",
@@ -159,6 +160,7 @@ pub fn Dialogs() -> Element {
                     Dialog::NewGame => rsx! { NewGameDialog {} },
                     Dialog::OpenGcg => rsx! { OpenGcgDialog {} },
                     Dialog::About => rsx! { AboutDialog {} },
+                    Dialog::Guide => rsx! { super::guide::GuideDialog {} },
                     Dialog::Share => rsx! { ShareDialog {} },
                     Dialog::BlankPicker => rsx! { BlankPickerDialog {} },
                     Dialog::Lexicons => rsx! { super::lexicons::LexiconsDialog {} },
@@ -790,13 +792,8 @@ fn NewGameDialog() -> Element {
 /// The clocks' rules, in a line under them.
 fn magpie_clock_note(settings: &crate::state::Settings) -> String {
     let plural = |count: u32| if count == 1 { "" } else { "s" };
-    let minutes = settings
-        .magpie_clock_minutes
-        .max(crate::play::MIN_CLOCK_MINUTES);
-    let magpies = settings
-        .magpie_own_clock_minutes
-        .unwrap_or(minutes)
-        .max(crate::play::MIN_CLOCK_MINUTES);
+    let minutes = settings.human_start_minutes();
+    let magpies = settings.magpie_start_minutes();
     let times = if magpies == minutes {
         format!("{} a side", crate::play::clock_time_text(minutes))
     } else {

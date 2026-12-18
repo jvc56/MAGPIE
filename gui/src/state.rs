@@ -34,6 +34,8 @@ pub enum Dialog {
     /// A game from cross-tables, woogles.io or a GCG's link, as the command
     /// line's `load` takes one.
     About,
+    /// Help ▸ Using MAGPIEdx: the user guide (components/guide.rs).
+    Guide,
     Share,
     /// The letter for a blank being put down.
     BlankPicker,
@@ -126,6 +128,7 @@ impl Dialog {
             Dialog::NewGame => "New game",
             Dialog::OpenGcg => "Open GCG",
             Dialog::About => "About MAGPIE",
+            Dialog::Guide => "Using MAGPIEdx",
             Dialog::Share => "Share",
             Dialog::BlankPicker => "Choose the blank's letter",
             Dialog::Lexicons => "Lexicons",
@@ -573,8 +576,12 @@ pub struct Settings {
     /// loses the game `magpie_max_overtime` minutes over (at 0:00 with 0).
     pub magpie_clock: bool,
     pub magpie_clock_minutes: f64,
-    /// MAGPIE's own time, when it starts with a different time from the
-    /// human's `magpie_clock_minutes`; none for the same.
+    /// Whether MAGPIE starts with a time of its own,
+    /// `magpie_own_clock_minutes`, rather than the human's
+    /// `magpie_clock_minutes`. Each is set apart from the other: MAGPIE's
+    /// is the human's when first ticked (none until then), and neither
+    /// follows the other after.
+    pub magpie_clock_differs: bool,
     pub magpie_own_clock_minutes: Option<f64>,
     pub magpie_increment: u32,
     pub magpie_overtime_penalty: u32,
@@ -1349,6 +1356,7 @@ impl Default for Settings {
             magpie_hidden_phonies: true,
             magpie_clock: false,
             magpie_clock_minutes: 25.0,
+            magpie_clock_differs: false,
             magpie_own_clock_minutes: None,
             magpie_increment: 0,
             magpie_overtime_penalty: 10,
@@ -1935,6 +1943,20 @@ impl Settings {
             peg_max_bag: self.analysis_peg_max_bag,
             peg_seconds: self.analysis_peg_seconds,
             endgame_seconds: self.analysis_endgame_seconds,
+        }
+    }
+
+    /// The human's time on a new game's clock, in minutes.
+    pub fn human_start_minutes(&self) -> f64 {
+        self.magpie_clock_minutes.max(crate::play::MIN_CLOCK_MINUTES)
+    }
+
+    /// MAGPIE's time on a new game's clock, in minutes: its own when it
+    /// starts with a different time, else the human's.
+    pub fn magpie_start_minutes(&self) -> f64 {
+        match (self.magpie_clock_differs, self.magpie_own_clock_minutes) {
+            (true, Some(minutes)) => minutes.max(crate::play::MIN_CLOCK_MINUTES),
+            _ => self.human_start_minutes(),
         }
     }
 

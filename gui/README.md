@@ -121,7 +121,10 @@ use the opening book, whose results are for the game's. Scores can't be
 edited in a game against MAGPIE or once the game is over (where an earlier
 edit still shows).
 
-Help ▸ Keyboard shortcuts lists the
+Help ▸ Using MAGPIEdx shows the user guide, [USING_MAGPIEDX.md](USING_MAGPIEDX.md),
+built into the app: its parts and sections listed on the left, each a
+button that goes to it, and its links within it going to their sections
+(pulldown-cmark renders it). Help ▸ Keyboard shortcuts lists the
 shortcuts, Quackle's where it has one, and sets them: a key's button takes
 the next key pressed (with Ctrl or Alt, or an F key; Backspace for none),
 a key two shortcuts share is flagged, and Default puts one or all back.
@@ -372,7 +375,7 @@ opened and the position allows it, once a turn: results kept for the turn
 show instead, and Rerun (in Sim) or Run again runs it again. For Sim, PEG
 Infer and Endgame that is a setting (Sim when the Sim tab opens, Solve when the
 PEG tab opens, Infer when the Infer tab opens, Solve when the Endgame tab opens, in their sections of
-Settings, all on at first); off, the tab has a Sim, Infer or Solve button that
+Settings, all on at first); off, the tab shows only a Sim, Infer or Solve button that
 starts it. With the bag empty there is no Sim tab: the endgame solver
 takes its place, and Sim's shortcuts solve the endgame. An analysis
 keeps running when another tab is shown. A sim that infers first keeps its
@@ -503,8 +506,10 @@ endgame. Untimed, each search takes as long as Analyze game searches a
 turn (Settings ▸ Analysis), or as MAGPIE's own search settings say
 (Settings ▸ Analysis ▸ Playing against MAGPIE). Timed (New game's
 Clocks, or Settings ▸ Analysis ▸ Playing against MAGPIE ▸ Play on clocks,
-off at first) you have 25 minutes (Your minutes, half a minute at the
-least) and MAGPIE as many, or its own (MAGPIE's minutes), and any
+off at first) each player has 25 minutes (Start time, half a minute at
+the least), or MAGPIE a time of its own with MAGPIE starts with a
+different time ticked (off at first; MAGPIE's start time starts as yours,
+and after that neither changes the other), and any
 Increment, seconds added after each of their moves, shown under their
 score and running on their turn, and MAGPIE budgets each move's time
 from its own; a player over their time loses 10 points for each minute,

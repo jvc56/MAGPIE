@@ -4,6 +4,7 @@ pub mod choices;
 pub mod dialogs;
 pub mod game_analysis;
 pub mod game_tabs;
+pub mod guide;
 pub mod history;
 pub mod lexicons;
 pub mod peg_outcomes;
