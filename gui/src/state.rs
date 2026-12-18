@@ -548,13 +548,13 @@ pub struct Settings {
     /// refuses phonies.
     pub magpie_hidden_phonies: bool,
     /// Whether a game against MAGPIE is played on clocks: each player has
-    /// `magpie_clock_minutes` (3 at the least), and `magpie_increment`
+    /// `magpie_clock_minutes` (half a minute at the least), and `magpie_increment`
     /// seconds more after each of their moves; then loses
     /// `magpie_overtime_penalty` points for each minute (or, with
     /// `magpie_penalty_per_second`, second), or part of one, over, and
     /// loses the game `magpie_max_overtime` minutes over (at 0:00 with 0).
     pub magpie_clock: bool,
-    pub magpie_clock_minutes: u32,
+    pub magpie_clock_minutes: f64,
     pub magpie_increment: u32,
     pub magpie_overtime_penalty: u32,
     pub magpie_penalty_per_second: bool,
@@ -1294,7 +1294,7 @@ impl Default for Settings {
             against_magpie: false,
             magpie_hidden_phonies: true,
             magpie_clock: false,
-            magpie_clock_minutes: 25,
+            magpie_clock_minutes: 25.0,
             magpie_increment: 0,
             magpie_overtime_penalty: 10,
             magpie_penalty_per_second: false,

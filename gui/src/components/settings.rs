@@ -1662,11 +1662,14 @@ pub fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> El
     rsx! {
         NumberSetting {
             label: "Minutes a side",
-            title: "Each player's time on the clock for the game, 3 minutes at the least",
-            value: current.magpie_clock_minutes.max(crate::play::MIN_CLOCK_MINUTES) as f64,
-            min: crate::play::MIN_CLOCK_MINUTES as f64,
+            title: "Each player's time on the clock for the game, in minutes: half a minute (30 seconds) at the least",
+            value: current.magpie_clock_minutes.max(crate::play::MIN_CLOCK_MINUTES),
+            min: crate::play::MIN_CLOCK_MINUTES,
             max: 600.0,
-            onchange: move |minutes: f64| settings.write().magpie_clock_minutes = minutes as u32,
+            step: 0.5,
+            onchange: move |minutes: f64| {
+                settings.write().magpie_clock_minutes = minutes.max(crate::play::MIN_CLOCK_MINUTES)
+            },
         }
         NumberSetting {
             label: "Increment",

@@ -173,16 +173,27 @@ impl PlaySession {
     }
 }
 
-/// The least time a side a game on clocks has, in minutes.
-pub const MIN_CLOCK_MINUTES: u32 = 3;
+/// The least time a side a game on clocks has, in minutes: 30 seconds.
+pub const MIN_CLOCK_MINUTES: f64 = 0.5;
+
+/// A clock's time as people say it: "30 seconds", "1 minute", "2.5
+/// minutes".
+pub fn clock_time_text(minutes: f64) -> String {
+    if minutes < 1.0 {
+        let seconds = (minutes * 60.0).round();
+        return format!("{seconds} second{}", if seconds == 1.0 { "" } else { "s" });
+    }
+    let rounded = (minutes * 10.0).round() / 10.0;
+    format!("{rounded} minute{}", if rounded == 1.0 { "" } else { "s" })
+}
 
 /// The clocks of a game against MAGPIE: each player's time and the
 /// overtime rules, and the time each has used.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameClock {
-    /// Each player's time, in minutes.
-    pub minutes: u32,
+    /// Each player's time, in minutes (0.5 for 30 seconds).
+    pub minutes: f64,
     /// The points a player loses for each minute, or part of one, past it;
     /// with `per_second`, for each second, or part of one.
     pub penalty: u32,
@@ -203,7 +214,7 @@ pub struct GameClock {
 }
 
 impl GameClock {
-    pub fn new(minutes: u32, penalty: u32, max_overtime: u32) -> Self {
+    pub fn new(minutes: f64, penalty: u32, max_overtime: u32) -> Self {
         GameClock {
             minutes,
             penalty,
@@ -235,7 +246,7 @@ impl GameClock {
             Some(since) if player == on_turn => ((now_ms - since) / 1000.0).max(0.0),
             _ => 0.0,
         };
-        f64::from(self.minutes) * 60.0 - self.used[player.min(1)] - running
+        self.minutes * 60.0 - self.used[player.min(1)] - running
     }
 
     /// Whether `seconds` left is out of time: the most overtime used up.
@@ -714,7 +725,7 @@ impl AppState {
         if let Some(clock) = session.clock.as_mut() {
             clock.stop(player, crate::platform::now_ms());
             // At the most overtime, as the watch, every half second, found.
-            let most = f64::from(clock.minutes + clock.max_overtime) * 60.0;
+            let most = (clock.minutes + f64::from(clock.max_overtime)) * 60.0;
             let seat = player.min(1);
             clock.used[seat] = clock.used[seat].min(most);
         }
@@ -818,7 +829,7 @@ impl AppState {
         // began with, it has had that much.
         let clock = session.clock.map(|clock| {
             let left = clock.remaining(session.computer(), session.computer(), now);
-            let total = (f64::from(clock.minutes) * 60.0).max(left);
+            let total = (clock.minutes * 60.0).max(left);
             ChooseClock {
                 used: (total - left).max(0.0).round() as u64,
                 total: total.round() as u64,
@@ -971,7 +982,7 @@ mod tests {
         let mut clock = GameClock {
             per_second: true,
             increment: 5,
-            ..GameClock::new(3, 2, 0)
+            ..GameClock::new(3.0, 2, 0)
         };
         assert_eq!(clock.penalty_for(-0.5), 2);
         assert_eq!(clock.penalty_for(-61.2), 124);
@@ -989,8 +1000,30 @@ mod tests {
     }
 
     #[test]
+    fn a_game_can_have_30_seconds_a_side() {
+        let settings = crate::state::Settings {
+            magpie_clock_minutes: 0.0,
+            ..crate::state::Settings::default()
+        };
+        // Less is raised to the least, 30 seconds.
+        let clock = GameClock::from_settings(&settings);
+        assert_eq!(clock.minutes, MIN_CLOCK_MINUTES);
+        assert_eq!(clock.remaining(0, 1, 0.0), 30.0);
+        assert_eq!(clock_time_text(0.5), "30 seconds");
+        assert_eq!(clock_time_text(1.0), "1 minute");
+        assert_eq!(clock_time_text(2.5), "2.5 minutes");
+        assert_eq!(clock_time_text(25.0), "25 minutes");
+        // A clock saved in whole minutes still reads.
+        let saved: GameClock = serde_json::from_str(
+            r#"{"minutes":25,"penalty":10,"maxOvertime":10,"used":[0.0,0.0]}"#,
+        )
+        .unwrap();
+        assert_eq!(saved.minutes, 25.0);
+    }
+
+    #[test]
     fn overtime_costs_its_penalty_for_each_minute_begun_and_ends_the_game_at_the_most() {
-        let mut clock = GameClock::new(25, 10, 10);
+        let mut clock = GameClock::new(25.0, 10, 10);
         assert_eq!(clock.penalty_for(12.0), 0);
         assert_eq!(clock.penalty_for(-0.5), 10);
         assert_eq!(clock.penalty_for(-60.0), 10);
