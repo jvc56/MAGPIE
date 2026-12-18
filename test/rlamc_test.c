@@ -87,6 +87,7 @@
 #include "../src/compat/cpthread.h"
 #include "../src/compat/cpthread_defs.h"
 #include "../src/compat/ctime.h"
+#include "../src/def/board_defs.h"
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/lamc_defs.h"
@@ -97,6 +98,7 @@
 #include "../src/ent/alias_method.h"
 #include "../src/ent/autoplay_solver_settings.h"
 #include "../src/ent/bag.h"
+#include "../src/ent/board.h"
 #include "../src/ent/cross_set_cache.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
@@ -2080,6 +2082,9 @@ static void test_rlamc_options(void) {
   assert(level->decision_cache && level->pre_endgame && level->lamc_search);
   assert(level->pool_size == RLAMC_DEFAULT_POOL_SIZE);
   assert(level->rounds == RLAMC_DEFAULT_ROUNDS && !level->skip_finish);
+  assert(level->bingo_seeds == RLAMC_DEFAULT_BINGO_SEEDS);
+  assert(level->bingo_bag == RLAMC_DEFAULT_BINGO_BAG);
+  assert(level->split_rollouts == RLAMC_DEFAULT_SPLIT_ROLLOUTS);
 
   const RlamcTestIntOption int_options[] = {
       {"rlamcplies", 0, RLAMC_MAX_PLY_INDEX},
@@ -2089,7 +2094,9 @@ static void test_rlamc_options(void) {
       {"rlamcmargin", 0, RLAMC_MAX_MARGIN},
       {"rlamcpool", 2, RLAMC_MAX_POOL_SIZE},
       {"rlamcrounds", 1, RLAMC_MAX_ROUNDS},
-      {"rlamcdepth", 1, RLAMC_MAX_DEPTH}};
+      {"rlamcdepth", 1, RLAMC_MAX_DEPTH},
+      {"rlamcbingo", 0, RLAMC_MAX_BINGO_SEEDS},
+      {"rlamcbingobag", 1, RLAMC_MAX_BINGO_BAG}};
   for (int option_idx = 0;
        option_idx < (int)(sizeof(int_options) / sizeof(int_options[0]));
        option_idx++) {
@@ -2103,7 +2110,8 @@ static void test_rlamc_options(void) {
       const int values[] = {settings->last_ply,    settings->num_candidates,
                             settings->num_samples, settings->horizon_plies,
                             settings->margin,      settings->pool_size,
-                            settings->rounds,      args.depth};
+                            settings->rounds,      args.depth,
+                            settings->bingo_seeds, settings->bingo_bag};
       assert(values[option_idx] == value);
       char *past = get_formatted_string("-%s %d", option->name,
                                         end_idx == 0 ? option->min - 1
@@ -2119,6 +2127,9 @@ static void test_rlamc_options(void) {
   assert(!rlamc_test_args_of("-rlamcpeg false").levels[0].pre_endgame);
   assert(!rlamc_test_args_of("-rlamccache false").levels[0].decision_cache);
   assert(rlamc_test_args_of("-rlamcfinish false").levels[0].skip_finish);
+  assert(rlamc_test_args_of("-rlamcsplits true").levels[0].split_rollouts);
+  assert(!rlamc_test_args_of("-rlamcsplits false").levels[0].split_rollouts);
+  assert(rlamc_test_options_rejected("-rlamcsplits 1"));
   assert(!rlamc_test_args_of("-rlamcsearch topk").levels[0].lamc_search);
   assert(rlamc_test_options_rejected("-rlamcsearch top"));
   assert(rlamc_test_options_rejected("-rlamcpeg 1"));
@@ -3148,6 +3159,130 @@ static void test_rlamc_noisy_twins_ranked_by_surrogate(void) {
   config_destroy(config);
 }
 
+// Whether a depth 1 LAMC search at the position of cgp (a cgp command), with
+// the options rlamc_options, evaluates one of the num_plays plays named in
+// plays, and the play it chooses in *chosen, which the caller frees.
+static bool rlamc_test_samples_any(const char *cgp, const char *rlamc_options,
+                                   const char *const *plays,
+                                   const int num_plays, char **chosen) {
+  RlamcTestGapProbe probe;
+  rlamc_test_gap_probe_create_with(&probe, "", cgp, rlamc_options, false);
+  const Move *choice = rlamc_choose_move(probe.worker, &probe.args, &probe.eval,
+                                         probe.game, 1, NULL);
+  const Board *board = game_get_board(probe.game);
+  const LetterDistribution *ld = game_get_ld(probe.game);
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_move(sb, board, choice, ld, false);
+  *chosen = string_duplicate(string_builder_peek(sb));
+  const MoveList *generated = rlamc_get_plays(probe.worker);
+  bool sampled = false;
+  for (int eval_idx = 0; eval_idx < rlamc_get_num_evaluated(probe.worker);
+       eval_idx++) {
+    string_builder_clear(sb);
+    string_builder_add_move(
+        sb, board,
+        move_list_get_move(generated,
+                           rlamc_get_evaluated(probe.worker, eval_idx)),
+        ld, false);
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      if (strcmp(string_builder_peek(sb), plays[play_idx]) == 0) {
+        sampled = true;
+      }
+    }
+  }
+  string_builder_destroy(sb);
+  rlamc_test_gap_probe_destroy(&probe);
+  return sampled;
+}
+
+// Whether a depth 1 LAMC search at ANNO51701_AFTER_AND_CGP, which has one
+// tile in the bag, with the options rlamc_options, evaluates a play that
+// stops every bingo of the opponent's, and the play it chooses in *chosen,
+// which the caller frees.
+static bool rlamc_test_samples_block(const char *rlamc_options, char **chosen) {
+  const char *const blocks[] = {"M14 ET", "M14 EE", "M14 EA", "M14 EN"};
+  return rlamc_test_samples_any(
+      "cgp " ANNO51701_AFTER_AND_CGP, rlamc_options, blocks,
+      (int)(sizeof(blocks) / sizeof(blocks[0])), chosen);
+}
+
+// With one tile in the bag, the first pool of the depth 1 search holds the
+// plays that leave the opponent the lowest chance to bingo. At
+// ANNO51701_AFTER_AND_CGP only M14 ET, EE, EA and EN stop all six of the
+// opponent's eight bingoing racks; they score 5 and rank 283rd to 348th of
+// 398 by static equity. At seed 1 the search with them chooses M14 EN, and
+// a search without them never samples one and passes.
+static void test_rlamc_bingo_seeds(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  char *with_seeds = NULL;
+  const bool sampled_with_seeds =
+      rlamc_test_samples_block("-rlamc true -rlamccache false", &with_seeds);
+  assert(sampled_with_seeds);
+  assert(strcmp(with_seeds, "M14 EN") == 0);
+  free(with_seeds);
+  char *without_seeds = NULL;
+  const bool sampled_without_seeds = rlamc_test_samples_block(
+      "-rlamc true -rlamccache false -rlamcbingo 0", &without_seeds);
+  assert(!sampled_without_seeds);
+  assert(strcmp(without_seeds, "pass") == 0);
+  free(without_seeds);
+}
+
+// -rlamcbingobag sets the most tiles in the bag at which the bingo seeds
+// apply. At ANNO51701_AFTER_AND_BAG2_CGP, with two tiles in the bag, the
+// play of lowest bingo chance after 14G HANGE(D) is M14 EA, 161st of 229 by
+// static equity: the search tries it with -rlamcbingobag 2 and, at seed 1,
+// chooses M14 AG, which also leaves 4 of 36 racks a bingo. By default, which
+// seeds at one tile only, it never tries M14 EA and passes.
+static void test_rlamc_bingo_bag(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  const char *const seed[] = {"M14 EA"};
+  char *chosen = NULL;
+  const bool sampled_at_two = rlamc_test_samples_any(
+      "cgp " ANNO51701_AFTER_AND_BAG2_CGP,
+      "-rlamc true -rlamccache false -rlamcbingobag 2", seed, 1, &chosen);
+  assert(sampled_at_two);
+  assert(strcmp(chosen, "M14 AG") == 0);
+  free(chosen);
+  const bool sampled_at_one =
+      rlamc_test_samples_any("cgp " ANNO51701_AFTER_AND_BAG2_CGP,
+                             "-rlamc true -rlamccache false", seed, 1, &chosen);
+  assert(!sampled_at_one);
+  assert(strcmp(chosen, "pass") == 0);
+  free(chosen);
+}
+
+// -rlamcsplits: with one tile in the bag, the depth 1 search plays each play
+// once for each of the 8 ways the tiles the player on turn cannot see can lie
+// between the bag and the other rack. At MALTA24_AFTER_GOD_CGP, by the
+// pre-endgame rule, 18 of Will's 394 plays win in every split, among them 2H
+// (O)VERT, while the top static play, 14B J(A) for 36, and the plays near it
+// lose 2 of the 8: the other rack bingos. The search's random rollouts, 4 a
+// play a round, often miss those 2, and at seed 1 it chooses F2 V(A)MP, which
+// loses them too; with the splits it chooses 2H (O)VERT.
+static void test_rlamc_split_rollouts(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  const char *const block[] = {"2H (O)VERT"};
+  char *chosen = NULL;
+  const bool sampled_with_splits = rlamc_test_samples_any(
+      "cgp " MALTA24_AFTER_GOD_CGP, "-rlamc true -rlamcsplits true", block, 1,
+      &chosen);
+  assert(sampled_with_splits);
+  assert(strcmp(chosen, "2H (O)VERT") == 0);
+  free(chosen);
+  (void)rlamc_test_samples_any("cgp " MALTA24_AFTER_GOD_CGP,
+                               "-rlamc true -rlamcsplits false", block, 1,
+                               &chosen);
+  assert(strcmp(chosen, "F2 V(A)MP") == 0);
+  free(chosen);
+}
+
 static void rlamc_test_check_empty_fit(const RlamcTestGapProbe *probe);
 
 // The plays a depth 1 LAMC search of 60822's position with the options
@@ -4172,6 +4307,9 @@ void test_rlamc(void) {
   test_rlamc_command();
   test_rlamc_ended_rollout_scored_as_finish();
   test_rlamc_low_bag();
+  test_rlamc_bingo_seeds();
+  test_rlamc_bingo_bag();
+  test_rlamc_split_rollouts();
   test_rlamc_pre_endgame_play();
   test_rlamc_pre_endgame_play_finalists();
   test_rlamc_pre_endgame_root_bag();
@@ -4663,5 +4801,247 @@ void test_rlamc_trace(void) {
     game_destroy(shared.samples[sample_idx].game);
   }
   free(shared.samples);
+  config_destroy(config);
+}
+
+// On demand (rlamcpool): every play a depth 1 search at RP_CGP evaluates, with
+// its rollouts' count and mean, for seeds 1 to RP_SEEDS, under RP_RLAMC.
+void test_rlamc_pool(void) {
+  log_set_level(LOG_FATAL);
+  const char *cgp = getenv("RP_CGP");
+  if (cgp == NULL) {
+    log_fatal("RP_CGP is required");
+  }
+  char *settings = get_formatted_string(
+      "set -lex %s -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1 -savesettings false -hr false %s",
+      rcr_env_string("RCR_LEX", "CSW24"), rcr_tables());
+  Config *config = rcr_cli_config(settings);
+  free(settings);
+  char *load = get_formatted_string("cgp %s", cgp);
+  load_and_exec_config_or_die(config, load);
+  free(load);
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  const char *rlamc_options =
+      rcr_env_string("RP_RLAMC", "-rlamc true -rlamcplies 0");
+  RlamcArgs args = rlamc_test_args_of(rlamc_options);
+  const RlamcEval eval = {
+      .win_pcts = config_get_win_pcts(config),
+      .utility_w_winpct = config_get_utility_w_winpct(config),
+      .utility_w_spread = config_get_utility_w_spread(config),
+      .utility_spread_scale = config_get_utility_spread_scale(config),
+      .finish_endgame = true,
+  };
+  Game *game = game_duplicate(config_get_game(config));
+  CrossSetCache *cross_set_cache = cross_set_cache_create(16);
+  RlamcWorker *worker = rlamc_worker_create(game, cross_set_cache);
+  const int num_seeds = rcr_env_int("RP_SEEDS", 1);
+  StringBuilder *sb = string_builder_create();
+  const Board *board = game_get_board(game);
+  const LetterDistribution *ld = game_get_ld(game);
+  for (int seed_idx = 1; seed_idx <= num_seeds; seed_idx++) {
+    rlamc_worker_reset(worker, 12345);
+    const Move *choice =
+        rlamc_choose_move(worker, &args, &eval, game, (uint64_t)seed_idx, NULL);
+    string_builder_clear(sb);
+    string_builder_add_move(sb, board, choice, ld, false);
+    printf("RP seed %d chose %s\n", seed_idx, string_builder_peek(sb));
+    const MoveList *plays = rlamc_get_plays(worker);
+    for (int eval_idx = 0; eval_idx < rlamc_get_num_evaluated(worker);
+         eval_idx++) {
+      const int play_idx = rlamc_get_evaluated(worker, eval_idx);
+      int count = 0;
+      double sum = 0.0;
+      double squares = 0.0;
+      rlamc_get_play_samples(worker, play_idx, &count, &sum, &squares);
+      string_builder_clear(sb);
+      string_builder_add_move(sb, board, move_list_get_move(plays, play_idx),
+                              ld, false);
+      printf("RP %d %-20s n %3d mean %.4f steq %.3f\n", seed_idx,
+             string_builder_peek(sb), count, count > 0 ? sum / count : 0.0,
+             rlamc_get_static_equity(worker, play_idx));
+    }
+    (void)fflush(stdout);
+  }
+  string_builder_destroy(sb);
+  rlamc_worker_destroy(worker);
+  cross_set_cache_destroy(cross_set_cache);
+  game_destroy(game);
+  config_destroy(config);
+}
+
+// On demand (rlamcd1): at D1_POSITIONS generated positions with D1_BAG tiles
+// in the bag (from game D1_FIRST_GAME), or at the one position the
+// '|'-separated commands of D1_CMDS leave, the depth 1 search's choice under
+// each of the '|'-separated RLAMC option sets of D1_ARMS, D1_TRIALS times
+// with different seeds, valued by the pre-endgame rule (exact at bag 1, over
+// every split of the unseen tiles, with static playouts), against the
+// rule's best play: the regret, in win probability.
+enum { D1_MAX_ARMS = 6, D1_MAX_PLAYS = 1024 };
+static bool d1_same_move(const Move *a, const Move *b) {
+  if (move_get_type(a) != move_get_type(b) ||
+      move_get_tiles_length(a) != move_get_tiles_length(b)) {
+    return false;
+  }
+  if (move_get_type(a) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+      (move_get_row_start(a) != move_get_row_start(b) ||
+       move_get_col_start(a) != move_get_col_start(b) ||
+       move_get_dir(a) != move_get_dir(b))) {
+    return false;
+  }
+  for (int idx = 0; idx < move_get_tiles_length(a); idx++) {
+    if (move_get_tile(a, idx) != move_get_tile(b, idx)) {
+      return false;
+    }
+  }
+  return true;
+}
+void test_rlamc_d1(void) {
+  log_set_level(LOG_FATAL);
+  const int num_positions = rcr_env_int("D1_POSITIONS", 50);
+  const int bag = rcr_env_int("D1_BAG", 1);
+  const int trials = rcr_env_int("D1_TRIALS", 2);
+  const char *arms_env = rcr_env_string("D1_ARMS", "-rlamc true");
+  char *arms_copy = string_duplicate(arms_env);
+  char *arm_options[D1_MAX_ARMS];
+  int num_arms = 0;
+  char *rest = arms_copy;
+  while (rest != NULL && num_arms < D1_MAX_ARMS) {
+    char *bar = strchr(rest, '|');
+    if (bar != NULL) {
+      *bar = '\0';
+    }
+    arm_options[num_arms++] = rest;
+    rest = bar != NULL ? bar + 1 : NULL;
+  }
+  Config *config =
+      rcr_config(rcr_env_string("RCR_LEX", "CSW24"), "-rlamc true", false);
+  RcrPosition *positions = calloc_or_die(num_positions, sizeof(RcrPosition));
+  const char *d1_cmds = rcr_env_string("D1_CMDS", "");
+  int made = 0;
+  if (d1_cmds[0] != '\0') {
+    char *cmd_copy = string_duplicate(d1_cmds);
+    char *cmd_rest = cmd_copy;
+    while (cmd_rest != NULL && cmd_rest[0] != '\0') {
+      char *bar = strchr(cmd_rest, '|');
+      if (bar != NULL) {
+        *bar = '\0';
+      }
+      load_and_exec_config_or_die(config, cmd_rest);
+      cmd_rest = bar != NULL ? bar + 1 : NULL;
+    }
+    free(cmd_copy);
+    const Game *loaded = config_get_game(config);
+    draw_to_full_rack(loaded, 1 - game_get_player_on_turn_index(loaded));
+    positions[0].game = game_duplicate(loaded);
+    positions[0].prev_game = game_duplicate(loaded);
+    made = 1;
+  } else {
+    made = rcr_make_positions(config_get_game(config), positions, num_positions,
+                              bag, bag,
+                              (uint64_t)rcr_env_int("D1_FIRST_GAME", 800000));
+  }
+  const RlamcEval eval = {
+      .win_pcts = config_get_win_pcts(config),
+      .utility_w_winpct = config_get_utility_w_winpct(config),
+      .utility_w_spread = config_get_utility_w_spread(config),
+      .utility_spread_scale = config_get_utility_spread_scale(config),
+      .finish_endgame = true,
+  };
+  RlamcArgs args[D1_MAX_ARMS];
+  for (int arm = 0; arm < num_arms; arm++) {
+    args[arm] = rlamc_test_args_of(arm_options[arm]);
+  }
+  double regret_sum[D1_MAX_ARMS] = {0};
+  double regret_sq[D1_MAX_ARMS] = {0};
+  double seconds_sum[D1_MAX_ARMS] = {0};
+  int found[D1_MAX_ARMS] = {0};
+  int count = 0;
+  double *values = malloc_or_die(sizeof(double) * D1_MAX_PLAYS);
+  MoveList *list = move_list_create(D1_MAX_PLAYS);
+  for (int pos_idx = 0; pos_idx < made; pos_idx++) {
+    const Game *game = positions[pos_idx].game;
+    CrossSetCache *cache = cross_set_cache_create(16);
+    RlamcWorker *worker = rlamc_worker_create(game, cache);
+    rlamc_worker_reset(worker, 1);
+    move_list_reset(list);
+    const int num_plays = lamc_generate_plays(game, list, MOVE_SORT_EQUITY);
+    double best = -1.0;
+    int best_rank = -1;
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      values[play_idx] = rlamc_pre_endgame_value(
+          worker, &eval, game, move_list_get_move(list, play_idx));
+      if (values[play_idx] > best + 1e-12) {
+        best = values[play_idx];
+        best_rank = play_idx + 1;
+      }
+    }
+    {
+      StringBuilder *best_sb = string_builder_create();
+      string_builder_add_move(best_sb, game_get_board(game),
+                              move_list_get_move(list, best_rank - 1),
+                              game_get_ld(game), false);
+      printf("D1 pos %d plays %d best %.4f best_rank %d top_static %.4f "
+             "best_play %s\n",
+             pos_idx, num_plays, best, best_rank, values[0],
+             string_builder_peek(best_sb));
+      string_builder_destroy(best_sb);
+    }
+    for (int arm = 0; arm < num_arms; arm++) {
+      for (int trial = 0; trial < trials; trial++) {
+        rlamc_worker_reset(worker, 1000 + (uint64_t)trial);
+        const int64_t start_ns = ctimer_monotonic_ns();
+        Move chosen;
+        move_copy(&chosen,
+                  rlamc_choose_move(worker, &args[arm], &eval, game,
+                                    77 + (uint64_t)trial * 7919, NULL));
+        seconds_sum[arm] += (double)(ctimer_monotonic_ns() - start_ns) / 1e9;
+        const double value =
+            rlamc_pre_endgame_value(worker, &eval, game, &chosen);
+        int rank = -1;
+        for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+          if (d1_same_move(&chosen, move_list_get_move(list, play_idx))) {
+            rank = play_idx + 1;
+            break;
+          }
+        }
+        const double regret = best - value;
+        regret_sum[arm] += regret;
+        regret_sq[arm] += regret * regret;
+        found[arm] += regret < 1e-9 ? 1 : 0;
+        StringBuilder *sb = string_builder_create();
+        string_builder_add_move(sb, game_get_board(game), &chosen,
+                                game_get_ld(game), false);
+        printf("D1   arm %d trial %d %-18s rank %3d value %.4f regret %.4f\n",
+               arm, trial, string_builder_peek(sb), rank, value, regret);
+        string_builder_destroy(sb);
+      }
+    }
+    count += trials;
+    rlamc_worker_destroy(worker);
+    cross_set_cache_destroy(cache);
+    (void)fflush(stdout);
+  }
+  for (int arm = 0; arm < num_arms; arm++) {
+    const double mean = regret_sum[arm] / count;
+    const double var =
+        count > 1 ? (regret_sq[arm] - regret_sum[arm] * mean) / (count - 1)
+                  : 0.0;
+    printf("D1 SUMMARY arm %d [%s]: decisions %d, mean regret %.4f (SE %.4f), "
+           "best found %d, %.3f s a decision\n",
+           arm, arm_options[arm], count, mean, sqrt(fmax(var, 0.0) / count),
+           found[arm], seconds_sum[arm] / count);
+  }
+  free(values);
+  move_list_destroy(list);
+  for (int pos_idx = 0; pos_idx < made; pos_idx++) {
+    game_destroy(positions[pos_idx].game);
+    game_destroy(positions[pos_idx].prev_game);
+  }
+  free(positions);
+  free(arms_copy);
   config_destroy(config);
 }

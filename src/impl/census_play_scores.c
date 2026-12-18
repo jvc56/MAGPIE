@@ -476,11 +476,20 @@ uint64_t census_play_scores_search(const Game *game, int player_index,
                                    const uint8_t *unseen_tally,
                                    census_play_recorder_func_t record,
                                    void *record_context) {
+  return census_play_scores_search_lanes(game, player_index, unseen_tally,
+                                         record, record_context,
+                                         CENSUS_ALL_LANES);
+}
+
+uint64_t census_play_scores_search_lanes(const Game *game, int player_index,
+                                         const uint8_t *unseen_tally,
+                                         census_play_recorder_func_t record,
+                                         void *record_context,
+                                         uint64_t lane_mask) {
   _Atomic int next_unit;
   atomic_init(&next_unit, 0);
   return play_scores_search(game, player_index, unseen_tally, record,
-                            record_context, 1, &next_unit, CENSUS_ALL_LANES,
-                            NULL);
+                            record_context, 1, &next_unit, lane_mask, NULL);
 }
 
 // What the census's recorder raises: the play scores of the lattice, over the
