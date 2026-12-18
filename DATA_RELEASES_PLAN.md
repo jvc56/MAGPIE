@@ -40,6 +40,10 @@ replaced release. Its assets:
 Opening books stay in their own `book-<LEXICON>-<date>` releases, which are
 never marked latest.
 
+Definitions stay out of the release. They live in MAGPIE-DATA's top-level
+`defs/`, not in `data/`, and the GUI keeps downloading them from the main
+branch (`DEFINITIONS_FILES` in `gui/src/definitions.rs`).
+
 ### `manifest.json`
 
 This extends today's `DataManifest` (`api/magpie-types/src/data.rs`). The
@@ -96,8 +100,14 @@ current `version` and `commit` fields give way to `format` and `tag`.
   size doesn't predict the word map's: their ratio runs from 25 (OSW) to 74
   (DISC2). A lexicon with no edition in the table still gets "a few hundred
   MB". Re-measure the table when convenient; that's not needed for users.
-- **`definitions`** replaces `DEFINED_LEXICA` (`gui/src/definitions.rs`).
-  It names the `defs/<name>.tsv` file to use, along with that file's size.
+- **`definitions`** replaces `DEFINED_LEXICA`'s list of which lexica have
+  definitions (`gui/src/definitions.rs`).
+  It names the `defs/<name>.tsv` file to use, and nothing more: the file is
+  on main, which can change after the release, so a size or hash here could
+  go stale. The "about 18 MB" the Lexicons window shows before the download
+  stays an estimate in the client, as word map sizes do: `DEFINED_LEXICA`
+  keeps the sizes it has, and a definitions file it doesn't list takes the
+  size of the newest listed edition of its family.
   Without it, the fallbacks that exist today apply (an older CSW edition uses
   CSW24's definitions).
 - **`book`** replaces `OPENING_BOOKS` in `gui/src/lexicons.rs`,
@@ -213,7 +223,8 @@ republishes today's data as the first release.
   - `CURRENT_LEXICA` and `current_and_older` use the `current` flags;
   - `wordmap_size_text` falls back to the newest edition of the family in
     `WORDMAP_MB`, as described under the manifest;
-  - `DEFINED_LEXICA` and `definitions_source` use `definitions`;
+  - `definitions_source` uses `definitions`, and `DEFINED_LEXICA` keeps
+    only the size estimates;
   - `OPENING_BOOKS` and `opening_book` use `book`.
 - **What was installed from which release.** A download writes the
   manifest entries of the files it installed into `installed.json` in the
