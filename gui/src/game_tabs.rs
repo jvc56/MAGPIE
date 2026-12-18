@@ -662,7 +662,13 @@ impl AppState {
     /// Opens a new, empty game tab and shows it, as a game loading into it
     /// does (while the app is busy loading it).
     pub(crate) fn new_game_tab_now(mut self) {
+        // The live game goes to its tab, so the autosave, which the new
+        // tab's game replaces only once it has one, no longer holds it.
+        let had_game = self.record.peek().is_some();
         self.leave_live();
+        if had_game {
+            crate::persist::forget_autosave();
+        }
         {
             let mut tabs = self.game_tabs.write();
             let id = tabs.take_id();
@@ -715,6 +721,12 @@ impl AppState {
             return;
         }
         if !self.can_change_tabs() {
+            return;
+        }
+        // The live tab's game, kept from the last run, not loaded yet.
+        if id == live && self.record.peek().is_none() && crate::persist::load_autosave().is_some()
+        {
+            self.note("Wait for the tab's game to load before closing it.");
             return;
         }
         let unsaved = if id == live {
@@ -785,8 +797,15 @@ impl AppState {
                     }
                 } else {
                     let mut tabs = self.game_tabs.write();
-                    tabs.shown = if id == shown { next } else { tabs.shown };
-                    tabs.touch(next);
+                    if id == shown {
+                        // A Summary tab closed shows the live game, not
+                        // another game tab, which only switch_tab brings in.
+                        let other_game =
+                            next != tabs.live && tabs.get(next).is_some_and(GameTab::is_game);
+                        tabs.shown = if other_game { tabs.live } else { next };
+                    }
+                    let shown_now = tabs.shown;
+                    tabs.touch(shown_now);
                 }
             }
         }
