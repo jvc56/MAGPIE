@@ -52,7 +52,7 @@ fn book_files(data: &Path, lexicon: &str) -> Vec<PathBuf> {
 }
 
 /// Every file of the lexicon's in lexica/: those named for it, as
-/// `CSW21.kwg`, `CSW21.klv2` and `CSW21.CSW21.rit` are (and not
+/// `CSW21.kwg`, `CSW21.klv2`, `CSW21.rvt` and `CSW21.CSW21.rit` are (and not
 /// `CSW21_ab.kwg`, another lexicon's).
 fn named_files(data: &Path, lexicon: &str) -> Vec<PathBuf> {
     let prefix = format!("{lexicon}.");
@@ -156,20 +156,22 @@ mod tests {
         let write = |path: PathBuf, bytes: usize| std::fs::write(path, vec![0u8; bytes]).unwrap();
         write(lexica.join("CSW21.kwg"), 100);
         write(lexica.join("CSW21.klv2"), 20);
+        // The full racks' values of its leaves, for the exact pool shift.
+        write(lexica.join("CSW21.rvt"), 9);
         write(lexica.join("CSW21.wmp"), 300);
         write(lexica.join("CSW21.CSW21.rit"), 4000);
         write(data.join("books").join("CSW21.obk"), 50);
         // Another lexicon whose name starts the same.
         write(lexica.join("CSW21_ab.kwg"), 7);
         write(lexica.join("CSW21_ab.wmp"), 8);
-        assert_eq!(bytes_in(&data, "CSW21", LexiconFile::Lexicon), 120);
+        assert_eq!(bytes_in(&data, "CSW21", LexiconFile::Lexicon), 129);
         assert_eq!(bytes_in(&data, "CSW21", LexiconFile::Wordmap), 300);
         assert_eq!(bytes_in(&data, "CSW21", LexiconFile::RackInfoTable), 4000);
         assert_eq!(bytes_in(&data, "CSW21", LexiconFile::OpeningBook), 50);
         assert_eq!(bytes_in(&data, "../CSW21", LexiconFile::Lexicon), 0);
         remove_in(&data, "CSW21", LexiconFile::Wordmap).unwrap();
         assert_eq!(bytes_in(&data, "CSW21", LexiconFile::Wordmap), 0);
-        assert_eq!(bytes_in(&data, "CSW21", LexiconFile::Lexicon), 120);
+        assert_eq!(bytes_in(&data, "CSW21", LexiconFile::Lexicon), 129);
         remove_in(&data, "CSW21", LexiconFile::Lexicon).unwrap();
         for kind in LexiconFile::ALL {
             assert_eq!(bytes_in(&data, "CSW21", kind), 0);
