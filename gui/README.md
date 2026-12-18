@@ -147,7 +147,18 @@ Settings and Ctrl+/ the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
 loads the game in a new tab. The MAGPIEdx menu groups its items under
 Game, Save and share, Analysis (where Reopen summary has the last closed,
-and Older summaries the others) and MAGPIE. MAGPIEdx ▸ Reset… puts back as they came whichever of these
+and Older summaries the others) and MAGPIE. On macOS the menus are in the
+menu bar at the top of the screen instead, and the top row starts at Load
+(src/menus.rs, src/platform/native_menu.rs): the MAGPIEdx menu has About
+MAGPIE, Check for updates…, Settings… (⌘,), Lexicons…, Reset…, the system's
+Services, Hide and Show All, and Quit MAGPIEdx; File has the Game, Save and
+share and Analysis items; Edit the system's Undo, Redo, Cut, Copy, Paste and
+Select All, for text boxes; View Anagram Search… and Zen mode (checked while
+on); Window Minimize, Zoom and Bring All to Front; and Help Using MAGPIEdx
+and Keyboard shortcuts. Each item shows its shortcut, but for a key one of
+the system's items has (Zen mode's Ctrl+Shift+Z is Redo's ⇧⌘Z), and a
+shortcut acts once: the page takes a shortcut's key before the menu bar
+sees it, and in a dialog keeps the menu items' keys from it. MAGPIEdx ▸ Reset… puts back as they came whichever of these
 are ticked: the settings, the games and tabs (leaving a new game; games
 saved to files stay), the analyses kept (reports beside GCG files stay) and,
 on desktop, the downloaded lexica; it asks again before it does. MAGPIEdx ▸
@@ -364,7 +375,7 @@ Summary tab isn't kept when the app closes; its games' tabs are.
 
 The Engine tab has a tab for each analysis (Moves, Sim, Infer, Threats,
 and Endgame or PEG), each with its own results and its most used settings;
-More opens the Settings window (the Settings button in the top row), which
+More opens the Settings window (the Settings button in the top row; MAGPIEdx ▸ Settings… in the menu bar on macOS), which
 has every setting, a section at a time, and a search box in its head that
 shows every setting, of every section, whose name or description has the
 words typed (Esc clears it); its Export… saves them all to a
@@ -604,7 +615,7 @@ commit on, each commit draws the next player's, when the record has none:
 what they kept from their last move, when the record has the rack they
 played it from, and random tiles for the rest),
 and the pencil (Ctrl+Shift+R) opens the box to type the rack in,
-its letters selected. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
+its letters selected. Load, in the top row right of Help (first in it on macOS), loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
 link, the URL of any GCG file (in the browser, from a site that lets other
 sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position, and a MAGPIE share link the position or game it shares. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
