@@ -5,6 +5,13 @@
 // which the app sets, and sets again when they change (Help ▸ Keyboard
 // shortcuts). Reports the action's name.
 //   installShortcuts(report)
+//
+// Where the app's menus are in the menu bar (macOS, src/menus.rs), a key
+// reaches the page before the menu bar, and one whose default is prevented
+// never reaches it: so a shortcut acts once, here, though its menu item
+// shows the key too. window.magpieMenuKeys, "ctrl+n" to true, are the menu
+// items' keys that a dialog keeps from the menu bar, since shortcuts are off
+// in a dialog.
 
 // The key an event is, as src/shortcuts.rs writes keys: Ctrl, Alt and
 // Shift in that order, then the key in lower case, `+` as `=`. With Alt,
@@ -44,7 +51,12 @@ function installShortcuts(report) {
     }
   }, true);
   window.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || document.querySelector(".dialog")) return;
+    if (event.defaultPrevented) return;
+    if (document.querySelector(".dialog")) {
+      // ⌘ alone reaches the menu bar: Control+N stays the text's own.
+      if (event.metaKey && (window.magpieMenuKeys || {})[shortcutKey(event)]) event.preventDefault();
+      return;
+    }
     const target = event.target;
     const typing = target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable]");
     const key = event.key.toLowerCase();

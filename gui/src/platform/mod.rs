@@ -11,6 +11,8 @@ mod desktop;
 pub mod installer;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lexicon_files;
+#[cfg(target_os = "macos")]
+pub mod native_menu;
 #[cfg(not(target_arch = "wasm32"))]
 mod results_image;
 #[cfg(target_arch = "wasm32")]
@@ -265,6 +267,21 @@ pub mod woogles {
 
 /// Whether this is the web build, which alone acts on a hidden tab (D28).
 pub const WEB: bool = cfg!(target_arch = "wasm32");
+
+/// Whether the app's menus are in the system's menu bar (macOS) rather
+/// than the window's top row (menus.rs, platform/native_menu.rs).
+pub const NATIVE_MENU: bool = cfg!(target_os = "macos");
+
+/// The menu bar's menus (platform/native_menu.rs); elsewhere the menus are
+/// the window's own.
+#[cfg(not(target_os = "macos"))]
+pub mod native_menu {
+    pub fn sync(_: &[crate::menus::NativeMenu]) {}
+
+    pub fn use_events(_: impl FnMut(&str) + 'static) {}
+
+    pub fn minimize() {}
+}
 
 /// Whether this build talks to the canned mock engine.
 pub const MOCK_ENGINE: bool = cfg!(feature = "mock");

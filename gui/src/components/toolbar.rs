@@ -1,3 +1,4 @@
+use crate::menus::Command;
 use crate::state::{AppState, Dialog, SettingsSection};
 use dioxus::prelude::*;
 
@@ -24,7 +25,9 @@ const SETTINGS_MENU: &str = "Settings";
 
 /// One row of menus: Game, Settings and Help, then the box a game is
 /// imported from. Moves are made in the Moves tab, and the arrows by the
-/// rack go through the game.
+/// rack go through the game. Where the menus are in the system's menu bar
+/// (macOS, menus.rs), the row starts at the box. Each item runs its
+/// command as the menu bar's does (`AppState::run_command`).
 #[component]
 pub fn TopBar() -> Element {
     let state = use_context::<AppState>();
@@ -33,7 +36,7 @@ pub fn TopBar() -> Element {
     let mut sub_open = use_signal(|| None::<&'static str>);
     let mut dialog = state.dialog;
     let has_game = state.record.read().is_some();
-    let show = move |opened: Dialog| Callback::new(move |()| dialog.set(Some(opened.clone())));
+    let act = move |command: Command| Callback::new(move |()| state.run_command(command));
     // The key each action has now (Help ▸ Keyboard shortcuts).
     let settings = state.settings.read().clone();
     let key = |action: &str| {
@@ -54,25 +57,20 @@ pub fn TopBar() -> Element {
             "New game…",
             key("newGame"),
             true,
-            Callback::new(move |()| state.open_game_dialog(Dialog::NewGame, false)),
+            act(Command::NewGame),
         )),
         Entry::Item(item(
             "New game in new tab…",
             key("newGameTab"),
             true,
-            Callback::new(move |()| state.open_game_dialog(Dialog::NewGame, true)),
+            act(Command::NewGameTab),
         )),
-        Entry::Item(item(
-            "Open GCG…",
-            key("open"),
-            true,
-            Callback::new(move |()| state.open_game_dialog(Dialog::OpenGcg, false)),
-        )),
+        Entry::Item(item("Open GCG…", key("open"), true, act(Command::OpenGcg))),
         Entry::Item(item(
             "Open GCG in new tab…",
             key("openTab"),
             true,
-            Callback::new(move |()| state.open_game_dialog(Dialog::OpenGcg, true)),
+            act(Command::OpenGcgTab),
         )),
     ];
     if crate::platform::FOLLOW_WOOGLES {
@@ -80,7 +78,7 @@ pub fn TopBar() -> Element {
             "Follow Woogles game…",
             String::new(),
             true,
-            show(Dialog::FollowWoogles),
+            act(Command::FollowWoogles),
         )));
     }
     game_items.push(Entry::Heading("Save and share"));
@@ -88,26 +86,26 @@ pub fn TopBar() -> Element {
         "Save GCG",
         key("save"),
         has_game,
-        Callback::new(move |()| state.save_gcg()),
+        act(Command::Save),
     )));
     game_items.push(Entry::Item(item(
         "Save GCG as…",
         key("saveAs"),
         has_game,
-        Callback::new(move |()| state.save_gcg_as()),
+        act(Command::SaveAs),
     )));
     game_items.push(Entry::Item(item(
         "Share…",
         String::new(),
         true,
-        show(Dialog::Share),
+        act(Command::Share),
     )));
     if crate::platform::ANNOTATION {
         game_items.push(Entry::Item(item(
             "Streaming mode…",
             String::new(),
             true,
-            show(Dialog::Settings(SettingsSection::Annotation)),
+            act(Command::Streaming),
         )));
     }
     if !crate::platform::WEB {
@@ -116,7 +114,7 @@ pub fn TopBar() -> Element {
             "Analyze…",
             String::new(),
             true,
-            Callback::new(move |()| state.analyze_folder()),
+            act(Command::Analyze),
         )));
         // A closed Summary tab comes back from here (or Ctrl+Shift+T): the
         // last closed, and the others in a list of their own.
@@ -126,7 +124,7 @@ pub fn TopBar() -> Element {
                 &format!("Reopen summary: {folder}"),
                 key("reopenSummary"),
                 true,
-                Callback::new(move |()| state.reopen_summary(Some(run))),
+                act(Command::ReopenSummary(run)),
             )));
         }
         if closed.len() > 1 {
@@ -140,7 +138,7 @@ pub fn TopBar() -> Element {
                             &format!("Reopen summary: {folder}"),
                             String::new(),
                             true,
-                            Callback::new(move |()| state.reopen_summary(Some(run))),
+                            act(Command::ReopenSummary(run)),
                         )
                     })
                     .collect(),
@@ -152,40 +150,40 @@ pub fn TopBar() -> Element {
         "Anagram Search…",
         key("words"),
         true,
-        show(Dialog::Words),
+        act(Command::Words),
     )));
     game_items.push(Entry::Item(item(
         "Zen mode",
         key("zen"),
         true,
-        Callback::new(move |()| state.set_zen(true)),
+        act(Command::Zen),
     )));
     game_items.push(Entry::Item(item(
         "Lexicons…",
         String::new(),
         true,
-        show(Dialog::Lexicons),
+        act(Command::Lexicons),
     )));
     if !crate::platform::WEB {
         game_items.push(Entry::Item(item(
             "Check for updates…",
             String::new(),
             true,
-            Callback::new(move |()| state.check_for_update_now()),
+            act(Command::CheckForUpdates),
         )));
     }
     game_items.push(Entry::Item(item(
         "Reset…",
         String::new(),
         true,
-        show(Dialog::Reset),
+        act(Command::Reset),
     )));
     if !crate::platform::WEB {
         game_items.push(Entry::Item(item(
             "Quit",
             key("quit"),
             true,
-            Callback::new(|()| crate::platform::quit()),
+            act(Command::Quit),
         )));
     }
     let help_items = vec![
@@ -193,27 +191,32 @@ pub fn TopBar() -> Element {
             "Using MAGPIEdx",
             String::new(),
             true,
-            show(Dialog::Guide),
+            act(Command::Guide),
         )),
         Entry::Item(item(
             "Keyboard shortcuts",
             String::new(),
             true,
-            show(Dialog::Shortcuts),
+            act(Command::Shortcuts),
         )),
         Entry::Item(item(
             "About MAGPIE",
             String::new(),
             true,
-            show(Dialog::About),
+            act(Command::About),
         )),
     ];
-    let menus: Vec<(&'static str, Vec<Entry>)> = vec![
-        ("MAGPIEdx", game_items),
-        // The Settings window, rather than items (SETTINGS_MENU).
-        (SETTINGS_MENU, Vec::new()),
-        ("Help", help_items),
-    ];
+    // None where the menu bar has them (menus.rs).
+    let menus: Vec<(&'static str, Vec<Entry>)> = if crate::platform::NATIVE_MENU {
+        Vec::new()
+    } else {
+        vec![
+            ("MAGPIEdx", game_items),
+            // The Settings window, rather than items (SETTINGS_MENU).
+            (SETTINGS_MENU, Vec::new()),
+            ("Help", help_items),
+        ]
+    };
     let current = *open.read();
     rsx! {
         nav { class: "topbar", "aria-label": "Menu",
@@ -309,7 +312,9 @@ pub fn TopBar() -> Element {
                 }
             }
             if !crate::platform::WEB {
-                span { class: "topbar-divider", "aria-hidden": "true" }
+                if !crate::platform::NATIVE_MENU {
+                    span { class: "topbar-divider", "aria-hidden": "true" }
+                }
                 ImportBox {}
             }
             crate::components::game_tabs::TabStrip {}
