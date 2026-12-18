@@ -5500,6 +5500,13 @@ th button.sort-header:hover,
   margin: 0 0 12px;
 }
 
+.follow-top label.follow-lexicon {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9em;
+}
+
 .follow-top label.check {
   display: flex;
   align-items: center;

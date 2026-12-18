@@ -653,6 +653,8 @@ pub struct Settings {
     /// Following woogles.io, once the game followed ends, follow the game
     /// being played then whose players' ratings add up to the most.
     pub follow_top_woogles: bool,
+    /// The lexicon the top game followed is in; empty for any.
+    pub follow_top_lexicon: String,
     /// How a played tile shows who played it.
     pub tile_owner: TileOwner,
     /// Whether the engine loads a lexicon's rack info table (D13, desktop):
@@ -1355,6 +1357,7 @@ impl Default for Settings {
             zen_unseen: false,
             zen_against_magpie: false,
             follow_top_woogles: false,
+            follow_top_lexicon: String::new(),
             tile_owner: TileOwner::None,
             rack_info_table: false,
             opening_book: true,

@@ -766,14 +766,16 @@ On desktop, MAGPIEdx ▸ Follow Woogles game… follows a woogles.io game, from 
 link or from the lobby's list (the highest combined rating first), turn by turn. The Live chip at the left of the status bar
 shows it, offers the new turns when you have gone back, and × stops it.
 Follow the top game follows the game being played whose players' ratings
-add up to the most, and with Keep following the top game ticked (off at
-first) a game that ends gives way at once to the top game being played
-then, and so on, "· top game" in the Live chip; a game that can't be
-followed (one in a lexicon not installed, say) is passed over for the
-next, and with no other game being played the lobby is read again every
-30 seconds. A game followed takes the place of the tab's game, and of a
-game against MAGPIE over in it, with its clocks; one still being played
-keeps its tab, and the game followed takes a new one.
+add up to the most, in the lexicon Top game in names (any lexicon at
+first), and with Keep following the top game ticked (off at first) a game
+that ends gives way at once to the top game being played then, and so on,
+"· top game" in the Live chip; a game that can't be followed (one in a
+lexicon not installed, say) is passed over for the next, and with no other
+game being played the lobby is read again every 30 seconds. A game
+followed is shown in a tab of its own, brought to the front from any other
+tab or Summary tab's report: the tab of the game followed before, or an
+empty one, else a new one, so a game of your own, one against MAGPIE or one
+Analyze game is going through keeps its tab.
 MAGPIEdx ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
 it on, for streams, once an output folder is named (clearing the folder
 turns it off); an Annotating chip at the left of the status bar says
