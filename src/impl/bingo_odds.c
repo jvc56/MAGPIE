@@ -9,6 +9,7 @@
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/rack.h"
+#include "../ent/xoshiro.h"
 #include "../util/io_util.h"
 #include "census_play_scores.h"
 #include "move_gen_threats.h"
@@ -21,6 +22,9 @@
 enum {
   // The census numbers lanes dir * BOARD_DIM + row, one bit each in a mask.
   BINGO_ODDS_NUM_LANES = BOARD_DIM * 2,
+  // The seed of the draw of racks when there are too many to list, fixed so
+  // that a position always gets the same estimate.
+  BINGO_ODDS_SAMPLE_SEED = 20261218,
 };
 
 static_assert(BINGO_ODDS_NUM_LANES <= 64, "a lane mask holds every lane");
@@ -29,7 +33,8 @@ struct BingoOdds {
   int ld_size;
   // The tiles the player on turn cannot see, by letter.
   uint8_t unseen[MAX_ALPHABET_SIZE];
-  // The distinct racks the opponent can hold, and the ways to draw each.
+  // The distinct racks the opponent can hold, and the ways to draw each; or
+  // a sample of racks drawn evenly, each of weight 1.
   int num_racks;
   uint8_t racks[BINGO_ODDS_MAX_RACKS][MAX_ALPHABET_SIZE];
   double weights[BINGO_ODDS_MAX_RACKS];
@@ -39,6 +44,7 @@ struct BingoOdds {
   // The lanes whose mask is not empty.
   uint64_t bingo_lanes;
   double base;
+  XoshiroPRNG *prng;
 };
 
 // What the census's recorder fills: by lane, or all in one mask.
@@ -50,10 +56,17 @@ typedef struct BingoOddsRecorder {
 
 BingoOdds *bingo_odds_create(void) {
   BingoOdds *odds = calloc_or_die(1, sizeof(BingoOdds));
+  odds->prng = prng_create(BINGO_ODDS_SAMPLE_SEED);
   return odds;
 }
 
-void bingo_odds_destroy(BingoOdds *odds) { free(odds); }
+void bingo_odds_destroy(BingoOdds *odds) {
+  if (odds == NULL) {
+    return;
+  }
+  prng_destroy(odds->prng);
+  free(odds);
+}
 
 static double bingo_odds_choose(const int total, const int chosen) {
   double value = 1.0;
@@ -92,6 +105,33 @@ static bool bingo_odds_list_racks(BingoOdds *odds, uint8_t *rack, const int ml,
   }
   rack[ml] = 0;
   return true;
+}
+
+// Fills the racks with BINGO_ODDS_MAX_RACKS racks drawn evenly from the
+// unseen tiles, unseen_total of them, each of weight 1.
+static void bingo_odds_sample_racks(BingoOdds *odds, const int unseen_total) {
+  prng_seed(odds->prng, BINGO_ODDS_SAMPLE_SEED);
+  for (int rack_idx = 0; rack_idx < BINGO_ODDS_MAX_RACKS; rack_idx++) {
+    uint8_t left[MAX_ALPHABET_SIZE];
+    memcpy(left, odds->unseen, sizeof(left));
+    uint8_t *rack = odds->racks[rack_idx];
+    memset(rack, 0, sizeof(odds->racks[0]));
+    int tiles_left = unseen_total;
+    for (int draw_idx = 0; draw_idx < RACK_SIZE; draw_idx++) {
+      int pick = (int)prng_get_random_number(odds->prng, (uint64_t)tiles_left);
+      int ml = 0;
+      while (pick >= left[ml]) {
+        pick -= left[ml];
+        ml++;
+      }
+      left[ml]--;
+      rack[ml]++;
+      tiles_left--;
+    }
+    odds->weights[rack_idx] = 1.0;
+  }
+  odds->num_racks = BINGO_ODDS_MAX_RACKS;
+  odds->total_weight = BINGO_ODDS_MAX_RACKS;
 }
 
 // The racks that hold the tiles of a bingo whose letters, unblanked, are
@@ -173,10 +213,11 @@ bool bingo_odds_prepare(BingoOdds *odds, const Game *game) {
   }
   uint8_t rack[MAX_ALPHABET_SIZE];
   memset(rack, 0, sizeof(rack));
-  if (!bingo_odds_list_racks(odds, rack, 0, RACK_SIZE, 1.0)) {
-    return false;
+  if (bingo_odds_list_racks(odds, rack, 0, RACK_SIZE, 1.0)) {
+    odds->total_weight = bingo_odds_choose(unseen_total, RACK_SIZE);
+  } else {
+    bingo_odds_sample_racks(odds, unseen_total);
   }
-  odds->total_weight = bingo_odds_choose(unseen_total, RACK_SIZE);
   memset(odds->lane_racks, 0, sizeof(odds->lane_racks));
   BingoOddsRecorder recorder = {
       .odds = odds, .lane_racks = odds->lane_racks, .racks = 0};

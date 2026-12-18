@@ -1408,10 +1408,10 @@ static void rlamc_seed_bingo_blocks(RlamcWorker *worker, const Game *game,
 
 // Chooses by a LAMC search over every generated play of the position in
 // game (RlamcSettings.lamc_search): a first pool of the best static plays,
-// plays spread over the play embedding and, with RLAMC_BINGO_SEED_BAG tiles
-// in the bag, the bingo seeds, then rounds in which the surrogate's
-// best plays are kept and the rest of the pool is the unevaluated plays with
-// the highest upper confidence bounds.
+// plays spread over the play embedding and, with 1 to
+// RlamcSettings.bingo_bag tiles in the bag, the bingo seeds, then rounds in
+// which the surrogate's best plays are kept and the rest of the pool is the
+// unevaluated plays with the highest upper confidence bounds.
 static const Move *rlamc_choose_lamc(RlamcWorker *worker,
                                      const RlamcSettings *level,
                                      const RlamcEval *eval, const Game *game,
@@ -1460,8 +1460,8 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
       worker->embedding, count, num_columns, NULL,
       args->pool_size < count ? args->pool_size : count, RLAMC_STATIC_SEEDS,
       worker->min_distance, worker->picked, pool);
-  if (args->bingo_seeds > 0 &&
-      bag_get_letters(game_get_bag(game)) == RLAMC_BINGO_SEED_BAG) {
+  const int bag = bag_get_letters(game_get_bag(game));
+  if (args->bingo_seeds > 0 && bag >= 1 && bag <= args->bingo_bag) {
     rlamc_seed_bingo_blocks(worker, game, args->bingo_seeds, pool, pool_count);
   }
   uint64_t samples = 0;

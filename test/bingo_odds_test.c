@@ -33,6 +33,8 @@ enum {
   BINGO_ODDS_TEST_MOVE_CAPACITY = 100000,
   // Every this many plays, the test checks bingo_odds against a movegen.
   BINGO_ODDS_TEST_MOVEGEN_STRIDE = 8,
+  // Every this many plays, the test of sampled racks checks a play.
+  BINGO_ODDS_TEST_SAMPLED_STRIDE = 128,
 };
 
 static const char bingo_odds_test_unseen[] = "?EILMNOR";
@@ -168,8 +170,65 @@ static void test_bingo_odds_every_play(void) {
   config_destroy(config);
 }
 
-// The odds are not prepared when the unseen tiles make too many racks.
-static void test_bingo_odds_too_many_racks(void) {
+// The opponent's bingo probability after the play named play_name in game,
+// by odds prepared for game, searching the lanes the play changes.
+static double bingo_odds_test_named(const BingoOdds *odds, const Game *game,
+                                    const char *play_name) {
+  MoveList *plays = move_list_create(BINGO_ODDS_TEST_MOVE_CAPACITY);
+  const MoveGenArgs gen_args = {
+      .game = game,
+      .move_list = plays,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&gen_args);
+  const Board *board = game_get_board(game);
+  StringBuilder *sb = string_builder_create();
+  double probability = -1.0;
+  for (int play_idx = 0; play_idx < move_list_get_count(plays); play_idx++) {
+    const Move *play = move_list_get_move(plays, play_idx);
+    string_builder_clear(sb);
+    string_builder_add_move(sb, board, play, game_get_ld(game), false);
+    if (strcmp(string_builder_peek(sb), play_name) == 0) {
+      probability = bingo_odds_test_after(
+          odds, game, play, bingo_odds_changed_lanes(board, play));
+    }
+  }
+  string_builder_destroy(sb);
+  move_list_destroy(plays);
+  assert(probability >= 0.0);
+  return probability;
+}
+
+// With two tiles in the bag the opponent's 36 racks are all counted:
+// at ANNO51701_AFTER_AND_BAG2_CGP 20 of them bingo, and 4 after M14 EA.
+static void test_bingo_odds_two_in_bag(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -s1 equity -s2 equity -r1 all -r2 all -threads 1 "
+      "-savesettings false -hr false");
+  Game *game = config_game_create(config);
+  load_cgp_or_die(game, ANNO51701_AFTER_AND_BAG2_CGP);
+  BingoOdds *odds = bingo_odds_create();
+  assert(bingo_odds_prepare(odds, game));
+  assert(within_epsilon(bingo_odds_base(odds), 20.0 / 36.0));
+  assert(
+      within_epsilon(bingo_odds_test_named(odds, game, "M14 EA"), 4.0 / 36.0));
+  bingo_odds_destroy(odds);
+  game_destroy(game);
+  config_destroy(config);
+}
+
+// With a full bag the racks are too many to list, and a fixed sample of
+// them stands in: the odds are ready, the same each time they are prepared,
+// and searching only the lanes a play changes still finds what searching
+// every lane finds.
+static void test_bingo_odds_sampled(void) {
   if (BOARD_DIM != 15) {
     return;
   }
@@ -179,7 +238,37 @@ static void test_bingo_odds_too_many_racks(void) {
   Game *game = config_game_create(config);
   load_cgp_or_die(game, DOUG_V_EMELY_CGP);
   BingoOdds *odds = bingo_odds_create();
-  assert(!bingo_odds_prepare(odds, game));
+  assert(bingo_odds_prepare(odds, game));
+  const double base = bingo_odds_base(odds);
+  assert(base >= 0.0 && base <= 1.0);
+  BingoOdds *again = bingo_odds_create();
+  assert(bingo_odds_prepare(again, game));
+  assert(bingo_odds_base(again) == base);
+  bingo_odds_destroy(again);
+
+  MoveList *plays = move_list_create(BINGO_ODDS_TEST_MOVE_CAPACITY);
+  const MoveGenArgs gen_args = {
+      .game = game,
+      .move_list = plays,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&gen_args);
+  const Board *board = game_get_board(game);
+  const uint64_t every_lane = ((uint64_t)1 << (BOARD_DIM * 2)) - 1;
+  for (int play_idx = 0; play_idx < move_list_get_count(plays);
+       play_idx += BINGO_ODDS_TEST_SAMPLED_STRIDE) {
+    const Move *play = move_list_get_move(plays, play_idx);
+    const uint64_t changed = bingo_odds_changed_lanes(board, play);
+    const double probability = bingo_odds_test_after(odds, game, play, changed);
+    assert(within_epsilon(probability,
+                          bingo_odds_test_after(odds, game, play, every_lane)));
+    assert(bingo_odds_lower_bound(odds, changed) <= probability + 1e-12);
+  }
+  move_list_destroy(plays);
   bingo_odds_destroy(odds);
   game_destroy(game);
   config_destroy(config);
@@ -187,5 +276,6 @@ static void test_bingo_odds_too_many_racks(void) {
 
 void test_bingo_odds(void) {
   test_bingo_odds_every_play();
-  test_bingo_odds_too_many_racks();
+  test_bingo_odds_two_in_bag();
+  test_bingo_odds_sampled();
 }

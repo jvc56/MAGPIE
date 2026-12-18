@@ -1618,7 +1618,7 @@ by default (`-rlamc false`); `-sfinish`, built with them, is on.
   `-rlamccache` (the decision cache, on), and for development
   `-rlamcsamples` (4), `-rlamchorizon` (5), `-rlamcfinish` (true),
   `-rlamcpool` (8), `-rlamcrounds` (3), `-rlamcbingo` (2, the [bingo
-  seeds](#bingo-seeds)), `-rlamcsearch lamc|topk`, and for a
+  seeds](#bingo-seeds)), `-rlamcbingobag` (1), `-rlamcsearch lamc|topk`, and for a
   top-k search `-rlamck` (6) and `-rlamcmargin` (30). The best setting
   measured had a horizon of 1 and no finish, but before the surrogate fix;
   5 and the finish have not been gated since (see [Measurements behind the
@@ -1739,7 +1739,8 @@ the opponent's with M14 ET, EE, EA or EN, which score 5 and rank 283rd to
 bingo after a pass, seven after the top play, 14J HE(D)GE. The depth 1
 search chose none of the blocks in 20 searches.
 
-So with one tile in the bag (`RLAMC_BINGO_SEED_BAG`) the search puts the
+So with one tile in the bag (by default; `-rlamcbingobag N` for 1 to N
+tiles) the search puts the
 plays that leave the opponent the lowest chance to bingo in its first pool,
 in place of its last `-rlamcbingo` (2) farthest-point picks, and the GP and
 the rollouts judge them as they judge every other play. The chance is
@@ -1754,6 +1755,15 @@ it leaves alone give a lower bound that skips most plays without a search:
 a play whose bound is no better than the worst kept so far is not
 searched. Ties go to the play of higher static equity.
 
+With two tiles in the bag there are at most 36 racks, still exact. From
+three on there are usually more than the 64 a lane's mask holds
+(`BINGO_ODDS_MAX_RACKS`), and a fixed sample of 64 racks drawn evenly stands
+in for them: the chance is then an estimate, the same each time for a
+position, so the decision cache still holds. It also costs more, since the
+census searches a larger pool of unseen tiles and fewer plays leave every
+bingo lane alone, so fewer are skipped; this cost has not been measured.
+`-rlamcbingobag` above 1 is for experiments.
+
 On 60 bag-1 positions from depth 1 rollouts, judged by the pre-endgame
 rule's value of each choice (the `rlamcd1` harness of RLAMC.md row 129),
 two seeds cut the search's mean regret from 5.3 to 4.2 win% (paired -1.1,
@@ -1761,7 +1771,7 @@ SE 0.8; 4 better, 0 worse), for 11 ms a decision against 8. At the
 position above the search chose a block in 18 of 20 searches, against 0.
 Most of the regret left is at positions where the opponent cannot bingo
 already. At two tiles in the bag the seeds gained nothing (-0.15, SE 0.42,
-with 2; +0.01 with 3), so they stay at one. In sims from bag 4 to 6 at a
+with 2; +0.01 with 3), so by default they apply at one tile only. In sims from bag 4 to 6 at a
 fixed 3000 rollouts they cost 5% more time. In the bag 4-7 gate (sims of
 up to 180 s, choices judged by the bag-2 pre-endgame solve of RLAMC.md row
 118) the sims chose differently at 8 of 63 positions, for -0.05 win% (SE

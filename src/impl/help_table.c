@@ -92,6 +92,7 @@ static const HelpOptionRow sim_rows[] = {
     HELP_ROW(RLAMC_POOL),
     HELP_ROW(RLAMC_ROUNDS),
     HELP_ROW(RLAMC_BINGO),
+    HELP_ROW(RLAMC_BINGO_BAG),
     HELP_ROW(RLAMC_SEARCH),
     HELP_ROW(RLAMC_K),
     HELP_ROW(RLAMC_MARGIN),

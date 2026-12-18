@@ -19,12 +19,16 @@
 // again: bingo_odds_prepare searches the whole board once, and
 // bingo_odds_after_play searches only the play's lanes.
 //
-// Only positions whose unseen tiles make few distinct racks are handled
-// (BINGO_ODDS_MAX_RACKS), which holds with one or two tiles in the bag.
+// When the unseen tiles make at most BINGO_ODDS_MAX_RACKS distinct racks
+// (always with one or two tiles in the bag), every rack is counted with its
+// chance and the probability is exact. With more, BINGO_ODDS_MAX_RACKS racks
+// drawn evenly stand in for them and the probability is an estimate; the
+// draw uses a fixed seed, so a position always gets the same estimate.
 
 enum {
-  // The most distinct racks the opponent can hold: one bit each in a lane's
-  // mask of the racks that can bingo there.
+  // The most racks the odds count, one bit each in a lane's mask of the
+  // racks that can bingo there: every distinct rack the opponent can hold,
+  // or a sample of this many when there are more.
   BINGO_ODDS_MAX_RACKS = 64,
 };
 
@@ -35,8 +39,7 @@ void bingo_odds_destroy(BingoOdds *odds);
 
 // Prepares the odds for game, in which the player on turn is about to play,
 // and returns whether they are ready: false when the unseen tiles are fewer
-// than RACK_SIZE (no bingo is possible) or make more than
-// BINGO_ODDS_MAX_RACKS distinct racks.
+// than RACK_SIZE, when no bingo is possible.
 bool bingo_odds_prepare(BingoOdds *odds, const Game *game);
 
 // The opponent's bingo probability on the prepared game's board.
