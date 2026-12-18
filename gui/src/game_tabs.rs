@@ -464,7 +464,14 @@ impl AppState {
             }
             TabKind::Game(snapshot) => {
                 if live != id {
+                    let had_game = self.record.peek().is_some();
                     self.leave_live();
+                    // An empty tab comes in: the game left is in its tab, so
+                    // the autosave, rewritten only once a game is here, no
+                    // longer holds it.
+                    if had_game && snapshot.is_none() {
+                        crate::persist::forget_autosave();
+                    }
                     let mut tabs = self.game_tabs.write();
                     if let Some(tab) = tabs.get_mut(id) {
                         tab.kind = TabKind::Game(None);
