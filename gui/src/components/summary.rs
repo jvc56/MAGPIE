@@ -153,6 +153,25 @@ struct Mistake {
 /// The run's biggest mistakes, by equity lost, then win % lost, as the
 /// report's list has them at first.
 fn biggest_mistakes(run: &FolderRun) -> Vec<Mistake> {
+    let mut mistakes = run_turns(run, |turn| {
+        matches!(
+            turn.grade.as_str(),
+            "small" | "medium" | "large" | "mistake"
+        )
+    });
+    mistakes.truncate(BIGGEST_MISTAKES);
+    mistakes
+}
+
+/// The run's missed bingos, every one, by equity lost, then win % lost.
+fn missed_bingos(run: &FolderRun) -> Vec<Mistake> {
+    run_turns(run, ReportTurn::is_missed_bingo)
+}
+
+/// The turns `keep` takes of the players the run analyzes, by equity lost,
+/// then win % lost.
+fn run_turns(run: &FolderRun, keep: impl Fn(&ReportTurn) -> bool) -> Vec<Mistake> {
+    let keep = &keep;
     let mut mistakes: Vec<Mistake> = run
         .games
         .iter()
@@ -162,12 +181,7 @@ fn biggest_mistakes(run: &FolderRun) -> Vec<Mistake> {
             report
                 .turns
                 .iter()
-                .filter(|turn| {
-                    matches!(
-                        turn.grade.as_str(),
-                        "small" | "medium" | "large" | "mistake"
-                    )
-                })
+                .filter(move |turn| keep(turn))
                 .map(move |turn| Mistake {
                     game: index,
                     name: game.players[turn.player.min(1)].clone(),
@@ -183,7 +197,6 @@ fn biggest_mistakes(run: &FolderRun) -> Vec<Mistake> {
             .total_cmp(&first.turn.aeql)
             .then(second.turn.wpl.total_cmp(&first.turn.wpl))
     });
-    mistakes.truncate(BIGGEST_MISTAKES);
     mistakes
 }
 
@@ -257,6 +270,22 @@ fn summary_text(run: &FolderRun) -> String {
         for mistake in mistakes {
             text.push_str(&format!(
                 "{} turn {}: {} played {}, best {} ({:.1} equity, {:.2}% win lost)\n",
+                run.games[mistake.game].name,
+                mistake.turn.turn,
+                mistake.name,
+                mistake.turn.played.text,
+                mistake.turn.best.text,
+                mistake.turn.aeql,
+                mistake.turn.wpl,
+            ));
+        }
+    }
+    let missed = missed_bingos(run);
+    if !missed.is_empty() {
+        text.push_str("\nMissed bingos\n");
+        for mistake in missed {
+            text.push_str(&format!(
+                "{} turn {}: {} played {}, missed {} ({:.1} equity, {:.2}% win lost)\n",
                 run.games[mistake.game].name,
                 mistake.turn.turn,
                 mistake.name,

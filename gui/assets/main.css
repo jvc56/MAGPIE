@@ -978,6 +978,19 @@ table.report-table tr.report-pending td {
   flex: none;
 }
 
+/* The tiles the mover couldn't see, under the board and as wide as it:
+   the unseen tiles' panel's groups, at a size of their own in place of the
+   one dock.js fits to the panel. */
+.report-unseen {
+  width: 288px;
+  margin-top: 8px;
+  --unseen-fit: 15px;
+}
+
+.report-unseen-head {
+  margin: 0 0 4px;
+}
+
 .report-board {
   display: grid;
   grid-template-columns: repeat(var(--dim), 18px);

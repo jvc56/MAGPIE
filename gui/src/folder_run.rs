@@ -1024,6 +1024,11 @@ impl AppState {
                 .find(|each| each.id == tab)
                 .map(|each| &mut each.kind)
             {
+                // The rack kept is the one shown at the turn left, which
+                // entering the tab would put on this turn in place of its own.
+                if snapshot.cursor != event {
+                    snapshot.rack.clear();
+                }
                 snapshot.cursor = event;
                 snapshot.engine_tab = engine_tab;
             }

@@ -312,7 +312,10 @@ at a turn says beside it whose move it was, the move and its score, the
 win % and the grade, and lights its row up, and a click opens a turn of
 the player's; its Hide and Show hide and show the graph in every report;
 a turn clicked opens to
-the board before it with the play made in amber, what was lost, and the
+the board before it with the play made in amber, under it the tiles the
+player couldn't see then (those not on the board or their rack, as the
+unseen tiles' panel shows them, with how many, how many in the bag, and
+their vowels, consonants and blanks), what was lost, and the
 analysis's best 10 plays (and the one made): their score (0 for an
 exchange or a pass), win % to a hundredth and equity, each
 column left-aligned beside the one before it; the play made and the best
@@ -320,14 +323,15 @@ have their scores and win % right after them. A play
 clicked there shows on the board in green instead (clicked again, the play
 made is back) and opens its plies (the sim's average score and bingo
 percentage at each), with Open at this turn ›, which opens the game there,
-at its analysis (reading it from its file again if its tab was closed, as
-the board is then). By game and One list choose between a row a game and
+at its analysis and that turn's rack (reading it from its file again if
+its tab was closed, as the board is then). By game and One list choose between a row a game and
 every game's turns in one table, with a Game column, so a heading's sort
 orders the turns of all of them; All turns and Mistakes only (which opens
 every game with a mistake) select the turns listed, and Collapse all
 closes every row. Under the table, their biggest mistakes by equity lost,
 worst first (its W% lost heading orders them by win % lost instead, and
-Eq lost back), and under those their brilliancies: the 10 optimal plays
+Eq lost back), then every bingo they missed, in that order, with the
+bingo and what it lost, and under those their brilliancies: the 10 optimal plays
 that score and leave alone had furthest behind, by static equity, the
 most first, marked ! or !! where they were 10 or 20 equity behind, the
 rest the plays that came close (a report from before the gap was kept
@@ -341,7 +345,8 @@ pixels at first), centred, and every part of a player's report as wide as
 the rest; a table that needs more to show all it holds widens it, and a
 window narrower than that scrolls sideways. A table's headings stay at the
 top as it scrolls. Copy as text and Copy as CSV copy the
-summary, each saying Copied ✓ a moment once it has (as every copy button
+summary (its text with the biggest mistakes, then the bingos missed),
+each saying Copied ✓ a moment once it has (as every copy button
 does, with no note); Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
 analysis runs at a time, so analyzing in another tab meanwhile interrupts

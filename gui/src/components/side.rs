@@ -310,7 +310,36 @@ fn ScoreCard(
 
 /// A letter of the set: its name, its tiles unseen, all its tiles, and
 /// whether it is a vowel.
-type SetLetter = (String, u32, u32, bool);
+pub(crate) type SetLetter = (String, u32, u32, bool);
+
+/// Every letter of the set, in order with the blanks last (or first): its
+/// tiles unseen by a player with `own_rack` at `position`, and all of its
+/// tiles.
+pub(crate) fn set_letters(
+    distribution: &magpie_client::types::Distribution,
+    position: &magpie_client::types::Position,
+    own_rack: &[String],
+    blanks_first: bool,
+) -> Vec<SetLetter> {
+    let unseen = distribution.unseen(position, own_rack);
+    let unseen_of = |letter: &str| {
+        unseen
+            .iter()
+            .find(|(name, _)| name == letter)
+            .map_or(0, |(_, count)| *count)
+    };
+    let mut letters: Vec<SetLetter> = distribution
+        .letters
+        .iter()
+        .map(|entry| {
+            let letter = display_letter(&entry.letter).to_string();
+            let left = unseen_of(&letter);
+            (letter, left, entry.count, entry.vowel)
+        })
+        .collect();
+    letters.sort_by_key(|(letter, ..)| (letter == "?") != blanks_first);
+    letters
+}
 
 /// The tiles not on the board or the rack, in a panel of their own: the
 /// total and how many are in the bag, then the tiles as letters (EEEEEEE),
@@ -330,26 +359,9 @@ pub fn UnseenStrip() -> Element {
         return rsx! {};
     };
     let own_rack = split_letters(&state.rack.read());
-    let unseen = distribution.unseen(&position, &own_rack);
-    let unseen_of = |letter: &str| {
-        unseen
-            .iter()
-            .find(|(name, _)| name == letter)
-            .map_or(0, |(_, count)| *count)
-    };
-    // Every letter of the set, in order with the blanks last (or first, as
-    // Settings ▸ Appearance says): its unseen tiles and all of its tiles.
-    let mut letters: Vec<SetLetter> = distribution
-        .letters
-        .iter()
-        .map(|entry| {
-            let letter = display_letter(&entry.letter).to_string();
-            let left = unseen_of(&letter);
-            (letter, left, entry.count, entry.vowel)
-        })
-        .collect();
+    // Blanks last, or first, as Settings ▸ Appearance says.
     let blanks_first = state.settings.read().unseen_blanks_first;
-    letters.sort_by_key(|(letter, ..)| (letter == "?") != blanks_first);
+    let letters = set_letters(&distribution, &position, &own_rack, blanks_first);
     let (head_scale, view, font_class, min_px, max_px) = {
         let settings = state.settings.read();
         (
@@ -433,7 +445,7 @@ fn unseen_head(letters: &[SetLetter]) -> Element {
 }
 
 /// The strip's tiles, as `view` shows them: a group for each letter.
-fn unseen_body(
+pub(crate) fn unseen_body(
     letters: &[SetLetter],
     view: UnseenView,
     font_class: &str,
