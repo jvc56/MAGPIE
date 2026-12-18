@@ -740,7 +740,7 @@ fn NewGameDialog() -> Element {
                     select {
                         onchange: move |event| settings.write().magpie_clock = event.value() == "on",
                         option { value: "off", selected: !current.magpie_clock, "Untimed" }
-                        option { value: "on", selected: current.magpie_clock, "On clocks" }
+                        option { value: "on", selected: current.magpie_clock, "Timed" }
                     }
                 }
                 if current.magpie_clock {

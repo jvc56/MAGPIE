@@ -96,7 +96,7 @@ pub fn NoteBox() -> Element {
     let Some((index, play)) = state.note_target() else {
         return rsx! {
             div { class: "note-box",
-                span { class: "strong note-label", "Note" }
+                span { class: "strong note-label", "Notes" }
                 p { class: "muted small", "Notes go on moves, and there are none yet." }
             }
         };
@@ -127,7 +127,7 @@ pub fn NoteBox() -> Element {
     rsx! {
         div { class: "note-box",
             label { r#for: "move-note", class: "note-label",
-                span { class: "strong", "Note" }
+                span { class: "strong", "Notes" }
                 if hidden {
                     span { class: "muted", " on the move to come" }
                 } else {
@@ -172,6 +172,11 @@ fn ScratchPad() -> Element {
     } else {
         (String::new(), None)
     };
+    // The tiles played through as their letters: 7H Q(I), not 7H Q.
+    let play = match state.position() {
+        Some(position) if !play.is_empty() => display_move_text(&position, &play),
+        _ => play,
+    };
     let entry = if play.is_empty() {
         state.rack.read().trim().to_string()
     } else {
@@ -181,16 +186,15 @@ fn ScratchPad() -> Element {
         }
     };
     let add_title = if play.is_empty() {
-        "Add your rack to the scratch pad"
+        "Add your rack to the notes"
     } else {
-        "Add the play on the board to the scratch pad"
+        "Add the play on the board to the notes"
     };
     rsx! {
         div { class: "note-box",
             div { class: "note-label scratch-head",
                 label { r#for: "scratch-pad",
-                    span { class: "strong", "Scratch pad" }
-                    span { class: "muted", " for this game" }
+                    span { class: "strong", "Notes" }
                 }
                 button {
                     r#type: "button",

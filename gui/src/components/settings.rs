@@ -1669,8 +1669,8 @@ pub fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> El
             onchange: move |minutes: f64| settings.write().magpie_clock_minutes = minutes as u32,
         }
         NumberSetting {
-            label: "Seconds added after each move",
-            title: "The increment: after each of their moves, a player has this many seconds more on their clock",
+            label: "Increment",
+            title: "Seconds added after each move",
             value: current.magpie_increment as f64,
             min: 0.0,
             max: 600.0,

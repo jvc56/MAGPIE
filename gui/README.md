@@ -478,10 +478,10 @@ with the Simulation settings, inferring your rack from your last play,
 then the pre-endgame solved with 4 tiles or fewer in the bag, and the
 endgame. Untimed, each search takes as long as Analyze game searches a
 turn (Settings ▸ Analysis), or as MAGPIE's own search settings say
-(Settings ▸ Analysis ▸ Playing against MAGPIE). On clocks (New game's
+(Settings ▸ Analysis ▸ Playing against MAGPIE). Timed (New game's
 Clocks, or Settings ▸ Analysis ▸ Playing against MAGPIE ▸ Play on clocks,
 off at first) each player has 25 minutes (3 at the least), and any
-increment, seconds added after each of their moves, shown under their
+Increment, seconds added after each of their moves, shown under their
 score and running on their turn, and MAGPIE budgets each move's time
 from its own; a player over their time loses 10 points for each minute,
 or part of one, over (or for each second), as a time penalty at the
@@ -548,10 +548,11 @@ Notes panel, under the unseen tiles, keeps a note on
 the move at the cursor (or the last move) in the game's GCG, saved as it is
 typed. A play and its withdrawal or challenge bonus, two lines in the GCG,
 share one note: the play's, or the next line's when the play has none.
-In a game against MAGPIE the panel is a scratch pad instead, for anything
-you want to keep track of; it stays with the game (and its tab) but not
-in its GCG. Its + adds the play on the board, with its score, on a line
-of its own, or the rack when no play is on the board. Hide the plays'
+In a game against MAGPIE the panel's Notes are for the game instead, for
+anything you want to keep track of; they stay with the game (and its
+tab) but not in its GCG. Its + adds the play on the board, with its
+score, on a line of its own (tiles played through in parentheses, 7H
+Q(I)), or the rack when no play is on the board. Hide the plays'
 scores in the Moves tab (Settings ▸ Analysis ▸ Playing against MAGPIE,
 off at first) leaves the plays you list there without their scores; the
 bubble on the board has its own setting. Pointing at a
