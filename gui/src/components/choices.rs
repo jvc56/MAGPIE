@@ -5,7 +5,10 @@ use crate::state::{AnalysisKind, AppState, EndgameChoice};
 use crate::tabs::EngineTab;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use magpie_client::types::{display_move_text, EndgameMove, Inference, LetterOdds};
+use magpie_client::types::{
+    display_move_text, BagMeasures, EndgameMove, Inference, InferenceSummary, InferredTiles,
+    LetterOdds,
+};
 
 /// The results of the analysis tab shown: its choices or inference, then
 /// its status and what can be done. In Moves and Sim the plays can be
@@ -1707,6 +1710,171 @@ fn thousands(count: u64) -> String {
     out
 }
 
+/// A chance, in percent, as a whole percentage, with "<1%" and ">99%" for the
+/// chances that would round to a certainty they aren't.
+fn chance_text(pct: f64) -> String {
+    if pct > 0.0 && pct < 0.5 {
+        "<1%".to_string()
+    } else if (99.5..100.0).contains(&pct) {
+        ">99%".to_string()
+    } else {
+        format!("{pct:.0}%")
+    }
+}
+
+/// A temperature or margin in points: whole numbers without a decimal point.
+fn points_text(points: f64) -> String {
+    if points.fract() == 0.0 {
+        format!("{points:.0}")
+    } else {
+        format!("{points:.1}")
+    }
+}
+
+/// What the inference says of the player's tiles and of the bag, as the TUI
+/// shows it above its candidates: how much the play told it and how it
+/// weighed the racks; the letters it makes likelier and less likely among
+/// the tiles kept (and those an exchange threw back); and how those tiles,
+/// and a tile of the bag left to draw from, measure against random ones.
+#[component]
+fn InferenceSummaryView(summary: InferenceSummary) -> Element {
+    let weighing = if summary.temperature > 0.0 {
+        format!("temperature {}", points_text(summary.temperature))
+    } else {
+        format!("margin {}", points_text(summary.margin))
+    };
+    let weighing_title = if summary.temperature > 0.0 {
+        "Each rack weighed by how close the play is to its best, softened by this many points"
+    } else {
+        "The racks kept: those whose best play was within this many points of the play made"
+    };
+    let groups: Vec<(&'static str, InferredTiles)> =
+        [("Kept", &summary.kept), ("Threw", &summary.thrown)]
+            .into_iter()
+            .filter_map(|(label, tiles)| tiles.clone().map(|tiles| (label, tiles)))
+            .collect();
+    rsx! {
+        div { class: "inference-summary",
+            div { class: "muted small",
+                if let Some(bits) = summary.telegraphed_bits {
+                    span { title: "How much the play told about the rack: 1 bit more each time it halves the draws left",
+                        "Told {bits:.1} bits · "
+                    }
+                }
+                span { title: "{weighing_title}", "{weighing}" }
+            }
+            div { class: "inference-letters",
+                for (label, tiles) in groups.iter() {
+                    div { key: "{label}", class: "inference-letters-row",
+                        span { class: "inference-letters-label", "{label} {tiles.count}" }
+                        SummaryLetters { tiles: tiles.clone() }
+                    }
+                }
+            }
+            table { class: "choices inference-measures",
+                thead {
+                    tr {
+                        th {}
+                        th { class: "num", title: "Their mean value as a leave, in points; for the bag, a tile's as a leave of one. In brackets, as many random tiles' (for the bag, a tile of a full bag)", "Value" }
+                        th { class: "num", title: "Their mean face value; for the bag, a tile's. In brackets, as many random tiles' (for the bag, a tile of a full bag)", "Points" }
+                        th { class: "num", title: "Their mean number of vowels; for the bag, the share of its tiles. In brackets, as many random tiles' (for the bag, a full bag's)", "Vowels" }
+                    }
+                }
+                tbody {
+                    for (label, tiles) in groups.iter() {
+                        tr { key: "{label}",
+                            td { title: "Against as many tiles drawn at random from those unseen", "{label}" }
+                            td { class: "num",
+                                if let (Some(value), Some(random)) = (tiles.leave_value, tiles.leave_value_random) {
+                                    Measure { value: format!("{value:+.1}"), random: format!("{random:+.1}") }
+                                } else {
+                                    span { class: "muted", title: "A whole rack has no leave value", "–" }
+                                }
+                            }
+                            td { class: "num",
+                                Measure { value: format!("{:.1}", tiles.face_value), random: format!("{:.1}", tiles.face_value_random) }
+                            }
+                            td { class: "num",
+                                Measure { value: format!("{:.1}", tiles.vowels), random: format!("{:.1}", tiles.vowels_random) }
+                            }
+                        }
+                    }
+                    if let Some(bag) = summary.bag.clone() {
+                        BagRow { bag, full_bag: summary.full_bag.clone() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The letters the inference makes likelier and less likely to be among a
+/// group of tiles, each with its chance of being there, or a word that it
+/// moves none of them far.
+#[component]
+fn SummaryLetters(tiles: InferredTiles) -> Element {
+    let odds_title = |odds: &LetterOdds| {
+        format!(
+            "{}: {} likely to be among them, {} at random",
+            odds.letter,
+            chance_text(odds.pct),
+            chance_text(odds.random_pct)
+        )
+    };
+    rsx! {
+        if tiles.more.is_empty() && tiles.less.is_empty() {
+            span { class: "muted", "letters as drawn at random" }
+        }
+        if !tiles.more.is_empty() {
+            span { class: "muted", "more" }
+            for odds in tiles.more.iter() {
+                span { key: "more-{odds.letter}", class: "inference-letter", title: odds_title(odds),
+                    span { class: "mono strong", "{odds.letter}" }
+                    span { class: "muted", " {chance_text(odds.pct)}" }
+                }
+            }
+        }
+        if !tiles.less.is_empty() {
+            span { class: "muted", "less" }
+            for odds in tiles.less.iter() {
+                span { key: "less-{odds.letter}", class: "inference-letter", title: odds_title(odds),
+                    span { class: "mono strong", "{odds.letter}" }
+                    span { class: "muted", " {chance_text(odds.pct)}" }
+                }
+            }
+        }
+    }
+}
+
+/// A measure of some tiles, and in brackets a random draw's.
+#[component]
+fn Measure(value: String, random: String) -> Element {
+    rsx! {
+        "{value}"
+        span { class: "muted", " ({random})" }
+    }
+}
+
+/// The measures row of a tile of the bag the player on turn draws from,
+/// against a tile of a full bag.
+#[component]
+fn BagRow(bag: BagMeasures, full_bag: BagMeasures) -> Element {
+    rsx! {
+        tr {
+            td { title: "A tile of the {bag.tiles} in the bag the player on turn draws from. In brackets, a tile of a full bag", "Bag" }
+            td { class: "num",
+                Measure { value: format!("{:+.2}", bag.tile_value), random: format!("{:+.2}", full_bag.tile_value) }
+            }
+            td { class: "num",
+                Measure { value: format!("{:.2}", bag.face_value), random: format!("{:.2}", full_bag.face_value) }
+            }
+            td { class: "num",
+                Measure { value: format!("{:.0}%", bag.vowel_pct), random: format!("{:.0}%", full_bag.vowel_pct) }
+            }
+        }
+    }
+}
+
 /// What the player who just moved most likely kept: every letter, ranked by
 /// the chance they kept one (or by how far that is from a random draw's),
 /// against a random draw's; then their likeliest racks.
@@ -1734,6 +1902,9 @@ fn InferenceView(inference: Inference) -> Element {
                 }
             } else {
                 div { class: "muted small", "{racks} racks found" }
+                if let Some(summary) = inference.summary.clone() {
+                    InferenceSummaryView { summary }
+                }
                 div { class: "inference-columns",
                     div { class: "inference-column",
                         h4 { class: "inference-heading", "Letters kept" }

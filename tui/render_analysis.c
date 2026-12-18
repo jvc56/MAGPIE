@@ -4,6 +4,7 @@
 #include "../src/def/rack_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/game.h"
+#include "../src/ent/inference_summary.h"
 #include "../src/ent/klv.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/player.h"
@@ -1472,7 +1473,8 @@ static const TuiHistoryEntry *shown_inference_entry(const TuiGameState *state) {
              state->history[state->history_count - 1].pending) {
     entry = &state->history[state->history_count - 1];
   }
-  return entry != NULL && entry->inference_summary.valid ? entry : NULL;
+  return entry != NULL && entry->inference_summary.inferred.valid ? entry
+                                                                  : NULL;
 }
 
 // Writes `text` at (row, *col) in the plane's current colors when it
@@ -1508,11 +1510,11 @@ static void format_chance(double chance, char *out, size_t out_size) {
 // written.
 static bool put_letter_chances(struct ncplane *plane, const Theme *theme,
                                const LetterDistribution *ld,
-                               const TuiInferenceTiles *tiles, int sign,
+                               const InferenceTilesSummary *tiles, int sign,
                                const char *label, int row, int *col,
                                int right) {
   MachineLetter letters[INFERENCE_MAX_LETTERS];
-  const int number_of_letters = tui_inference_tiles_letters(
+  const int number_of_letters = inference_tiles_summary_letters(
       tiles, ld_get_size(ld), sign, INFERENCE_MAX_LETTERS, letters);
   int letters_written = 0;
   while (letters_written < number_of_letters) {
@@ -1594,8 +1596,8 @@ static int put_inference_label(struct ncplane *plane, const Theme *theme,
 // `tiles`, from `col`.
 static void put_letters_row(struct ncplane *plane, const Theme *theme,
                             const LetterDistribution *ld,
-                            const TuiInferenceTiles *tiles, int row, int col,
-                            int right) {
+                            const InferenceTilesSummary *tiles, int row,
+                            int col, int right) {
   const bool any_more =
       put_letter_chances(plane, theme, ld, tiles, 1, "more ", row, &col, right);
   const bool any_less =
@@ -1611,7 +1613,7 @@ static void put_letters_row(struct ncplane *plane, const Theme *theme,
 // leave, where they have one, their face value, and their vowels, from
 // `col`.
 static void put_tiles_measures_row(struct ncplane *plane, const Theme *theme,
-                                   const TuiInferenceTiles *tiles, int row,
+                                   const InferenceTilesSummary *tiles, int row,
                                    int col, int right) {
   const int row_start = col;
   if (tiles->has_leave_value) {
@@ -1637,13 +1639,11 @@ static void put_tiles_measures_row(struct ncplane *plane, const Theme *theme,
 //   with one of `full_bag`.
 // `summary` is the turn's inference, NULL on a turn without one: only the
 // last row does without it. `bag` may be NULL when that row isn't shown.
-static int
-render_inference_block(struct ncplane *plane, const Theme *theme,
-                       const TuiGameState *state,
-                       const TuiInferenceSummary *summary,
-                       const TuiBagSummary *bag, const TuiBagSummary *full_bag,
-                       const bool shown[TUI_NUMBER_OF_INFERENCE_ROWS], int top,
-                       int left, int right) {
+static int render_inference_block(
+    struct ncplane *plane, const Theme *theme, const TuiGameState *state,
+    const TuiInferenceSummary *summary, const BagSummary *bag,
+    const BagSummary *full_bag, const bool shown[TUI_NUMBER_OF_INFERENCE_ROWS],
+    int top, int left, int right) {
   theme_apply_bg(plane, theme->bg);
   int row = top;
   if (summary != NULL && shown[TUI_INFERENCE_ROW_HEADER]) {
@@ -1651,30 +1651,31 @@ render_inference_block(struct ncplane *plane, const Theme *theme,
     // The header's parts, each written only if it and those before it fit.
     // " · " is U+00B7 MIDDLE DOT.
     char header[128];
-    if (summary->kept.count > 0) {
+    if (summary->inferred.kept.count > 0) {
       (void)snprintf(header, sizeof(header), "Inferred: kept %d after %s",
-                     summary->kept.count, summary->after_move);
+                     summary->inferred.kept.count, summary->after_move);
     } else {
       (void)snprintf(header, sizeof(header), "Inferred: threw %d after %s",
-                     summary->thrown.count, summary->after_move);
+                     summary->inferred.thrown.count, summary->after_move);
     }
     theme_apply_fg(plane, summary->target_player_idx == 1 ? theme->on_turn_fg_p2
                                                           : theme->on_turn_fg);
     bool header_fits = put_clipped(plane, row, &col, right, header);
-    if (header_fits && summary->telegraphed_bits >= 0.0) {
+    if (header_fits && summary->inferred.telegraphed_bits >= 0.0) {
       char telegraphed_text[48];
       (void)snprintf(telegraphed_text, sizeof(telegraphed_text),
-                     " \xc2\xb7 tele %.1f bits", summary->telegraphed_bits);
+                     " \xc2\xb7 tele %.1f bits",
+                     summary->inferred.telegraphed_bits);
       header_fits = put_clipped(plane, row, &col, right, telegraphed_text);
     }
     if (header_fits) {
       char weighing_text[48];
-      if (summary->temperature > 0.0) {
+      if (summary->inferred.temperature > 0.0) {
         (void)snprintf(weighing_text, sizeof(weighing_text),
-                       " \xc2\xb7 temp %.1f", summary->temperature);
+                       " \xc2\xb7 temp %.1f", summary->inferred.temperature);
       } else {
         (void)snprintf(weighing_text, sizeof(weighing_text),
-                       " \xc2\xb7 margin %g", summary->equity_margin);
+                       " \xc2\xb7 margin %g", summary->inferred.equity_margin);
       }
       theme_apply_fg(plane, theme->dim_fg);
       (void)put_clipped(plane, row, &col, right, weighing_text);
@@ -1685,21 +1686,21 @@ render_inference_block(struct ncplane *plane, const Theme *theme,
   const char *kept_label = "Kept:";
   if (summary != NULL && shown[TUI_INFERENCE_ROW_KEPT_LETTERS]) {
     put_letters_row(
-        plane, theme, state->ld, &summary->kept, row,
+        plane, theme, state->ld, &summary->inferred.kept, row,
         put_inference_label(plane, theme, row, left, right, kept_label), right);
     kept_label = "";
     row++;
   }
   if (summary != NULL && shown[TUI_INFERENCE_ROW_KEPT_MEASURES]) {
     put_tiles_measures_row(
-        plane, theme, &summary->kept, row,
+        plane, theme, &summary->inferred.kept, row,
         put_inference_label(plane, theme, row, left, right, kept_label), right);
     row++;
   }
   const char *thrown_label = "Threw:";
   if (summary != NULL && shown[TUI_INFERENCE_ROW_THROWN_LETTERS]) {
     put_letters_row(
-        plane, theme, state->ld, &summary->thrown, row,
+        plane, theme, state->ld, &summary->inferred.thrown, row,
         put_inference_label(plane, theme, row, left, right, thrown_label),
         right);
     thrown_label = "";
@@ -1707,7 +1708,7 @@ render_inference_block(struct ncplane *plane, const Theme *theme,
   }
   if (summary != NULL && shown[TUI_INFERENCE_ROW_THROWN_MEASURES]) {
     put_tiles_measures_row(
-        plane, theme, &summary->thrown, row,
+        plane, theme, &summary->inferred.thrown, row,
         put_inference_label(plane, theme, row, left, right, thrown_label),
         right);
     row++;
@@ -1963,19 +1964,19 @@ void render_analysis_panel(struct ncplane *plane, const Theme *theme,
   Layout list_layout = *L;
   const TuiInferenceSummary *inference_summary =
       inference_entry != NULL ? &inference_entry->inference_summary : NULL;
-  TuiBagSummary unseen_bag;
-  const TuiBagSummary *bag = NULL;
-  TuiBagSummary full_bag = {0};
+  BagSummary unseen_bag;
+  const BagSummary *bag = NULL;
+  BagSummary full_bag = {0};
   if (state->infer && state->game != NULL) {
     const KLV *klv = player_get_klv(game_get_player(state->game, 0));
-    tui_bag_summary_fill_full(state->ld, klv, &full_bag);
+    bag_summary_fill_full(state->ld, klv, &full_bag);
     if (inference_summary != NULL) {
-      bag = &inference_summary->bag;
+      bag = &inference_summary->inferred.bag;
     } else {
       Rack unseen;
       const int unseen_tiles = pick_render_unseen(state, &unseen);
-      tui_bag_summary_fill_from_pool(&unseen, unseen_tiles - (RACK_SIZE),
-                                     state->ld, klv, &unseen_bag);
+      bag_summary_fill_from_pool(&unseen, unseen_tiles - (RACK_SIZE), state->ld,
+                                 klv, &unseen_bag);
       bag = &unseen_bag;
     }
   }

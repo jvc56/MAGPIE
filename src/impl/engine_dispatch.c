@@ -25,6 +25,7 @@
 #include "../ent/game.h"
 #include "../ent/heat_map.h"
 #include "../ent/inference_results.h"
+#include "../ent/inference_summary.h"
 #include "../ent/klv.h"
 #include "../ent/kwg.h"
 #include "../ent/leave_rack.h"
@@ -107,6 +108,10 @@ enum {
   MAGPIE_ENGINE_MAX_OPTION_VALUE_LENGTH = 32,
   // An inference lists no more leaves than this.
   MAGPIE_ENGINE_MAX_INFERRED_LEAVES = 50,
+  // An inference's summary lists no more letters than this that it makes
+  // more likely to be among a group of tiles, and no more it makes less
+  // likely, as the TUI does.
+  MAGPIE_ENGINE_MAX_SUMMARY_LETTERS = 5,
   // Searches with no more tiles in the bag than this are the late game's,
   // which a phone runs without the word map (D3), as wasmentry's
   // searchWordMapSource does.
@@ -235,6 +240,12 @@ struct MagpieEngine {
   // than inferring again. The running sim's, kept once it finishes.
   char *sim_inference_key;
   char *running_sim_inference_key;
+  // The running analysis's inference summary as JSON (see
+  // write_inference_summary), made the first time an event writes it, and
+  // empty when the inference weighed no racks; NULL until then. Summing
+  // over the random leaves takes a good part of a second for a short play,
+  // and a sim that inferred first writes its inference with every snapshot.
+  char *inference_summary;
   // The running analysis, if any.
   analysis_kind_t analysis_kind;
   int64_t analysis_id;
@@ -319,6 +330,7 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->words_ld = NULL;
   engine->sim_inference_key = NULL;
   engine->running_sim_inference_key = NULL;
+  engine->inference_summary = NULL;
   return engine;
 }
 
@@ -397,6 +409,7 @@ void magpie_engine_destroy(MagpieEngine *engine) {
   free(engine->pending_analyze);
   free(engine->sim_inference_key);
   free(engine->running_sim_inference_key);
+  free(engine->inference_summary);
   string_builder_destroy(engine->queued_events);
   free(engine);
 }
@@ -467,12 +480,147 @@ static void write_move_fields(StringBuilder *sb, const Move *move,
   string_builder_destroy(text);
 }
 
+// Writes, under `key`, the letters the inference makes more likely (`sign` 1)
+// or less likely (`sign` -1) than a random draw to be among `tiles`, furthest
+// first, each with its chance of being there and a random draw's, in percent.
+static void write_summary_letters(StringBuilder *sb, const char *key,
+                                  const InferenceTilesSummary *tiles,
+                                  const LetterDistribution *ld, int sign,
+                                  bool *first) {
+  MachineLetter letters[MAGPIE_ENGINE_MAX_SUMMARY_LETTERS];
+  const int number_of_letters = inference_tiles_summary_letters(
+      tiles, ld_get_size(ld), sign, MAGPIE_ENGINE_MAX_SUMMARY_LETTERS, letters);
+  StringBuilder *text = string_builder_create();
+  json_write_array_start(sb, key, first);
+  for (int letter_idx = 0; letter_idx < number_of_letters; letter_idx++) {
+    const MachineLetter ml = letters[letter_idx];
+    if (letter_idx > 0) {
+      string_builder_add_char(sb, ',');
+    }
+    bool letter_first = true;
+    json_write_object_start(sb);
+    string_builder_add_user_visible_letter(text, ld, ml);
+    json_write_string_field(sb, "letter", string_builder_peek(text),
+                            &letter_first);
+    string_builder_clear(text);
+    json_write_double_field(sb, "pct", 100.0 * tiles->letter_chance[ml],
+                            &letter_first);
+    json_write_double_field(sb, "randomPct",
+                            100.0 * tiles->letter_chance_random[ml],
+                            &letter_first);
+    json_write_object_end(sb);
+  }
+  json_write_array_end(sb);
+  string_builder_destroy(text);
+}
+
+// Writes, under `key`, what an inference's summary says of a group of the
+// player's tiles, the ones kept or the ones an exchange threw back: how many,
+// the letters it makes more and less likely to be among them, and how their
+// value as a leave (when they have one), face value and vowels measure
+// against as many tiles drawn at random.
+static void write_summary_tiles(StringBuilder *sb, const char *key,
+                                const InferenceTilesSummary *tiles,
+                                const LetterDistribution *ld, bool *first) {
+  json_write_raw_key(sb, key, first);
+  bool inner = true;
+  json_write_object_start(sb);
+  json_write_int_field(sb, "count", tiles->count, &inner);
+  write_summary_letters(sb, "more", tiles, ld, 1, &inner);
+  write_summary_letters(sb, "less", tiles, ld, -1, &inner);
+  if (tiles->has_leave_value) {
+    json_write_double_field(sb, "leaveValue", tiles->leave_value, &inner);
+    json_write_double_field(sb, "leaveValueRandom", tiles->leave_value_random,
+                            &inner);
+  }
+  json_write_double_field(sb, "faceValue", tiles->face_value, &inner);
+  json_write_double_field(sb, "faceValueRandom", tiles->face_value_random,
+                          &inner);
+  json_write_double_field(sb, "vowels", tiles->vowels, &inner);
+  json_write_double_field(sb, "vowelsRandom", tiles->vowels_random, &inner);
+  json_write_object_end(sb);
+}
+
+// Writes, under `key`, a bag's tiles by the tile: how many, the mean value of
+// one as a leave, its mean face value, and the share that are vowels, in
+// percent.
+static void write_summary_bag(StringBuilder *sb, const char *key,
+                              const BagSummary *bag, bool *first) {
+  json_write_raw_key(sb, key, first);
+  bool inner = true;
+  json_write_object_start(sb);
+  json_write_int_field(sb, "tiles", bag->tiles, &inner);
+  json_write_double_field(sb, "tileValue", bag->tile_value, &inner);
+  json_write_double_field(sb, "faceValue", bag->tile_face_value, &inner);
+  json_write_double_field(sb, "vowelPct", 100.0 * bag->vowel_share, &inner);
+  json_write_object_end(sb);
+}
+
+// Writes to `sb` the summary of what the inference says of the player's tiles
+// and of the bag it leaves the player on turn (see inference_summary.h), as
+// the TUI shows it: how it weighed the racks, how much the play told it, the
+// tiles kept and those an exchange threw back, and the bag beside a full one.
+// Writes nothing when the inference weighed no racks.
+static void write_inference_summary_object(StringBuilder *sb,
+                                           const Config *config,
+                                           InferenceResults *results) {
+  const LetterDistribution *ld = config_get_ld(config);
+  // The leaves are valued as the player whose play was inferred values them.
+  const Game *game = config_get_game(config);
+  const KLV *klv = player_get_klv(
+      game_get_player(game, 1 - game_get_player_on_turn_index(game)));
+  InferenceSummary summary;
+  inference_summary_fill(results, ld, klv, &summary);
+  if (!summary.valid) {
+    return;
+  }
+  BagSummary full_bag;
+  bag_summary_fill_full(ld, klv, &full_bag);
+  bool inner = true;
+  json_write_object_start(sb);
+  json_write_double_field(sb, "temperature", summary.temperature, &inner);
+  json_write_double_field(sb, "margin", summary.equity_margin, &inner);
+  if (summary.telegraphed_bits >= 0.0) {
+    json_write_double_field(sb, "telegraphedBits", summary.telegraphed_bits,
+                            &inner);
+  }
+  if (summary.kept.count > 0) {
+    write_summary_tiles(sb, "kept", &summary.kept, ld, &inner);
+  }
+  if (summary.thrown.count > 0) {
+    write_summary_tiles(sb, "thrown", &summary.thrown, ld, &inner);
+  }
+  if (summary.bag.tiles > 0) {
+    write_summary_bag(sb, "bag", &summary.bag, &inner);
+  }
+  write_summary_bag(sb, "fullBag", &full_bag, &inner);
+  json_write_object_end(sb);
+}
+
+// Writes "summary" (see write_inference_summary_object) from
+// `*summary_cache`, making it first when it is NULL. Writes nothing when the
+// inference weighed no racks.
+static void write_inference_summary(StringBuilder *sb, const Config *config,
+                                    InferenceResults *results,
+                                    char **summary_cache, bool *first) {
+  if (!*summary_cache) {
+    StringBuilder *summary = string_builder_create();
+    write_inference_summary_object(summary, config, results);
+    *summary_cache = string_builder_dump_and_destroy(summary, NULL);
+  }
+  if ((*summary_cache)[0] == '\0') {
+    return;
+  }
+  json_write_raw_key(sb, "summary", first);
+  string_builder_add_string(sb, *summary_cache);
+}
+
 // Writes "inference": what the opponent played (their tiles and score, or how
 // many they exchanged), the leaves they most likely kept, best first (with
 // what they exchanged, for an exchange), and each letter's chance to be among
 // them against its chance in a random draw.
 static void write_inference_results(StringBuilder *sb, const Config *config,
-                                    bool *first) {
+                                    char **summary_cache, bool *first) {
   InferenceResults *results = config_get_inference_results(config);
   const LetterDistribution *ld = config_get_ld(config);
   const int ld_size = ld_get_size(ld);
@@ -570,19 +718,21 @@ static void write_inference_results(StringBuilder *sb, const Config *config,
     json_write_object_end(sb);
   }
   json_write_array_end(sb);
+  write_inference_summary(sb, config, results, summary_cache, &inner);
   json_write_object_end(sb);
   string_builder_destroy(text);
 }
 
 // Writes "seconds" and, once the inference has finished, "inference".
 static void write_inference(StringBuilder *sb, const Config *config,
-                            double seconds, bool done, bool *first) {
+                            double seconds, bool done, char **summary_cache,
+                            bool *first) {
   json_write_double_field(sb, "seconds", seconds, first);
   const InferenceResults *results = config_get_inference_results(config);
   if (!done || !inference_results_get_valid_for_current_game_state(results)) {
     return;
   }
-  write_inference_results(sb, config, first);
+  write_inference_results(sb, config, summary_cache, first);
 }
 
 // Writes "plays":[...] from the sim's display copy, sorted best first.
@@ -666,7 +816,8 @@ static void write_sim_play_plies(StringBuilder *sb, const SimmedPlay *play,
 // pre-endgame adjustments), in points, which grades a play that sims best
 // though it looked worse.
 static void write_sim_plays(StringBuilder *sb, const Config *config,
-                            double seconds, bool finished, bool *first) {
+                            double seconds, bool finished, char **summary_cache,
+                            bool *first) {
   const OpeningBookRecord *record = config_get_opening_book_record(config);
   if (record) {
     write_book_plays(sb, config, record, first);
@@ -689,7 +840,7 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
     // as an explicit infer set it (config.c), so what says it is this sim's
     // is the sim having drawn from it, which it does only once it finished.
     if (!inference_results_get_interrupted(inference)) {
-      write_inference_results(sb, config, first);
+      write_inference_results(sb, config, summary_cache, first);
     }
   }
   json_write_array_start(sb, "plays", first);
@@ -2568,6 +2719,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   }
   engine->analysis_kind = kind;
   engine->analysis_id = id;
+  free(engine->inference_summary);
+  engine->inference_summary = NULL;
   engine->stop_requested = false;
   engine->pause_requested = false;
   engine->pause_reported = false;
@@ -3927,7 +4080,7 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
 
 // --- Events ----------------------------------------------------------------
 
-static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
+static void write_snapshot_event(MagpieEngine *engine, StringBuilder *sb,
                                  const char *event, bool *first_event) {
   if (!*first_event) {
     string_builder_add_char(sb, ',');
@@ -3947,14 +4100,16 @@ static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
     break;
   case ANALYSIS_KIND_INFER:
     write_inference(sb, config, analysis_seconds(engine),
-                    strings_equal(event, "finished"), &first);
+                    strings_equal(event, "finished"),
+                    &engine->inference_summary, &first);
     break;
   case ANALYSIS_KIND_PEG:
     write_peg_plays(sb, config, analysis_seconds(engine), &first);
     break;
   default:
     write_sim_plays(sb, config, analysis_seconds(engine),
-                    strings_equal(event, "finished"), &first);
+                    strings_equal(event, "finished"),
+                    &engine->inference_summary, &first);
     break;
   }
 }

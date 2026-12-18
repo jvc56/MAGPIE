@@ -435,6 +435,22 @@ pub async fn inference_reads_the_last_play(engine: &Engine, platform: &impl Plat
         .letters
         .iter()
         .all(|odds| (0.0..=100.0).contains(&odds.pct)));
+    // Its summary: WAITE kept two tiles, which have a leave value, and threw
+    // none back; the bag is compared with a full one.
+    let summary = inference.summary.as_ref().expect("a summary");
+    let kept = summary.kept.as_ref().expect("tiles kept");
+    assert_eq!(kept.count, 2);
+    assert!(kept.leave_value.is_some() && kept.leave_value_random.is_some());
+    assert!(kept.more.len() <= 5 && kept.less.len() <= 5);
+    assert!(kept
+        .more
+        .iter()
+        .all(|odds| odds.pct > odds.random_pct && (0.0..=100.0).contains(&odds.pct)));
+    assert!(kept.less.iter().all(|odds| odds.pct < odds.random_pct));
+    assert!(summary.thrown.is_none());
+    assert!(summary.telegraphed_bits.is_some_and(|bits| bits >= 0.0));
+    assert!(summary.bag.as_ref().is_some_and(|bag| bag.tiles > 0));
+    assert_eq!(summary.full_bag.tiles, 100);
 }
 
 /// Untimed play against the engine (D16): a deal, a human move, and the

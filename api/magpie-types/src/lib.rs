@@ -16,10 +16,11 @@ mod share;
 pub mod wire;
 
 pub use analysis::{
-    AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameMove,
-    EndgameParams, EndgameStatus, EngineOptions, HeatMap, HeatMapPly, InferParams, Inference,
-    InferredLeave, LetterOdds, PegDrawProgress, PegOutcome, PegOutcomes, PegParams, PegPlay,
-    PegPlayProgress, PegStatus, PegWorking, PlyStat, SimAdjustment, SimParams, SimPlay, SolvedLine,
+    AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, BagMeasures, EndgameLine,
+    EndgameMove, EndgameParams, EndgameStatus, EngineOptions, HeatMap, HeatMapPly, InferParams,
+    Inference, InferenceSummary, InferredLeave, InferredTiles, LetterOdds, PegDrawProgress,
+    PegOutcome, PegOutcomes, PegParams, PegPlay, PegPlayProgress, PegStatus, PegWorking, PlyStat,
+    SimAdjustment, SimParams, SimPlay, SolvedLine,
 };
 pub use config::{EngineBudget, EngineConfig, TablePolicy};
 pub use data::{
