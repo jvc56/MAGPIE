@@ -89,6 +89,9 @@ pub struct GameTabs {
     /// Whether the New game or Open GCG dialog open opens its game in a
     /// new tab.
     pub dialog_new_tab: bool,
+    /// Tabs restored from the last run whose game didn't open: stepping
+    /// through the tabs passes them, while a click tries again.
+    unopenable: Vec<TabId>,
 }
 
 impl Default for GameTabs {
@@ -107,6 +110,7 @@ impl Default for GameTabs {
             next_id: 2,
             recent: vec![1],
             dialog_new_tab: false,
+            unopenable: Vec::new(),
         }
     }
 }
@@ -532,6 +536,11 @@ impl AppState {
             let mut record = match imported {
                 Ok(record) => record,
                 Err(error) => {
+                    let mut tabs = self.game_tabs.write();
+                    if !tabs.unopenable.contains(&id) {
+                        tabs.unopenable.push(id);
+                    }
+                    drop(tabs);
                     self.report(format!(
                         "Couldn't open this tab's game again: {error}. The tab keeps it."
                     ));
@@ -548,6 +557,7 @@ impl AppState {
             snapshot.record = Some(record);
             {
                 let mut tabs = self.game_tabs.write();
+                tabs.unopenable.retain(|each| *each != id);
                 if tabs.live == id {
                     return;
                 }
@@ -729,17 +739,38 @@ impl AppState {
             if let Some(next) = next {
                 if id == live && next != live {
                     // The closing game isn't kept: its tab goes, so leaving
-                    // it only stops what runs.
+                    // it only stops what runs, and the next run doesn't
+                    // bring it back.
                     self.stop_analysis();
-                    {
-                        let mut tabs = self.game_tabs.write();
-                        tabs.live = next;
-                    }
+                    crate::persist::forget_autosave();
                     let snapshot = match self.game_tabs.peek().get(next).map(|tab| tab.kind.clone())
                     {
                         Some(TabKind::Game(snapshot)) => snapshot,
                         _ => None,
                     };
+                    // A tab restored from the last run stays as it is, its
+                    // game not yet imported (open_restored): a new tab is
+                    // live in place of the one closed.
+                    let (next, snapshot) =
+                        if snapshot.as_ref().is_some_and(|kept| kept.record.is_none()) {
+                            let mut tabs = self.game_tabs.write();
+                            let new_id = tabs.take_id();
+                            tabs.tabs.push(GameTab {
+                                id: new_id,
+                                kind: TabKind::Game(None),
+                                group: None,
+                                label: "New game".into(),
+                                hover: String::new(),
+                                unsaved: false,
+                            });
+                            (new_id, None)
+                        } else {
+                            (next, snapshot)
+                        };
+                    {
+                        let mut tabs = self.game_tabs.write();
+                        tabs.live = next;
+                    }
                     {
                         let mut tabs = self.game_tabs.write();
                         if let Some(tab) = tabs.get_mut(next) {
@@ -779,6 +810,10 @@ impl AppState {
     pub fn close_other_tabs(self, id: TabId) {
         self.switch_tab(id);
         if self.game_tabs.peek().shown != id {
+            // A tab restored from the last run opens first (open_restored).
+            if *self.busy.peek() {
+                self.note("Opening this tab's game: close the other tabs once it shows.");
+            }
             return;
         }
         let others: Vec<(TabId, bool)> = self
@@ -880,11 +915,18 @@ impl AppState {
             let Some(at) = tabs.tabs.iter().position(|tab| tab.id == tabs.shown) else {
                 return;
             };
-            let next = if forward {
-                (at + 1) % count
-            } else {
-                (at + count - 1) % count
-            };
+            // Past tabs whose game didn't open, which would stop the step.
+            let mut next = at;
+            loop {
+                next = if forward {
+                    (next + 1) % count
+                } else {
+                    (next + count - 1) % count
+                };
+                if next == at || !tabs.unopenable.contains(&tabs.tabs[next].id) {
+                    break;
+                }
+            }
             tabs.tabs[next].id
         };
         self.switch_tab(next);

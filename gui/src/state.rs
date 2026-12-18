@@ -2747,6 +2747,8 @@ impl AppState {
                     // of its own, unopened, as the last run's other tabs
                     // are, not replaced by the new game.
                     self.keep_unopened_game(saved);
+                    // Kept by its tab now, so not added again next time.
+                    crate::persist::forget_autosave();
                     self.report(format!(
                         "Couldn't open the game left open last time: {error}. Its tab keeps it."
                     ));
