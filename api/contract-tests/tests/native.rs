@@ -131,11 +131,16 @@ fn engine_restarts_after_a_crash() {
     let analysis = engine.analyze(
         &record,
         1,
+        // No stopping condition, so the sim is still running when the
+        // engine is killed however fast the machine (it found its best play
+        // in a third of a second with one); the time limit only bounds it.
         &AnalysisRequest::Sim(SimParams {
             plies: 2,
             num_plays: 5,
+            seconds: 60,
             seed: 1,
             rack: Some("DEIOSTU".into()),
+            options: [("scondition".to_string(), "none".to_string())].into(),
             ..SimParams::default()
         }),
     );
