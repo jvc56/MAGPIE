@@ -8,6 +8,7 @@
 #include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
 #include "../def/play_feature_defs.h"
+#include "../def/rack_defs.h"
 #include "../ent/bag.h"
 #include "../ent/best_move_carry.h"
 #include "../ent/board.h"
@@ -126,6 +127,10 @@ struct RlamcWorker {
   // position, and the game each play is tried on. Made at the first use.
   BingoOdds *bingo_odds;
   Game *bingo_game;
+  // The number of ways the tiles the decider cannot see can lie between the
+  // bag and the other rack, when the current search plays each of them once
+  // (one tile in the bag); 0 when its rollouts draw the other rack at random.
+  int num_splits;
   // Per candidate of a top-k search: its utility sum, then its mean.
   double means[RLAMC_MAX_CANDIDATES];
   Move chosen;
@@ -254,6 +259,7 @@ static RlamcWorker *rlamc_worker_create_level(const Game *game,
   worker->peg_game = NULL;
   worker->bingo_odds = NULL;
   worker->bingo_game = NULL;
+  worker->num_splits = 0;
   worker->peg_list = NULL;
   worker->peg_reply_list = NULL;
   worker->peg_keys = NULL;
@@ -978,6 +984,34 @@ static bool rlamc_horizon_is_static(const RlamcWorker *worker,
   return true;
 }
 
+// Draws the rack of player_index, whose tiles are in the bag, so that the
+// bag keeps only its split-th tile in letter order and the rack takes the
+// rest: split 0 to bag size - 1 lists every way one tile can stay in the bag.
+static void rlamc_draw_split(const Game *game, const int player_index,
+                             const int split) {
+  Bag *bag = game_get_bag(game);
+  Rack *rack = player_get_rack(game_get_player(game, player_index));
+  const int draw_index = game_get_player_draw_index(game, player_index);
+  // One tile in the bag and the rack returned to it.
+  MachineLetter tiles[RACK_SIZE + 1];
+  const int num_tiles = bag_peek_tiles(bag, tiles);
+  int counts[MAX_ALPHABET_SIZE];
+  memset(counts, 0, sizeof(counts));
+  for (int tile_idx = 0; tile_idx < num_tiles; tile_idx++) {
+    counts[tiles[tile_idx]]++;
+  }
+  int position = 0;
+  for (int ml = 0; ml < MAX_ALPHABET_SIZE; ml++) {
+    for (int copy = 0; copy < counts[ml]; copy++) {
+      if (position != split) {
+        bag_draw_letter(bag, (MachineLetter)ml, draw_index);
+        rack_add_letter(rack, (MachineLetter)ml);
+      }
+      position++;
+    }
+  }
+}
+
 // The key of the rest of a rollout from game, just after its candidate, when
 // the bag is empty and every play left is static (with -sfinish, to the end):
 // the finish's key (see rlamc_finish_key), which fixes the plays, with the
@@ -1000,14 +1034,19 @@ static uint64_t rlamc_rollout_key(const Game *game, const int mover) {
 // player's rack and the order of the bag.
 static double rlamc_rollout(RlamcWorker *worker, const RlamcSettings *args,
                             const RlamcEval *eval, const Move *candidate,
-                            const uint64_t sample_seed, BestMoveCarry *carry) {
+                            const uint64_t sample_seed, const int split,
+                            BestMoveCarry *carry) {
   Game *game = worker->game;
   const bool finish = eval->finish_endgame && !args->skip_finish;
   const int mover = game_get_player_on_turn_index(game);
   const int other = 1 - mover;
   return_rack_to_bag(game, other);
   game_seed(game, sample_seed);
-  draw_to_full_rack(game, other);
+  if (split >= 0) {
+    rlamc_draw_split(game, other, split);
+  } else {
+    draw_to_full_rack(game, other);
+  }
 
   // The plays of the rollout, and the leave each one kept, for the leftover
   // of the last two.
@@ -1111,7 +1150,7 @@ static const Move *rlamc_choose_plain(RlamcWorker *worker,
     for (int cand_idx = 0; cand_idx < num_candidates; cand_idx++) {
       worker->means[cand_idx] +=
           rlamc_rollout(worker, args, eval, &worker->candidates[cand_idx],
-                        sample_seed, carry);
+                        sample_seed, -1, carry);
       samples++;
     }
   }
@@ -1260,11 +1299,18 @@ static uint64_t rlamc_sample_pool(RlamcWorker *worker,
       worker->eval_index[play_idx] = worker->num_evaluated;
       worker->evaluated[worker->num_evaluated++] = play_idx;
     }
-    for (int sample = 0; sample < samples_each; sample++) {
+    // With every split to play, a play takes each once, and no more.
+    const int wanted = worker->num_splits > 0
+                           ? worker->num_splits - worker->play_counts[play_idx]
+                           : samples_each;
+    for (int sample = 0; sample < wanted; sample++) {
+      const int split =
+          worker->num_splits > 0 ? worker->play_counts[play_idx] : -1;
       const double value = rlamc_rollout(
           worker, args, eval,
           move_list_get_move(worker->candidate_list, play_idx),
-          rlamc_mix(seed + (uint64_t)worker->play_counts[play_idx]), carry);
+          rlamc_mix(seed + (uint64_t)worker->play_counts[play_idx]), split,
+          carry);
       worker->play_sums[play_idx] += value;
       worker->play_squares[play_idx] += value * value;
       worker->play_counts[play_idx]++;
@@ -1423,8 +1469,16 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   // take the place of the level's rollouts a play and pool size.
   const RlamcSettings *args = level;
   RlamcSettings empty_bag_level;
-  const bool exact_means = bag_get_letters(game_get_bag(game)) == 0;
-  if (exact_means) {
+  const int bag_tiles = bag_get_letters(game_get_bag(game));
+  const bool empty_bag = bag_tiles == 0;
+  worker->num_splits = 0;
+  if (bag_tiles == 1 && level->split_rollouts) {
+    worker->num_splits =
+        bag_tiles + rack_get_total_letters(player_get_rack(game_get_player(
+                        game, 1 - game_get_player_on_turn_index(game))));
+  }
+  const bool exact_means = empty_bag || worker->num_splits > 0;
+  if (empty_bag) {
     empty_bag_level = *level;
     empty_bag_level.num_samples = RLAMC_EMPTY_BAG_SAMPLES;
     empty_bag_level.pool_size = RLAMC_EMPTY_BAG_POOL_SIZE;

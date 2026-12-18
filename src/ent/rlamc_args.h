@@ -89,6 +89,8 @@ enum {
   RLAMC_MAX_BINGO_SEEDS = 8,
   RLAMC_DEFAULT_BINGO_BAG = 1,
   RLAMC_MAX_BINGO_BAG = 1000,
+  // RlamcSettings.split_rollouts, on (1) or off (0) by default.
+  RLAMC_DEFAULT_SPLIT_ROLLOUTS = 0,
   // Once a rollout's bag holds this many tiles or fewer, the first level
   // searches every ply and the finish for both players, so that no searched
   // play is answered by a static one the search could aim at (RLAMC.md rows
@@ -174,6 +176,14 @@ typedef struct RlamcSettings {
   // The most tiles in the bag at which the bingo seeds apply (-rlamcbingobag;
   // 1 to RLAMC_MAX_BINGO_BAG).
   int bingo_bag;
+  // A LAMC search with one tile in the bag plays each of its plays once for
+  // every way the tiles the player on turn cannot see can lie between the bag
+  // and the other rack, in place of num_samples rollouts drawn at random
+  // (-rlamcsplits). Each split is equally likely and, once the bag is empty,
+  // fixes the rest of a rollout whose plays are static, so a play's mean is
+  // its exact value, as at an empty bag, and the search chooses by those
+  // means.
+  bool split_rollouts;
   // Whether this level's recursive rollouts skip the static finish that
   // -sfinish plays from an empty bag, and score the position after their
   // plies as rollouts without -sfinish do (-rlamcfinish false).
@@ -215,6 +225,7 @@ static inline void rlamc_settings_set_defaults(RlamcSettings *settings) {
   settings->rounds = RLAMC_DEFAULT_ROUNDS;
   settings->bingo_seeds = RLAMC_DEFAULT_BINGO_SEEDS;
   settings->bingo_bag = RLAMC_DEFAULT_BINGO_BAG;
+  settings->split_rollouts = RLAMC_DEFAULT_SPLIT_ROLLOUTS;
   settings->skip_finish = false;
   settings->pre_endgame = true;
 }

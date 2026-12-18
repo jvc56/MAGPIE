@@ -1873,6 +1873,11 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     *text = "Specifies the most tiles in the bag at which RLAMC uses bingo "
             "seeds (1 by default).";
     break;
+  case ARG_TOKEN_RLAMC_SPLITS:
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether RLAMC searches at bag 1 play every split of the "
+            "unseen tiles once.";
+    break;
   case ARG_TOKEN_RLAMC_SEARCH:
     usages[0] = "<lamc_or_topk>";
     examples[0] = "lamc";
@@ -3929,6 +3934,7 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_RLAMC_ROUNDS:
     case ARG_TOKEN_RLAMC_BINGO:
     case ARG_TOKEN_RLAMC_BINGO_BAG:
+    case ARG_TOKEN_RLAMC_SPLITS:
     case ARG_TOKEN_RLAMC_SEARCH:
     case ARG_TOKEN_RLAMC_K:
     case ARG_TOKEN_RLAMC_MARGIN:
@@ -15952,6 +15958,8 @@ static void rlamc_settings_set_value(RlamcSettings *settings,
     settings->bingo_seeds = value;
   } else if (arg_token == ARG_TOKEN_RLAMC_BINGO_BAG) {
     settings->bingo_bag = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_SPLITS) {
+    settings->split_rollouts = value != 0;
   } else if (arg_token == ARG_TOKEN_RLAMC_SEARCH) {
     settings->lamc_search = value != 0;
   } else if (arg_token == ARG_TOKEN_RLAMC_K) {
@@ -16100,6 +16108,7 @@ static void config_load_rlamc(Config *config, ErrorStack *error_stack) {
       {ARG_TOKEN_RLAMC_BINGO, RLAMC_VALUE_INT, 0, RLAMC_MAX_BINGO_SEEDS, depth},
       {ARG_TOKEN_RLAMC_BINGO_BAG, RLAMC_VALUE_INT, 1, RLAMC_MAX_BINGO_BAG,
        depth},
+      {ARG_TOKEN_RLAMC_SPLITS, RLAMC_VALUE_BOOL, 0, 1, depth},
       {ARG_TOKEN_RLAMC_SEARCH, RLAMC_VALUE_SEARCH, 0, 1, depth},
       {ARG_TOKEN_RLAMC_K, RLAMC_VALUE_INT, 1, RLAMC_MAX_CANDIDATES, depth},
       {ARG_TOKEN_RLAMC_MARGIN, RLAMC_VALUE_INT, 0, RLAMC_MAX_MARGIN, depth},
@@ -19273,6 +19282,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_RLAMC_ROUNDS, "rlamcrounds", 1, 1);
   arg(ARG_TOKEN_RLAMC_BINGO, "rlamcbingo", 1, 1);
   arg(ARG_TOKEN_RLAMC_BINGO_BAG, "rlamcbingobag", 1, 1);
+  arg(ARG_TOKEN_RLAMC_SPLITS, "rlamcsplits", 1, 1);
   arg(ARG_TOKEN_RLAMC_SEARCH, "rlamcsearch", 1, 1);
   arg(ARG_TOKEN_RLAMC_K, "rlamck", 1, 1);
   arg(ARG_TOKEN_RLAMC_MARGIN, "rlamcmargin", 1, 1);
@@ -19846,6 +19856,7 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_RLAMC_ROUNDS:
     case ARG_TOKEN_RLAMC_BINGO:
     case ARG_TOKEN_RLAMC_BINGO_BAG:
+    case ARG_TOKEN_RLAMC_SPLITS:
     case ARG_TOKEN_RLAMC_SEARCH:
     case ARG_TOKEN_RLAMC_K:
     case ARG_TOKEN_RLAMC_MARGIN:
