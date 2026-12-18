@@ -1,7 +1,6 @@
 #ifndef PAT_H
 #define PAT_H
 
-#include "../def/board_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/pat_defs.h"
 #include "../def/rack_defs.h"
@@ -201,12 +200,8 @@ enum {
   PAT_CLASS_MASK_ALL =
       PAT_CLASS_MASK_WINDOWS | ((1u << PAT_NUM_PREMIUM_CLASSES) - 1),
   PAT_CLASS_MASK_TWS_ONLY = 1u << PAT_PREMIUM_TWS,
-  // The classes sim rollouts use unless -patrolloutclasses says otherwise:
-  // triple word (and on 21x21 quad word) squares plus windows, which keep
-  // most of full PAT's value at a fraction of its cost.
-  PAT_CLASS_MASK_ROLLOUT_DEFAULT =
-      (1u << PAT_PREMIUM_TWS) | PAT_CLASS_MASK_WINDOWS |
-      (BOARD_DIM >= 21 ? (1u << PAT_PREMIUM_QWS) : 0),
+  // Rollout classes are independent of the candidate class selection.
+  PAT_CLASS_MASK_ROLLOUT_DEFAULT = PAT_CLASS_MASK_ALL,
   // Which square-multiplier axis each premium class draws its
   // opening_move_word_penalties/opening_move_letter_penalties contribution
   // from (see placement_adjustment and board.h's update_opening_penalty):

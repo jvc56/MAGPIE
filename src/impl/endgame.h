@@ -1,11 +1,8 @@
 #ifndef ENDGAME_H
 #define ENDGAME_H
 
-// Note: The endgame solver currently only supports RACK_SIZE <= 7 and
-// BOARD_DIM <= 16. The rack-size limitation comes from SmallMove, which
-// encodes up to 7 tiles in a 64-bit integer for memory efficiency during
-// search. The board-size limitation comes from MoveUndo's 16-bit
-// tiles_placed_mask.
+// SmallMove encodes up to seven tiles and five bits per coordinate.
+// MoveUndo and the lane masks require BOARD_DIM < 32.
 
 #include "../def/game_defs.h"
 #include "../ent/endgame_results.h"

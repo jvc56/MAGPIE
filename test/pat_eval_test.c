@@ -423,13 +423,12 @@ static void test_pat_eval_exact_fresh_runs(void) {
 
 void test_pat_rollout_default_classes(void) {
   PlayersData *players_data = players_data_create(false);
-  const char *expected = BOARD_DIM >= 21 ? "tws,qws,windows" : "tws,windows";
   for (int player_index = 0; player_index < 2; player_index++) {
     char *enabled = pat_classes_mask_to_string(
         PAT_CLASS_MASK_ALL &
         ~players_data_get_pat_rollout_disabled_classes_mask(players_data,
                                                             player_index));
-    assert_strings_equal(enabled, expected);
+    assert_strings_equal(enabled, "all");
     free(enabled);
   }
   players_data_destroy(players_data);

@@ -36,6 +36,7 @@
 #include "../src/ent/thread_control.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gp.h"
+#include "../src/impl/gp_trials.h"
 #include "../src/impl/lamc.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/play_feature_registry.h"
@@ -232,6 +233,61 @@ static void test_gp_fit_by_likelihood(void) {
   assert(peak_mean > 0.01);
   assert(trough_mean < -0.01);
   gp_destroy(gp);
+}
+
+static void test_gp_trial_ties(void) {
+  // A later length wins a tie only if it improves the signal index.
+  assert(gp_trial_is_better(-2.0, 1, -2.0, 2));
+  assert(!gp_trial_is_better(-2.0, 2, -2.0, 2));
+  assert(!gp_trial_is_better(-2.0, 3, -2.0, 2));
+  assert(!gp_trial_is_better(-INFINITY, 0, -INFINITY, -1));
+  assert(!gp_trial_is_better(NAN, 0, -2.0, 2));
+}
+
+// Reference the original signal-major search using independent fits. A single
+// point ties every length, and the repeated point exercises the jitter path.
+static void test_gp_trial_reuse(const gp_kernel_t kernel) {
+  const double multiples[] = {0.5, 1.0, 2.0};
+  const double base_scales[] = {1.2, 0.7};
+  const double points[] = {0.1, 0.3, 0.8, -0.2, 0.2, 0.1, 0.1, 0.3};
+  const double values[] = {0.1, -0.08, 0.06, 0.1};
+  const double noise[] = {0.0, 0.002, 0.001, 0.0};
+  const double probe[] = {0.23, 0.41};
+  GaussianProcess *reference = gp_create(4, 2);
+  GaussianProcess *search = gp_create(4, 2);
+  for (int num_points = 1; num_points <= 4; num_points++) {
+    double best_likelihood = -INFINITY;
+    double best_mean = 0.0;
+    double best_variance = 0.0;
+    for (int signal_idx = 0; signal_idx < GP_NUM_SIGNAL_VARIANCES;
+         signal_idx++) {
+      for (int length_idx = 0; length_idx < 3; length_idx++) {
+        const double scales[] = {base_scales[0] / multiples[length_idx],
+                                 base_scales[1] / multiples[length_idx]};
+        const GaussianProcessParams params = {
+            .kernel = kernel,
+            .inverse_length_scales = scales,
+            .signal_variance = gp_signal_variances[signal_idx],
+            .prior_mean = 0.0};
+        assert(gp_fit(reference, &params, points, values, noise, num_points));
+        const double likelihood = gp_get_log_marginal_likelihood(reference);
+        if (likelihood > best_likelihood) {
+          best_likelihood = likelihood;
+          gp_predict(reference, probe, &best_mean, &best_variance);
+        }
+      }
+    }
+    assert(gp_fit_by_likelihood(search, kernel, base_scales, multiples, 3,
+                                points, values, noise, num_points));
+    double mean;
+    double variance;
+    gp_predict(search, probe, &mean, &variance);
+    assert(gp_get_log_marginal_likelihood(search) == best_likelihood);
+    assert(mean == best_mean);
+    assert(variance == best_variance);
+  }
+  gp_destroy(reference);
+  gp_destroy(search);
 }
 
 // A uniform value in [0, 1) from a linear congruential generator.
@@ -2020,6 +2076,44 @@ static void test_lamc_search_without_rounds(void) {
   config_destroy(config);
 }
 
+// The plays a search hands on: -lamcfinal if set, else the sim's own plays,
+// capped by max_finalists (RLAMC's default) where that cap leaves the search
+// a place to fill beyond the top static plays.
+static void test_lamc_num_handed_on(void) {
+  LamcArgs args;
+  lamc_args_set_defaults(&args);
+  assert(lamc_num_handed_on(&args, 100) == 100);
+  args.max_finalists = 20;
+  assert(lamc_num_handed_on(&args, 100) == 20);
+  // The play chooser's sim of 15, or a sim of 8 plays, keeps its own.
+  assert(lamc_num_handed_on(&args, 15) == 15);
+  assert(lamc_num_handed_on(&args, 8) == 8);
+  // A cap no larger than the top static plays reserved is ignored.
+  args.static_finalists = 20;
+  assert(lamc_num_handed_on(&args, 100) == 100);
+  args.num_finalists = 40;
+  assert(lamc_num_handed_on(&args, 100) == 40);
+}
+
+// A sim that would simulate every legal play still has the search choose
+// fewer when -lamcfinal asks for fewer: the opening rack VVWWQXZ has 72
+// plays, under -numplays 100.
+static void test_lamc_hands_on_fewer_than_every_play(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 100 -plies 2 -threads 1 -sinfer false -lamc true "
+      "-lamcfinal 20 -iterations 3000 -minplayiterations 10 -scond none "
+      "-tlim 0 -seed 1 -savesettings false -hr false");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 VVWWQXZ/ 0/0 0");
+  load_and_exec_config_or_die(config, "gen");
+  assert(move_list_get_count(config_get_move_list(config)) == 72);
+  load_and_exec_config_or_die(config, "sim");
+  assert(sim_results_get_number_of_plays(config_get_sim_results(config)) == 20);
+  config_destroy(config);
+}
+
 // After a search, BAI draws from seeds other than the search's
 // (SIM_LAMC_SEED_SALT in simmer.c): every arm's n-th sample shares its seed,
 // so on the search's seeds BAI's first samples of each candidate would
@@ -3025,6 +3119,9 @@ void test_lamc(void) {
   test_gp_kernel(GP_KERNEL_MATERN52);
   test_gp_kernel(GP_KERNEL_SQUARED_EXPONENTIAL);
   test_gp_fit_by_likelihood();
+  test_gp_trial_ties();
+  test_gp_trial_reuse(GP_KERNEL_MATERN52);
+  test_gp_trial_reuse(GP_KERNEL_SQUARED_EXPONENTIAL);
   test_gp_log_marginal_likelihood();
   test_gp_fit_by_likelihood_on_noise();
   test_gp_bounds();
@@ -3051,6 +3148,8 @@ void test_lamc(void) {
   test_lamc_sim_added_plays_counted();
   test_lamc_evaluated_limit_per_search();
   test_lamc_search_without_rounds();
+  test_lamc_num_handed_on();
+  test_lamc_hands_on_fewer_than_every_play();
   test_lamc_sim_draws_other_seeds();
   test_lamc_sim();
   test_lamc_search_keeps_to_share();

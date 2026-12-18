@@ -168,10 +168,11 @@
   "0 -lex CSW21;"
 #define THERMOS_CGP                                                            \
   "15/15/3THERMOS2A2/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 -lex CSW21;"
-#define WORMROOT_CGP                                                           \
+// 80 tiles on the board, so with both racks full 6 tiles are in the bag.
+#define WORMROOT_BOARD                                                         \
   "ZONULE1B2APAID/1KY2RHANJA4/GAM4R2HUI2/7G6D/6FECIT3O/6AE1TOWIES/6I4O2E/"     \
-  "1EnGUARD3R2D/NAOI2W4M3/6AT3R3/5PYE3O3/5L1L3O3/2COVE1L3T3/5X1E7/7N7 "        \
-  "BFQRTTV/EEEIIIN 1000/1000 0 lex CSW21;"
+  "1EnGUARD3R2D/NAOI2W4M3/6AT3R3/5PYE3O3/5L1L3O3/2COVE1L3T3/5X1E7/7N7"
+#define WORMROOT_CGP WORMROOT_BOARD " BFQRTTV/EEEIIIN 1000/1000 0 lex CSW21;"
 #define CACHEXIC_CGP                                                           \
   "2OES10/2OUT10/2GOO10/2AIA10/2M1T10/2I1S10/2E12/CASTEISM7/15/15/15/15/15/"   \
   "15/15 ACEHIX?/ 169/58 0 -lex CSW21;"

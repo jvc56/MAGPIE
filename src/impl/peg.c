@@ -1014,6 +1014,28 @@ static void peg_poll_replace(PegPoll *poll, const PegRankedCand *ranked, int n,
   cpthread_mutex_unlock(&poll->mutex);
 }
 
+// Replaces the stage's finished candidates, which the solved rows are read
+// from, with ranked[0..n). A discarded stage leaves there only the candidates
+// it finished; this puts back those of the stage before it.
+static void peg_poll_set_finished(PegPoll *poll, const PegRankedCand *ranked,
+                                  int n) {
+  if (poll == NULL) {
+    return;
+  }
+  cpthread_mutex_lock(&poll->mutex);
+  if (n > poll->finished_cap) {
+    poll->finished_cap = n;
+    poll->finished =
+        realloc_or_die(poll->finished, (size_t)n * sizeof(PegRankedCand));
+  }
+  for (int cand_idx = 0; cand_idx < n; cand_idx++) {
+    poll->finished[cand_idx] = ranked[cand_idx];
+  }
+  poll->n_finished = n;
+  poll->s.version++;
+  cpthread_mutex_unlock(&poll->mutex);
+}
+
 // Empty the live leaderboard. Used at the start of a halving stage in live
 // (poll) mode so the per-candidate upserts below show only the candidates
 // evaluated so far in THIS stage, not the previous stage's carried-over
@@ -3638,14 +3660,15 @@ static int peg_select_survivors(PegRankedCand *ranked, int live_count, int keep,
   return write_idx;
 }
 
-// Moves any protected candidate to the front of ranked[0..count). A stage's
-// live-mode evaluation (see peg_live_solve_in_order) starts candidates
-// strictly in array order and stops as soon as the deadline passes, so
-// whatever peg_select_survivors appended after the
-// top-K cut is evaluated last and is the first thing dropped under a tight
-// time budget. Moving it to the front instead guarantees it gets scored
-// before the deadline can cut the stage short, mirroring how the endgame
-// solver pins its protected actual move to root index 0.
+// Moves any protected candidate to the front of ranked[0..count), which the
+// caller starts after the stage's leader. A stage's evaluation starts
+// candidates in array order and stops as soon as the deadline passes, so
+// whatever peg_select_survivors appended after the top-K cut would be
+// evaluated last and be the first thing dropped under a tight time budget.
+// Moved forward, it is scored right after the leader. Each protected candidate
+// is rotated past the others rather than swapped with one of them, so the
+// others keep their ranking: a swap would send the best of them to the
+// straggler's slot at the end, where a stage cut short drops it first.
 static void peg_force_protected_to_front(PegRankedCand *ranked, int count,
                                          const Move *const *protect_moves,
                                          int n_protect) {
@@ -3656,9 +3679,10 @@ static void peg_force_protected_to_front(PegRankedCand *ranked, int count,
   for (int idx = 0; idx < count; idx++) {
     if (peg_move_protected(&ranked[idx].move, protect_moves, n_protect)) {
       if (idx != write_idx) {
-        const PegRankedCand tmp = ranked[write_idx];
-        ranked[write_idx] = ranked[idx];
-        ranked[idx] = tmp;
+        const PegRankedCand protected_cand = ranked[idx];
+        memmove(&ranked[write_idx + 1], &ranked[write_idx],
+                (size_t)(idx - write_idx) * sizeof(PegRankedCand));
+        ranked[write_idx] = protected_cand;
       }
       write_idx++;
     }
@@ -3666,7 +3690,11 @@ static void peg_force_protected_to_front(PegRankedCand *ranked, int count,
 }
 
 // Same idea as peg_force_protected_to_front, but for stage 0's plain Move
-// pointer array (built before any PegRankedCand results exist).
+// pointer array (built before any PegRankedCand results exist). Each protected
+// candidate is rotated forward past the others rather than swapped with one of
+// them, so the others keep their order, which for a generated list is
+// descending static equity: a stage 0 cut short has scored the protected
+// candidates and then the highest-equity ones.
 static void
 peg_force_protected_move_ptrs_to_front(const Move **moves, int count,
                                        const Move *const *protect_moves,
@@ -3678,9 +3706,10 @@ peg_force_protected_move_ptrs_to_front(const Move **moves, int count,
   for (int idx = 0; idx < count; idx++) {
     if (peg_move_protected(moves[idx], protect_moves, n_protect)) {
       if (idx != write_idx) {
-        const Move *tmp = moves[write_idx];
-        moves[write_idx] = moves[idx];
-        moves[idx] = tmp;
+        const Move *protected_move = moves[idx];
+        memmove(&moves[write_idx + 1], &moves[write_idx],
+                (size_t)(idx - write_idx) * sizeof(Move *));
+        moves[write_idx] = protected_move;
       }
       write_idx++;
     }
@@ -5306,10 +5335,15 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   peg_poll_attach_workers(args->poll, workers, n_scratch);
 
   // Candidate set: either the caller-supplied "only solve" list (used as-is),
-  // or the generated, equity-sorted move list, cut to the moves that leave at
-  // most max_tiles_left tiles when limit_tiles_left is set. Protected moves
-  // join it wherever it left them out. Stage 0 re-ranks by win% regardless, so
-  // the input order does not matter.
+  // or the generated move list in descending order of static equity, cut to
+  // the moves that leave at most max_tiles_left tiles when limit_tiles_left is
+  // set. Protected moves join it wherever it left them out. Stage 0 scores the
+  // protected candidates first and the others in this order, then ranks them
+  // all by win% and, at equal win%, by mean spread, so in a stage 0 that
+  // finishes the order only breaks exact ties. One cut short (by the deadline,
+  // a spent movegen budget or an interrupt) keeps only the candidates it has
+  // scored, or the leading ones, unscored, when it has scored none: behind the
+  // protected candidates, the highest-equity ones have to come first.
   MoveList *cand_ml = NULL;
   int n_listed = args->n_only_moves;
   if (args->n_only_moves == 0) {
@@ -5326,6 +5360,9 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
         .initial_tiles_bv = 0,
     };
     peg_generate_all_moves(&gen_args);
+    // MOVE_RECORD_ALL fills the list as a min-heap, whose first move is its
+    // worst.
+    move_list_sort_moves(cand_ml);
     n_listed = move_list_get_count(cand_ml);
   }
   const Move **cand_moves = malloc_or_die(
@@ -5390,7 +5427,8 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
     // See peg_force_protected_to_front: give protected candidates the best
     // chance of finishing within the time budget by having a free worker
     // pick them up first, rather than leaving their queue position to
-    // whatever movegen's equity sort happened to produce.
+    // whatever movegen's equity sort happened to produce. The other
+    // candidates follow in the order they had.
     peg_force_protected_move_ptrs_to_front(moves, n_cands, protect_moves,
                                            n_protect);
     peg_poll_set_protected(args->poll, protect_moves, n_protect);
@@ -5495,25 +5533,34 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
       if (eval_count < min_stage_count) {
         break;
       }
-      // The live-mode evaluation below starts ranked[0..eval_count) in array
-      // order and stops as soon as the deadline passes; a protected
-      // straggler peg_select_survivors appended after the top-K cut would
-      // otherwise be scored last, making it the first thing a tight time
-      // budget drops. Move it to the front so it's scored before that can
-      // happen.
       if (deadline_ns != 0 && ctimer_monotonic_ns() >= deadline_ns) {
+        break;
+      }
+      // A spent movegen budget ends the solve as its deadline would. A stage
+      // started without one scores nothing, and after a seed that scored
+      // nothing it would pass for a complete stage: no candidate has a full
+      // weight to fall short of.
+      if (gen_movegen_budget_spent()) {
         break;
       }
       if (thread_control_search_checkpoint(args->thread_control) ==
           THREAD_CONTROL_STATUS_USER_INTERRUPT) {
         break;
       }
-      peg_force_protected_to_front(ranked, eval_count, protect_moves,
+      // Every evaluation below starts ranked[0..eval_count) in array order,
+      // and a deadline stops it partway. The previous stage's leader stays
+      // first, and a protected straggler peg_select_survivors appended after
+      // the top-K cut comes next rather than last, so a tight time budget
+      // drops neither before the others. Once a halving stage has ranked the
+      // set, a stage is kept only if it scored the leader (see below).
+      const Move stage_leader = ranked[0].move;
+      peg_force_protected_to_front(ranked + 1, eval_count - 1, protect_moves,
                                    n_protect);
       // Candidates that don't advance past this stage reached only
       // prev_fidelity (their last scoring). Record them before they fall out of
       // `ranked`. Saved n_graded so the capture can be undone if the stage ends
-      // up contributing nothing (fewer than 2 candidates finished).
+      // up contributing nothing (fewer than 2 candidates finished, or not a
+      // leader that had to finish).
       const int n_graded_before_stage = n_graded;
       peg_graded_append(graded, graded_fidelity, &n_graded, ranked, eval_count,
                         live_count, prev_fidelity);
@@ -5716,10 +5763,24 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
           }
         }
       }
-      // Too few finished: nothing to compare at this depth, so discard the
-      // partial work and undo this stage's drop capture, leaving every
-      // candidate at its previous depth (as if the stage never ran).
-      if (done_count < min_stage_count) {
+      // A deadline can cut the stage while the leader's slowest scenario is
+      // still running, after others have finished. Ranking those without it
+      // would drop the play every shallower stage preferred, for want of time
+      // rather than on its merits. Only a leader some halving stage ranked
+      // (prev_fidelity > 0) is held to this: the greedy seed's leader is a
+      // weaker choice than the best of the candidates this stage finished.
+      const bool leader_required = prev_fidelity > 0;
+      bool leader_scored = false;
+      for (int cand_idx = 0; cand_idx < done_count && !leader_scored;
+           cand_idx++) {
+        leader_scored = compare_moves_without_equity(&ranked[cand_idx].move,
+                                                     &stage_leader, true) == -1;
+      }
+      // Too few finished, or not a leader that had to finish: nothing to
+      // compare at this depth, so discard the partial work and undo this
+      // stage's drop capture, leaving every candidate at its previous depth (as
+      // if the stage never ran).
+      if (done_count < min_stage_count || (leader_required && !leader_scored)) {
         n_graded = n_graded_before_stage;
         free(restaged);
         // Frees memory this stage still owns: stage_outcomes[0, done_count)
@@ -5731,14 +5792,20 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
         // accept upserting exactly [0, done_count), every rows allocation is
         // freed exactly once across all three exits.
         peg_cand_outcomes_destroy_array(stage_outcomes, done_count);
-        // This stage cleared the live poll at its start but contributed
-        // nothing, so restore the previous stage's ranking (still in `ranked`,
-        // though protected plays were moved to the front for this stage)
-        // instead of leaving the final snapshot empty.
-        stable_sort(ranked, (size_t)live_count, sizeof(PegRankedCand),
-                    peg_rank_cmp);
-        peg_poll_replace(args->poll, ranked, live_count, stage_idx - 1,
-                         prev_fidelity, live_count);
+        // This stage reordered `ranked` (protected plays after the leader, the
+        // finished candidates first), and sorting it again could settle a tie
+        // the other way. Take the previous stage's ranking back as published,
+        // so the graded list below leads with out->best_move.
+        memcpy(ranked, out->top_cands,
+               (size_t)live_count * sizeof(PegRankedCand));
+        // The live poll was cleared at this stage's start and has taken the
+        // candidates it finished since. Put back the previous stage's ranking,
+        // finished candidates and outcomes, under the stage that produced them
+        // (not stage_idx - 1, which may have been skipped).
+        peg_poll_set_finished(args->poll, ranked, live_count);
+        peg_poll_replace(args->poll, ranked, live_count,
+                         out->last_completed_stage, prev_fidelity, live_count);
+        peg_poll_set_outcomes(args->poll, oc_store, oc_n);
         break;
       }
       if (stage_outcomes != NULL) {

@@ -3,6 +3,7 @@
 #include "../compat/cpthread.h"
 #include "../compat/cpthread_defs.h"
 #include "../compat/ctime.h"
+#include "../compat/memory_info.h"
 #include "../def/bai_defs.h"
 #include "../def/equity_defs.h"
 #include "../def/game_defs.h"
@@ -449,12 +450,13 @@ static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
 
 // The chooser's shared transposition table, created on first use. Shared
 // across the branch evaluations and the move-choosing solves so search
-// results carry over between them.
+// results carry over between them. It is created before any solve starts, so
+// it is zeroed on as many threads as the solve will have.
 static TranspositionTable *
-play_chooser_get_endgame_tt(PlayChooser *play_chooser) {
+play_chooser_get_endgame_tt(PlayChooser *play_chooser, int num_threads) {
   if (play_chooser->endgame_tt == NULL) {
-    play_chooser->endgame_tt =
-        transposition_table_create(PLAY_CHOOSER_ENDGAME_TT_FRACTION);
+    play_chooser->endgame_tt = transposition_table_create_with_threads(
+        PLAY_CHOOSER_ENDGAME_TT_FRACTION, TT_MIN_SIZE_POWER, num_threads);
   }
   return play_chooser->endgame_tt;
 }
@@ -583,7 +585,8 @@ play_chooser_util_spread_scale(const PlayChooserStrategy *strategy);
 // sim_results is left untouched and callers that read it must not use it.
 // With infer_previous_move, the sim infers from the opponent's play first
 // (see play_chooser_sim_infers), and out_inferred (optional) reports whether
-// it did.
+// it did. A sim stopped before every candidate had a sample chooses nothing,
+// and out_move is then the top static candidate.
 static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
                                  double budget_seconds,
                                  bool infer_previous_move, Move *out_move,
@@ -610,6 +613,12 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
       .initial_tiles_bv = 0,
   };
   generate_moves(&gen_args);
+  // Recording every play leaves the list a min-heap, whose first play is the
+  // worst one kept. The list is put best first: its first play is then the
+  // top static candidate, which stands in below for a sim that could not
+  // choose, and the sim gives its candidates their first samples from the
+  // best static candidate down.
+  move_list_sort_moves(move_list);
   const int num_candidates = move_list_get_count(move_list);
   if (num_candidates == 0) {
     return false;
@@ -713,10 +722,16 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
     return false;
   }
 
-  const Move *best_move = sim_results_get_best_move(play_chooser->sim_results);
+  // A sim that its time budget or the move's movegen budget stopped before
+  // every candidate had a sample has not chosen among them (see
+  // sim_results_all_plays_sampled).
+  const Move *best_move = NULL;
+  if (sim_results_all_plays_sampled(play_chooser->sim_results)) {
+    best_move = sim_results_get_best_move(play_chooser->sim_results);
+  }
   if (best_move == NULL) {
     // The sim could not pick a winner; fall back to the top equity move
-    // from the candidates already generated.
+    // from the candidates already generated, which are best first.
     best_move = move_list_get_move(move_list, 0);
   }
   if (out_simulated != NULL) {
@@ -1023,8 +1038,9 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
   case PLAY_CHOOSER_EVAL_ENDGAME:
     chose_move = play_chooser_run_endgame(
         strategy, &play_chooser->endgame_ctx, play_chooser->endgame_results,
-        play_chooser_get_endgame_tt(play_chooser), game,
-        play_chooser_get_num_threads(strategy), budget_seconds,
+        play_chooser_get_endgame_tt(play_chooser,
+                                    play_chooser_get_num_threads(strategy)),
+        game, play_chooser_get_num_threads(strategy), budget_seconds,
         /*external_thread_control=*/NULL, /*use_window=*/false, 0, 0, out_move,
         NULL, error_stack);
     break;
@@ -1162,8 +1178,9 @@ play_chooser_evaluate_position(PlayChooser *play_chooser, Game *game,
     int32_t endgame_value = 0;
     if (!play_chooser_run_endgame(
             strategy, &play_chooser->endgame_ctx, play_chooser->endgame_results,
-            play_chooser_get_endgame_tt(play_chooser), game,
-            play_chooser_get_num_threads(strategy), budget_seconds,
+            play_chooser_get_endgame_tt(play_chooser,
+                                        play_chooser_get_num_threads(strategy)),
+            game, play_chooser_get_num_threads(strategy), budget_seconds,
             /*external_thread_control=*/NULL, /*use_window=*/false, 0, 0,
             /*out_move=*/NULL, &endgame_value, error_stack)) {
       return PLAY_CHOOSER_BRANCH_INVALID;
@@ -1262,9 +1279,10 @@ static void play_chooser_decide_challenge_endgame(PlayChooser *play_chooser,
                                                   ErrorStack *error_stack) {
   Timer decision_timer;
   ctimer_start(&decision_timer);
-  TranspositionTable *endgame_tt = play_chooser_get_endgame_tt(play_chooser);
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
   const int total_threads = play_chooser_get_num_threads(strategy);
+  TranspositionTable *endgame_tt =
+      play_chooser_get_endgame_tt(play_chooser, total_threads);
 
   bool keep_exact = game_over(keep_game);
   bool challenge_exact = game_over(challenge_game);

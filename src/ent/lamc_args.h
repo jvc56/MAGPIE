@@ -36,6 +36,13 @@ typedef struct LamcArgs {
   // The plays handed to the sim; 0 hands it as many as it would simulate
   // without LAMC.
   int num_finalists;
+  // With num_finalists 0, the most plays handed to the sim, 0 for no cap:
+  // RLAMC's default where the user has not set -lamcfinal. It caps the plays
+  // the sim would simulate, whose number the caller (a sim's -numplays, or
+  // the play chooser's own candidates) and the position decide. A cap no
+  // larger than static_finalists is ignored: it would leave the search no
+  // place to fill.
+  int max_finalists;
   // The candidates always include this many top plays by static equity.
   int static_finalists;
   // Whether a search that ends with rollouts left in its share spends them
@@ -80,6 +87,7 @@ static inline void lamc_args_set_defaults(LamcArgs *args) {
   args->max_evaluated = LAMC_DEFAULT_MAX_EVALUATED;
   args->max_bag = LAMC_DEFAULT_MAX_BAG;
   args->num_finalists = 0;
+  args->max_finalists = 0;
   args->static_finalists = LAMC_DEFAULT_STATIC_FINALISTS;
   args->refine = true;
   args->skip_twins = true;

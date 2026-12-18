@@ -124,6 +124,7 @@
 #include "../src/impl/gp.h"
 #include "../src/impl/inference.h"
 #include "../src/impl/lamc.h"
+#include "../src/impl/lamc_common.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/rlamc.h"
 #include "../src/impl/simmer.h"
@@ -1856,12 +1857,10 @@ static void test_rlamc_pre_endgame_play(void) {
   config_destroy(config);
 }
 
-// Whether the pre-endgame rule, in the position a greedy CSW21 game from
-// seed reaches with 1 or 2 tiles in the bag (bag tiles), with the mover's
-// spread set so that few plays win or lose outright, chooses a play of the
-// highest exact value of every play, by win% alone.
+// Check the choice against full playouts at a given spread in a greedy
+// CSW21 game with one or two tiles left in the bag.
 static bool rlamc_test_peg_picks_best(Config *config, const uint64_t seed,
-                                      const int bag) {
+                                      const int bag, const int spread) {
   const RlamcEval eval = {
       .win_pcts = config_get_win_pcts(config),
       .utility_w_winpct = 1.0,
@@ -1871,27 +1870,20 @@ static bool rlamc_test_peg_picks_best(Config *config, const uint64_t seed,
   };
   const RlamcArgs args = rlamc_test_args_of("-rlamc true");
   assert(rlamc_test_play_to_small_bag(config, seed));
-  Game *game = config_get_game(config);
+  const Game *game = config_get_game(config);
   assert(bag_get_letters(game_get_bag(game)) == bag);
   const int mover = game_get_player_on_turn_index(game);
   player_set_score(game_get_player(game, 1 - mover), int_to_equity(300));
-  player_set_score(game_get_player(game, mover),
-                   int_to_equity(300 + (int)(seed % 7) * 5 - 15));
+  player_set_score(game_get_player(game, mover), int_to_equity(300 + spread));
   CrossSetCache *cache = cross_set_cache_create(16);
   RlamcWorker *worker = rlamc_worker_create(game, cache);
   Move chosen;
   move_copy(&chosen, rlamc_pre_endgame_play(worker, &args, &eval, game, 0));
   MoveList *list = move_list_create(1024);
-  const MoveGenArgs gen_args = {
-      .game = game,
-      .move_list = list,
-      .move_record_type = MOVE_RECORD_ALL,
-      .move_sort_type = MOVE_SORT_EQUITY,
-      .override_kwg = NULL,
-      .eq_margin_movegen = 0,
-      .target_equity = EQUITY_MAX_VALUE,
-  };
-  generate_moves(&gen_args);
+  // The tie check needs the rule's candidate order, including the pass
+  // in the last slot even when the list reaches capacity.
+  lamc_generate_plays(game, list, MOVE_SORT_EQUITY);
+  lamc_keep_pass(list);
   double best = -INFINITY;
   double chosen_value = NAN;
   for (int play_idx = 0; play_idx < move_list_get_count(list); play_idx++) {
@@ -1901,6 +1893,12 @@ static bool rlamc_test_peg_picks_best(Config *config, const uint64_t seed,
     if (compare_moves_without_equity(play, &chosen, true) == -1) {
       chosen_value = value;
     }
+    // A full win also wins every screened scenario. The first full win
+    // in static order wins the tie if it makes the finalist cut. In these
+    // screened cases fewer than 48 perfect screen scores precede it.
+    if (value == 1.0) {
+      break;
+    }
   }
   move_list_destroy(list);
   rlamc_worker_destroy(worker);
@@ -1909,7 +1907,7 @@ static bool rlamc_test_peg_picks_best(Config *config, const uint64_t seed,
 }
 
 // The pre-endgame rule's choice is its own exact best where its screen used
-// to miss it. With 1 tile in the bag it values every play exactly: a play
+// to miss it. With 1 tile in the bag it skips screening. A play
 // has at most one scenario per unseen letter there, so the screen saw one
 // and often left the best play out of its finalists (at the first two
 // seeds it chose G2 ASEA at 37.5% over C11 (E)AU at 62.5%, and 12K ODIUM at
@@ -1929,9 +1927,14 @@ static void test_rlamc_pre_endgame_play_finalists(void) {
   for (size_t seed_idx = 0;
        seed_idx < sizeof(bag_one_seeds) / sizeof(bag_one_seeds[0]);
        seed_idx++) {
-    assert(rlamc_test_peg_picks_best(config, bag_one_seeds[seed_idx], 1));
+    const uint64_t seed = bag_one_seeds[seed_idx];
+    assert(
+        rlamc_test_peg_picks_best(config, seed, 1, (int)(seed % 7) * 5 - 15));
   }
-  assert(rlamc_test_peg_picks_best(config, 315, 2));
+  assert(rlamc_test_peg_picks_best(config, 315, 2, -15));
+  // Seed 8's third play wins the screen at +45 but only 8/9 of the full
+  // weight. The 29th is the first to win every scenario.
+  assert(rlamc_test_peg_picks_best(config, 8, 2, 45));
   config_destroy(config);
 }
 
@@ -3096,6 +3099,19 @@ static void test_rlamc_empty_bag_chosen_by_exact_values(void) {
   }
   assert(!isnan(chosen_value));
   assert(chosen_value == best_value);
+
+  // Reuse this worker with the previous fit still pending. A forced pass
+  // must report no evaluated plays from the previous search.
+  load_and_exec_config_or_die(
+      config,
+      "cgp 2GRANTED5L/1XI5ABBOTCY/6FEG2WO1A/6EUOUAE2M/7O2D4/"
+      "6OI2V1I2/1AN2MO3O1N2/CH1QUIRT1DuDS2/HIOI2I3T1T2/3NAPE3R1A2/"
+      "4UR4Y1R2/3WAI1Z7/4SLEEVEEn3/5L1P7/7STARKENS J/EEFGILN 498/389 0");
+  const Move *forced =
+      rlamc_choose_move(worker, &args, &eval, config_get_game(config), 2, NULL);
+  assert(move_get_type(forced) == GAME_EVENT_PASS);
+  assert(move_list_get_count(rlamc_get_plays(worker)) == 1);
+  assert(rlamc_get_num_evaluated(worker) == 0);
   rlamc_worker_destroy(worker);
   cross_set_cache_destroy(cross_set_cache);
   config_destroy(config);
@@ -3132,6 +3148,8 @@ static void test_rlamc_noisy_twins_ranked_by_surrogate(void) {
   config_destroy(config);
 }
 
+static void rlamc_test_check_empty_fit(const RlamcTestGapProbe *probe);
+
 // The plays a depth 1 LAMC search of 60822's position with the options
 // rlamc_options evaluates, and the most rollouts it gives one, at seed 1; with
 // empty_bag, of the position after static plays from it, the other player's
@@ -3157,6 +3175,9 @@ static int rlamc_test_evaluated_plays(const char *rlamc_options,
   rlamc_choose_move(probe.worker, &probe.args, &probe.eval, game, 1, NULL);
   *num_plays = move_list_get_count(rlamc_get_plays(probe.worker));
   const int num_evaluated = rlamc_get_num_evaluated(probe.worker);
+  if (empty_bag) {
+    rlamc_test_check_empty_fit(&probe);
+  }
   *most_rollouts = 0;
   for (int eval_idx = 0; eval_idx < num_evaluated; eval_idx++) {
     int count = 0;
@@ -3185,6 +3206,11 @@ static void test_rlamc_lamc_empty_bag_pool(void) {
       "-rlamc true -rlamcplies 0 -rlamcsearch lamc -rlamccache false", true,
       &most_rollouts, &num_plays);
   assert(num_plays > 42 && empty == 42 && most_rollouts <= 3);
+  const int one_round =
+      rlamc_test_evaluated_plays("-rlamc true -rlamcplies 0 -rlamcsearch lamc "
+                                 "-rlamcrounds 1 -rlamccache false",
+                                 true, &most_rollouts, &num_plays);
+  assert(one_round == RLAMC_EMPTY_BAG_POOL_SIZE && most_rollouts == 1);
   const int other_settings = rlamc_test_evaluated_plays(
       "-rlamc true -rlamcplies 0 -rlamcsearch lamc -rlamcsamples 6 -rlamcpool "
       "4 -rlamccache false",
@@ -3623,6 +3649,18 @@ static double rlamc_test_unsampled_gap(const RlamcTestGapProbe *probe,
   return largest;
 }
 
+// Even when the decision used exact values, inspection must return the
+// final round's posterior. Unsampled plays have no twin offset.
+static void rlamc_test_check_empty_fit(const RlamcTestGapProbe *probe) {
+  const int num_plays = move_list_get_count(rlamc_get_plays(probe->worker));
+  assert(num_plays > rlamc_get_num_evaluated(probe->worker));
+  double *means = malloc_or_die(sizeof(double) * (size_t)num_plays);
+  (void)rlamc_test_refit(probe, rlamc_test_length_multiples,
+                         RLAMC_TEST_LENGTH_MULTIPLES, means);
+  assert(rlamc_test_unsampled_gap(probe, means) < RLAMC_TEST_REFIT_TOLERANCE);
+  free(means);
+}
+
 // Each depth 1 LAMC fit chooses its length scale among multiples of the
 // configured one by marginal likelihood, as Phase 1's fit does. At each seed
 // the search's surrogate is refit here from the worker's own data by gp.h
@@ -4039,7 +4077,25 @@ static void test_rlamc_sim_defaults(void) {
   config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);
   assert(sim_args.lamc_args.max_rounds == RLAMC_DEFAULT_LAMC_MAX_ROUNDS);
   assert(sim_args.lamc_args.max_evaluated == RLAMC_DEFAULT_LAMC_MAX_EVALUATED);
+  assert(sim_args.lamc_args.num_finalists == 0);
+  assert(sim_args.lamc_args.max_finalists == RLAMC_DEFAULT_LAMC_MAX_FINALISTS);
   config_destroy(config);
+  // RLAMC caps the plays handed on where -lamcfinal is not set; the user's
+  // -lamcfinal always stands; with RLAMC off nothing is capped.
+  const char *final_settings[] = {"-rlamc true -numplays 100",
+                                  "-rlamc true -numplays 100 -lamcfinal 40",
+                                  "-rlamc false -numplays 100"};
+  const int final_expected[] = {0, 40, 0};
+  const int max_expected[] = {RLAMC_DEFAULT_LAMC_MAX_FINALISTS, 0, 0};
+  for (int setting_idx = 0; setting_idx < 3; setting_idx++) {
+    config = rlamc_test_plain_config(final_settings[setting_idx]);
+    load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+    load_and_exec_config_or_die(config, "gen");
+    config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args);
+    assert(sim_args.lamc_args.num_finalists == final_expected[setting_idx]);
+    assert(sim_args.lamc_args.max_finalists == max_expected[setting_idx]);
+    config_destroy(config);
+  }
 }
 
 // What the rlamc_test_command_sim run saw.

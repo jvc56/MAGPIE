@@ -1,5 +1,7 @@
 #include "peg_test.h"
 
+#include "../src/compat/cpthread.h"
+#include "../src/compat/cpthread_defs.h"
 #include "../src/compat/ctime.h"
 #include "../src/compat/memory_info.h"
 #include "../src/def/equity_defs.h"
@@ -19,6 +21,7 @@
 #include "../src/ent/validated_move.h"
 #include "../src/impl/config.h"
 #include "../src/impl/move_gen.h"
+#include "../src/impl/move_gen_base.h"
 #include "../src/impl/peg.h"
 #include "../src/impl/peg_move_gen.h"
 #include "../src/str/move_string.h"
@@ -411,6 +414,208 @@ static void test_peg_short_budget_interrupts(void) {
   config_destroy(config);
 }
 
+enum {
+  // How many candidates the greedy seed scores before it is stopped: fewer
+  // than it keeps, so that every one it scored is in its result.
+  PEG_STOPPED_SEED_SCORED = 5,
+};
+
+// user_data for peg_test_stop_seed_after.
+typedef struct PegStoppedSeedContext {
+  MovegenBudget *budget;
+  int stop_after;
+  int num_scored;
+  // The candidates scored, in the order they were scored: room for stop_after.
+  Move *scored_moves;
+} PegStoppedSeedContext;
+
+// Notes the candidate the greedy seed has just scored, and spends the solve's
+// movegen budget once it has scored stop_after of them.
+static void peg_test_stop_seed_after(int stage_idx, int cand_rank,
+                                     const Move *cand, double win_pct,
+                                     double mean_spread, int scen_done,
+                                     int64_t completed_ns, bool reordered,
+                                     void *user_data) {
+  (void)cand_rank;
+  (void)win_pct;
+  (void)mean_spread;
+  (void)scen_done;
+  (void)completed_ns;
+  (void)reordered;
+  assert(stage_idx == 0);
+  PegStoppedSeedContext *context = user_data;
+  assert(context->num_scored < context->stop_after);
+  move_copy(&context->scored_moves[context->num_scored], cand);
+  context->num_scored++;
+  if (context->num_scored == context->stop_after) {
+    atomic_store(&context->budget->spent, context->budget->limit);
+  }
+}
+
+// The top candidate of `result` that is the play `move`, or NULL when it has
+// none.
+static const PegRankedCand *peg_find_top_cand(const PegResult *result,
+                                              const Move *move) {
+  for (int cand_idx = 0; cand_idx < result->n_top_cands; cand_idx++) {
+    const PegRankedCand *cand = &result->top_cands[cand_idx];
+    if (compare_moves_without_equity(&cand->move, move, true) == -1) {
+      return cand;
+    }
+  }
+  return NULL;
+}
+
+// Runs the greedy seed alone on `game`, on one thread, protecting
+// protected_move unless it is NULL, and stops it once it has scored stop_after
+// candidates, which it copies to scored_moves in the order it scored them.
+// What stops it is the calling thread's movegen budget, which a solve checks
+// wherever it checks its deadline, and which the callback spends at that count
+// of candidates, whatever generations they took: the seed stops at the same
+// candidate on any machine, in any build. Asserts that a seed that has scored
+// candidates keeps those, with their results, and no others.
+static void peg_solve_stopped_seed(const Game *game,
+                                   ThreadControl *thread_control,
+                                   const Move *protected_move, int stop_after,
+                                   Move *scored_moves, PegResult *result) {
+  MovegenBudget budget;
+  // A limit the seed's generations cannot reach: the budget is spent by the
+  // callback, or here, for a seed that is to score no candidate.
+  movegen_budget_init(&budget, UINT32_MAX);
+  if (stop_after == 0) {
+    atomic_store(&budget.spent, budget.limit);
+  }
+  PegStoppedSeedContext context = {
+      .budget = &budget,
+      .stop_after = stop_after,
+      .num_scored = 0,
+      .scored_moves = scored_moves,
+  };
+  const Move *protect_moves[1] = {protected_move};
+  PegArgs args;
+  memset(&args, 0, sizeof(args));
+  args.game = game;
+  args.thread_control = thread_control;
+  args.num_threads = 1;
+  args.greedy_seed_only = true;
+  if (protected_move != NULL) {
+    args.protect_moves = protect_moves;
+    args.n_protect_moves = 1;
+  }
+  args.on_cand_done = peg_test_stop_seed_after;
+  args.user_data = &context;
+
+  ErrorStack *error_stack = error_stack_create();
+  memset(result, 0, sizeof(*result));
+  MovegenBudget *previous = gen_set_movegen_budget(&budget);
+  peg_solve(&args, result, error_stack);
+  (void)gen_set_movegen_budget(previous);
+  assert(error_stack_is_empty(error_stack));
+  assert(context.num_scored == stop_after);
+  assert(result->last_completed_stage == 0);
+  if (stop_after > 0) {
+    assert(result->n_top_cands == stop_after);
+  }
+  for (int scored_idx = 0; scored_idx < stop_after; scored_idx++) {
+    const PegRankedCand *kept =
+        peg_find_top_cand(result, &scored_moves[scored_idx]);
+    assert(kept != NULL);
+    assert(kept->win_pct >= 0.0 && kept->win_pct <= 1.0);
+    assert(kept->n_scenarios > 0);
+  }
+  error_stack_destroy(error_stack);
+}
+
+// The greedy seed scores any protected candidates first and the others in
+// descending order of static equity, so one stopped early, which keeps only
+// the candidates it has scored, keeps the highest-equity plays. (Generated
+// moves come as a min-heap. That is not ascending order, but its first entry
+// is the lowest-equity move, here the pass, and a high-equity move never
+// rises toward the front, so a seed that scored the heap as it came and ran
+// short of time would choose among mostly weak plays.) Three seeds on this
+// candidate-rich 1-in-bag board:
+// - stopped after a few candidates, it must have scored the plays of highest
+//   equity, best first;
+// - stopped before any, it must list the highest-equity plays unscored, best
+//   first;
+// - stopped after as many with the pass protected, it must have scored the
+//   pass and then the plays of highest equity, best first: bringing a
+//   protected candidate to the front must leave the others in their order.
+static void test_peg_stopped_seed_keeps_top_equity(void) {
+  Config *config = config_create_or_die("set -threads 1 -s1 score -s2 score");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 15/3Q7U3/3U2TAURINE2/1CHANSONS2W3/2AI6JO3/DIRL1PO3IN3/E1D2EF3V4/"
+      "F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/1GRADE1O1NOH3/"
+      "WE3R1V7/AT5E7/G6D7 ENOSTXY/ACEISUY 356/378 0 -lex NWL20");
+  const Game *game = config_get_game(config);
+  ThreadControl *thread_control = config_get_thread_control(config);
+
+  // Every play in descending order of equity, as peg_solve lists them.
+  MoveList *sorted_moves = move_list_create(PEG_CAND_LIST_CAP);
+  const MoveGenArgs gen_args = {
+      .game = game,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+      .move_list = sorted_moves,
+      .tiles_played_bv = NULL,
+      .initial_tiles_bv = 0,
+  };
+  peg_generate_all_moves(&gen_args);
+  move_list_sort_moves(sorted_moves);
+  const int num_moves = move_list_get_count(sorted_moves);
+  // The order shows only if some play is left unscored. The pass, which has
+  // the lowest equity there is, comes last.
+  assert(num_moves > PEG_STOPPED_SEED_SCORED);
+  const Move *pass = move_list_get_move(sorted_moves, num_moves - 1);
+  assert(move_get_type(pass) == GAME_EVENT_PASS);
+
+  // Stopped after a few candidates.
+  Move scored_moves[PEG_STOPPED_SEED_SCORED];
+  PegResult scored;
+  peg_solve_stopped_seed(game, thread_control, /*protected_move=*/NULL,
+                         PEG_STOPPED_SEED_SCORED, scored_moves, &scored);
+  for (int scored_idx = 0; scored_idx < PEG_STOPPED_SEED_SCORED; scored_idx++) {
+    assert_moves_are_equal(&scored_moves[scored_idx],
+                           move_list_get_move(sorted_moves, scored_idx));
+  }
+
+  // Stopped before any.
+  PegResult unscored;
+  peg_solve_stopped_seed(game, thread_control, /*protected_move=*/NULL,
+                         /*stop_after=*/0, /*scored_moves=*/NULL, &unscored);
+  assert(unscored.n_top_cands >= 1 && unscored.n_top_cands <= num_moves);
+  for (int cand_idx = 0; cand_idx < unscored.n_top_cands; cand_idx++) {
+    const PegRankedCand *cand = &unscored.top_cands[cand_idx];
+    const Move *expected = move_list_get_move(sorted_moves, cand_idx);
+    assert(cand->win_pct < 0.0);
+    assert(move_get_equity(&cand->move) == move_get_equity(expected));
+    assert_moves_are_equal(&cand->move, expected);
+  }
+
+  // Stopped after as many, with the pass protected.
+  PegResult pass_protected;
+  peg_solve_stopped_seed(game, thread_control, pass, PEG_STOPPED_SEED_SCORED,
+                         scored_moves, &pass_protected);
+  assert_moves_are_equal(&scored_moves[0], pass);
+  for (int scored_idx = 1; scored_idx < PEG_STOPPED_SEED_SCORED; scored_idx++) {
+    assert_moves_are_equal(&scored_moves[scored_idx],
+                           move_list_get_move(sorted_moves, scored_idx - 1));
+  }
+  printf(
+      "[peg_stopped_seed] moves=%d scored=%d unscored=%d pass_protected=%d\n",
+      num_moves, scored.n_top_cands, unscored.n_top_cands,
+      pass_protected.n_top_cands);
+
+  peg_result_destroy(&pass_protected);
+  peg_result_destroy(&unscored);
+  peg_result_destroy(&scored);
+  move_list_destroy(sorted_moves);
+  config_destroy(config);
+}
+
 // Opponent modeling: rational vs pessimistic. Uses the 4-in-bag position with a
 // single pinned bag ordering; the top candidate leaves the bag non-empty, so
 // the opponent still draws and the opponent model actually drives the playout.
@@ -790,6 +995,254 @@ static bool peg_graded_tiers_are_ranked(const PegResult *result) {
     }
   }
   return true;
+}
+
+enum {
+  // How many candidates the stage after the greedy seed keeps.
+  PEG_STAGE_ORDER_TOP_K = 4,
+  // The candidates and halving stages of the held-leader solves.
+  PEG_LEADER_HOLD_CANDS = 3,
+  PEG_LEADER_HOLD_STAGES = 2,
+};
+
+// user_data for peg_test_note_stage_order.
+typedef struct PegStageOrderContext {
+  int num_scored;
+  // The candidates the first halving stage scored, in the order it scored
+  // them: the kept ones and one protected.
+  Move scored_moves[PEG_STAGE_ORDER_TOP_K + 1];
+} PegStageOrderContext;
+
+// Notes each candidate the first halving stage has scored.
+static void peg_test_note_stage_order(int stage_idx, int cand_rank,
+                                      const Move *cand, double win_pct,
+                                      double mean_spread, int scen_done,
+                                      int64_t completed_ns, bool reordered,
+                                      void *user_data) {
+  (void)cand_rank;
+  (void)win_pct;
+  (void)mean_spread;
+  (void)scen_done;
+  (void)completed_ns;
+  (void)reordered;
+  if (stage_idx != 1) {
+    return;
+  }
+  PegStageOrderContext *context = user_data;
+  assert(context->num_scored < PEG_STAGE_ORDER_TOP_K + 1);
+  move_copy(&context->scored_moves[context->num_scored], cand);
+  context->num_scored++;
+}
+
+// A solve whose movegen budget is spent before it has scored a candidate has
+// no result to refine: it must report the greedy seed as its last stage and
+// list its candidates unscored, best static equity first, as a seed-only
+// solve does. (The halving stages used to run anyway, score nothing, and pass
+// for complete, so the solve reported its deepest stage with every candidate
+// at a 0% win rate over no scenarios.)
+static void test_peg_spent_budget_reports_unscored(void) {
+  Config *config = config_create_or_die("set -threads 1 -s1 score -s2 score");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 15/3Q7U3/3U2TAURINE2/1CHANSONS2W3/2AI6JO3/DIRL1PO3IN3/E1D2EF3V4/"
+      "F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/1GRADE1O1NOH3/"
+      "WE3R1V7/AT5E7/G6D7 ENOSTXY/ACEISUY 356/378 0 -lex NWL20");
+  const Game *game = config_get_game(config);
+  ErrorStack *error_stack = error_stack_create();
+
+  MovegenBudget budget;
+  movegen_budget_init(&budget, UINT32_MAX);
+  atomic_store(&budget.spent, budget.limit);
+  PegArgs args;
+  memset(&args, 0, sizeof(args));
+  args.game = game;
+  args.thread_control = config_get_thread_control(config);
+  args.num_threads = 1;
+  PegResult result;
+  memset(&result, 0, sizeof(result));
+  MovegenBudget *previous = gen_set_movegen_budget(&budget);
+  peg_solve(&args, &result, error_stack);
+  (void)gen_set_movegen_budget(previous);
+  assert(error_stack_is_empty(error_stack));
+
+  assert(result.last_completed_stage == 0);
+  assert(result.n_top_cands >= 1);
+  for (int cand_idx = 0; cand_idx < result.n_top_cands; cand_idx++) {
+    const PegRankedCand *cand = &result.top_cands[cand_idx];
+    assert(cand->win_pct < 0.0);
+    assert(cand->n_scenarios == 0);
+    if (cand_idx > 0) {
+      assert(move_get_equity(&cand->move) <=
+             move_get_equity(&result.top_cands[cand_idx - 1].move));
+    }
+  }
+
+  peg_result_destroy(&result);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+// A halving stage scores its candidates in the order the stage before ranked
+// them, and one cut short keeps only those it scored. A protected candidate
+// that the cut would have dropped is scored right after the leader, and
+// bringing it forward must leave the others in their ranking: were it swapped
+// with another, that one would be scored last and a stage cut short would drop
+// it first. On this candidate-rich 1-in-bag board, on one thread, the stage
+// after the greedy seed must score the leader, then the pass, protected, and
+// then the other kept candidates in the order an unprotected solve scores
+// them.
+static void test_peg_protected_keeps_stage_order(void) {
+  Config *config = config_create_or_die("set -threads 1 -s1 score -s2 score");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 15/3Q7U3/3U2TAURINE2/1CHANSONS2W3/2AI6JO3/DIRL1PO3IN3/E1D2EF3V4/"
+      "F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/1GRADE1O1NOH3/"
+      "WE3R1V7/AT5E7/G6D7 ENOSTXY/ACEISUY 356/378 0 -lex NWL20");
+  const Game *game = config_get_game(config);
+  ErrorStack *error_stack = error_stack_create();
+
+  static const int stage_top_k[] = {PEG_STAGE_ORDER_TOP_K};
+  PegStageOrderContext plain_context = {.num_scored = 0};
+  PegArgs args;
+  memset(&args, 0, sizeof(args));
+  args.game = game;
+  args.thread_control = config_get_thread_control(config);
+  args.num_threads = 1;
+  args.stage_top_k = stage_top_k;
+  args.num_stages = 1;
+  args.on_cand_done = peg_test_note_stage_order;
+  args.user_data = &plain_context;
+
+  PegResult plain;
+  memset(&plain, 0, sizeof(plain));
+  peg_solve(&args, &plain, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(plain_context.num_scored == PEG_STAGE_ORDER_TOP_K);
+
+  // The pass does not survive the cut on this board, so protecting it adds a
+  // candidate to the stage.
+  Move pass;
+  move_set_as_pass(&pass);
+  for (int scored_idx = 0; scored_idx < PEG_STAGE_ORDER_TOP_K; scored_idx++) {
+    assert(move_get_type(&plain_context.scored_moves[scored_idx]) !=
+           GAME_EVENT_PASS);
+  }
+
+  const Move *protect_moves[1] = {&pass};
+  PegStageOrderContext protected_context = {.num_scored = 0};
+  args.protect_moves = protect_moves;
+  args.n_protect_moves = 1;
+  args.user_data = &protected_context;
+  PegResult pass_protected;
+  memset(&pass_protected, 0, sizeof(pass_protected));
+  peg_solve(&args, &pass_protected, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(protected_context.num_scored == PEG_STAGE_ORDER_TOP_K + 1);
+  assert_moves_are_equal(&protected_context.scored_moves[0],
+                         &plain_context.scored_moves[0]);
+  assert(move_get_type(&protected_context.scored_moves[1]) == GAME_EVENT_PASS);
+  for (int scored_idx = 1; scored_idx < PEG_STAGE_ORDER_TOP_K; scored_idx++) {
+    assert_moves_are_equal(&protected_context.scored_moves[scored_idx + 1],
+                           &plain_context.scored_moves[scored_idx]);
+  }
+
+  peg_result_destroy(&pass_protected);
+  peg_result_destroy(&plain);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+typedef struct PegStageLeaderCutContext {
+  ThreadControl *thread_control;
+  // The stage's index of the candidate whose first scored scenario stops the
+  // solve.
+  int stop_at_rank;
+  bool interrupted;
+} PegStageLeaderCutContext;
+
+// Interrupts the solve once the first halving stage has scored a scenario of
+// the candidate at stop_at_rank, leaving that candidate unfinished.
+static void peg_test_cut_stage_at_rank(int stage_idx, int cand_rank,
+                                       int scenario_idx, int32_t value,
+                                       int64_t weight, void *user_data) {
+  (void)scenario_idx;
+  (void)value;
+  (void)weight;
+  PegStageLeaderCutContext *context = user_data;
+  if (stage_idx == 1 && cand_rank == context->stop_at_rank &&
+      !context->interrupted) {
+    context->interrupted = true;
+    thread_control_set_status(context->thread_control,
+                              THREAD_CONTROL_STATUS_USER_INTERRUPT);
+  }
+}
+
+// A halving stage scores the previous stage's leader first and protected
+// stragglers right after it. Two protected stragglers on this 1-in-bag board,
+// on one thread, give the first halving stage five candidates; cut after it
+// has scored two, it must have scored the leader and one protected play, and
+// keep both. (Had it scored the protected plays first, it would have kept
+// those two and dropped the leader.)
+static void test_peg_partial_stage_keeps_leader(void) {
+  Config *config = config_create_or_die("set -threads 1 -s1 score -s2 score");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 15/3Q7U3/3U2TAURINE2/1CHANSONS2W3/2AI6JO3/DIRL1PO3IN3/E1D2EF3V4/"
+      "F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/1GRADE1O1NOH3/"
+      "WE3R1V7/AT5E7/G6D7 ENOSTXY/ACEISUY 356/378 0 -lex NWL20");
+  const Game *game = config_get_game(config);
+  ThreadControl *thread_control = config_get_thread_control(config);
+  ErrorStack *error_stack = error_stack_create();
+
+  // The greedy seed's ranking: its leader leads the first halving stage, and
+  // its two lowest-ranked plays do not survive a top-4 cut.
+  PegArgs args;
+  memset(&args, 0, sizeof(args));
+  args.game = game;
+  args.thread_control = thread_control;
+  args.num_threads = 1;
+  args.greedy_seed_only = true;
+  PegResult seed;
+  memset(&seed, 0, sizeof(seed));
+  peg_solve(&args, &seed, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(seed.n_top_cands > PEG_STAGE_ORDER_TOP_K + 2);
+  const Move *leader = &seed.top_cands[0].move;
+  const Move *protect_moves[2] = {&seed.top_cands[seed.n_top_cands - 2].move,
+                                  &seed.top_cands[seed.n_top_cands - 1].move};
+
+  static const int stage_top_k[] = {PEG_STAGE_ORDER_TOP_K};
+  PegStageLeaderCutContext context = {
+      .thread_control = thread_control,
+      .stop_at_rank = 2,
+      .interrupted = false,
+  };
+  memset(&args, 0, sizeof(args));
+  args.game = game;
+  args.thread_control = thread_control;
+  args.num_threads = 1;
+  args.stage_top_k = stage_top_k;
+  args.num_stages = 1;
+  args.protect_moves = protect_moves;
+  args.n_protect_moves = 2;
+  args.on_scenario_done = peg_test_cut_stage_at_rank;
+  args.user_data = &context;
+  PegResult cut;
+  memset(&cut, 0, sizeof(cut));
+  peg_solve(&args, &cut, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(context.interrupted);
+  assert(cut.last_completed_stage == 1);
+  assert(cut.last_stage_partial);
+  assert(cut.n_top_cands == 2);
+  assert(peg_find_top_cand(&cut, leader) != NULL);
+  assert(peg_find_top_cand(&cut, protect_moves[0]) != NULL ||
+         peg_find_top_cand(&cut, protect_moves[1]) != NULL);
+
+  peg_result_destroy(&cut);
+  peg_result_destroy(&seed);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
 }
 
 // Exercises PegArgs.protect_moves ("pnoprune", like the simmer's snoprune): a
@@ -1913,9 +2366,216 @@ static void test_peg_discarded_stage_outcomes(void) {
     assert(result.cand_outcomes[outcome_idx].fidelity == 2);
   }
 
+  // The poll went back to stage 1 with the result: its ranking, the finished
+  // candidates its solved rows are read from, and its outcomes. The stage it
+  // discarded had finished one candidate and published that one's outcomes.
+  PegPollSnapshot snapshot;
+  peg_poll_read(poll, &snapshot);
+  assert(snapshot.stage == 1);
+  assert(snapshot.fidelity_plies == 2);
+  assert(snapshot.n_entries == 2);
+  assert(snapshot.n_solved_rows == 2);
+  for (int cand_idx = 0; cand_idx < 2; cand_idx++) {
+    assert_moves_are_equal(&snapshot.entries[cand_idx].move,
+                           &result.top_cands[cand_idx].move);
+    assert_moves_are_equal(&snapshot.solved_rows[cand_idx].move,
+                           &result.top_cands[cand_idx].move);
+    assert(snapshot.solved_rows[cand_idx].win_count ==
+           result.top_cands[cand_idx].win_count);
+  }
+  PegCandOutcomes *poll_outcomes = NULL;
+  int n_poll_outcomes = 0;
+  peg_poll_copy_outcomes(poll, &poll_outcomes, &n_poll_outcomes);
+  assert(n_poll_outcomes == 2);
+  for (int outcome_idx = 0; outcome_idx < n_poll_outcomes; outcome_idx++) {
+    assert(poll_outcomes[outcome_idx].fidelity == 2);
+  }
+  peg_cand_outcomes_destroy_array(poll_outcomes, n_poll_outcomes);
+
   peg_result_destroy(&result);
   peg_poll_destroy(poll);
   validated_moves_destroy(moves);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+// user_data for peg_test_hold_stage_leader.
+typedef struct PegLeaderHoldContext {
+  ThreadControl *thread_control;
+  cpthread_mutex_t mutex;
+  cpthread_cond_t cond;
+  // Scenarios scored, by halving stage (stage 1 first) and candidate.
+  int scored[PEG_LEADER_HOLD_STAGES][PEG_LEADER_HOLD_CANDS];
+  // The stage whose leader is held, or 0 to hold none and only count.
+  int hold_stage;
+  // Scenarios of that stage's other candidates still to score.
+  int others_left;
+  bool leader_held;
+} PegLeaderHoldContext;
+
+// Counts each scenario scored. In hold_stage, the thread that scores the
+// leader's first scenario waits here until every scenario of the other
+// candidates is scored, then interrupts the solve: its draw has a second
+// ordering it now abandons, so the leader is the one candidate left
+// unfinished. The others' last scenarios each end a draw, which nothing stops
+// after this callback, so they all finish.
+static void peg_test_hold_stage_leader(int stage_idx, int cand_rank,
+                                       int scenario_idx, int32_t value,
+                                       int64_t weight, void *user_data) {
+  (void)scenario_idx;
+  (void)value;
+  (void)weight;
+  PegLeaderHoldContext *context = user_data;
+  if (stage_idx < 1 || stage_idx > PEG_LEADER_HOLD_STAGES) {
+    return;
+  }
+  cpthread_mutex_lock(&context->mutex);
+  context->scored[stage_idx - 1][cand_rank]++;
+  if (stage_idx == context->hold_stage) {
+    if (cand_rank != 0) {
+      context->others_left--;
+      if (context->others_left == 0) {
+        cpthread_cond_broadcast(&context->cond);
+      }
+    } else if (!context->leader_held) {
+      context->leader_held = true;
+      while (context->others_left > 0) {
+        cpthread_cond_wait(&context->cond, &context->mutex);
+      }
+      thread_control_set_status(context->thread_control,
+                                THREAD_CONTROL_STATUS_USER_INTERRUPT);
+    }
+  }
+  cpthread_mutex_unlock(&context->mutex);
+}
+
+// Solves `args`, whose callback is peg_test_hold_stage_leader on `context`,
+// holding hold_stage's leader until the stage's others_left other scenarios are
+// scored, which must leave the solve interrupted.
+static void peg_test_solve_holding_leader(const PegArgs *args,
+                                          PegLeaderHoldContext *context,
+                                          int hold_stage, int others_left,
+                                          PegResult *result,
+                                          ErrorStack *error_stack) {
+  thread_control_set_status(context->thread_control,
+                            THREAD_CONTROL_STATUS_STARTED);
+  context->hold_stage = hold_stage;
+  context->others_left = others_left;
+  context->leader_held = false;
+  memset(result, 0, sizeof(*result));
+  peg_solve(args, result, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(context->leader_held);
+}
+
+// A halving stage cut short with its leader unfinished and two others finished
+// is discarded if a halving stage ranked that leader, and kept if only the
+// greedy seed did. On one thread the leader always finishes first, so this
+// takes two: one is held on the leader while the other finishes the rest (see
+// peg_test_hold_stage_leader). Three one-tile plays on a board with three
+// different tiles in the bag (A, E and R), with the opponent's rack known, have
+// six scenarios each: three draws, and two orderings of the two tiles left in
+// the bag.
+static void test_peg_cut_stage_needs_ranked_leader(void) {
+  Config *config = config_create_or_die("set -threads 2 -s1 score -s2 score");
+  load_and_exec_config_or_die(
+      config, "cgp BEDEL10/R1R9U2/O1IT1Q5OM2/W1BIDI4YUM2/N2XI5AT3/E3G4T1R3/"
+              "S1VOILE2OKA3/T3T1DISPACED1/9AWE1O1/9Z1s1FA/14R/13GO/13AH/"
+              "3JUVIE4UTA/INRO3FLENCHES ?ANNOPY/EEGILNS 344/368 0 -lex CSW21");
+  const Game *game = config_get_game(config);
+  ThreadControl *thread_control = config_get_thread_control(config);
+  ErrorStack *error_stack = error_stack_create();
+  const Move *only_moves[PEG_LEADER_HOLD_CANDS];
+  MoveList *move_list = NULL;
+  const int n_only = peg_collect_moves_with_tiles_played(
+      game, 1, PEG_LEADER_HOLD_CANDS, only_moves, &move_list);
+  assert(n_only == PEG_LEADER_HOLD_CANDS);
+
+  PegLeaderHoldContext context;
+  memset(&context, 0, sizeof(context));
+  context.thread_control = thread_control;
+  cpthread_mutex_init(&context.mutex);
+  cpthread_cond_init(&context.cond);
+  static const int stage_top_k[] = {PEG_LEADER_HOLD_CANDS,
+                                    PEG_LEADER_HOLD_CANDS};
+  PegArgs args;
+  memset(&args, 0, sizeof(args));
+  args.game = game;
+  args.thread_control = thread_control;
+  args.num_threads = 2;
+  args.opp_rack_known = true;
+  args.only_moves = only_moves;
+  args.n_only_moves = n_only;
+  args.stage_top_k = stage_top_k;
+  args.num_stages = PEG_LEADER_HOLD_STAGES;
+  args.on_scenario_done = peg_test_hold_stage_leader;
+  args.user_data = &context;
+
+  // Uncut, for each stage's scenario counts.
+  PegResult full;
+  memset(&full, 0, sizeof(full));
+  peg_solve(&args, &full, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(full.last_completed_stage == PEG_LEADER_HOLD_STAGES);
+  int others[PEG_LEADER_HOLD_STAGES] = {0};
+  for (int stage_idx = 0; stage_idx < PEG_LEADER_HOLD_STAGES; stage_idx++) {
+    for (int cand_idx = 0; cand_idx < PEG_LEADER_HOLD_CANDS; cand_idx++) {
+      assert(context.scored[stage_idx][cand_idx] == 6);
+      if (cand_idx > 0) {
+        others[stage_idx] += context.scored[stage_idx][cand_idx];
+      }
+    }
+  }
+
+  // The greedy seed's ranking, whose leader leads stage 1, and stage 1's,
+  // whose leader leads stage 2.
+  args.on_scenario_done = NULL;
+  args.greedy_seed_only = true;
+  PegResult seed;
+  memset(&seed, 0, sizeof(seed));
+  peg_solve(&args, &seed, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(seed.n_top_cands == PEG_LEADER_HOLD_CANDS);
+  args.greedy_seed_only = false;
+  args.num_stages = 1;
+  PegResult stage_one;
+  memset(&stage_one, 0, sizeof(stage_one));
+  peg_solve(&args, &stage_one, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(stage_one.last_completed_stage == 1);
+  assert(stage_one.n_top_cands == PEG_LEADER_HOLD_CANDS);
+  args.num_stages = PEG_LEADER_HOLD_STAGES;
+  args.on_scenario_done = peg_test_hold_stage_leader;
+
+  // Stage 1 cut without the seed's leader: kept, with the two it finished.
+  PegResult cut_one;
+  peg_test_solve_holding_leader(&args, &context, 1, others[0], &cut_one,
+                                error_stack);
+  assert(cut_one.last_completed_stage == 1);
+  assert(cut_one.last_stage_partial);
+  assert(cut_one.n_top_cands == PEG_LEADER_HOLD_CANDS - 1);
+  assert(peg_find_top_cand(&cut_one, &seed.top_cands[0].move) == NULL);
+
+  // Stage 2 cut without stage 1's leader: discarded, leaving stage 1's
+  // ranking as it was.
+  PegResult cut_two;
+  peg_test_solve_holding_leader(&args, &context, 2, others[1], &cut_two,
+                                error_stack);
+  assert(cut_two.last_completed_stage == 1);
+  assert(!cut_two.last_stage_partial);
+  assert(cut_two.n_top_cands == PEG_LEADER_HOLD_CANDS);
+  assert_moves_are_equal(&cut_two.best_move, &stage_one.top_cands[0].move);
+  for (int cand_idx = 0; cand_idx < PEG_LEADER_HOLD_CANDS; cand_idx++) {
+    assert_moves_are_equal(&cut_two.top_cands[cand_idx].move,
+                           &stage_one.top_cands[cand_idx].move);
+  }
+
+  peg_result_destroy(&cut_two);
+  peg_result_destroy(&cut_one);
+  peg_result_destroy(&stage_one);
+  peg_result_destroy(&seed);
+  peg_result_destroy(&full);
+  move_list_destroy(move_list);
   error_stack_destroy(error_stack);
   config_destroy(config);
 }
@@ -2769,6 +3429,11 @@ void test_peg(void) {
   test_peg_main_4bag_single();
   test_peg_greedy_shared_plies_match();
   test_peg_short_budget_interrupts();
+  test_peg_stopped_seed_keeps_top_equity();
+  test_peg_protected_keeps_stage_order();
+  test_peg_partial_stage_keeps_leader();
+  test_peg_cut_stage_needs_ranked_leader();
+  test_peg_spent_budget_reports_unscored();
   test_peg_main_opp_models();
   test_peg_main_pnoprune();
   test_peg_main_progress_detail();

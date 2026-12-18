@@ -495,26 +495,9 @@ static bool find_equity_best(const Game *game, MoveList *scratch,
   return true;
 }
 
-// Sets a sim's rollout PAT as the command line program does: from the
-// rollout settings of the simming player, the player on turn in `game`.
-// The TUI leaves those at the engine's defaults: board-only PAT, which the
-// census can steer, with the default rollout classes. Zeroed SimArgs would
-// turn every class on instead.
-static void sim_args_set_pat_rollout(const TuiGameState *state,
-                                     const Game *game, SimArgs *args) {
-  const int player_idx = game_get_player_on_turn_index(game);
-  args->pat_rollout_disabled =
-      players_data_get_pat_rollout_disabled(state->players_data, player_idx);
-  args->pat_rollout_disabled_classes_mask =
-      players_data_get_pat_rollout_disabled_classes_mask(state->players_data,
-                                                         player_idx);
-  args->pat_rollout_exact =
-      players_data_get_pat_rollout_exact(state->players_data, player_idx);
-}
-
 // Generate up to N top candidates by equity into a fresh capacity-N
-// MoveList. Returns the list (caller must destroy via
-// move_list_destroy) or NULL when no moves exist.
+// MoveList, best equity first. Returns the list (caller must destroy
+// via move_list_destroy) or NULL when no moves exist.
 //
 // We call generate_moves() directly rather than
 // generate_moves_for_game(): the latter overrides move_record_type
@@ -538,6 +521,10 @@ static MoveList *generate_top_candidates(const Game *game, int n) {
     move_list_destroy(list);
     return NULL;
   }
+  // Generated moves come as a min-heap, whose first entry is the worst
+  // play kept. A sim samples its plays in list order, and callers take
+  // entry 0 for the top equity play.
+  move_list_sort_moves(list);
   return list;
 }
 
@@ -815,7 +802,6 @@ static bool run_sim(TuiGameState *state, double budget_sec, Move *out_move) {
   // SimArgs.game field; the sim doesn't mutate it but the struct's
   // declaration is `const Game *`.
   args.game = state->game;
-  sim_args_set_pat_rollout(state, state->game, &args);
 
   // The analysis panel reads state->sim_results in real time while the
   // sim is running. Flip the active flag and stamp the current turn
@@ -834,7 +820,12 @@ static bool run_sim(TuiGameState *state, double budget_sec, Move *out_move) {
   }
 
   bool got_move = false;
-  const Move *best = sim_results_get_best_move(results);
+  // A sim stopped before it sampled every candidate has not chosen
+  // among them: it ranks a sampled play above the unsampled ones
+  // whatever its equity.
+  const Move *best = sim_results_all_plays_sampled(results)
+                         ? sim_results_get_best_move(results)
+                         : NULL;
   if (best != NULL) {
     move_copy(out_move, best);
     got_move = true;
@@ -1649,7 +1640,6 @@ static MoveList *sim_candidates_with_played(const Game *position,
   if (candidates == NULL || played == NULL) {
     return candidates;
   }
-  move_list_sort_moves(candidates);
   const int count = move_list_get_count(candidates);
   for (int move_idx = 0; move_idx < count; move_idx++) {
     if (compare_moves_without_equity(move_list_get_move(candidates, move_idx),
@@ -1763,7 +1753,6 @@ static void analysis_resume_sim(TuiGameState *state, TuiHistoryEntry *entry,
   args.bai_options.delta = 1.0;
   args.game = position;
   args.resume_results = !fresh;
-  sim_args_set_pat_rollout(state, position, &args);
 
   ErrorStack *sim_err = error_stack_create();
   simulate_without_ctx(&args, results, sim_err);
@@ -2087,7 +2076,6 @@ bool tui_analysis_kibitz(TuiGameState *state, int turn_idx) {
     tui_game_state_notice(state, "kibitz failed: no moves for this position");
     return false;
   }
-  move_list_sort_moves(moves);
 
   TuiAnalysisSnapshot *snap = &entry->analysis_snapshot;
   memset(snap, 0, sizeof(*snap));

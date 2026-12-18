@@ -608,12 +608,12 @@ static void test_census_rollout_sim_matches_plain(void) {
   }
   assert_census_rollout_sim_matches_plain("", 40);
   // With board-only PAT in the rollouts, where the census caps the anchors
-  // it knows instead of skipping them, on every class and on the rollouts'
-  // default ones.
+  // it knows instead of skipping them. Exercise both the all-class default
+  // and an explicit subset.
   assert_census_rollout_sim_matches_plain(" -pat CSW21", 40);
   assert_census_rollout_sim_matches_plain(" -pat CSW21", 12);
-  assert_census_rollout_sim_matches_plain(" -pat CSW21 -patrolloutclasses all",
-                                          40);
+  assert_census_rollout_sim_matches_plain(
+      " -pat CSW21 -patrolloutclasses tws,windows", 40);
   // With pool-shifted leave values, and with board-only PAT as well from a
   // bag the rollouts empty past where the shift applies.
   assert_census_rollout_sim_matches_plain(" -poolshift 1.2", 40);

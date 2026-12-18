@@ -59,10 +59,14 @@ typedef struct PATMoveOverlay {
 void pat_compute_unseen_counts(const Square *lanes,
                                const LetterDistribution *ld,
                                const Rack *player_rack, uint8_t *unseen_counts);
-// Lists the empty premium squares, their classes, and the double-double
-// windows (see PATEvalContext); both return the count.
-int pat_find_premium_squares(const Square *lanes, uint8_t *premium_rows,
-                             uint8_t *premium_cols, uint8_t *premium_classes);
+// Lists premium squares and returns their count. With include_covered the
+// arrays must hold BOARD_DIM * BOARD_DIM entries. Otherwise the list is
+// limited to PAT_MAX_PREMIUM empty premiums.
+int pat_find_premium_squares(const Square *lanes, bool include_covered,
+                             uint8_t *premium_rows, uint8_t *premium_cols,
+                             uint8_t *premium_classes);
+// Lists up to PAT_MAX_DD windows between consecutive word multipliers
+// within PAT_DD_MAX_SPAN squares of each other and returns their count.
 int pat_find_dd(const Square *lanes, uint8_t *dd_dirs, uint8_t *dd_lanes,
                 uint8_t *dd_los, uint8_t *dd_his, uint8_t *dd_tiers);
 // The first hook and floater-value features of a premium class's channels.
@@ -75,7 +79,8 @@ void pat_class_channel_bases(int premium_class, int *hook_base,
 int pat_unit_group_features(int unit_group, uint8_t *feature_indexes);
 // What a board square offers a scan before any move is laid on it (see
 // pat_effective_cross_info), remembered per position so that the many scans
-// that walk the same square work it out once. Zero the states to empty it.
+// that walk the same square work it out once. Clear states and lane_stops
+// when loading a new position.
 enum {
   PAT_SQUARE_INFO_KNOWN = 1,
   PAT_SQUARE_INFO_DEAD = 2,
@@ -89,6 +94,7 @@ typedef struct PATSquareInfoCache {
   int32_t flexes[2][BOARD_DIM][BOARD_DIM];
   int32_t score_exposures[2][BOARD_DIM][BOARD_DIM];
   uint64_t letter_sets[2][BOARD_DIM][BOARD_DIM];
+  uint32_t lane_stops[2][BOARD_DIM];
 } PATSquareInfoCache;
 
 // Scans one premium square's walk along dir, or one window, adding its
