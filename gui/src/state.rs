@@ -650,6 +650,9 @@ pub struct Settings {
     pub zen_unseen: bool,
     /// Whether a game against MAGPIE starts in zen mode.
     pub zen_against_magpie: bool,
+    /// Following woogles.io, once the game followed ends, follow the game
+    /// being played then whose players' ratings add up to the most.
+    pub follow_top_woogles: bool,
     /// How a played tile shows who played it.
     pub tile_owner: TileOwner,
     /// Whether the engine loads a lexicon's rack info table (D13, desktop):
@@ -1351,6 +1354,7 @@ impl Default for Settings {
             zen_coordinates: false,
             zen_unseen: false,
             zen_against_magpie: false,
+            follow_top_woogles: false,
             tile_owner: TileOwner::None,
             rack_info_table: false,
             opening_book: true,

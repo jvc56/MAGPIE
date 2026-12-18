@@ -5492,6 +5492,21 @@ th button.sort-header:hover,
   min-width: 280px;
 }
 
+.follow-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+}
+
+.follow-top label.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9em;
+}
+
 .lobby-head {
   display: flex;
   align-items: center;
