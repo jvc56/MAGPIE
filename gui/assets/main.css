@@ -4330,37 +4330,25 @@ body.tile-dragging * {
   letter-spacing: 0.04em;
 }
 
-/* The inference's summary, as the TUI shows it: what the play told, the
-   letters it makes likelier and less likely among the tiles kept (and
-   thrown back), and how those tiles and the bag measure against random
+/* The inference's summary, as the TUI shows it: what the play told, and how
+   the tiles kept (and thrown back) and the bag measure against random
    ones. */
 .inference-summary {
   display: grid;
   gap: 6px;
   margin-top: 4px;
 }
-.inference-letters {
-  display: grid;
-  gap: 2px;
-}
-.inference-letters-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
-}
-.inference-letters-label {
-  min-width: 56px;
-  font-weight: 600;
-}
-.inference-letter {
-  white-space: nowrap;
-}
 
-/* Every letter, ranked by the chance it was kept: those kept less often
-   than a random draw would be are dimmed. */
-.letter-ranks tr.odds-down td {
+/* Every letter, ranked by the chance it was kept (or thrown back): those
+   kept less often than a random draw would be are dimmed. */
+.letter-ranks tr.odds-down td,
+.letter-ranks td.odds-down {
   color: var(--muted);
+}
+/* An exchange's columns of the tiles thrown back, set off from the kept. */
+.letter-ranks .threw-start {
+  border-left: 1px solid var(--border);
+  padding-left: 10px;
 }
 
 /* A pre-endgame play's draw outcomes (D18). */

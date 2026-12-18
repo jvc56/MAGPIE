@@ -441,12 +441,17 @@ pub async fn inference_reads_the_last_play(engine: &Engine, platform: &impl Plat
     let kept = summary.kept.as_ref().expect("tiles kept");
     assert_eq!(kept.count, 2);
     assert!(kept.leave_value.is_some() && kept.leave_value_random.is_some());
-    assert!(kept.more.len() <= 5 && kept.less.len() <= 5);
-    assert!(kept
-        .more
-        .iter()
-        .all(|odds| odds.pct > odds.random_pct && (0.0..=100.0).contains(&odds.pct)));
-    assert!(kept.less.iter().all(|odds| odds.pct < odds.random_pct));
+    // Every letter's chance of being kept, as the inference's own.
+    assert_eq!(kept.letters.len(), inference.letters.len());
+    for odds in &kept.letters {
+        let listed = inference
+            .letters
+            .iter()
+            .find(|listed| listed.letter == odds.letter)
+            .expect("the letter listed");
+        assert!((odds.pct - listed.pct).abs() < 1e-6, "{odds:?} {listed:?}");
+        assert!((0.0..=100.0).contains(&odds.random_pct));
+    }
     assert!(summary.thrown.is_none());
     assert!(summary.telegraphed_bits.is_some_and(|bits| bits >= 0.0));
     assert!(summary.bag.as_ref().is_some_and(|bag| bag.tiles > 0));

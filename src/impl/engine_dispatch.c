@@ -108,10 +108,6 @@ enum {
   MAGPIE_ENGINE_MAX_OPTION_VALUE_LENGTH = 32,
   // An inference lists no more leaves than this.
   MAGPIE_ENGINE_MAX_INFERRED_LEAVES = 50,
-  // An inference's summary lists no more letters than this that it makes
-  // more likely to be among a group of tiles, and no more it makes less
-  // likely, as the TUI does.
-  MAGPIE_ENGINE_MAX_SUMMARY_LETTERS = 5,
   // Searches with no more tiles in the bag than this are the late game's,
   // which a phone runs without the word map (D3), as wasmentry's
   // searchWordMapSource does.
@@ -480,29 +476,24 @@ static void write_move_fields(StringBuilder *sb, const Move *move,
   string_builder_destroy(text);
 }
 
-// Writes, under `key`, the letters the inference makes more likely (`sign` 1)
-// or less likely (`sign` -1) than a random draw to be among `tiles`, furthest
-// first, each with its chance of being there and a random draw's, in percent.
+// Writes, under `key`, each letter's chance of being among `tiles`, and a
+// random draw's, in percent, in the letter distribution's order.
 static void write_summary_letters(StringBuilder *sb, const char *key,
                                   const InferenceTilesSummary *tiles,
-                                  const LetterDistribution *ld, int sign,
-                                  bool *first) {
-  MachineLetter letters[MAGPIE_ENGINE_MAX_SUMMARY_LETTERS];
-  const int number_of_letters = inference_tiles_summary_letters(
-      tiles, ld_get_size(ld), sign, MAGPIE_ENGINE_MAX_SUMMARY_LETTERS, letters);
+                                  const LetterDistribution *ld, bool *first) {
   StringBuilder *text = string_builder_create();
   json_write_array_start(sb, key, first);
-  for (int letter_idx = 0; letter_idx < number_of_letters; letter_idx++) {
-    const MachineLetter ml = letters[letter_idx];
-    if (letter_idx > 0) {
+  const int ld_size = ld_get_size(ld);
+  for (int ml = 0; ml < ld_size; ml++) {
+    if (ml > 0) {
       string_builder_add_char(sb, ',');
     }
     bool letter_first = true;
     json_write_object_start(sb);
-    string_builder_add_user_visible_letter(text, ld, ml);
+    string_builder_clear(text);
+    string_builder_add_user_visible_letter(text, ld, (MachineLetter)ml);
     json_write_string_field(sb, "letter", string_builder_peek(text),
                             &letter_first);
-    string_builder_clear(text);
     json_write_double_field(sb, "pct", 100.0 * tiles->letter_chance[ml],
                             &letter_first);
     json_write_double_field(sb, "randomPct",
@@ -516,7 +507,7 @@ static void write_summary_letters(StringBuilder *sb, const char *key,
 
 // Writes, under `key`, what an inference's summary says of a group of the
 // player's tiles, the ones kept or the ones an exchange threw back: how many,
-// the letters it makes more and less likely to be among them, and how their
+// each letter's chance of being among them, and how their
 // value as a leave (when they have one), face value and vowels measure
 // against as many tiles drawn at random.
 static void write_summary_tiles(StringBuilder *sb, const char *key,
@@ -526,8 +517,7 @@ static void write_summary_tiles(StringBuilder *sb, const char *key,
   bool inner = true;
   json_write_object_start(sb);
   json_write_int_field(sb, "count", tiles->count, &inner);
-  write_summary_letters(sb, "more", tiles, ld, 1, &inner);
-  write_summary_letters(sb, "less", tiles, ld, -1, &inner);
+  write_summary_letters(sb, "letters", tiles, ld, &inner);
   if (tiles->has_leave_value) {
     json_write_double_field(sb, "leaveValue", tiles->leave_value, &inner);
     json_write_double_field(sb, "leaveValueRandom", tiles->leave_value_random,

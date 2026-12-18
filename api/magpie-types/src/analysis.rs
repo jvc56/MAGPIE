@@ -322,11 +322,10 @@ pub struct Inference {
 pub struct InferredTiles {
     /// How many tiles the group has.
     pub count: u32,
-    /// The letters it makes likelier than a random draw to be among them,
-    /// and those it makes less likely, the furthest moved first (at most
-    /// five of each). `pct` is the chance there is at least one.
-    pub more: Vec<LetterOdds>,
-    pub less: Vec<LetterOdds>,
+    /// Each letter's chance of being among them at least once, and a random
+    /// draw's, in the letter distribution's order (for the tiles kept, as
+    /// the inference's own `letters`).
+    pub letters: Vec<LetterOdds>,
     /// Their mean value as a leave, in points, and a random draw's; `None`
     /// for a whole rack, which has no leave value.
     #[serde(default)]

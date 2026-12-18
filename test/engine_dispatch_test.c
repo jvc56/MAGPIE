@@ -935,12 +935,12 @@ static void test_engine_infer(MagpieEngine *engine) {
     log_fatal("unexpected inference: %s", finished);
   }
   // Its summary, as the TUI shows it: WAITE kept two of Tim's tiles, which
-  // have a leave value, threw none back, and left a bag to compare with a
-  // full one.
+  // have a leave value, with each letter's chance of being among them from
+  // the blank on, threw none back, and left a bag to compare with a full one.
   if (!has_substring(finished, "\"summary\":{\"temperature\":") ||
       !has_substring(finished, "\"telegraphedBits\":") ||
-      !has_substring(finished, "\"kept\":{\"count\":2,\"more\":[") ||
-      !has_substring(finished, "\"less\":[") ||
+      !has_substring(finished, "\"kept\":{\"count\":2,\"letters\":["
+                               "{\"letter\":\"?\",") ||
       !has_substring(finished, "\"leaveValue\":") ||
       !has_substring(finished, "\"leaveValueRandom\":") ||
       !has_substring(finished, "\"vowelsRandom\":") ||
