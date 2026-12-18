@@ -3263,6 +3263,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "sha2",
  "tungstenite 0.28.0",
  "web-sys",
  "webkit2gtk",

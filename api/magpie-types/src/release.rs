@@ -28,6 +28,9 @@ pub struct ReleaseAsset {
     pub name: String,
     #[serde(default)]
     pub browser_download_url: String,
+    /// GitHub's checksum of the file, as `sha256:<hex>`.
+    #[serde(default)]
+    pub digest: Option<String>,
 }
 
 /// How the engine's release check is going.
@@ -139,6 +142,7 @@ mod tests {
                 .map(|name| ReleaseAsset {
                     name: (*name).into(),
                     browser_download_url: String::new(),
+                    digest: None,
                 })
                 .collect(),
         }

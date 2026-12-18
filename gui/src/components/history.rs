@@ -312,7 +312,7 @@ pub fn HistoryPanel() -> Element {
                                                 "aria-current": if current { "step" } else { "false" },
                                                 // The rack, when it has no line of its own.
                                                 title: if show_racks || rack.is_empty() { String::new() } else { format!("Rack: {rack}") },
-                                                onclick: move |_| state.visit(target),
+                                                onclick: move |_| state.navigate(target),
                                                 // Right-clicking a play opens its challenges
                                                 // (bonus.rs).
                                                 oncontextmenu: move |event| {
@@ -325,7 +325,7 @@ pub fn HistoryPanel() -> Element {
                                                 onkeydown: move |event| {
                                                     if crate::components::activates(&event) {
                                                         event.prevent_default();
-                                                        state.visit(target);
+                                                        state.navigate(target);
                                                         return;
                                                     }
                                                     // + and − add a challenge bonus to the play and
@@ -453,11 +453,11 @@ pub fn HistoryPanel() -> Element {
                                         tabindex: "0",
                                         title: "The turn to play",
                                         "aria-current": if cursor == end { "step" } else { "false" },
-                                        onclick: move |_| state.visit(end),
+                                        onclick: move |_| state.navigate(end),
                                         onkeydown: move |event| {
                                             if crate::components::activates(&event) {
                                                 event.prevent_default();
-                                                state.visit(end);
+                                                state.navigate(end);
                                             }
                                         },
                                         div { class: "move-line",
@@ -482,7 +482,7 @@ pub fn HistoryPanel() -> Element {
                     if let Some((name, left)) = time_loss {
                         tr {
                             class: "time-loss-row",
-                            onclick: move |_| state.visit(end),
+                            onclick: move |_| state.navigate(end),
                             td { colspan: "3",
                                 div { class: "time-loss",
                                     span { class: "time-loss-who",

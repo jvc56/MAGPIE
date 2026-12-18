@@ -4225,15 +4225,24 @@ impl AppState {
     /// before the one at `slot` (counted before the move), and returns its
     /// new index.
     pub fn move_rack_tile(self, from: usize, slot: usize) -> Option<usize> {
-        let mut letters = self.remaining_rack();
+        // Counted among the tiles the rack shows, as the drag and the
+        // arrows count them: a selected play's tiles are on the board.
+        let mut letters = self.rack_shown();
         if from >= letters.len() || slot > letters.len() {
             return None;
+        }
+        let mut hidden = self.remaining_rack();
+        for letter in &letters {
+            if let Some(index) = hidden.iter().position(|each| each == letter) {
+                hidden.remove(index);
+            }
         }
         let letter = letters.remove(from);
         let to = if slot > from { slot - 1 } else { slot };
         letters.insert(to, letter);
         // The tiles on the board keep their places after the rest.
         let mut order = letters;
+        order.extend(hidden);
         order.extend(self.draft.read().iter().map(DraftTile::rack_letter));
         self.set_rack_order(order);
         Some(to)

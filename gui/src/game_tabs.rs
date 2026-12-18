@@ -483,16 +483,23 @@ impl AppState {
 
     /// Puts a kept game in the app's signals and shows it as it was left.
     fn enter(mut self, snapshot: GameSnapshot) {
-        self.play.set(snapshot.play);
-        self.scratch.set(snapshot.scratch.clone());
-        self.start_owners.set(snapshot.start_owners.clone());
-        self.saved_path.set(snapshot.saved_path.clone());
         if let Some(record) = snapshot.record.clone() {
+            self.play.set(snapshot.play);
+            self.scratch.set(snapshot.scratch.clone());
+            self.start_owners.set(snapshot.start_owners.clone());
+            self.saved_path.set(snapshot.saved_path.clone());
             self.saved_game.set(snapshot.saved_game.clone());
             self.show_entered(record, &snapshot);
             return;
         }
-        // A tab restored from the last run: its game imported again.
+        // A tab restored from the last run: its game imported again. The
+        // tab left shows nothing meanwhile, and gets this game's file only
+        // once its game is here, so Save never writes the tab left's game
+        // over it.
+        self.clear_live();
+        self.play.set(snapshot.play);
+        self.scratch.set(snapshot.scratch.clone());
+        self.start_owners.set(snapshot.start_owners.clone());
         let Some(engine) = self.engine() else { return };
         self.busy.set(true);
         spawn_forever(async move {
@@ -509,10 +516,19 @@ impl AppState {
                     }
                     let saved = (snapshot.saved_gcg.as_deref() == Some(record.gcg.as_str()))
                         .then(|| record.clone());
+                    self.saved_path.set(snapshot.saved_path.clone());
                     self.saved_game.set(saved);
                     self.show_entered(record, &snapshot);
                 }
-                Err(error) => self.report(format!("Couldn't open this tab's game again: {error}")),
+                Err(error) => {
+                    self.clear_live();
+                    let file = snapshot
+                        .saved_path
+                        .as_deref()
+                        .map(|path| format!(" Its file, {path}, is as it was."))
+                        .unwrap_or_default();
+                    self.report(format!("Couldn't open this tab's game again: {error}.{file}"));
+                }
             }
         });
     }
