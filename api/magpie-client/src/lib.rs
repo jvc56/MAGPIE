@@ -103,6 +103,7 @@ fn configure_request(config: &EngineConfig) -> Request {
         census: config.budget.census,
         book: config.budget.opening_book,
         late_game_wordmap: config.budget.late_game_wordmap,
+        pool_shift: config.budget.pool_shift.wire_value().into(),
     }
 }
 
