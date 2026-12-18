@@ -107,9 +107,16 @@ impl AppState {
     /// which doesn't use it), and whether spoilers are hidden (a hidden
     /// played move isn't in the analysis).
     pub fn analysis_key(&self, slot: &str) -> Option<String> {
+        self.analysis_key_at(*self.cursor.read(), slot)
+    }
+
+    /// `analysis_key` at event `at` rather than the cursor. The rack, the
+    /// opponent's tiles and edited scores are the turn shown's, so only an
+    /// inference's key, which takes none of them, is right at another turn.
+    pub fn analysis_key_at(&self, at: usize, slot: &str) -> Option<String> {
         let record = self.record.read();
         let record = record.as_ref()?;
-        let cgp = &record.positions.get(*self.cursor.read())?.cgp;
+        let cgp = &record.positions.get(at)?.cgp;
         let rack = if slot == slot_name(AnalysisKind::Infer, 0) {
             String::new()
         } else {

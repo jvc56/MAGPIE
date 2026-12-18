@@ -1978,6 +1978,9 @@ pub struct AppState {
     pub sim_target: Signal<Option<crate::continuation::SimTarget>>,
     /// The key of the turn whose pre-endgame solve the engine can resume.
     pub peg_resumable: Signal<Option<String>>,
+    /// Whether the inferences of the plays carried over into the one shown
+    /// are being run (carry_chart.rs).
+    pub carry_inferring: Signal<bool>,
     /// Each turn's analysis, by its key (review.rs).
     pub saved: Signal<std::collections::HashMap<String, crate::review::SavedAnalysis>>,
     /// The keys of the analyses run since the app started, which the
@@ -2200,6 +2203,7 @@ impl AppState {
             game_tabs: Signal::new(Default::default()),
             review_tab: Signal::new(None),
             peg_resumable: Signal::new(None),
+            carry_inferring: Signal::new(false),
             saved: Signal::new(std::collections::HashMap::new()),
             ran_analyses: Signal::new(std::collections::HashSet::new()),
             report_grades: Signal::new(std::collections::HashMap::new()),
@@ -2266,10 +2270,39 @@ impl AppState {
     /// The rack the record has for the player shown at the turn shown (in a
     /// game against MAGPIE, always the human's); empty when unrecorded.
     pub(crate) fn recorded_rack(&self) -> String {
+        let Some(position) = self.position() else {
+            return String::new();
+        };
         let seat = self.session().map(|session| session.human);
-        self.position()
-            .map(|position| position.racks[seat.unwrap_or(position.on_turn)].concat())
-            .unwrap_or_default()
+        let player = seat.unwrap_or(position.on_turn);
+        // On MAGPIE's turn the replay knows of the human's rack only the
+        // tiles a phony taken back showed (or none); they held the rack
+        // their next move records, which MAGPIE's move doesn't change.
+        if player != position.on_turn {
+            if let Some(rack) = self.next_recorded_rack(player) {
+                return rack;
+            }
+        }
+        position.racks[player].concat()
+    }
+
+    /// The rack `player`'s next play, exchange or pass after the cursor
+    /// records, if it records one.
+    fn next_recorded_rack(&self, player: usize) -> Option<String> {
+        let cursor = *self.cursor.read();
+        let record = self.record.read();
+        record
+            .as_ref()?
+            .events()
+            .into_iter()
+            .skip(cursor)
+            .find(|event| {
+                event.player == player
+                    && event.description != "--"
+                    && !event.description.starts_with('(')
+            })
+            .map(|event| event.rack)
+            .filter(|rack| !rack.is_empty())
     }
 
     /// The turn shown's lexicon and position, which a rack typed there is

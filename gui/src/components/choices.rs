@@ -1,4 +1,5 @@
 use crate::bonus::{BonusBadge, BonusSteps};
+use crate::carry_chart::CarriedPlay;
 use crate::components::peg_outcomes::PegOutcomesView;
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
 use crate::state::{AnalysisKind, AppState, EndgameChoice};
@@ -1895,6 +1896,98 @@ fn BagRow(bag: BagMeasures, full_bag: BagMeasures) -> Element {
     }
 }
 
+/// The plays whose inferences carry over into the one shown, oldest first,
+/// small, then the one shown: what each one's inference says they kept, a
+/// row each, to follow across their turns.
+#[component]
+fn CarryChart(carried: Vec<CarriedPlay>, inference: Inference, what: String) -> Element {
+    let state = use_context::<AppState>();
+    let inferring = *state.carry_inferring.read();
+    let score = if inference.exchanged == 0 && !inference.played.is_empty() {
+        format!(" · {}", inference.score)
+    } else {
+        String::new()
+    };
+    rsx! {
+        table { class: "choices inference-chart",
+            thead {
+                tr {
+                    th { title: "Their plays since their last bingo (or the game's start), whose inferences carry over into the last", "Play" }
+                    th { class: "num", title: "How many tiles they kept", "Kept" }
+                    th { class: "num", title: "The tiles kept's mean value as a leave, in points. In brackets, as many random tiles'", "Value" }
+                    th { class: "num", title: "Their mean face value. In brackets, as many random tiles'", "Points" }
+                    th { class: "num", title: "Their mean number of vowels. In brackets, as many random tiles'", "Vowels" }
+                    th { title: "The letter they most likelier kept than a random draw would have: Kept less Rand", "Top ±" }
+                }
+            }
+            tbody {
+                for play in carried.iter() {
+                    match state.carried_inference(play) {
+                        Some(Some(earlier)) => rsx! {
+                            CarryRow { key: "{play.event}", class: "carried", play: format!("{} · {}", play.text, play.score), inference: earlier }
+                        },
+                        found => rsx! {
+                            tr { key: "{play.event}", class: "carried",
+                                td { class: "mono", "{play.text} · {play.score}" }
+                                td { class: "muted", colspan: "5",
+                                    if found.is_none() && inferring { "Inferring…" } else if found.is_none() { "Waits for the engine" } else { "Couldn't be inferred" }
+                                }
+                            }
+                        },
+                    }
+                }
+                CarryRow { class: "current", play: format!("{what}{score}"), inference }
+            }
+        }
+    }
+}
+
+/// A row of the carry-over chart: a play, and what its inference says they
+/// kept.
+#[component]
+fn CarryRow(class: String, play: String, inference: Inference) -> Element {
+    let kept = inference
+        .summary
+        .as_ref()
+        .and_then(|summary| summary.kept.clone());
+    let top = inference
+        .letters
+        .iter()
+        .max_by(|left, right| {
+            (left.pct - left.random_pct).total_cmp(&(right.pct - right.random_pct))
+        })
+        .cloned();
+    rsx! {
+        tr { class: "{class}",
+            td { class: "mono", "{play}" }
+            if let Some(kept) = kept {
+                td { class: "num", "{kept.count}" }
+                td { class: "num",
+                    if let (Some(value), Some(random)) = (kept.leave_value, kept.leave_value_random) {
+                        Measure { value: format!("{value:+.1}"), random: format!("{random:+.1}") }
+                    } else {
+                        "–"
+                    }
+                }
+                td { class: "num",
+                    Measure { value: format!("{:.1}", kept.face_value), random: format!("{:.1}", kept.face_value_random) }
+                }
+                td { class: "num",
+                    Measure { value: format!("{:.1}", kept.vowels), random: format!("{:.1}", kept.vowels_random) }
+                }
+            } else {
+                td { class: "muted", colspan: "4", "No racks found" }
+            }
+            td { class: "mono",
+                if let Some(top) = top.filter(|_| inference.racks > 0) {
+                    span { class: "strong", "{top.letter}" }
+                    " {top.pct - top.random_pct:+.0}"
+                }
+            }
+        }
+    }
+}
+
 /// What the player who just moved most likely kept: every letter, ranked by
 /// the chance they kept one (or by how far that is from a random draw's),
 /// against a random draw's; then their likeliest racks.
@@ -1904,6 +1997,20 @@ fn InferenceView(inference: Inference) -> Element {
     let infer_sort = state.infer_sort;
     let (sort_column, descending) = *infer_sort.read();
     let what = inferred_play_text(state, &inference);
+    let carried = state.carried_plays(&inference);
+    // The carried plays not yet inferred are, while the engine is idle.
+    use_effect(move || {
+        let _ = *state.carry_inferring.read();
+        let Some(shown) = state.inference.read().clone() else {
+            return;
+        };
+        let missing: Vec<CarriedPlay> = state
+            .carried_plays(&shown)
+            .into_iter()
+            .filter(|play| state.carried_inference(play).is_none())
+            .collect();
+        state.infer_carried(missing);
+    });
     let racks = thousands(inference.racks);
     let exchange = inference.exchanged > 0;
     // An exchange's chances of each letter being among the tiles thrown back.
@@ -1938,11 +2045,15 @@ fn InferenceView(inference: Inference) -> Element {
     rank_racks(&mut leaves, rack_column, racks_descending);
     rsx! {
         section { class: "inference", "aria-label": "Inference",
-            div { class: "inference-play mono strong",
-                "{what}"
-                if inference.exchanged == 0 && !inference.played.is_empty() {
-                    span { class: "muted", " · {inference.score}" }
+            if carried.is_empty() {
+                div { class: "inference-play mono strong",
+                    "{what}"
+                    if inference.exchanged == 0 && !inference.played.is_empty() {
+                        span { class: "muted", " · {inference.score}" }
+                    }
                 }
+            } else {
+                CarryChart { carried: carried.clone(), inference: inference.clone(), what: what.clone() }
             }
             if inference.racks == 0 {
                 p { class: "muted small",

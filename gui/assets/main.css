@@ -4293,6 +4293,23 @@ body.tile-dragging * {
   display: grid;
   gap: 6px;
 }
+/* The plays whose inferences carry over into the one shown: earlier ones
+   small and muted, the one shown as large as the play heading it replaces. */
+.inference-chart {
+  width: auto;
+}
+.inference-chart tr.carried td {
+  font-size: 0.8em;
+  color: var(--muted);
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.inference-chart tr.current td {
+  font-weight: 700;
+}
+.inference-chart tr.current td:first-child {
+  font-size: 1.1em;
+}
 /* Letters kept and the likeliest racks: side by side when the panel has
    room for both, else one above the other; each table as wide as its
    columns. */
