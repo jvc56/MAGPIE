@@ -4,6 +4,7 @@
 #include "../src/compat/cpthread_defs.h"
 #include "../src/compat/ctime.h"
 #include "../src/def/game_defs.h"
+#include "../src/def/game_history_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/endgame_results.h"
 #include "../src/ent/equity.h"
@@ -2879,7 +2880,7 @@ static void test_endgame_only_moves(void) {
       config, "cgp 2ABERRaNT4G/5HE6FE/5OS5CUR/5DI5OMA/1HARPIST4WEN/"
               "5ET2Q3TI/6E1VIVO2A/4JUDY2ABOIL/4I2ERASERS1/1DOWLY8M/"
               "4TaLEGGIO2I/7Z6C/7I3PUNK/7NONTONAL/7E2AX2E AD/EFU 467/497 0");
-  EndgameResults *results = config_get_endgame_results(config);
+  const EndgameResults *results = config_get_endgame_results(config);
   assert_config_exec_status(config, "endgame", ERROR_STATUS_SUCCESS);
   const int best_value =
       endgame_results_get_value(results, ENDGAME_RESULT_BEST);
