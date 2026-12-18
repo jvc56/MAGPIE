@@ -293,7 +293,7 @@ const PegResult *config_get_peg_result(const Config *config);
 const Move *config_get_chosen_move(const Config *config);
 // The seconds the last choose command gave its search.
 double config_get_chosen_move_seconds(const Config *config);
-// Whether the last challengedecide command's play was a phony, and in
+// Whether the last decidechallenge command's play was a phony, and in
 // *should_challenge whether it is challenged off.
 bool config_get_challenge_decision(const Config *config,
                                    bool *should_challenge);

@@ -54,7 +54,7 @@ pub enum Dialog {
     Positions(Vec<String>),
     /// A play forming a phony, being listed in Moves or committed: was it
     /// challenged off, or did it stay? Asked once for each play and turn.
-    Phony(PhonyCommit),
+    Phony(Box<PhonyCommit>),
     /// Closing a game tab with changes not saved: its id and name.
     CloseTab(crate::game_tabs::TabId, String),
     /// A folder picked to analyze: whose moves (folder_run.rs).
@@ -1747,7 +1747,7 @@ impl Settings {
     /// empty bag.
     pub fn play_stages(&self) -> Vec<PlayStage> {
         let mut stages = self.play_stages.clone();
-        stages.sort_by(|first, second| second.bag.cmp(&first.bag));
+        stages.sort_by_key(|stage| std::cmp::Reverse(stage.bag));
         stages.dedup_by_key(|stage| stage.bag);
         match stages.last_mut() {
             Some(last) => last.bag = 0,
@@ -3775,7 +3775,7 @@ impl AppState {
                 self.decide_phony(phony, challenged_off);
                 return;
             }
-            self.dialog.set(Some(Dialog::Phony(phony)));
+            self.dialog.set(Some(Dialog::Phony(Box::new(phony))));
         });
     }
 
@@ -3966,12 +3966,12 @@ impl AppState {
                 Ok((_, Ok(typed)))
                     if !typed.phonies.is_empty() && !self.is_phony(&typed.mv.ucgi) =>
                 {
-                    self.dialog.set(Some(Dialog::Phony(PhonyCommit {
+                    self.dialog.set(Some(Dialog::Phony(Box::new(PhonyCommit {
                         ucgi: typed.mv.ucgi,
                         text: typed.mv.text,
                         words: typed.phonies,
                         listing: None,
-                    })));
+                    }))));
                 }
                 Ok((_, Ok(typed))) if !typed.phonies.is_empty() => {
                     self.commit_move(typed.mv.ucgi);

@@ -169,7 +169,7 @@ pub fn Dialogs() -> Element {
                     Dialog::FollowWoogles => rsx! { crate::live::FollowWooglesDialog {} },
                     Dialog::Settings(section) => rsx! { super::settings::SettingsDialog { section } },
                     Dialog::Positions(ref positions) => rsx! { PositionsDialog { positions: positions.clone() } },
-                    Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: phony.clone() } },
+                    Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: (**phony).clone() } },
                     Dialog::CloseTab(id, ref name) => rsx! { CloseTabDialog { id, name: name.clone() } },
                     Dialog::LostTurnCuts { index, cuts } => rsx! { LostTurnCutsDialog { index, cuts } },
                     Dialog::StopPlaying => rsx! { StopPlayingDialog {} },

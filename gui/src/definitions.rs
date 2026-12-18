@@ -506,10 +506,12 @@ mod tests {
     use super::*;
 
     /// Downloads the real files (about 39 MB): run by hand, with --ignored.
-    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     #[ignore]
     fn magpie_datas_definitions_download() {
+        if crate::platform::WEB {
+            return;
+        }
         for (lexicon, words) in [("CSW24", 280_887), ("NWL23", 196_601), ("WOW24", 195_383)] {
             let (text, source) =
                 futures::executor::block_on(fetch_definitions(lexicon)).expect("downloaded");

@@ -134,6 +134,37 @@ download_data() {
     DATA_TAG="$tag"
 }
 
+# Downloads the share links' frozen files, which the data releases leave out,
+# into data/xs as MAGPIE-DATA has them at TESTDATA_COMMIT: its manifest.json,
+# checked against XS_MANIFEST_SHA256, and each file it lists, checked against
+# it. A .kwg there is a link to the lexicon's, so it comes from data/lexica.
+XS_MANIFEST_SHA256="5493d043974f2a6a278de7f44827f39832cde7a43b6b36753aff59f8b63362ea"
+download_share_link_data() {
+    local raw="https://github.com/${REPO_OWNER}/${REPO_NAME}/raw/${TESTDATA_COMMIT}/data"
+    local xs_dir="${SCRIPT_DIR}/data/xs"
+    mkdir -p "$xs_dir"
+    echo "Downloading the share links' data..."
+    curl -fsSL "${raw}/xs/manifest.json" -o "${xs_dir}/manifest.json"
+    if [ "$(sha256_of "${xs_dir}/manifest.json")" != "$XS_MANIFEST_SHA256" ]; then
+        echo "Error: ${raw}/xs/manifest.json does not have the expected sha256"
+        exit 1
+    fi
+    local files
+    files=$(manifest_field "${xs_dir}/manifest.json" '"\n".join(path + " " + entry["sha256"] for path, entry in sorted(manifest["files"].items()))')
+    while read -r path sha256; do
+        local url="${raw}/xs/${path}"
+        case "$path" in
+            *.kwg) url="${raw}/lexica/$(basename "$path")" ;;
+        esac
+        mkdir -p "$(dirname "${xs_dir}/${path}")"
+        curl -fsSL "$url" -o "${xs_dir}/${path}"
+        if [ "$(sha256_of "${xs_dir}/${path}")" != "$sha256" ]; then
+            echo "Error: ${url} does not have the sha256 data/xs/manifest.json gives"
+            exit 1
+        fi
+    done <<< "$files"
+}
+
 sha256_of() {
     if command -v sha256sum > /dev/null 2>&1; then
         sha256sum "$1" | cut -d' ' -f1
@@ -188,6 +219,7 @@ download_opening_books() {
 case "${1:-}" in
     "")
         download_data
+        download_share_link_data
         download_and_extract "testdata" "$TESTDATA_VERSION"
 
         echo "Data download complete!"

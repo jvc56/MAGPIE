@@ -266,5 +266,9 @@ pub mod woogles {
 /// Whether this is the web build, which alone acts on a hidden tab (D28).
 pub const WEB: bool = cfg!(target_arch = "wasm32");
 
+/// Whether this is a Linux build, whose window can be drawn through
+/// XWayland (Settings' compatible graphics).
+pub const LINUX: bool = cfg!(target_os = "linux");
+
 /// Whether this build talks to the canned mock engine.
 pub const MOCK_ENGINE: bool = cfg!(feature = "mock");

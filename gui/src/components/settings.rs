@@ -1955,7 +1955,7 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
                 }
             }
         }
-        if cfg!(target_os = "linux") && !crate::platform::WEB {
+        if crate::platform::LINUX && !crate::platform::WEB {
             CheckSetting {
                 label: "Compatible graphics (takes effect when MAGPIE starts again)",
                 title: "Draw the window through XWayland, without GPU buffers: slower, and animations, resizing and pointing at plays lag. For a window that stays blank or flickers. Always on with NVIDIA's own driver.",

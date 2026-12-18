@@ -128,7 +128,7 @@ typedef enum {
   ANALYSIS_KIND_PEG,
   ANALYSIS_KIND_INFER,
   // The play chooser's play for the player on turn (the choose command), and
-  // its verdict on a play the player on turn announces (challengedecide).
+  // its verdict on a play the player on turn announces (decidechallenge).
   ANALYSIS_KIND_CHOOSE,
   ANALYSIS_KIND_CHALLENGE,
 } analysis_kind_t;
@@ -2652,7 +2652,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     break;
   case ANALYSIS_KIND_CHALLENGE: {
     char *period_form = moves_in_period_form(announced);
-    command = get_formatted_string("challengedecide %s %lld", period_form,
+    command = get_formatted_string("decidechallenge %s %lld", period_form,
                                    (long long)seconds);
     free(period_form);
     break;

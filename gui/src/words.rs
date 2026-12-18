@@ -97,7 +97,7 @@ pub fn word_groups(words: &[LookedUpWord], mode: WordsMode) -> Vec<(usize, Vec<L
             None => groups.push((length, vec![word.clone()])),
         }
     }
-    groups.sort_by(|left, right| right.0.cmp(&left.0));
+    groups.sort_by_key(|group| std::cmp::Reverse(group.0));
     groups
 }
 
@@ -245,7 +245,7 @@ pub fn WordsDialog() -> Element {
                     spellcheck: "false",
                     autocomplete: "off",
                     initial_value: "{current.text}",
-                    onmounted: move |element| crate::components::dialogs::focus_after_dialog(element),
+                    onmounted: crate::components::dialogs::focus_after_dialog,
                     oninput: move |event| search.write().text = event.value(),
                 }
                 select {

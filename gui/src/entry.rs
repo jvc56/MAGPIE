@@ -53,7 +53,7 @@ pub fn limit_to_unseen(
     while let Some((start, character)) = chars.next() {
         let mut end = start + character.len_utf8();
         if character == '[' {
-            while let Some((at, inner)) = chars.next() {
+            for (at, inner) in chars.by_ref() {
                 end = at + inner.len_utf8();
                 if inner == ']' {
                     break;
