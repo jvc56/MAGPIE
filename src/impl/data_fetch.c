@@ -1142,7 +1142,7 @@ static bool data_fetch_manifest_format_is_read(const JsonValue *root,
 
 DataFetchManifest *data_fetch_manifest_parse(const char *text,
                                              ErrorStack *error_stack) {
-  JsonValue *root = json_parse(text, error_stack);
+  const JsonValue *root = json_parse(text, error_stack);
   if (!root) {
     error_stack_push(error_stack, ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID,
                      string_duplicate("the data manifest is not JSON"));
