@@ -212,6 +212,34 @@ impl GameRecord {
         rack
     }
 
+    /// Whether a sim at event `at` has anything to infer about the
+    /// opponent's rack from the last move before it: a play that kept
+    /// tiles, an exchange or a pass. Not at the game's start, with no move
+    /// yet, nor after a bingo, which kept none of the rack.
+    pub fn infers_before(&self, at: usize) -> bool {
+        let events = self.events();
+        let end = at.min(events.len());
+        // A play, exchange or pass: not a phony's `--`, a challenge bonus or
+        // the end's rack points.
+        let Some(index) = (0..end).rev().find(|&index| {
+            let description = &events[index].description;
+            description != "--" && !description.starts_with('(')
+        }) else {
+            return false;
+        };
+        let event = &events[index];
+        let taken_off = events
+            .get(index + 1)
+            .is_some_and(|next| next.description == "--" && next.player == event.player);
+        if event.description.starts_with('-') || taken_off {
+            return true;
+        }
+        match (self.position(index), self.position(index + 1)) {
+            (Ok(before), Ok(after)) => placed_tiles(&before, &after).len() < FULL_RACK,
+            _ => true,
+        }
+    }
+
     /// The note on event `index` (counted from 0), if any.
     pub fn note(&self, index: usize) -> &str {
         index
@@ -315,6 +343,9 @@ impl EventSummary {
 
 /// The tiles on `after`'s board that weren't on `before`'s, as rack letters
 /// (`?` a blank).
+/// The tiles a full rack holds: a play that places them all is a bingo.
+const FULL_RACK: usize = 7;
+
 fn placed_tiles(before: &Position, after: &Position) -> Vec<String> {
     let mut placed = Vec::new();
     for (row, squares) in after.board.iter().enumerate() {
@@ -488,6 +519,47 @@ mod tests {
             ..record
         };
         assert_eq!(phony.leave_before(2, 0).len(), 7);
+    }
+
+    #[test]
+    fn a_sim_infers_only_from_a_move_that_kept_tiles() {
+        let board = |row8: &str| {
+            let mut rows = vec!["15"; 15];
+            rows[7] = row8;
+            rows.join("/")
+        };
+        let snapshot = |cgp: String, on_turn| PositionSnapshot {
+            cgp,
+            on_turn,
+            owners: Vec::new(),
+            note: String::new(),
+            known: Default::default(),
+            phonies: String::new(),
+        };
+        let empty = board("15");
+        let bingo = board("3RETAINS5");
+        let record = |gcg_moves: &str, after: &str| GameRecord {
+            lexicon: "CSW24".into(),
+            gcg: GameRecord::new_gcg("CSW24", ["Alice", "Bob"]) + gcg_moves,
+            players: ["Alice".into(), "Bob".into()],
+            ended: false,
+            played_out: false,
+            positions: vec![
+                snapshot(format!("{empty} AEINRST/ 0/0 0"), 0),
+                snapshot(format!("{after} / 0/66 0"), 1),
+            ],
+        };
+        // Nothing to infer from at the game's first move, nor from a bingo.
+        let bingoed = record(">Alice: AEINRST 8D RETAINS +66 66\n", &bingo);
+        assert!(!bingoed.infers_before(0));
+        assert!(!bingoed.infers_before(1));
+        // A play that kept tiles, an exchange and a pass leave something.
+        let kept = record(">Alice: AEINRST 8D RET +6 6\n", &board("3RET9"));
+        assert!(kept.infers_before(1));
+        let exchanged = record(">Alice: AEINRST -AE +0 0\n", &empty);
+        assert!(exchanged.infers_before(1));
+        let passed = record(">Alice: AEINRST - +0 0\n", &empty);
+        assert!(passed.infers_before(1));
     }
 
     #[test]

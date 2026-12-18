@@ -339,6 +339,10 @@ pub struct PegPlay {
     pub depth: i32,
     /// Stopped early, once it could not catch the best play.
     pub cut: bool,
+    /// How far it is behind the best play by plain static equity (score and
+    /// leave), in points: given once the solve finishes.
+    #[serde(default)]
+    pub plain_static_gap: Option<f64>,
 }
 
 /// Where a pre-endgame solve stands.
@@ -467,6 +471,11 @@ pub struct EndgameLine {
     /// last depth searched, not yet solved.
     #[serde(default)]
     pub provisional: bool,
+    /// How far its first move is behind the best play by plain static equity
+    /// (score, and going out's bonus or the tiles kept's penalty), in
+    /// points: given once the solve finishes.
+    #[serde(default)]
+    pub plain_static_gap: Option<f64>,
     pub moves: Vec<EndgameMove>,
 }
 

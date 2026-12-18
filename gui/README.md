@@ -196,9 +196,13 @@ however many points it costs. An endgame turn's spread lost is its
 equity lost (whichever way it is graded), and the result it loses its win
 % lost: a win counts 100% and a tie 50%, so a move that turns a win into a
 loss loses 100%, and one that keeps the result none. A pre-endgame turn's solve looks only for wins, so its plays have no
-equity: it adds only win % lost. A sim's move graded optimal (the best or not) that was 10 or more points behind the
+equity: it adds only win % lost. A move graded optimal (the best or not) that was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
-leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
+leaves; in an endgame, score and going out's bonus) is ! great, and 20 or
+more !! brilliant, whether a sim, a pre-endgame solve or an endgame solve
+graded it. An endgame move earns a mark only if it loses no spread, and a
+pre-endgame move whose solve's best play wins (or loses) all but certainly
+only if it loses no spread its solve found. With Size each mistake off,
 every mistake is just ? a mistake. Settings ▸ History ▸ Grade marks shows
 the marks only for the players Analyze game last analyzed in the game
 (analyzed, at first: those it ran for here, else those its report
@@ -317,7 +321,7 @@ orders the turns of all of them; All turns and Mistakes only (which opens
 every game with a mistake) select the turns listed, and Collapse all
 closes every row. Under the table, their biggest mistakes by equity lost,
 worst first (its W% lost heading orders them by win % lost instead, and
-Eq lost back), and under those their brilliancies: the 10 optimal sim plays
+Eq lost back), and under those their brilliancies: the 10 optimal plays
 that score and leave alone had furthest behind, by static equity, the
 most first, marked ! or !! where they were 10 or 20 equity behind, the
 rest the plays that came close (a report from before the gap was kept

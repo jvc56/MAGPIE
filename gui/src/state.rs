@@ -262,9 +262,9 @@ pub struct Choice {
     #[serde(default)]
     pub equity_error: Option<f64>,
     pub rollouts: u64,
-    /// A finished sim's gap from the best play by plain static equity (no
-    /// PAT or dynamic leaves), in points, which marks a play that sims best
-    /// though it looked worse.
+    /// A finished analysis's gap from the best play by plain static equity
+    /// (no PAT or dynamic leaves), in points, which marks a play that sims
+    /// or solves best though it looked worse.
     #[serde(default)]
     pub plain_gap: Option<f64>,
     /// A sim's statistics for each ply after the play: the mean score and
@@ -1407,7 +1407,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             win_error: None,
             equity_error: None,
             rollouts: 0,
-            plain_gap: None,
+            plain_gap: play.plain_static_gap,
             plies: Vec::new(),
             endgame: None,
             peg: Some(PegChoice {
@@ -1443,7 +1443,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         win_error: None,
                         equity_error: None,
                         rollouts: 0,
-                        plain_gap: None,
+                        plain_gap: line.plain_static_gap,
                         plies: Vec::new(),
                         endgame: Some(EndgameChoice::from_line(line)),
                         peg: None,
@@ -1463,7 +1463,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         win_error: None,
                         equity_error: None,
                         rollouts: 0,
-                        plain_gap: None,
+                        plain_gap: line.plain_static_gap,
                         plies: Vec::new(),
                         endgame: Some(EndgameChoice::from_line(line)),
                         peg: None,
@@ -3014,9 +3014,17 @@ impl AppState {
 
     /// Whether a sim at the cursor infers the opponent's rack: as the
     /// setting says, but not with the bag empty, when the opponent's rack is
-    /// just the tiles unseen.
+    /// just the tiles unseen, nor with nothing to infer it from (the game's
+    /// first move, or after a bingo: `GameRecord::infers_before`).
     pub fn sim_infers(&self) -> bool {
-        self.settings.read().sim_infer && self.bag_tiles() != Some(0)
+        let cursor = *self.cursor.read();
+        self.settings.read().sim_infer
+            && self.bag_tiles() != Some(0)
+            && self
+                .record
+                .read()
+                .as_ref()
+                .is_none_or(|record| record.infers_before(cursor))
     }
 
     /// Infers what the player who made the last play kept.
@@ -4659,6 +4667,7 @@ mod tests {
         let turn = |kind, bag| TurnSearchOf {
             kind,
             bag,
+            inferable: true,
             rack: Some("AEINRST".into()),
             played: None,
             adjustments: Vec::new(),

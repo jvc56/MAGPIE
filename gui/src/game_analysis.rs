@@ -96,11 +96,13 @@ impl AnalysisRlamc {
 }
 
 /// A turn to search (`search_request`): its kind, the tiles in the bag,
-/// the rack on turn, the move played there (to grade), how the sim plays
-/// a play challenged off, and the sim's seed.
+/// whether the last move left anything to infer
+/// (`GameRecord::infers_before`), the rack on turn, the move played there
+/// (to grade), how the sim plays a play challenged off, and the sim's seed.
 pub(crate) struct TurnSearchOf {
     pub kind: AnalysisKind,
     pub bag: u32,
+    pub inferable: bool,
     pub rack: Option<String>,
     pub played: Option<String>,
     pub adjustments: Vec<SimAdjustment>,
@@ -110,7 +112,7 @@ pub(crate) struct TurnSearchOf {
 /// The search of a turn as `search` says, Analyze game's or MAGPIE's: an
 /// endgame, a pre-endgame solve, or a sim with the Simulation settings,
 /// RLAMC when the bag is small enough (with its own longer time), and
-/// inference unless the bag is empty.
+/// inference unless the bag is empty or there is nothing to infer.
 pub(crate) fn search_request(
     settings: &crate::state::Settings,
     search: &crate::state::TurnSearch,
@@ -119,6 +121,7 @@ pub(crate) fn search_request(
     let TurnSearchOf {
         kind,
         bag,
+        inferable,
         rack,
         played,
         adjustments,
@@ -150,7 +153,7 @@ pub(crate) fn search_request(
             num_plays: settings.plays_for(Some(bag)),
             seed,
             rack,
-            inference: Some(settings.sim_infer && bag > 0),
+            inference: Some(settings.sim_infer && bag > 0 && inferable),
             played,
             adjustments,
             time_limit_includes_inference: settings.sim_time_includes_inference,
@@ -274,8 +277,9 @@ pub struct TurnGrade {
     /// (`WIN_TO_EQUITY`): analyze.c's AEqL. An endgame's is its spread lost.
     pub adjusted_equity_lost: Option<f64>,
     pub spread_lost: Option<i32>,
-    /// For a play that sims best, how far behind the best play it was by
-    /// plain static equity, in points.
+    /// For a play its analysis may mark great or brilliant (`grade_turn`),
+    /// how far behind the best play it was by plain static equity, in
+    /// points.
     pub plain_gap: Option<f64>,
     /// A missed bingo: the best move was a bingo and the move played no
     /// bingo at all.
@@ -348,6 +352,18 @@ fn sized(lost: f64, optimal: f64, small: f64, medium: f64) -> Grade {
     }
 }
 
+/// A play graded optimal, marked great or brilliant by how far behind the
+/// best play by plain static equity it was (`gap`, when its analysis may
+/// mark it); a phony never is.
+fn marked(grade: Grade, gap: Option<f64>, phony: bool) -> Grade {
+    match (grade, gap) {
+        _ if phony => grade,
+        (Grade::Optimal, Some(gap)) if gap >= BRILLIANT_GAP => Grade::Brilliant,
+        (Grade::Optimal, Some(gap)) if gap >= GREAT_GAP => Grade::Great,
+        (grade, _) => grade,
+    }
+}
+
 /// The tiles a bingo places: a full rack.
 pub const BINGO_TILES: usize = 7;
 
@@ -400,10 +416,15 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
                 f64::from(SPREAD_MEDIUM),
             )
         };
+        // A play that loses no spread, far down the plain static ranking:
+        // one that only keeps the result is optimal but no brilliancy.
+        let plain_gap = mine.plain_gap.filter(|_| lost == 0);
+        let grade = marked(grade, plain_gap, rules.phony);
         // The spread lost is the equity lost, in an endgame's points, and
         // the result lost the win % lost: a win counts 100%, a tie 50%.
         let win_of = |value: i32| 50.0 * f64::from(result(value) + 1);
         return Some(TurnGrade {
+            plain_gap,
             spread_lost: Some(lost),
             win_lost: Some((win_of(best_line.value) - win_of(my_line.value)).max(0.0)),
             equity_lost: Some(f64::from(lost)),
@@ -438,10 +459,25 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
             lost
         }
     });
-    let decided =
-        rules.bag >= DECIDED_BAG && (best_win < DECIDED_WIN || best_win > 100.0 - DECIDED_WIN);
-    // How far down the plain static ranking a sim's play was.
-    let plain_gap = mine.plain_gap.filter(|_| kind == AnalysisKind::Sim);
+    // The best play's win chance all but certain, either way.
+    let certain = !(DECIDED_WIN..=100.0 - DECIDED_WIN).contains(&best_win);
+    let decided = rules.bag >= DECIDED_BAG && certain;
+    // How far down the plain static ranking the play was. A pre-endgame
+    // whose result is all but certain (the best play's win chance within
+    // DECIDED_WIN of 0 or 100) has many plays as good as the best by win %:
+    // a play there is marked only for losing no spread, when its solve
+    // found spreads.
+    let plain_gap = mine.plain_gap.filter(|_| {
+        kind == AnalysisKind::Sim
+            || !certain
+            || match (
+                best.peg.as_ref().and_then(|peg| peg.spread),
+                mine.peg.as_ref().and_then(|peg| peg.spread),
+            ) {
+                (Some(best_spread), Some(my_spread)) => best_spread - my_spread < EQUITY_OPTIMAL,
+                _ => false,
+            }
+    });
     let grade = if is_best {
         Grade::Optimal
     } else if let (true, Some(equity)) = (decided, equity_lost) {
@@ -450,12 +486,7 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
         sized(win_lost, WIN_OPTIMAL, WIN_SMALL, WIN_MEDIUM)
     };
     // An optimal play, the best or not, far down that ranking.
-    let grade = match (grade, plain_gap) {
-        _ if rules.phony => grade,
-        (Grade::Optimal, Some(gap)) if gap >= BRILLIANT_GAP => Grade::Brilliant,
-        (Grade::Optimal, Some(gap)) if gap >= GREAT_GAP => Grade::Great,
-        (grade, _) => grade,
-    };
+    let grade = marked(grade, plain_gap, rules.phony);
     Some(TurnGrade {
         win_lost: Some(win_lost),
         equity_lost,
@@ -655,6 +686,7 @@ impl AppState {
             TurnSearchOf {
                 kind,
                 bag,
+                inferable: record.infers_before(at),
                 rack,
                 played: Some(played_move),
                 adjustments,
@@ -1349,6 +1381,76 @@ mod tests {
             grade_turn(&close, &key, phony).unwrap().grade,
             Grade::Optimal
         );
+    }
+
+    #[test]
+    fn pre_endgame_and_endgame_plays_far_down_the_plain_static_ranking_are_marked() {
+        let peg = |spread: Option<f64>| PegChoice {
+            spread,
+            spread_estimate: None,
+            record: String::new(),
+            depth: 1,
+            cut: false,
+            outcomes: None,
+        };
+        let late = GradeRules { bag: 3, ..RULES };
+        let grade = |choices: &[Choice], index: usize, rules: GradeRules| {
+            grade_turn(choices, &choices[index].mv.key(), rules)
+                .unwrap()
+                .grade
+        };
+        // A pre-endgame play as good as the best by win %, well behind it
+        // by plain static equity.
+        let mut solved = vec![play("A", 0.0, 60.0, 1), play("B", 0.0, 59.9, 2)];
+        for choice in &mut solved {
+            choice.sim_equity = None;
+            choice.peg = Some(peg(None));
+        }
+        solved[0].plain_gap = Some(22.0);
+        assert_eq!(grade(&solved, 0, late), Grade::Brilliant);
+        solved[1].plain_gap = Some(12.0);
+        assert_eq!(grade(&solved, 1, late), Grade::Great);
+        // With the result all but certain, many plays win as surely: one is
+        // marked only for losing no spread its solve found.
+        solved[0].win_pct = Some(100.0);
+        solved[1].win_pct = Some(100.0);
+        assert_eq!(grade(&solved, 1, late), Grade::Optimal);
+        solved[0].peg = Some(peg(Some(30.0)));
+        solved[1].peg = Some(peg(Some(24.0)));
+        assert_eq!(grade(&solved, 1, late), Grade::Optimal);
+        solved[1].peg = Some(peg(Some(29.5)));
+        assert_eq!(grade(&solved, 1, late), Grade::Great);
+
+        // An endgame's best line, well behind by plain static equity.
+        let line = |value| EndgameChoice {
+            value,
+            line: Vec::new(),
+            exact: 0,
+            depth: 0,
+            provisional: false,
+        };
+        let mut best = play("A", 0.0, 0.0, 1);
+        best.win_pct = None;
+        best.endgame = Some(line(20));
+        best.plain_gap = Some(25.0);
+        let mut keeps = play("B", 0.0, 0.0, 2);
+        keeps.win_pct = None;
+        keeps.endgame = Some(line(10));
+        keeps.plain_gap = Some(25.0);
+        let endgame = vec![best, keeps];
+        let rules = GradeRules {
+            spread: 50,
+            bag: 0,
+            ..RULES
+        };
+        let turn = grade_turn(&endgame, &endgame[0].mv.key(), rules).unwrap();
+        assert_eq!(turn.grade, Grade::Brilliant);
+        assert_eq!(turn.plain_gap, Some(25.0));
+        // B keeps the win, optimal on the result alone, but loses 10 spread:
+        // no brilliancy.
+        let turn = grade_turn(&endgame, &endgame[1].mv.key(), rules).unwrap();
+        assert_eq!(turn.grade, Grade::Optimal);
+        assert_eq!(turn.plain_gap, None);
     }
 
     #[test]

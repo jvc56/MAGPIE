@@ -88,8 +88,9 @@ enum {
   MAGPIE_ENGINE_MAX_THREADS = 512,
   MAGPIE_ENGINE_MAX_PLIES = 50,
   MAGPIE_ENGINE_MAX_NUM_PLAYS = 1000,
-  // The plays ranked by plain static equity for a finished sim's
-  // plainStaticGap: well past the plays a sim takes.
+  // The plays ranked by plain static equity for the plainStaticGap of a
+  // finished sim's, pre-endgame solve's or endgame's plays: well past the
+  // plays a sim takes.
   MAGPIE_ENGINE_PLAIN_STATIC_MOVES = 1000,
   // The most challenge bonus points a sim's play may be simmed with.
   MAGPIE_ENGINE_MAX_SIM_BONUS = 1000,
@@ -751,10 +752,12 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
 // Writes one line of an endgame: its value for the player to move, the moves
 // the exact search found ("exact" of them) and the greedy rest, each with its
 // player and score, and "provisional" when the running search may still
-// change it.
+// change it. With plain_moves (plain_static_generate's, at start), the line
+// gives "plainStaticGap": how far its first move is behind the best play by
+// plain static equity, in points.
 static void write_endgame_line(StringBuilder *sb, const PVLine *line,
                                const Game *start, int value, int depth,
-                               bool provisional) {
+                               bool provisional, const MoveList *plain_moves) {
   bool first = true;
   json_write_object_start(sb);
   json_write_int_field(sb, "value", value, &first);
@@ -763,6 +766,13 @@ static void write_endgame_line(StringBuilder *sb, const PVLine *line,
   if (provisional) {
     json_write_raw_key(sb, "provisional", &first);
     string_builder_add_string(sb, "true");
+  }
+  if (plain_moves && line->num_moves > 0) {
+    Move root;
+    small_move_to_move(&root, &line->moves[0], game_get_board(start));
+    json_write_double_field(sb, "plainStaticGap",
+                            plain_static_gap(plain_moves, &root, false),
+                            &first);
   }
   json_write_array_start(sb, "moves", &first);
   Game *game = game_duplicate(start);
@@ -822,7 +832,7 @@ static bool endgame_root_listed(const uint64_t *roots, int count,
 // transposition table, then the rest of the ranking at the last depth
 // completed; once it is done, its best lines, best first, each as it is
 // solved, with the ranking's provisional lines after them until the analysis
-// ends (`final`).
+// ends (`final`). The final lines give "plainStaticGap" (write_endgame_line).
 static void write_endgame_lines(StringBuilder *sb, const Config *config,
                                 double elapsed, bool final, bool *first) {
   EndgameResults *results = config_get_endgame_results(config);
@@ -843,6 +853,13 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
                               : "running",
                           first);
   const Game *start = endgame_results_get_start_game(results);
+  Game *plain_game = NULL;
+  MoveList *plain_moves = NULL;
+  if (final && start) {
+    plain_game = game_duplicate(start);
+    plain_moves = move_list_create(MAGPIE_ENGINE_PLAIN_STATIC_MOVES);
+    plain_static_generate(start, plain_game, plain_moves);
+  }
   // The played move's own line, from the same solve, once it is done.
   if (start && endgame_results_get_actual_move_found(results)) {
     endgame_results_lock(results, ENDGAME_RESULT_ACTUAL);
@@ -852,7 +869,8 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
         endgame_results_get_value(results, ENDGAME_RESULT_ACTUAL);
     endgame_results_unlock(results, ENDGAME_RESULT_ACTUAL);
     json_write_raw_key(sb, "played", first);
-    write_endgame_line(sb, &actual, start, actual_value, depth, false);
+    write_endgame_line(sb, &actual, start, actual_value, depth, false,
+                       plain_moves);
   }
   json_write_array_start(sb, "lines", first);
   if (depth >= 0 && start) {
@@ -876,7 +894,7 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
       write_endgame_line(
           sb, &line, start,
           endgame_results_get_value(results, ENDGAME_RESULT_DISPLAY), depth,
-          true);
+          true, NULL);
       roots[written++] = endgame_line_root(&line);
     }
     for (int line_idx = 0; line_idx < line_count && written < wanted;
@@ -885,7 +903,8 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
         string_builder_add_char(sb, ',');
       }
       const PVLine *line = endgame_results_get_multi_pvline(results, line_idx);
-      write_endgame_line(sb, line, start, line->score, depth, false);
+      write_endgame_line(sb, line, start, line->score, depth, false,
+                         plain_moves);
       roots[written++] = endgame_line_root(line);
     }
     if (!final) {
@@ -904,7 +923,8 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
         if (written > 0) {
           string_builder_add_char(sb, ',');
         }
-        write_endgame_line(sb, line, start, line->score, ranked_depth, true);
+        write_endgame_line(sb, line, start, line->score, ranked_depth, true,
+                           NULL);
         roots[written++] = root;
       }
       endgame_results_unlock(results, ENDGAME_RESULT_BEST);
@@ -912,6 +932,8 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
   }
   endgame_results_unlock(results, ENDGAME_RESULT_DISPLAY);
   json_write_array_end(sb);
+  move_list_destroy(plain_moves);
+  game_destroy(plain_game);
 }
 
 static const Rack *rack_on_turn(const Config *config) {
@@ -925,14 +947,21 @@ static const Rack *rack_on_turn(const Config *config) {
 // lost (null when it was cut short), and the depth it was solved to.
 // A play whose solve found no spread (one that looks only for wins) has
 // "spreadEstimate": the mean of the spreads its draws' lines end with, from
-// `outcomes` (null without them).
+// `outcomes` (null without them). With plain_moves (plain_static_generate's),
+// it gives "plainStaticGap", as a sim's play does.
 static void write_peg_row(StringBuilder *sb, const PegRankedCand *row,
                           int depth, const Board *board, const Rack *rack,
                           const LetterDistribution *ld,
-                          const PegCandOutcomes *outcomes, int outcome_count) {
+                          const PegCandOutcomes *outcomes, int outcome_count,
+                          const MoveList *plain_moves) {
   bool first = true;
   json_write_object_start(sb);
   write_move_fields(sb, &row->move, board, rack, ld, &first);
+  if (plain_moves) {
+    json_write_double_field(sb, "plainStaticGap",
+                            plain_static_gap(plain_moves, &row->move, false),
+                            &first);
+  }
   json_write_raw_key(sb, "winPct", &first);
   if (row->weight_sum > 0 && isfinite(row->win_pct) && row->win_pct >= 0) {
     string_builder_add_formatted_string(sb, "%.4f", 100.0 * row->win_pct);
@@ -970,8 +999,9 @@ static void write_peg_row(StringBuilder *sb, const PegRankedCand *row,
 // Writes the pre-endgame solve's progress ("stage", "depth", "completed" and
 // "total" of the stage's plays, "done") and "plays", its ranking so far: the
 // current stage's, or the last stage's until the current one ranks any.
+// Once the solve finished (`finished`), its plays give "plainStaticGap".
 static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
-                            bool *first) {
+                            bool finished, bool *first) {
   PegPollSnapshot *snapshot = calloc_or_die(1, sizeof(*snapshot));
   const bool armed = config_read_peg_poll(config, snapshot);
   json_write_double_field(sb, "seconds", seconds, first);
@@ -1009,6 +1039,13 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
     if (any_unknown) {
       config_copy_peg_outcomes(config, &outcomes, &outcome_count);
     }
+    Game *plain_game = NULL;
+    MoveList *plain_moves = NULL;
+    if (finished) {
+      plain_game = game_duplicate(game);
+      plain_moves = move_list_create(MAGPIE_ENGINE_PLAIN_STATIC_MOVES);
+      plain_static_generate(game, plain_game, plain_moves);
+    }
     int written = 0;
     for (int row_idx = 0; row_idx < snapshot->n_entries; row_idx++) {
       if (written++ > 0) {
@@ -1016,7 +1053,8 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
       }
       write_peg_row(sb, &snapshot->entries[row_idx], snapshot->fidelity_plies,
                     game_get_board(game), rack_on_turn(config),
-                    config_get_ld(config), outcomes, outcome_count);
+                    config_get_ld(config), outcomes, outcome_count,
+                    plain_moves);
     }
     for (int row_idx = 0; row_idx < snapshot->n_baseline_entries; row_idx++) {
       const PegRankedCand *row = &snapshot->baseline_entries[row_idx];
@@ -1036,9 +1074,11 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
       }
       write_peg_row(sb, row, snapshot->baseline_fidelity, game_get_board(game),
                     rack_on_turn(config), config_get_ld(config), outcomes,
-                    outcome_count);
+                    outcome_count, plain_moves);
     }
     peg_cand_outcomes_destroy_array(outcomes, outcome_count);
+    move_list_destroy(plain_moves);
+    game_destroy(plain_game);
   }
   json_write_array_end(sb);
   // The play or plays being solved, and their draws (the PEG tab's In
@@ -3950,7 +3990,8 @@ static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
                     strings_equal(event, "finished"), &first);
     break;
   case ANALYSIS_KIND_PEG:
-    write_peg_plays(sb, config, analysis_seconds(engine), &first);
+    write_peg_plays(sb, config, analysis_seconds(engine),
+                    strings_equal(event, "finished"), &first);
     break;
   default:
     write_sim_plays(sb, config, analysis_seconds(engine),

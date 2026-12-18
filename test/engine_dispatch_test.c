@@ -484,6 +484,9 @@ static void assert_endgame_solves(MagpieEngine *engine, int id) {
       !has_substring(finished, "\"lines\":[{\"value\":22,") ||
       !has_substring(finished, "\"opponentRack\":\"") ||
       !has_substring(finished, "\"elapsed\":") ||
+      // Each finished line's first move's gap from the best play by plain
+      // static equity, which marks a brilliancy.
+      !has_substring(finished, "\"plainStaticGap\":") ||
       !has_substring(finished, "\"valid\":true")) {
     log_fatal("unexpected endgame result: %s", finished);
   }
@@ -782,6 +785,8 @@ static void test_engine_peg(MagpieEngine *engine) {
       !has_substring(finished, "\"done\":true") ||
       !has_substring(finished, "\"plays\":[{\"move\":\"") ||
       !has_substring(finished, "\"winPct\":") ||
+      // As a finished sim's plays, each play's plain static gap.
+      !has_substring(finished, "\"plainStaticGap\":") ||
       !has_substring(finished, "\"valid\":true")) {
     log_fatal("unexpected peg result: %s", finished);
   }

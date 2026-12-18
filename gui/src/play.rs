@@ -411,6 +411,7 @@ impl AppState {
             crate::game_analysis::TurnSearchOf {
                 kind,
                 bag: bag_or_full,
+                inferable: record.infers_before(at),
                 rack: Some(rack.clone()),
                 played: None,
                 adjustments: Vec::new(),
@@ -435,8 +436,9 @@ impl AppState {
             bag,
             plays: settings.plays_for(bag),
             plies: settings.plies,
-            // Nothing to infer from before the human's first move.
-            infers: kind == AnalysisKind::Sim && settings.sim_infer && bag != Some(0) && at > 0,
+            // As the request says: nothing to infer before the human's
+            // first move, or after their bingo.
+            infers: matches!(&request, AnalysisRequest::Sim(params) if params.inference == Some(true)),
             rlamc: kind == AnalysisKind::Sim && search.rlamc_at(bag_or_full),
             iterations: 0,
             limit_after_inference,

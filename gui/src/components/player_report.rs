@@ -43,7 +43,7 @@ fn sort_mistakes<T>(mistakes: &mut [T], by: MistakeSort, turn: impl Fn(&T) -> &R
 const LISTED_BRILLIANCIES: usize = 10;
 
 /// How a brilliancy is found, behind the Brilliancies heading's ?.
-const BRILLIANCY_RULE: &str = "A brilliancy is a play the sim found optimal (the best, or within 0.25% win of it) that scoring and leave alone put well behind: 10 or more equity behind the best play by plain static equity (score and leave, without PAT or dynamic leaves) is great (!), 20 or more brilliant (!!).";
+const BRILLIANCY_RULE: &str = "A brilliancy is a play the analysis found optimal (a sim's or pre-endgame solve's best, or within 0.25% win of it; an endgame's best, losing no spread) that scoring and leave alone put well behind: 10 or more equity behind the best play by plain static equity (score and leave, without PAT or dynamic leaves; in an endgame, score and going out's bonus) is great (!), 20 or more brilliant (!!).";
 
 /// How many of a turn's plays its detail lists, best first; the play made
 /// is listed too when it ranks lower.
@@ -238,14 +238,14 @@ fn is_brilliancy(turn: &ReportTurn) -> bool {
     matches!(turn.grade.as_str(), "great" | "brilliant")
 }
 
-/// A turn's brilliancy metric: for a sim's play graded optimal (the best
-/// or not), how far behind the best by score and leave alone it was, in
+/// A turn's brilliancy metric: for a play graded optimal (the best or
+/// not), how far behind the best by score and leave alone it was, in
 /// points. A report from before the metric was kept gives a brilliancy its
 /// grade's least.
 fn brilliancy_gap(turn: &ReportTurn) -> Option<f64> {
     let optimal = matches!(turn.grade.as_str(), "optimal" | "great" | "brilliant");
     match turn.played.gap {
-        Some(gap) if optimal && turn.kind == "sim" => Some(gap),
+        Some(gap) if optimal => Some(gap),
         _ => match turn.grade.as_str() {
             "brilliant" => Some(20.0),
             "great" => Some(10.0),
@@ -1457,7 +1457,7 @@ mod tests {
     }
 
     #[test]
-    fn the_brilliancy_metric_is_the_gap_of_a_sims_optimal_play() {
+    fn the_brilliancy_metric_is_the_gap_of_an_optimal_play() {
         // An optimal play near the mark, though not graded great, is
         // listed, the best or not.
         assert_eq!(
@@ -1468,9 +1468,17 @@ mod tests {
             brilliancy_gap(&turn("sim", "optimal", 1, Some(8.5))),
             Some(8.5)
         );
-        // A mistake, or not a sim: no metric.
+        // A mistake: no metric. A pre-endgame or endgame play has one as a
+        // sim's does.
         assert_eq!(brilliancy_gap(&turn("sim", "small", 3, Some(12.0))), None);
-        assert_eq!(brilliancy_gap(&turn("peg", "optimal", 1, Some(12.0))), None);
+        assert_eq!(
+            brilliancy_gap(&turn("peg", "optimal", 1, Some(12.0))),
+            Some(12.0)
+        );
+        assert_eq!(
+            brilliancy_gap(&turn("endgame", "brilliant", 1, Some(24.0))),
+            Some(24.0)
+        );
         // A report from before the metric was kept: the grade's least.
         assert_eq!(
             brilliancy_gap(&turn("sim", "brilliant", 1, None)),
