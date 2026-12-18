@@ -80,7 +80,9 @@ panel, from 12 to 28 pixels (Settings ▸ Appearance ▸ Unseen tiles' minimum
 and maximum size): they grow as the bag empties, and with the panel, and
 scroll when even the minimum size doesn't fit. Unseen tiles show as says how: the letters written
 out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
-the tiles seen greyed out. The rack has four buttons either side: Start,
+the tiles seen greyed out. Hide the unseen tiles (Settings ▸ Appearance,
+off at first) leaves only how many are unseen and how many are in the bag,
+for tracking them yourself, with Show to see them on the turn shown. The rack has four buttons either side: Start,
 Back, Shuffle and Return tiles (which also puts the rack in order, so it
 is there with no tiles on the board too), then Type the rack, Random rack, Forward
 and End. In a game against MAGPIE the rack is the one dealt, and neither
@@ -109,7 +111,11 @@ until another edit of that player's score, which ↺ on a later turn is
 too. It changes nothing else: not the game, Analyze
 game, the report, the turn's grade or annotation mode's files, and its
 results are kept apart from the real ones and not saved to disk, so
-putting the score back shows the turn's real analysis again. The Moves tab
+putting the score back shows the turn's real analysis again. The Moves
+tab's #, Sc and Eq headers and the Sim tab's #, Sc, Eq and W% headers sort
+its plays by that column (a second click turns the order round; plays with
+no value for it go last), and shift-click and dragging select the plays as
+shown. In a game against MAGPIE the plays' rank and equity are hidden. The Moves tab
 and inferences don't depend on the score. A sim with edited scores doesn't
 use the opening book, whose results are for the game's. Scores can't be
 edited in a game against MAGPIE or once the game is over (where an earlier
@@ -350,7 +356,9 @@ Summary tab isn't kept when the app closes; its games' tabs are.
 The Engine tab has a tab for each analysis (Moves, Sim, Infer, Threats,
 and Endgame or PEG), each with its own results and its most used settings;
 More opens the Settings window (the Settings button in the top row), which
-has every setting, a section at a time; its Export… saves them all to a
+has every setting, a section at a time, and a search box in its head that
+shows every setting, of every section, whose name or description has the
+words typed (Esc clears it); its Export… saves them all to a
 file, and Import… takes them from one (on another computer, say), keeping
 this computer's own: the definitions fetched, the browser's word maps,
 Build word maps automatically and the window's graphics. A tab runs its analysis when it is
@@ -465,11 +473,23 @@ over any tiles already played. The New game
 dialog starts in the first player's name, with the last game's players
 swapped, so the one who went second goes first; the new game comes to the
 front, from a Summary tab too. In a game against MAGPIE (Opponent: MAGPIE),
-MAGPIE searches its moves as Analyze game searches a turn (Settings ▸
-Analysis), or with search settings of its own (Settings ▸ Analysis ▸
-Playing against MAGPIE): a sim with the Simulation settings, inferring
-your rack from your last play, with RLAMC late in the game as it says,
-then the pre-endgame and the endgame solved. Its sim gets its whole time
+MAGPIE's play chooser makes its moves, as MAGPIE's autoplay does: a sim
+with the Simulation settings, inferring your rack from your last play,
+then the pre-endgame solved with 4 tiles or fewer in the bag, and the
+endgame. Untimed, each search takes as long as Analyze game searches a
+turn (Settings ▸ Analysis), or as MAGPIE's own search settings say
+(Settings ▸ Analysis ▸ Playing against MAGPIE). On clocks (New game's
+Clocks, or Settings ▸ Analysis ▸ Playing against MAGPIE ▸ Play on clocks,
+off at first) each player has 25 minutes, shown under their score and
+running on their turn, and MAGPIE budgets each move's time from its own;
+a player over their time loses 10 points for each minute, or part of one,
+over, as a time penalty at the game's end, and 10 minutes over loses the
+game there, which a note on its last turn says (the minutes and points
+are settings). With Don't mark my phonies (on at first; not under the
+void rule, which refuses phonies) nothing says a play of yours is a
+phony, not the Moves tab either: MAGPIE decides whether to challenge it,
+as its play chooser judges, knowing only the tiles you played, and lets
+it stand when that is worth more to it; off, it challenges every phony. Its sim gets its whole time
 limit after the inference, unless Count the inference in MAGPIE's sim time
 (there, the same setting as Settings ▸ Simulation's) is on: then the limit
 covers the inference too (a steered inference gets at most a quarter of
@@ -524,7 +544,9 @@ typed. A play and its withdrawal or challenge bonus, two lines in the GCG,
 share one note: the play's, or the next line's when the play has none.
 In a game against MAGPIE the panel is a scratch pad instead, for anything
 you want to keep track of; it stays with the game (and its tab) but not
-in its GCG. With no moves, as for a position opened from a CGP, the History tab
+in its GCG. Its + adds the play on the board, with its score, on a line
+of its own, or the rack when no play is on the board. Pointing at a
+history move with a note shows the note, not the move's rack. With no moves, as for a position opened from a CGP, the History tab
 says so instead. Settings ▸ History has what the history shows: each play's
 score and the running totals (on at first), the racks under the plays
 (off), Show MAGPIE's racks in games against it (off: in a game against
@@ -686,7 +708,9 @@ running analysis how often a running analysis redraws its plays and status
 window draws with the graphics card, natively on Wayland; Settings ▸
 Session ▸ Compatible graphics draws it in software instead, as through
 XWayland, for a card that shows it wrongly (on from the next start, and
-always with NVIDIA's own driver). The rack's tiles can be dragged into another order,
+always with NVIDIA's own driver). The rack's tiles can be dragged into another order (a tile
+takes the place of the tile whose middle it is dragged past, as a tile
+dragged just left of its neighbour swaps with it),
 or moved with Ctrl+← and Ctrl+→ (⌘ on a Mac). Ctrl+J shuffles them and Ctrl+K sorts them,
 in the order Settings ▸ Appearance ▸ Rack order gives (alphabetical at
 first; or vowels, or consonants, first, each alphabetical), with blanks

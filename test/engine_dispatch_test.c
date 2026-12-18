@@ -942,6 +942,69 @@ static void test_engine_infer(MagpieEngine *engine) {
   free(finished);
 }
 
+// The first position of success.gcg, Tim on turn with `rack`, and an
+// analyze request of `kind` there with `fields` after its event index.
+static char *first_turn_request(int id, const char *kind, const char *rack,
+                                const char *fields) {
+  ErrorStack *errors = error_stack_create();
+  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
+  assert(error_stack_is_empty(errors));
+  error_stack_destroy(errors);
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_formatted_string(
+      sb,
+      "{\"id\":%d,\"type\":\"analyze\",\"kind\":\"%s\","
+      "\"lexicon\":\"CSW21\",\"eventIndex\":0,\"rack\":\"%s\",%s,"
+      "\"gcg\":",
+      id, kind, rack, fields);
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  free(gcg);
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
+// Runs `request`, which starts with id `id`, to its finished event.
+static char *run_to_finished(MagpieEngine *engine, const char *request,
+                             int id) {
+  char *started = get_formatted_string("{\"id\":%d,\"started\":true}", id);
+  assert_reply_has(engine, request, started);
+  free(started);
+  bool saw_snapshot = false;
+  return poll_until_finished(engine, &saw_snapshot);
+}
+
+// The play chooser's play for the player on turn, and its verdict on a
+// play announced: none for a valid play, which it never challenges.
+static void test_engine_choose_and_challenge(MagpieEngine *engine) {
+  char *choose = first_turn_request(64, "choose", "AEIRSTW", "\"seconds\":1");
+  char *finished = run_to_finished(engine, choose, 64);
+  free(choose);
+  if (!has_substring(finished, "\"kind\":\"choose\",") ||
+      !has_substring(finished, "\"chosen\":{\"move\":\"") ||
+      !has_substring(finished, "\"budget\":") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("unexpected chosen play: %s", finished);
+  }
+  free(finished);
+  char *valid = first_turn_request(65, "challenge", "AEIRSTW",
+                                   "\"move\":\"8d WAITER\",\"seconds\":1");
+  finished = run_to_finished(engine, valid, 65);
+  free(valid);
+  if (!has_substring(finished, "\"kind\":\"challenge\",") ||
+      !has_substring(finished, "\"phony\":false,\"challenge\":false")) {
+    log_fatal("a valid play was taken for a phony: %s", finished);
+  }
+  free(finished);
+  char *phony = first_turn_request(66, "challenge", "AEIRSTW",
+                                   "\"move\":\"8d TWAIE\",\"seconds\":1");
+  finished = run_to_finished(engine, phony, 66);
+  free(phony);
+  if (!has_substring(finished, "\"phony\":true,\"challenge\":")) {
+    log_fatal("a phony wasn't found: %s", finished);
+  }
+  free(finished);
+}
+
 // How many times needle occurs in haystack, not overlapping.
 static int count_substring(const char *haystack, const char *needle) {
   int count = 0;
@@ -1398,6 +1461,7 @@ void test_engine_dispatch(void) {
     test_engine_peg(engine);
     test_engine_peg_partial_opponent_rack(engine);
     test_engine_infer(engine);
+    test_engine_choose_and_challenge(engine);
     test_engine_played(engine);
     test_engine_xs(engine);
     test_engine_pause(engine);

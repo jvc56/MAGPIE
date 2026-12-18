@@ -73,18 +73,22 @@ impl AppState {
         }
     }
 
-    /// Picks the plays from `anchor` to `index` (Shift+click, or a drag),
-    /// keeping `anchor` the one shown.
-    pub fn pick_range(mut self, anchor: usize, index: usize) {
-        let (low, high) = (anchor.min(index), anchor.max(index));
-        let ucgis: Vec<String> = self
-            .choices
-            .read()
+    /// Picks the plays from `anchor` to `index` (Shift+click, or a drag)
+    /// as the table shows them, in `order` (the plays' indices, sorted as
+    /// shown), keeping `anchor` the one shown.
+    pub fn pick_range(mut self, order: &[usize], anchor: usize, index: usize) {
+        let at = |choice: usize| order.iter().position(|shown| *shown == choice);
+        let (Some(from), Some(to)) = (at(anchor), at(index)) else {
+            return;
+        };
+        let (low, high) = (from.min(to), from.max(to));
+        let choices = self.choices.read();
+        let ucgis: Vec<String> = order[low..=high]
             .iter()
-            .skip(low)
-            .take(high + 1 - low)
+            .filter_map(|choice| choices.get(*choice))
             .map(|choice| choice.mv.ucgi.clone())
             .collect();
+        drop(choices);
         if ucgis.is_empty() {
             return;
         }

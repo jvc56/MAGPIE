@@ -105,9 +105,48 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // The pre-endgame table's order: the engine's ranking in its tiers, or
     // a column's, and whether it runs high to low.
     let peg_sort = use_signal(|| (PegSort::Rank, false));
+    // The Moves and Sim tables' orders, each its own: by rank at first, or
+    // by a column's values.
+    let moves_sort = use_signal(|| (PlaySort::Rank, false));
+    let sims_sort = use_signal(|| (PlaySort::Rank, false));
+    let play_sort = if tab == EngineTab::Sim {
+        sims_sort
+    } else {
+        moves_sort
+    };
+    // Against MAGPIE, the plays' ranks and equities are left out: a play
+    // typed in shows only its score and leave.
+    let playing = state.session().is_some();
+    // A game where MAGPIE decides about the user's phonies marks none.
+    let phonies_unmarked = state
+        .session()
+        .is_some_and(|session| session.hidden_phonies);
     let tiers = if pre_endgame {
         let (column, descending) = *peg_sort.read();
         peg_tiers(&choices, column, descending)
+    } else if matches!(tab, EngineTab::Moves | EngineTab::Sim) && !solved {
+        let (column, descending) = *play_sort.read();
+        let bonus_points = state.challenge_bonus_points();
+        let keys: Vec<PlayKeys> = choices
+            .iter()
+            .map(|choice| {
+                let bonus = (state.bonus_count(&choice.mv.ucgi) * bonus_points) as i32;
+                let score = if state.is_challenged_off(&choice.mv.ucgi) {
+                    0
+                } else {
+                    choice.mv.score + bonus
+                };
+                PlayKeys {
+                    rank: choice.rank,
+                    score,
+                    equity: choice
+                        .sim_equity
+                        .unwrap_or(choice.mv.equity + f64::from(bonus)),
+                    win: choice.win_pct,
+                }
+            })
+            .collect();
+        vec![(None, sort_plays(&keys, column, descending))]
     } else {
         vec![(None, (0..choices.len()).collect())]
     };
@@ -133,10 +172,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // Threats list the opponent's plays: their rank, the play and its score.
     let threats_tab = tab == EngineTab::Threats;
     // The columns of the table, for a row opened under another to span.
+    let hide_ranks = playing && plain;
     let columns = if pre_endgame {
         5 + usize::from(peg_spreads)
     } else {
-        6 + line_cols
+        6 + line_cols - 2 * usize::from(hide_ranks)
     };
     let picked_count = choices
         .iter()
@@ -537,7 +577,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 }
                                 th { class: "wtl-col", title: "Draw orders won, tied, and lost", "W–T–L" }
                             } else {
-                            if plain || threats_tab {
+                            if plain && !playing {
+                                SortHeader { label: "#", column: PlaySort::Rank, sort: play_sort, class: "num col-rank", title: "Rank", no_arrow: *play_sort.read() == (PlaySort::Rank, false) }
+                            } else if threats_tab {
                                 th { class: "num col-rank", title: "Rank", "#" }
                             } else if solved {
                                 th { class: "col-status", "aria-label": "Solved", title: "Whether each line is solved" }
@@ -556,12 +598,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                             } else {
                                 // Short headings, to leave the columns room;
                                 // the full names show on hover.
-                                th { class: "num col-score", title: "Score", "Sc" }
+                                SortHeader { label: "Sc", column: PlaySort::Score, sort: play_sort, class: "num col-score", title: "Score", high_first: true }
                                 th { class: "num col-leave", title: "Leave", "Lv" }
-                                th { class: "num col-equity", title: "Equity", "Eq" }
+                                if !playing {
+                                    SortHeader { label: "Eq", column: PlaySort::Equity, sort: play_sort, class: "num col-equity", title: "Equity", high_first: true }
+                                }
                                 if simulated {
-                                    th { class: "num col-win", title: "Win percentage", "W%" }
-                                } else {
+                                    SortHeader { label: "W%", column: PlaySort::Win, sort: play_sort, class: "num col-win", title: "Win percentage", high_first: true }
+                                } else if !playing {
                                     th { class: "num col-win" }
                                 }
                                 if show_iterations {
@@ -649,9 +693,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 // of its own; elsewhere a played move shown below the
                                 // ranking carries its rank.
                                 let row_order = order.clone();
+                                let range_order = order.clone();
+                                let drag_order = order.clone();
                                 let rank_cell = choice.rank.map_or("—".to_string(), |rank| rank.to_string());
                                 let rank = match choice.rank {
-                                    _ if plain || peg_row || threats_tab => None,
+                                    _ if plain || peg_row || threats_tab || playing => None,
                                     Some(rank) if rank != index + 1 => Some(format!("#{rank}")),
                                     None => Some("—".to_string()),
                                     _ => None,
@@ -674,7 +720,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 state.pick_toggle(index);
                                             } else if pick_tab && modifiers.shift() {
                                                 event.prevent_default();
-                                                state.pick_range(anchor.unwrap_or(index), index);
+                                                state.pick_range(&range_order, anchor.unwrap_or(index), index);
                                             } else if can_open && expanded.read().contains(&open_ucgi) {
                                                 // An open play closes with one click, and is
                                                 // unpicked if picked, the other plays left as
@@ -703,7 +749,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         onmouseenter: move |event| {
                                             let Some(start) = *drag.read() else { return };
                                             if event.held_buttons().contains(MouseButton::Primary) {
-                                                state.pick_range(start, index);
+                                                state.pick_range(&drag_order, start, index);
                                             } else {
                                                 drag.set(None);
                                             }
@@ -792,7 +838,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         // The rank, or an endgame line's state, and
                                         // between it and the play a dot for the
                                         // move played.
-                                        if plain || peg_row || threats_tab {
+                                        if (plain && !playing) || peg_row || threats_tab {
                                             td { class: "num muted rank-cell lead-cell",
                                                 "{rank_cell}"
                                                 if played {
@@ -832,7 +878,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                                 span { class: "play-text",
                                                     "{choice.mv.text}"
-                                                    if state.is_phony(&choice.mv.ucgi) {
+                                                    if !phonies_unmarked && state.is_phony(&choice.mv.ucgi) {
                                                         span { class: "phony-mark", title: "This play forms a word not in {lexicon}", "*" }
                                                     }
                                                     if challenged_off {
@@ -910,16 +956,20 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             td { class: "num mono",
                                                 if challenged_off { "{state.rack}" } else { "{choice.mv.leave}" }
                                             }
-                                            td { class: "num", title: if choice.sim_equity.is_some() { margin_title("Sim equity") } else { String::new() },
-                                                "{valuation:.1}"
-                                                if choice.sim_equity.is_some() {
-                                                    small { class: "margin", "{margin(choice.equity_error)}" }
+                                            if !playing {
+                                                td { class: "num", title: if choice.sim_equity.is_some() { margin_title("Sim equity") } else { String::new() },
+                                                    "{valuation:.1}"
+                                                    if choice.sim_equity.is_some() {
+                                                        small { class: "margin", "{margin(choice.equity_error)}" }
+                                                    }
                                                 }
                                             }
-                                            td { class: "num strong", title: if choice.win_pct.is_some() { margin_title("Win %") } else { String::new() },
-                                                if let Some(win) = choice.win_pct { "{win:.2}%" }
-                                                if choice.win_pct.is_some() {
-                                                    small { class: "margin", "{margin(choice.win_error)}" }
+                                            if !playing || choice.win_pct.is_some() {
+                                                td { class: "num strong", title: if choice.win_pct.is_some() { margin_title("Win %") } else { String::new() },
+                                                    if let Some(win) = choice.win_pct { "{win:.2}%" }
+                                                    if choice.win_pct.is_some() {
+                                                        small { class: "margin", "{margin(choice.win_error)}" }
+                                                    }
                                                 }
                                             }
                                             if show_iterations {
@@ -1155,6 +1205,56 @@ pub(crate) fn SortHeader<T: Copy + PartialEq + 'static>(
 fn has_modifier(event: &KeyboardEvent) -> bool {
     let modifiers = event.modifiers();
     modifiers.ctrl() || modifiers.meta() || modifiers.alt() || modifiers.shift()
+}
+
+/// A column the Moves and Sim tables sort their plays by: rank (the
+/// engine's order) at first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PlaySort {
+    Rank,
+    Score,
+    Equity,
+    Win,
+}
+
+/// What a play sorts by: its rank, its score and equity as shown (with
+/// any challenge bonus), and its win %.
+struct PlayKeys {
+    rank: Option<usize>,
+    score: i32,
+    equity: f64,
+    win: Option<f64>,
+}
+
+/// The plays' indices in the order `column` puts them, high to low when
+/// `descending`; plays with no value for it (no rank, no win %) last, and
+/// ties in the engine's order.
+fn sort_plays(keys: &[PlayKeys], column: PlaySort, descending: bool) -> Vec<usize> {
+    let value = |keys: &PlayKeys| -> Option<f64> {
+        match column {
+            PlaySort::Rank => keys.rank.map(|rank| rank as f64),
+            PlaySort::Score => Some(f64::from(keys.score)),
+            PlaySort::Equity => Some(keys.equity),
+            PlaySort::Win => keys.win,
+        }
+    };
+    let mut order: Vec<usize> = (0..keys.len()).collect();
+    order.sort_by(
+        |&first, &second| match (value(&keys[first]), value(&keys[second])) {
+            (Some(left), Some(right)) => {
+                let ordering = left.total_cmp(&right);
+                if descending {
+                    ordering.reverse()
+                } else {
+                    ordering
+                }
+            }
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        },
+    );
+    order
 }
 
 /// Picks the play at `index` alone and puts the keyboard on its row, as
@@ -1793,6 +1893,37 @@ fn InferenceView(inference: Inference) -> Element {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn plays_sort_by_a_column_with_the_unvalued_last() {
+        use super::{sort_plays, PlayKeys, PlaySort};
+        let keys = vec![
+            PlayKeys {
+                rank: Some(1),
+                score: 20,
+                equity: 30.0,
+                win: Some(55.0),
+            },
+            PlayKeys {
+                rank: Some(2),
+                score: 40,
+                equity: 25.0,
+                win: None,
+            },
+            PlayKeys {
+                rank: None,
+                score: 30,
+                equity: 10.0,
+                win: Some(60.0),
+            },
+        ];
+        assert_eq!(sort_plays(&keys, PlaySort::Rank, false), [0, 1, 2]);
+        assert_eq!(sort_plays(&keys, PlaySort::Rank, true), [1, 0, 2]);
+        assert_eq!(sort_plays(&keys, PlaySort::Score, true), [1, 2, 0]);
+        assert_eq!(sort_plays(&keys, PlaySort::Score, false), [0, 2, 1]);
+        assert_eq!(sort_plays(&keys, PlaySort::Equity, true), [0, 1, 2]);
+        assert_eq!(sort_plays(&keys, PlaySort::Win, true), [2, 0, 1]);
+    }
 
     #[test]
     fn rack_counts_carry_thousands_separators() {

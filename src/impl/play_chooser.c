@@ -560,6 +560,28 @@ double play_chooser_get_seconds_for_move(const PlayChooserStrategy *strategy,
   return budget_seconds;
 }
 
+// The thread control a search for the chooser's own play runs under: the
+// strategy's, which another thread may interrupt, or a new one, started.
+static ThreadControl *
+play_chooser_search_thread_control(const PlayChooserStrategy *strategy) {
+  if (strategy->thread_control != NULL) {
+    return strategy->thread_control;
+  }
+  ThreadControl *thread_control = thread_control_create();
+  thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+  return thread_control;
+}
+
+// Destroys a thread control from play_chooser_search_thread_control, unless
+// it is the strategy's.
+static void
+play_chooser_release_thread_control(const PlayChooserStrategy *strategy,
+                                    ThreadControl *thread_control) {
+  if (thread_control != strategy->thread_control) {
+    thread_control_destroy(thread_control);
+  }
+}
+
 static double play_chooser_get_min_budget_for_eval(play_chooser_eval_t eval) {
   if (eval == PLAY_CHOOSER_EVAL_ENDGAME) {
     return PLAY_CHOOSER_MIN_ENDGAME_BUDGET_SECONDS;
@@ -632,8 +654,7 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   const int sim_plies = strategy->sim_plies > 0
                             ? strategy->sim_plies
                             : PLAY_CHOOSER_DEFAULT_SIM_PLIES;
-  ThreadControl *thread_control = thread_control_create();
-  thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+  ThreadControl *thread_control = play_chooser_search_thread_control(strategy);
 
   const int player_on_turn_index = game_get_player_on_turn_index(game);
   const Player *opponent = game_get_player(game, 1 - player_on_turn_index);
@@ -655,7 +676,7 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
                                      budget_seconds, thread_control,
                                      error_stack);
     if (!error_stack_is_empty(error_stack)) {
-      thread_control_destroy(thread_control);
+      play_chooser_release_thread_control(strategy, thread_control);
       return false;
     }
     if (out_inferred != NULL) {
@@ -717,7 +738,7 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
         &play_chooser_benchmark_stats.sim_nodes,
         sim_results_get_node_count(play_chooser->sim_results));
   }
-  thread_control_destroy(thread_control);
+  play_chooser_release_thread_control(strategy, thread_control);
   if (!error_stack_is_empty(error_stack)) {
     return false;
   }
@@ -926,8 +947,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
         &play_chooser_benchmark_stats.peg_calls, 1, memory_order_relaxed);
     benchmark_context.start_ns = ctimer_monotonic_ns();
   }
-  ThreadControl *thread_control = thread_control_create();
-  thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+  ThreadControl *thread_control = play_chooser_search_thread_control(strategy);
   PegArgs peg_args = {0};
   peg_args_fill(game, thread_control, /*num_threads=*/
                 num_threads > 0 ? num_threads : 1,
@@ -986,7 +1006,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
           &play_chooser_benchmark_stats.peg_partial_calls, 1);
     }
   }
-  thread_control_destroy(thread_control);
+  play_chooser_release_thread_control(strategy, thread_control);
   bool chose = false;
   if (error_stack_is_empty(error_stack) && peg_result.n_top_cands > 0 &&
       peg_result.best_win >= 0.0) {
@@ -1041,8 +1061,8 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
         play_chooser_get_endgame_tt(play_chooser,
                                     play_chooser_get_num_threads(strategy)),
         game, play_chooser_get_num_threads(strategy), budget_seconds,
-        /*external_thread_control=*/NULL, /*use_window=*/false, 0, 0, out_move,
-        NULL, error_stack);
+        /*external_thread_control=*/strategy->thread_control,
+        /*use_window=*/false, 0, 0, out_move, NULL, error_stack);
     break;
   case PLAY_CHOOSER_EVAL_PEG:
     // Selecting the actual play: run the full cascade so the halving stages'

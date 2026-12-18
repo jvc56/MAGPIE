@@ -16,7 +16,8 @@ mod share;
 pub mod wire;
 
 pub use analysis::{
-    AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameMove,
+    AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, ChallengeParams,
+    ChallengeVerdict, ChooseClock, ChooseParams, ChosenMove, EndgameLine, EndgameMove,
     EndgameParams, EndgameStatus, EngineOptions, HeatMap, HeatMapPly, InferParams, Inference,
     InferredLeave, LetterOdds, PegDrawProgress, PegOutcome, PegOutcomes, PegParams, PegPlay,
     PegPlayProgress, PegStatus, PegWorking, PlyStat, SimAdjustment, SimParams, SimPlay, SolvedLine,

@@ -1,18 +1,32 @@
-//! Untimed play against MAGPIE (D16): the human's moves and challenges go
-//! in live, and MAGPIE answers as Analyze game searches a turn (or with
-//! search settings of its own): a sim with the Simulation settings, or the
-//! pre-endgame or endgame solved.
+//! Play against MAGPIE (D16): the human's moves and challenges go in live,
+//! and MAGPIE's play chooser answers: a sim with the Simulation settings,
+//! or the pre-endgame or endgame solved, for as long as Analyze game
+//! searches a turn (or MAGPIE's own search settings say), or, on a clock,
+//! for as long as it budgets from its time left. It decides whether to
+//! challenge the human's phonies too, unless it challenges every one.
 
 use crate::state::{AnalysisKind, AppState};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    split_letters, AnalysisEvent, AnalysisRequest, ChallengeRule, GameAction, GameRecord, GenOpts,
+    split_letters, AnalysisEvent, AnalysisRequest, ChallengeParams, ChallengeRule, ChooseClock,
+    ChooseParams, GameAction, GameRecord, GenOpts,
 };
 use serde::{Deserialize, Serialize};
 
 /// How often MAGPIE's clock moves on while it thinks, in milliseconds.
 const THINKING_TICK_MS: u64 = 200;
+
+/// How often a game's clocks are checked for a player out of time, in
+/// milliseconds.
+const CLOCK_CHECK_MS: u64 = 500;
+
+/// The most tiles in the bag at which the play chooser solves the
+/// pre-endgame (the engine's PEG_MAX_BAG); it sims bigger bags.
+pub const CHOOSER_PEG_MAX_BAG: u32 = 4;
+
+/// The seconds an untimed search with no time limit is given.
+const UNLIMITED_SEARCH_SECONDS: u64 = 86_400;
 
 /// What MAGPIE's search for its move is doing, for the Engine panel's
 /// MAGPIE tab and the status bar.
@@ -29,13 +43,13 @@ pub struct Thinking {
     pub budget: u64,
     /// Tiles in the bag, when known.
     pub bag: Option<u32>,
-    /// A sim's plays, plies, whether it infers the opponent's rack first
-    /// and uses RLAMC, and its iterations so far.
-    pub plays: u32,
-    pub plies: u32,
+    /// Whether a sim infers the opponent's rack first and uses RLAMC, and
+    /// its iterations so far.
     pub infers: bool,
     pub rlamc: bool,
     pub iterations: u64,
+    /// Whether it budgets its time from its clock, which it doesn't say.
+    pub on_clock: bool,
     /// Whether its time limit starts once the inference is done (the
     /// setting not to count the inference in it), and how long the
     /// inference took, once it has.
@@ -122,18 +136,143 @@ impl Thinking {
     }
 }
 
-/// A game against MAGPIE: who the human is, and the challenge rule.
+/// A game against MAGPIE: who the human is, the challenge rule, whether
+/// MAGPIE decides which phonies to challenge, and the clocks.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlaySession {
     /// The human's seat: 0 moves first.
     pub human: usize,
     pub rule: ChallengeRule,
+    /// Whether nothing says a play of the human's is a phony before MAGPIE
+    /// has had its say: MAGPIE challenges it off only when that is worth
+    /// more to it than letting it stand. Off, MAGPIE challenges every
+    /// phony, which the Moves tab shows as it is listed.
+    #[serde(default)]
+    pub hidden_phonies: bool,
+    /// The game's clocks; `None` for an untimed game.
+    #[serde(default)]
+    pub clock: Option<GameClock>,
 }
 
 impl PlaySession {
     pub fn computer(&self) -> usize {
         1 - self.human
     }
+
+    /// Whether it is the same game as `other`, whatever its clocks read.
+    fn same_game(&self, other: &PlaySession) -> bool {
+        self.human == other.human && self.rule == other.rule
+    }
+}
+
+/// The clocks of a game against MAGPIE: each player's time and the
+/// overtime rules, and the time each has used.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameClock {
+    /// Each player's time, in minutes.
+    pub minutes: u32,
+    /// The points a player loses for each minute, or part of one, past it.
+    pub penalty: u32,
+    /// How many minutes past it a player can go before losing the game.
+    pub max_overtime: u32,
+    /// The seconds each player has used, as of the end of their last turn.
+    pub used: [f64; 2],
+    /// When the turn under way began (`platform::now_ms`): none until the
+    /// game's first turn, nor in a game reopened until it goes on.
+    #[serde(skip)]
+    pub since_ms: Option<f64>,
+}
+
+impl GameClock {
+    pub fn new(minutes: u32, penalty: u32, max_overtime: u32) -> Self {
+        GameClock {
+            minutes,
+            penalty,
+            max_overtime,
+            used: [0.0; 2],
+            since_ms: None,
+        }
+    }
+
+    /// The seconds `player` has left at `now_ms`, below zero in overtime:
+    /// `on_turn`'s clock is running.
+    pub fn remaining(&self, player: usize, on_turn: usize, now_ms: f64) -> f64 {
+        let running = match self.since_ms {
+            Some(since) if player == on_turn => ((now_ms - since) / 1000.0).max(0.0),
+            _ => 0.0,
+        };
+        f64::from(self.minutes) * 60.0 - self.used[player.min(1)] - running
+    }
+
+    /// Whether `seconds` left is out of time: the most overtime used up.
+    pub fn out_of_time(&self, seconds: f64) -> bool {
+        seconds <= -f64::from(self.max_overtime) * 60.0
+    }
+
+    /// The points off for a player who ended with `seconds` left: the
+    /// penalty for each minute, or part of one, of overtime.
+    pub fn penalty_for(&self, seconds: f64) -> u32 {
+        if seconds >= 0.0 {
+            return 0;
+        }
+        let minutes = (-seconds / 60.0).ceil() as u32;
+        minutes * self.penalty
+    }
+
+    /// Ends `player`'s turn at `at_ms`: the time since it began counts
+    /// against them, and the next turn begins.
+    fn end_turn(&mut self, player: usize, at_ms: f64) {
+        if let Some(since) = self.since_ms {
+            self.used[player.min(1)] += ((at_ms - since) / 1000.0).max(0.0);
+        }
+        self.since_ms = Some(at_ms);
+    }
+}
+
+/// A clock's time: `24:59`, or in overtime `−0:42`. Time left shows the
+/// seconds begun (24:59 until a full 25 minutes have gone), overtime the
+/// seconds used.
+pub fn clock_text(seconds: f64) -> String {
+    let (sign, whole) = if seconds < 0.0 {
+        ("\u{2212}", (-seconds).ceil() as u64)
+    } else {
+        ("", seconds.floor() as u64)
+    };
+    format!("{sign}{}:{:02}", whole / 60, whole % 60)
+}
+
+/// `gcg` with a time penalty line for each player whose `penalties` is
+/// above zero, at the end of the game: `>Nick:  (time) -10 340` (no rack,
+/// so two spaces), the total the player's last total less the penalty.
+pub fn with_time_penalties(gcg: &str, penalties: [u32; 2]) -> String {
+    let mut text = gcg.trim_end().to_string();
+    for (player, penalty) in penalties.into_iter().enumerate() {
+        if penalty == 0 {
+            continue;
+        }
+        let tag = if player == 0 { "#player1" } else { "#player2" };
+        let Some(nickname) = gcg.lines().find_map(|line| {
+            let mut words = line.split_whitespace();
+            (words.next() == Some(tag)).then(|| words.next()).flatten()
+        }) else {
+            continue;
+        };
+        let prefix = format!(">{nickname}:");
+        let total = text
+            .lines()
+            .filter(|line| line.starts_with(&prefix))
+            .filter_map(|line| line.split_whitespace().next_back()?.parse::<i64>().ok())
+            .next_back()
+            .unwrap_or(0);
+        text.push_str(&format!(
+            "\n{prefix}  (time) -{penalty} {}",
+            total - i64::from(penalty)
+        ));
+    }
+    text.push('\n');
+    text
 }
 
 /// Who moves first in a new game against MAGPIE.
@@ -233,9 +372,18 @@ impl AppState {
             names.swap(0, 1);
         }
         let names = [names[0].to_string(), names[1].to_string()];
+        let rule = settings.rule_for(&settings.lexicon);
         let session = PlaySession {
             human,
-            rule: settings.rule_for(&settings.lexicon),
+            rule,
+            hidden_phonies: settings.magpie_hidden_phonies && rule != ChallengeRule::Void,
+            clock: settings.magpie_clock.then(|| {
+                GameClock::new(
+                    settings.magpie_clock_minutes,
+                    settings.magpie_overtime_penalty,
+                    settings.magpie_max_overtime,
+                )
+            }),
         };
         self.stop_analysis();
         self.busy.set(true);
@@ -289,10 +437,63 @@ impl AppState {
             });
             return;
         }
-        self.live_move(session.human, mv);
+        // The human's turn ends as they play: MAGPIE's clock runs while it
+        // decides whether to challenge.
+        let ended_ms = crate::platform::now_ms();
+        if !session.hidden_phonies {
+            self.live_move(session.human, mv, false, ended_ms);
+            return;
+        }
+        self.challenge_or_not(session, mv, ended_ms);
     }
 
-    fn live_move(mut self, player: usize, mv: String) {
+    /// MAGPIE decides whether to challenge the human's play `mv`, as its
+    /// play chooser does, and the play goes in: a phony it lets stand stays
+    /// on the board, and nothing tells the human it was one.
+    fn challenge_or_not(mut self, session: PlaySession, mv: String, ended_ms: f64) {
+        let Some(engine) = self.engine() else { return };
+        let Some(record) = self.record.read().clone() else {
+            return;
+        };
+        let at = record.event_count();
+        let Ok(position) = record.position(at) else {
+            return;
+        };
+        let request = AnalysisRequest::Challenge(ChallengeParams {
+            mv: mv.clone(),
+            seconds: 0,
+            rack: Some(position.racks[session.human].concat()),
+            options: Default::default(),
+        });
+        self.stop_analysis();
+        self.busy.set(true);
+        spawn_forever(async move {
+            let handle = engine.analyze(&record, at, &request);
+            let events = handle.events();
+            let mut verdict = None;
+            while let Ok(event) = events.recv().await {
+                if let AnalysisEvent::Finished(result) = &event {
+                    verdict = result.snapshot.verdict;
+                }
+                if event.is_final() {
+                    break;
+                }
+            }
+            self.busy.set(false);
+            // A play that isn't a move goes in as it is, and says so; a
+            // failed decision challenges a phony, as MAGPIE otherwise does.
+            let unchallenged = verdict.is_some_and(|verdict| verdict.phony && !verdict.challenge);
+            let still_this_game = self.session().is_some_and(|now| now.same_game(&session))
+                && self.record.read().as_ref() == Some(&record);
+            if still_this_game {
+                self.live_move(session.human, mv, unchallenged, ended_ms);
+            }
+        });
+    }
+
+    /// Plays `mv` for `player` live, a phony staying on the board when
+    /// `unchallenged`; the player's turn ended at `ended_ms`.
+    fn live_move(mut self, player: usize, mv: String, unchallenged: bool, ended_ms: f64) {
         let Some(session) = self.session() else {
             return;
         };
@@ -308,14 +509,20 @@ impl AppState {
                 mv,
                 rule: session.rule,
                 seed: crate::platform::random_seed(),
+                unchallenged,
             };
             match engine.apply(&record, &action).await {
                 Ok(update) => {
-                    // MAGPIE challenges every phony off.
+                    // A phony MAGPIE challenged comes off.
                     let mut warning = update.warning.trim().to_string();
                     if player == session.human && !warning.is_empty() {
                         warning = format!("MAGPIE challenged your play off. {warning}");
                     }
+                    self.play.with_mut(|play| {
+                        if let Some(clock) = play.as_mut().and_then(|play| play.clock.as_mut()) {
+                            clock.end_turn(player, ended_ms);
+                        }
+                    });
                     let end = update.record.event_count();
                     self.set_record(update.record, end);
                     if !warning.is_empty() {
@@ -348,13 +555,141 @@ impl AppState {
         };
         if record.ended {
             // The game is over: it is a game like any other now, to
-            // analyze, edit or annotate, with MAGPIE's racks shown.
+            // analyze, edit or annotate, with MAGPIE's racks shown. Time
+            // over on a clock costs its penalty.
             self.play.set(None);
+            if let Some(clock) = session.clock {
+                let now = crate::platform::now_ms();
+                let penalties =
+                    [0, 1].map(|player| clock.penalty_for(clock.remaining(player, 2, now)));
+                if penalties.iter().any(|penalty| *penalty > 0) {
+                    self.add_time_penalties(record, penalties);
+                }
+            }
             return;
+        }
+        // A clock starts with the game's first turn, and a reopened game's
+        // as it goes on.
+        if let Some(clock) = session.clock {
+            if clock.since_ms.is_none() {
+                self.play.with_mut(|play| {
+                    if let Some(clock) = play.as_mut().and_then(|play| play.clock.as_mut()) {
+                        clock.since_ms = Some(crate::platform::now_ms());
+                    }
+                });
+                self.watch_clock(session);
+            }
         }
         if position.on_turn == session.computer() {
             self.computer_turn(record, session);
         }
+    }
+
+    /// Takes the overtime penalties off the finished game's scores, as
+    /// time penalties at its end.
+    fn add_time_penalties(self, record: GameRecord, penalties: [u32; 2]) {
+        let Some(engine) = self.engine() else { return };
+        spawn_forever(async move {
+            let gcg = with_time_penalties(&record.gcg, penalties);
+            match engine
+                .import_gcg(&gcg, &record.lexicon, Some(&record.lexicon))
+                .await
+            {
+                Ok(penalized) => {
+                    // Not over a change made meanwhile.
+                    let same = self
+                        .record
+                        .peek()
+                        .as_ref()
+                        .is_some_and(|current| current.gcg == record.gcg);
+                    if same {
+                        let end = penalized.event_count();
+                        self.set_record(penalized, end);
+                    }
+                }
+                Err(error) => self.report(format!("The time penalties weren't added: {error}")),
+            }
+        });
+    }
+
+    /// Watches the game's clocks while it goes on: a player whose overtime
+    /// runs out loses.
+    fn watch_clock(self, session: PlaySession) {
+        spawn_forever(async move {
+            loop {
+                crate::platform::sleep_ms(CLOCK_CHECK_MS).await;
+                let Some(now) = self.session().filter(|now| now.same_game(&session)) else {
+                    break;
+                };
+                let Some(clock) = now.clock else { break };
+                let on_turn = self
+                    .record
+                    .peek()
+                    .as_ref()
+                    .and_then(|record| record.position(record.event_count()).ok())
+                    .map(|position| position.on_turn);
+                let Some(on_turn) = on_turn else { continue };
+                if clock.since_ms.is_some()
+                    && clock.out_of_time(clock.remaining(
+                        on_turn,
+                        on_turn,
+                        crate::platform::now_ms(),
+                    ))
+                {
+                    self.lose_on_time(on_turn);
+                    break;
+                }
+            }
+        });
+    }
+
+    /// `player` ran out of overtime: the game stops there, lost, and a note
+    /// on its last turn says so.
+    fn lose_on_time(mut self, player: usize) {
+        let Some(session) = self.session() else {
+            return;
+        };
+        let max_overtime = session.clock.map_or(0, |clock| clock.max_overtime);
+        self.play.set(None);
+        if let Some(handle) = self.magpie_search.peek().as_ref() {
+            handle.stop();
+        }
+        self.magpie_search.set(None);
+        self.magpie_thinking.set(None);
+        self.thinking.set(false);
+        let (name, last) = {
+            let record = self.record.peek();
+            let Some(record) = record.as_ref() else {
+                return;
+            };
+            (
+                record.players[player].clone(),
+                record.event_count().checked_sub(1),
+            )
+        };
+        let message = format!(
+            "{name} lost on time: {max_overtime} minute{} past the clock.",
+            if max_overtime == 1 { "" } else { "s" }
+        );
+        if let Some(last) = last {
+            let note = {
+                let record = self.record.peek();
+                let earlier = record
+                    .as_ref()
+                    .map_or("", |record| record.note(last))
+                    .trim()
+                    .to_string();
+                if earlier.is_empty() {
+                    message.clone()
+                } else {
+                    format!("{earlier}\n{message}")
+                }
+            };
+            self.save_note(last, note);
+        }
+        self.warn(message);
+        let at = *self.cursor.peek();
+        self.go_to(at);
     }
 
     /// Stops playing MAGPIE, the game as it stands: a game like any other
@@ -399,46 +734,65 @@ impl AppState {
                 .sum();
             unseen.saturating_sub(7)
         });
-        // As Analyze game searches a turn, or as MAGPIE's own settings say;
-        // an unknown bag is simmed, as a full one.
+        // The play chooser searches as its stage needs: a sim, the
+        // pre-endgame or the endgame. Untimed, each search takes as long as
+        // Analyze game searches a turn, or MAGPIE's own settings say; on a
+        // clock, as long as it budgets from its time left. An unknown bag
+        // is simmed, as a full one.
         let settings = self.settings.read().clone();
         let search = settings.magpie_turn_search();
         let bag_or_full = bag.unwrap_or(u32::MAX);
-        let kind = search.kind(bag_or_full);
-        let mut request = crate::game_analysis::search_request(
-            &settings,
-            &search,
-            crate::game_analysis::TurnSearchOf {
-                kind,
-                bag: bag_or_full,
-                inferable: record.infers_before(at),
-                rack: Some(rack.clone()),
-                played: None,
-                adjustments: Vec::new(),
-                seed: crate::platform::random_seed() as u64,
+        let kind = match bag_or_full {
+            0 => AnalysisKind::Endgame,
+            1..=CHOOSER_PEG_MAX_BAG => AnalysisKind::Peg,
+            _ => AnalysisKind::Sim,
+        };
+        // An endgame with no time limit is solved to the end, which the
+        // chooser does well within a day.
+        let seconds = match search.seconds(kind, bag_or_full) {
+            0 => UNLIMITED_SEARCH_SECONDS,
+            seconds => seconds,
+        };
+        let now = crate::platform::now_ms();
+        let clock = session.clock.map(|clock| {
+            let total = f64::from(clock.minutes) * 60.0;
+            let left = clock.remaining(session.computer(), session.computer(), now);
+            ChooseClock {
+                used: (total - left).max(0.0).round() as u64,
+                total: total as u64,
+            }
+        });
+        // A sim's inference: nothing to infer before the human's first move,
+        // after their bingo, or from a phony taken off.
+        let events = record.events();
+        let withdrawn = events.len() >= 2
+            && crate::bonus::phony_withdrawal(&events, events.len() - 2).is_some();
+        let infers = kind == AnalysisKind::Sim
+            && settings.sim_infer
+            && record.infers_before(at)
+            && !withdrawn;
+        let request = AnalysisRequest::Choose(ChooseParams {
+            seconds: if clock.is_some() { 0 } else { seconds },
+            clock,
+            rack: Some(rack.clone()),
+            inference: Some(infers),
+            // A sim's settings, RLAMC late in the game as the search says.
+            options: {
+                let mut sim_settings = settings.clone();
+                sim_settings.sim_rlamc = search.rlamc_at(bag_or_full);
+                sim_settings.engine_options(AnalysisKind::Sim)
             },
-        );
-        // It needs only its best move. A sim's time limit counts the
-        // inference before it only as the setting says (Settings ▸ Sim).
-        match &mut request {
-            AnalysisRequest::Endgame(params) => params.lines = 1,
-            AnalysisRequest::Peg(params) => params.outcomes = Some(false),
-            AnalysisRequest::Sim(params) => params.heat_map = false,
-            _ => {}
-        }
-        let limit_after_inference = matches!(&request, AnalysisRequest::Sim(params) if !params.time_limit_includes_inference);
+        });
+        let limit_after_inference = false;
         self.thinking.set(true);
         self.magpie_thinking.set(Some(Thinking {
             kind,
             started_ms: crate::platform::now_ms(),
             elapsed: 0.0,
-            budget: search.seconds(kind, bag_or_full),
+            budget: if clock.is_some() { 0 } else { seconds },
             bag,
-            plays: settings.plays_for(bag),
-            plies: settings.plies,
-            // As the request says: nothing to infer before the human's
-            // first move, or after their bingo.
-            infers: matches!(&request, AnalysisRequest::Sim(params) if params.inference == Some(true)),
+            infers,
+            on_clock: clock.is_some(),
             rlamc: kind == AnalysisKind::Sim && search.rlamc_at(bag_or_full),
             iterations: 0,
             limit_after_inference,
@@ -485,16 +839,8 @@ impl AppState {
                     AnalysisEvent::Stopped(Some(result)) => Some(&result.snapshot),
                     _ => None,
                 };
-                if let Some(snapshot) = snapshot {
-                    best = snapshot
-                        .plays
-                        .first()
-                        .map(|play| play.mv.ucgi.clone())
-                        .or_else(|| {
-                            let line = snapshot.endgame.as_ref()?.lines.first()?;
-                            Some(line.moves.first()?.mv.ucgi.clone())
-                        })
-                        .or_else(|| Some(snapshot.peg.as_ref()?.plays.first()?.mv.ucgi.clone()));
+                if let Some(chosen) = snapshot.and_then(|snapshot| snapshot.chosen.as_ref()) {
+                    best = Some(chosen.mv.ucgi.clone());
                 }
                 if event.is_final() {
                     break;
@@ -523,10 +869,12 @@ impl AppState {
                 self.magpie_search.set(None);
             }
             // The human may have left the game while MAGPIE thought.
-            let still_this_game =
-                self.session() == Some(session) && self.record.read().as_ref() == Some(&record);
+            let still_this_game = self.session().is_some_and(|now| now.same_game(&session))
+                && self.record.read().as_ref() == Some(&record);
             match best {
-                Some(mv) if still_this_game => self.live_move(session.computer(), mv),
+                Some(mv) if still_this_game => {
+                    self.live_move(session.computer(), mv, false, crate::platform::now_ms())
+                }
                 Some(_) => {}
                 None => self.report("MAGPIE couldn't find a move."),
             }
@@ -545,5 +893,43 @@ mod tests {
         assert_eq!(private_exchange("-"), None);
         assert_eq!(private_exchange("--"), None);
         assert_eq!(private_exchange("8D RETAINS"), None);
+    }
+
+    #[test]
+    fn a_clock_shows_the_seconds_begun_and_overtime_used() {
+        assert_eq!(clock_text(1500.0), "25:00");
+        assert_eq!(clock_text(1499.3), "24:59");
+        assert_eq!(clock_text(0.0), "0:00");
+        assert_eq!(clock_text(-0.3), "\u{2212}0:01");
+        assert_eq!(clock_text(-61.0), "\u{2212}1:01");
+    }
+
+    #[test]
+    fn overtime_costs_its_penalty_for_each_minute_begun_and_ends_the_game_at_the_most() {
+        let mut clock = GameClock::new(25, 10, 10);
+        assert_eq!(clock.penalty_for(12.0), 0);
+        assert_eq!(clock.penalty_for(-0.5), 10);
+        assert_eq!(clock.penalty_for(-60.0), 10);
+        assert_eq!(clock.penalty_for(-60.5), 20);
+        assert!(!clock.out_of_time(-599.0));
+        assert!(clock.out_of_time(-600.0));
+        // The clock to move runs; the other's stands.
+        clock.since_ms = Some(1_000.0);
+        assert_eq!(clock.remaining(0, 0, 61_000.0), 1440.0);
+        assert_eq!(clock.remaining(1, 0, 61_000.0), 1500.0);
+        clock.end_turn(0, 61_000.0);
+        assert_eq!(clock.used, [60.0, 0.0]);
+        assert_eq!(clock.remaining(0, 1, 121_000.0), 1440.0);
+        assert_eq!(clock.remaining(1, 1, 121_000.0), 1440.0);
+    }
+
+    #[test]
+    fn time_penalties_go_at_the_end_with_the_players_totals_less_them() {
+        let gcg = "#player1 ann Ann\n#player2 bob Bob\n>ann: AEINRST 8D RETAINS +66 66\n>bob: DEIOSTU 9C DUO +20 20\n";
+        assert_eq!(with_time_penalties(gcg, [0, 0]), gcg);
+        assert_eq!(
+            with_time_penalties(gcg, [30, 10]),
+            format!("{gcg}>ann:  (time) -30 36\n>bob:  (time) -10 10\n")
+        );
     }
 }

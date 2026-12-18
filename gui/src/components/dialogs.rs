@@ -735,6 +735,25 @@ fn NewGameDialog() -> Element {
                     }
                 }
                 p { class: "muted small field-note", "{magpie_search_note(&current)}" }
+                label {
+                    "Clocks"
+                    select {
+                        onchange: move |event| settings.write().magpie_clock = event.value() == "on",
+                        option { value: "off", selected: !current.magpie_clock, "Untimed" }
+                        option { value: "on", selected: current.magpie_clock, "{current.magpie_clock_minutes} minutes a side" }
+                    }
+                }
+                if current.magpie_clock {
+                    p { class: "muted small field-note", "{magpie_clock_note(&current)}" }
+                }
+                label { class: "check-row",
+                    input {
+                        r#type: "checkbox",
+                        checked: current.magpie_hidden_phonies,
+                        onchange: move |event| settings.write().magpie_hidden_phonies = event.checked(),
+                    }
+                    span { "Don't mark my phonies: MAGPIE decides whether to challenge" }
+                }
             } else {
                 label {
                     "First player"
@@ -765,6 +784,18 @@ fn NewGameDialog() -> Element {
     }
 }
 
+/// The clocks' rules, in a line under their choice.
+fn magpie_clock_note(settings: &crate::state::Settings) -> String {
+    let plural = |count: u32| if count == 1 { "" } else { "s" };
+    let penalty = settings.magpie_overtime_penalty;
+    let over = settings.magpie_max_overtime;
+    format!(
+        "{penalty} point{} off for each minute, or part of one, over; {over} minute{} over loses the game. Change these in Settings ▸ Analysis.",
+        plural(penalty),
+        plural(over)
+    )
+}
+
 /// What MAGPIE's search takes, in a line under its choice.
 fn magpie_search_note(settings: &crate::state::Settings) -> String {
     let search = settings.magpie_turn_search();
@@ -783,13 +814,18 @@ fn magpie_search_note(settings: &crate::state::Settings) -> String {
             format!(", with RLAMC in {} s", search.rlamc_seconds)
         }
     };
-    let peg = match search.peg_max_bag.min(crate::game_analysis::PEG_MAX_BAG) {
-        0 => String::new(),
-        most => format!(
-            "the pre-endgame with up to {most} in the bag in {} s, ",
-            search.peg_seconds.max(1)
-        ),
-    };
+    let peg = format!(
+        "the pre-endgame with up to {} in the bag in {} s, ",
+        crate::play::CHOOSER_PEG_MAX_BAG,
+        search.peg_seconds.max(1)
+    );
+    if settings.magpie_clock {
+        return format!(
+            "On clocks MAGPIE budgets each move's time from its own clock: it sims{}, and solves the pre-endgame with up to {} in the bag and the endgame.",
+            if rlamc.is_empty() { "" } else { ", with RLAMC late in the game" },
+            crate::play::CHOOSER_PEG_MAX_BAG
+        );
+    }
     format!(
         "It sims for {} s a move{rlamc}, and solves {peg}{endgame}. Change these in Settings ▸ Analysis.",
         search.sim_seconds.max(1)

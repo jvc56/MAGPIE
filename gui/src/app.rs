@@ -99,6 +99,12 @@ pub fn App() -> Element {
         "upper"
     };
     let blank_mark = settings.blank_mark.attribute();
+    // Letter scores on the tiles, or none (Settings ▸ Appearance).
+    let tile_values = if settings.tile_values {
+        ""
+    } else {
+        "no-tile-values"
+    };
     // A Summary tab shown covers the panels (components/summary.rs).
     let summary_class = if crate::components::summary::shown_run(&state).is_some() {
         "summary-shown"
@@ -117,7 +123,7 @@ pub fn App() -> Element {
         document::Stylesheet { href: MAIN_CSS }
         Fonts {}
         div {
-            class: "app tiles-{tile_style} blanks-{blanks} blank-mark-{blank_mark} {summary_class}",
+            class: "app tiles-{tile_style} blanks-{blanks} blank-mark-{blank_mark} {tile_values} {summary_class}",
             style: "--column-gap: {column_gap}px; --report-width: {report_width}px; --tile-text-scale: {tile_scale}; --rack-scale: {rack_scale}; --rack-grow: {rack_grow}; --blank-mark-scale: {blank_mark_scale};",
             TopBar {}
             crate::update::UpdateBanner {}

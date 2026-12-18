@@ -402,8 +402,14 @@ impl Engine {
                 mv,
                 rule,
                 seed,
+                unchallenged,
             } => {
-                self.live("liveMove", game, mv, *player, *seed, *rule, true)
+                let action = if *unchallenged {
+                    "liveMoveUnchallenged"
+                } else {
+                    "liveMove"
+                };
+                self.live(action, game, mv, *player, *seed, *rule, true)
                     .await
             }
             GameAction::LiveChallenge { player, rule } => {
@@ -863,6 +869,9 @@ impl Engine {
                 resume: false,
                 spread: false,
                 scores,
+                announced: None,
+                clock_used: None,
+                clock_total: None,
                 options: params.options.clone(),
             },
             AnalysisRequest::Endgame(params) => Request::Analyze {
@@ -889,6 +898,9 @@ impl Engine {
                 resume: false,
                 spread: false,
                 scores,
+                announced: None,
+                clock_used: None,
+                clock_total: None,
                 options: params.options.clone(),
             },
             AnalysisRequest::Infer(params) => Request::Analyze {
@@ -915,6 +927,9 @@ impl Engine {
                 resume: false,
                 spread: false,
                 scores: None,
+                announced: None,
+                clock_used: None,
+                clock_total: None,
                 options: params.options.clone(),
             },
             AnalysisRequest::Peg(params) => Request::Analyze {
@@ -941,6 +956,67 @@ impl Engine {
                 resume: params.resume,
                 spread: params.spread,
                 scores,
+                announced: None,
+                clock_used: None,
+                clock_total: None,
+                options: params.options.clone(),
+            },
+            AnalysisRequest::Choose(params) => Request::Analyze {
+                kind: "choose".into(),
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: at,
+                rack: params.rack.clone().unwrap_or_default(),
+                plies: 2,
+                num_plays: 1,
+                lines: 1,
+                iterations: 0,
+                seconds: params.seconds,
+                seed: 0,
+                inference: params.inference,
+                time_limit_includes_inference: false,
+                heat_map: false,
+                played: None,
+                opponent_rack: None,
+                moves: Vec::new(),
+                keep: Vec::new(),
+                adjustments: Vec::new(),
+                outcomes: None,
+                resume: false,
+                spread: false,
+                scores,
+                announced: None,
+                clock_used: params.clock.map(|clock| clock.used),
+                clock_total: params.clock.map(|clock| clock.total),
+                options: params.options.clone(),
+            },
+            AnalysisRequest::Challenge(params) => Request::Analyze {
+                kind: "challenge".into(),
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: at,
+                rack: params.rack.clone().unwrap_or_default(),
+                plies: 2,
+                num_plays: 1,
+                lines: 1,
+                iterations: 0,
+                seconds: params.seconds,
+                seed: 0,
+                inference: Some(false),
+                time_limit_includes_inference: false,
+                heat_map: false,
+                played: None,
+                opponent_rack: None,
+                moves: Vec::new(),
+                keep: Vec::new(),
+                adjustments: Vec::new(),
+                outcomes: None,
+                resume: false,
+                spread: false,
+                scores,
+                announced: Some(params.mv.clone()),
+                clock_used: None,
+                clock_total: None,
                 options: params.options.clone(),
             },
         };

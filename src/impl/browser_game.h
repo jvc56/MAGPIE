@@ -11,6 +11,9 @@ typedef enum {
   BROWSER_GAME_DEAL,
   BROWSER_GAME_LIVE_MOVE,
   BROWSER_GAME_LIVE_CHALLENGE,
+  // A live move whose phony stays on the board: the opponent chose not to
+  // challenge it. A valid move plays as BROWSER_GAME_LIVE_MOVE.
+  BROWSER_GAME_LIVE_MOVE_UNCHALLENGED,
 } BrowserGameAction;
 
 typedef enum {

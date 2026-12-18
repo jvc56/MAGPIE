@@ -159,12 +159,56 @@ pub fn NoteBox() -> Element {
 /// but not in its GCG.
 #[component]
 fn ScratchPad() -> Element {
-    let mut scratch = use_context::<AppState>().scratch;
+    let state = use_context::<AppState>();
+    let mut scratch = state.scratch;
+    // The + adds the play on the board, with its score when known: the
+    // one put down, or the one selected in a list. With none, the rack.
+    let typed = state.move_text.read().trim().to_string();
+    let selected = state.selected_choice().map(|choice| choice.mv);
+    let (play, score) = if !typed.is_empty() {
+        (typed.clone(), state.known_score(&typed))
+    } else if let Some(mv) = &selected {
+        (mv.text.clone(), Some(mv.score))
+    } else {
+        (String::new(), None)
+    };
+    let entry = if play.is_empty() {
+        state.rack.read().trim().to_string()
+    } else {
+        match score {
+            Some(score) => format!("{play} {score}"),
+            None => play.clone(),
+        }
+    };
+    let add_title = if play.is_empty() {
+        "Add your rack to the scratch pad"
+    } else {
+        "Add the play on the board to the scratch pad"
+    };
     rsx! {
         div { class: "note-box",
-            label { r#for: "scratch-pad", class: "note-label",
-                span { class: "strong", "Scratch pad" }
-                span { class: "muted", " for this game" }
+            div { class: "note-label scratch-head",
+                label { r#for: "scratch-pad",
+                    span { class: "strong", "Scratch pad" }
+                    span { class: "muted", " for this game" }
+                }
+                button {
+                    r#type: "button",
+                    class: "scratch-add",
+                    title: "{add_title}",
+                    "aria-label": "{add_title}",
+                    disabled: entry.is_empty(),
+                    onclick: move |_| {
+                        let mut text = scratch.peek().clone();
+                        if !text.is_empty() && !text.ends_with('\n') {
+                            text.push('\n');
+                        }
+                        text.push_str(&entry);
+                        text.push('\n');
+                        scratch.set(text);
+                    },
+                    "+"
+                }
             }
             textarea {
                 id: "scratch-pad",

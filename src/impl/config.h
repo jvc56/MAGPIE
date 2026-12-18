@@ -289,6 +289,14 @@ EndgameResults *config_get_endgame_results(const Config *config);
 char *config_get_peg_outcomes(Config *config, const char *move);
 
 const PegResult *config_get_peg_result(const Config *config);
+// The play the last choose command chose, or NULL when it chose none.
+const Move *config_get_chosen_move(const Config *config);
+// The seconds the last choose command gave its search.
+double config_get_chosen_move_seconds(const Config *config);
+// Whether the last challengedecide command's play was a phony, and in
+// *should_challenge whether it is challenged off.
+bool config_get_challenge_decision(const Config *config,
+                                   bool *should_challenge);
 // Copies the pre-endgame solve's live ranking into *snapshot. Safe while the
 // peg command runs on another thread. Returns false before any solve began.
 bool config_read_peg_poll(Config *config, PegPollSnapshot *snapshot);

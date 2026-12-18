@@ -1798,6 +1798,22 @@ body.dock-moving * {
   gap: 8px;
 }
 
+/* Search across every section (components/settings.rs): the results, each
+   section's under its name, with what doesn't match hidden. */
+.settings-search {
+  flex: 0 1 260px;
+  min-width: 120px;
+  margin: 0 16px;
+}
+
+.settings-results [hidden] {
+  display: none !important;
+}
+
+.settings-results .settings-group + .settings-group {
+  margin-top: 18px;
+}
+
 /* A label that opens a file chooser, drawn as the buttons beside it. */
 .button-like {
   display: inline-flex;
@@ -2665,6 +2681,15 @@ tbody tr.played td:first-child {
   font-size: 12px;
 }
 
+/* A check box in a dialog's form: the box, then its words. */
+.dialog-form label.check-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+
 
 /* The rack, Start, Back, Shuffle and Return tiles left of it and Type the
    rack, Random rack, Forward and End right; in a narrow room, Start, Back,
@@ -3068,6 +3093,11 @@ tbody tr.played td:first-child {
   background-color: color-mix(in srgb, var(--tile-last) 74%, var(--blank-mark));
 }
 
+/* Settings ▸ Appearance ▸ Letter scores on the tiles, off. */
+.app.no-tile-values :is(.square, .rack-tile, .drag-tile) .value {
+  display: none;
+}
+
 .square .value,
 .rack-tile .value {
   position: absolute;
@@ -3349,6 +3379,26 @@ input.player-name {
   font-weight: 700;
   color: var(--edited-text);
   background: var(--edited);
+}
+
+/* A game against MAGPIE on clocks: each player's time left under their
+   score, the running one stronger, overtime in red. */
+.scores .score-clock {
+  margin-top: 2px;
+  font-size: calc(14px * var(--scores-text-scale, 1));
+  line-height: 1.3;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.scores .score-clock.running {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.scores .score-clock.overtime {
+  color: var(--danger);
+  font-weight: 600;
 }
 
 .scores .score-was {
@@ -5085,6 +5135,27 @@ button.danger {
   flex-wrap: wrap;
   gap: 0 10px;
 }
+/* The scratch pad's head: its name, and + to add the rack or the play on
+   the board (notes.rs). */
+.scratch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scratch-add {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+}
+
 .link-button {
   border: none;
   background: none;

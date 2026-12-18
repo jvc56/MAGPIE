@@ -258,6 +258,12 @@ pub fn Board() -> Element {
             })
             .collect()
     };
+    // Settings ▸ Appearance can leave the bubbles out.
+    let badges = if state.settings.read().score_badges {
+        badges
+    } else {
+        Vec::new()
+    };
     let badge_at = |row: usize, col: usize| {
         badges
             .iter()

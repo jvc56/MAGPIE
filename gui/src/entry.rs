@@ -922,6 +922,8 @@ mod tests {
             state.play.set(Some(PlaySession {
                 human: 0,
                 rule: ChallengeRule::Double,
+                hidden_phonies: true,
+                clock: None,
             }));
             state.edit_rack("UGRAUPE");
             assert_eq!(*state.rack.peek(), "AEGPRRX");

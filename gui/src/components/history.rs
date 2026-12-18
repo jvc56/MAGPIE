@@ -595,12 +595,14 @@ mod tests {
 }
 
 /// The bubble on a move with a note; pointing at it, or focusing it, shows
-/// the note.
+/// the note. Its empty title keeps the move's own (its rack) from showing
+/// over the note.
 #[component]
 fn NoteMark(seat: usize, who: String, description: String, note: String) -> Element {
     rsx! {
         span {
             class: "note-mark owner-{seat}",
+            title: "",
             tabindex: "0",
             "aria-label": "Note: {note}",
             onclick: move |event| event.stop_propagation(),

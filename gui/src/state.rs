@@ -420,6 +420,8 @@ pub fn meter_limits(request: &AnalysisRequest) -> (u64, u64) {
         AnalysisRequest::Endgame(params) => (params.seconds, 0),
         AnalysisRequest::Peg(params) => (params.seconds, 0),
         AnalysisRequest::Infer(_) => (0, 0),
+        AnalysisRequest::Choose(params) => (params.seconds, 0),
+        AnalysisRequest::Challenge(params) => (params.seconds, 0),
     }
 }
 
@@ -539,6 +541,20 @@ pub struct Settings {
     /// challenge rule.
     pub against_magpie: bool,
     pub seat: crate::play::Seat,
+    /// Whether, in a game against MAGPIE, nothing says a play of the
+    /// user's is a phony before MAGPIE has had its say: MAGPIE challenges
+    /// one off only when that is worth more to it than letting it stand.
+    /// Off, MAGPIE challenges every phony. Not under the void rule, which
+    /// refuses phonies.
+    pub magpie_hidden_phonies: bool,
+    /// Whether a game against MAGPIE is played on clocks: each player has
+    /// `magpie_clock_minutes`, then loses `magpie_overtime_penalty` points
+    /// for each minute or part of one over, and loses the game
+    /// `magpie_max_overtime` minutes over.
+    pub magpie_clock: bool,
+    pub magpie_clock_minutes: u32,
+    pub magpie_overtime_penalty: u32,
+    pub magpie_max_overtime: u32,
     /// The challenge rule, when one was picked; until then each lexicon's
     /// own (`default_challenge_rule`).
     pub challenge_rule: ChallengeRule,
@@ -603,6 +619,15 @@ pub struct Settings {
     /// with numbers, rather than the rows with numbers and the columns with
     /// letters. Only the labels: moves keep their usual coordinates.
     pub letter_rows: bool,
+    /// Whether a play put down or picked shows its score in a bubble on
+    /// the board.
+    pub score_badges: bool,
+    /// Whether the tiles, on the board and the rack, show their letters'
+    /// scores beside them.
+    pub tile_values: bool,
+    /// Whether the unseen tiles are hidden, their totals left: to track
+    /// them yourself. The panel's Show shows them for a while.
+    pub hide_unseen: bool,
     /// How a played tile shows who played it.
     pub tile_owner: TileOwner,
     /// Whether the engine loads a lexicon's rack info table (D13, desktop):
@@ -1260,6 +1285,11 @@ impl Default for Settings {
             peg_ignore_spread: true,
             pause_when_hidden: None,
             against_magpie: false,
+            magpie_hidden_phonies: true,
+            magpie_clock: false,
+            magpie_clock_minutes: 25,
+            magpie_overtime_penalty: 10,
+            magpie_max_overtime: 10,
             seat: crate::play::Seat::First,
             challenge_rule: ChallengeRule::Single,
             challenge_rule_chosen: false,
@@ -1285,6 +1315,9 @@ impl Default for Settings {
             premium_labels: true,
             premium_style: crate::appearance::PremiumStyle::default(),
             letter_rows: false,
+            score_badges: true,
+            tile_values: true,
+            hide_unseen: false,
             tile_owner: TileOwner::None,
             rack_info_table: false,
             opening_book: true,
@@ -3572,9 +3605,14 @@ impl AppState {
                 words: typed.phonies,
                 listing: Some(listing),
             };
-            // Against MAGPIE, which challenges every phony, it comes off.
-            if self.session().is_some() {
-                self.decide_phony(phony, true);
+            // Against MAGPIE, which challenges every phony, it comes off; one
+            // MAGPIE decides about lists as any play, unmarked.
+            if let Some(session) = self.session() {
+                if session.hidden_phonies {
+                    self.list_move(typed.mv, rank, false, &text);
+                } else {
+                    self.decide_phony(phony, true);
+                }
                 return;
             }
             // Asked once: listed again, it is as it was told.

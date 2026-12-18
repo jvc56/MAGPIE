@@ -554,16 +554,99 @@ fn CheckSetting(
     }
 }
 
+/// Hides the settings that don't match a search, in the results of every
+/// section: a row matches when each word searched is in its text (its
+/// label, choices and help), its subheading's or its section's name. A
+/// subheading or section with nothing matching hides too.
+const FILTER_SETTINGS_JS: &str = r#"
+requestAnimationFrame(() => {
+  const pane = document.querySelector(".settings-results");
+  if (!pane) return;
+  const words = QUERY.split(/\s+/).filter(Boolean);
+  const matches = (text) => words.every((word) => text.includes(word));
+  const textOf = (element) => [element, ...element.querySelectorAll("[title]")]
+    .map((node) => node.getAttribute("title") || "")
+    .concat(element.textContent)
+    .join(" ")
+    .toLowerCase();
+  let any = false;
+  for (const group of pane.querySelectorAll(".settings-group")) {
+    const sectionHit = matches(group.querySelector("h3").textContent.toLowerCase());
+    let subhead = null, subHit = false, subShown = false, shown = 0;
+    const closeSubhead = () => { if (subhead) subhead.hidden = !subShown; };
+    for (const child of group.querySelector(".settings-grid").children) {
+      if (child.matches("h4.settings-subhead")) {
+        closeSubhead();
+        subhead = child;
+        subHit = matches(child.textContent.toLowerCase());
+        subShown = false;
+        continue;
+      }
+      const hit = sectionHit || subHit || matches(textOf(child));
+      child.hidden = !hit;
+      if (hit) { shown += 1; subShown = true; }
+    }
+    closeSubhead();
+    group.hidden = shown === 0;
+    any = any || shown > 0;
+  }
+  const empty = pane.querySelector(".settings-empty");
+  if (empty) empty.hidden = any;
+});
+"#;
+
+/// Empties the settings' search, and its box.
+fn clear_settings_search(mut query: Signal<String>) {
+    query.set(String::new());
+    document::eval(
+        "const box = document.querySelector('.settings-search'); if (box) { box.value = ''; }",
+    );
+}
+
 /// The Settings window: its sections down the left, and the settings of
-/// the one chosen beside them.
+/// the one chosen beside them; or, searching, the settings of every
+/// section that match.
 #[component]
 pub fn SettingsDialog(section: SettingsSection) -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
+    let mut query = use_signal(String::new);
+    let searched = query.read().trim().to_lowercase();
+    let searching = !searched.is_empty();
+    // Filters the results after each redraw: the search changed, or a
+    // setting did, which can show rows of its own.
+    use_effect(move || {
+        let searched = query.read().trim().to_lowercase();
+        let _ = state.settings.read();
+        if !searched.is_empty() {
+            let quoted = serde_json::to_string(&searched).unwrap_or_default();
+            document::eval(&FILTER_SETTINGS_JS.replace("QUERY", &quoted));
+        }
+    });
+    let sections: Vec<SettingsSection> = SettingsSection::ALL
+        .into_iter()
+        .filter(|shown| *shown != SettingsSection::Annotation || crate::platform::ANNOTATION)
+        .collect();
     rsx! {
         div { class: "settings-window",
             div { class: "settings-head",
                 h2 { "Settings" }
+                input {
+                    class: "settings-search",
+                    r#type: "search",
+                    placeholder: "Search settings",
+                    "aria-label": "Search settings",
+                    // The box keeps what is typed: set from the search, it
+                    // could lose a letter typed while the results redraw.
+                    oninput: move |event| query.set(event.value()),
+                    // Typing here isn't a shortcut.
+                    onkeydown: move |event| {
+                        if event.key() == Key::Escape && !query.read().is_empty() {
+                            clear_settings_search(query);
+                        }
+                        event.stop_propagation();
+                    },
+                }
                 div { class: "settings-head-actions",
                     // A file Export saved, chosen to take its settings.
                     label {
@@ -597,26 +680,38 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
             }
             div { class: "settings-body",
                 nav { class: "settings-nav", "aria-label": "Settings sections",
-                    for shown in SettingsSection::ALL
-                        .into_iter()
-                        .filter(|shown| *shown != SettingsSection::Annotation || crate::platform::ANNOTATION)
-                    {
+                    for shown in sections.iter().copied() {
                         button {
                             key: "{shown:?}",
                             r#type: "button",
-                            class: if shown == section { "settings-nav-item current" } else { "settings-nav-item" },
-                            "aria-current": if shown == section { "page" } else { "false" },
-                            onclick: move |_| dialog.set(Some(Dialog::Settings(shown))),
+                            class: if shown == section && !searching { "settings-nav-item current" } else { "settings-nav-item" },
+                            "aria-current": if shown == section && !searching { "page" } else { "false" },
+                            onclick: move |_| {
+                                clear_settings_search(query);
+                                dialog.set(Some(Dialog::Settings(shown)));
+                            },
                             "{shown.name()}"
                         }
                     }
                 }
-                section { class: "settings-pane", "aria-label": "{section.name()}",
-                    h3 { "{section.name()}" }
-                    if !section.about().is_empty() {
-                        p { class: "muted small", "{section.about()}" }
+                if searching {
+                    section { class: "settings-pane settings-results", "aria-label": "Settings matching {searched}",
+                        for shown in sections.iter().copied() {
+                            div { key: "{shown:?}", class: "settings-group",
+                                h3 { "{shown.name()}" }
+                                div { class: "settings-grid", {section_settings(state, shown)} }
+                            }
+                        }
+                        p { class: "muted settings-empty", hidden: true, "No settings match." }
                     }
-                    div { class: "settings-grid", {section_settings(state, section)} }
+                } else {
+                    section { class: "settings-pane", "aria-label": "{section.name()}",
+                        h3 { "{section.name()}" }
+                        if !section.about().is_empty() {
+                            p { class: "muted small", "{section.about()}" }
+                        }
+                        div { class: "settings-grid", {section_settings(state, section)} }
+                    }
                 }
             }
         }
@@ -818,6 +913,12 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             checked: current.letter_rows,
             onchange: move |checked| settings.write().letter_rows = checked,
         }
+        CheckSetting {
+            label: "Show a play's score on the board",
+            title: "A bubble with the score of the play put down, or picked in a list, on its first tile",
+            checked: current.score_badges,
+            onchange: move |checked| settings.write().score_badges = checked,
+        }
         label { class: "setting-row",
             span { class: "setting-label", title: "How empty premium squares look: filled with their bonuses' colors, or plain, as the other squares, always or only while the heat map shows (then without their labels too)", "Premium squares:" }
             select {
@@ -864,6 +965,12 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                     span { class: "letter", "{letter}" }
                 }
             }
+        }
+        CheckSetting {
+            label: "Letter scores on the tiles",
+            title: "Each tile's letter score, small in its corner, on the board and the rack",
+            checked: current.tile_values,
+            onchange: move |checked| settings.write().tile_values = checked,
         }
         {color_rows(settings, current, &ColorSlot::TILES)}
         {percent_select(
@@ -977,6 +1084,12 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                     }
                 }
             }
+        }
+        CheckSetting {
+            label: "Hide the unseen tiles",
+            title: "Leave out the unseen tiles, to track them yourself: their panel says only how many are unseen and in the bag, and its Show shows them until you go to another turn",
+            checked: current.hide_unseen,
+            onchange: move |checked| settings.write().hide_unseen = checked,
         }
         label { class: "setting-row",
             span { class: "setting-label", "Unseen tiles show as:" }
@@ -1472,7 +1585,53 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             onchange: move |on| settings.write().win_graph_report = on,
         }
         h4 { class: "settings-subhead", "Playing against MAGPIE" }
+        CheckSetting {
+            label: "Don't mark my phonies: MAGPIE decides whether to challenge",
+            title: "Nothing says a play of yours is a phony before MAGPIE has had its say, and MAGPIE challenges one off only when that is worth more to it than letting it stand, as its play chooser judges; off, MAGPIE challenges every phony. The void rule refuses phonies either way",
+            checked: current.magpie_hidden_phonies,
+            onchange: move |checked| settings.write().magpie_hidden_phonies = checked,
+        }
+        {magpie_clock_settings(settings, current)}
         {magpie_search_settings(settings, current)}
+    }
+}
+
+/// Whether games against MAGPIE are on clocks, and their time and
+/// overtime rules.
+fn magpie_clock_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    rsx! {
+        CheckSetting {
+            label: "Play on clocks",
+            title: "Each player has a clock that runs on their turns; MAGPIE budgets its time from its own. Off, games are untimed and MAGPIE takes the time its search settings give",
+            checked: current.magpie_clock,
+            onchange: move |checked| settings.write().magpie_clock = checked,
+        }
+        if current.magpie_clock {
+            NumberSetting {
+                label: "Minutes a side",
+                title: "Each player's time on the clock for the game",
+                value: current.magpie_clock_minutes as f64,
+                min: 1.0,
+                max: 600.0,
+                onchange: move |minutes: f64| settings.write().magpie_clock_minutes = minutes as u32,
+            }
+            NumberSetting {
+                label: "Points off a minute over",
+                title: "At the end of the game, a player over their time on the clock loses this many points for each minute, or part of one, over",
+                value: current.magpie_overtime_penalty as f64,
+                min: 0.0,
+                max: 1000.0,
+                onchange: move |points: f64| settings.write().magpie_overtime_penalty = points as u32,
+            }
+            NumberSetting {
+                label: "Minutes over that lose the game",
+                title: "A player this many minutes over their time on the clock loses the game there",
+                value: current.magpie_max_overtime as f64,
+                min: 1.0,
+                max: 600.0,
+                onchange: move |minutes: f64| settings.write().magpie_max_overtime = minutes as u32,
+            }
+        }
     }
 }
 
@@ -1539,22 +1698,12 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
                 }
             }
             NumberSetting {
-                label: "MAGPIE solves pre-endgames up to (tiles in the bag)",
-                title: "Bigger bags are simulated; 0 simulates every pre-endgame",
-                value: own.peg_max_bag as f64,
-                min: 0.0,
-                max: crate::game_analysis::PEG_MAX_BAG as f64,
-                onchange: move |tiles: f64| settings.write().magpie_search.peg_max_bag = tiles as u32,
-            }
-            if own.peg_max_bag > 0 {
-                NumberSetting {
-                    label: "MAGPIE's seconds a pre-endgame",
-                    title: "MAGPIE's time to solve a pre-endgame",
-                    value: own.peg_seconds as f64,
-                    min: 1.0,
-                    max: 86400.0,
-                    onchange: move |seconds: f64| settings.write().magpie_search.peg_seconds = seconds as u64,
-                }
+                label: "MAGPIE's seconds a pre-endgame",
+                title: "MAGPIE's time to solve a pre-endgame, which it does with 4 tiles or fewer in the bag",
+                value: own.peg_seconds as f64,
+                min: 1.0,
+                max: 86400.0,
+                onchange: move |seconds: f64| settings.write().magpie_search.peg_seconds = seconds as u64,
             }
             NumberSetting {
                 label: "MAGPIE's seconds an endgame",

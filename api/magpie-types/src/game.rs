@@ -418,13 +418,16 @@ pub enum GameAction {
     Deal { first: usize, seed: u32 },
     /// Plays `mv` (UCGI, as `Move::ucgi`) for `player` in a live game,
     /// drawing from the bag. Under any rule but `Void` a phony is played
-    /// and then taken off by challenge; under `Void` it is refused.
+    /// and then taken off by challenge, unless `unchallenged`, when the
+    /// opponent lets it stand; under `Void` it is refused.
     LiveMove {
         player: usize,
         #[serde(rename = "move")]
         mv: String,
         rule: ChallengeRule,
         seed: u32,
+        #[serde(default)]
+        unchallenged: bool,
     },
     /// `player` challenges the other player's last play in a live game.
     LiveChallenge { player: usize, rule: ChallengeRule },

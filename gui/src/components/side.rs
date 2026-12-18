@@ -2,6 +2,9 @@ use crate::appearance::UnseenView;
 use crate::score_edit::{parse_score, score_change};
 use crate::state::AppState;
 use dioxus::prelude::*;
+
+/// How often the score cards' clocks are redrawn, in milliseconds.
+const CLOCK_TICK_MS: u64 = 250;
 use magpie_client::types::{display_letter, split_letters};
 
 /// Each player's name in their color, with their score under it; the
@@ -9,10 +12,25 @@ use magpie_client::types::{display_letter, split_letters};
 /// outline. Clicking a name edits it, and clicking a score sets it to
 /// another for a what-if (score_edit.rs): an edited score has a badge with
 /// how far it is from the game's, and the game's under it with ↺ to put it
-/// back.
+/// back. In a game against MAGPIE on clocks, each player's time left is
+/// under their score, the one to move's running, and in red once in
+/// overtime.
 #[component]
 pub fn ScoresPanel() -> Element {
     let state = use_context::<AppState>();
+    // The clocks' time, moved on while a game on clocks goes on.
+    let mut now_ms = use_signal(crate::platform::now_ms);
+    use_future(move || async move {
+        loop {
+            crate::platform::sleep_ms(CLOCK_TICK_MS).await;
+            if state
+                .session()
+                .is_some_and(|session| session.clock.is_some())
+            {
+                now_ms.set(crate::platform::now_ms());
+            }
+        }
+    });
     let record = state.record.read().clone();
     let position = state.position();
     let (Some(record), Some(position)) = (record, position) else {
@@ -29,6 +47,22 @@ pub fn ScoresPanel() -> Element {
     let edits = [state.score_edit(0), state.score_edit(1)];
     let shown = [0, 1].map(|player| edits[player].unwrap_or(position.scores[player]));
     let spread = shown[0] - shown[1];
+    // The clock runs for the player to move at the end of the game.
+    let clocks = state
+        .session()
+        .and_then(|session| session.clock)
+        .map(|clock| {
+            let on_turn = record
+                .position(record.event_count())
+                .map_or(2, |position| position.on_turn);
+            let now = *now_ms.read();
+            [0, 1].map(|player| {
+                (
+                    clock.remaining(player, on_turn, now),
+                    player == on_turn && clock.since_ms.is_some(),
+                )
+            })
+        });
     rsx! {
         div { class: "scores",
             button {
@@ -49,6 +83,7 @@ pub fn ScoresPanel() -> Element {
                     edited: edits[player],
                     can_edit,
                     to_move: position.on_turn == player && !over,
+                    clock: clocks.map(|clocks| clocks[player]),
                     result: if !over {
                         None
                     } else if spread == 0 {
@@ -83,6 +118,9 @@ fn ScoreCard(
     can_edit: bool,
     to_move: bool,
     result: Option<GameResult>,
+    /// The player's time left on a clock, in seconds (below zero in
+    /// overtime), and whether it is running.
+    clock: Option<(f64, bool)>,
 ) -> Element {
     let state = use_context::<AppState>();
     let mut editing = use_signal(|| false);
@@ -229,6 +267,13 @@ fn ScoreCard(
                     }
                 }
             }
+            if let Some((left, running)) = clock {
+                div {
+                    class: if left < 0.0 { "score-clock overtime" } else if running { "score-clock running" } else { "score-clock" },
+                    title: if left < 0.0 { "In overtime: points off for each minute, or part of one, at the end of the game" } else { "Time left on the clock" },
+                    "{crate::play::clock_text(left)}"
+                }
+            }
             if edited.is_some() {
                 div { class: "score-was",
                     span { "was {score}" }
@@ -263,6 +308,9 @@ type SetLetter = (String, u32, u32, bool);
 #[component]
 pub fn UnseenStrip() -> Element {
     let state = use_context::<AppState>();
+    // With Hide the unseen tiles on, the turn Show showed them at: they
+    // show until another turn is shown.
+    let mut shown_at = use_signal(|| None::<usize>);
     let Some(position) = state.position() else {
         return rsx! {};
     };
@@ -315,6 +363,33 @@ pub fn UnseenStrip() -> Element {
             .collect::<Vec<_>>()
             .join(",")
     );
+    let cursor = *state.cursor.read();
+    let hidden = state.settings.read().hide_unseen && *shown_at.read() != Some(cursor);
+    if hidden {
+        let unseen_total: u32 = letters.iter().map(|(_, left, ..)| left).sum();
+        let in_bag = unseen_total.saturating_sub(7);
+        return rsx! {
+            aside {
+                class: "unseen-strip unseen-hidden",
+                "aria-label": "Unseen tiles",
+                style: "--unseen-head-scale: {head_scale};",
+                div { class: "unseen-head",
+                    span { class: "strong", "{unseen_total} unseen" }
+                    span { class: "muted", "{in_bag} in the bag" }
+                }
+                p { class: "muted small",
+                    "Hidden, to track them yourself. "
+                    button {
+                        r#type: "button",
+                        class: "link-button",
+                        title: "Show the unseen tiles until you go to another turn (Settings ▸ Appearance ▸ Hide the unseen tiles)",
+                        onclick: move |_| shown_at.set(Some(cursor)),
+                        "Show"
+                    }
+                }
+            }
+        };
+    }
     rsx! {
         aside {
             class: "unseen-strip",

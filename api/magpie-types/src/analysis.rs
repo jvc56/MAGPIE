@@ -259,12 +259,77 @@ pub struct InferParams {
     pub options: EngineOptions,
 }
 
+/// A play chosen as the play chooser chooses one in a game: a sim while
+/// the bag is large, the pre-endgame solve while it is small and the
+/// endgame solve once it is empty, with a sim's settings, inferring from
+/// the opponent's last play when `inference` says so.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChooseParams {
+    /// Each search's seconds, when there is no clock.
+    pub seconds: u64,
+    /// The chooser's clock: it budgets each play's time from what is left.
+    #[serde(default)]
+    pub clock: Option<ChooseClock>,
+    /// The rack of the player to move; `None` uses the record's.
+    pub rack: Option<String>,
+    /// Whether to infer the opponent's leave first; `None` uses the
+    /// engine's setting.
+    #[serde(default)]
+    pub inference: Option<bool>,
+    #[serde(default)]
+    pub options: EngineOptions,
+}
+
+/// A player's clock, in whole seconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChooseClock {
+    pub used: u64,
+    pub total: u64,
+}
+
+/// Whether the player not on turn challenges a play the player on turn
+/// announces, as the play chooser decides in a game: never a valid play,
+/// and a phony only when the game is worth more to them with it taken off.
+/// They know only the play's tiles of the rack.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChallengeParams {
+    /// The play, in the engine's notation (its `ucgi`).
+    #[serde(rename = "move")]
+    pub mv: String,
+    /// At most this many seconds; 0 for the chooser's default (5).
+    pub seconds: u64,
+    /// The rack of the player who announces it; `None` uses the record's.
+    pub rack: Option<String>,
+    #[serde(default)]
+    pub options: EngineOptions,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AnalysisRequest {
     Sim(SimParams),
     Endgame(EndgameParams),
     Peg(PegParams),
     Infer(InferParams),
+    Choose(ChooseParams),
+    Challenge(ChallengeParams),
+}
+
+/// The play chooser's play, and the seconds it budgeted for its search.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChosenMove {
+    pub mv: Move,
+    pub budget: f64,
+}
+
+/// The play chooser's verdict on an announced play.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChallengeVerdict {
+    /// Whether the play forms a word the chooser's lexicon lacks.
+    pub phony: bool,
+    /// Whether the chooser challenges it off.
+    pub challenge: bool,
 }
 
 /// A leave the inferred player may have kept.
@@ -557,6 +622,12 @@ pub struct AnalysisSnapshot {
     /// A sim's results came from the opening book, not a simulation (D20).
     #[serde(default)]
     pub from_book: bool,
+    /// A play chooser's play, once it has chosen.
+    #[serde(default)]
+    pub chosen: Option<ChosenMove>,
+    /// A challenge decision, once it is made.
+    #[serde(default)]
+    pub verdict: Option<ChallengeVerdict>,
 }
 
 impl AnalysisSnapshot {
@@ -564,6 +635,8 @@ impl AnalysisSnapshot {
     pub fn is_empty(&self) -> bool {
         self.plays.is_empty()
             && self.inference.is_none()
+            && self.chosen.is_none()
+            && self.verdict.is_none()
             && self.peg.as_ref().is_none_or(|peg| peg.plays.is_empty())
             && self
                 .endgame

@@ -179,7 +179,7 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             Some(bag) => format!("Solving the pre-endgame, {} in the bag", tiles(bag)),
             None => "Solving the pre-endgame".to_string(),
         },
-        _ => format!("Simming its {} best plays", thinking.plays),
+        _ => "Simming its best plays".to_string(),
     };
     let mut chips: Vec<String> = Vec::new();
     match thinking.kind {
@@ -193,7 +193,6 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             });
         }
         _ => {
-            chips.push(format!("{} plies", thinking.plies));
             chips.push(
                 if thinking.infers {
                     "inferring your rack"
@@ -205,11 +204,10 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             if thinking.rlamc {
                 chips.push("RLAMC".to_string());
             }
-            chips.push(format!(
-                "{} iterations",
-                group_thousands(thinking.iterations)
-            ));
         }
+    }
+    if thinking.on_clock {
+        chips.push("on its clock".to_string());
     }
     let share = thinking.share();
     rsx! {
@@ -233,7 +231,9 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             }
             div { class: "magpie-time",
                 span { class: "mono", "{thinking.clock()}" }
-                if thinking.budget == 0 {
+                if thinking.on_clock {
+                    span { "as long as its clock allows" }
+                } else if thinking.budget == 0 {
                     span { "with no time limit" }
                 }
                 button {
@@ -247,19 +247,6 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             }
         }
     }
-}
-
-/// 1840 as "1,840".
-fn group_thousands(value: u64) -> String {
-    let digits = value.to_string();
-    let mut out = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
 }
 
 /// A tab's name, as its title says it.

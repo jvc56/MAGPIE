@@ -25,7 +25,8 @@
 //   distribution lexicon -> name, letters: [{letter, blank, count, score,
 //              vowel}], the blank first
 //   game       action (import, commit, note, challenge, deal, liveMove,
-//              liveChallenge), gcg, lexicon, eventIndex, rack, move, note,
+//              liveChallenge, liveMoveUnchallenged: a live move whose phony
+//              stays on the board), gcg, lexicon, eventIndex, rack, move, note,
 //              cgp, seed, player, challengeRule -> result (the game's record,
 //              positions and players, as the wasm page's game actions return)
 //   gcgHeader  gcg, fallbackLexicon -> lexicon, lexiconFromHeader, players
@@ -52,6 +53,16 @@
 //              false: wins only);
 //              kind "infer": gcg, lexicon, eventIndex (infers the play
 //              before it; needs no rack);
+//              kind "choose": gcg, lexicon, eventIndex, rack, seconds, or
+//              clockUsed and clockTotal (whole seconds), inference: the
+//              play the play chooser makes, as the choose command does;
+//              finished, it gives "chosen" (the play's fields) and "budget"
+//              (the seconds it budgeted);
+//              kind "challenge": gcg, lexicon, eventIndex, rack, move (the
+//              play announced from that rack, as a play's "ucgi" gives it),
+//              seconds: whether the player not on turn challenges it, as
+//              challengedecide decides; finished, it gives "phony" and
+//              "challenge";
 //              a sim, endgame or peg also takes played ("8D RETAINS", "ex
 //              ABC" or "pass", played-through tiles written as letters): the
 //              move played there, kept a candidate to the end; an endgame

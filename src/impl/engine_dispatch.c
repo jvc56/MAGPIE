@@ -127,6 +127,10 @@ typedef enum {
   ANALYSIS_KIND_ENDGAME,
   ANALYSIS_KIND_PEG,
   ANALYSIS_KIND_INFER,
+  // The play chooser's play for the player on turn (the choose command), and
+  // its verdict on a play the player on turn announces (challengedecide).
+  ANALYSIS_KIND_CHOOSE,
+  ANALYSIS_KIND_CHALLENGE,
 } analysis_kind_t;
 
 static const char *analysis_kind_name(analysis_kind_t kind) {
@@ -137,6 +141,10 @@ static const char *analysis_kind_name(analysis_kind_t kind) {
     return "peg";
   case ANALYSIS_KIND_INFER:
     return "infer";
+  case ANALYSIS_KIND_CHOOSE:
+    return "choose";
+  case ANALYSIS_KIND_CHALLENGE:
+    return "challenge";
   default:
     return "sim";
   }
@@ -154,6 +162,12 @@ static analysis_kind_t analysis_kind_from_name(const char *name) {
   }
   if (strings_equal(name, "infer")) {
     return ANALYSIS_KIND_INFER;
+  }
+  if (strings_equal(name, "choose")) {
+    return ANALYSIS_KIND_CHOOSE;
+  }
+  if (strings_equal(name, "challenge")) {
+    return ANALYSIS_KIND_CHALLENGE;
   }
   return ANALYSIS_KIND_NONE;
 }
@@ -1435,6 +1449,7 @@ static const GameActionName game_action_names[] = {
     {"deal", BROWSER_GAME_DEAL},
     {"liveMove", BROWSER_GAME_LIVE_MOVE},
     {"liveChallenge", BROWSER_GAME_LIVE_CHALLENGE},
+    {"liveMoveUnchallenged", BROWSER_GAME_LIVE_MOVE_UNCHALLENGED},
 };
 
 static const char *string_or_empty(const JsonValue *request, const char *key) {
@@ -2231,6 +2246,9 @@ static bool analysis_option_is_allowed(const char *name, analysis_kind_t kind) {
     if (strings_equal(name, option->name)) {
       switch (kind) {
       case ANALYSIS_KIND_SIM:
+      case ANALYSIS_KIND_CHOOSE:
+      case ANALYSIS_KIND_CHALLENGE:
+        // The chooser's sims take a sim's settings.
         return option->sim;
       case ANALYSIS_KIND_ENDGAME:
         return option->endgame;
@@ -2408,6 +2426,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   const bool endgame = kind == ANALYSIS_KIND_ENDGAME;
   const bool peg = kind == ANALYSIS_KIND_PEG;
   const bool infer = kind == ANALYSIS_KIND_INFER;
+  const bool challenge = kind == ANALYSIS_KIND_CHALLENGE;
   const char *lexicon = string_or_empty(request, "lexicon");
   const char *rack = string_or_empty(request, "rack");
   const int max_plies = endgame ? MAX_VARIANT_LENGTH : MAGPIE_ENGINE_MAX_PLIES;
@@ -2424,6 +2443,14 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   // A sim's own candidates, and the moves it keeps to the end, checked
   // here and joined once the sim is set up.
   bool moves_valid = played_move_is_safe(played);
+  // The play a challenge decision is about, as a play's "ucgi" field gives
+  // it, and a chooser's clock: the seconds it has used of its total, both
+  // whole.
+  const char *announced = string_or_empty(request, "move");
+  const int64_t clock_used = json_get_int64_or(request, "clockUsed", -1);
+  const int64_t clock_total = json_get_int64_or(request, "clockTotal", -1);
+  moves_valid = moves_valid && played_move_is_safe(announced) &&
+                (!challenge || *announced);
   free(joined_moves(request, "moves", NULL, &moves_valid));
   free(joined_moves(request, "keep", NULL, &moves_valid));
   moves_valid = moves_valid && sim_adjustments_are_safe(request) &&
@@ -2583,6 +2610,20 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   case ANALYSIS_KIND_INFER:
     command = string_duplicate("infer");
     break;
+  case ANALYSIS_KIND_CHOOSE:
+    command =
+        clock_used >= 0 && clock_total >= 0
+            ? get_formatted_string("choose 0 %lld %lld", (long long)clock_used,
+                                   (long long)clock_total)
+            : get_formatted_string("choose %lld", (long long)seconds);
+    break;
+  case ANALYSIS_KIND_CHALLENGE: {
+    char *period_form = moves_in_period_form(announced);
+    command = get_formatted_string("challengedecide %s %lld", period_form,
+                                   (long long)seconds);
+    free(period_form);
+    break;
+  }
   default: {
     char *moves = joined_moves(request, "moves", NULL, &moves_valid);
     char *keep = joined_moves(request, "keep", played, &moves_valid);
@@ -3965,6 +4006,45 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
   return string_builder_dump_and_destroy(reply, NULL);
 }
 
+// The play chooser's play, once it has chosen: "chosen", the play's fields,
+// and "budget", the seconds it gave its search.
+static void write_chosen_move(StringBuilder *sb, const Config *config,
+                              double seconds, bool finished, bool *first) {
+  json_write_double_field(sb, "seconds", seconds, first);
+  const Move *move = finished ? config_get_chosen_move(config) : NULL;
+  if (move == NULL) {
+    return;
+  }
+  const Game *game = config_get_game(config);
+  json_write_raw_key(sb, "chosen", first);
+  bool move_first = true;
+  json_write_object_start(sb);
+  write_move_fields(sb, move, game_get_board(game),
+                    player_get_rack(game_get_player(
+                        game, game_get_player_on_turn_index(game))),
+                    game_get_ld(game), &move_first);
+  json_write_object_end(sb);
+  json_write_double_field(sb, "budget", config_get_chosen_move_seconds(config),
+                          first);
+}
+
+// The play chooser's verdict on the announced play, once it has decided:
+// "phony", whether it is one, and "challenge", whether it is challenged off.
+static void write_challenge_decision(StringBuilder *sb, const Config *config,
+                                     double seconds, bool finished,
+                                     bool *first) {
+  json_write_double_field(sb, "seconds", seconds, first);
+  if (!finished) {
+    return;
+  }
+  bool should_challenge = false;
+  const bool phony = config_get_challenge_decision(config, &should_challenge);
+  json_write_raw_key(sb, "phony", first);
+  string_builder_add_string(sb, phony ? "true" : "false");
+  json_write_raw_key(sb, "challenge", first);
+  string_builder_add_string(sb, should_challenge ? "true" : "false");
+}
+
 // --- Events ----------------------------------------------------------------
 
 static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
@@ -3993,6 +4073,14 @@ static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
     write_peg_plays(sb, config, analysis_seconds(engine),
                     strings_equal(event, "finished"), &first);
     break;
+  case ANALYSIS_KIND_CHOOSE:
+    write_chosen_move(sb, config, analysis_seconds(engine),
+                      strings_equal(event, "finished"), &first);
+    break;
+  case ANALYSIS_KIND_CHALLENGE:
+    write_challenge_decision(sb, config, analysis_seconds(engine),
+                             strings_equal(event, "finished"), &first);
+    break;
   default:
     write_sim_plays(sb, config, analysis_seconds(engine),
                     strings_equal(event, "finished"), &first);
@@ -4013,8 +4101,11 @@ static bool analysis_results_are_valid(const MagpieEngine *engine,
     return inference_results_get_valid_for_current_game_state(results) &&
            !inference_results_get_interrupted(results);
   }
-  if (engine->analysis_kind == ANALYSIS_KIND_PEG) {
-    // The solve reads the position it was given and nothing changes it.
+  if (engine->analysis_kind == ANALYSIS_KIND_PEG ||
+      engine->analysis_kind == ANALYSIS_KIND_CHOOSE ||
+      engine->analysis_kind == ANALYSIS_KIND_CHALLENGE) {
+    // The solve or the chooser reads the position it was given and nothing
+    // changes it.
     return true;
   }
   // A book's results are for the position as given.
