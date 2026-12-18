@@ -2,7 +2,7 @@
 
 Every MAGPIE setting (`./bin/magpie help options`), and where the GUI has it:
 
-- **Settings**: the Settings window, which the Settings button in the top row opens. Its sections are this page's: Appearance, the GUI's own, then each of MAGPIE's sections that has a setting in the GUI (PAT, Analyze's command-line options, Autoplay and Display have none). Every setting the GUI has is there.
+- **Settings**: the Settings window, which the Settings button in the top row opens (on macOS, MAGPIEdx ▸ Settings… in the menu bar, or ⌘,). Its sections are this page's: Appearance, the GUI's own, then each of MAGPIE's sections that has a setting in the GUI (PAT, Analyze's command-line options, Autoplay and Display have none). Every setting the GUI has is there.
 - **and the … tab**: the setting shows under the results of that tab of the Analysis panel (Moves, Sim, Infer, Threats, Endgame or PEG) as well, as one of the tab's most used; the tab's **More** opens the Settings window at its section. The Endgame tab shows when the bag is empty, the PEG tab otherwise. A tab runs its analysis when it is opened and the position allows it, once per turn; results kept for the turn show instead. Rerun in the Sim tab, and Run again in the other tabs, run it again. The Moves tab lists as many plays as Plays says, and has the move box and Add Move at its foot.
 - **Set by the GUI**: not shown; the GUI or its engine sets it the same way for every analysis.
 - **Not in the GUI**: the reason is given.

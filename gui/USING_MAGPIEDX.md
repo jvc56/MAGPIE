@@ -8,6 +8,15 @@ This guide has two parts:
 - **Features** explain each tool in detail: what it does, how to read its
   results and which settings matter.
 
+**On a Mac** the menus are in the menu bar at the top of the screen, not in
+the window, and ⌘ works for Ctrl. The **MAGPIEdx** menu has About MAGPIE,
+Check for updates…, Settings… (⌘,), Lexicons…, Reset… and Quit; **File**
+has New game…, Open GCG…, Follow Woogles game…, Save GCG, Share…, Streaming
+mode…, Analyze… and Reopen summary; **View** has Anagram Search… and Zen
+mode; **Help** has Using MAGPIEdx and Keyboard shortcuts. So where this
+guide says **MAGPIEdx ▸ New game…**, choose **File ▸ New game…**, and for
+**Settings ▸ Appearance**, **MAGPIEdx ▸ Settings…** and then Appearance.
+
 ---
 
 ## Journeys
