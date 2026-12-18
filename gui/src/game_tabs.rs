@@ -352,11 +352,7 @@ impl AppState {
                 }
             }
             tab.unsaved = unsaved;
-            // A game that didn't open (keep_unopened) stays, unless the tab
-            // has a game of its own now.
-            if snapshot.is_some() || !matches!(tab.kind, TabKind::Game(Some(_))) {
-                tab.kind = TabKind::Game(snapshot);
-            }
+            tab.kind = TabKind::Game(snapshot);
         }
     }
 
@@ -459,6 +455,9 @@ impl AppState {
                 tabs.shown = id;
                 tabs.touch(id);
             }
+            TabKind::Game(Some(snapshot)) if snapshot.record.is_none() && live != id => {
+                self.open_restored(id, *snapshot);
+            }
             TabKind::Game(snapshot) => {
                 if live != id {
                     self.leave_live();
@@ -485,6 +484,84 @@ impl AppState {
         }
     }
 
+    /// Keeps the autosave's game, which didn't open, in a tab of its own
+    /// beside the live one, as a tab restored from the last run is kept.
+    pub(crate) fn keep_unopened_game(mut self, saved: crate::persist::Autosave) {
+        let mut tabs = self.game_tabs.write();
+        let id = tabs.take_id();
+        tabs.tabs.push(GameTab {
+            id,
+            kind: TabKind::Game(Some(Box::new(GameSnapshot {
+                record: None,
+                lexicon: saved.lexicon,
+                gcg: saved.gcg.clone(),
+                cursor: saved.cursor,
+                rack: String::new(),
+                play: saved.play,
+                last_cgp: saved.last_cgp,
+                scratch: saved.scratch,
+                start_owners: saved.start_owners,
+                saved_path: saved.saved_path,
+                saved_game: None,
+                saved_gcg: None,
+                engine_tab: EngineTab::default(),
+                sim_paused: false,
+            }))),
+            group: None,
+            label: tab_label(&gcg_players(&saved.gcg)),
+            hover: String::new(),
+            unsaved: true,
+        });
+    }
+
+    /// Shows tab `id`, restored from the last run, once its game `snapshot`
+    /// is imported again: until then the live game stays as it is, so a
+    /// game that doesn't open (its lexicon gone, or the engine not started
+    /// yet) leaves every tab and its game as they were.
+    fn open_restored(mut self, id: TabId, mut snapshot: GameSnapshot) {
+        let Some(engine) = self.engine() else {
+            self.note("The engine is starting: show the tab again in a moment.");
+            return;
+        };
+        self.busy.set(true);
+        spawn_forever(async move {
+            let imported = engine
+                .import_gcg(&snapshot.gcg, &snapshot.lexicon, None)
+                .await;
+            self.busy.set(false);
+            let mut record = match imported {
+                Ok(record) => record,
+                Err(error) => {
+                    self.report(format!(
+                        "Couldn't open this tab's game again: {error}. The tab keeps it."
+                    ));
+                    return;
+                }
+            };
+            if let (Some(_), Some(cgp)) = (snapshot.play, snapshot.last_cgp.as_ref()) {
+                if let Some(last) = record.positions.last_mut() {
+                    last.cgp = cgp.clone();
+                }
+            }
+            snapshot.saved_game = (snapshot.saved_gcg.as_deref() == Some(record.gcg.as_str()))
+                .then(|| record.clone());
+            snapshot.record = Some(record);
+            {
+                let mut tabs = self.game_tabs.write();
+                if tabs.live == id {
+                    return;
+                }
+                match tabs.get_mut(id) {
+                    Some(tab) if matches!(tab.kind, TabKind::Game(Some(_))) => {
+                        tab.kind = TabKind::Game(Some(Box::new(snapshot)));
+                    }
+                    _ => return,
+                }
+            }
+            self.switch_tab(id);
+        });
+    }
+
     /// Puts a kept game in the app's signals and shows it as it was left.
     fn enter(mut self, snapshot: GameSnapshot) {
         if let Some(record) = snapshot.record.clone() {
@@ -504,11 +581,7 @@ impl AppState {
         self.play.set(snapshot.play);
         self.scratch.set(snapshot.scratch.clone());
         self.start_owners.set(snapshot.start_owners.clone());
-        let Some(engine) = self.engine() else {
-            self.keep_unopened(snapshot);
-            self.note("The engine is starting: show this tab again in a moment.");
-            return;
-        };
+        let Some(engine) = self.engine() else { return };
         self.busy.set(true);
         spawn_forever(async move {
             let imported = engine
@@ -529,26 +602,16 @@ impl AppState {
                     self.show_entered(record, &snapshot);
                 }
                 Err(error) => {
-                    self.keep_unopened(snapshot);
-                    self.report(format!(
-                        "Couldn't open this tab's game again: {error}. It stays in the tab, to try again when the tab is shown again."
-                    ));
+                    self.clear_live();
+                    let file = snapshot
+                        .saved_path
+                        .as_deref()
+                        .map(|path| format!(" Its file, {path}, is as it was."))
+                        .unwrap_or_default();
+                    self.report(format!("Couldn't open this tab's game again: {error}.{file}"));
                 }
             }
         });
-    }
-
-    /// The live tab's game, which didn't open: the tab shows nothing and
-    /// keeps the game, unopened, as a tab not shown does, so leaving the tab
-    /// or quitting loses nothing, and showing it again tries again.
-    fn keep_unopened(mut self, snapshot: GameSnapshot) {
-        self.clear_live();
-        crate::persist::forget_autosave();
-        let mut tabs = self.game_tabs.write();
-        let live = tabs.live;
-        if let Some(tab) = tabs.get_mut(live) {
-            tab.kind = TabKind::Game(Some(Box::new(snapshot)));
-        }
     }
 
     fn show_entered(mut self, record: GameRecord, snapshot: &GameSnapshot) {
@@ -890,17 +953,6 @@ impl AppState {
             .tabs
             .iter()
             .filter_map(|tab| match &tab.kind {
-                // The live tab: its game is the autosave's, when it has one
-                // (an unopened game it kept, keep_unopened, is then stale).
-                TabKind::Game(_) if tab.id == tabs.live && live_label.is_some() => {
-                    Some(crate::persist::StoredTab {
-                        id: tab.id,
-                        live: true,
-                        group: tab.group,
-                        label: live_label.clone().unwrap_or_else(|| tab.label.clone()),
-                        game: None,
-                    })
-                }
                 TabKind::Game(None) if tab.id == tabs.live => Some(crate::persist::StoredTab {
                     id: tab.id,
                     live: true,
@@ -998,23 +1050,7 @@ impl AppState {
                 tab.kind = kind;
             }
         }
-        // The tab live last had no game open (keep_unopened): a new tab is.
-        let live = match live {
-            Some(live) => live,
-            None if !tabs.tabs.is_empty() => {
-                let id = tabs.take_id();
-                tabs.tabs.push(GameTab {
-                    id,
-                    kind: TabKind::Game(None),
-                    group: None,
-                    label: "New game".into(),
-                    hover: String::new(),
-                    unsaved: false,
-                });
-                id
-            }
-            None => return,
-        };
+        let Some(live) = live else { return };
         tabs.live = live;
         tabs.shown = live;
         tabs.recent = vec![live];

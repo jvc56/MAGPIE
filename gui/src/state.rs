@@ -2741,8 +2741,15 @@ impl AppState {
                         self.load_report_grades();
                     }
                 }
-                Err(_) => {
+                Err(error) => {
                     self.busy.set(false);
+                    // The game kept (its lexicon gone, say) stays in a tab
+                    // of its own, unopened, as the last run's other tabs
+                    // are, not replaced by the new game.
+                    self.keep_unopened_game(saved);
+                    self.report(format!(
+                        "Couldn't open the game left open last time: {error}. Its tab keeps it."
+                    ));
                     self.new_game();
                 }
             }
