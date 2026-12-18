@@ -352,7 +352,11 @@ impl AppState {
                 }
             }
             tab.unsaved = unsaved;
-            tab.kind = TabKind::Game(snapshot);
+            // A game that didn't open (keep_unopened) stays, unless the tab
+            // has a game of its own now.
+            if snapshot.is_some() || !matches!(tab.kind, TabKind::Game(Some(_))) {
+                tab.kind = TabKind::Game(snapshot);
+            }
         }
     }
 
@@ -500,7 +504,11 @@ impl AppState {
         self.play.set(snapshot.play);
         self.scratch.set(snapshot.scratch.clone());
         self.start_owners.set(snapshot.start_owners.clone());
-        let Some(engine) = self.engine() else { return };
+        let Some(engine) = self.engine() else {
+            self.keep_unopened(snapshot);
+            self.note("The engine is starting: show this tab again in a moment.");
+            return;
+        };
         self.busy.set(true);
         spawn_forever(async move {
             let imported = engine
@@ -521,16 +529,26 @@ impl AppState {
                     self.show_entered(record, &snapshot);
                 }
                 Err(error) => {
-                    self.clear_live();
-                    let file = snapshot
-                        .saved_path
-                        .as_deref()
-                        .map(|path| format!(" Its file, {path}, is as it was."))
-                        .unwrap_or_default();
-                    self.report(format!("Couldn't open this tab's game again: {error}.{file}"));
+                    self.keep_unopened(snapshot);
+                    self.report(format!(
+                        "Couldn't open this tab's game again: {error}. It stays in the tab, to try again when the tab is shown again."
+                    ));
                 }
             }
         });
+    }
+
+    /// The live tab's game, which didn't open: the tab shows nothing and
+    /// keeps the game, unopened, as a tab not shown does, so leaving the tab
+    /// or quitting loses nothing, and showing it again tries again.
+    fn keep_unopened(mut self, snapshot: GameSnapshot) {
+        self.clear_live();
+        crate::persist::forget_autosave();
+        let mut tabs = self.game_tabs.write();
+        let live = tabs.live;
+        if let Some(tab) = tabs.get_mut(live) {
+            tab.kind = TabKind::Game(Some(Box::new(snapshot)));
+        }
     }
 
     fn show_entered(mut self, record: GameRecord, snapshot: &GameSnapshot) {
@@ -872,6 +890,17 @@ impl AppState {
             .tabs
             .iter()
             .filter_map(|tab| match &tab.kind {
+                // The live tab: its game is the autosave's, when it has one
+                // (an unopened game it kept, keep_unopened, is then stale).
+                TabKind::Game(_) if tab.id == tabs.live && live_label.is_some() => {
+                    Some(crate::persist::StoredTab {
+                        id: tab.id,
+                        live: true,
+                        group: tab.group,
+                        label: live_label.clone().unwrap_or_else(|| tab.label.clone()),
+                        game: None,
+                    })
+                }
                 TabKind::Game(None) if tab.id == tabs.live => Some(crate::persist::StoredTab {
                     id: tab.id,
                     live: true,
@@ -969,7 +998,23 @@ impl AppState {
                 tab.kind = kind;
             }
         }
-        let Some(live) = live else { return };
+        // The tab live last had no game open (keep_unopened): a new tab is.
+        let live = match live {
+            Some(live) => live,
+            None if !tabs.tabs.is_empty() => {
+                let id = tabs.take_id();
+                tabs.tabs.push(GameTab {
+                    id,
+                    kind: TabKind::Game(None),
+                    group: None,
+                    label: "New game".into(),
+                    hover: String::new(),
+                    unsaved: false,
+                });
+                id
+            }
+            None => return,
+        };
         tabs.live = live;
         tabs.shown = live;
         tabs.recent = vec![live];
