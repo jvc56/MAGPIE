@@ -1269,6 +1269,55 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             onclick: move |_| settings.write().layout = crate::layout::Layout::default(),
             "Reset layout"
         }
+        h4 { class: "settings-subhead", "Zen mode" }
+        CheckSetting {
+            label: "Zen mode",
+            title: "The board, the rack and the scores alone, without the menus, the analysis and the other panels (Ctrl+Shift+Z, or Leave zen in its corner, brings them back). In zen, Enter on the board plays the move put down.",
+            checked: current.zen,
+            onchange: move |checked| state.set_zen(checked),
+        }
+        CheckSetting {
+            label: "In zen, show the scores",
+            title: "Each player's name and score, and whose turn it is",
+            checked: current.zen_scores,
+            onchange: move |checked| settings.write().zen_scores = checked,
+        }
+        CheckSetting {
+            label: "In zen, show the clocks",
+            title: "In a game on clocks, each player's time left, under their score",
+            checked: current.zen_clocks,
+            onchange: move |checked| settings.write().zen_clocks = checked,
+        }
+        CheckSetting {
+            label: "In zen, show the tiles in the bag",
+            title: "How many tiles are left to draw, under the rack",
+            checked: current.zen_bag,
+            onchange: move |checked| settings.write().zen_bag = checked,
+        }
+        CheckSetting {
+            label: "In zen, light the last move",
+            title: "The last move's tiles in their own color, as outside zen",
+            checked: current.zen_last_move,
+            onchange: move |checked| settings.write().zen_last_move = checked,
+        }
+        CheckSetting {
+            label: "In zen, show the board's labels",
+            title: "The letters and numbers along the board's edges",
+            checked: current.zen_coordinates,
+            onchange: move |checked| settings.write().zen_coordinates = checked,
+        }
+        CheckSetting {
+            label: "In zen, show the unseen tiles",
+            title: "The tiles you can't see, under the rack",
+            checked: current.zen_unseen,
+            onchange: move |checked| settings.write().zen_unseen = checked,
+        }
+        CheckSetting {
+            label: "Zen in games against MAGPIE",
+            title: "Turn zen mode on as each game against MAGPIE starts",
+            checked: current.zen_against_magpie,
+            onchange: move |checked| settings.write().zen_against_magpie = checked,
+        }
     }
 }
 

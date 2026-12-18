@@ -635,6 +635,21 @@ pub struct Settings {
     /// Whether the unseen tiles are hidden, their totals left: to track
     /// them yourself. The panel's Show shows them for a while.
     pub hide_unseen: bool,
+    /// Zen mode (components/zen.rs): the board, the rack and the scores
+    /// alone, without the menus and the other panels.
+    pub zen: bool,
+    /// What zen mode shows besides the board and the rack: the scores
+    /// (with the clocks of a game on clocks, unless `zen_clocks` is off),
+    /// the tiles in the bag, the last move's tiles lit, the board's row
+    /// and column labels, and the unseen tiles.
+    pub zen_scores: bool,
+    pub zen_clocks: bool,
+    pub zen_bag: bool,
+    pub zen_last_move: bool,
+    pub zen_coordinates: bool,
+    pub zen_unseen: bool,
+    /// Whether a game against MAGPIE starts in zen mode.
+    pub zen_against_magpie: bool,
     /// How a played tile shows who played it.
     pub tile_owner: TileOwner,
     /// Whether the engine loads a lexicon's rack info table (D13, desktop):
@@ -1328,6 +1343,14 @@ impl Default for Settings {
             score_badges: true,
             tile_values: true,
             hide_unseen: false,
+            zen: false,
+            zen_scores: true,
+            zen_clocks: true,
+            zen_bag: true,
+            zen_last_move: true,
+            zen_coordinates: false,
+            zen_unseen: false,
+            zen_against_magpie: false,
             tile_owner: TileOwner::None,
             rack_info_table: false,
             opening_book: true,

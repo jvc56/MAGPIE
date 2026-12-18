@@ -305,6 +305,12 @@ pub fn Board() -> Element {
             .map(|(_, score)| *score)
     };
     let dim = position.as_ref().map_or(layout.dim(), Position::dim);
+    // Zen mode may leave the last move's tiles unlit (Settings ▸
+    // Appearance ▸ Zen mode).
+    let light_last = {
+        let settings = state.settings.read();
+        !settings.zen || settings.zen_last_move
+    };
     let last = position
         .as_ref()
         .map(|after| last_move_squares(previous.as_ref(), after))
@@ -373,7 +379,7 @@ pub fn Board() -> Element {
                 if tile.blank {
                     class.push_str(" blank");
                 }
-                if last.contains(&(row, col)) {
+                if light_last && last.contains(&(row, col)) {
                     class.push_str(" last");
                 }
                 let owner = owners

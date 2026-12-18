@@ -14,6 +14,7 @@ pub mod settings;
 pub mod side;
 pub mod summary;
 pub mod toolbar;
+pub mod zen;
 
 use crate::state::AppState;
 use dioxus::prelude::*;

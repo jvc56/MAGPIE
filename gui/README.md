@@ -138,7 +138,8 @@ challenge, in the history, marks and unmarks the lost turn of the
 challenger of the last play made; Ctrl+Shift+A
 analyzes the game shown, as Analyze… does, for the players it was last
 asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
-Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Anagram Search, Ctrl+,
+Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Anagram Search, Ctrl+Shift+Z
+turns zen mode on and off, Ctrl+,
 Settings and Ctrl+/ the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
 loads the game in a new tab. The MAGPIEdx menu groups its items under
@@ -477,7 +478,15 @@ back the last tile, and with none put down moves the start back a square,
 over any tiles already played. The New game
 dialog starts in the first player's name, with the last game's players
 swapped, so the one who went second goes first; the new game comes to the
-front, from a Summary tab too. In a game against MAGPIE (Opponent: MAGPIE),
+front, from a Summary tab too. Zen mode (MAGPIEdx ▸ Zen mode, or Ctrl+Shift+Z) shows only the board, the rack and the
+scores, in one column, with no menus, tabs, analysis or other panels; Leave zen in
+its corner, or Ctrl+Shift+Z again, brings them all back as they were. There
+Enter on the board plays the move put down at once, as Ctrl+Enter does,
+since no Moves list shows. Settings ▸ Appearance ▸ Zen mode has what zen shows:
+the scores, the clocks, the tiles in the bag and the last move lit (on at first),
+and the board's labels and the unseen tiles (off), and Zen in games against
+MAGPIE (off), which starts each game against MAGPIE in zen.
+In a game against MAGPIE (Opponent: MAGPIE),
 MAGPIE's play chooser makes its moves, as MAGPIE's autoplay does: a sim
 with the Simulation settings, inferring your rack from your last play,
 then the pre-endgame solved with 4 tiles or fewer in the bag, and the

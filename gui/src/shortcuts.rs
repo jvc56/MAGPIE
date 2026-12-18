@@ -26,7 +26,7 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 43] = [
+pub const BINDINGS: [Binding; 44] = [
     binding("newGame", "New game", "Ctrl+N"),
     binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
     binding("open", "Open a GCG", "Ctrl+O"),
@@ -120,6 +120,11 @@ pub const BINDINGS: [Binding; 43] = [
         "words",
         "Open Anagram Search: check a word, or list the words letters spell",
         "Ctrl+D",
+    ),
+    binding(
+        "zen",
+        "Zen mode: the board, the rack and the scores alone, or everything again",
+        "Ctrl+Shift+Z",
     ),
     binding("settings", "Open Settings", "Ctrl+,"),
     binding("help", "List the keyboard shortcuts", "Ctrl+/"),
@@ -455,6 +460,10 @@ impl AppState {
                 crate::state::SettingsSection::default(),
             ))),
             "help" => self.dialog.set(Some(Dialog::Shortcuts)),
+            "zen" => {
+                let zen = self.settings.read().zen;
+                self.set_zen(!zen);
+            }
             "words" => self.dialog.set(Some(Dialog::Words)),
             "solveTab" => {
                 if self.solve_tab_offered() {

@@ -155,6 +155,12 @@ pub fn TopBar() -> Element {
         show(Dialog::Words),
     )));
     game_items.push(Entry::Item(item(
+        "Zen mode",
+        key("zen"),
+        true,
+        Callback::new(move |()| state.set_zen(true)),
+    )));
+    game_items.push(Entry::Item(item(
         "Lexicons…",
         String::new(),
         true,

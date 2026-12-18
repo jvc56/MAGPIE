@@ -461,6 +461,11 @@ impl AppState {
                     self.show_new_record(update.record, end);
                     self.busy.set(false);
                     self.after_live_turn();
+                    // Settings ▸ Appearance ▸ Zen mode ▸ in games against
+                    // MAGPIE.
+                    if settings.zen_against_magpie {
+                        self.set_zen(true);
+                    }
                     // The board takes the keys, to type the first move on.
                     spawn_forever(async {
                         crate::platform::sleep_ms(30).await;

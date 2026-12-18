@@ -772,6 +772,14 @@ impl AppState {
             }
             // Enter lists the move put down in Moves, and again commits
             // it once listed; Ctrl+Enter commits it (assets/shortcuts.js).
+            // Zen mode shows no Moves: there Enter commits the move put
+            // down at once, and never a play selected in the hidden list.
+            "Enter" if self.settings.read().zen => {
+                if !self.move_text.read().trim().is_empty() {
+                    self.commit();
+                }
+                true
+            }
             "Enter" => {
                 let listed = self.draft.read().is_empty()
                     && self.move_text.read().trim().is_empty()

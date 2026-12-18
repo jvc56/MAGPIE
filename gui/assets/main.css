@@ -6645,3 +6645,105 @@ table.history tr.time-loss-row td {
 .dock .panel-hidden {
   display: none !important;
 }
+
+/* Zen mode (components/zen.rs): the board, the rack and the scores alone,
+   in one column as wide as the board, in the middle of the window. */
+.zen-view {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  padding: 12px 24px 16px;
+  background: var(--bg);
+}
+
+.zen-column {
+  width: min(100%, max(320px, calc(100vh - 230px)));
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zen-scores {
+  flex: none;
+}
+
+.zen-scores .scores {
+  padding: 0 0 4px;
+}
+
+.zen-board.board-area {
+  padding: 0;
+}
+
+.zen-rack {
+  flex: none;
+  height: 84px;
+  display: flex;
+}
+
+.zen-rack .rack-panel {
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.zen-bag {
+  flex: none;
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.zen-unseen {
+  flex: none;
+  max-height: 24vh;
+  overflow: auto;
+}
+
+.zen-leave {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 3;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.zen-leave:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.zen-key {
+  font: 600 11px var(--mono);
+  color: var(--text);
+  background: var(--control);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+/* Zen without the board's labels: the squares take their gutter. */
+.zen-no-coords .board {
+  grid-template-columns: repeat(var(--dim), minmax(0, 1fr));
+  grid-template-rows: none;
+}
+
+.zen-no-coords .board .coord {
+  display: none;
+}
+
+.zen-no-clocks .scores .score-clock {
+  display: none;
+}
