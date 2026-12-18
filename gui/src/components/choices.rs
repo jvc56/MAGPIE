@@ -1,7 +1,7 @@
 use crate::bonus::{BonusBadge, BonusSteps};
 use crate::components::peg_outcomes::PegOutcomesView;
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
-use crate::state::{AnalysisKind, AppState, EndgameChoice};
+use crate::state::{AnalysisKind, AppState, EndgameChoice, SimSort};
 use crate::tabs::EngineTab;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
@@ -108,7 +108,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // The Moves and Sim tables' orders, each its own: by rank at first, or
     // by a column's values.
     let moves_sort = use_signal(|| (PlaySort::Rank, false));
-    let sims_sort = use_signal(|| (PlaySort::Rank, false));
+    // The Sim table starts in the order Settings ▸ Simulation names, and
+    // goes back to it when that setting changes.
+    let sim_sort_setting = use_memo(move || state.settings.read().sim_sort);
+    let mut sims_sort = use_signal(|| sim_order(*sim_sort_setting.peek()));
+    use_effect(move || sims_sort.set(sim_order(sim_sort_setting())));
     let play_sort = if tab == EngineTab::Sim {
         sims_sort
     } else {
@@ -143,6 +147,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                         .sim_equity
                         .unwrap_or(choice.mv.equity + f64::from(bonus)),
                     win: choice.win_pct,
+                    utility: choice.utility,
                 }
             })
             .collect();
@@ -218,6 +223,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let sim_shown = sim.running || sim.ended.is_some();
     // A sim's own columns: each play's iterations, and its plies'.
     let show_iterations = plain && simulated && settings.show_iterations;
+    // A BU column: the blended utility the sim ranks by, when it has one.
+    let show_utility = plain
+        && settings.show_utility
+        && !playing
+        && choices.iter().any(|choice| choice.utility.is_some());
     let num_plies = if plain && simulated {
         choices
             .iter()
@@ -251,7 +261,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         num_plies.min(settings.show_plies as usize)
     };
-    let ply_span = columns + usize::from(show_iterations) + 2 * ply_count;
+    let ply_span =
+        columns + usize::from(show_iterations) + usize::from(show_utility) + 2 * ply_count;
     // The sim's own plies, which the settings may have changed since.
     let sim_plies = match if num_plies > 0 {
         num_plies as u32
@@ -611,6 +622,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                     SortHeader { label: "W%", column: PlaySort::Win, sort: play_sort, class: "num col-win", title: "Win percentage", high_first: true }
                                 } else if !playing {
                                     th { class: "num col-win" }
+                                }
+                                if show_utility {
+                                    SortHeader { label: "BU", column: PlaySort::Utility, sort: play_sort, class: "num col-utility", title: "Blended utility: win % blended with spread, which the sim ranks the plays by", high_first: true }
                                 }
                                 if show_iterations {
                                     th { class: "num col-iters", title: "Iterations: how many rollouts each play got", "It" }
@@ -978,6 +992,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     }
                                                 }
                                             }
+                                            if show_utility {
+                                                td { class: "num", title: margin_title("Blended utility"),
+                                                    if let Some(utility) = choice.utility { "{utility:.2}" }
+                                                    if choice.utility.is_some() {
+                                                        small { class: "margin", "{margin(choice.utility_error)}" }
+                                                    }
+                                                }
+                                            }
                                             if show_iterations {
                                                 td { class: "num muted iters", title: "{choice.rollouts} iterations", "{short_count(choice.rollouts)}" }
                                             }
@@ -1221,15 +1243,28 @@ enum PlaySort {
     Score,
     Equity,
     Win,
+    Utility,
+}
+
+/// The Sim table's order for Settings ▸ Simulation's Order the plays by:
+/// the sim's own ranking (by its blended utility), or win % or equity,
+/// high to low.
+fn sim_order(sort: SimSort) -> (PlaySort, bool) {
+    match sort {
+        SimSort::Utility => (PlaySort::Rank, false),
+        SimSort::Win => (PlaySort::Win, true),
+        SimSort::Equity => (PlaySort::Equity, true),
+    }
 }
 
 /// What a play sorts by: its rank, its score and equity as shown (with
-/// any challenge bonus), and its win %.
+/// any challenge bonus), its win % and its blended utility.
 struct PlayKeys {
     rank: Option<usize>,
     score: i32,
     equity: f64,
     win: Option<f64>,
+    utility: Option<f64>,
 }
 
 /// The plays' indices in the order `column` puts them, high to low when
@@ -1242,6 +1277,7 @@ fn sort_plays(keys: &[PlayKeys], column: PlaySort, descending: bool) -> Vec<usiz
             PlaySort::Score => Some(f64::from(keys.score)),
             PlaySort::Equity => Some(keys.equity),
             PlaySort::Win => keys.win,
+            PlaySort::Utility => keys.utility,
         }
     };
     let mut order: Vec<usize> = (0..keys.len()).collect();
@@ -1909,20 +1945,24 @@ mod tests {
                 score: 20,
                 equity: 30.0,
                 win: Some(55.0),
+                utility: Some(52.0),
             },
             PlayKeys {
                 rank: Some(2),
                 score: 40,
                 equity: 25.0,
                 win: None,
+                utility: None,
             },
             PlayKeys {
                 rank: None,
                 score: 30,
                 equity: 10.0,
                 win: Some(60.0),
+                utility: Some(57.0),
             },
         ];
+        assert_eq!(sort_plays(&keys, PlaySort::Utility, true), [2, 0, 1]);
         assert_eq!(sort_plays(&keys, PlaySort::Rank, false), [0, 1, 2]);
         assert_eq!(sort_plays(&keys, PlaySort::Rank, true), [1, 0, 2]);
         assert_eq!(sort_plays(&keys, PlaySort::Score, true), [1, 2, 0]);

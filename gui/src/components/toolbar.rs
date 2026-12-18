@@ -104,7 +104,7 @@ pub fn TopBar() -> Element {
     )));
     if crate::platform::ANNOTATION {
         game_items.push(Entry::Item(item(
-            "Annotation mode…",
+            "Streaming mode…",
             String::new(),
             true,
             show(Dialog::Settings(SettingsSection::Annotation)),

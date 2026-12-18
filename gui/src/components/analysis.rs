@@ -45,14 +45,20 @@ pub fn EnginePanel() -> Element {
     // The PEG or Endgame tab only where its solvers can run (or while it
     // has results); shown where it isn't, Moves takes its place.
     let solve_offered = state.solve_tab_offered();
+    // In the endgame the Endgame tab takes the Sim tab's place.
+    let sim_offered = state.sim_tab_offered();
     use_effect(move || {
-        if *state.analysis_tab.read() == EngineTab::Solve && !state.solve_tab_offered() {
+        let tab = *state.analysis_tab.read();
+        if tab == EngineTab::Solve && !state.solve_tab_offered() {
             spawn(async move { state.show_tab(EngineTab::Moves) });
+        } else if tab == EngineTab::Sim && !state.sim_tab_offered() {
+            spawn(async move { state.show_tab(EngineTab::Solve) });
         }
     });
     let offered: Vec<EngineTab> = EngineTab::ALL
         .into_iter()
         .filter(|tab| *tab != EngineTab::Solve || solve_offered)
+        .filter(|tab| *tab != EngineTab::Sim || sim_offered)
         .collect();
     // While MAGPIE chooses its move, its own tab, first and shown, until
     // another tab is chosen for this move.
@@ -344,6 +350,7 @@ fn ActionBar(tab: EngineTab) -> Element {
         && state.can_start_tab(tab);
     let start_label = match tab {
         EngineTab::Sim => "Sim",
+        EngineTab::Infer => "Infer",
         _ => "Solve",
     };
     rsx! {

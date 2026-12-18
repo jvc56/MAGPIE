@@ -280,6 +280,8 @@ mod tests {
             win_pct: Some(win),
             sim_equity: Some(win / 10.0),
             win_error: None,
+            utility: None,
+            utility_error: None,
             equity_error: None,
             rollouts,
             plain_gap: None,

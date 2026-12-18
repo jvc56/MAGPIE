@@ -10,7 +10,7 @@ use crate::layout::NotesPlace;
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
-    AppState, Dialog, PlyInfo, RlamcLevel, Settings, SettingsSection, Theme, TileOwner,
+    AppState, Dialog, PlyInfo, RlamcLevel, Settings, SettingsSection, SimSort, Theme, TileOwner,
     BLANK_MARK_WIDTHS, COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, DEFAULT_REPORT_WIDTH,
     PANEL_TEXT_SIZES, RACK_SIZES, REPORT_WIDTHS, RLAMC_LEVELS, TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
 };
@@ -145,12 +145,12 @@ fn AnnotationSettingsView() -> Element {
                 role: "switch",
                 "aria-checked": current.on && has_folder,
                 disabled: !has_folder && !current.on,
-                title: if has_folder { "While on, the game open in the app outputs annotation data" } else { "Name an output folder below first: annotation mode writes there" },
+                title: if has_folder { "While on, the game open in the app writes the stream's files" } else { "Name an output folder below first: streaming mode writes there" },
                 onclick: move |_| {
                     let on = settings.read().annotation.on;
                     settings.write().annotation.on = !on && has_folder;
                 },
-                "Annotation mode"
+                "Streaming mode"
                 span { class: "switch-track", "aria-hidden": "true",
                     span { class: "switch-knob" }
                 }
@@ -158,7 +158,7 @@ fn AnnotationSettingsView() -> Element {
             span {
                 class: if status.failed { "annotation-status failed" } else { "annotation-status muted small" },
                 role: "status",
-                if has_folder { "{status.message}" } else { "Name an output folder to turn on Annotation mode." }
+                if has_folder { "{status.message}" } else { "Name an output folder to turn on Streaming mode." }
             }
         }
         h4 { class: "settings-subhead", "Publish" }
@@ -190,7 +190,7 @@ fn AnnotationSettingsView() -> Element {
         }
         PathSetting {
             label: "Output folder",
-            title: "Where the game's GCG and the files below go, unless a path is absolute. Annotation mode needs one",
+            title: "Where the game's GCG and the files below go, unless a path is absolute. Streaming mode needs one",
             value: current.folder.clone(),
             folder: true,
             onchange: move |path: String| {
@@ -776,6 +776,12 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
         },
         SettingsSection::Rlamc => rlamc_settings(settings, &current),
         SettingsSection::Inference => rsx! {
+            CheckSetting {
+                label: "Infer when the Infer tab opens",
+                title: "Going to the Infer tab infers the turn shown at once, when it has nothing yet; off, Infer starts it",
+                checked: current.auto_infer,
+                onchange: move |checked| settings.write().auto_infer = checked,
+            }
             {infer_settings(settings, &current)}
             {infer_more_settings(settings, &current)}
         },
@@ -1710,14 +1716,32 @@ pub fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> El
     };
     rsx! {
         NumberSetting {
-            label: "Minutes a side",
-            title: "Each player's time on the clock for the game, in minutes: half a minute (30 seconds) at the least",
+            label: "Your minutes",
+            title: "Your time on the clock for the game, in minutes: half a minute (30 seconds) at the least. MAGPIE has the same unless MAGPIE's minutes says otherwise.",
             value: current.magpie_clock_minutes.max(crate::play::MIN_CLOCK_MINUTES),
             min: crate::play::MIN_CLOCK_MINUTES,
             max: 600.0,
             step: 0.5,
             onchange: move |minutes: f64| {
                 settings.write().magpie_clock_minutes = minutes.max(crate::play::MIN_CLOCK_MINUTES)
+            },
+        }
+        NumberSetting {
+            label: "MAGPIE's minutes",
+            title: "MAGPIE's time on the clock for the game, in minutes: half a minute (30 seconds) at the least. The same as yours unless set to another.",
+            value: current
+                .magpie_own_clock_minutes
+                .unwrap_or(current.magpie_clock_minutes)
+                .max(crate::play::MIN_CLOCK_MINUTES),
+            min: crate::play::MIN_CLOCK_MINUTES,
+            max: 600.0,
+            step: 0.5,
+            onchange: move |minutes: f64| {
+                let minutes = minutes.max(crate::play::MIN_CLOCK_MINUTES);
+                let mut settings = settings.write();
+                // The same as yours follows yours.
+                settings.magpie_own_clock_minutes =
+                    (minutes != settings.magpie_clock_minutes).then_some(minutes);
             },
         }
         NumberSetting {
@@ -2730,6 +2754,33 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             step: 0.001,
             onchange: move |cutoff| settings.write().sim_cutoff = cutoff,
         }
+        NumberSetting {
+            label: "Blended utility: win % weight",
+            title: "A sim ranks its plays, and decides when to stop, by their blended utility: win % and spread weighted together. This is win %'s weight.",
+            value: current.utility_win_weight,
+            min: 0.0,
+            max: 1e6,
+            step: 0.1,
+            onchange: move |weight: f64| settings.write().utility_win_weight = weight.max(0.0),
+        }
+        NumberSetting {
+            label: "Blended utility: spread weight",
+            title: "The spread's weight in the blended utility a sim ranks its plays by. 0 ranks them by win % alone.",
+            value: current.utility_spread_weight,
+            min: 0.0,
+            max: 1e6,
+            step: 0.1,
+            onchange: move |weight: f64| settings.write().utility_spread_weight = weight.max(0.0),
+        }
+        NumberSetting {
+            label: "Blended utility: spread scale (points)",
+            title: "How many points of spread count for much in the blended utility: the spread goes through a logistic curve of this scale, so a spread this big counts about 73% of the way to a sure win, and much bigger spreads add little more.",
+            value: current.utility_spread_scale,
+            min: 1.0,
+            max: 1e6,
+            step: 10.0,
+            onchange: move |scale: f64| settings.write().utility_spread_scale = scale.max(1.0),
+        }
         CheckSetting {
             label: "Infer the opponent's rack first",
             checked: current.sim_infer,
@@ -2772,6 +2823,27 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             max: 99.9,
             step: 0.1,
             onchange: move |percent: f64| settings.write().margin_confidence = percent.clamp(0.0, 99.9),
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "The order the Sim tab lists its plays in at first; a column's heading orders them by it too", "Order the plays by:" }
+            select {
+                onchange: move |event| {
+                    settings.write().sim_sort = match event.value().as_str() {
+                        "win" => SimSort::Win,
+                        "equity" => SimSort::Equity,
+                        _ => SimSort::Utility,
+                    };
+                },
+                option { value: "utility", selected: current.sim_sort == SimSort::Utility, "Blended utility (the sim's ranking)" }
+                option { value: "win", selected: current.sim_sort == SimSort::Win, "Win %" }
+                option { value: "equity", selected: current.sim_sort == SimSort::Equity, "Equity" }
+            }
+        }
+        CheckSetting {
+            label: "Show each play's blended utility",
+            title: "A BU column in the plays' table: the blended utility of win % and spread that the sim ranks the plays by",
+            checked: current.show_utility,
+            onchange: move |checked| settings.write().show_utility = checked,
         }
         CheckSetting {
             label: "Show each play's iterations",

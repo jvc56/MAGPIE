@@ -206,7 +206,7 @@ impl SettingsSection {
             SettingsSection::Inference => "Inference",
             SettingsSection::EndgamePeg => "Endgame and PEG",
             SettingsSection::Analyze => "Analysis",
-            SettingsSection::Annotation => "Annotation",
+            SettingsSection::Annotation => "Streaming",
             SettingsSection::Session => "Session",
         }
     }
@@ -239,7 +239,7 @@ impl SettingsSection {
                 "Going through a game's turns; Analyze game: whose moves, how much time per turn, and how it grades them; and how MAGPIE searches its moves when you play it."
             }
             SettingsSection::Annotation => {
-                "Write annotation files, a picture of the board and the engine's analysis for a broadcast, as a game is entered."
+                "Streaming mode: write the game's scores, unseen tiles, a picture of the board and the engine's analysis to files for a stream, as the game is entered."
             }
             SettingsSection::Session => "The app itself, and how much of the computer the engine uses.",
         }
@@ -261,6 +261,12 @@ pub struct Choice {
     pub win_error: Option<f64>,
     #[serde(default)]
     pub equity_error: Option<f64>,
+    /// A sim's blended utility (win % blended with spread), which it ranks
+    /// its plays by, on win %'s scale, and its standard error.
+    #[serde(default)]
+    pub utility: Option<f64>,
+    #[serde(default)]
+    pub utility_error: Option<f64>,
     pub rollouts: u64,
     /// A finished analysis's gap from the best play by plain static equity
     /// (no PAT or dynamic leaves), in points, which marks a play that sims
@@ -447,6 +453,18 @@ impl Theme {
     }
 }
 
+/// What the Sim tab orders its plays by at first (Settings ▸ Simulation):
+/// the blended utility the sim ranks them by (its own order), their win %,
+/// or their equity. A column's heading orders them by it too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SimSort {
+    #[default]
+    Utility,
+    Win,
+    Equity,
+}
+
 /// How a played tile shows who played it (Settings ▸ Appearance).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -555,6 +573,9 @@ pub struct Settings {
     /// loses the game `magpie_max_overtime` minutes over (at 0:00 with 0).
     pub magpie_clock: bool,
     pub magpie_clock_minutes: f64,
+    /// MAGPIE's own time, when it starts with a different time from the
+    /// human's `magpie_clock_minutes`; none for the same.
+    pub magpie_own_clock_minutes: Option<f64>,
     pub magpie_increment: u32,
     pub magpie_overtime_penalty: u32,
     pub magpie_penalty_per_second: bool,
@@ -783,12 +804,25 @@ pub struct Settings {
     /// Whether the PEG tab's In progress table is open, or folded shut.
     pub peg_progress_open: bool,
     pub auto_endgame: bool,
+    /// Whether going to the Infer tab infers at once, when it has nothing.
+    pub auto_infer: bool,
     /// Whether a sim's time limit counts the inference before it
     /// (-tliminfer); off, the sim gets its whole limit after inferring.
     pub sim_time_includes_inference: bool,
     pub sim_finish: bool,
     pub sim_lamc: bool,
     pub sim_cutoff: f64,
+    /// The blended utility a sim ranks its plays by and stops on: win %
+    /// and the rollouts' spread (through a logistic curve of
+    /// `utility_spread_scale` points) weighted together (-uwin, -uspread,
+    /// -uspreadscale). A spread weight of 0 ranks by win % alone.
+    pub utility_win_weight: f64,
+    pub utility_spread_weight: f64,
+    pub utility_spread_scale: f64,
+    /// What the Sim tab orders its plays by at first.
+    pub sim_sort: SimSort,
+    /// A BU column in the Sim tab: each play's blended utility.
+    pub show_utility: bool,
     /// Whether a sim keeps its plays' heat maps (-useheatmap), which cost
     /// it about 2% of its speed; and whether the board shows the selected
     /// play's (heat_map.rs).
@@ -1315,6 +1349,7 @@ impl Default for Settings {
             magpie_hidden_phonies: true,
             magpie_clock: false,
             magpie_clock_minutes: 25.0,
+            magpie_own_clock_minutes: None,
             magpie_increment: 0,
             magpie_overtime_penalty: 10,
             magpie_penalty_per_second: false,
@@ -1410,6 +1445,7 @@ impl Default for Settings {
             auto_sim: true,
             auto_peg: true,
             auto_endgame: true,
+            auto_infer: true,
             sim_time_includes_inference: false,
             sim_heat_map: true,
             show_heat_map: true,
@@ -1418,6 +1454,11 @@ impl Default for Settings {
             sim_finish: true,
             sim_lamc: false,
             sim_cutoff: 0.005,
+            utility_win_weight: 1.0,
+            utility_spread_weight: 0.5,
+            utility_spread_scale: 100.0,
+            sim_sort: SimSort::Utility,
+            show_utility: false,
             show_iterations: true,
             margin_confidence: 95.0,
             show_margins: true,
@@ -1464,6 +1505,8 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             sim_equity: Some(play.sim_equity),
             win_error: Some(play.win_pct_error),
             equity_error: Some(play.sim_equity_error),
+            utility: play.utility,
+            utility_error: play.utility_error,
             rollouts: play.rollouts,
             plain_gap: play.plain_static_gap,
             plies: play.plies.clone(),
@@ -1478,6 +1521,8 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             win_pct: play.win_pct,
             sim_equity: None,
             win_error: None,
+            utility: None,
+            utility_error: None,
             equity_error: None,
             rollouts: 0,
             plain_gap: play.plain_static_gap,
@@ -1514,6 +1559,8 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         win_pct: None,
                         sim_equity: None,
                         win_error: None,
+                        utility: None,
+                        utility_error: None,
                         equity_error: None,
                         rollouts: 0,
                         plain_gap: line.plain_static_gap,
@@ -1534,6 +1581,8 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         win_pct: None,
                         sim_equity: None,
                         win_error: None,
+                        utility: None,
+                        utility_error: None,
                         equity_error: None,
                         rollouts: 0,
                         plain_gap: line.plain_static_gap,
@@ -1818,6 +1867,14 @@ impl Settings {
                 } else {
                     "none".into()
                 };
+                // Both weights 0 is no blend at all: win % alone.
+                let (win_weight, spread_weight) = match (
+                    self.utility_win_weight.max(0.0),
+                    self.utility_spread_weight.max(0.0),
+                ) {
+                    (win, spread) if win + spread > 0.0 => (win, spread),
+                    _ => (1.0, 0.0),
+                };
                 let min_iterations = if self.sim_rlamc {
                     self.rlamc_min_iterations
                 } else {
@@ -1835,6 +1892,9 @@ impl Settings {
                     ("sfinish".into(), self.sim_finish.to_string()),
                     ("lamc".into(), self.sim_lamc.to_string()),
                     ("cutoff".into(), number(self.sim_cutoff.max(0.0))),
+                    ("uwin".into(), number(win_weight)),
+                    ("uspread".into(), number(spread_weight)),
+                    ("uspreadscale".into(), number(self.utility_spread_scale.max(1.0))),
                     ("rlamc".into(), self.sim_rlamc.to_string()),
                     // A game's first move shows the opening book's results,
                     // when one is loaded; simulate_without_book sims it.
@@ -2681,6 +2741,14 @@ impl AppState {
         if source.is_empty() {
             return;
         }
+        // A MAGPIE share link opens its position or game, as Open GCG…'s
+        // box does.
+        if let Ok(Some(_)) = magpie_client::types::read_shared_link(&source) {
+            if let Err(error) = self.open_link_text(&source) {
+                self.gcg_error.set(Some(error));
+            }
+            return;
+        }
         if crate::editor::looks_like_cgp(&source) {
             // The box is one line: positions pasted together run into one.
             if crate::editor::board_count(&source) > 1 {
@@ -2933,6 +3001,8 @@ impl AppState {
                             win_pct: None,
                             sim_equity: None,
                             win_error: None,
+                            utility: None,
+                            utility_error: None,
                             equity_error: None,
                             rollouts: 0,
                             plain_gap: None,
@@ -2986,6 +3056,8 @@ impl AppState {
                             win_pct: None,
                             sim_equity: None,
                             win_error: None,
+                            utility: None,
+                            utility_error: None,
                             equity_error: None,
                             rollouts: 0,
                             plain_gap: None,
@@ -3698,6 +3770,8 @@ impl AppState {
                 win_pct: None,
                 sim_equity: None,
                 win_error: None,
+                utility: None,
+                utility_error: None,
                 equity_error: None,
                 rollouts: 0,
                 plain_gap: None,

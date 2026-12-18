@@ -373,6 +373,8 @@ mod tests {
             sim_equity: None,
             win_error: None,
             equity_error: None,
+            utility: None,
+            utility_error: None,
             rollouts: 0,
             plain_gap: None,
             plies: Vec::new(),

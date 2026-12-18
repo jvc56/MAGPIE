@@ -53,16 +53,16 @@ The GUI's own: not MAGPIE settings.
 | Where a sim's plies show | — | Yes | Settings ▸ Simulation | Plies' statistics | Under the play clicked | Or in their own columns. Under the play clicked: a row under the play shown with every ply's mean score and bingo chance (to a tenth of a percent); several plays' rows can be open at once. |
 | Iterations a play when simming selected plays | — | Yes | Settings ▸ Simulation | Sim selected plays to | 10,000 | The Sim tab's Sim to button, in the bar for selected plays, sims them in turn (`-sr rr`, with no stopping condition) until each has as many; once one has that many already, the least multiple of it past the most any has. Settings saved when the default was 1000 and still at 1000 move to 10,000. |
 
-## Annotation mode
+## Streaming mode
 
-The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While annotation mode is on, the game is written out each time a move is committed, or each time it is saved.
+The GUI's own, on desktop: WatchGCG's settings, for a stream. While streaming mode is on, the game is written out each time a move is committed, or each time it is saved.
 
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
-| Annotation mode | — | Yes | Settings | Annotation mode (a switch) | off | On, every file below is written in the output folder each time the game changes (the game itself is saved only where you save it); it stays on from run to run. |
+| Streaming mode | — | Yes | Settings | Streaming mode (a switch) | off | On, every file below is written in the output folder each time the game changes (the game itself is saved only where you save it); it stays on from run to run. |
 | Publish on | — | Yes | Settings | Publish on | Each save | Each commit: the game in the app, as each move is committed. Each save: the game as last saved (Save GCG), or as opened. |
 | Definitions | — | Yes | Lexicons ▸ a lexicon's Defs badge, + Defs, or ⋯ | — | The current CSW edition's, downloaded once (desktop); none for others | The current CSW edition's crowdsourced definitions download by themselves the first time MAGPIE finds the lexicon, and not again once deleted; a CSW lexicon without them has + Defs: download them, or use your own file. The last play's definition comes from the game's lexicon's definitions, a TSV of WORD, tab, definition. |
-| Output folder | — | Yes | Settings | Output folder | none | Where file names without a folder go. Annotation mode turns on only with one named. |
+| Output folder | — | Yes | Settings | Output folder | none | Where file names without a folder go. Streaming mode turns on only with one named. |
 | Score layout | — | Yes | Settings | Score layout | Single file | Single file (123 - 045), or Two files, one for each player's score, named with p1_ and p2_ before the score file's name unless named. |
 | Output files | — | Yes | Settings | Score, Unseen tiles, Unseen count, Last play, First and Second blank, Player 1's and 2's stats, Analysis | WatchGCG's names (score.txt, unseentiles.txt, unseencount.txt, lastplay.txt, …) | An empty name writes no such file. |
 | Output formats | — | Yes | Settings | The box right of each file's name | WatchGCG's formats | Fields in braces ({p1}, {play}, …; each box's hover text lists its fields); {p1:03} pads with zeros, {p1:3} with spaces; \n is a new line. An empty box goes back to the default. |
@@ -147,9 +147,9 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 | `-lamcrefine` | true | No | — | — | — | For development and tuning. |
 | `-lamctwins` | true | No | — | — | — | For development and tuning. |
 | `-sfinish`, `-sfinish1`, `-sfinish2` | true | Yes | Settings | Play out the game from an empty bag | true | |
-| `-uwin`, `-uwin1`, `-uwin2` | 1.0 | No | — | — | — | For development and tuning. |
-| `-uspread`, `-uspread1`, `-uspread2` | 0.5 | No | — | — | — | For development and tuning. |
-| `-uspreadscale`, `-uspreadscale1`, `-uspreadscale2` | 100 | No | — | — | — | For development and tuning. |
+| `-uwin`, `-uwin1`, `-uwin2` | 1.0 | Yes | Settings | Blended utility: win % weight | 1.0 | The sim ranks its plays by blended utility, its weighted mix of win % and spread; the Sim table orders by it unless Order the plays by says otherwise, and shows it as BU with Show each play's blended utility. |
+| `-uspread`, `-uspread1`, `-uspread2` | 0.5 | Yes | Settings | Blended utility: spread weight | 0.5 | 0 ranks by win % alone. With both weights 0 the GUI sends win % alone. |
+| `-uspreadscale`, `-uspreadscale1`, `-uspreadscale2` | 100 | Yes | Settings | Blended utility: spread scale (points) | 100 | The spread at which the spread's part is about three quarters of its weight. |
 | `-cutoff` | 0.005 | Yes | Settings | Sure-result margin (%) | 0.005 | |
 | `-winpct` | winpct_<distribution> | No | — | — | — | Comes with the letter distribution. |
 | `-useheatmap` | false | Yes | Settings | Keep heat maps | true | Costs a sim about 2% of its speed; the board's heat map needs it. Analyze game's sims keep them too (MAGPIE's search for its move doesn't), and the heat maps of the 10 best plays of each of its last 48 sim turns stay to step back to. |

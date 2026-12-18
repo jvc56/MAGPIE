@@ -117,6 +117,8 @@ mod tests {
             win_pct: Some(win),
             sim_equity: None,
             win_error: None,
+            utility: None,
+            utility_error: None,
             equity_error: None,
             rollouts: 0,
             plain_gap: None,

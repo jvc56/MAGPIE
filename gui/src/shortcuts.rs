@@ -431,6 +431,13 @@ impl AppState {
                     self.open_tab(EngineTab::Moves);
                 }
             }
+            // In the endgame, with no Sim tab, the endgame.
+            "sim" if !self.sim_tab_offered() => {
+                self.tab_shortcut(EngineTab::Solve, AnalysisKind::Endgame)
+            }
+            "simNew" if !self.sim_tab_offered() => {
+                self.run_tab_shortcut(EngineTab::Solve, AnalysisKind::Endgame)
+            }
             "sim" => self.tab_shortcut(EngineTab::Sim, AnalysisKind::Sim),
             "simNew" => self.run_tab_shortcut(EngineTab::Sim, AnalysisKind::Sim),
             // The PEG with tiles in the bag, else the endgame, which says

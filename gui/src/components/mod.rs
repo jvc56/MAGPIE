@@ -95,10 +95,10 @@ pub fn StatusBar() -> Element {
             if watching {
                 button {
                     class: "annotation-chip",
-                    title: "Annotation mode is writing annotation files as the GCG changes. Open its settings.",
+                    title: "Streaming mode is writing the stream's files as the game changes. Open its settings.",
                     onclick: move |_| dialog.set(Some(crate::state::Dialog::Settings(crate::state::SettingsSection::Annotation))),
                     span { class: "annotation-dot", "aria-hidden": "true" }
-                    "Annotating"
+                    "Streaming"
                 }
             }
             // MAGPIE's search for its move, in short: the Engine panel's

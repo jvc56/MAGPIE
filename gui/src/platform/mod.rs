@@ -147,18 +147,18 @@ pub mod annotate {
         _: &Definitions,
         _: Option<&super::BoardPicture>,
     ) -> Result<Annotated, String> {
-        Err("Annotation mode is for the desktop app.".into())
+        Err("Streaming mode is for the desktop app.".into())
     }
 
     pub fn write_output(_: &AnnotationSettings, _: &str, _: &str) -> Result<(), String> {
-        Err("Annotation mode is for the desktop app.".into())
+        Err("Streaming mode is for the desktop app.".into())
     }
 
     pub fn write_results(
         _: &AnnotationSettings,
         _: Option<&super::ResultsPicture>,
     ) -> Result<(), String> {
-        Err("Annotation mode is for the desktop app.".into())
+        Err("Streaming mode is for the desktop app.".into())
     }
 
     pub async fn pick_path(_: bool, _: &[&str]) -> Option<String> {

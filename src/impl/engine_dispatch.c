@@ -754,6 +754,15 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
                               &play_first);
       json_write_double_field(sb, "simEquityError", stat_get_sem(equity),
                               &play_first);
+      // The blended utility the sim ranks by, on the scale of win%
+      // (0 to 100), when its spread weight makes it differ from win%.
+      if (simmed_play_get_utility_w_spread_is_set(play)) {
+        const Stat *utility = simmed_play_get_utility_stat(play);
+        json_write_double_field(sb, "utility", stat_get_mean(utility) * 100,
+                                &play_first);
+        json_write_double_field(sb, "utilityError",
+                                stat_get_sem(utility) * 100, &play_first);
+      }
       json_write_int_field(sb, "rollouts",
                            (int64_t)simmed_play_get_num_rollouts(play),
                            &play_first);
@@ -2233,6 +2242,10 @@ static const AnalysisOption analysis_options[] = {
     {"rlamck", true, false, false, false},
     {"rlamcmargin", true, false, false, false},
     {"cutoff", true, false, false, false},
+    // The blend of win % and spread the sim ranks its plays by.
+    {"uwin", true, false, false, false},
+    {"uspread", true, false, false, false},
+    {"uspreadscale", true, false, false, false},
     // false: a game's first move is simulated though the opening book has
     // it (the GUI's Simulate instead).
     {"sbook", true, false, false, false},

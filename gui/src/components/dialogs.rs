@@ -793,6 +793,19 @@ fn magpie_clock_note(settings: &crate::state::Settings) -> String {
     let minutes = settings
         .magpie_clock_minutes
         .max(crate::play::MIN_CLOCK_MINUTES);
+    let magpies = settings
+        .magpie_own_clock_minutes
+        .unwrap_or(minutes)
+        .max(crate::play::MIN_CLOCK_MINUTES);
+    let times = if magpies == minutes {
+        format!("{} a side", crate::play::clock_time_text(minutes))
+    } else {
+        format!(
+            "{} for you and {} for MAGPIE",
+            crate::play::clock_time_text(minutes),
+            crate::play::clock_time_text(magpies)
+        )
+    };
     let increment = match settings.magpie_increment {
         0 => String::new(),
         seconds => format!(
@@ -802,10 +815,7 @@ fn magpie_clock_note(settings: &crate::state::Settings) -> String {
     };
     let over = settings.magpie_max_overtime;
     if over == 0 {
-        return format!(
-            "{} a side{increment}; a clock that reaches 0:00 loses the game.",
-            crate::play::clock_time_text(minutes)
-        );
+        return format!("{times}{increment}; a clock that reaches 0:00 loses the game.");
     }
     let penalty = settings.magpie_overtime_penalty;
     let unit = if settings.magpie_penalty_per_second {
@@ -814,8 +824,7 @@ fn magpie_clock_note(settings: &crate::state::Settings) -> String {
         "minute, or part of one,"
     };
     format!(
-        "{} a side{increment}; {penalty} point{} off for each {unit} over, and {over} minute{} over loses the game.",
-        crate::play::clock_time_text(minutes),
+        "{times}{increment}; {penalty} point{} off for each {unit} over, and {over} minute{} over loses the game.",
         plural(penalty),
         plural(over)
     )

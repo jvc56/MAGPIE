@@ -109,10 +109,10 @@ of them, to the game's end, has their score moved by as much, as do the
 history's totals after it (in amber, the game's total in their title),
 until another edit of that player's score, which ↺ on a later turn is
 too. It changes nothing else: not the game, Analyze
-game, the report, the turn's grade or annotation mode's files, and its
+game, the report, the turn's grade or streaming mode's files, and its
 results are kept apart from the real ones and not saved to disk, so
 putting the score back shows the turn's real analysis again. The Moves
-tab's #, Sc and Eq headers and the Sim tab's #, Sc, Eq and W% headers sort
+tab's #, Sc and Eq headers and the Sim tab's #, Sc, Eq, W% and BU headers sort
 its plays by that column (a second click turns the order round; plays with
 no value for it go last), and shift-click and dragging select the plays as
 shown. In a game against MAGPIE the plays' rank and equity are hidden. The Moves tab
@@ -370,10 +370,11 @@ this computer's own: the definitions fetched, the browser's word maps,
 Build word maps automatically and the window's graphics. A tab runs its analysis when it is
 opened and the position allows it, once a turn: results kept for the turn
 show instead, and Rerun (in Sim) or Run again runs it again. For Sim, PEG
-and Endgame that is a setting (Sim when the Sim tab opens, Solve when the
-PEG tab opens, Solve when the Endgame tab opens, in their sections of
-Settings, all on at first); off, the tab has a Sim or Solve button that
-starts it. An analysis
+Infer and Endgame that is a setting (Sim when the Sim tab opens, Solve when the
+PEG tab opens, Infer when the Infer tab opens, Solve when the Endgame tab opens, in their sections of
+Settings, all on at first); off, the tab has a Sim, Infer or Solve button that
+starts it. With the bag empty there is no Sim tab: the endgame solver
+takes its place, and Sim's shortcuts solve the endgame. An analysis
 keeps running when another tab is shown. A sim that infers first keeps its
 inference for the Infer tab, which shows it rather than inferring again,
 and a sim run again at the same turn, with other plies, plays or limits,
@@ -425,7 +426,15 @@ the bag empty, Endgame takes Sim's place and solves the endgame over just
 the plays selected; with 1 to 4 tiles in the bag, PEG beside Sim solves the
 pre-endgame over just them, and with 5 to 7, over just them when each
 leaves 4 or fewer in the bag.
-The Sim tab's plays are the move list's, simmed: its bar's Sim to button
+The Sim tab's plays are the move list's, simmed, in the order of the sim's
+own ranking, blended utility: a weighted mix of a play's win % and its
+spread, the spread passed through a sigmoid (Settings ▸ Simulation ▸
+Blended utility: win % weight, spread weight and spread scale; 1, 0.5 and
+100 points at first, as the command line's -uwin, -uspread and
+-uspreadscale; a spread weight of 0 ranks by win % alone). Settings ▸
+Simulation ▸ Order the plays by orders them by win % or equity instead,
+and Show each play's blended utility (off at first) adds it as a column,
+BU, a percentage with its margin. Its bar's Sim to button
 sims the plays selected on to the iterations a play Settings ▸ Simulation
 ▸ Sim selected plays to says (10,000), taking them in turn; when one of
 them has that many already, the button offers the least multiple of it past
@@ -494,7 +503,8 @@ endgame. Untimed, each search takes as long as Analyze game searches a
 turn (Settings ▸ Analysis), or as MAGPIE's own search settings say
 (Settings ▸ Analysis ▸ Playing against MAGPIE). Timed (New game's
 Clocks, or Settings ▸ Analysis ▸ Playing against MAGPIE ▸ Play on clocks,
-off at first) each player has 25 minutes (3 at the least), and any
+off at first) you have 25 minutes (Your minutes, half a minute at the
+least) and MAGPIE as many, or its own (MAGPIE's minutes), and any
 Increment, seconds added after each of their moves, shown under their
 score and running on their turn, and MAGPIE budgets each move's time
 from its own; a player over their time loses 10 points for each minute,
@@ -591,7 +601,8 @@ played it from, and random tiles for the rest),
 and the pencil (Ctrl+Shift+R) opens the box to type the rack in,
 its letters selected. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
-link, a GCG's link, or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
+link, the URL of any GCG file (in the browser, from a site that lets other
+sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position, and a MAGPIE share link the position or game it shares. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
@@ -776,9 +787,9 @@ followed is shown in a tab of its own, brought to the front from any other
 tab or Summary tab's report: the tab of the game followed before, or an
 empty one, else a new one, so a game of your own, one against MAGPIE or one
 Analyze game is going through keeps its tab.
-MAGPIEdx ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
+MAGPIEdx ▸ Streaming mode… (Settings ▸ Streaming) has a switch that turns
 it on, for streams, once an output folder is named (clearing the folder
-turns it off); an Annotating chip at the left of the status bar says
+turns it off); a Streaming chip at the left of the status bar says
 so, and opens these settings. While it is on, the files below are written in the
 output folder each time the game is saved (where you save it; no other
 GCG is written), as its Publish switches say, any of them on together:
@@ -795,13 +806,13 @@ statistics and a picture of the board (board.png at first; a name ending
 a look of its own, set under Board image. Every few seconds (2 at first)
 the analysis file gets what the engine is working on: the best plays of
 the sim, pre-endgame or endgame running, else of the one shown, in
-columns whose formats Settings ▸ Annotation ▸ Analysis sets for each of
+columns whose formats Settings ▸ Streaming ▸ Analysis sets for each of
 the three: a heading, rank, play, score, win %, equity, iterations, record,
 spread, value and the endgame's line, each written from fields in braces,
 and left out when its format is empty. As often, the results image
 (results.png at first, in the board image's theme) pictures the Engine
 tab shown, Moves, Threats, Sim or Solve: its best plays as a table, as
-many as Settings ▸ Annotation ▸ Results image says (5 at first), with a
+many as Settings ▸ Streaming ▸ Results image says (5 at first), with a
 sim's mean score, or score and bingo %, at each ply under each play if
 asked, and the endgame plays' lines and the pre-endgame's best play's
 draws unless turned off; with nothing to show (or the scores edited) it

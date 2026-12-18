@@ -392,6 +392,58 @@ async function lexicaReply(id) {
   });
 }
 
+// A game's GCG for the Load box, from where the command line's `load`
+// takes one (get_gcg.c): a cross-tables game's id or link, a woogles.io
+// game's id or link, or any other URL of a GCG file. The engine downloads
+// them on desktop; in a browser it can't, so the worker does, as far as each
+// site lets a page on another site read it.
+async function fetchGcg(source) {
+  const text = source.trim();
+  const crossTables = text.match(/cross-tables\.com\/annotated\.php\?u=(\d+)/);
+  const crossTablesId = crossTables ? crossTables[1] : (/^\d+$/.test(text) ? text : null);
+  if (crossTablesId) {
+    return fetchText(
+        `https://cross-tables.com/annotated/selfgcg/${crossTablesId.slice(0, 3)}/anno${crossTablesId}.gcg`,
+        {}, `cross-tables game ${crossTablesId}`);
+  }
+  const woogles = text.match(/woogles\.io\/game\/([A-Za-z0-9]+)/);
+  const wooglesId = woogles ? woogles[1] : (/^[A-Za-z0-9]+$/.test(text) ? text : null);
+  if (wooglesId) {
+    const reply = await fetchText(
+        "https://woogles.io/api/game_service.GameMetadataService/GetGCG",
+        {method: "POST", headers: {"Content-Type": "application/json"},
+         body: JSON.stringify({game_id: wooglesId})},
+        `woogles.io game ${wooglesId}`);
+    const gcg = JSON.parse(reply).gcg;
+    if (typeof gcg !== "string") {
+      throw new Error(`woogles.io sent no GCG for game ${wooglesId}.`);
+    }
+    return gcg;
+  }
+  if (/^https?:\/\//i.test(text)) {
+    return fetchText(text, {}, text);
+  }
+  throw new Error(
+      "That isn't a cross-tables or woogles.io game's id or link, or a GCG file's URL. " +
+      "In a browser, open a GCG on your computer with MAGPIEdx ▸ Open GCG….");
+}
+
+// A download's text, or an error that says what couldn't be downloaded.
+async function fetchText(url, options, what) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch (error) {
+    throw new Error(
+        `Couldn't download ${what}: the site may not let a browser page read it. ` +
+        "Download the file and open it with MAGPIEdx ▸ Open GCG…, or use the desktop app.");
+  }
+  if (!response.ok) {
+    throw new Error(`Couldn't download ${what}: the site answered ${response.status}.`);
+  }
+  return response.text();
+}
+
 async function handle(line) {
   if (fatal) {
     return;
@@ -407,6 +459,14 @@ async function handle(line) {
   try {
     if (request.type === "lexica") {
       postLine(await lexicaReply(id));
+      return;
+    }
+    if (request.type === "fetchGcg") {
+      try {
+        postLine(JSON.stringify({id, gcg: await fetchGcg(String(request.source || ""))}));
+      } catch (error) {
+        postLine(JSON.stringify({id, error: error.message}));
+      }
       return;
     }
     if (request.type === "fetchManifest") {
