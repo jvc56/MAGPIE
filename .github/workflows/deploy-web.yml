@@ -10,7 +10,7 @@ name: Deploy web
 # Needs, from the owner's Cloudflare account (D55): the repository secrets
 # CLOUDFLARE_API_TOKEN (Pages: Edit) and CLOUDFLARE_ACCOUNT_ID, and the Pages
 # project, named by the repository variable CLOUDFLARE_PAGES_PROJECT
-# (magpiedx when unset), with magpiedioxus.birdtest.org as its domain.
+# (magpiedx when unset), with magpiedx.birdtest.org as its domain.
 #
 # Run by hand from main: Actions, Deploy web, Run workflow, with a version
 # never used before. A pull request that changes this file runs the build
@@ -167,7 +167,7 @@ jobs:
       contents: write
     environment:
       name: web
-      url: https://magpiedioxus.birdtest.org
+      url: https://magpiedx.birdtest.org
     steps:
       - uses: actions/download-artifact@v4
         with:
