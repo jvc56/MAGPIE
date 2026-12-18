@@ -1617,7 +1617,8 @@ by default (`-rlamc false`); `-sfinish`, built with them, is on.
   1-2, on by default in sims that start with 7 or more tiles in the bag),
   `-rlamccache` (the decision cache, on), and for development
   `-rlamcsamples` (4), `-rlamchorizon` (5), `-rlamcfinish` (true),
-  `-rlamcpool` (8), `-rlamcrounds` (3), `-rlamcsearch lamc|topk`, and for a
+  `-rlamcpool` (8), `-rlamcrounds` (3), `-rlamcbingo` (2, the [bingo
+  seeds](#bingo-seeds)), `-rlamcsearch lamc|topk`, and for a
   top-k search `-rlamck` (6) and `-rlamcmargin` (30). The best setting
   measured had a horizon of 1 and no finish, but before the surrogate fix;
   5 and the finish have not been gated since (see [Measurements behind the
@@ -1725,6 +1726,47 @@ and board-undo record are never touched.
 A deeper level's search runs on a worker of its own, made the first time
 it is needed, with its own copy of the game and its own caches, so the
 levels never disturb one another.
+
+### Bingo seeds
+
+The play embedding has no feature for blocking, so a search over it finds a
+block only when a block is near the static top or the farthest-point picks
+land on one. With few tiles unseen, blocking a bingo is often the whole
+game, and the blocks score little: in cross-tables game 51701, after L12
+AND, the player on turn (AEEGHNT, 1 tile in the bag) stops every bingo of
+the opponent's with M14 ET, EE, EA or EN, which score 5 and rank 283rd to
+348th of 398 by static equity. Six of the opponent's eight possible racks
+bingo after a pass, seven after the top play, 14J HE(D)GE. The depth 1
+search chose none of the blocks in 20 searches.
+
+So with one tile in the bag (`RLAMC_BINGO_SEED_BAG`) the search puts the
+plays that leave the opponent the lowest chance to bingo in its first pool,
+in place of its last `-rlamcbingo` (2) farthest-point picks, and the GP and
+the rollouts judge them as they judge every other play. The chance is
+exact (`bingo_odds.c`): the opponent's rack is RACK_SIZE of the unseen
+tiles drawn evenly, so there are at most 8 distinct racks when one tile is
+in the bag. A census over the unseen tiles finds every bingo lane and which
+racks it holds a bingo for: a rack covers a bingo's tiles when what it
+lacks is at most its blanks. A play changes only the lanes of the rows and
+columns it places tiles in and of the squares just past the runs of tiles
+through it, so only those lanes are searched again after it, and the lanes
+it leaves alone give a lower bound that skips most plays without a search:
+a play whose bound is no better than the worst kept so far is not
+searched. Ties go to the play of higher static equity.
+
+On 60 bag-1 positions from depth 1 rollouts, judged by the pre-endgame
+rule's value of each choice (the `rlamcd1` harness of RLAMC.md row 129),
+two seeds cut the search's mean regret from 5.3 to 4.2 win% (paired -1.1,
+SE 0.8; 4 better, 0 worse), for 11 ms a decision against 8. At the
+position above the search chose a block in 18 of 20 searches, against 0.
+Most of the regret left is at positions where the opponent cannot bingo
+already. At two tiles in the bag the seeds gained nothing (-0.15, SE 0.42,
+with 2; +0.01 with 3), so they stay at one. In sims from bag 4 to 6 at a
+fixed 3000 rollouts they cost 5% more time. In the bag 4-7 gate (sims of
+up to 180 s, choices judged by the bag-2 pre-endgame solve of RLAMC.md row
+118) the sims chose differently at 8 of 63 positions, for -0.05 win% (SE
+0.06): the seeds change choices at bag 1, which sims from bag 4 to 7 reach
+only in their rollouts.
 
 ### Sharing (Phase 3)
 

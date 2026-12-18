@@ -23,6 +23,7 @@
 #include "../ent/sim_args.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
+#include "bingo_odds.h"
 #include "census_rollout.h"
 #include "gameplay.h"
 #include "gp.h"
@@ -121,6 +122,10 @@ struct RlamcWorker {
   Move peg_chosen;
   uint64_t *peg_keys;
   Move *peg_moves;
+  // RlamcSettings.bingo_seeds: the opponent's bingo odds at the search's
+  // position, and the game each play is tried on. Made at the first use.
+  BingoOdds *bingo_odds;
+  Game *bingo_game;
   // Per candidate of a top-k search: its utility sum, then its mean.
   double means[RLAMC_MAX_CANDIDATES];
   Move chosen;
@@ -247,6 +252,8 @@ static RlamcWorker *rlamc_worker_create_level(const Game *game,
   worker->reply_list = move_list_create(1);
   worker->peg_template = NULL;
   worker->peg_game = NULL;
+  worker->bingo_odds = NULL;
+  worker->bingo_game = NULL;
   worker->peg_list = NULL;
   worker->peg_reply_list = NULL;
   worker->peg_keys = NULL;
@@ -346,6 +353,8 @@ void rlamc_worker_destroy(RlamcWorker *worker) {
   move_list_destroy(worker->peg_reply_list);
   free(worker->peg_keys);
   free(worker->peg_moves);
+  bingo_odds_destroy(worker->bingo_odds);
+  game_destroy(worker->bingo_game);
   free(worker->decision_keys);
   free(worker->decision_moves);
   free(worker->finish_keys);
@@ -1322,9 +1331,85 @@ static void rlamc_set_upper_bounds(RlamcWorker *worker, const int num_columns,
   }
 }
 
+// RlamcSettings.bingo_seeds: puts in the last num_seeds places of the first
+// pool, pool[0..pool_count - 1], the plays not already in it after which the
+// opponent's bingo probability is lowest, ties to the higher static equity.
+// The plays are visited in static equity order, and a play whose lower bound
+// (the bingos of the lanes it leaves alone) cannot beat the num_seeds best so
+// far is not searched; the plays chosen are those a search of every play
+// would choose. Places of the static seeds are never taken. Needs
+// worker->equity_order.
+static void rlamc_seed_bingo_blocks(RlamcWorker *worker, const Game *game,
+                                    const int num_seeds, int *pool,
+                                    const int pool_count) {
+  int wanted = num_seeds;
+  if (wanted > pool_count - RLAMC_STATIC_SEEDS) {
+    wanted = pool_count - RLAMC_STATIC_SEEDS;
+  }
+  if (wanted <= 0) {
+    return;
+  }
+  if (worker->bingo_odds == NULL) {
+    worker->bingo_odds = bingo_odds_create();
+    worker->bingo_game = game_duplicate(game);
+  }
+  BingoOdds *odds = worker->bingo_odds;
+  if (!bingo_odds_prepare(odds, game)) {
+    return;
+  }
+  const MoveList *plays = worker->candidate_list;
+  const int count = move_list_get_count(plays);
+  const Board *board = game_get_board(game);
+  int best_plays[RLAMC_MAX_BINGO_SEEDS];
+  double best_odds[RLAMC_MAX_BINGO_SEEDS];
+  int num_best = 0;
+  for (int order_idx = 0; order_idx < count; order_idx++) {
+    const int play_idx = worker->equity_order[order_idx].play_idx;
+    if (worker->picked[play_idx]) {
+      continue;
+    }
+    const Move *play = move_list_get_move(plays, play_idx);
+    const uint64_t changed = bingo_odds_changed_lanes(board, play);
+    // Only a play that beats the worst kept one joins: equals came earlier
+    // in static equity order.
+    const double to_beat = num_best == wanted ? best_odds[num_best - 1] : 2.0;
+    if (bingo_odds_lower_bound(odds, changed) >= to_beat) {
+      continue;
+    }
+    double play_odds = bingo_odds_base(odds);
+    if (changed != 0) {
+      game_copy(worker->bingo_game, game);
+      game_set_backup_mode(worker->bingo_game, BACKUP_MODE_OFF);
+      play_move_without_drawing_tiles(play, worker->bingo_game);
+      play_odds = bingo_odds_after_play(odds, worker->bingo_game, changed);
+    }
+    if (play_odds >= to_beat) {
+      continue;
+    }
+    int insert_idx = num_best < wanted ? num_best : wanted - 1;
+    while (insert_idx > 0 && play_odds < best_odds[insert_idx - 1]) {
+      best_plays[insert_idx] = best_plays[insert_idx - 1];
+      best_odds[insert_idx] = best_odds[insert_idx - 1];
+      insert_idx--;
+    }
+    best_plays[insert_idx] = play_idx;
+    best_odds[insert_idx] = play_odds;
+    if (num_best < wanted) {
+      num_best++;
+    }
+  }
+  for (int seed_idx = 0; seed_idx < num_best; seed_idx++) {
+    const int slot = pool_count - 1 - seed_idx;
+    worker->picked[pool[slot]] = false;
+    pool[slot] = best_plays[seed_idx];
+    worker->picked[best_plays[seed_idx]] = true;
+  }
+}
+
 // Chooses by a LAMC search over every generated play of the position in
-// game (RlamcSettings.lamc_search): a first pool of the best static plays and
-// plays spread over the play embedding, then rounds in which the surrogate's
+// game (RlamcSettings.lamc_search): a first pool of the best static plays,
+// plays spread over the play embedding and, with RLAMC_BINGO_SEED_BAG tiles
+// in the bag, the bingo seeds, then rounds in which the surrogate's
 // best plays are kept and the rest of the pool is the unevaluated plays with
 // the highest upper confidence bounds.
 static const Move *rlamc_choose_lamc(RlamcWorker *worker,
@@ -1375,6 +1460,10 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
       worker->embedding, count, num_columns, NULL,
       args->pool_size < count ? args->pool_size : count, RLAMC_STATIC_SEEDS,
       worker->min_distance, worker->picked, pool);
+  if (args->bingo_seeds > 0 &&
+      bag_get_letters(game_get_bag(game)) == RLAMC_BINGO_SEED_BAG) {
+    rlamc_seed_bingo_blocks(worker, game, args->bingo_seeds, pool, pool_count);
+  }
   uint64_t samples = 0;
   bool fitted = false;
   for (int round = 0; round < args->rounds; round++) {

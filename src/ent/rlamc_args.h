@@ -73,6 +73,15 @@ enum {
   // the bag 4-7 head-to-head of 11-29/11-30;
   // Josh set the default back to plies 0 and 1 on 12-02 (RLAMC.md row 123).
   RLAMC_DEFAULT_LAST_PLY = 1,
+  // A LAMC search with RLAMC_BINGO_SEED_BAG tiles in the bag puts the plays
+  // after which the opponent's bingo probability is lowest in its first pool
+  // (RlamcSettings.bingo_seeds): RLAMC_DEFAULT_BINGO_SEEDS of them, at most
+  // RLAMC_MAX_BINGO_SEEDS. With one tile in the bag the opponent holds 7 of
+  // the 8 tiles the player on turn cannot see, so the probability is exact;
+  // with two it gained nothing (docs/lamc-plan.md, "Bingo seeds").
+  RLAMC_BINGO_SEED_BAG = 1,
+  RLAMC_DEFAULT_BINGO_SEEDS = 2,
+  RLAMC_MAX_BINGO_SEEDS = 8,
   // Once a rollout's bag holds this many tiles or fewer, the first level
   // searches every ply and the finish for both players, so that no searched
   // play is answered by a static one the search could aim at (RLAMC.md rows
@@ -147,6 +156,14 @@ typedef struct RlamcSettings {
   bool lamc_search;
   int pool_size;
   int rounds;
+  // A LAMC search with RLAMC_BINGO_SEED_BAG tiles in the bag: the last
+  // bingo_seeds places of its first pool go to the plays after which the
+  // opponent's bingo probability (bingo_odds.h) is lowest, ties to the higher
+  // static equity, in place of plays spread over the play embedding
+  // (-rlamcbingo). Such plays, blocks and plays that open nothing, often
+  // score little, so static equity and the embedding rank them low, yet with
+  // the bag nearly empty they often decide the game. 0: none.
+  int bingo_seeds;
   // Whether this level's recursive rollouts skip the static finish that
   // -sfinish plays from an empty bag, and score the position after their
   // plies as rollouts without -sfinish do (-rlamcfinish false).
@@ -186,6 +203,7 @@ static inline void rlamc_settings_set_defaults(RlamcSettings *settings) {
   settings->lamc_search = true;
   settings->pool_size = RLAMC_DEFAULT_POOL_SIZE;
   settings->rounds = RLAMC_DEFAULT_ROUNDS;
+  settings->bingo_seeds = RLAMC_DEFAULT_BINGO_SEEDS;
   settings->skip_finish = false;
   settings->pre_endgame = true;
 }

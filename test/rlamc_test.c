@@ -87,6 +87,7 @@
 #include "../src/compat/cpthread.h"
 #include "../src/compat/cpthread_defs.h"
 #include "../src/compat/ctime.h"
+#include "../src/def/board_defs.h"
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/lamc_defs.h"
@@ -97,6 +98,7 @@
 #include "../src/ent/alias_method.h"
 #include "../src/ent/autoplay_solver_settings.h"
 #include "../src/ent/bag.h"
+#include "../src/ent/board.h"
 #include "../src/ent/cross_set_cache.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
@@ -2080,6 +2082,7 @@ static void test_rlamc_options(void) {
   assert(level->decision_cache && level->pre_endgame && level->lamc_search);
   assert(level->pool_size == RLAMC_DEFAULT_POOL_SIZE);
   assert(level->rounds == RLAMC_DEFAULT_ROUNDS && !level->skip_finish);
+  assert(level->bingo_seeds == RLAMC_DEFAULT_BINGO_SEEDS);
 
   const RlamcTestIntOption int_options[] = {
       {"rlamcplies", 0, RLAMC_MAX_PLY_INDEX},
@@ -2089,7 +2092,8 @@ static void test_rlamc_options(void) {
       {"rlamcmargin", 0, RLAMC_MAX_MARGIN},
       {"rlamcpool", 2, RLAMC_MAX_POOL_SIZE},
       {"rlamcrounds", 1, RLAMC_MAX_ROUNDS},
-      {"rlamcdepth", 1, RLAMC_MAX_DEPTH}};
+      {"rlamcdepth", 1, RLAMC_MAX_DEPTH},
+      {"rlamcbingo", 0, RLAMC_MAX_BINGO_SEEDS}};
   for (int option_idx = 0;
        option_idx < (int)(sizeof(int_options) / sizeof(int_options[0]));
        option_idx++) {
@@ -2103,7 +2107,8 @@ static void test_rlamc_options(void) {
       const int values[] = {settings->last_ply,    settings->num_candidates,
                             settings->num_samples, settings->horizon_plies,
                             settings->margin,      settings->pool_size,
-                            settings->rounds,      args.depth};
+                            settings->rounds,      args.depth,
+                            settings->bingo_seeds};
       assert(values[option_idx] == value);
       char *past = get_formatted_string("-%s %d", option->name,
                                         end_idx == 0 ? option->min - 1
@@ -3148,6 +3153,77 @@ static void test_rlamc_noisy_twins_ranked_by_surrogate(void) {
   config_destroy(config);
 }
 
+// Whether a play is one of the plays at ANNO51701_AFTER_AND_CGP that stop
+// every bingo of the opponent's.
+static bool rlamc_test_is_block(const char *play) {
+  const char *blocks[] = {"M14 ET", "M14 EE", "M14 EA", "M14 EN"};
+  for (int block_idx = 0; block_idx < (int)(sizeof(blocks) / sizeof(blocks[0]));
+       block_idx++) {
+    if (strcmp(play, blocks[block_idx]) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Whether a depth 1 LAMC search at ANNO51701_AFTER_AND_CGP, which has one
+// tile in the bag, with the options rlamc_options, evaluates a play that
+// stops every bingo of the opponent's, and the play it chooses in *chosen,
+// which the caller frees.
+static bool rlamc_test_samples_block(const char *rlamc_options, char **chosen) {
+  RlamcTestGapProbe probe;
+  rlamc_test_gap_probe_create_with(&probe, "", "cgp " ANNO51701_AFTER_AND_CGP,
+                                   rlamc_options, false);
+  assert(bag_get_letters(game_get_bag(probe.game)) == 1);
+  const Move *choice = rlamc_choose_move(probe.worker, &probe.args, &probe.eval,
+                                         probe.game, 1, NULL);
+  const Board *board = game_get_board(probe.game);
+  const LetterDistribution *ld = game_get_ld(probe.game);
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_move(sb, board, choice, ld, false);
+  *chosen = string_duplicate(string_builder_peek(sb));
+  const MoveList *plays = rlamc_get_plays(probe.worker);
+  bool sampled = false;
+  for (int eval_idx = 0; eval_idx < rlamc_get_num_evaluated(probe.worker);
+       eval_idx++) {
+    string_builder_clear(sb);
+    string_builder_add_move(
+        sb, board,
+        move_list_get_move(plays, rlamc_get_evaluated(probe.worker, eval_idx)),
+        ld, false);
+    if (rlamc_test_is_block(string_builder_peek(sb))) {
+      sampled = true;
+    }
+  }
+  string_builder_destroy(sb);
+  rlamc_test_gap_probe_destroy(&probe);
+  return sampled;
+}
+
+// With one tile in the bag, the first pool of the depth 1 search holds the
+// plays that leave the opponent the lowest chance to bingo. At
+// ANNO51701_AFTER_AND_CGP only M14 ET, EE, EA and EN stop all six of the
+// opponent's eight bingoing racks; they score 5 and rank 283rd to 348th of
+// 398 by static equity. At seed 1 the search with them chooses M14 EN, and
+// a search without them never samples one and passes.
+static void test_rlamc_bingo_seeds(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  char *with_seeds = NULL;
+  const bool sampled_with_seeds =
+      rlamc_test_samples_block("-rlamc true -rlamccache false", &with_seeds);
+  assert(sampled_with_seeds);
+  assert(strcmp(with_seeds, "M14 EN") == 0);
+  free(with_seeds);
+  char *without_seeds = NULL;
+  const bool sampled_without_seeds = rlamc_test_samples_block(
+      "-rlamc true -rlamccache false -rlamcbingo 0", &without_seeds);
+  assert(!sampled_without_seeds);
+  assert(strcmp(without_seeds, "pass") == 0);
+  free(without_seeds);
+}
+
 static void rlamc_test_check_empty_fit(const RlamcTestGapProbe *probe);
 
 // The plays a depth 1 LAMC search of 60822's position with the options
@@ -4172,6 +4248,7 @@ void test_rlamc(void) {
   test_rlamc_command();
   test_rlamc_ended_rollout_scored_as_finish();
   test_rlamc_low_bag();
+  test_rlamc_bingo_seeds();
   test_rlamc_pre_endgame_play();
   test_rlamc_pre_endgame_play_finalists();
   test_rlamc_pre_endgame_root_bag();

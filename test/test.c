@@ -15,6 +15,7 @@
 #include "benchmark_endgame_test.h"
 #include "benchmark_peg_test.h"
 #include "best_small_test.h"
+#include "bingo_odds_test.h"
 #include "bit_rack_test.h"
 #include "board_layout_default_test.h"
 #include "board_layout_super_test.h"
@@ -199,6 +200,7 @@ static TestEntry test_table[] = {
     {"kwgmaker", test_kwg_maker},
     {"cgp", test_cgp},
     {"census", test_census},
+    {"bingoodds", test_bingo_odds},
     {"censusrollout", test_census_rollout},
     {"rl", test_rack_list},
     {"rlfr", test_rack_list_forced_racks},
