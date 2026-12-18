@@ -548,13 +548,20 @@ pub struct Settings {
     /// refuses phonies.
     pub magpie_hidden_phonies: bool,
     /// Whether a game against MAGPIE is played on clocks: each player has
-    /// `magpie_clock_minutes`, then loses `magpie_overtime_penalty` points
-    /// for each minute or part of one over, and loses the game
-    /// `magpie_max_overtime` minutes over.
+    /// `magpie_clock_minutes` (3 at the least), and `magpie_increment`
+    /// seconds more after each of their moves; then loses
+    /// `magpie_overtime_penalty` points for each minute (or, with
+    /// `magpie_penalty_per_second`, second), or part of one, over, and
+    /// loses the game `magpie_max_overtime` minutes over (at 0:00 with 0).
     pub magpie_clock: bool,
     pub magpie_clock_minutes: u32,
+    pub magpie_increment: u32,
     pub magpie_overtime_penalty: u32,
+    pub magpie_penalty_per_second: bool,
     pub magpie_max_overtime: u32,
+    /// Whether, in a game against MAGPIE, the Moves tab leaves out the
+    /// plays' scores.
+    pub magpie_hide_scores: bool,
     /// The challenge rule, when one was picked; until then each lexicon's
     /// own (`default_challenge_rule`).
     pub challenge_rule: ChallengeRule,
@@ -1288,8 +1295,11 @@ impl Default for Settings {
             magpie_hidden_phonies: true,
             magpie_clock: false,
             magpie_clock_minutes: 25,
+            magpie_increment: 0,
             magpie_overtime_penalty: 10,
+            magpie_penalty_per_second: false,
             magpie_max_overtime: 10,
+            magpie_hide_scores: false,
             seat: crate::play::Seat::First,
             challenge_rule: ChallengeRule::Single,
             challenge_rule_chosen: false,
@@ -2586,7 +2596,8 @@ impl AppState {
                     // A game against MAGPIE goes on from both racks; a
                     // finished one is a game like any other.
                     let over = record.ended || record.played_out;
-                    if let (Some(session), Some(cgp), false) = (saved.play, saved.last_cgp, over) {
+                    let live = saved.play.filter(|session| !session.finished);
+                    if let (Some(session), Some(cgp), false) = (live, saved.last_cgp, over) {
                         if let Some(last) = record.positions.last_mut() {
                             last.cgp = cgp;
                         }
@@ -2597,6 +2608,11 @@ impl AppState {
                         return;
                     }
                     self.set_record(record.clone(), saved.cursor);
+                    // A game on clocks that is over keeps its clocks and
+                    // result.
+                    if let Some(session) = saved.play.filter(|session| session.finished) {
+                        self.play.set(Some(session));
+                    }
                     // Its file, unchanged since, makes it saved, and the
                     // report beside it grades its history.
                     if let Some(path) = saved.saved_path {

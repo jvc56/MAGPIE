@@ -47,7 +47,15 @@ pub fn ScoresPanel() -> Element {
     let edits = [state.score_edit(0), state.score_edit(1)];
     let shown = [0, 1].map(|player| edits[player].unwrap_or(position.scores[player]));
     let spread = shown[0] - shown[1];
-    // The clock runs for the player to move at the end of the game.
+    // A game lost on time ends there: its cards say who won, whatever
+    // the scores.
+    let at_end = *state.cursor.read() >= record.event_count();
+    let lost_on_time = state.time_loss().map(|(loser, _)| loser).filter(|_| at_end);
+    // The clock runs for the player to move at the end of the game; a
+    // finished game's clocks show as they stopped.
+    let final_clocks = state
+        .final_clocks()
+        .map(|clock| [0, 1].map(|player| (clock.remaining(player, 2, 0.0), false)));
     let clocks = state
         .session()
         .and_then(|session| session.clock)
@@ -62,7 +70,8 @@ pub fn ScoresPanel() -> Element {
                     player == on_turn && clock.since_ms.is_some(),
                 )
             })
-        });
+        })
+        .or(final_clocks);
     rsx! {
         div { class: "scores",
             button {
@@ -82,9 +91,11 @@ pub fn ScoresPanel() -> Element {
                     score: position.scores[player],
                     edited: edits[player],
                     can_edit,
-                    to_move: position.on_turn == player && !over,
+                    to_move: position.on_turn == player && !over && lost_on_time.is_none(),
                     clock: clocks.map(|clocks| clocks[player]),
-                    result: if !over {
+                    result: if let Some(loser) = lost_on_time {
+                        Some(if loser == player { GameResult::LostOnTime } else { GameResult::Won })
+                    } else if !over {
                         None
                     } else if spread == 0 {
                         Some(GameResult::Tie)
@@ -106,6 +117,8 @@ enum GameResult {
     Tie,
     /// By this many points.
     Lost(u32),
+    /// Out of time on the clock, whatever the scores.
+    LostOnTime,
 }
 
 #[component]
@@ -144,6 +157,7 @@ fn ScoreCard(
     let turn = match result {
         Some(GameResult::Won | GameResult::Tie) => " to-move result",
         Some(GameResult::Lost(_)) => " lost result",
+        Some(GameResult::LostOnTime) => " lost result lost-on-time",
         None if to_move => " to-move",
         None => "",
     };
@@ -162,6 +176,7 @@ fn ScoreCard(
         Some(GameResult::Won) => "Winner".to_string(),
         Some(GameResult::Tie) => "Tie".to_string(),
         Some(GameResult::Lost(by)) => format!("Lost by {by}"),
+        Some(GameResult::LostOnTime) => "Lost on time".to_string(),
         None => String::new(),
     };
     rsx! {
@@ -308,9 +323,6 @@ type SetLetter = (String, u32, u32, bool);
 #[component]
 pub fn UnseenStrip() -> Element {
     let state = use_context::<AppState>();
-    // With Hide the unseen tiles on, the turn Show showed them at: they
-    // show until another turn is shown.
-    let mut shown_at = use_signal(|| None::<usize>);
     let Some(position) = state.position() else {
         return rsx! {};
     };
@@ -363,33 +375,6 @@ pub fn UnseenStrip() -> Element {
             .collect::<Vec<_>>()
             .join(",")
     );
-    let cursor = *state.cursor.read();
-    let hidden = state.settings.read().hide_unseen && *shown_at.read() != Some(cursor);
-    if hidden {
-        let unseen_total: u32 = letters.iter().map(|(_, left, ..)| left).sum();
-        let in_bag = unseen_total.saturating_sub(7);
-        return rsx! {
-            aside {
-                class: "unseen-strip unseen-hidden",
-                "aria-label": "Unseen tiles",
-                style: "--unseen-head-scale: {head_scale};",
-                div { class: "unseen-head",
-                    span { class: "strong", "{unseen_total} unseen" }
-                    span { class: "muted", "{in_bag} in the bag" }
-                }
-                p { class: "muted small",
-                    "Hidden, to track them yourself. "
-                    button {
-                        r#type: "button",
-                        class: "link-button",
-                        title: "Show the unseen tiles until you go to another turn (Settings ▸ Appearance ▸ Hide the unseen tiles)",
-                        onclick: move |_| shown_at.set(Some(cursor)),
-                        "Show"
-                    }
-                }
-            }
-        };
-    }
     rsx! {
         aside {
             class: "unseen-strip",

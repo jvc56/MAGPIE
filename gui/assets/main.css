@@ -5147,8 +5147,13 @@ button.danger {
 .scratch-add {
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  flex: none;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  min-width: 0;
+  aspect-ratio: 1;
   padding: 0;
   border-radius: 50%;
   font-size: 16px;
@@ -6564,4 +6569,66 @@ tr.report-turn.graph-hover > td {
   min-width: 7.5em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* New game ▸ On clocks: the clocks' rules, a label and its field a row. */
+.dialog-form .clock-rules {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.dialog-form .clock-rules label.setting-row {
+  display: contents;
+}
+
+.dialog-form .clock-rules input[type="number"] {
+  margin-right: 0;
+}
+
+/* A time penalty, shown on its player's last turn in the history. */
+.time-penalty-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--danger);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+/* A game lost on time: a row across the history at its end. */
+table.history tr.time-loss-row td {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  cursor: pointer;
+}
+
+.time-loss {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 2px;
+}
+
+.time-loss-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* The score card of a player who lost on time. */
+.scores .card.lost-on-time .result-label,
+.scores .card.lost-on-time .score-clock {
+  color: var(--danger);
+}
+
+/* Settings ▸ Appearance ▸ Hide the unseen tiles: their panel, and a column
+   or divider with nothing else, out of the dock (app.rs). */
+.dock .panel-hidden {
+  display: none !important;
 }

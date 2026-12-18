@@ -740,10 +740,13 @@ fn NewGameDialog() -> Element {
                     select {
                         onchange: move |event| settings.write().magpie_clock = event.value() == "on",
                         option { value: "off", selected: !current.magpie_clock, "Untimed" }
-                        option { value: "on", selected: current.magpie_clock, "{current.magpie_clock_minutes} minutes a side" }
+                        option { value: "on", selected: current.magpie_clock, "On clocks" }
                     }
                 }
                 if current.magpie_clock {
+                    div { class: "clock-rules",
+                        {crate::components::settings::clock_rule_rows(settings, &current)}
+                    }
                     p { class: "muted small field-note", "{magpie_clock_note(&current)}" }
                 }
                 label { class: "check-row",
@@ -784,13 +787,35 @@ fn NewGameDialog() -> Element {
     }
 }
 
-/// The clocks' rules, in a line under their choice.
+/// The clocks' rules, in a line under them.
 fn magpie_clock_note(settings: &crate::state::Settings) -> String {
     let plural = |count: u32| if count == 1 { "" } else { "s" };
-    let penalty = settings.magpie_overtime_penalty;
+    let minutes = settings
+        .magpie_clock_minutes
+        .max(crate::play::MIN_CLOCK_MINUTES);
+    let increment = match settings.magpie_increment {
+        0 => String::new(),
+        seconds => format!(
+            ", and {seconds} second{} more after each move",
+            plural(seconds)
+        ),
+    };
     let over = settings.magpie_max_overtime;
+    if over == 0 {
+        return format!(
+            "{minutes} minute{} a side{increment}; a clock that reaches 0:00 loses the game.",
+            plural(minutes)
+        );
+    }
+    let penalty = settings.magpie_overtime_penalty;
+    let unit = if settings.magpie_penalty_per_second {
+        "second"
+    } else {
+        "minute, or part of one,"
+    };
     format!(
-        "{penalty} point{} off for each minute, or part of one, over; {over} minute{} over loses the game. Change these in Settings ▸ Analysis.",
+        "{minutes} minute{} a side{increment}; {penalty} point{} off for each {unit} over, and {over} minute{} over loses the game.",
+        plural(minutes),
         plural(penalty),
         plural(over)
     )

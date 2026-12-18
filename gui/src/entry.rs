@@ -924,6 +924,8 @@ mod tests {
                 rule: ChallengeRule::Double,
                 hidden_phonies: true,
                 clock: None,
+                finished: false,
+                lost_on_time: None,
             }));
             state.edit_rack("UGRAUPE");
             assert_eq!(*state.rack.peek(), "AEGPRRX");

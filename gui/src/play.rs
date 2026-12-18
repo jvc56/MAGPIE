@@ -153,6 +153,13 @@ pub struct PlaySession {
     /// The game's clocks; `None` for an untimed game.
     #[serde(default)]
     pub clock: Option<GameClock>,
+    /// Whether the game is over: a game on clocks keeps its session once
+    /// over, for its clocks and its result; it is a game like any other.
+    #[serde(default)]
+    pub finished: bool,
+    /// The player who lost on time, when one did: the game stopped there.
+    #[serde(default)]
+    pub lost_on_time: Option<usize>,
 }
 
 impl PlaySession {
@@ -166,6 +173,9 @@ impl PlaySession {
     }
 }
 
+/// The least time a side a game on clocks has, in minutes.
+pub const MIN_CLOCK_MINUTES: u32 = 3;
+
 /// The clocks of a game against MAGPIE: each player's time and the
 /// overtime rules, and the time each has used.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -173,10 +183,17 @@ impl PlaySession {
 pub struct GameClock {
     /// Each player's time, in minutes.
     pub minutes: u32,
-    /// The points a player loses for each minute, or part of one, past it.
+    /// The points a player loses for each minute, or part of one, past it;
+    /// with `per_second`, for each second, or part of one.
     pub penalty: u32,
-    /// How many minutes past it a player can go before losing the game.
+    #[serde(default)]
+    pub per_second: bool,
+    /// How many minutes past it a player can go before losing the game:
+    /// with 0, a clock that reaches 0:00 loses.
     pub max_overtime: u32,
+    /// The seconds added to a player's clock after each of their moves.
+    #[serde(default)]
+    pub increment: u32,
     /// The seconds each player has used, as of the end of their last turn.
     pub used: [f64; 2],
     /// When the turn under way began (`platform::now_ms`): none until the
@@ -190,9 +207,24 @@ impl GameClock {
         GameClock {
             minutes,
             penalty,
+            per_second: false,
             max_overtime,
+            increment: 0,
             used: [0.0; 2],
             since_ms: None,
+        }
+    }
+
+    /// The clocks the settings give a new game.
+    pub fn from_settings(settings: &crate::state::Settings) -> Self {
+        GameClock {
+            per_second: settings.magpie_penalty_per_second,
+            increment: settings.magpie_increment,
+            ..GameClock::new(
+                settings.magpie_clock_minutes.max(MIN_CLOCK_MINUTES),
+                settings.magpie_overtime_penalty,
+                settings.magpie_max_overtime,
+            )
         }
     }
 
@@ -212,22 +244,34 @@ impl GameClock {
     }
 
     /// The points off for a player who ended with `seconds` left: the
-    /// penalty for each minute, or part of one, of overtime.
+    /// penalty for each minute (or second), or part of one, of overtime.
     pub fn penalty_for(&self, seconds: f64) -> u32 {
         if seconds >= 0.0 {
             return 0;
         }
-        let minutes = (-seconds / 60.0).ceil() as u32;
-        minutes * self.penalty
+        let unit = if self.per_second { 1.0 } else { 60.0 };
+        let units = (-seconds / unit).ceil() as u32;
+        units * self.penalty
     }
 
     /// Ends `player`'s turn at `at_ms`: the time since it began counts
-    /// against them, and the next turn begins.
+    /// against them, the increment goes back on their clock, and the next
+    /// turn begins.
     fn end_turn(&mut self, player: usize, at_ms: f64) {
         if let Some(since) = self.since_ms {
             self.used[player.min(1)] += ((at_ms - since) / 1000.0).max(0.0);
+            self.used[player.min(1)] -= f64::from(self.increment);
         }
         self.since_ms = Some(at_ms);
+    }
+
+    /// Stops the clocks with `player`'s turn ended at `at_ms`, with no
+    /// increment: the game is over.
+    fn stop(&mut self, player: usize, at_ms: f64) {
+        if let Some(since) = self.since_ms {
+            self.used[player.min(1)] += ((at_ms - since) / 1000.0).max(0.0);
+        }
+        self.since_ms = None;
     }
 }
 
@@ -311,6 +355,9 @@ impl AppState {
     /// session it kept (one reopened from a tab or the autosave).
     pub fn session(&self) -> Option<PlaySession> {
         let session = (*self.play.read())?;
+        if session.finished {
+            return None;
+        }
         let over = self
             .record
             .read()
@@ -377,13 +424,11 @@ impl AppState {
             human,
             rule,
             hidden_phonies: settings.magpie_hidden_phonies && rule != ChallengeRule::Void,
-            clock: settings.magpie_clock.then(|| {
-                GameClock::new(
-                    settings.magpie_clock_minutes,
-                    settings.magpie_overtime_penalty,
-                    settings.magpie_max_overtime,
-                )
-            }),
+            clock: settings
+                .magpie_clock
+                .then(|| GameClock::from_settings(&settings)),
+            finished: false,
+            lost_on_time: None,
         };
         self.stop_analysis();
         self.busy.set(true);
@@ -518,9 +563,15 @@ impl AppState {
                     if player == session.human && !warning.is_empty() {
                         warning = format!("MAGPIE challenged your play off. {warning}");
                     }
+                    // The game's last move earns no increment.
+                    let ended = update.record.ended;
                     self.play.with_mut(|play| {
                         if let Some(clock) = play.as_mut().and_then(|play| play.clock.as_mut()) {
-                            clock.end_turn(player, ended_ms);
+                            if ended {
+                                clock.stop(player, ended_ms);
+                            } else {
+                                clock.end_turn(player, ended_ms);
+                            }
                         }
                     });
                     let end = update.record.event_count();
@@ -542,10 +593,14 @@ impl AppState {
     /// After any live turn: MAGPIE moves if it is on turn. A finished game
     /// is a game like any other; its scores say who won.
     pub(crate) fn after_live_turn(mut self) {
-        // The session as it was, the game just over too.
+        // The session as it was, the game just over too; a game over
+        // already goes no further.
         let Some(session) = *self.play.read() else {
             return;
         };
+        if session.finished {
+            return;
+        }
         let Some(record) = self.record.read().clone() else {
             return;
         };
@@ -555,16 +610,23 @@ impl AppState {
         };
         if record.ended {
             // The game is over: it is a game like any other now, to
-            // analyze, edit or annotate, with MAGPIE's racks shown. Time
-            // over on a clock costs its penalty.
-            self.play.set(None);
-            if let Some(clock) = session.clock {
-                let now = crate::platform::now_ms();
-                let penalties =
-                    [0, 1].map(|player| clock.penalty_for(clock.remaining(player, 2, now)));
-                if penalties.iter().any(|penalty| *penalty > 0) {
-                    self.add_time_penalties(record, penalties);
-                }
+            // analyze, edit or annotate, with MAGPIE's racks shown. A game
+            // on clocks keeps them, stopped, for its score cards, and time
+            // over costs its penalty.
+            let Some(mut clock) = session.clock else {
+                self.play.set(None);
+                return;
+            };
+            clock.since_ms = None;
+            self.play.set(Some(PlaySession {
+                clock: Some(clock),
+                finished: true,
+                ..session
+            }));
+            let now = crate::platform::now_ms();
+            let penalties = [0, 1].map(|player| clock.penalty_for(clock.remaining(player, 2, now)));
+            if penalties.iter().any(|penalty| *penalty > 0) {
+                self.add_time_penalties(record, penalties);
             }
             return;
         }
@@ -643,53 +705,51 @@ impl AppState {
         });
     }
 
-    /// `player` ran out of overtime: the game stops there, lost, and a note
-    /// on its last turn says so.
+    /// `player` ran out of overtime: the game stops there, lost, its
+    /// session keeping who lost and the clocks as they stopped.
     fn lose_on_time(mut self, player: usize) {
-        let Some(session) = self.session() else {
+        let Some(mut session) = self.session() else {
             return;
         };
-        let max_overtime = session.clock.map_or(0, |clock| clock.max_overtime);
-        self.play.set(None);
+        if let Some(clock) = session.clock.as_mut() {
+            clock.stop(player, crate::platform::now_ms());
+            // At the most overtime, as the watch, every half second, found.
+            let most = f64::from(clock.minutes + clock.max_overtime) * 60.0;
+            let seat = player.min(1);
+            clock.used[seat] = clock.used[seat].min(most);
+        }
+        session.finished = true;
+        session.lost_on_time = Some(player);
+        self.play.set(Some(session));
         if let Some(handle) = self.magpie_search.peek().as_ref() {
             handle.stop();
         }
         self.magpie_search.set(None);
         self.magpie_thinking.set(None);
         self.thinking.set(false);
-        let (name, last) = {
-            let record = self.record.peek();
-            let Some(record) = record.as_ref() else {
-                return;
-            };
-            (
-                record.players[player].clone(),
-                record.event_count().checked_sub(1),
-            )
-        };
-        let message = format!(
-            "{name} lost on time: {max_overtime} minute{} past the clock.",
-            if max_overtime == 1 { "" } else { "s" }
-        );
-        if let Some(last) = last {
-            let note = {
-                let record = self.record.peek();
-                let earlier = record
-                    .as_ref()
-                    .map_or("", |record| record.note(last))
-                    .trim()
-                    .to_string();
-                if earlier.is_empty() {
-                    message.clone()
-                } else {
-                    format!("{earlier}\n{message}")
-                }
-            };
-            self.save_note(last, note);
-        }
-        self.warn(message);
+        let name = self
+            .record
+            .peek()
+            .as_ref()
+            .and_then(|record| record.players.get(player).cloned())
+            .unwrap_or_default();
+        self.warn(format!("{name} lost on time."));
         let at = *self.cursor.peek();
         self.go_to(at);
+    }
+
+    /// The player who lost the game shown on time, and the clocks as they
+    /// stopped: `None` unless a game on clocks was lost on time.
+    pub fn time_loss(&self) -> Option<(usize, GameClock)> {
+        let session = (*self.play.read())?;
+        Some((session.lost_on_time?, session.clock?))
+    }
+
+    /// The clocks of a game on clocks that is over, as they stopped.
+    pub fn final_clocks(&self) -> Option<GameClock> {
+        (*self.play.read())
+            .filter(|session| session.finished)
+            .and_then(|session| session.clock)
     }
 
     /// Stops playing MAGPIE, the game as it stands: a game like any other
@@ -754,12 +814,14 @@ impl AppState {
             seconds => seconds,
         };
         let now = crate::platform::now_ms();
+        // The chooser has no increments: with more time left than the game
+        // began with, it has had that much.
         let clock = session.clock.map(|clock| {
-            let total = f64::from(clock.minutes) * 60.0;
             let left = clock.remaining(session.computer(), session.computer(), now);
+            let total = (f64::from(clock.minutes) * 60.0).max(left);
             ChooseClock {
                 used: (total - left).max(0.0).round() as u64,
-                total: total as u64,
+                total: total.round() as u64,
             }
         });
         // A sim's inference: nothing to infer before the human's first move,
@@ -902,6 +964,28 @@ mod tests {
         assert_eq!(clock_text(0.0), "0:00");
         assert_eq!(clock_text(-0.3), "\u{2212}0:01");
         assert_eq!(clock_text(-61.0), "\u{2212}1:01");
+    }
+
+    #[test]
+    fn a_clock_can_add_an_increment_charge_by_the_second_and_lose_at_zero() {
+        let mut clock = GameClock {
+            per_second: true,
+            increment: 5,
+            ..GameClock::new(3, 2, 0)
+        };
+        assert_eq!(clock.penalty_for(-0.5), 2);
+        assert_eq!(clock.penalty_for(-61.2), 124);
+        // With no overtime, a clock that reaches 0:00 loses.
+        assert!(!clock.out_of_time(0.4));
+        assert!(clock.out_of_time(0.0));
+        // Each move gives its player the increment back; the game's last
+        // move doesn't.
+        clock.since_ms = Some(0.0);
+        clock.end_turn(0, 2_000.0);
+        assert_eq!(clock.remaining(0, 1, 2_000.0), 183.0);
+        clock.stop(1, 12_000.0);
+        assert_eq!(clock.remaining(1, 2, 99_000.0), 170.0);
+        assert_eq!(clock.since_ms, None);
     }
 
     #[test]

@@ -81,8 +81,8 @@ and maximum size): they grow as the bag empties, and with the panel, and
 scroll when even the minimum size doesn't fit. Unseen tiles show as says how: the letters written
 out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
 the tiles seen greyed out. Hide the unseen tiles (Settings ▸ Appearance,
-off at first) leaves only how many are unseen and how many are in the bag,
-for tracking them yourself, with Show to see them on the turn shown. The rack has four buttons either side: Start,
+off at first) takes their panel out of the window, for tracking them
+yourself (and a column that held nothing else). The rack has four buttons either side: Start,
 Back, Shuffle and Return tiles (which also puts the rack in order, so it
 is there with no tiles on the board too), then Type the rack, Random rack, Forward
 and End. In a game against MAGPIE the rack is the one dealt, and neither
@@ -480,12 +480,18 @@ endgame. Untimed, each search takes as long as Analyze game searches a
 turn (Settings ▸ Analysis), or as MAGPIE's own search settings say
 (Settings ▸ Analysis ▸ Playing against MAGPIE). On clocks (New game's
 Clocks, or Settings ▸ Analysis ▸ Playing against MAGPIE ▸ Play on clocks,
-off at first) each player has 25 minutes, shown under their score and
-running on their turn, and MAGPIE budgets each move's time from its own;
-a player over their time loses 10 points for each minute, or part of one,
-over, as a time penalty at the game's end, and 10 minutes over loses the
-game there, which a note on its last turn says (the minutes and points
-are settings). With Don't mark my phonies (on at first; not under the
+off at first) each player has 25 minutes (3 at the least), and any
+increment, seconds added after each of their moves, shown under their
+score and running on their turn, and MAGPIE budgets each move's time
+from its own; a player over their time loses 10 points for each minute,
+or part of one, over (or for each second), as a time penalty at the
+game's end, shown on their last turn in the history as a chip (−30 time)
+counted in its score; and 10 minutes over loses the game there (with 0,
+a clock that reaches 0:00 loses). New game sets these, as Settings does.
+A game lost on time ends with a row across the history (Ann lost on
+time, −10:00 on the clock), and its score cards say Winner and Lost on
+time whatever the scores; a finished game's cards keep its clocks as
+they stopped. With Don't mark my phonies (on at first; not under the
 void rule, which refuses phonies) nothing says a play of yours is a
 phony, not the Moves tab either: MAGPIE decides whether to challenge it,
 as its play chooser judges, knowing only the tiles you played, and lets
@@ -545,7 +551,10 @@ share one note: the play's, or the next line's when the play has none.
 In a game against MAGPIE the panel is a scratch pad instead, for anything
 you want to keep track of; it stays with the game (and its tab) but not
 in its GCG. Its + adds the play on the board, with its score, on a line
-of its own, or the rack when no play is on the board. Pointing at a
+of its own, or the rack when no play is on the board. Hide the plays'
+scores in the Moves tab (Settings ▸ Analysis ▸ Playing against MAGPIE,
+off at first) leaves the plays you list there without their scores; the
+bubble on the board has its own setting. Pointing at a
 history move with a note shows the note, not the move's rack. With no moves, as for a position opened from a CGP, the History tab
 says so instead. Settings ▸ History has what the history shows: each play's
 score and the running totals (on at first), the racks under the plays

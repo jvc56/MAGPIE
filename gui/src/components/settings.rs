@@ -31,21 +31,53 @@ fn NumberSetting(
     rsx! {
         label { class: "setting-row",
             span { class: "setting-label", title: "{title}", "{label}:" }
-            input {
-                title: "{title}",
-                r#type: "number",
-                min: "{min}",
-                max: "{max}",
-                step: "{step}",
-                value: "{value}",
-                oninput: move |event| {
-                    if let Ok(number) = event.value().trim().parse::<f64>() {
-                        if number.is_finite() {
-                            onchange.call(number.clamp(min, max));
-                        }
-                    }
-                },
-            }
+            NumberInput { value, min, max, step, title: title.clone(), onchange }
+        }
+    }
+}
+
+/// A number field: a number in range is taken as it is typed, and one out
+/// of range once the field is left, brought in range then (so the 1 of 15
+/// isn't made 3, with 3 the least).
+#[component]
+pub fn NumberInput(
+    value: f64,
+    min: f64,
+    max: f64,
+    #[props(default = 1.0)] step: f64,
+    #[props(default)] title: String,
+    onchange: EventHandler<f64>,
+) -> Element {
+    let mut typed = use_signal(|| None::<String>);
+    let shown = typed.read().clone().unwrap_or_else(|| value.to_string());
+    let parse = |text: &str| {
+        text.trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|number| number.is_finite())
+    };
+    rsx! {
+        input {
+            title: "{title}",
+            r#type: "number",
+            min: "{min}",
+            max: "{max}",
+            step: "{step}",
+            value: "{shown}",
+            oninput: move |event| {
+                let text = event.value();
+                if let Some(number) = parse(&text).filter(|number| (min..=max).contains(number)) {
+                    onchange.call(number);
+                }
+                typed.set(Some(text));
+            },
+            onblur: move |_| {
+                let text = typed.read().clone();
+                typed.set(None);
+                if let Some(number) = text.as_deref().and_then(parse) {
+                    onchange.call(number.clamp(min, max));
+                }
+            },
         }
     }
 }
@@ -967,7 +999,7 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         CheckSetting {
-            label: "Letter scores on the tiles",
+            label: "Letter scores (subscripts) on the tiles",
             title: "Each tile's letter score, small in its corner, on the board and the rack",
             checked: current.tile_values,
             onchange: move |checked| settings.write().tile_values = checked,
@@ -1087,7 +1119,7 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         }
         CheckSetting {
             label: "Hide the unseen tiles",
-            title: "Leave out the unseen tiles, to track them yourself: their panel says only how many are unseen and in the bag, and its Show shows them until you go to another turn",
+            title: "Take the unseen tiles' panel out of the window, to track them yourself",
             checked: current.hide_unseen,
             onchange: move |checked| settings.write().hide_unseen = checked,
         }
@@ -1591,6 +1623,12 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             checked: current.magpie_hidden_phonies,
             onchange: move |checked| settings.write().magpie_hidden_phonies = checked,
         }
+        CheckSetting {
+            label: "Hide the plays' scores in the Moves tab",
+            title: "In a game against MAGPIE, the Moves tab leaves out the plays' scores, to count them yourself; the score on the board has its own setting (Appearance)",
+            checked: current.magpie_hide_scores,
+            onchange: move |checked| settings.write().magpie_hide_scores = checked,
+        }
         {magpie_clock_settings(settings, current)}
         {magpie_search_settings(settings, current)}
     }
@@ -1607,30 +1645,60 @@ fn magpie_clock_settings(mut settings: Signal<Settings>, current: &Settings) -> 
             onchange: move |checked| settings.write().magpie_clock = checked,
         }
         if current.magpie_clock {
-            NumberSetting {
-                label: "Minutes a side",
-                title: "Each player's time on the clock for the game",
-                value: current.magpie_clock_minutes as f64,
-                min: 1.0,
-                max: 600.0,
-                onchange: move |minutes: f64| settings.write().magpie_clock_minutes = minutes as u32,
+            {clock_rule_rows(settings, current)}
+        }
+    }
+}
+
+/// The clocks' rules, a row each: the time a side, the increment, the
+/// overtime penalty and its unit, and the overtime that loses. Settings and
+/// the New game dialog both have them.
+pub fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    let unit = if current.magpie_penalty_per_second {
+        "second"
+    } else {
+        "minute"
+    };
+    rsx! {
+        NumberSetting {
+            label: "Minutes a side",
+            title: "Each player's time on the clock for the game, 3 minutes at the least",
+            value: current.magpie_clock_minutes.max(crate::play::MIN_CLOCK_MINUTES) as f64,
+            min: crate::play::MIN_CLOCK_MINUTES as f64,
+            max: 600.0,
+            onchange: move |minutes: f64| settings.write().magpie_clock_minutes = minutes as u32,
+        }
+        NumberSetting {
+            label: "Seconds added after each move",
+            title: "The increment: after each of their moves, a player has this many seconds more on their clock",
+            value: current.magpie_increment as f64,
+            min: 0.0,
+            max: 600.0,
+            onchange: move |seconds: f64| settings.write().magpie_increment = seconds as u32,
+        }
+        NumberSetting {
+            label: "Overtime penalty (points)",
+            title: "At the end of the game, a player over their time on the clock loses this many points for each {unit}, or part of one, over",
+            value: current.magpie_overtime_penalty as f64,
+            min: 0.0,
+            max: 1000.0,
+            onchange: move |points: f64| settings.write().magpie_overtime_penalty = points as u32,
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "Whether the overtime penalty is for each minute over, or part of one, or for each second", "Overtime penalty for each:" }
+            select {
+                onchange: move |event| settings.write().magpie_penalty_per_second = event.value() == "second",
+                option { value: "minute", selected: !current.magpie_penalty_per_second, "Minute, or part of one" }
+                option { value: "second", selected: current.magpie_penalty_per_second, "Second" }
             }
-            NumberSetting {
-                label: "Points off a minute over",
-                title: "At the end of the game, a player over their time on the clock loses this many points for each minute, or part of one, over",
-                value: current.magpie_overtime_penalty as f64,
-                min: 0.0,
-                max: 1000.0,
-                onchange: move |points: f64| settings.write().magpie_overtime_penalty = points as u32,
-            }
-            NumberSetting {
-                label: "Minutes over that lose the game",
-                title: "A player this many minutes over their time on the clock loses the game there",
-                value: current.magpie_max_overtime as f64,
-                min: 1.0,
-                max: 600.0,
-                onchange: move |minutes: f64| settings.write().magpie_max_overtime = minutes as u32,
-            }
+        }
+        NumberSetting {
+            label: "Minutes over that lose the game",
+            title: "A player this many minutes over their time on the clock loses the game there; with 0, a clock that reaches 0:00 loses",
+            value: current.magpie_max_overtime as f64,
+            min: 0.0,
+            max: 600.0,
+            onchange: move |minutes: f64| settings.write().magpie_max_overtime = minutes as u32,
         }
     }
 }

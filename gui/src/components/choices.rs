@@ -173,10 +173,12 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let threats_tab = tab == EngineTab::Threats;
     // The columns of the table, for a row opened under another to span.
     let hide_ranks = playing && plain;
+    // Settings ▸ Analysis ▸ Hide the plays' scores, against MAGPIE.
+    let hide_scores = hide_ranks && state.settings.read().magpie_hide_scores;
     let columns = if pre_endgame {
         5 + usize::from(peg_spreads)
     } else {
-        6 + line_cols - 2 * usize::from(hide_ranks)
+        6 + line_cols - 2 * usize::from(hide_ranks) - usize::from(hide_scores)
     };
     let picked_count = choices
         .iter()
@@ -598,7 +600,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                             } else {
                                 // Short headings, to leave the columns room;
                                 // the full names show on hover.
-                                SortHeader { label: "Sc", column: PlaySort::Score, sort: play_sort, class: "num col-score", title: "Score", high_first: true }
+                                if !hide_scores {
+                                    SortHeader { label: "Sc", column: PlaySort::Score, sort: play_sort, class: "num col-score", title: "Score", high_first: true }
+                                }
                                 th { class: "num col-leave", title: "Leave", "Lv" }
                                 if !playing {
                                     SortHeader { label: "Eq", column: PlaySort::Equity, sort: play_sort, class: "num col-equity", title: "Equity", high_first: true }
@@ -894,7 +898,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                             }
                                         }
-                                        td { class: "num", "{score}" }
+                                        if !hide_scores {
+                                            td { class: "num", "{score}" }
+                                        }
                                         if let Some(peg) = &choice.peg {
                                             td { class: "num strong",
                                                 title: if peg.cut { "Cut short: this value is the maximum this play could win" } else { "" },

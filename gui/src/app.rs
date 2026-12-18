@@ -167,13 +167,30 @@ fn Dock() -> Element {
         ""
     };
     let engine_want = crate::layout::engine_need(&state.settings.read());
+    // Settings ▸ Appearance ▸ Hide the unseen tiles takes their panel out,
+    // and a column that holds nothing else, with the divider beside it.
+    // They stay in the layout, hidden, so the dividers keep their places.
+    let hide_unseen = state.settings.read().hide_unseen;
+    let slot_hidden =
+        move |slot: &Slot| hide_unseen && slot.panels.iter().all(|panel| *panel == PanelId::Unseen);
+    let column_hidden = |column_idx: usize| {
+        layout
+            .columns
+            .get(column_idx)
+            .is_some_and(|column| column.slots.iter().all(slot_hidden))
+    };
+    // A divider goes with the panel after it, or, for the first panel, the
+    // one before it.
+    let split_hidden = |hidden: &dyn Fn(usize) -> bool, after_idx: usize| {
+        hidden(after_idx) || (after_idx == 1 && hidden(0))
+    };
     rsx! {
         main { class: "dock", "data-fit": layout.fit, "data-arrangement": arrangement, "data-engine-want": engine_want,
             for (column_idx, column) in layout.columns.iter().enumerate() {
                 Fragment { key: "column-{column_idx}",
                     if column_idx > 0 {
                         div {
-                            class: "splitter splitter-columns",
+                            class: if split_hidden(&column_hidden, column_idx) { "splitter splitter-columns panel-hidden" } else { "splitter splitter-columns" },
                             role: "separator",
                             "aria-orientation": "vertical",
                             "data-split": "columns",
@@ -181,14 +198,14 @@ fn Dock() -> Element {
                         }
                     }
                     div {
-                        class: "dock-column",
+                        class: if column_hidden(column_idx) { "dock-column panel-hidden" } else { "dock-column" },
                         style: "flex: {column.size} {column.size} 0px;",
                         "data-key": column.slots.first().map(|slot| slot.lead().key()).unwrap_or_default(),
                         // Its panels, which tell assets/dock.js what the column is for.
                         "data-holds": column.slots.iter().flat_map(|slot| slot.panels.iter()).map(|panel| panel.key()).collect::<Vec<_>>().join(" "),
                         // The least width the column keeps (assets/dock.js).
                         "data-min": column.slots.iter().flat_map(|slot| slot.panels.iter()).map(|panel| panel.min_width()).max().unwrap_or_default(),
-                        DockRail { panels: column.slots.iter().flat_map(|slot| slot.panels.clone()).collect::<Vec<_>>() }
+                        DockRail { panels: column.slots.iter().filter(|slot| !slot_hidden(slot)).flat_map(|slot| slot.panels.clone()).collect::<Vec<_>>() }
                         button {
                             class: "dock-fold",
                             title: "Fold this column into a rail again",
@@ -199,7 +216,7 @@ fn Dock() -> Element {
                                 Fragment { key: "{slot.lead().key()}",
                                     if slot_idx > 0 {
                                         div {
-                                            class: "splitter splitter-rows",
+                                            class: if split_hidden(&|at: usize| column.slots.get(at).is_some_and(slot_hidden), slot_idx) { "splitter splitter-rows panel-hidden" } else { "splitter splitter-rows" },
                                             role: "separator",
                                             "aria-orientation": "horizontal",
                                             "data-split": "slots",
@@ -207,7 +224,7 @@ fn Dock() -> Element {
                                             "data-index": "{slot_idx - 1}",
                                         }
                                     }
-                                    DockPanel { slot: slot.clone(), flex }
+                                    DockPanel { slot: slot.clone(), flex, hidden: slot_hidden(slot) }
                                 }
                             }
                         }
@@ -249,7 +266,7 @@ fn DockRail(panels: Vec<PanelId>) -> Element {
 }
 
 #[component]
-fn DockPanel(slot: Slot, flex: String) -> Element {
+fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Element {
     let state = use_context::<AppState>();
     let order = *state.tab_order.read();
     let shown = slot.shown(&order);
@@ -288,6 +305,7 @@ fn DockPanel(slot: Slot, flex: String) -> Element {
         ""
     };
     let kind = if tabs { "tabs" } else { lead.key() };
+    let hidden_class = if hidden { " panel-hidden" } else { "" };
     // A box of one tab needs no tab to pick: it has a grip, as the other
     // panels do.
     let header = tabs && slot.panels.len() > 1;
@@ -300,7 +318,7 @@ fn DockPanel(slot: Slot, flex: String) -> Element {
         .join(", ");
     rsx! {
         section {
-            class: "dock-panel panel-{kind}{shared}{solo}",
+            class: "dock-panel panel-{kind}{shared}{solo}{hidden_class}",
             style: "flex: {flex};",
             "data-panel": lead.key(),
             "aria-label": "{label}",
@@ -341,6 +359,7 @@ fn DockPanel(slot: Slot, flex: String) -> Element {
                         div { class: "board-area", Board {} }
                     },
                     (None, PanelId::Rack) => rsx! { RackPanel {} },
+                    (None, PanelId::Unseen) if hidden => rsx! {},
                     (None, PanelId::Unseen) => rsx! { UnseenStrip {} },
                     (None, PanelId::Notes) => rsx! { NoteBox {} },
                     (None, _) => rsx! { ScoresPanel {} },
