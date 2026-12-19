@@ -241,9 +241,11 @@ impl Arrangement {
 /// SNOWKED", "120", "EINRST", "+46.6 ±0.9", "75.94% ±1.20", "12.3k".
 pub fn engine_need(settings: &crate::state::Settings) -> u32 {
     let margins = settings.shown_margin_confidence() > 0.0;
-    // The columns' text, at 100%.
-    let mut text = 15.0 + 92.0 + 26.0 + 50.0 + 40.0 + 52.0;
-    let mut columns = 6.0;
+    // The columns' text, at 100%: the rank, play, score and leave, the
+    // leave's value and PAT (Val, PAT, with their extra padding), equity
+    // and win %.
+    let mut text = 15.0 + 92.0 + 26.0 + 50.0 + (44.0 + 44.0) + 40.0 + 52.0;
+    let mut columns = 8.0;
     if margins {
         text += 31.0 + 38.0;
     }

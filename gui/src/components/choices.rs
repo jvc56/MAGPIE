@@ -993,10 +993,10 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 if challenged_off { "{state.rack}" } else { "{choice.mv.leave}" }
                                             }
                                             if show_parts {
-                                                td { class: "num",
+                                                td { class: "num col-part",
                                                     if let Some(value) = choice.mv.leave_value { "{value:+.1}" }
                                                 }
-                                                td { class: "num",
+                                                td { class: "num col-part",
                                                     if let Some(pat) = choice.mv.pat { "{pat:+.1}" }
                                                 }
                                             }

@@ -2565,6 +2565,12 @@ tbody tr.selected {
   padding-left: 12px;
 }
 
+/* The leave value and PAT columns, signed numbers: a little more room
+   before them, so a value doesn't run into a five-letter leave. */
+.analysis-results table.choices .col-part {
+  padding-left: calc(var(--column-gap, 12px) / 2 + 4px);
+}
+
 .analysis-results table.choices th:last-child,
 .analysis-results table.choices td:last-child {
   width: 100%;
