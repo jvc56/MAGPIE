@@ -242,18 +242,21 @@ fn RackBar() -> Element {
                                     &typed,
                                     state.distribution.peek().as_ref(),
                                 );
-                                let (text, cut) = crate::entry::limit_rack(&allowed);
+                                let distribution = state.distribution.peek().clone();
+                                // The distribution's letters, upper case: those of
+                                // several characters are a tile each, typed bare.
+                                let letters: Vec<String> = distribution
+                                    .iter()
+                                    .flat_map(|distribution| &distribution.letters)
+                                    .map(|entry| magpie_client::types::display_letter(&entry.letter).to_uppercase())
+                                    .collect();
+                                let (text, cut) = crate::entry::limit_rack(&allowed, &letters);
                                 // Tiles the unseen tiles have run out of aren't taken.
-                                let unseen = state.position().zip(state.distribution.peek().clone()).map(|(position, distribution)| {
-                                    let letters: Vec<String> = distribution
-                                        .letters
-                                        .iter()
-                                        .map(|entry| magpie_client::types::display_letter(&entry.letter).to_uppercase())
-                                        .collect();
-                                    (distribution.unseen(&position, &[]), letters)
+                                let unseen = state.position().zip(distribution).map(|(position, distribution)| {
+                                    (distribution.unseen(&position, &[]), distribution.tile_keys())
                                 });
                                 let (text, gone) = match unseen {
-                                    Some((pool, letters)) => crate::entry::limit_to_unseen(&text, &pool, &letters),
+                                    Some((pool, keys)) => crate::entry::limit_to_unseen(&text, &pool, &letters, &keys),
                                     None => (text, None),
                                 };
                                 state.edit_rack(&text);
@@ -427,6 +430,34 @@ fn RackBar() -> Element {
 }
 
 /// The move typed, and Add Move: at the foot of the Moves tab.
+/// For a lexicon with letters an English keyboard has no key for (D48):
+/// the keys that type its tiles of several letters (Catalan's Y for NY),
+/// and a picker that puts any of its letters on the typing square.
+#[component]
+pub fn LetterHelp() -> Element {
+    let state = use_context::<AppState>();
+    let distribution = state.distribution.read().clone();
+    let Some(distribution) = distribution.filter(|distribution| distribution.has_unusual_letters())
+    else {
+        return rsx! {};
+    };
+    let keys = distribution.tile_keys_note();
+    rsx! {
+        div { class: "letter-help",
+            if let Some(keys) = keys {
+                span { "When you type tiles: {keys}." }
+            }
+            button {
+                class: "link",
+                r#type: "button",
+                title: "Put a letter your keyboard has no key for on the board, where you're typing",
+                onclick: move |_| state.pick_letter(),
+                "Pick a letter…"
+            }
+        }
+    }
+}
+
 #[component]
 pub fn MoveBox() -> Element {
     let state = use_context::<AppState>();

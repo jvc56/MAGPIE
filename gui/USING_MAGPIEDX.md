@@ -96,7 +96,9 @@ afterwards or as the game is played.
 2. **Put the play down.** Click the starting square on the board and type
    the letters. Click the square again to go down instead of across; Space moves
    the arrow forward, leaving a square empty; Backspace takes back the last
-   tile. Shift with a letter plays the blank as that letter.
+   tile. Shift with a letter plays the blank as that letter. For letters
+   your keyboard has no key for, see **Typing other languages' letters**
+   under Features.
 3. **List or commit it.** Enter adds the play to the Moves list and
    selects it. **Ctrl+Enter** commits it to the game. Enter on a play in
    the Moves or Sim list also commits it, and Ctrl+T commits the top play.
@@ -657,6 +659,28 @@ blank.
   definition on the right. Dots around a word show its inner hooks (it
   stays a word without its first or last letter).
 - Click a word to look it up.
+
+### Typing other languages' letters
+
+German's Ä, Ö and Ü, Polish's Ą, Ć, Ę, Ł, Ń, Ó, Ś, Ź and Ż, and Catalan's
+Ç type as themselves on a keyboard that has them, on the board, in the
+rack and in the move box.
+
+- **Catalan's tiles of several letters** have keys of their own, the
+  same as on Woogles: **Q** types QU, **W** types L·L, **Y** types NY and
+  **K** types Ç. Catalan has no Q, W, Y or K tile, so nothing is lost,
+  and Shift with one plays the blank as that tile. In the rack and the
+  move box you can also type the tile out (QU, NY, L·L) or put it in
+  brackets ([NY]).
+- **A letter your keyboard has no key for:** with the board's arrow on a
+  square, click **Pick a letter…** under the move box (or under the rack,
+  in zen mode) and choose it. It goes down as a typed letter does: the
+  rack's tile, or its blank when it has none. Your system's own ways of
+  typing accents also work, such as the US-International keyboard's
+  dead keys (" then U for Ü) or Option+U then U on a Mac, but not the
+  Mac's press-and-hold accent menu on the board.
+
+The line under the move box lists the keys for the game's lexicon.
 
 ### Zen mode
 

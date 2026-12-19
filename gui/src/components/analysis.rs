@@ -160,7 +160,10 @@ pub fn EnginePanel() -> Element {
             TabSettings { tab: shown }
             // The move typed, and Commit, under the moves.
             if shown == EngineTab::Moves {
-                div { class: "tab-move", MoveBox {} }
+                div { class: "tab-move",
+                    MoveBox {}
+                    super::rack::LetterHelp {}
+                }
             }
         }
     }

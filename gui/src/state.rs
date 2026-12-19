@@ -39,6 +39,8 @@ pub enum Dialog {
     Share,
     /// The letter for a blank being put down.
     BlankPicker,
+    /// A letter for the typing square, for keyboards without it.
+    LetterPicker,
     /// The lexica, their downloads and disk use (D45, D53).
     Lexicons,
     /// The keyboard shortcuts (shortcuts.rs).
@@ -131,6 +133,7 @@ impl Dialog {
             Dialog::Guide => "Using MAGPIEdx",
             Dialog::Share => "Share",
             Dialog::BlankPicker => "Choose the blank's letter",
+            Dialog::LetterPicker => "Choose a letter",
             Dialog::Lexicons => "Lexicons",
             Dialog::Shortcuts => "Keyboard shortcuts",
             Dialog::Words => "Anagram Search",
@@ -3663,11 +3666,19 @@ impl AppState {
     /// A typed move as the engine reads it: `normalize_typed_move`, with
     /// the game's multi-character letters (Catalan's QU, NY and L·L)
     /// bracketed when typed without.
+    /// Its tiles may use the keys for tiles a keyboard lacks (Catalan's Y
+    /// for NY); its coordinates are read as they are (K is a column).
     pub fn read_typed_move(&self, typed: &str) -> String {
         let typed = normalize_typed_move(typed);
-        match self.distribution.peek().as_ref() {
-            Some(distribution) => distribution.read_typed(&typed),
-            None => typed,
+        let Some(distribution) = self.distribution.peek().clone() else {
+            return typed;
+        };
+        let mut words = typed.split_whitespace();
+        match (words.next(), words.next(), words.next()) {
+            (Some(first), Some(tiles), None) => {
+                format!("{first} {}", distribution.read_typed_keys(tiles))
+            }
+            _ => distribution.read_typed(&typed),
         }
     }
 
