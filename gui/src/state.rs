@@ -723,6 +723,11 @@ pub struct Settings {
     /// results, when the lexicon has a book (D20, desktop).
     #[serde(default)]
     pub opening_book: bool,
+    /// How leaves are valued for the tiles unseen now (-poolshift,
+    /// Settings ▸ Game setup): exact at first, for Moves, a sim's
+    /// candidates and its root, with the rollouts shifting those linearly.
+    /// Saved settings without it get exact too.
+    pub pool_shift: magpie_client::types::PoolShift,
     /// Whether the desktop engine uses a lexicon's word map whenever it is
     /// built (on by default), rather than never.
     pub wordmaps: bool,
@@ -1440,6 +1445,7 @@ impl Default for Settings {
             tile_owner: TileOwner::None,
             rack_info_table: false,
             opening_book: true,
+            pool_shift: magpie_client::types::PoolShift::Exact,
             wordmaps: true,
             web_wordmaps: crate::platform::WEB && !crate::platform::mobile_device(),
             build_wordmaps: !crate::platform::mobile_device(),

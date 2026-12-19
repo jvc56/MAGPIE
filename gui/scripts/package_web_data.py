@@ -4,7 +4,10 @@
 api/web-worker/engine-worker.js reads manifest.json there: the files every
 game needs ("common"), and each lexicon's files, which it downloads the first
 time a request names that lexicon. Only what a game uses is listed, never
-word maps or rack tables, which the web build plays without.
+word maps or rack info tables, which the web build plays without. A
+lexicon's rack value table (lexica/<lexicon>.rvt, about 10 MB, for the exact
+pool shift) comes with it when the release's manifest lists it with the
+lexicon's files; without one the lexicon plays with the linear shift.
 
 The lexica and their files are those of a MAGPIE-DATA data release's
 manifest.json: the latest release's, or --release's (a tag, or "pinned" for

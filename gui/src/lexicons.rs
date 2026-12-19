@@ -521,6 +521,7 @@ impl AppState {
             config.budget.rack_info_table = magpie_client::types::TablePolicy::Auto;
         }
         config.budget.opening_book = !crate::platform::WEB && self.settings.read().opening_book;
+        config.budget.pool_shift = self.settings.read().pool_shift;
         if crate::platform::WEB && self.settings.read().web_wordmaps {
             config.budget.wordmap = magpie_client::types::TablePolicy::Auto;
         }
@@ -683,6 +684,13 @@ impl AppState {
     /// Turns the opening book on or off (D20), in the running engine too.
     pub fn set_opening_book(mut self, on: bool) {
         self.settings.write().opening_book = on;
+        self.reconfigure();
+    }
+
+    /// Sets how leaves are valued for the unseen tiles (-poolshift), in
+    /// the running engine too: Moves and sims from then on use it.
+    pub fn set_pool_shift(mut self, pool_shift: magpie_client::types::PoolShift) {
+        self.settings.write().pool_shift = pool_shift;
         self.reconfigure();
     }
 

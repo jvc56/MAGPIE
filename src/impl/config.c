@@ -18133,15 +18133,18 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
       use_wmp, p1_use_wmp, p2_use_wmp, use_rit, p1_use_rit, p2_use_rit,
       use_mmap_for_rit, config->exec_parg_token == ARG_TOKEN_LEAVE_GEN, false,
       error_stack);
-  if (!error_stack_is_empty(error_stack)) {
-    return;
-  }
   // If the letter distribution changed, destroy the existing game
   // and recreate it so that it will be lazily recreated with the new
-  // letter distribution when initialized.
+  // letter distribution when initialized. A load that failed after the
+  // distribution changed (for want of a table the new lexicon's leaves lack,
+  // say) does too: the next load of the same lexicon sees no change, and
+  // would leave the game on the old distribution.
   if (config->ld_changed && config->game) {
     game_destroy(config->game);
     config->game = NULL;
+  }
+  if (!error_stack_is_empty(error_stack)) {
+    return;
   }
 
   // Update the game history

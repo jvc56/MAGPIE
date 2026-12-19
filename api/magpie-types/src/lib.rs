@@ -23,7 +23,7 @@ pub use analysis::{
     PegOutcomes, PegParams, PegPlay, PegPlayProgress, PegStatus, PegWorking, PlyStat,
     SimAdjustment, SimParams, SimPlay, SolvedLine,
 };
-pub use config::{EngineBudget, EngineConfig, TablePolicy};
+pub use config::{EngineBudget, EngineConfig, PoolShift, TablePolicy};
 pub use data::{
     BookDownload, CommandStatus, DataFile, DataManifest, DownloadStatus, ManifestBook,
     ManifestError, ManifestLexicon, ManifestStatus, Tarball, WordmapStatus, DATA_MANIFEST_FORMAT,
