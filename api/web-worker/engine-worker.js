@@ -182,7 +182,7 @@ function releaseHeldLexica() {
 // Fetches a lexicon's files once; a failed download can be retried. A
 // lexicon whose large files were dropped is fetched again (usually from the
 // HTTP cache) unless both contexts still hold it and the request reads no
-// lexicon file itself (`readsFiles`, as a word map build does).
+// lexicon file itself (`readsFiles`, as a word map build and solveLine do).
 function ensureLexicon(name, readsFiles = false) {
   const entry = lexiconEntry(name);
   if (!entry) {

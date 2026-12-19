@@ -413,6 +413,20 @@ pub async fn pre_endgame_solves(engine: &Engine, platform: &impl Platform, gcg: 
     let outcomes = outcomes.expect("a play's outcomes");
     assert!(!outcomes.rows.is_empty());
     assert!(outcomes.rows.iter().all(|row| row.weight > 0));
+    // A draw that empties the bag has its own endgame, which solves exactly
+    // apart from the analysis. Each draw here empties it, so each with a
+    // line has one; outcomes from the quick first pass, which searches no
+    // endgames, have neither.
+    assert!(outcomes
+        .rows
+        .iter()
+        .all(|row| row.pv.is_empty() || row.start_cgp.is_some()));
+    if let Some(row) = outcomes.rows.iter().find(|row| row.start_cgp.is_some()) {
+        let cgp = row.start_cgp.as_deref().unwrap_or_default();
+        let solved = engine.solve_line("CSW21", cgp, 10).await.unwrap();
+        assert!(!solved.lines.is_empty());
+        assert!(!row.start_mover_to_move);
+    }
     assert_eq!(engine.peg_outcomes("8A ZZZ").await.unwrap(), None);
 }
 
