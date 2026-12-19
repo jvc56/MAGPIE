@@ -1,0 +1,7 @@
+# Cloudflare Pages: the first browser version of MAGPIE (wasmentry/), which
+# magpie.birdtest.org served before MAGPIEdx, lived at these addresses, and
+# its share links still name them. old-link.html, served there, opens the
+# app at / with the link's query and fragment.
+/wasmentry /old-link.html 200
+/wasmentry/* /old-link.html 200
+/releases/* /old-link.html 200

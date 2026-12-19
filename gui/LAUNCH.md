@@ -14,7 +14,7 @@ use whatever comes next when you start.
 
 | Piece | Where people get it | Published by | When |
 | --- | --- | --- | --- |
-| Web app | https://magpiedx.birdtest.org | **Deploy web** workflow, run by hand from main with a new `web-vX.Y.Z` tag | Whenever you run it, independent of releases |
+| Web app | https://magpie.birdtest.org | **Deploy web** workflow, run by hand from main with a new `web-vX.Y.Z` tag | Whenever you run it, independent of releases |
 | Desktop app (installers) | The GitHub release `vX.Y.Z` | **Release GUI** workflow, started by pushing the tag | Hours after the tag is pushed |
 | Download page | https://jvc56.github.io/MAGPIE/ (beta testers: https://jvc56.github.io/MAGPIE/?beta) | **Download page** workflow, on any push to main that changes the page | Reads the releases live: never needs redeploying for a release |
 | Command line | The same GitHub release `vX.Y.Z` | **Release Windows/macOS/Linux** workflows, on the same tag | With the desktop app |
@@ -22,8 +22,12 @@ use whatever comes next when you start.
 The download page is [gui/download/index.html](download/index.html). It
 finds the newest release with MAGPIEdx's installers when it loads, picks
 the right one for the visitor's computer, and has install steps for each
-system. With `?beta` in its address it offers the newest pre-release
-instead.
+system. Below that it offers the MAGPIE command line from the newest
+release that has it. With `?beta` in its address it offers the newest
+pre-release instead. To see it before a release has installers, run
+`python3 gui/download/preview.py --open`: it shows the page with sample
+releases, and a bar for picking the visitor's system and the release
+situation.
 
 ## How the beta works
 
@@ -58,9 +62,13 @@ update check, as long as its version is newer than theirs.
   failing when this guide was written.
 - [ ] **Cloudflare is set up for the web app.** The Pages project exists
   (named by the repository variable `CLOUDFLARE_PAGES_PROJECT`, or
-  `magpiedx`), `magpiedx.birdtest.org` points at it, and the
+  `magpiedx`), and the
   repository has the secrets `CLOUDFLARE_API_TOKEN` and
   `CLOUDFLARE_ACCOUNT_ID` (Settings ▸ Secrets and variables ▸ Actions).
+- [ ] **Whoever runs birdtest.org's DNS is ready** to move
+  magpie.birdtest.org to the web app in step 2. It serves the first
+  browser version of MAGPIE (`wasmentry/`, from Birdtest's own hosting)
+  until then.
 - [ ] **GitHub Pages is on for the download page:** Settings ▸ Pages ▸
   Build and deployment ▸ Source: **GitHub Actions**.
 - [ ] **Immutable releases are off** (Settings ▸ General ▸ Releases). The
@@ -87,8 +95,9 @@ Merge #1090 into main once CI passes. Two things follow by themselves:
 
 ## 2. Put the web app live
 
-The web app goes live as soon as it's deployed, but nobody knows the
-address until you announce it, so the live site is where you check it.
+The web app deploys to its Cloudflare Pages project, where you check it at
+the project's own address before magpie.birdtest.org, which people
+already use for the first browser version, moves to it.
 
 1. **Optionally, check the build before deploying.** Every **Deploy web**
    run on a pull request uploads the site it built as the `web-site`
@@ -104,11 +113,24 @@ address until you announce it, so the live site is where you check it.
 2. **Deploy:** Actions ▸ **Deploy web** ▸ Run workflow, on **main**, with a
    version never used before, such as `web-v0.1.0`. It builds, runs the
    browser tests, deploys to Cloudflare Pages, and tags the commit.
+3. **Look it over at https://magpiedx.pages.dev** (the project's name, if
+   you gave it another): it loads, and a sim runs.
+4. **Move magpie.birdtest.org to it.** In Cloudflare, open the Pages
+   project ▸ **Custom domains** ▸ **Set up a custom domain**, and add
+   `magpie.birdtest.org`. Whoever runs birdtest.org's DNS then changes
+   its record (now Birdtest's CloudFront) to a CNAME to
+   `magpiedx.pages.dev`. Cloudflare shows the domain as **Active** once
+   it sees it, and the first browser version is gone from there.
 
 ### ⏸ Pause: check the web app
 
-At https://magpiedx.birdtest.org, in Chrome, Firefox and Safari, and on
+At https://magpie.birdtest.org, in Chrome, Firefox and Safari, and on
 a phone:
+
+- [ ] An old share link from the first browser version, such as
+  `https://magpie.birdtest.org/wasmentry/?xsp=…` or
+  `https://magpie.birdtest.org/releases/wasm-preview-v0.1.3/wasmentry/?xsp=…`,
+  opens its position in MAGPIEdx.
 
 - [ ] It loads, and the engine works: Moves lists plays, a sim runs and
   gets faster with threads (a missing cross-origin header shows as a very
@@ -221,7 +243,7 @@ Pick one:
 
 Either way, the release notes should point people at
 https://jvc56.github.io/MAGPIE/ for the app and
-https://magpiedx.birdtest.org for the web version.
+https://magpie.birdtest.org for the web version.
 
 ### ⏸ Pause: check the launch
 
@@ -234,7 +256,9 @@ https://magpiedx.birdtest.org for the web version.
 
 ## 7. Announce
 
-- Link the download page and the web app from the README.
+- Link the download page and the web app from the README (its
+  **Browser** badge and "In the browser" section already point at
+  magpie.birdtest.org, which now has MAGPIEdx).
 - Tell people: the download page for the app, the web address for the
   browser, and where to report problems.
 - Later fixes: web fixes through Deploy web at any time; app fixes through
