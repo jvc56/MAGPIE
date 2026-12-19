@@ -97,7 +97,7 @@ jobs:
       - name: Build the engine worker
         run: make -f Makefile-wasm -j4 magpie_gui_worker
 
-      # The share links' frozen files are only in the data tarball.
+      # download_data.sh also fetches the share links' frozen files (data/xs).
       # Restored only: the other jobs save this key with converted lexica,
       # which this one skips.
       - name: Get datafile cache
