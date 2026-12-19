@@ -578,6 +578,13 @@ pub struct SimPlay {
     /// Mean spread gained over the simulated plies, in points.
     pub sim_equity: f64,
     pub sim_equity_error: f64,
+    /// The blended utility the sim ranks plays by (win% blended with the
+    /// rollouts' spread), on win%'s scale of 0 to 100, and its standard
+    /// error: given while the blend's spread weight is above 0.
+    #[serde(default)]
+    pub utility: Option<f64>,
+    #[serde(default)]
+    pub utility_error: Option<f64>,
     pub rollouts: u64,
     /// How far it is behind the best play by plain static equity (score and
     /// leave, without PAT or dynamic leave adjustments), in points: given

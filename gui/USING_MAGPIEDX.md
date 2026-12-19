@@ -1,0 +1,767 @@
+# Using MAGPIEdx
+
+MAGPIEdx is a crossword game analysis app built on the MAGPIE engine.
+This guide has two parts:
+
+- **Journeys** walk through the things people most often do, step by
+  step.
+- **Features** explain each tool in detail: what it does, how to read its
+  results and which settings matter.
+
+In the app, **Help ▸ Using MAGPIEdx** shows this guide. Its search box
+lists the sections holding every word you type and marks them in the
+text: Enter goes to the next, Shift+Enter to the one before.
+
+---
+
+## Journeys
+
+### Getting set up
+
+1. Open **MAGPIEdx ▸ Lexicons…** to see the lexica, grouped by language
+   with the newest editions first.
+2. Click a lexicon's download button to download it.
+3. Click the round button beside a downloaded lexicon's name to make it
+   your **default lexicon**. New games will use this lexicon by default, as do games and positions
+   that don't name a lexicon of their own.
+4. Leave **Build word maps automatically** on (Settings ▸ Lookup tables).
+   The first time you open a game in a lexicon, MAGPIEdx builds its word
+   map, which makes move generation and sims much faster.
+
+When MAGPIE-DATA publishes a new edition or corrections, the Lexicons
+window shows the new edition with a download button, or an amber
+**↻ Update** on a lexicon you already have. Nothing downloads until you
+click.
+
+### Updating the layout
+
+The window is made of panels: the scores, the History, the Engine, the
+board and rack, the unseen tiles and the Notes. By default, MAGPIEdx picks the
+arrangement of columns that gives the board the most room in your window.
+
+- **Move a panel:** drag it by the grip (⠿) in its corner and drop it
+  where you want it.
+- **Resize:** drag the dividers between panels.
+- **Combine or split tabs:** drag a tab (History or Engine) by its name.
+  Drop it beside a panel to give it a box of its own, or in the middle of the other box to join them.
+- **Text size:** click in a panel, then press Ctrl+= or Ctrl+− (Ctrl+0
+  resets it). On the board this sizes the tiles' letters; on the rack, the
+  whole row.
+- **Narrow windows:** columns that don't fit fold into rails at the
+  window's edges. Click a rail's name to slide it out, or **Keep open** to
+  unfold it.
+- **Hide panels:** Settings ▸ Appearance has Hide the notes and Hide the
+  unseen tiles.
+- **Reset layout:** Settings ▸ Appearance ▸ **Reset layout**.
+- **See only the game:** zen mode (Ctrl+Shift+Z) hides everything but the
+  board, the rack and the scores. See [Zen mode](#zen-mode).
+
+### Starting or importing a game
+
+**A new game.** Choose **MAGPIEdx ▸ New game…** (Ctrl+N), or New game in
+new tab… (Ctrl+Shift+N). Pick the lexicon, the challenge rule, the
+opponent (another player, or MAGPIE) and the players' names.
+
+**A GCG file.** Choose **MAGPIEdx ▸ Open GCG…** (Ctrl+O) and drop files on
+its drop zone or choose them. You can also paste GCG text, a CGP or a
+share link into the box under it. Several files open in tabs of their
+own.
+
+**From the Load box** in the top bar, type or paste any of these and press
+Enter or click **Load** (Ctrl+Shift+Enter, or Ctrl+click on Load, opens it
+in a new tab):
+
+- a cross-tables game's id (its number) or its annotated game link
+- a Woogles game's id or its `woogles.io/game/…` link
+- the URL of any GCG file on the web. In the browser, this works only for
+  sites that let other sites read their files; if one doesn't, download
+  the file and open it with Open GCG….
+- a CGP, which opens that one position
+- a MAGPIE share link, which opens the position or game it shares
+- on desktop, the path of a GCG or CGP file on your computer. A file of
+  several CGPs, one a line, lists them so you can choose one.
+
+Paste a game's GCG text, or several CGPs, into Open GCG…'s box instead.
+
+**Tabs.** Each game has its own tab in the top bar. Ctrl+Tab and
+Ctrl+Shift+Tab move between them, and Ctrl+W closes one, asking first if
+the game has unsaved changes. Your tabs come back when you restart.
+
+### Annotating a game
+
+Annotating is entering a game's moves, whether from a scoresheet
+afterwards or as the game is played.
+
+1. **Type the rack.** Click the pencil beside the rack (Ctrl+R) and
+   type up to 7 tiles; use ? or . for a blank. Or press Ctrl+Shift+R (the dice)
+   to draw a random rack from the unseen tiles.
+   The rack is optional, but without it only the tiles played are
+   recorded as the rack, and Analyze game can't judge the move fairly.
+2. **Put the play down.** Click the starting square on the board and type
+   the letters. Click the square again to go down instead of across; Space moves
+   the arrow forward, leaving a square empty; Backspace takes back the last
+   tile. Shift with a letter plays the blank as that letter. For letters
+   your keyboard has no key for, see **Typing other languages' letters**
+   under Features. Tiles can also be clicked on the rack and then on a
+   square: click several and they are numbered, and each square clicked
+   takes the next.
+3. **Or exchange.** Click the rack tiles to throw back, then the ⇄ button
+   that takes the pencil's place while tiles are picked (**Ctrl+X**).
+   The exchange goes in the Moves list, selected; the button's tooltip
+   says what it keeps. With fewer than 7 tiles in the bag, the button is
+   dimmed and says so. From the keyboard,
+   Ctrl+X with nothing picked goes to the rack; there, type the
+   letters to throw back (or Space on each tile, Tab between them). A
+   letter picks one more of its tiles each time, and once all are picked
+   lets go of them, so pressing it again and again cycles through them.
+   Backspace lets go of the last, Escape of all of them, and Ctrl+X
+   exchanges them. Typing `ex IUV` or `-IUV` in the move box does the same.
+4. **List or commit it.** Enter adds the play to the Moves list and
+   selects it. **Ctrl+Enter** commits it to the game. Enter on a play in
+   the Moves or Sim list also commits it, and Ctrl+T commits the top play.
+5. **Phonies.** A play that forms words not in the lexicon asks whether it
+   was challenged off or stayed on. One that stayed is marked with `*`;
+   one challenged off is recorded as the play and its withdrawal.
+6. **Challenges.** Right-click a play in the History to give it a
+   challenge bonus (or press Ctrl+Y), or, under double challenge, to
+   record the challenger's lost turn.
+7. **Notes.** Type in the Notes panel to attach a note to the move shown.
+   Notes are saved in the GCG.
+
+Go back and forth through the game with the arrows on either side of the
+rack, by clicking moves in the History, or with Ctrl+B and Ctrl+F
+(Ctrl+Home and Ctrl+End for the first and last positions).
+
+### Analyzing a position
+
+1. Go to the turn you want to study and make sure the rack is typed.
+2. Open the Engine panel's tabs:
+   - **Moves** (Ctrl+1) ranks every play by static equity. See
+     [Move generation](#move-generation-moves).
+   - **Sim** (Ctrl+2, or Ctrl+M) simulates the top plays. See
+     [Simulation](#simulation-sim).
+   - **Infer** (Ctrl+3, or Ctrl+L) infers what the opponent kept. See
+     [Inference](#inference-infer).
+   - **Threats** (Ctrl+4) shows the opponent's highest scoring possible
+     plays. See [Threats](#threats).
+   - **PEG** (Ctrl+5, or Ctrl+E) solves the pre-endgame when only a few
+     tiles are left in the bag. See [Pre-endgame](#pre-endgame-peg).
+   - **Endgame** (Ctrl+5, or Ctrl+E) solves the endgame once the bag is
+     empty, and takes the Sim tab's place. See [Endgame](#endgame).
+3. A tab starts its analysis by itself by default when you open it (this can be turned off in the settings), once a turn.
+   Rerun runs it again, and the strip under the plays has Pause and Stop buttons.
+   Ctrl+P pauses or resumes the analysis running.
+4. **Change how it analyzes.** Each tab has settings of its own, the most
+   common settings for that command are in the strip under its plays (a sim's plies, plays and
+   time limit, for instance) and the rest are in its section of Settings:
+   Move generation, Simulation, RLAMC, Inference, and Endgame and PEG.
+   To keep a tab from starting by itself, turn off its setting **Sim when
+   the Sim tab opens**, **Infer when the Infer tab opens**, **Solve when
+   the PEG tab opens** or **Solve when the Endgame tab opens**; the tab
+   then shows only its Sim, Infer or Solve button, to start it when you
+   choose. Moves and Threats are
+   instant, and always fill in at once.
+5. **Analyze only some plays.** Select them (click, Ctrl+click,
+   Shift+click or drag) in Moves or Sim, then use the bar that appears:
+   - **Sim** runs a new sim of just those plays (in the Sim tab, **Sim
+     to** adds iterations to each of them instead).
+   - **PEG** solves the pre-endgame over just those plays, with 1 to 4
+     tiles in the bag, or with 5 to 7 when each of them leaves 4 or fewer
+     in the bag.
+   - **Endgame** solves the endgame over just those plays, with the bag
+     empty.
+6. **Manually editing scores.** Click a score in the player's score box and type another to see how a sim,
+   endgame ,or pre-endgame changes with different scores. ↺ puts the real
+   score back. Edited scores never change the game itself.
+
+See [Features](#features) for how to read each tab.
+
+### Analyzing a game
+
+1. Open or enter the game. A turn is analyzed only when the game records
+   the rack the move was played from. MAGPIE analyzes the rack as
+   recorded: if only the tiles played were recorded (as some GCG files do
+   for an opponent's racks, and as MAGPIEdx does when you commit a move
+   without typing the rack), it compares the move only with the plays
+   those tiles make, so the grade isn't meaningful. Type the full rack for
+   the turns you care about.
+2. Click **Analyze…** in the bar at the foot of the History (or press
+   Ctrl+Shift+A), and choose both players or one.
+3. MAGPIEdx analyzes each turn in order: sims while the bag has tiles,
+   pre-endgame solves near the end, and endgame solves once the bag is
+   empty. You can look at other turns while it runs.
+4. **Change how it analyzes.** Settings ▸ Analysis has Analyze game's own
+   settings: how long it sims each turn, when it uses RLAMC and for how
+   long, up to how many tiles in the bag it solves the pre-endgame, how
+   long it spends on a pre-endgame and an endgame, and how endgames are
+   graded. The sims take the rest of their settings (plies, plays,
+   inference) from Settings ▸ Simulation. See [Game analysis](#game-analysis).
+5. As each turn finishes, its move gets a grade in the History (✓, ?!, ?,
+   ??, ! or !!). Point at a grade to see the best move.
+6. When it's done, the foot of the History shows each player's totals and
+   a win % graph. **Open ›** on a player's Full analysis row opens their
+   report in a Summary tab.
+
+The analysis is saved as a report, `game.analysis.json`, beside the GCG,
+so opening the game again shows its grades without rerunning anything.
+See [Game analysis](#game-analysis) for how grades are decided.
+
+### Analyzing many games (desktop)
+
+1. Choose **MAGPIEdx ▸ Analyze…**.
+2. Drop GCG files or a folder on the drop zone, choose a folder, type a
+   path, or pick **All open games**.
+3. Choose **Both players of each game**, or tick one or more players'
+   names to analyze only their moves.
+4. The games open under a run's chip in the tab strip, with a **Σ Summary**
+   tab that fills in as each game is analyzed.
+
+The Summary is a player's report across all the games: their totals, a row
+per game, every turn, their biggest mistakes, the bingos they missed and
+their brilliancies. A game whose report was already made with the same
+settings isn't analyzed again. The games are analyzed with the same
+settings as Analyze game (Settings ▸ Analysis). See
+[Reports and summaries](#reports-and-summaries).
+
+### Playing against MAGPIE
+
+1. Choose **New game…**, and set **Opponent** to **MAGPIE**.
+2. Choose who moves first, and whether to play **timed**: the start time
+   for both of you (or, by ticking **MAGPIE starts with a different
+   time**, a different one for MAGPIE, to give one side an advantage),
+   and an optional increment. See [Clocks](#clocks).
+3. MAGPIE deals your rack. Put your play down on the board and press
+   Ctrl+Enter (or Enter, then Enter again). To exchange, pick the tiles
+   and press the ⇄ button (Ctrl+X), then commit, as in
+   [Annotating a game](#annotating-a-game).
+4. MAGPIE's search shows in the Engine panel's MAGPIE tab, with its time.
+   **Play now** makes it play the best move it has found so far.
+5. To end the game early, click **Stop playing** at the foot of the
+   History. The game then becomes an ordinary game you can analyze or
+   edit, with MAGPIE's racks shown, but you won't be able to resume playing.
+
+During the game, MAGPIE's racks stay hidden, and the Moves tab hides the
+plays' ranks and equity. With **Don't mark my phonies**
+on (the default), nothing tells you a play is a phony: MAGPIE decides
+whether to challenge it.
+
+By default MAGPIE searches for its moves the way Analyze game analyzes a
+turn, with the analysis settings. To change how MAGPIE plays without
+changing how your games are analyzed, set **MAGPIE searches its moves**
+(Settings ▸ Analysis ▸ Playing against MAGPIE) to **With its own
+settings**. See
+[Playing against MAGPIE](#playing-against-magpie-1) for how MAGPIE chooses
+its moves.
+
+### Streaming a game (desktop)
+
+Streaming mode writes files for a stream overlay while you annotate a
+game, entering its moves as they are played (see [Annotating a game](#annotating-a-game)).
+
+1. Open **MAGPIEdx ▸ Streaming mode…** (or Settings ▸ Streaming).
+2. Choose an output folder, then turn the switch on. A **Streaming** chip
+   appears at the left of the status bar.
+3. Choose when to publish: **After each save** (the default), **After each
+   commit**, and **After setting a rack**.
+4. Annotate the game as usual. Each time it publishes, MAGPIEdx writes the
+   scores, the unseen tiles, the last play with its definition, the
+   blanks, the players' statistics and a picture of the board. Every few
+   seconds it also writes what the engine is working on, as text and as a
+   results image.
+
+Settings ▸ Streaming also sets each file's name and format, the analysis
+file's columns, and the look and size of the two pictures. See
+[Streaming mode](#streaming-mode).
+
+### Following a game on Woogles (desktop)
+
+1. Choose **MAGPIEdx ▸ Follow Woogles game…**.
+2. Paste a game's link or id and click **Follow**, or pick one from
+   **Being played now**, which lists the strongest games first.
+3. Or click **Follow the top game** to follow the game whose players'
+   ratings add up to the most. **Top game in** can limit it to one
+   lexicon.
+4. Tick **Keep following the top game** to move straight on to the next
+   top game whenever the one you're following ends.
+
+The game opens in a tab of its own and updates as moves are played. A
+**Live** chip at the left of the status bar shows the follow; if you go
+back to an earlier turn, it offers the new turns, and × stops following.
+You can analyze a followed game as it is played.
+
+### Saving and sharing
+
+- **Save GCG** (Ctrl+S) saves over the game's file; **Save GCG as…**
+  (Ctrl+Shift+S) asks for a new one. The window title shows \* while the
+  game has unsaved changes.
+- **MAGPIEdx ▸ Share…** makes a link to the position shown or to the whole
+  game, copies the position as a CGP or the game as GCG, or saves the GCG.
+  **Open a link…** opens a link someone shared with you.
+
+### Customizing MAGPIEdx
+
+- **Settings** (Ctrl+,) has every setting, a section at a time. The search
+  box in its header finds any setting by name or description. **Export…**
+  and **Import…** move your settings to another computer.
+- **Help ▸ Keyboard shortcuts** (Ctrl+/) lists every shortcut and lets you
+  change them. See [Keyboard shortcuts](#keyboard-shortcuts).
+- **Settings ▸ Appearance** sets the theme, tiles, colors, premium squares,
+  board labels, rack order and fonts.
+- **MAGPIEdx ▸ Reset…** puts back whichever of these you tick: the
+  settings, the games and tabs, the analyses kept, and (on desktop) the
+  downloaded lexica.
+
+### Staying up to date (desktop)
+
+MAGPIEdx checks for a new release at startup when Settings ▸ Session says
+to, and **MAGPIEdx ▸ Check for updates…** checks now. The banner's
+**Update now** downloads the installer and opens it, and **What's new**
+shows the release notes.
+
+---
+
+## Features
+
+### Move generation (Moves)
+
+The **Moves** tab lists the best plays for the rack, ranked by static
+equity: the play's score plus the value of the tiles it keeps (its leave),
+adjusted by the lexicon's positional adjustment tables (PAT), which weigh
+what the play opens or blocks on the board, and near the end of the game
+by pre-endgame adjustments. PAT is on by default for the lexica that have
+the tables, on the standard board. The columns are the rank (#), the
+play, its score (Sc), its leave (Lv), the leave's value (Val, with its
+pool shift, if any), the PAT adjustment (PAT) and its equity (Eq). The
+score, Val and PAT add up to Eq, but for any opening or pre-endgame
+adjustment. Val and PAT show in the Sim tab too, and for the opening
+book's plays; they are left out in a game against MAGPIE, which hides the
+equities, and in the endgame, where the endgame adjustment takes their
+place. Click a column heading to sort by it, high to low; click it again
+to reverse the order. **Settings ▸ Move generation ▸ Columns shown** hides
+any of these but the play, in the Moves and Sim lists both, and shows Raw
+(the score and the leave's own value, without pool shift or PAT).
+
+- **Plays** sets how many plays are listed. Settings ▸ Move generation
+  can list a different number depending on how many tiles are in the bag.
+- **Add Move** (or Enter in the Move box) adds a play you type, at its
+  rank.
+- **Clear list** empties the list until **Generate** (Ctrl+G).
+- Select plays and use the bar that appears to **Sim** just those plays
+  (or solve the **PEG** or **Endgame** over them, when the bag allows),
+  **Commit** one, or **Remove** them.
+
+Static equity is fast but doesn't look ahead. Use a sim to compare the top
+plays properly.
+
+### Simulation (Sim)
+
+A **sim** plays each candidate out many times, a few turns deep, and
+measures how each one performs. The opponent's racks are drawn from what the
+inference says they kept (see [Inference first](#simulation-sim) below),
+and from the unseen tiles at random when there is nothing to infer from
+or when the inference is turned off.
+
+The sim ranks plays by **blended utility**, a weighted mix of the chance
+to win and the expected spread (by default, win % weighs twice as much as
+spread). The spread is scaled so that each extra point counts less the
+bigger the spread already is. Win % still decides most choices, while
+spread separates plays that win % can't tell apart, as in a game that's
+nearly won or lost. The table lists the plays in that order by default.
+
+**Reading the table**
+
+- **W%** and **Eq** are the play's win chance and average equity over its
+  rollouts. The muted ± beside them is the margin of error (its confidence
+  level is in Settings ▸ Simulation).
+- **BU**, shown when **Show each play's blended utility** is on (Settings
+  ▸ Simulation), is the play's blended utility, as a percentage.
+- **Order the plays by** (Settings ▸ Simulation) lists them by win % or
+  equity instead. Clicking a column heading sorts by that column.
+- **Blended utility: win % weight, spread weight and spread scale**
+  (Settings ▸ Simulation) set the mix. A spread weight of 0 ranks by win %
+  alone; the spread scale is the spread, in points, at which spread
+  counts for about three quarters of its weight.
+- **It** is the number of iterations the play has had.
+- **Plies.** Each ply after the play (P1 is the opponent's reply, P2 your
+  next move, and so on) has the average score and bingo chance of
+  whoever moves then. Click a play to see them, or show them as columns
+  (Settings ▸ Simulation).
+- A small dot marks the move actually played.
+
+**Settings under the table**
+
+- **Plies:** how many turns each rollout looks ahead.
+- **Plays:** how many of the top plays are simmed.
+- **Time limit:** in seconds, or none. With no limit, the sim stops on
+  its own once it is confident which play is best, or when you stop it.
+- **RLAMC:** this setting turns on deeper rollouts. See [RLAMC](#rlamc).
+
+**More**
+
+- **Inference first.** By default (**Infer the opponent's rack first**,
+  Settings ▸ Simulation), a sim first infers the opponent's rack from
+  their last play, and draws their racks from that inference. The Infer
+  tab then shows the same inference. There is nothing to infer at the
+  game's first move or after the opponent played all their tiles, and
+  then the racks are random.
+- **Sim to.** Select plays and click **Sim to** to sim each of them to the
+  number of iterations set in Settings ▸ Simulation ▸ Sim selected plays
+  to.
+- **Heat map.** With a play selected, the board shows where its rollouts
+  put tiles. **Ply** chooses which turn after the play, and **Bingos
+  only** counts only bingos.
+- **Opening book** (desktop). For a game's first move, a sim shows results
+  simulated ahead of time when the lexicon's opening book is downloaded
+  (the **Book** badge in Lexicons). **Simulate** runs a fresh sim instead.
+
+### RLAMC
+
+**RLAMC** (recursive LAMC) is a recursive sim design to be used for the late game.
+It is a new, experimental feature with many inputs, whose defaults are
+tuned to try and give the best performance across a variety of positions.
+
+In a standard sim's rollouts, each player simply makes the top play by
+static equity. Late in the game the top static play is often incorrect, so the rollouts can misjudge a candidate. RLAMC makes each player's
+choice inside a rollout a small search of its own, done from that player's
+point of view, with only the tiles they could know about. It is slower,
+but its results are on average more reliable near the end of the game.
+
+- **When it's used:** the Sim tab's RLAMC setting (and Settings ▸
+  Simulation ▸ Deeper rollouts) goes from **off** to **the late game**
+  (once the bag has as few tiles as you set) to **always**.
+- **Time:** RLAMC needs more time than a standard sim to settle; it gets a
+  longer time limit of its own.
+- **Analyze game** and **MAGPIE's play** have their own RLAMC settings
+  (Settings ▸ Analysis), used late in the game at first.
+- **Settings ▸ RLAMC** has the detailed settings, a column for each level
+  of search. Most people never need to change them.
+
+### Inference (Infer)
+
+**Infer** works out what the opponent probably kept, from the play they
+just made. It looks for every rack they could have held for which their
+play was a reasonable choice.
+
+- The heading gives the move inferred and how many racks could have
+  produced it.
+- **Letters kept** gives each letter's chance of being on their rack, its
+  chance from a random draw, and the difference (Diff). Click a heading to
+  sort.
+- Infer needs a play before the turn to infer from.
+- **Infer when the Infer tab opens** (Settings ▸ Inference, on by default)
+  can be turned off, and the tab then shows only its Infer button.
+- Sims use the inference to draw the opponent's racks, so inferring well
+  makes sims more accurate.
+
+### Threats
+
+**Threats** lists the opponent's highest-scoring plays from the tiles you
+can't see. Each threat shows on the board in the opponent's color. **Threats shown** sets how many are
+listed.
+
+### Pre-endgame (PEG)
+
+The **pre-endgame** is the last few turns before the bag empties. When
+only a few tiles are left in the bag, the **PEG** tab appears beside Sim
+and solves it: for each candidate play, it tries every possible draw and
+solves each endgame that results. With a few more tiles in the bag, it
+solves only the plays that leave few enough.
+
+A solve isn't always exact. How far it goes depends on how many tiles
+are left and on its settings (Settings ▸ Endgame and PEG), and where
+computing the answer in full would take too long, it makes reasonable
+approximations:
+
+- **Endgame depth** (3 plies by default): each endgame after the bag
+  empties is searched this many moves deep, and a line still going there
+  is played out to the end with the best-scoring moves, so its result is
+  an estimate. 0 searches every line to the end of the game, which is
+  exact but much slower.
+- **Time limit** (none by default): with none, every candidate is solved
+  in full. With one, the solve works in stages, first judging every play
+  quickly, then solving the best of them more and more deeply, and it
+  always has an answer from the last stage it finished.
+- **Pessimistic opponent** and **Nested lookahead** (both on by default)
+  choose how the opponent is modeled: as if they could see your rack and
+  the bag's order, so a win chance is a guaranteed lower bound; and
+  solving the opponent's own pre-endgames too, for better decisions and
+  slower solves.
+
+For most pre-endgames with 1 or 2 tiles in the bag, and a full solve with
+3-ply endgames is feasible in some situations.
+
+**Reading the results**
+
+- Plays are grouped by how deep they've been solved and ranked by win %.
+  Each shows its wins, ties and losses across the draws.
+- Click a play to see its draws: the tiles drawn, the final spread, how
+  many of the possible draws go that way, and the line played out.
+- Click a draw to open its line move by move, and choose a move to see the
+  board after it.
+- While it runs, the **In progress** table shows what the solve is working
+  on.
+
+**Ignore spread** (on at first) makes the solve look only for wins, which
+is much faster. Spreads it shows are then estimates, marked ≈. Turn it off
+to solve every draw exactly for its spread, which helps in games that
+aren't close, where every play wins or every play loses.
+
+### Endgame
+
+With the bag empty, the **Endgame** tab takes Sim's place and solves the
+endgame: the best sequence of plays for both players to the end of the
+game.
+
+- Each line gives its first move's score, the **spread** at the end of the
+  line and the **value** (the spread the player to move gains).
+- A turning ring before a play marks a line the search may still change, a
+  check means it is fully solved for that depth, and a hollow ring means the solve stopped before
+  finishing.
+- **Depth** shows how many moves deep the search has gone; it grows as the
+  solve continues.
+- Click a play to open its line, one row a move, with the tiles left on the
+  rack of whoever didn't go out. Click a move to see it on the board.
+- **Lines shown** sets how many lines are listed. Once the best line is
+  found, the solver works through the others one by one.
+
+### Game analysis
+
+**Analyze game** analyzes every turn of a game and grades each move.
+
+**How turns are analyzed** (Settings ▸ Analysis)
+
+- With tiles in the bag, a turn is simmed for the time you set, using
+  RLAMC late in the game by default.
+- A pre-endgame is solved exactly when the bag has as few tiles as you set,
+  and simmed with more.
+- With the bag empty, the endgame is solved.
+- A phony is analyzed as if it was challenged off.
+
+**Grades** use Macondo's scale, by how much win % a move lost against the
+best move found, from least to most:
+
+| Grade | Meaning    |
+| ----- | ---------- |
+| ✓     | optimal    |
+| ?!    | inaccuracy |
+| ?     | mistake    |
+| ??    | blunder    |
+
+- **A game that's already decided.** When the bag still holds more than
+  a rack of tiles and the best move's win % is all but 0% or 100%, every
+  move has nearly the same win %, so win % lost can't tell a good move
+  from a bad one. There, **equity lost** decides the grade instead: a move
+  that keeps all but a fraction of a point of the best move's equity is
+  optimal, and the more equity it gives up, the worse its grade. With a
+  rack or fewer in the bag, win % (and in the endgame, spread) decides as
+  usual.
+- In an endgame, a move that changes the result is a blunder. One that
+  keeps it is graded by the spread it costs, or always optimal with
+  **Grade endgames on** set to Win or loss.
+- An optimal move that was 10 points the best by plain static equity is
+  **! great**, and one 20 points behind **!! brilliant**.
+- A **missed bingo** is a turn where the best move was a bingo no bingo was played.
+
+**Totals.** The History's foot shows each player's **mistake index** (their
+inaccuracies, mistakes and blunders counted together, a blunder counting
+most), their win % and equity lost in all and per turn, and the bingos
+they missed.
+
+**Win % graph.** Under the totals, the graph tracks the first player's
+win % after each turn, shaded in the leader's color, with a dot for each
+mistake. Click a turn to go to it.
+
+**Settings ▸ History ▸ Grade marks** shows the grades for the players
+analyzed (the default), for both players, or for neither.
+
+### Reports and summaries
+
+Every analysis is saved as a report, `game.analysis.json`, beside the
+game's GCG (a game never saved keeps its report in the app's data folder).
+Opening a GCG that has a report shows its grades with nothing run again.
+
+A **Summary tab** shows one player's report, for one game or a whole run:
+
+- **Totals**: mistake index, win % and equity lost, and bingos missed, a
+  game and a turn.
+- **Games**: one row a game. Click a game to see its turns and win % graph;
+  click a turn to see the board, the unseen tiles and the best plays,
+  and **Open at this turn ›** to open the game there.
+- **Biggest mistakes**, **bingos missed** and **brilliancies**, each
+  linking to its turn.
+- **Copy as text** and **Copy as CSV** copy the summary.
+- **MAGPIEdx ▸ Reopen summary** (Ctrl+Shift+T) brings back a summary you
+  closed.
+
+### Playing against MAGPIE
+
+MAGPIE chooses each move as Analyze game analyzes a turn: it sims while
+the bag has tiles (using its inference of your rack), solves the
+pre-endgame with only a few tiles left, and solves the endgame once the
+bag is empty.
+
+- **Its settings.** By default it searches with the analysis settings
+  (Settings ▸ Analysis): the same time a turn, the same RLAMC use, and
+  the same pre-endgame and endgame solves. **MAGPIE searches its moves ▸
+  With its own settings** (Settings ▸ Analysis ▸ Playing against MAGPIE)
+  gives it its own: its time a sim, with and without RLAMC, when it uses
+  RLAMC, and its time for a pre-endgame and an endgame. That changes how
+  MAGPIE plays without changing how games are analyzed. Its sims always
+  take their other settings (plies, plays, inference) from Settings ▸
+  Simulation.
+- **Untimed**, each search takes as long as those settings say.
+- **Timed**, MAGPIE budgets each move's time from its own clock.
+- **Phonies.** With **Don't mark my phonies** on, MAGPIE decides whether
+  to challenge your phonies, judging from the tiles you played; it lets a
+  phony stand when that is worth more to it. Turn the setting off and it
+  challenges every phony.
+- The Notes panel is for your own notes on the game; they aren't saved in
+  the GCG.
+
+### Clocks
+
+Games against MAGPIE can be played on clocks (New game's **Clocks**, or
+Settings ▸ Analysis ▸ Playing against MAGPIE ▸ Play on clocks).
+
+- **Start time**: how long each player has, in minutes.
+- **MAGPIE starts with a different time** (off by default): tick it and
+  **MAGPIE's start time** appears, to give MAGPIE a time of its own.
+  Changing one of the two times never changes the other.
+- **Increment**: seconds added after each move.
+- **Overtime**: a player over their time loses points for each minute (or
+  part of one) over, taken at the game's end, and going far enough over
+  loses the game. The penalty, and how far over loses, are settings of
+  their own; set the latter to none to lose as soon as the clock runs
+  out.
+
+The clocks show under the scores and run on each player's turn.
+
+### Challenge rules
+
+Each lexicon has a default rule: **double challenge** for NWL and TWL, the
+**challenge bonus** for the rest. **Void** (phonies are refused) is the
+other choice. Set the rule in New game or Settings ▸ History.
+
+- Under a **bonus** rule, right-click a play (or press Ctrl+Y) to add to
+  its challenge bonus. The bonus's size is a setting.
+- Under **double challenge**, right-click a play to record that the
+  challenger lost their turn. Type the challenger's rack first, since the
+  lost turn takes it.
+
+### Lookup tables
+
+These files make MAGPIE faster at the cost of more storage (except for definitions files, which just provide definitions). Their badges in **Lexicons**
+are green when present, and clicking a missing one builds or downloads
+it.
+
+- **Word map**: makes move generation and sims much faster, for some disk
+  space. Built automatically by default.
+- **Rack info table**: makes analysis slightly faster in some scenarios. It takes a few
+  minutes to build and a lot of disk space.
+- **Opening book**: precomputed sims of first moves.
+- **Definitions** (Defs): word definitions, used by Anagram Search,
+  streaming mode, and the board (click a played tile to see the words
+  through it). CSW24, NWL23 and WOW24 download theirs automatically on
+  desktop.
+
+The ⋯ at the end of a lexicon's row lists its files and their sizes, each
+with **Delete**. **Import a word list…** builds a lexicon from a text file
+of words.
+
+### Anagram Search
+
+**MAGPIEdx ▸ Anagram Search…** (Ctrl+D) lists the anagrams for the letters you
+type, in the game's lexicon or another you pick. Use ? or . for a
+blank.
+
+- **Anagrams** use every letter; **Subanagrams** use two or more, grouped
+  by length.
+- Each word shows its front hooks on the left and its back hooks and
+  definition on the right. Dots around a word show its inner hooks (it
+  stays a word without its first or last letter).
+- Click a word to look it up.
+
+### Typing other languages' letters
+
+German's Ä, Ö and Ü, Polish's Ą, Ć, Ę, Ł, Ń, Ó, Ś, Ź and Ż, and Catalan's
+Ç type as themselves on a keyboard that has them, on the board, in the
+rack and in the move box.
+
+- **Catalan's tiles of several letters** have keys of their own, the
+  same as on Woogles: **Q** types QU, **W** types L·L, **Y** types NY and
+  **K** types Ç. Catalan has no Q, W, Y or K tile, so nothing is lost,
+  and Shift with one plays the blank as that tile. In the rack and the
+  move box you can also type the tile out (QU, NY, L·L) or put it in
+  brackets ([NY]).
+- **A letter your keyboard has no key for:** with the board's arrow on a
+  square, click **Pick a letter…** under the move box (or under the rack,
+  in zen mode) and choose it. It goes down as a typed letter does: the
+  rack's tile, or its blank when it has none. Your system's own ways of
+  typing accents also work, such as the US-International keyboard's
+  dead keys (" then U for Ü) or Option+U then U on a Mac, but not the
+  Mac's press-and-hold accent menu on the board.
+
+The line under the move box lists the keys for the game's lexicon.
+
+### Zen mode
+
+**Zen mode** (MAGPIEdx ▸ Zen mode, or Ctrl+Shift+Z) shows only the board,
+the rack and the scores, for playing or replaying a game with nothing else
+in sight. **Leave zen** in the corner, or Ctrl+Shift+Z again, brings
+everything back as it was.
+
+- In zen, **Enter** plays the move you've put down at once.
+- **Settings ▸ Appearance ▸ Zen mode** chooses what zen shows: the scores,
+  the clocks, the tiles in the bag, and the last move (on at first), and
+  the board's labels and the unseen tiles (off).
+- **Zen in games against MAGPIE** starts each game against MAGPIE in zen.
+
+### Streaming mode
+
+Streaming mode (desktop) writes files to a folder for stream overlays,
+while you annotate a game as it is played. Open it with **MAGPIEdx ▸
+Streaming mode…** or **Settings ▸ Streaming**, choose an output folder,
+and turn its switch on. A **Streaming** chip at the left of the status
+bar shows it is on; click it to open these settings. Clearing the folder
+turns it off.
+
+**When it publishes.** **After each save** (on by default), **After each
+commit**, and **After setting a rack**, which publishes once you leave
+the rack's box after typing the rack of the turn to play. Any of them can
+be on together. Only the files below are written; the game itself is
+saved only where you save it.
+
+**Published:**
+
+- the scores, the unseen tiles and their count
+- the last play, with its definition
+- the blanks on the board
+- each player's statistics
+- a picture of the board (`board.png`, or `.jpg`), looking as it does in
+  the app or with a look of its own (Board image settings)
+
+**Every few seconds** (how often is a setting):
+
+- the **analysis file**: the best plays of the sim, pre-endgame or
+  endgame running (else of the one shown), with a heading and columns
+  whose formats you set for each of the three
+- the **results image** (`results.png`): the Engine tab shown, as a table
+  of its best plays, in the board image's look; how many plays it shows,
+  and whether it shows the plies and the endgame lines, are settings
+
+**Settings ▸ Streaming** also sets each file's name and the format it is
+written in, from fields in braces; a file whose name is empty isn't
+written. The last play's definition comes from the lexicon's definitions
+(its **Defs** badge in Lexicons).
+
+### Keyboard shortcuts
+
+**Help ▸ Keyboard shortcuts** (Ctrl+/) lists every shortcut, and is where
+to change them. On a Mac, ⌘ works for Ctrl.
+
+- Click a shortcut's key, then press the key you want, with Ctrl or Alt
+  (or a function key alone). Backspace leaves the shortcut with no key,
+  and Escape keeps the key it had.
+- **Default** beside a shortcut puts its first key back, and **Default
+  keys** puts every shortcut's back.
+- The menus show each item's shortcut beside it.

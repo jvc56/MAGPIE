@@ -173,16 +173,30 @@ impl PlaySession {
     }
 }
 
-/// The least time a side a game on clocks has, in minutes.
-pub const MIN_CLOCK_MINUTES: u32 = 3;
+/// The least time a side a game on clocks has, in minutes: 30 seconds.
+pub const MIN_CLOCK_MINUTES: f64 = 0.5;
+
+/// A clock's time as people say it: "30 seconds", "1 minute", "2.5
+/// minutes".
+pub fn clock_time_text(minutes: f64) -> String {
+    if minutes < 1.0 {
+        let seconds = (minutes * 60.0).round();
+        return format!("{seconds} second{}", if seconds == 1.0 { "" } else { "s" });
+    }
+    let rounded = (minutes * 10.0).round() / 10.0;
+    format!("{rounded} minute{}", if rounded == 1.0 { "" } else { "s" })
+}
 
 /// The clocks of a game against MAGPIE: each player's time and the
 /// overtime rules, and the time each has used.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameClock {
-    /// Each player's time, in minutes.
-    pub minutes: u32,
+    /// Each player's time, in minutes (0.5 for 30 seconds), by seat: the
+    /// human and MAGPIE can start with different times. A clock saved
+    /// with one time for both reads as that time each.
+    #[serde(deserialize_with = "seat_minutes")]
+    pub minutes: [f64; 2],
     /// The points a player loses for each minute, or part of one, past it;
     /// with `per_second`, for each second, or part of one.
     pub penalty: u32,
@@ -202,10 +216,26 @@ pub struct GameClock {
     pub since_ms: Option<f64>,
 }
 
+/// A clock's minutes: one time for both seats, as clocks were saved
+/// before each seat had its own, or a time for each.
+fn seat_minutes<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<[f64; 2], D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Minutes {
+        Both(f64),
+        Each([f64; 2]),
+    }
+    Ok(match Minutes::deserialize(deserializer)? {
+        Minutes::Both(minutes) => [minutes; 2],
+        Minutes::Each(minutes) => minutes,
+    })
+}
+
 impl GameClock {
-    pub fn new(minutes: u32, penalty: u32, max_overtime: u32) -> Self {
+    /// A clock of `minutes` for each player.
+    pub fn new(minutes: f64, penalty: u32, max_overtime: u32) -> Self {
         GameClock {
-            minutes,
+            minutes: [minutes; 2],
             penalty,
             per_second: false,
             max_overtime,
@@ -215,13 +245,19 @@ impl GameClock {
         }
     }
 
-    /// The clocks the settings give a new game.
-    pub fn from_settings(settings: &crate::state::Settings) -> Self {
+    /// The clocks the settings give a new game, with the human in seat
+    /// `human`: their time, and MAGPIE's (the same unless set apart).
+    pub fn from_settings(settings: &crate::state::Settings, human: usize) -> Self {
+        let yours = settings.human_start_minutes();
+        let magpies = settings.magpie_start_minutes();
+        let mut minutes = [magpies; 2];
+        minutes[human.min(1)] = yours;
         GameClock {
+            minutes,
             per_second: settings.magpie_penalty_per_second,
             increment: settings.magpie_increment,
             ..GameClock::new(
-                settings.magpie_clock_minutes.max(MIN_CLOCK_MINUTES),
+                yours,
                 settings.magpie_overtime_penalty,
                 settings.magpie_max_overtime,
             )
@@ -235,7 +271,7 @@ impl GameClock {
             Some(since) if player == on_turn => ((now_ms - since) / 1000.0).max(0.0),
             _ => 0.0,
         };
-        f64::from(self.minutes) * 60.0 - self.used[player.min(1)] - running
+        self.minutes[player.min(1)] * 60.0 - self.used[player.min(1)] - running
     }
 
     /// Whether `seconds` left is out of time: the most overtime used up.
@@ -426,7 +462,7 @@ impl AppState {
             hidden_phonies: settings.magpie_hidden_phonies && rule != ChallengeRule::Void,
             clock: settings
                 .magpie_clock
-                .then(|| GameClock::from_settings(&settings)),
+                .then(|| GameClock::from_settings(&settings, human)),
             finished: false,
             lost_on_time: None,
         };
@@ -450,6 +486,11 @@ impl AppState {
                     self.show_new_record(update.record, end);
                     self.busy.set(false);
                     self.after_live_turn();
+                    // Settings ▸ Appearance ▸ Zen mode ▸ in games against
+                    // MAGPIE.
+                    if settings.zen_against_magpie {
+                        self.set_zen(true);
+                    }
                     // The board takes the keys, to type the first move on.
                     spawn_forever(async {
                         crate::platform::sleep_ms(30).await;
@@ -714,8 +755,8 @@ impl AppState {
         if let Some(clock) = session.clock.as_mut() {
             clock.stop(player, crate::platform::now_ms());
             // At the most overtime, as the watch, every half second, found.
-            let most = f64::from(clock.minutes + clock.max_overtime) * 60.0;
             let seat = player.min(1);
+            let most = (clock.minutes[seat] + f64::from(clock.max_overtime)) * 60.0;
             clock.used[seat] = clock.used[seat].min(most);
         }
         session.finished = true;
@@ -818,7 +859,7 @@ impl AppState {
         // began with, it has had that much.
         let clock = session.clock.map(|clock| {
             let left = clock.remaining(session.computer(), session.computer(), now);
-            let total = (f64::from(clock.minutes) * 60.0).max(left);
+            let total = (clock.minutes[session.computer().min(1)] * 60.0).max(left);
             ChooseClock {
                 used: (total - left).max(0.0).round() as u64,
                 total: total.round() as u64,
@@ -971,7 +1012,7 @@ mod tests {
         let mut clock = GameClock {
             per_second: true,
             increment: 5,
-            ..GameClock::new(3, 2, 0)
+            ..GameClock::new(3.0, 2, 0)
         };
         assert_eq!(clock.penalty_for(-0.5), 2);
         assert_eq!(clock.penalty_for(-61.2), 124);
@@ -989,8 +1030,69 @@ mod tests {
     }
 
     #[test]
+    fn a_game_can_have_30_seconds_a_side() {
+        let settings = crate::state::Settings {
+            magpie_clock_minutes: 0.0,
+            ..crate::state::Settings::default()
+        };
+        // Less is raised to the least, 30 seconds.
+        let clock = GameClock::from_settings(&settings, 0);
+        assert_eq!(clock.minutes, [MIN_CLOCK_MINUTES; 2]);
+        assert_eq!(clock.remaining(0, 1, 0.0), 30.0);
+        assert_eq!(clock_time_text(0.5), "30 seconds");
+        assert_eq!(clock_time_text(1.0), "1 minute");
+        assert_eq!(clock_time_text(2.5), "2.5 minutes");
+        assert_eq!(clock_time_text(25.0), "25 minutes");
+        // A clock saved in whole minutes still reads.
+        let saved: GameClock = serde_json::from_str(
+            r#"{"minutes":25,"penalty":10,"maxOvertime":10,"used":[0.0,0.0]}"#,
+        )
+        .unwrap();
+        assert_eq!(saved.minutes, [25.0, 25.0]);
+    }
+
+    #[test]
+    fn the_human_and_magpie_can_start_with_different_times() {
+        let settings = crate::state::Settings {
+            magpie_clock_minutes: 5.0,
+            magpie_clock_differs: true,
+            magpie_own_clock_minutes: Some(1.0),
+            ..crate::state::Settings::default()
+        };
+        // The human second: MAGPIE has seat 0's clock.
+        let clock = GameClock::from_settings(&settings, 1);
+        assert_eq!(clock.minutes, [1.0, 5.0]);
+        assert_eq!(clock.remaining(0, 1, 0.0), 60.0);
+        assert_eq!(clock.remaining(1, 0, 0.0), 300.0);
+        // Unticked, MAGPIE has the human's time, its own kept for later.
+        let same = crate::state::Settings {
+            magpie_clock_differs: false,
+            ..settings.clone()
+        };
+        assert_eq!(GameClock::from_settings(&same, 0).minutes, [5.0, 5.0]);
+        // Ticked, the two never change together: MAGPIE's stays its own
+        // when the human's changes, even to the same time.
+        let changed = crate::state::Settings {
+            magpie_clock_minutes: 1.0,
+            ..settings.clone()
+        };
+        assert_eq!(GameClock::from_settings(&changed, 0).minutes, [1.0, 1.0]);
+        let later = crate::state::Settings {
+            magpie_clock_minutes: 3.0,
+            ..changed
+        };
+        assert_eq!(GameClock::from_settings(&later, 0).minutes, [3.0, 1.0]);
+        // A clock saved with a time each reads back.
+        let saved: GameClock = serde_json::from_str(
+            r#"{"minutes":[1.0,5.0],"penalty":10,"maxOvertime":10,"used":[0.0,0.0]}"#,
+        )
+        .unwrap();
+        assert_eq!(saved.minutes, [1.0, 5.0]);
+    }
+
+    #[test]
     fn overtime_costs_its_penalty_for_each_minute_begun_and_ends_the_game_at_the_most() {
-        let mut clock = GameClock::new(25, 10, 10);
+        let mut clock = GameClock::new(25.0, 10, 10);
         assert_eq!(clock.penalty_for(12.0), 0);
         assert_eq!(clock.penalty_for(-0.5), 10);
         assert_eq!(clock.penalty_for(-60.0), 10);

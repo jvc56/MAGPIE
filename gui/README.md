@@ -109,10 +109,10 @@ of them, to the game's end, has their score moved by as much, as do the
 history's totals after it (in amber, the game's total in their title),
 until another edit of that player's score, which ↺ on a later turn is
 too. It changes nothing else: not the game, Analyze
-game, the report, the turn's grade or annotation mode's files, and its
+game, the report, the turn's grade or streaming mode's files, and its
 results are kept apart from the real ones and not saved to disk, so
 putting the score back shows the turn's real analysis again. The Moves
-tab's #, Sc and Eq headers and the Sim tab's #, Sc, Eq and W% headers sort
+tab's #, Sc and Eq headers and the Sim tab's #, Sc, Eq, W% and BU headers sort
 its plays by that column (a second click turns the order round; plays with
 no value for it go last), and shift-click and dragging select the plays as
 shown. In a game against MAGPIE the plays' rank and equity are hidden. The Moves tab
@@ -121,7 +121,10 @@ use the opening book, whose results are for the game's. Scores can't be
 edited in a game against MAGPIE or once the game is over (where an earlier
 edit still shows).
 
-Help ▸ Keyboard shortcuts lists the
+Help ▸ Using MAGPIEdx shows the user guide, [USING_MAGPIEDX.md](USING_MAGPIEDX.md),
+built into the app: its parts and sections listed on the left, each a
+button that goes to it, and its links within it going to their sections
+(pulldown-cmark renders it). Help ▸ Keyboard shortcuts lists the
 shortcuts, Quackle's where it has one, and sets them: a key's button takes
 the next key pressed (with Ctrl or Alt, or an F key; Backspace for none),
 a key two shortcuts share is flagged, and Default puts one or all back.
@@ -138,7 +141,8 @@ challenge, in the history, marks and unmarks the lost turn of the
 challenger of the last play made; Ctrl+Shift+A
 analyzes the game shown, as Analyze… does, for the players it was last
 asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
-Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Anagram Search, Ctrl+,
+Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Anagram Search, Ctrl+Shift+Z
+turns zen mode on and off, Ctrl+,
 Settings and Ctrl+/ the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
 loads the game in a new tab. The MAGPIEdx menu groups its items under
@@ -369,10 +373,11 @@ this computer's own: the definitions fetched, the browser's word maps,
 Build word maps automatically and the window's graphics. A tab runs its analysis when it is
 opened and the position allows it, once a turn: results kept for the turn
 show instead, and Rerun (in Sim) or Run again runs it again. For Sim, PEG
-and Endgame that is a setting (Sim when the Sim tab opens, Solve when the
-PEG tab opens, Solve when the Endgame tab opens, in their sections of
-Settings, all on at first); off, the tab has a Sim or Solve button that
-starts it. An analysis
+Infer and Endgame that is a setting (Sim when the Sim tab opens, Solve when the
+PEG tab opens, Infer when the Infer tab opens, Solve when the Endgame tab opens, in their sections of
+Settings, all on at first); off, the tab shows only a Sim, Infer or Solve button that
+starts it. With the bag empty there is no Sim tab: the endgame solver
+takes its place, and Sim's shortcuts solve the endgame. An analysis
 keeps running when another tab is shown. A sim that infers first keeps its
 inference for the Infer tab, which shows it rather than inferring again,
 and a sim run again at the same turn, with other plies, plays or limits,
@@ -424,7 +429,15 @@ the bag empty, Endgame takes Sim's place and solves the endgame over just
 the plays selected; with 1 to 4 tiles in the bag, PEG beside Sim solves the
 pre-endgame over just them, and with 5 to 7, over just them when each
 leaves 4 or fewer in the bag.
-The Sim tab's plays are the move list's, simmed: its bar's Sim to button
+The Sim tab's plays are the move list's, simmed, in the order of the sim's
+own ranking, blended utility: a weighted mix of a play's win % and its
+spread, the spread passed through a sigmoid (Settings ▸ Simulation ▸
+Blended utility: win % weight, spread weight and spread scale; 1, 0.5 and
+100 points at first, as the command line's -uwin, -uspread and
+-uspreadscale; a spread weight of 0 ranks by win % alone). Settings ▸
+Simulation ▸ Order the plays by orders them by win % or equity instead,
+and Show each play's blended utility (off at first) adds it as a column,
+BU, a percentage with its margin. Its bar's Sim to button
 sims the plays selected on to the iterations a play Settings ▸ Simulation
 ▸ Sim selected plays to says (10,000), taking them in turn; when one of
 them has that many already, the button offers the least multiple of it past
@@ -447,7 +460,7 @@ ply under the play clicked instead, in a grid of a column a ply, each as wide, s
 the plies line up from play to play, with their decimal points in a
 column; several plays' plies can be open at once, and choosing the play
 shown again closes its own. A ply's heading, P1, P2, …, is in the color of
-the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Eq,
+the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Val, PAT, Eq,
 W%, It, P1S, P1B, ...); pointing at one gives its full name, as Ply 1
 average score. A small dot before a play marks the move played. A play
 with bonuses has a green +5 badge beside it, and its score and equity count
@@ -477,7 +490,15 @@ back the last tile, and with none put down moves the start back a square,
 over any tiles already played. The New game
 dialog starts in the first player's name, with the last game's players
 swapped, so the one who went second goes first; the new game comes to the
-front, from a Summary tab too. In a game against MAGPIE (Opponent: MAGPIE),
+front, from a Summary tab too. Zen mode (MAGPIEdx ▸ Zen mode, or Ctrl+Shift+Z) shows only the board, the rack and the
+scores, in one column, with no menus, tabs, analysis or other panels; Leave zen in
+its corner, or Ctrl+Shift+Z again, brings them all back as they were. There
+Enter on the board plays the move put down at once, as Ctrl+Enter does,
+since no Moves list shows. Settings ▸ Appearance ▸ Zen mode has what zen shows:
+the scores, the clocks, the tiles in the bag and the last move lit (on at first),
+and the board's labels and the unseen tiles (off), and Zen in games against
+MAGPIE (off), which starts each game against MAGPIE in zen.
+In a game against MAGPIE (Opponent: MAGPIE),
 MAGPIE's play chooser makes its moves, as MAGPIE's autoplay does: a sim
 with the Simulation settings, inferring your rack from your last play,
 then the pre-endgame solved with 4 tiles or fewer in the bag, and the
@@ -485,7 +506,10 @@ endgame. Untimed, each search takes as long as Analyze game searches a
 turn (Settings ▸ Analysis), or as MAGPIE's own search settings say
 (Settings ▸ Analysis ▸ Playing against MAGPIE). Timed (New game's
 Clocks, or Settings ▸ Analysis ▸ Playing against MAGPIE ▸ Play on clocks,
-off at first) each player has 25 minutes (3 at the least), and any
+off at first) each player has 25 minutes (Start time, half a minute at
+the least), or MAGPIE a time of its own with MAGPIE starts with a
+different time ticked (off at first; MAGPIE's start time starts as yours,
+and after that neither changes the other), and any
 Increment, seconds added after each of their moves, shown under their
 score and running on their turn, and MAGPIE budgets each move's time
 from its own; a player over their time loses 10 points for each minute,
@@ -574,15 +598,16 @@ stayed on or was challenged off (its title names the phony words); a phony
 challenged off is also followed by a red ✕, with — for its score. A pass is a
 filled grey "pass" badge. A move with a note has a bubble beside it that shows the note when
 pointed at, and the two players can't share a name; the
-dice beside the rack (Ctrl+R) draws a random rack from the tiles not on the
+dice beside the rack (Ctrl+Shift+R) draws a random rack from the tiles not on the
 board (and with Settings ▸ Game setup ▸ Draw a random rack after each
 commit on, each commit draws the next player's, when the record has none:
 what they kept from their last move, when the record has the rack they
 played it from, and random tiles for the rest),
-and the pencil (Ctrl+Shift+R) opens the box to type the rack in,
+and the pencil (Ctrl+R) opens the box to type the rack in,
 its letters selected. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
-link, a GCG's link, or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
+link, the URL of any GCG file (in the browser, from a site that lets other
+sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position, and a MAGPIE share link the position or game it shares. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
@@ -730,7 +755,16 @@ or moved with Ctrl+← and Ctrl+→ (⌘ on a Mac). Ctrl+J shuffles them and Ctr
 in the order Settings ▸ Appearance ▸ Rack order gives (alphabetical at
 first; or vowels, or consonants, first, each alphabetical), with blanks
 last or first as Blanks on the rack says. A new rack shows in that order;
-one shuffled, sorted or dragged keeps its order until the rack changes. Settings ▸
+one shuffled, sorted or dragged keeps its order until the rack changes.
+Clicking rack tiles picks them, numbered when there are several: each
+square clicked then takes the next, and the ⇄ button that takes Type the
+rack's place while tiles are picked (Ctrl+X) puts their exchange in
+the Moves list; its tooltip says what the exchange keeps, and with fewer
+than 7 tiles in the bag it is dimmed and says why. The move box takes an
+exchange as ex IUV or -IUV. On a focused rack tile, a letter picks a tile of it, one
+more each time until all are picked, and then none (I, I, I on two Is
+picks one, both, then neither); Space the tile itself, Backspace lets go of the last picked and Escape of all;
+Ctrl+X with none picked focuses the rack. Settings ▸
 Appearance sets how empty premium squares look (filled with their bonuses'
 colors at first; filled but plain, as the other squares, and unlabelled
 while the heat map shows; or always plain) and whether they
@@ -756,9 +790,20 @@ the spread there (a tie lights both).
 On desktop, MAGPIEdx ▸ Follow Woogles game… follows a woogles.io game, from its
 link or from the lobby's list (the highest combined rating first), turn by turn. The Live chip at the left of the status bar
 shows it, offers the new turns when you have gone back, and × stops it.
-MAGPIEdx ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
+Follow the top game follows the game being played whose players' ratings
+add up to the most, in the lexicon Top game in names (any lexicon at
+first), and with Keep following the top game ticked (off at first) a game
+that ends gives way at once to the top game being played then, and so on,
+"· top game" in the Live chip; a game that can't be followed (one in a
+lexicon not installed, say) is passed over for the next, and with no other
+game being played the lobby is read again every 30 seconds. A game
+followed is shown in a tab of its own, brought to the front from any other
+tab or Summary tab's report: the tab of the game followed before, or an
+empty one, else a new one, so a game of your own, one against MAGPIE or one
+Analyze game is going through keeps its tab.
+MAGPIEdx ▸ Streaming mode… (Settings ▸ Streaming) has a switch that turns
 it on, for streams, once an output folder is named (clearing the folder
-turns it off); an Annotating chip at the left of the status bar says
+turns it off); a Streaming chip at the left of the status bar says
 so, and opens these settings. While it is on, the files below are written in the
 output folder each time the game is saved (where you save it; no other
 GCG is written), as its Publish switches say, any of them on together:
@@ -775,13 +820,13 @@ statistics and a picture of the board (board.png at first; a name ending
 a look of its own, set under Board image. Every few seconds (2 at first)
 the analysis file gets what the engine is working on: the best plays of
 the sim, pre-endgame or endgame running, else of the one shown, in
-columns whose formats Settings ▸ Annotation ▸ Analysis sets for each of
+columns whose formats Settings ▸ Streaming ▸ Analysis sets for each of
 the three: a heading, rank, play, score, win %, equity, iterations, record,
 spread, value and the endgame's line, each written from fields in braces,
 and left out when its format is empty. As often, the results image
 (results.png at first, in the board image's theme) pictures the Engine
 tab shown, Moves, Threats, Sim or Solve: its best plays as a table, as
-many as Settings ▸ Annotation ▸ Results image says (5 at first), with a
+many as Settings ▸ Streaming ▸ Results image says (5 at first), with a
 sim's mean score, or score and bingo %, at each ply under each play if
 asked, and the endgame plays' lines and the pre-endgame's best play's
 draws unless turned off; with nothing to show (or the scores edited) it

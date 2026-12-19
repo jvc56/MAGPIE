@@ -48,7 +48,9 @@ pub fn App() -> Element {
     use_effect(move || state.sync_annotation());
     use_effect(move || {
         let cursor = *state.cursor.read();
-        let play = state.session();
+        // The session as it is, a finished one too: a game lost on time
+        // keeps its clocks and result (restore_or_new_game).
+        let play = *state.play.read();
         let scratch = state.scratch.read().clone();
         let start_owners = state.start_owners.read().clone();
         let saved_path = state.saved_path.read().clone();
@@ -117,6 +119,7 @@ pub fn App() -> Element {
     // tiles may be grows, and the panel with them.
     let rack_scale = f64::from(settings.rack_size.clamp(30, 100)) / 100.0;
     let rack_grow = f64::from(settings.rack_size.clamp(100, 200)) / 100.0;
+    let zen = settings.zen;
     rsx! {
         document::Title { "{title}" }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" }
@@ -125,11 +128,16 @@ pub fn App() -> Element {
         div {
             class: "app tiles-{tile_style} blanks-{blanks} blank-mark-{blank_mark} {tile_values} {summary_class}",
             style: "--column-gap: {column_gap}px; --report-width: {report_width}px; --tile-text-scale: {tile_scale}; --rack-scale: {rack_scale}; --rack-grow: {rack_grow}; --blank-mark-scale: {blank_mark_scale};",
-            TopBar {}
-            crate::update::UpdateBanner {}
-            Dock {}
-            crate::components::summary::SummaryView {}
-            StatusBar {}
+            // Zen mode (components/zen.rs) in place of the menus and panels.
+            if zen {
+                crate::components::zen::ZenView {}
+            } else {
+                TopBar {}
+                crate::update::UpdateBanner {}
+                Dock {}
+                crate::components::summary::SummaryView {}
+                StatusBar {}
+            }
             crate::toasts::Toasts {}
             Dialogs {}
         }

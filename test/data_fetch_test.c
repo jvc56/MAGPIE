@@ -556,6 +556,15 @@ static DataFetchManifest *parse_manifest(const char *text,
   return manifest;
 }
 
+// The status a manifest that must be refused is refused with.
+static error_code_t refusal(const char *text) {
+  error_code_t status = ERROR_STATUS_SUCCESS;
+  DataFetchManifest *manifest = parse_manifest(text, &status);
+  assert(!manifest);
+  data_fetch_manifest_destroy(manifest);
+  return status;
+}
+
 // A manifest gives the release's tag, tarball and books; one of another
 // format, or one missing what data fetch reads, is refused.
 static void test_manifest_parse(void) {
@@ -578,22 +587,18 @@ static void test_manifest_parse(void) {
 
   text =
       manifest_text(DATA_FETCH_FORMAT + 1, "data-20270115", SOME_SHA256, 345);
-  assert(!parse_manifest(text, &status));
+  assert(refusal(text) == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
   free(text);
-  assert(status == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
   // A file name that would leave the data directory.
   text = manifest_text(DATA_FETCH_FORMAT, "../data-20270115", SOME_SHA256, 345);
-  assert(!parse_manifest(text, &status));
+  assert(refusal(text) == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
   free(text);
-  assert(status == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
   text = manifest_text(DATA_FETCH_FORMAT, "data-20270115", "not a hash", 345);
-  assert(!parse_manifest(text, &status));
+  assert(refusal(text) == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
   free(text);
-  assert(status == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
-  assert(!parse_manifest("{\"tag\": \"data-20270115\"}", &status));
-  assert(status == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
-  assert(!parse_manifest("not json", &status));
-  assert(status == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
+  assert(refusal("{\"tag\": \"data-20270115\"}") ==
+         ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
+  assert(refusal("not json") == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
 }
 
 // A directory that already holds the manifest's release downloads nothing,

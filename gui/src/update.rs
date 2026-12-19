@@ -20,6 +20,8 @@ pub struct Update {
     /// The package's name and where to download it.
     pub asset_name: String,
     pub asset_url: String,
+    /// The package's SHA-256, in hex, as the release gives it.
+    pub asset_sha256: Option<String>,
     pub progress: UpdateProgress,
 }
 
@@ -99,17 +101,23 @@ impl AppState {
                 if asked || dismissed != release.tag_name {
                     let number = release.tag_name.trim_start_matches('v').to_string();
                     let asset_name = platform.asset_name(&number);
-                    let asset_url = release
+                    let asset = release
                         .assets
                         .iter()
-                        .find(|asset| asset.name == asset_name)
+                        .find(|asset| asset.name == asset_name);
+                    let asset_url = asset
                         .map(|asset| asset.browser_download_url.clone())
                         .unwrap_or_default();
+                    let asset_sha256 = asset
+                        .and_then(|asset| asset.digest.as_deref())
+                        .and_then(|digest| digest.strip_prefix("sha256:"))
+                        .map(str::to_ascii_lowercase);
                     self.update.set(Some(Update {
                         version: number,
                         url: release.html_url.clone(),
                         asset_name,
                         asset_url,
+                        asset_sha256,
                         progress: UpdateProgress::Offered,
                     }));
                 }
@@ -133,7 +141,11 @@ impl AppState {
         };
         set_progress(self, UpdateProgress::Downloading(0, 0));
         let mut events =
-            crate::platform::installer::download(update.asset_url.clone(), update.asset_name);
+            crate::platform::installer::download(
+                update.asset_url.clone(),
+                update.asset_name,
+                update.asset_sha256,
+            );
         spawn_forever(async move {
             while let Some(event) = events.next().await {
                 match event {

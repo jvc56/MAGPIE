@@ -1718,6 +1718,26 @@ body.dock-moving * {
   margin-right: 16px;
 }
 
+/* Settings ▸ Move generation ▸ Columns shown: a box for each column. */
+.column-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.column-checks .column-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.column-checks .column-check input[type="checkbox"] {
+  margin: 0;
+}
+
 /* A button or a note across a settings grid's columns. */
 .settings-grid .grid-button,
 .settings-grid .grid-note {
@@ -2565,6 +2585,12 @@ tbody tr.selected {
   padding-left: 12px;
 }
 
+/* The leave value and PAT columns, signed numbers: a little more room
+   before them, so a value doesn't run into a five-letter leave. */
+.analysis-results table.choices .col-part {
+  padding-left: calc(var(--column-gap, 12px) / 2 + 4px);
+}
+
 .analysis-results table.choices th:last-child,
 .analysis-results table.choices td:last-child {
   width: 100%;
@@ -2857,8 +2883,28 @@ tbody tr.played td:first-child {
 .tab-move {
   flex: none;
   display: flex;
+  flex-direction: column;
+  gap: 4px;
   padding: 8px 14px 10px;
   border-top: 1px solid var(--border);
+}
+
+/* The keys for a lexicon's tiles a keyboard lacks, and the letter picker. */
+.letter-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.letter-help button.link {
+  font-size: 12px;
+}
+
+.zen-column .letter-help {
+  justify-content: center;
 }
 
 .entry-row {
@@ -3844,6 +3890,53 @@ table.choices tr.shown .bonus-add,
   color: var(--phony);
 }
 
+/* A play whose recorded score isn't the board's: the score, as recorded,
+   in amber with a raised amber ≠, as a phony's word is with its *.
+   Pointing at it, or focusing it, shows the two scores in a card. */
+.move-figures .move-score.misscored {
+  position: relative;
+  color: var(--phony);
+  font-weight: 600;
+  cursor: default;
+}
+
+.misscore-mark {
+  margin-left: 1px;
+  font: 800 13px/1 var(--sans);
+  vertical-align: super;
+}
+
+.move-score.misscored .misscore-card {
+  max-width: 180px;
+  text-align: left;
+}
+
+/* Inward from the player's side of the history, as a note's card. */
+.move-score.misscored.owner-0 .misscore-card {
+  left: -8px;
+}
+
+.move-score.misscored.owner-1 .misscore-card {
+  right: -8px;
+}
+
+.move-score.misscored:hover .misscore-card,
+.move-score.misscored:focus-visible .misscore-card {
+  display: block;
+}
+
+.move-score.misscored:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+/* The two scores of a misscored play, in the notes on it. */
+.misscore-note {
+  margin: 0 0 6px;
+  color: var(--phony);
+}
+
 /* A pass that was a turn lost to a challenge. */
 .lost-turn-text {
   font-style: italic;
@@ -4274,6 +4367,54 @@ button.rack-tile {
 .rack-tile.held {
   transform: translateY(-6px);
   box-shadow: 0 0 0 3px var(--accent);
+}
+
+/* With two or more tiles picked, each one's turn to go down. */
+/* Inside the tile's corner: a lifted tile has no room above it. */
+.rack-tile .pick-order {
+  position: absolute;
+  top: calc(var(--rack-tile, 44px) * 0.05);
+  left: calc(var(--rack-tile, 44px) * 0.05);
+  min-width: 1.45em;
+  height: 1.45em;
+  padding: 0 0.2em;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: max(10px, calc(var(--rack-tile, 44px) * 0.22));
+  font-weight: 700;
+  line-height: 1.45em;
+  text-align: center;
+}
+
+/* Exchange, in Type the rack's place while tiles are picked. */
+.icon-button.exchange {
+  position: relative;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.icon-button.exchange:disabled,
+.icon-button.exchange[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+.icon-button.exchange .exchange-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background: var(--panel, #222);
+  color: var(--text, #fff);
+  border: 1px solid var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
 }
 
 .tile-picker {
@@ -5492,6 +5633,28 @@ th button.sort-header:hover,
   min-width: 280px;
 }
 
+.follow-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+}
+
+.follow-top label.follow-lexicon {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9em;
+}
+
+.follow-top label.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9em;
+}
+
 .lobby-head {
   display: flex;
   align-items: center;
@@ -5688,6 +5851,11 @@ input[type="color"].heat-end {
 .action-bar.tab-waiting button {
   flex: none;
   white-space: nowrap;
+}
+
+/* A tab that starts from its button: the button alone, centered. */
+.action-bar.tab-start {
+  justify-content: center;
 }
 
 .action-bar.game-over {
@@ -6644,4 +6812,296 @@ table.history tr.time-loss-row td {
    or divider with nothing else, out of the dock (app.rs). */
 .dock .panel-hidden {
   display: none !important;
+}
+
+/* Zen mode (components/zen.rs): the board, the rack and the scores alone,
+   in one column as wide as the board, in the middle of the window. */
+.zen-view {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  padding: 12px 24px 16px;
+  background: var(--bg);
+}
+
+.zen-column {
+  width: min(100%, max(320px, calc(100vh - 230px)));
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zen-scores {
+  flex: none;
+}
+
+.zen-scores .scores {
+  padding: 0 0 4px;
+}
+
+.zen-board.board-area {
+  padding: 0;
+}
+
+.zen-rack {
+  flex: none;
+  height: 84px;
+  display: flex;
+}
+
+.zen-rack .rack-panel {
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.zen-bag {
+  flex: none;
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.zen-unseen {
+  flex: none;
+  max-height: 24vh;
+  overflow: auto;
+}
+
+.zen-leave {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 3;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.zen-leave:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.zen-key {
+  font: 600 11px var(--mono);
+  color: var(--text);
+  background: var(--control);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+/* Zen without the board's labels: the squares take their gutter. */
+.zen-no-coords .board {
+  grid-template-columns: repeat(var(--dim), minmax(0, 1fr));
+  grid-template-rows: none;
+}
+
+.zen-no-coords .board .coord {
+  display: none;
+}
+
+.zen-no-clocks .scores .score-clock {
+  display: none;
+}
+
+/* Help ▸ Using MAGPIEdx: the guide, its sections listed on the left and
+   its text scrolling on the right. */
+.dialog.guide-dialog {
+  width: min(1040px, 100%);
+  height: min(820px, 90vh);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* The search, between the title and Close. */
+.guide-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.guide-search-box {
+  flex: 0 1 280px;
+  min-width: 120px;
+}
+
+.guide-found {
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-search .icon-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+/* The words found, and the one shown. */
+.guide-text mark.guide-hit {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.guide-text mark.guide-hit.current {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* A section's count of matches, at the contents' right. */
+.guide-contents button {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.guide-contents .guide-hits {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-contents .guide-none {
+  margin: 8px;
+  font-size: 13px;
+}
+
+.guide-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.guide-contents {
+  flex: none;
+  width: 230px;
+  overflow: auto;
+  padding: 10px 8px;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.guide-contents button {
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.guide-contents button:hover {
+  background: var(--panel-hover);
+}
+
+.guide-contents .guide-part {
+  margin-top: 8px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.guide-contents .guide-section {
+  padding-left: 16px;
+}
+
+.guide-text {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 4px 28px 28px;
+  line-height: 1.55;
+  font-size: 14px;
+  user-select: text;
+}
+
+.guide-text h1 {
+  display: none;
+}
+
+.guide-text h2 {
+  margin: 28px 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 20px;
+}
+
+.guide-text h3 {
+  margin: 24px 0 6px;
+  font-size: 16px;
+}
+
+.guide-text h2,
+.guide-text h3 {
+  scroll-margin-top: 8px;
+}
+
+.guide-text p,
+.guide-text ul,
+.guide-text ol {
+  margin: 6px 0;
+}
+
+.guide-text li + li {
+  margin-top: 3px;
+}
+
+.guide-text a {
+  color: var(--accent);
+}
+
+.guide-text code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  background: var(--control);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+.guide-text hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 20px 0;
+}
+
+.guide-text table {
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+
+.guide-text th,
+.guide-text td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: left;
 }

@@ -10,7 +10,7 @@ use crate::layout::NotesPlace;
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
-    AppState, Dialog, PlyInfo, RlamcLevel, Settings, SettingsSection, Theme, TileOwner,
+    AppState, Dialog, PlyInfo, RlamcLevel, Settings, SettingsSection, SimSort, Theme, TileOwner,
     BLANK_MARK_WIDTHS, COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, DEFAULT_REPORT_WIDTH,
     PANEL_TEXT_SIZES, RACK_SIZES, REPORT_WIDTHS, RLAMC_LEVELS, TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
 };
@@ -145,12 +145,12 @@ fn AnnotationSettingsView() -> Element {
                 role: "switch",
                 "aria-checked": current.on && has_folder,
                 disabled: !has_folder && !current.on,
-                title: if has_folder { "While on, the game open in the app outputs annotation data" } else { "Name an output folder below first: annotation mode writes there" },
+                title: if has_folder { "While on, the game open in the app writes the stream's files" } else { "Name an output folder below first: streaming mode writes there" },
                 onclick: move |_| {
                     let on = settings.read().annotation.on;
                     settings.write().annotation.on = !on && has_folder;
                 },
-                "Annotation mode"
+                "Streaming mode"
                 span { class: "switch-track", "aria-hidden": "true",
                     span { class: "switch-knob" }
                 }
@@ -158,7 +158,7 @@ fn AnnotationSettingsView() -> Element {
             span {
                 class: if status.failed { "annotation-status failed" } else { "annotation-status muted small" },
                 role: "status",
-                if has_folder { "{status.message}" } else { "Name an output folder to turn on Annotation mode." }
+                if has_folder { "{status.message}" } else { "Name an output folder to turn on Streaming mode." }
             }
         }
         h4 { class: "settings-subhead", "Publish" }
@@ -190,7 +190,7 @@ fn AnnotationSettingsView() -> Element {
         }
         PathSetting {
             label: "Output folder",
-            title: "Where the game's GCG and the files below go, unless a path is absolute. Annotation mode needs one",
+            title: "Where the game's GCG and the files below go, unless a path is absolute. Streaming mode needs one",
             value: current.folder.clone(),
             folder: true,
             onchange: move |path: String| {
@@ -565,6 +565,57 @@ fn image_look_settings(
     }
 }
 
+/// Settings ▸ Move generation ▸ Columns shown: a box for each column of
+/// the Moves and Sim lists but the play's own, Raw among them. The Sim
+/// tab's own columns (BU, It and the plies) are in Settings ▸ Simulation.
+fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    type Column = (&'static str, &'static str, fn(&mut Settings) -> &mut bool);
+    let columns: [Column; 8] = [
+        ("#", "Rank: each play's place in the list", |settings| &mut settings.play_columns.rank),
+        ("Sc", "Score", |settings| &mut settings.play_columns.score),
+        ("Lv", "Leave: the tiles the play keeps", |settings| &mut settings.play_columns.leave),
+        ("Val", "Leave value: what the tiles kept are worth, with its pool shift, if any", |settings| {
+            &mut settings.play_columns.leave_value
+        }),
+        ("PAT", "PAT: the positional adjustment for what the play opens or blocks on the board", |settings| {
+            &mut settings.play_columns.pat
+        }),
+        ("Raw", "Raw equity: each play's score and its leave's own value, without pool shift or PAT. Hidden at first", |settings| {
+            &mut settings.raw_equity_column
+        }),
+        ("Eq", "Equity: the play's score and leave value, with PAT; a sim's own, once it has one", |settings| {
+            &mut settings.play_columns.equity
+        }),
+        ("W%", "Win percentage, from a sim", |settings| &mut settings.play_columns.win),
+    ];
+    let mut snapshot = current.clone();
+    let rows: Vec<(&str, &str, fn(&mut Settings) -> &mut bool, bool)> = columns
+        .into_iter()
+        .map(|(label, title, field)| (label, title, field, *field(&mut snapshot)))
+        .collect();
+    rsx! {
+        div { class: "setting-row column-choices",
+            span {
+                class: "setting-label",
+                title: "The columns the Moves and Sim lists show, beside each play. The Sim tab's BU, It and plies' columns are in Settings ▸ Simulation",
+                "Columns shown:"
+            }
+            div { class: "column-checks", role: "group", "aria-label": "Columns shown",
+                for (label, title, field, checked) in rows {
+                    label { key: "{label}", class: "column-check", title: "{title}",
+                        input {
+                            r#type: "checkbox",
+                            checked,
+                            onchange: move |event| *field(&mut settings.write()) = event.checked(),
+                        }
+                        "{label}"
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// An on-or-off setting on one row.
 #[component]
 fn CheckSetting(
@@ -762,6 +813,7 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
         SettingsSection::MoveGeneration => rsx! {
             {num_plays_setting(settings, &current)}
             {threat_count_setting(settings, &current, None)}
+            {play_columns_setting(settings, &current)}
         },
         SettingsSection::Simulation => rsx! {
             CheckSetting {
@@ -776,6 +828,12 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
         },
         SettingsSection::Rlamc => rlamc_settings(settings, &current),
         SettingsSection::Inference => rsx! {
+            CheckSetting {
+                label: "Infer when the Infer tab opens",
+                title: "Going to the Infer tab infers the turn shown at once, when it has nothing yet; off, Infer starts it",
+                checked: current.auto_infer,
+                onchange: move |checked| settings.write().auto_infer = checked,
+            }
             {infer_settings(settings, &current)}
             {infer_more_settings(settings, &current)}
         },
@@ -1269,6 +1327,55 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             onclick: move |_| settings.write().layout = crate::layout::Layout::default(),
             "Reset layout"
         }
+        h4 { class: "settings-subhead", "Zen mode" }
+        CheckSetting {
+            label: "Zen mode",
+            title: "The board, the rack and the scores alone, without the menus, the analysis and the other panels (Ctrl+Shift+Z, or Leave zen in its corner, brings them back). In zen, Enter on the board plays the move put down.",
+            checked: current.zen,
+            onchange: move |checked| state.set_zen(checked),
+        }
+        CheckSetting {
+            label: "In zen, show the scores",
+            title: "Each player's name and score, and whose turn it is",
+            checked: current.zen_scores,
+            onchange: move |checked| settings.write().zen_scores = checked,
+        }
+        CheckSetting {
+            label: "In zen, show the clocks",
+            title: "In a game on clocks, each player's time left, under their score",
+            checked: current.zen_clocks,
+            onchange: move |checked| settings.write().zen_clocks = checked,
+        }
+        CheckSetting {
+            label: "In zen, show the tiles in the bag",
+            title: "How many tiles are left to draw, under the rack",
+            checked: current.zen_bag,
+            onchange: move |checked| settings.write().zen_bag = checked,
+        }
+        CheckSetting {
+            label: "In zen, light the last move",
+            title: "The last move's tiles in their own color, as outside zen",
+            checked: current.zen_last_move,
+            onchange: move |checked| settings.write().zen_last_move = checked,
+        }
+        CheckSetting {
+            label: "In zen, show the board's labels",
+            title: "The letters and numbers along the board's edges",
+            checked: current.zen_coordinates,
+            onchange: move |checked| settings.write().zen_coordinates = checked,
+        }
+        CheckSetting {
+            label: "In zen, show the unseen tiles",
+            title: "The tiles you can't see, under the rack",
+            checked: current.zen_unseen,
+            onchange: move |checked| settings.write().zen_unseen = checked,
+        }
+        CheckSetting {
+            label: "Zen in games against MAGPIE",
+            title: "Turn zen mode on as each game against MAGPIE starts",
+            checked: current.zen_against_magpie,
+            onchange: move |checked| settings.write().zen_against_magpie = checked,
+        }
     }
 }
 
@@ -1661,12 +1768,42 @@ pub fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> El
     };
     rsx! {
         NumberSetting {
-            label: "Minutes a side",
-            title: "Each player's time on the clock for the game, 3 minutes at the least",
-            value: current.magpie_clock_minutes.max(crate::play::MIN_CLOCK_MINUTES) as f64,
-            min: crate::play::MIN_CLOCK_MINUTES as f64,
+            label: "Start time (minutes)",
+            title: "Each player's time on the clock at the start of the game, in minutes: half a minute (30 seconds) at the least. With MAGPIE starting with a different time, this is yours alone.",
+            value: current.human_start_minutes(),
+            min: crate::play::MIN_CLOCK_MINUTES,
             max: 600.0,
-            onchange: move |minutes: f64| settings.write().magpie_clock_minutes = minutes as u32,
+            step: 0.5,
+            onchange: move |minutes: f64| {
+                settings.write().magpie_clock_minutes = minutes.max(crate::play::MIN_CLOCK_MINUTES)
+            },
+        }
+        CheckSetting {
+            label: "MAGPIE starts with a different time",
+            title: "Give MAGPIE a start time of its own, as a handicap for either side; off, both players start with the same time",
+            checked: current.magpie_clock_differs,
+            onchange: move |checked: bool| {
+                let mut settings = settings.write();
+                settings.magpie_clock_differs = checked;
+                // MAGPIE's starts as yours, and from then on is its own.
+                if checked && settings.magpie_own_clock_minutes.is_none() {
+                    settings.magpie_own_clock_minutes = Some(settings.human_start_minutes());
+                }
+            },
+        }
+        if current.magpie_clock_differs {
+            NumberSetting {
+                label: "MAGPIE's start time (minutes)",
+                title: "MAGPIE's time on the clock at the start of the game, in minutes: half a minute (30 seconds) at the least. It doesn't change with yours, nor yours with it.",
+                value: current.magpie_start_minutes(),
+                min: crate::play::MIN_CLOCK_MINUTES,
+                max: 600.0,
+                step: 0.5,
+                onchange: move |minutes: f64| {
+                    settings.write().magpie_own_clock_minutes =
+                        Some(minutes.max(crate::play::MIN_CLOCK_MINUTES))
+                },
+            }
         }
         NumberSetting {
             label: "Increment",
@@ -1914,6 +2051,18 @@ pub fn TabSettings(tab: EngineTab) -> Element {
     let chips = match tab {
         EngineTab::Moves => rsx! {
             {plays_chip(state, &current)}
+            button {
+                class: "value-chip",
+                r#type: "button",
+                "aria-pressed": current.raw_equity_column,
+                title: if current.raw_equity_column { "The Raw column shows each play's score and its leave's own value, without pool shift or PAT: click to hide it" } else { "Click to show a Raw column: each play's score and its leave's own value, without pool shift or PAT" },
+                onclick: move |_| {
+                    let now = settings.read().raw_equity_column;
+                    settings.write().raw_equity_column = !now;
+                },
+                span { class: "chip-unit", "Raw equity" }
+                span { class: "chip-value", if current.raw_equity_column { "on" } else { "off" } }
+            }
         },
         EngineTab::Sim => rsx! {
             ValueChip {
@@ -2678,6 +2827,33 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             step: 0.001,
             onchange: move |cutoff| settings.write().sim_cutoff = cutoff,
         }
+        NumberSetting {
+            label: "Blended utility: win % weight",
+            title: "A sim ranks its plays, and decides when to stop, by their blended utility: win % and spread weighted together. This is win %'s weight.",
+            value: current.utility_win_weight,
+            min: 0.0,
+            max: 1e6,
+            step: 0.1,
+            onchange: move |weight: f64| settings.write().utility_win_weight = weight.max(0.0),
+        }
+        NumberSetting {
+            label: "Blended utility: spread weight",
+            title: "The spread's weight in the blended utility a sim ranks its plays by. 0 ranks them by win % alone.",
+            value: current.utility_spread_weight,
+            min: 0.0,
+            max: 1e6,
+            step: 0.1,
+            onchange: move |weight: f64| settings.write().utility_spread_weight = weight.max(0.0),
+        }
+        NumberSetting {
+            label: "Blended utility: spread scale (points)",
+            title: "How many points of spread count for much in the blended utility: the spread goes through a logistic curve of this scale, so a spread this big counts about 73% of the way to a sure win, and much bigger spreads add little more.",
+            value: current.utility_spread_scale,
+            min: 1.0,
+            max: 1e6,
+            step: 10.0,
+            onchange: move |scale: f64| settings.write().utility_spread_scale = scale.max(1.0),
+        }
         CheckSetting {
             label: "Infer the opponent's rack first",
             checked: current.sim_infer,
@@ -2720,6 +2896,27 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             max: 99.9,
             step: 0.1,
             onchange: move |percent: f64| settings.write().margin_confidence = percent.clamp(0.0, 99.9),
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", title: "The order the Sim tab lists its plays in at first; a column's heading orders them by it too", "Order the plays by:" }
+            select {
+                onchange: move |event| {
+                    settings.write().sim_sort = match event.value().as_str() {
+                        "win" => SimSort::Win,
+                        "equity" => SimSort::Equity,
+                        _ => SimSort::Utility,
+                    };
+                },
+                option { value: "utility", selected: current.sim_sort == SimSort::Utility, "Blended utility (the sim's ranking)" }
+                option { value: "win", selected: current.sim_sort == SimSort::Win, "Win %" }
+                option { value: "equity", selected: current.sim_sort == SimSort::Equity, "Equity" }
+            }
+        }
+        CheckSetting {
+            label: "Show each play's blended utility",
+            title: "A BU column in the plays' table: the blended utility of win % and spread that the sim ranks the plays by",
+            checked: current.show_utility,
+            onchange: move |checked| settings.write().show_utility = checked,
         }
         CheckSetting {
             label: "Show each play's iterations",

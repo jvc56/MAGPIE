@@ -110,6 +110,8 @@ impl MockTransport {
                 play["winPctError"] = json!(3.0 / (1.0 + iterations as f64 / 200.0));
                 play["simEquity"] = json!(18.0 - rank as f64 * 3.0);
                 play["simEquityError"] = json!(1.5);
+                play["utility"] = json!(60.0 - rank as f64 * 4.0);
+                play["utilityError"] = json!(2.0 / (1.0 + iterations as f64 / 200.0));
                 play["rollouts"] = json!(iterations / 4);
                 play["plies"] = json!([
                     {"score": 34.0 - rank as f64, "bingo": 12.0},

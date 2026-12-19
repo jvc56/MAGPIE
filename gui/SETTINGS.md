@@ -53,16 +53,16 @@ The GUI's own: not MAGPIE settings.
 | Where a sim's plies show | — | Yes | Settings ▸ Simulation | Plies' statistics | Under the play clicked | Or in their own columns. Under the play clicked: a row under the play shown with every ply's mean score and bingo chance (to a tenth of a percent); several plays' rows can be open at once. |
 | Iterations a play when simming selected plays | — | Yes | Settings ▸ Simulation | Sim selected plays to | 10,000 | The Sim tab's Sim to button, in the bar for selected plays, sims them in turn (`-sr rr`, with no stopping condition) until each has as many; once one has that many already, the least multiple of it past the most any has. Settings saved when the default was 1000 and still at 1000 move to 10,000. |
 
-## Annotation mode
+## Streaming mode
 
-The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While annotation mode is on, the game is written out each time a move is committed, or each time it is saved.
+The GUI's own, on desktop: WatchGCG's settings, for a stream. While streaming mode is on, the game is written out each time a move is committed, or each time it is saved.
 
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
-| Annotation mode | — | Yes | Settings | Annotation mode (a switch) | off | On, every file below is written in the output folder each time the game changes (the game itself is saved only where you save it); it stays on from run to run. |
+| Streaming mode | — | Yes | Settings | Streaming mode (a switch) | off | On, every file below is written in the output folder each time the game changes (the game itself is saved only where you save it); it stays on from run to run. |
 | Publish on | — | Yes | Settings | Publish on | Each save | Each commit: the game in the app, as each move is committed. Each save: the game as last saved (Save GCG), or as opened. |
 | Definitions | — | Yes | Lexicons ▸ a lexicon's Defs badge, + Defs, or ⋯ | — | The current CSW edition's, downloaded once (desktop); none for others | The current CSW edition's crowdsourced definitions download by themselves the first time MAGPIE finds the lexicon, and not again once deleted; a CSW lexicon without them has + Defs: download them, or use your own file. The last play's definition comes from the game's lexicon's definitions, a TSV of WORD, tab, definition. |
-| Output folder | — | Yes | Settings | Output folder | none | Where file names without a folder go. Annotation mode turns on only with one named. |
+| Output folder | — | Yes | Settings | Output folder | none | Where file names without a folder go. Streaming mode turns on only with one named. |
 | Score layout | — | Yes | Settings | Score layout | Single file | Single file (123 - 045), or Two files, one for each player's score, named with p1_ and p2_ before the score file's name unless named. |
 | Output files | — | Yes | Settings | Score, Unseen tiles, Unseen count, Last play, First and Second blank, Player 1's and 2's stats, Analysis | WatchGCG's names (score.txt, unseentiles.txt, unseencount.txt, lastplay.txt, …) | An empty name writes no such file. |
 | Output formats | — | Yes | Settings | The box right of each file's name | WatchGCG's formats | Fields in braces ({p1}, {play}, …; each box's hover text lists its fields); {p1:03} pads with zeros, {p1:3} with spaces; \n is a new line. An empty box goes back to the default. |
@@ -105,6 +105,7 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 |---|---|---|---|---|---|---|
 | `-numplays`, `-np1`, `-np2` | 300 | Yes | Settings ▸ Move generation, and the Moves and Sim tabs | Plays | 100 while the bag holds 50 tiles or more, 300 after | How many plays, best by static equity, Moves lists and a sim simulates, by stage of the bag: Settings ▸ Move generation has a row per stage (plays, and the least tiles in the bag it starts from), Add a stage, and Default; the last stage runs to an empty bag. The Plays chip under Moves and Sim sets the stage of the position shown. Analyze game uses each turn's stage. Settings with a count of their own from before stages keep it at every stage; those saved when the default was 15 move to the stages, and those saved with the old stages (300 from 43 tiles, then 100) move to these, as do those with 300 then 100, or 100 at both, from 50 tiles. |
 | — | — | Yes | Settings, and the Threats tab | Threats shown | 30 | How many of the opponent's highest-scoring plays the Threats tab lists; changing it under the tab lists them again. |
+| — | — | Yes | Settings ▸ Move generation, and Raw under the Moves tab | Columns shown | All but Raw | The Moves and Sim lists' columns: #, Sc, Lv, Val, PAT, Raw, Eq and W%, each with a box; the play always shows. The Sim tab's BU, It and plies have settings of their own under Simulation. |
 | `-s1`, `-s2` | equity | No | — | — | — | For the command line's move lists. |
 | `-r1`, `-r2` | all | No | — | — | — | For the command line's move lists. |
 | `-mmargin` | 5 | No | — | — | — | For the command line's move lists. |
@@ -147,9 +148,9 @@ The GUI's own, on desktop: WatchGCG's settings, for annotating a stream. While a
 | `-lamcrefine` | true | No | — | — | — | For development and tuning. |
 | `-lamctwins` | true | No | — | — | — | For development and tuning. |
 | `-sfinish`, `-sfinish1`, `-sfinish2` | true | Yes | Settings | Play out the game from an empty bag | true | |
-| `-uwin`, `-uwin1`, `-uwin2` | 1.0 | No | — | — | — | For development and tuning. |
-| `-uspread`, `-uspread1`, `-uspread2` | 0.5 | No | — | — | — | For development and tuning. |
-| `-uspreadscale`, `-uspreadscale1`, `-uspreadscale2` | 100 | No | — | — | — | For development and tuning. |
+| `-uwin`, `-uwin1`, `-uwin2` | 1.0 | Yes | Settings | Blended utility: win % weight | 1.0 | The sim ranks its plays by blended utility, its weighted mix of win % and spread; the Sim table orders by it unless Order the plays by says otherwise, and shows it as BU with Show each play's blended utility. |
+| `-uspread`, `-uspread1`, `-uspread2` | 0.5 | Yes | Settings | Blended utility: spread weight | 0.5 | 0 ranks by win % alone. With both weights 0 the GUI sends win % alone. |
+| `-uspreadscale`, `-uspreadscale1`, `-uspreadscale2` | 100 | Yes | Settings | Blended utility: spread scale (points) | 100 | The spread at which the spread's part is about three quarters of its weight. |
 | `-cutoff` | 0.005 | Yes | Settings | Sure-result margin (%) | 0.005 | |
 | `-winpct` | winpct_<distribution> | No | — | — | — | Comes with the letter distribution. |
 | `-useheatmap` | false | Yes | Settings | Keep heat maps | true | Costs a sim about 2% of its speed; the board's heat map needs it. Analyze game's sims keep them too (MAGPIE's search for its move doesn't), and the heat maps of the 10 best plays of each of its last 48 sim turns stay to step back to. |
@@ -249,7 +250,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | Stepping to a turn not yet analyzed | — (the GUI's own) | Yes | Settings ▸ Analysis ▸ Going through a game | On stepping to a turn not yet analyzed | Nothing: analyze it yourself | Or list its moves, or simulate it (or solve its endgame or pre-endgame), by itself on each turn you step to that has no analysis yet. |
 | Analyze game's players | — (the GUI's own) | Yes | The History tab's Analyze… | Both players, or a player's moves | — | Asked each time it starts. |
 | Analyze folder's players | — (the GUI's own) | Yes | MAGPIEdx ▸ Analyze folder… | Both, or a player's name | Both | Asked each time it starts. A game is skipped when its report beside the GCG was made with the same settings. |
-| MAGPIE's phonies | — (the GUI's own) | Yes | Settings ▸ Analysis ▸ Playing against MAGPIE, and New game | Don't mark my phonies: MAGPIE decides whether to challenge | on | MAGPIE's play chooser decides (challengedecide), knowing only the tiles played; off, it challenges every phony and the Moves tab marks them. The void rule refuses phonies either way. |
+| MAGPIE's phonies | — (the GUI's own) | Yes | Settings ▸ Analysis ▸ Playing against MAGPIE, and New game | Don't mark my phonies: MAGPIE decides whether to challenge | on | MAGPIE's play chooser decides (decidechallenge), knowing only the tiles played; off, it challenges every phony and the Moves tab marks them. The void rule refuses phonies either way. |
 | MAGPIE's clocks | — (the GUI's own) | Yes | Settings ▸ Analysis ▸ Playing against MAGPIE, and New game's Clocks | Play on clocks; Minutes a side; Increment (seconds added after each move); Overtime penalty (points); Overtime penalty for each; Minutes over that lose the game | off; 25; 0; 10; minute, or part of one; 10 | Minutes a side are 3 at the least; the increment comes after each move but the game's last; the penalty is for each minute, or part of one, or each second; 0 minutes over loses at 0:00. On clocks MAGPIE's play chooser budgets each move from its time left (choose with a clock); untimed it takes the search settings' seconds. Overtime penalties go in the GCG as time penalties at the game's end. |
 | MAGPIE's hidden scores | — (the GUI's own) | Yes | Settings ▸ Analysis ▸ Playing against MAGPIE | Hide the plays' scores in the Moves tab | off | In a game against MAGPIE, the Moves tab has no Score column. |
 | MAGPIE's search | — (the GUI's own) | Yes | Settings ▸ Analysis ▸ Playing against MAGPIE, and New game | MAGPIE searches its moves | As Analyze game does | The seconds each of the play chooser's searches takes in an untimed game. Its own settings instead: seconds a sim, deeper rollouts (RLAMC) and its late game, seconds a sim with RLAMC, seconds a pre-endgame, seconds an endgame (10, Off, 14, 60, 30, 30 at first). The play chooser solves the pre-endgame with 4 tiles or fewer in the bag whatever Analyze game's pre-endgame setting says. Either way its sims take the Simulation settings, inference included (none with the bag empty, nor on the game's first move). It replaced a seconds-a-move budget with sims of 15 plays, 2 plies and no inference. |

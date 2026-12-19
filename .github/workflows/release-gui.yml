@@ -91,27 +91,26 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      # The data release omits data/xs. Use the same frozen profiles and
-      # symlink targets as test-xs-codecs.yml. The packager downloads the
-      # regular game files from the pinned release and checks their hashes.
-      - uses: actions/checkout@v4
+      # download_data.sh also fetches the share links' frozen files (data/xs); the rest
+      # is checked against the SHA-256s in the manifest of the data release
+      # data-release.txt names (gui/data-manifest.json) as it is staged.
+      # Restored only: the other jobs save this key with converted lexica,
+      # which this one skips.
+      - name: Get datafile cache
+        id: cache-datafiles
+        uses: actions/cache/restore@v4
         with:
-          repository: jvc56/MAGPIE-DATA
-          ref: c4216b80098e8c7e88262cb5d04d0bc033bc4d46
-          path: xs-data
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /data/xs/
-            /data/lexica/CSW24.kwg
-            /data/lexica/CSW24.klv2
-            /data/lexica/NWL23.kwg
-            /data/lexica/NWL23.klv2
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+
+      - name: Download data files
+        if: steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh
 
       - name: Stage the data
-        run: |
-          mkdir -p data
-          ln -s ../xs-data/data/xs data/xs
-          python3 gui/scripts/package_desktop.py stage-data staged-data
+        run: python3 gui/scripts/package_desktop.py stage-data staged-data
 
       - uses: actions/upload-artifact@v4
         with:

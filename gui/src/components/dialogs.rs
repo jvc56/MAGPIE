@@ -142,6 +142,7 @@ pub fn Dialogs() -> Element {
                     Dialog::Settings(_) => "dialog wide",
                     Dialog::Lexicons => "dialog lexicons-dialog",
                     Dialog::Words => "dialog words-dialog",
+                    Dialog::Guide => "dialog guide-dialog",
                     _ => "dialog",
                 },
                 role: "dialog",
@@ -159,8 +160,9 @@ pub fn Dialogs() -> Element {
                     Dialog::NewGame => rsx! { NewGameDialog {} },
                     Dialog::OpenGcg => rsx! { OpenGcgDialog {} },
                     Dialog::About => rsx! { AboutDialog {} },
+                    Dialog::Guide => rsx! { super::guide::GuideDialog {} },
                     Dialog::Share => rsx! { ShareDialog {} },
-                    Dialog::BlankPicker => rsx! { BlankPickerDialog {} },
+                    Dialog::BlankPicker | Dialog::LetterPicker => rsx! { BlankPickerDialog {} },
                     Dialog::Lexicons => rsx! { super::lexicons::LexiconsDialog {} },
                     Dialog::Shortcuts => rsx! { ShortcutsDialog {} },
                     Dialog::Words => rsx! { crate::words::WordsDialog {} },
@@ -790,9 +792,17 @@ fn NewGameDialog() -> Element {
 /// The clocks' rules, in a line under them.
 fn magpie_clock_note(settings: &crate::state::Settings) -> String {
     let plural = |count: u32| if count == 1 { "" } else { "s" };
-    let minutes = settings
-        .magpie_clock_minutes
-        .max(crate::play::MIN_CLOCK_MINUTES);
+    let minutes = settings.human_start_minutes();
+    let magpies = settings.magpie_start_minutes();
+    let times = if magpies == minutes {
+        format!("{} a side", crate::play::clock_time_text(minutes))
+    } else {
+        format!(
+            "{} for you and {} for MAGPIE",
+            crate::play::clock_time_text(minutes),
+            crate::play::clock_time_text(magpies)
+        )
+    };
     let increment = match settings.magpie_increment {
         0 => String::new(),
         seconds => format!(
@@ -802,10 +812,7 @@ fn magpie_clock_note(settings: &crate::state::Settings) -> String {
     };
     let over = settings.magpie_max_overtime;
     if over == 0 {
-        return format!(
-            "{minutes} minute{} a side{increment}; a clock that reaches 0:00 loses the game.",
-            plural(minutes)
-        );
+        return format!("{times}{increment}; a clock that reaches 0:00 loses the game.");
     }
     let penalty = settings.magpie_overtime_penalty;
     let unit = if settings.magpie_penalty_per_second {
@@ -814,8 +821,7 @@ fn magpie_clock_note(settings: &crate::state::Settings) -> String {
         "minute, or part of one,"
     };
     format!(
-        "{minutes} minute{} a side{increment}; {penalty} point{} off for each {unit} over, and {over} minute{} over loses the game.",
-        plural(minutes),
+        "{times}{increment}; {penalty} point{} off for each {unit} over, and {over} minute{} over loses the game.",
         plural(penalty),
         plural(over)
     )
@@ -899,7 +905,16 @@ fn OpenGcgDialog() -> Element {
                             "elapsedMs": (crate::platform::now_ms() - started).round(),
                         }),
                     );
-                    read.push((contents, name));
+                    // The desktop's chosen or dropped file is known by its
+                    // full path, which Save writes back to; a bare name
+                    // would be looked up in the working folder instead.
+                    let path = file.path();
+                    let source = if path.is_absolute() {
+                        path.to_string_lossy().to_string()
+                    } else {
+                        name
+                    };
+                    read.push((contents, source));
                 }
                 Err(failure) => {
                     let message = failure.to_string();
@@ -1374,9 +1389,20 @@ fn BlankPickerDialog() -> Element {
     let mut dialog = state.dialog;
     let mut pending = state.blank_pending;
     let letters = state.blank_choices();
+    // The blank's letter, or a tile's, for a keyboard without its key.
+    let blank = pending.read().is_none_or(|pending| pending.blank);
+    let (heading, explanation, tile_class) = if blank {
+        ("Blank", "Choose the letter it stands for.", "rack-tile blank")
+    } else {
+        (
+            "Letter",
+            "Choose the letter to put on the board: the rack's tile, or its blank when it has none.",
+            "rack-tile",
+        )
+    };
     rsx! {
-        h2 { "Blank" }
-        p { class: "muted small", "Choose the letter it stands for." }
+        h2 { "{heading}" }
+        p { class: "muted small", "{explanation}" }
         div { class: "tile-picker",
             for letter in letters {
                 {
@@ -1384,7 +1410,7 @@ fn BlankPickerDialog() -> Element {
                     rsx! {
                         button {
                             key: "{letter}",
-                            class: "rack-tile blank",
+                            class: "{tile_class}",
                             "aria-label": "{letter}",
                             onclick: move |_| state.choose_blank(&chosen),
                             span { class: "letter", "{letter}" }
