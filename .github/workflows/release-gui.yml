@@ -202,9 +202,12 @@ jobs:
           name: gui-linux-${{ matrix.arch }}
           path: packages/
 
+  # macOS 26: Icon Composer's .icon compiles only with Xcode 26's actool,
+  # whose asset catalog agent crashes on macOS 15. The builds still target
+  # macOS 11 (MACOSX_DEPLOYMENT_TARGET above).
   macos:
     needs: data
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -235,6 +238,7 @@ jobs:
             cp "$app/Contents/MacOS/magpiedx" "slices/$arch/"
             cp -R "$app/Contents/Resources/assets" "slices/$arch/"
             lipo -info "slices/$arch/magpiedx"
+            vtool -show-build "slices/$arch/magpiedx" | grep -E 'minos|platform'
           done
 
       - uses: actions/download-artifact@v4
@@ -244,8 +248,6 @@ jobs:
 
       - name: Build the package
         env:
-          # Icon Composer needs Xcode 26. Keep the engine build on the runner default.
-          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
           version: ${{ needs.data.outputs.version }}
         run: |
           python3 gui/scripts/package_desktop.py macos --version "$version" \
