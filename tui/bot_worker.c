@@ -682,7 +682,7 @@ static bool infer_turn(TuiGameState *state, int turn_idx,
                                target_player_idx, after_move, &summary);
   }
   game_destroy(position);
-  if (!inferred || !summary.valid) {
+  if (!inferred || !summary.inferred.valid) {
     inference_results_destroy(results);
     return false;
   }
