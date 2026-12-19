@@ -460,7 +460,7 @@ ply under the play clicked instead, in a grid of a column a ply, each as wide, s
 the plies line up from play to play, with their decimal points in a
 column; several plays' plies can be open at once, and choosing the play
 shown again closes its own. A ply's heading, P1, P2, …, is in the color of
-the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Eq,
+the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Val, PAT, Eq,
 W%, It, P1S, P1B, ...); pointing at one gives its full name, as Ply 1
 average score. A small dot before a play marks the move played. A play
 with bonuses has a green +5 badge beside it, and its score and equity count
