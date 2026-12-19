@@ -445,7 +445,7 @@ pub fn HistoryPanel() -> Element {
                                                             }
                                                             if show_scores {
                                                                 if let Some(misscore) = misscore.clone() {
-                                                                    MisscoreMark { score: score.clone(), detail: misscore }
+                                                                    MisscoreMark { seat, score: score.clone(), detail: misscore }
                                                                 } else {
                                                                     span { class: "num muted move-score", title: "{score_title}",
                                                                         if challenged_off { "—" } else { "{score}" }
@@ -744,13 +744,14 @@ fn NoteMark(seat: usize, who: String, description: String, note: String) -> Elem
 
 /// A misscored play's score, as recorded: in amber with a raised ≠, as a
 /// phony's word is with its *, and pointing at it, or focusing it, shows
-/// `detail`, the recorded score and the board's. Its empty title keeps the
-/// move's own (its rack) from showing over the card.
+/// `detail`, the recorded score and the board's, inward from `seat`'s side
+/// of the history. Its empty title keeps the move's own (its rack) from
+/// showing over the card.
 #[component]
-fn MisscoreMark(score: String, detail: String) -> Element {
+fn MisscoreMark(seat: usize, score: String, detail: String) -> Element {
     rsx! {
         span {
-            class: "num move-score misscored",
+            class: "num move-score misscored owner-{seat}",
             title: "",
             tabindex: "0",
             "aria-label": "{score}: {detail}",

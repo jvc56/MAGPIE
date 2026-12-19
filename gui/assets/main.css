@@ -3856,13 +3856,22 @@ table.choices tr.shown .bonus-add,
 
 .misscore-mark {
   margin-left: 1px;
-  font: 800 11px/1 var(--sans);
+  font: 800 13px/1 var(--sans);
   vertical-align: super;
 }
 
 .move-score.misscored .misscore-card {
-  right: -8px;
+  max-width: 180px;
   text-align: left;
+}
+
+/* Inward from the player's side of the history, as a note's card. */
+.move-score.misscored.owner-0 .misscore-card {
+  left: -8px;
+}
+
+.move-score.misscored.owner-1 .misscore-card {
+  right: -8px;
 }
 
 .move-score.misscored:hover .misscore-card,
