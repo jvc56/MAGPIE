@@ -216,6 +216,21 @@ impl GameTabs {
             .or_else(|| self.tabs[..at].iter().rev().find(fits))
             .map(|tab| tab.id)
     }
+
+    /// The game tab nearest `id` whose game is open (not one restored from
+    /// the last run and not yet imported).
+    fn opened_neighbor(&self, id: TabId) -> Option<TabId> {
+        let at = self.tabs.iter().position(|tab| tab.id == id)?;
+        let fits = |tab: &&GameTab| {
+            tab.id != id
+                && matches!(&tab.kind, TabKind::Game(Some(kept)) if kept.record.is_some())
+        };
+        self.tabs[at + 1..]
+            .iter()
+            .find(fits)
+            .or_else(|| self.tabs[..at].iter().rev().find(fits))
+            .map(|tab| tab.id)
+    }
 }
 
 /// A tab's name: its players.
@@ -760,22 +775,45 @@ impl AppState {
         }
         if id == shown || id == live {
             let games_only = id == live;
-            let next = self.game_tabs.peek().neighbor(id, games_only);
+            // The live tab closing goes to the nearest game open; a tab
+            // restored from the last run is only shown once imported.
+            let next = {
+                let tabs = self.game_tabs.peek();
+                let opened = if id == live { tabs.opened_neighbor(id) } else { None };
+                opened.or_else(|| tabs.neighbor(id, games_only))
+            };
             if let Some(next) = next {
                 if id == live && next != live {
-                    // A tab restored from the last run comes in once its
-                    // game is imported (open_restored), and this one closes
-                    // then; one that doesn't open leaves both as they are.
                     let kept = match self.game_tabs.peek().get(next).map(|tab| &tab.kind) {
                         Some(TabKind::Game(Some(kept))) if kept.record.is_none() => {
                             Some((**kept).clone())
                         }
                         _ => None,
                     };
-                    if let Some(kept) = kept {
-                        self.open_restored(next, kept, Some(id));
-                        return;
-                    }
+                    // Only restored tabs besides: an empty tab closing gives
+                    // way to one once its game is imported (open_restored),
+                    // and a game closing to a new empty tab, which leaves
+                    // the restored ones as they are.
+                    let next = match kept {
+                        Some(kept) if self.record.peek().is_none() => {
+                            self.open_restored(next, kept, Some(id));
+                            return;
+                        }
+                        Some(_) => {
+                            let mut tabs = self.game_tabs.write();
+                            let new_id = tabs.take_id();
+                            tabs.tabs.push(GameTab {
+                                id: new_id,
+                                kind: TabKind::Game(None),
+                                group: None,
+                                label: "New game".into(),
+                                hover: String::new(),
+                                unsaved: false,
+                            });
+                            new_id
+                        }
+                        None => next,
+                    };
                     // The closing game isn't kept: its tab goes, so leaving
                     // it only stops what runs, and the next run doesn't
                     // bring it back.
