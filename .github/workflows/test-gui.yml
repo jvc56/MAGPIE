@@ -1,0 +1,374 @@
+name: Test GUI
+
+# The Dioxus GUI and its engine API (MAGPIE_GUI_PLAN.md §8, D12), in a
+# workflow of their own: the platform boundary lint, formatting, clippy and
+# unit tests for gui/ and api/, the contract suite against the native engine
+# on Linux, macOS and Windows (cross-built, as the releases are) and
+# against the web engine in Chromium and Firefox, and Playwright with axe-core on the built web app in Chromium and WebKit, at
+# desktop size and in phone profiles. Runs like test-wasm.yml: pushes to
+# main, pull requests into main, and by hand.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  RUST_VERSION: "1.98.0"
+  DX_VERSION: "0.7.10"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install WebKitGTK and the desktop build's libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            api/target
+            gui/target
+          key: gui-cargo-${{ hashFiles('api/Cargo.lock', 'gui/Cargo.lock') }}
+          restore-keys: gui-cargo-
+
+      - name: Get datafile cache
+        id: cache-datafiles
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+
+      - name: Download data files and convert lexica
+        if: steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh && ./convert_lexica.sh
+
+      - name: The GUI's platform boundary
+        run: python3 gui/scripts/check_platform_boundary.py
+
+      - name: Formatting
+        run: |
+          (cd api && cargo fmt --all --check)
+          (cd gui && cargo fmt --check)
+
+      - name: Clippy
+        run: |
+          (cd api && cargo clippy --workspace --all-targets -- -D warnings)
+          (cd gui && cargo clippy --features desktop --tests -- -D warnings)
+          (cd gui && cargo clippy --target wasm32-unknown-unknown --no-default-features --features web -- -D warnings)
+
+      - name: API unit tests and the contract suite
+        run: cd api && cargo test --release --workspace
+
+      - name: GUI unit tests
+        run: cd gui && cargo test --features desktop
+
+  # The contract suite against the native engine on macOS.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            api/target
+          key: gui-macos-cargo-${{ hashFiles('api/Cargo.lock') }}
+          restore-keys: gui-macos-cargo-
+
+      - name: Get datafile cache
+        id: cache-datafiles
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+
+      - name: Download data files and convert lexica
+        if: steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh && ./convert_lexica.sh
+
+      - name: The contract suite
+        run: cd api && cargo test --release -p contract-tests
+
+  # The contract suite on Windows: cross-built on Linux with the pinned
+  # llvm-mingw, as the app and the command line are (D9), and run on a
+  # Windows runner, which reads the repository and the engine process's
+  # path from MAGPIE_CONTRACT_REPO and MAGPIE_CONTRACT_ENGINE.
+  windows-contract-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # As release-windows.yml pins them: keep in step.
+      LLVM_MINGW_VERSION: "20261006"
+      LLVM_MINGW: llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64
+      LLVM_MINGW_SHA256: 5f9c6ed95b2d4bdb2869a488c5fd5857fbdabcf288a0aa3eb1da43f6a08d8ab4
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install libclang for the bindings
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-gnullvm
+
+      - name: Get llvm-mingw cache
+        id: cache-llvm-mingw
+        uses: actions/cache@v4
+        with:
+          path: ~/llvm-mingw-download
+          key: ${{ env.LLVM_MINGW }}-sha256-${{ env.LLVM_MINGW_SHA256 }}
+
+      - name: Download llvm-mingw
+        if: steps.cache-llvm-mingw.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/llvm-mingw-download
+          curl -fsSL -o ~/llvm-mingw-download/$LLVM_MINGW.tar.xz \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/$LLVM_MINGW.tar.xz"
+
+      - name: Verify and unpack llvm-mingw
+        run: |
+          echo "$LLVM_MINGW_SHA256  $HOME/llvm-mingw-download/$LLVM_MINGW.tar.xz" | sha256sum -c --strict -
+          mkdir -p ~/llvm-mingw
+          tar xJf ~/llvm-mingw-download/$LLVM_MINGW.tar.xz -C ~/llvm-mingw
+
+      - name: Build the contract suite
+        run: |
+          export PATH="$HOME/llvm-mingw/$LLVM_MINGW/bin:$PATH"
+          arch=x86_64 . gui/scripts/windows_cross_env.sh
+          mkdir -p contract-windows
+          cd api
+          cargo test --release --no-run -p contract-tests --target "$target" --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .executable != null and (.target.kind | index("test"))) | .executable' \
+            | while read -r suite; do cp "$suite" ../contract-windows/; done
+          cp "target/$target/release/contract-engine.exe" ../contract-windows/
+          ls -la ../contract-windows
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contract-windows
+          path: contract-windows/
+
+  # run-tests.yml's windows-data job, here too so that a change to the data
+  # release can't leave windows-contract without its copy: whichever runs
+  # first builds and saves it, and the other finds it.
+  windows-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Look up the Windows data cache
+        id: windows-data
+        uses: actions/cache/restore@v4
+        with:
+          path: windows-data
+          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+          enableCrossOsArchive: true
+          lookup-only: true
+
+      - name: Get datafile cache
+        if: steps.windows-data.outputs.cache-hit != 'true'
+        id: cache-datafiles
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+
+      - name: Download data files and convert lexica
+        if: steps.windows-data.outputs.cache-hit != 'true' && steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh && ./convert_lexica.sh
+
+      - name: Copy the data without symlinks
+        if: steps.windows-data.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p windows-data
+          cp -rL data testdata windows-data/
+
+      - name: Save the Windows data cache
+        if: steps.windows-data.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: windows-data
+          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+          enableCrossOsArchive: true
+
+  windows-contract:
+    needs: [windows-contract-build, windows-data]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # The copy of the data without symlinks windows-data saved.
+      - name: Get the Windows data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: windows-data
+          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+
+      - name: Put the data in place
+        shell: bash
+        run: mv windows-data/data windows-data/testdata .
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-windows
+          path: contract-windows
+
+      - name: The contract suite
+        shell: pwsh
+        run: |
+          $env:MAGPIE_CONTRACT_REPO = $env:GITHUB_WORKSPACE
+          $env:MAGPIE_CONTRACT_ENGINE = "$env:GITHUB_WORKSPACE\contract-windows\contract-engine.exe"
+          foreach ($suite in Get-ChildItem contract-windows\*.exe -Exclude contract-engine.exe) {
+            & $suite.FullName
+            if ($LASTEXITCODE -ne 0) { throw "$($suite.Name) exited with $LASTEXITCODE" }
+          }
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "6.0.12"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: wasm32-unknown-unknown
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            api/target
+            gui/target
+          key: gui-web-cargo-${{ hashFiles('api/Cargo.lock', 'gui/Cargo.lock') }}
+          restore-keys: gui-web-cargo-
+
+      # The prebuilt dx needs glibc 2.39, which ubuntu-24.04 has.
+      - name: Install dx
+        run: |
+          curl -L --proto '=https' --tlsv1.2 -sSf \
+            https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+          cargo binstall -y --force dioxus-cli@${{ env.DX_VERSION }}
+
+      # The test runner must match the wasm-bindgen that api/ locks.
+      - name: Install wasm-bindgen-test-runner
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }' api/Cargo.lock)
+          cargo binstall -y --force "wasm-bindgen-cli@$version"
+
+      - name: Build the engine worker
+        run: make -f Makefile-wasm -j4 magpie_gui_worker
+
+      # Every lexicon of the data release data-release.txt names, downloaded
+      # and checked; cached by that release, whose files never change.
+      - name: Get packaged web data cache
+        uses: actions/cache@v4
+        with:
+          path: gui/public/data
+          key: gui-web-data-${{ hashFiles('data-release.txt', 'gui/scripts/package_web_data.py') }}
+
+      - name: Package the web data
+        run: python3 gui/scripts/package_web_data.py --release pinned
+
+      # The contract suite reads testdata/gcgs. Restored only: the other
+      # jobs save this key with converted lexica, which this one skips.
+      - name: Get datafile cache
+        id: cache-datafiles
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+
+      - name: Download data files
+        if: steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh
+
+      # The runner image's browsers and their drivers, which it keeps in step.
+      - name: The contract suite in Chromium and Firefox
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: ${{ github.workspace }}/api/contract-tests/web-runner.sh
+          WASM_BINDGEN_TEST_TIMEOUT: "300"
+        run: |
+          cd api
+          CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" MAGPIE_TEST_CHROME="$(command -v google-chrome)" \
+            cargo test --target wasm32-unknown-unknown -p contract-tests --test web
+          GECKODRIVER="$GECKOWEBDRIVER/geckodriver" \
+            cargo test --target wasm32-unknown-unknown -p contract-tests --test web
+
+      - name: Build the web app
+        run: cd gui && dx build --platform web --release
+
+      - name: Install Playwright
+        run: |
+          npm ci --prefix gui/e2e
+          cd gui/e2e && npx playwright install --with-deps chromium webkit
+
+      - name: Playwright and axe-core
+        env:
+          MAGPIE_GUI_WEB_DIR: ${{ github.workspace }}/gui/target/dx/magpiedx/release/web/public
+        run: cd gui/e2e && npx playwright test
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: gui-playwright-report
+          path: |
+            gui/e2e/playwright-report
+            gui/e2e/test-results
+          retention-days: 7

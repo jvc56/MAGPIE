@@ -198,6 +198,8 @@ typedef struct PegWorker {
   bool disable_best_reply_shortcuts;
   // PegArgs.first_win, for every leaf endgame solve.
   bool first_win;
+  // PegArgs.exact_spread, for the candidates this worker scores.
+  bool exact_spread;
   // Opponent replies to the candidate this worker is evaluating.
   PegReplyCache *reply_cache;
 
@@ -322,6 +324,7 @@ struct PegPoll {
 void peg_scenario_rows_destroy(PegPerScenario *rows, int count) {
   for (int row_idx = 0; row_idx < count; row_idx++) {
     free(rows[row_idx].pv);
+    free(rows[row_idx].stop_cgp);
   }
   free(rows);
 }
@@ -335,6 +338,8 @@ static PegPerScenario *peg_scenario_rows_copy(const PegPerScenario *rows,
   memcpy(copy, rows, (size_t)count * sizeof(*copy));
   for (int row_idx = 0; row_idx < count; row_idx++) {
     copy[row_idx].pv = string_duplicate_allow_null(rows[row_idx].pv);
+    copy[row_idx].stop_cgp =
+        string_duplicate_allow_null(rows[row_idx].stop_cgp);
   }
   return copy;
 }
@@ -660,9 +665,19 @@ void peg_poll_copy_outcomes(PegPoll *poll, PegCandOutcomes **out, int *n_out) {
 // mean spread, when both are known, only to break an exact tie. Two candidates
 // scored over the same labeled orderings are compared exactly, in those integer
 // units; otherwise (a sampled, unfinished or cut candidate) win% is compared
-// with a tolerance for floating-point noise. Returns < 0 when a ranks above b,
-// > 0 when below.
+// with a tolerance for floating-point noise. With spread
+// (PegArgs.exact_spread), every endgame is solved for its exact spread, so
+// the mean spread breaks the ties in win% exactly, and a candidate not scored
+// (win_pct < 0, or no scenario solved) comes last. Returns < 0 when a ranks
+// above b, > 0 when below.
 static int peg_cand_compare(const PegRankedCand *a, const PegRankedCand *b) {
+  if (a->exact_spread || b->exact_spread) {
+    const bool a_scored = a->win_pct >= 0 && a->n_scenarios > 0;
+    const bool b_scored = b->win_pct >= 0 && b->n_scenarios > 0;
+    if (a_scored != b_scored) {
+      return a_scored ? -1 : 1;
+    }
+  }
   if (a->weight_sum > 0 && a->weight_sum == b->weight_sum && !a->cut &&
       !b->cut) {
     const int64_t a_score = 2 * a->win_count + a->tie_count;
@@ -691,6 +706,28 @@ static bool peg_poll_move_protected(const PegPoll *poll, const Move *move) {
     }
   }
   return false;
+}
+
+// The index of the lowest-ranked of `entries` that is not protected, or -1
+// when every one is.
+static int peg_poll_lowest_unprotected(const PegPoll *poll,
+                                       const PegRankedCand *entries,
+                                       int count) {
+  for (int entry_idx = count - 1; entry_idx >= 0; entry_idx--) {
+    if (!peg_poll_move_protected(poll, &entries[entry_idx].move)) {
+      return entry_idx;
+    }
+  }
+  return -1;
+}
+
+// Takes entries[remove_idx] out of the `count` entries, moving those below it
+// up a place.
+static void peg_poll_remove_entry(PegRankedCand *entries, int count,
+                                  int remove_idx) {
+  for (int entry_idx = remove_idx; entry_idx + 1 < count; entry_idx++) {
+    entries[entry_idx] = entries[entry_idx + 1];
+  }
 }
 
 // Puts `cand` in the solved rows in rank order, in place of the last row when
@@ -901,13 +938,24 @@ static bool peg_poll_upsert(PegPoll *poll, const PegRankedCand *cand) {
   int i;
   if (snap->n_entries < PEG_POLL_MAX_ENTRIES) {
     i = snap->n_entries++;
-  } else if (peg_cand_compare(cand, &snap->entries[PEG_POLL_MAX_ENTRIES - 1]) <
-             0) {
-    i = PEG_POLL_MAX_ENTRIES - 1;
   } else {
-    snap->version++;
-    cpthread_mutex_unlock(&poll->mutex);
-    return false; // full and outranked — still counted done, but not inserted
+    // Full: the new candidate takes the place of the lowest entry that is
+    // not protected, if it outranks it or is protected itself, so the moves
+    // the caller protected (the move played, in review) stay listed however
+    // low they rank.
+    const int evict_idx =
+        peg_poll_lowest_unprotected(poll, snap->entries, PEG_POLL_MAX_ENTRIES);
+    const bool takes_place =
+        evict_idx >= 0 &&
+        (peg_poll_move_protected(poll, &cand->move) ||
+         peg_cand_compare(cand, &snap->entries[evict_idx]) < 0);
+    if (!takes_place) {
+      snap->version++;
+      cpthread_mutex_unlock(&poll->mutex);
+      return false; // full and outranked — still counted done, not inserted
+    }
+    peg_poll_remove_entry(snap->entries, PEG_POLL_MAX_ENTRIES, evict_idx);
+    i = PEG_POLL_MAX_ENTRIES - 1;
   }
   while (i > 0 && peg_cand_compare(&snap->entries[i - 1], cand) > 0) {
     snap->entries[i] = snap->entries[i - 1];
@@ -940,6 +988,19 @@ static void peg_poll_replace(PegPoll *poll, const PegRankedCand *ranked, int n,
   cpthread_mutex_lock(&poll->mutex);
   for (int i = 0; i < k; i++) {
     poll->s.entries[i] = ranked[i];
+  }
+  // A protected move ranked past the top K takes the place of the lowest
+  // unprotected entry, keeping rank order.
+  for (int ranked_idx = k; ranked_idx < n; ranked_idx++) {
+    if (!peg_poll_move_protected(poll, &ranked[ranked_idx].move)) {
+      continue;
+    }
+    const int evict_idx = peg_poll_lowest_unprotected(poll, poll->s.entries, k);
+    if (evict_idx < 0) {
+      break;
+    }
+    peg_poll_remove_entry(poll->s.entries, k, evict_idx);
+    poll->s.entries[k - 1] = ranked[ranked_idx];
   }
   poll->s.n_entries = k;
   poll->s.stage = stage;
@@ -1567,6 +1628,11 @@ typedef struct PegScenarioCapture {
   int capacity;
   const LetterDistribution *ld;
   char *pending_pv;
+  int pending_pv_searched;
+  int32_t pending_line_spread;
+  char *pending_stop_cgp;
+  int32_t pending_stop_spread;
+  bool pending_stop_mover_to_move;
 } PegScenarioCapture;
 
 // The exact early cutoff of one candidate (PegArgs.early_cutoff), shared by
@@ -2814,7 +2880,9 @@ static double peg_hoisted_reply(PegWorker *worker, PegChoiceCache *cache,
   bool owner = false;
   if (entry != NULL) {
     while (entry->state == PEG_CHOICE_COMPUTING) {
+      thread_control_park(worker->thread_control);
       cpthread_cond_wait(&cache->cond, &cache->mutex);
+      thread_control_unpark(worker->thread_control);
     }
     if (entry->state == PEG_CHOICE_READY) {
       choice = entry->move;
@@ -2985,19 +3053,68 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
             ? endgame_results_get_multi_pvline(ctx->worker->eg_results, 0)
             : endgame_results_get_pvline(ctx->worker->eg_results,
                                          ENDGAME_RESULT_BEST);
+    // The search's own moves (with the playout of the leaf they reached,
+    // when the line has it, after negamax_depth), then, where they stop
+    // before the game's end (where the table cut the line short), the line
+    // played out: the table's moves, then as the solve's leaf playouts
+    // play, as its depth-limited leaves are valued.
+    PVLine line_moves = *pv;
+    const int searched =
+        pv->negamax_depth > 0 && pv->negamax_depth < pv->num_moves
+            ? pv->negamax_depth
+            : pv->num_moves;
+    Game *extend_game = game_duplicate(game);
+    pvline_extend_as_played_out(&line_moves, extend_game,
+                                peg_worker_get_endgame_tt(ctx->worker),
+                                game_get_player_on_turn_index(game),
+                                MAX_VARIANT_LENGTH, ctx->worker->eg_ctx);
+    game_destroy(extend_game);
     Game *pv_game = game_duplicate(game);
     StringBuilder *line = string_builder_create();
-    for (int move_idx = 0; move_idx < pv->num_moves; move_idx++) {
+    for (int move_idx = 0; move_idx < line_moves.num_moves; move_idx++) {
+      // Where the search stopped, when the line goes on past it.
+      if (move_idx == searched &&
+          game_get_game_end_reason(pv_game) == GAME_END_REASON_NONE) {
+        free(ctx->capture->pending_stop_cgp);
+        ctx->capture->pending_stop_cgp = game_get_cgp(pv_game, true);
+        ctx->capture->pending_stop_spread = equity_to_int(
+            player_get_score(game_get_player(pv_game, ctx->mover_idx)) -
+            player_get_score(game_get_player(pv_game, 1 - ctx->mover_idx)));
+        ctx->capture->pending_stop_mover_to_move =
+            game_get_player_on_turn_index(pv_game) == ctx->mover_idx;
+      }
       Move move;
-      small_move_to_move(&move, &pv->moves[move_idx], game_get_board(pv_game));
+      small_move_to_move(&move, &line_moves.moves[move_idx],
+                         game_get_board(pv_game));
       if (move_idx > 0) {
         string_builder_add_string(line, " → ");
       }
       string_builder_add_move(line, game_get_board(pv_game), &move,
                               game_get_ld(pv_game), false);
+      // A placement with its score: "8D WORD 30".
+      if (move_get_type(&move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+        string_builder_add_formatted_string(
+            line, " %d", equity_to_int(move_get_score(&move)));
+      }
       play_move(&move, pv_game, NULL);
     }
     ctx->capture->pending_pv = string_builder_dump_and_destroy(line, NULL);
+    ctx->capture->pending_pv_searched = searched;
+    // The spread the line ends with for the mover. A line that stops where
+    // both would only pass ends as six scoreless turns end the game, each
+    // player losing their rack's value.
+    Equity line_scores[2];
+    for (int side = 0; side < 2; side++) {
+      const Player *player = game_get_player(
+          pv_game, side == 0 ? ctx->mover_idx : 1 - ctx->mover_idx);
+      line_scores[side] = player_get_score(player);
+      if (game_get_game_end_reason(pv_game) == GAME_END_REASON_NONE) {
+        line_scores[side] -=
+            rack_get_score(game_get_ld(pv_game), player_get_rack(player));
+      }
+    }
+    ctx->capture->pending_line_spread =
+        equity_to_int(line_scores[0] - line_scores[1]);
     game_destroy(pv_game);
   }
   const int eg_val =
@@ -3041,7 +3158,17 @@ static void peg_capture_row(PegScenarioCapture *capture,
   }
   PegPerScenario *row = &capture->rows[capture->count];
   row->pv = capture->pending_pv;
+  row->pv_searched = capture->pending_pv_searched;
+  row->line_spread = capture->pending_line_spread;
+  row->stop_cgp = capture->pending_stop_cgp;
+  row->stop_spread = capture->pending_stop_spread;
+  row->stop_mover_to_move = capture->pending_stop_mover_to_move;
   capture->pending_pv = NULL;
+  capture->pending_pv_searched = 0;
+  capture->pending_line_spread = 0;
+  capture->pending_stop_cgp = NULL;
+  capture->pending_stop_spread = 0;
+  capture->pending_stop_mover_to_move = false;
   row->scenario_idx = capture->count;
   peg_tiles_to_string(capture->ld, mover_drawn, k_drawn, row->drawn,
                       sizeof(row->drawn));
@@ -3222,6 +3349,8 @@ static void peg_eval_split(PegEvalCtx *ctx, const MachineLetter *mover_drawn,
   if (ctx->capture != NULL) {
     free(ctx->capture->pending_pv);
     ctx->capture->pending_pv = NULL;
+    free(ctx->capture->pending_stop_cgp);
+    ctx->capture->pending_stop_cgp = NULL;
   }
 
   if (ctx->interrupted || n_orderings == 0 || cut_short) {
@@ -3402,6 +3531,7 @@ static void peg_cand_worker_fn(void *arg, int worker_idx) {
     job->out->eval_seconds = 0;
     job->out->spread_unknown = true;
     job->out->cut = false;
+    job->out->exact_spread = job->workers[worker_idx].exact_spread;
     return;
   }
   PegEvalCtx ctx;
@@ -3451,6 +3581,7 @@ static void peg_cand_worker_fn(void *arg, int worker_idx) {
     job->out->eval_seconds = 0;
     job->out->spread_unknown = true;
     job->out->cut = false;
+    job->out->exact_spread = ctx.worker->exact_spread;
     return;
   }
   job->out->win_pct =
@@ -3464,6 +3595,7 @@ static void peg_cand_worker_fn(void *arg, int worker_idx) {
   job->out->eval_seconds = 0; // greedy stage is not per-candidate timed
   job->out->spread_unknown = false;
   job->out->cut = false;
+  job->out->exact_spread = ctx.worker->exact_spread;
   // Live poll: surface this finished candidate into the leaderboard so a
   // poller sees stage 0 fill in as candidates resolve.
   const bool reordered = peg_poll_upsert(job->poll, job->out);
@@ -3684,8 +3816,9 @@ static void peg_checkpoint_prepare(const PegArgs *args) {
       args->include_per_scenario, game_get_player_on_turn_index(args->game),
       args->nested_score_actual, args->nested_pessimistic, args->first_win);
   string_builder_add_formatted_string(
-      key, "|%d,%d,%d", args->first_win_intermediate,
-      args->skip_noncutting_stages, args->final_stage_cutoff);
+      key, "|%d,%d,%d,%d", args->first_win_intermediate,
+      args->skip_noncutting_stages, args->final_stage_cutoff,
+      args->exact_spread);
   string_builder_add_formatted_string(
       key, "|%d,%d,%d,%d", args->early_cutoff, args->opp_rack_known,
       args->limit_tiles_left, args->max_tiles_left);
@@ -4332,6 +4465,7 @@ static void peg_scenario_eval_finish(PegScenarioEval *eval) {
     ranked[i].spread_unknown =
         eval->workers[0].first_win && eval->fidelity_plies > 0;
     ranked[i].cut = false;
+    ranked[i].exact_spread = eval->workers[0].exact_spread;
     if (track_candidate_completion) {
       candidate_completed[i] = true;
     }
@@ -5106,7 +5240,9 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
 
   // Per-worker scratch. One extra slot for the main thread when it helps the
   // pool drain the queue (helper index == num_workers).
-  PegPool *pool = n_threads > 1 ? peg_pool_create(n_threads, 0) : NULL;
+  PegPool *pool = n_threads > 1
+                      ? peg_pool_create(n_threads, 0, args->thread_control)
+                      : NULL;
   if (pool) {
     // Leaf endgames at the deep stages legitimately run for minutes; the
     // no-progress watchdog would false-positive on them (work proceeds, but a
@@ -5142,6 +5278,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
     workers[worker_idx].disable_best_reply_shortcuts =
         args->disable_best_reply_shortcuts;
     workers[worker_idx].first_win = args->first_win;
+    workers[worker_idx].exact_spread = args->exact_spread;
     workers[worker_idx].reply_cache = calloc_or_die(1, sizeof(PegReplyCache));
     // Nested-PEG lookahead config + free-list scratch.
     workers[worker_idx].thread_control = args->thread_control;
@@ -5815,7 +5952,9 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   // Stop the injection monitor before tearing down the workers it observes.
   if (injector_running) {
     atomic_store(&injector.stop, 1);
+    thread_control_park(args->thread_control);
     cpthread_join(injector_thread);
+    thread_control_unpark(args->thread_control);
   }
 
   free(cand_moves);

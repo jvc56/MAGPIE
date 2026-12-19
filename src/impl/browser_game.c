@@ -22,6 +22,7 @@
 #include "../impl/gcg.h"
 #include "../impl/rack_draw.h"
 #include "../str/rack_string.h"
+#include "../str/validated_moves_string.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include <stdbool.h>
@@ -78,23 +79,111 @@ static bool write_snapshot(const GameHistory *game_history, const Game *game,
     }
     string_builder_add_char(result, ']');
   }
+  // Each player's tiles known from phonies they had taken back and have not
+  // played since (player_get_known_rack_from_phonies).
+  string_builder_add_string(result, "],\"known\":[");
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    if (player_idx) {
+      string_builder_add_char(result, ',');
+    }
+    StringBuilder *known = string_builder_create();
+    string_builder_add_rack(
+        known,
+        player_get_known_rack_from_phonies(game_get_player(game, player_idx)),
+        game_get_ld(game), false);
+    string_builder_add_json_string(result, string_builder_peek(known));
+    string_builder_destroy(known);
+  }
   string_builder_add_string(result, "],\"note\":");
   string_builder_add_json_string(
       result, event_index ? game_event_get_note(game_history_get_event(
                                 game_history, event_index - 1))
                           : "");
+  // The phony words the event's play formed, comma-separated: empty for none
+  // and for an event that isn't a play.
+  string_builder_add_string(result, ",\"phonies\":");
+  char *phonies = NULL;
+  if (event_index) {
+    const GameEvent *event =
+        game_history_get_event(game_history, event_index - 1);
+    const ValidatedMoves *vms = game_event_get_vms(event);
+    if (vms && game_event_get_type(event) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+        validated_moves_get_number_of_moves(vms) > 0) {
+      phonies = validated_move_get_phonies_formed(game_get_ld(game), vms, 0);
+    }
+  }
+  string_builder_add_json_string(result, phonies ? phonies : "");
+  free(phonies);
+  // The board's score for the event's play, when the record has another:
+  // the score and the totals are the recorded ones.
+  if (event_index) {
+    const GameEvent *event =
+        game_history_get_event(game_history, event_index - 1);
+    if (game_event_is_misscored(event)) {
+      string_builder_add_formatted_string(
+          result, ",\"boardScore\":%d",
+          equity_to_int(game_event_get_calculated_move_score(event)));
+    }
+  }
   string_builder_add_char(result, '}');
   return true;
 }
 
-static Config *browser_game_config;
-static char *browser_game_lexicon;
+// A game context: the configuration game actions run on, kept while the
+// lexicon stays the same. The wasm exports use one process-wide context,
+// limited to the lexica and racks its page offers; the GUI's engine creates
+// its own, with its own data paths, for every lexicon in the data.
+struct BrowserGameContext {
+  Config *config;
+  char *lexicon;
+  char *data_paths;
+  bool restricted;
+};
+
+static BrowserGameContext browser_game_default_context = {
+    .config = NULL, .lexicon = NULL, .data_paths = NULL, .restricted = true};
+
+static void browser_game_context_reset(BrowserGameContext *context) {
+  config_destroy(context->config);
+  context->config = NULL;
+  free(context->lexicon);
+  context->lexicon = NULL;
+}
 
 void browser_game_cache_destroy(void) {
-  config_destroy(browser_game_config);
-  browser_game_config = NULL;
-  free(browser_game_lexicon);
-  browser_game_lexicon = NULL;
+  browser_game_context_reset(&browser_game_default_context);
+}
+
+BrowserGameContext *browser_game_context_create(const char *data_paths) {
+  BrowserGameContext *context = malloc_or_die(sizeof(BrowserGameContext));
+  context->config = NULL;
+  context->lexicon = NULL;
+  context->data_paths = string_duplicate(data_paths);
+  context->restricted = false;
+  return context;
+}
+
+void browser_game_context_destroy(BrowserGameContext *context) {
+  if (!context) {
+    return;
+  }
+  browser_game_context_reset(context);
+  free(context->data_paths);
+  free(context);
+}
+
+Config *browser_game_context_get_config(const BrowserGameContext *context) {
+  return context->config;
+}
+
+const char *
+browser_game_context_get_lexicon(const BrowserGameContext *context) {
+  return context->lexicon;
+}
+
+static const char *
+browser_game_context_data_paths(const BrowserGameContext *context) {
+  return context->data_paths ? context->data_paths : DEFAULT_DATA_PATHS;
 }
 
 static bool valid_rack(const char *rack) {
@@ -192,8 +281,12 @@ static void write_game_result(const Config *config, Game *live_game,
   const bool ended = end_reason != GAME_END_REASON_NONE &&
                      (end_reason != GAME_END_REASON_STANDARD ||
                       final_points_recorded || !any_tile_placement);
-  string_builder_add_formatted_string(result, "],\"ended\":%s,\"positions\":[",
-                                      ended ? "true" : "false");
+  // The last play went out, its rack points not yet recorded: the game is
+  // over unless the play is challenged off.
+  const bool played_out = end_reason == GAME_END_REASON_STANDARD && !ended;
+  string_builder_add_formatted_string(
+      result, "],\"ended\":%s,\"playedOut\":%s,\"positions\":[",
+      ended ? "true" : "false", played_out ? "true" : "false");
   SnapshotWriter writer = {.result = result, .live_game = live_game};
   game_replay_history(game_history, game, write_snapshot, &writer, error_stack);
   string_builder_add_string(result, "]}");
@@ -345,6 +438,12 @@ static Game *live_challenge(Config *config, const char *cgp, int on_turn,
     play_move(&pass, live, NULL);
     char *warning = config_commit_move(config, "pass", NULL, errors);
     free(warning);
+    // The turn lost to the challenge is a pass, marked as Macondo marks it
+    // in a GCG.
+    if (error_stack_is_empty(errors)) {
+      game_history_set_note_for_most_recent_event(
+          config_get_game_history(config), "#unsuccessful-challenge");
+    }
   }
   if (phony) {
     game_destroy(live);
@@ -360,12 +459,37 @@ static Game *live_challenge(Config *config, const char *cgp, int on_turn,
 }
 
 // Each edit is transactional: adopt only after validation/confirmation.
-char *browser_game_action(const char *text, const char *lexicon,
-                          const int event_index, const char *rack,
-                          const char *move, const char *note,
-                          const BrowserGameAction action,
-                          const char *current_cgp, const unsigned int seed,
-                          const int current_player, const int challenge_rule) {
+// The challenge command, with `points` as its bonus when given: at most
+// four digits. NULL, with an error pushed, for anything else.
+static char *challenge_command(const char *points, ErrorStack *error_stack) {
+  const size_t length = strlen(points);
+  bool digits = length <= 4;
+  for (size_t char_idx = 0; char_idx < length && digits; char_idx++) {
+    digits = points[char_idx] >= '0' && points[char_idx] <= '9';
+  }
+  if (!digits) {
+    error_stack_push(
+        error_stack,
+        ERROR_STATUS_CGP_PARSE_MALFORMED_CGP_OPCODE_CHALLENGE_BONUS,
+        string_duplicate("The challenge bonus must be a number of points."));
+    return NULL;
+  }
+  return length > 0 ? get_formatted_string("challenge %s", points)
+                    : string_duplicate("challenge");
+}
+
+char *browser_game_context_action(
+    BrowserGameContext *context, const char *text, const char *lexicon,
+    const int event_index, const char *rack, const char *move, const char *note,
+    const BrowserGameAction requested_action, const char *current_cgp,
+    const unsigned int seed, const int current_player,
+    const int challenge_rule) {
+  // A live move whose phony stays on plays as any live move, but for the
+  // phony's challenge.
+  const bool phony_stays =
+      requested_action == BROWSER_GAME_LIVE_MOVE_UNCHALLENGED;
+  const BrowserGameAction action =
+      phony_stays ? BROWSER_GAME_LIVE_MOVE : requested_action;
   int event_count = 0;
   for (const char *cursor = text; *cursor; cursor++) {
     if (*cursor == '>' && (cursor == text || cursor[-1] == '\n')) {
@@ -373,36 +497,48 @@ char *browser_game_action(const char *text, const char *lexicon,
     }
   }
   if (strlen(text) > 1024UL * 1024 || event_count > 1000 ||
-      action < BROWSER_GAME_IMPORT || action > BROWSER_GAME_LIVE_CHALLENGE ||
+      requested_action < BROWSER_GAME_IMPORT ||
+      requested_action > BROWSER_GAME_LIVE_MOVE_UNCHALLENGED ||
       (action == BROWSER_GAME_LIVE_CHALLENGE &&
        (current_player < 0 || current_player > 1)) ||
       challenge_rule < BROWSER_CHALLENGE_VOID ||
       challenge_rule > BROWSER_CHALLENGE_TEN_PER_WORD ||
-      !(strings_equal(lexicon, "CSW24") || strings_equal(lexicon, "NWL23") ||
-        strings_equal(lexicon, "FRA24")) ||
+      (context->restricted &&
+       !(strings_equal(lexicon, "CSW24") || strings_equal(lexicon, "NWL23") ||
+         strings_equal(lexicon, "FRA24"))) ||
+      !*lexicon ||
       ((action == BROWSER_GAME_COMMIT || action == BROWSER_GAME_LIVE_MOVE) &&
-       !valid_rack(rack))) {
+       (context->restricted ? !valid_rack(rack)
+                            : strlen(rack) > 16UL * RACK_SIZE))) {
     return string_duplicate("{\"error\":\"Invalid game action or import "
                             "exceeds its size limit.\"}");
   }
   ErrorStack *error_stack = error_stack_create();
-  const ConfigArgs args = {.data_paths = DEFAULT_DATA_PATHS,
+  const ConfigArgs args = {.data_paths =
+                               browser_game_context_data_paths(context),
                            .settings_filename = NULL,
                            .use_wmp = false};
-  if (browser_game_config && !strings_equal(browser_game_lexicon, lexicon)) {
-    browser_game_cache_destroy();
+  if (context->config && !strings_equal(context->lexicon, lexicon)) {
+    browser_game_context_reset(context);
   }
-  const bool first_use = browser_game_config == NULL;
+  const bool first_use = context->config == NULL;
   if (first_use) {
-    browser_game_config = config_create(&args, error_stack);
-    browser_game_lexicon = string_duplicate(lexicon);
+    context->config = config_create(&args, error_stack);
+    context->lexicon = string_duplicate(lexicon);
   }
-  Config *config = browser_game_config;
+  Config *config = context->config;
   StringBuilder *result = string_builder_create();
   StringBuilder *warnings = string_builder_create();
   Game *live_game = NULL;
   if (first_use && error_stack_is_empty(error_stack)) {
-    char *command = get_formatted_string("set -lex %s", lexicon);
+    // The GUI's contexts rank moves with the same tables as the command line
+    // (the pre-endgame adjustments and inference temperatures; PAT is on by
+    // default); the wasm page's context keeps its old settings.
+    char *command =
+        context->restricted
+            ? get_formatted_string("set -lex %s", lexicon)
+            : get_formatted_string("set -lex %s -pegadjust auto -inftemps auto",
+                                   lexicon);
     char *output = NULL;
     run_str_api_command(config, error_stack, command, &output);
     free(output);
@@ -470,7 +606,7 @@ char *browser_game_action(const char *text, const char *lexicon,
                                    true, error_stack);
         if (error_stack_is_empty(error_stack)) {
           live_phony = validated_moves_is_phony(moves, 0);
-          if (live_phony && action == BROWSER_GAME_LIVE_MOVE) {
+          if (live_phony && action == BROWSER_GAME_LIVE_MOVE && !phony_stays) {
             Move pass;
             move_set_as_pass(&pass);
             play_move(&pass, live_game, NULL);
@@ -501,8 +637,10 @@ char *browser_game_action(const char *text, const char *lexicon,
         }
         free(trimmed_move);
       }
-      if (!*current_cgp) {
-        command = get_formatted_string("rack %s", *rack ? rack : "-");
+      // With no rack given, the player keeps the rack the record holds,
+      // and a move typed for an unknown rack draws its tiles.
+      if (!*current_cgp && *rack) {
+        command = get_formatted_string("rack %s", rack);
         run_game_command(config, error_stack, command, NULL);
         free(command);
       }
@@ -551,17 +689,23 @@ char *browser_game_action(const char *text, const char *lexicon,
         string_builder_add_string(warnings, warning);
         free(warning);
       }
-      if (action == BROWSER_GAME_LIVE_MOVE && live_phony) {
+      if (action == BROWSER_GAME_LIVE_MOVE && live_phony && !phony_stays) {
         run_game_command(config, error_stack, "challenge", NULL);
       }
-      if (action == BROWSER_GAME_LIVE_MOVE && !live_phony &&
+      if (action == BROWSER_GAME_LIVE_MOVE && (!live_phony || phony_stays) &&
           error_stack_is_empty(error_stack) &&
           game_history_get_waiting_for_final_pass_or_challenge(
               config_get_game_history(config))) {
         run_game_command(config, error_stack, "commit pass", NULL);
       }
     } else if (action == BROWSER_GAME_CHALLENGE) {
-      run_game_command(config, error_stack, "challenge", warnings);
+      // The move field carries the bonus points, when given: a valid play
+      // challenged earns them instead of the configured bonus.
+      char *challenge = challenge_command(move, error_stack);
+      if (challenge) {
+        run_game_command(config, error_stack, challenge, warnings);
+        free(challenge);
+      }
     } else if (action == BROWSER_GAME_LIVE_CHALLENGE &&
                error_stack_is_empty(error_stack)) {
       live_game = live_challenge(config, current_cgp, current_player,
@@ -639,10 +783,21 @@ char *browser_game_action(const char *text, const char *lexicon,
   string_builder_destroy(warnings);
   game_destroy(live_game);
   if (failed && first_use) {
-    browser_game_cache_destroy();
+    browser_game_context_reset(context);
   }
   error_stack_destroy(error_stack);
   return json;
+}
+
+char *browser_game_action(const char *text, const char *lexicon,
+                          const int event_index, const char *rack,
+                          const char *move, const char *note,
+                          const BrowserGameAction action,
+                          const char *current_cgp, const unsigned int seed,
+                          const int current_player, const int challenge_rule) {
+  return browser_game_context_action(
+      &browser_game_default_context, text, lexicon, event_index, rack, move,
+      note, action, current_cgp, seed, current_player, challenge_rule);
 }
 
 char *browser_game_import_gcg(const char *text, const char *lexicon) {

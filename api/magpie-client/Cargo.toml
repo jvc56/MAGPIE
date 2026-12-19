@@ -1,0 +1,44 @@
+[package]
+name = "magpie-client"
+description = "The typed, async engine API MAGPIE's GUI uses (the contract, MAGPIE_GUI_PLAN.md §5)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["native"]
+# The desktop backend: the C engine in a child process of the app (D24).
+native = ["dep:magpie-sys"]
+# The web backend: the C engine, built with Emscripten, in a Web Worker
+# (api/web-worker/engine-worker.js, §7.2).
+web = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
+# A canned engine for UI work: no C build, no engine process. It takes the
+# place of any other backend. Build with default-features = false to leave
+# the C engine out entirely.
+mock = []
+
+[dependencies]
+magpie-types = { path = "../magpie-types" }
+serde_json.workspace = true
+futures.workspace = true
+async-channel.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+magpie-sys = { path = "../magpie-sys", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "0.2", optional = true }
+js-sys = { version = "0.3", optional = true }
+web-sys = { version = "0.3", optional = true, features = [
+    "Document",
+    "ErrorEvent",
+    "Event",
+    "MessageEvent",
+    "Navigator",
+    "Url",
+    "Window",
+    "Worker",
+    "WorkerOptions",
+    "WorkerType",
+] }

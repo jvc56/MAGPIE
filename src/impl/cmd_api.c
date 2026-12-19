@@ -2,6 +2,7 @@
 
 #include "../compat/cpthread.h"
 #include "../compat/cpthread_defs.h"
+#include "../compat/memory_info.h"
 #include "../def/players_data_defs.h"
 #include "../def/thread_control_defs.h"
 #include "../ent/kwg.h"
@@ -11,6 +12,7 @@
 #include "../ent/wmp.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
+#include "cmd_api_internal.h"
 #include "cmd_api_wmp.h"
 #include "config.h"
 #include "exec.h"
@@ -142,6 +144,8 @@ static void *async_command_worker(void *arg) {
   Magpie *mp = arg;
   const bool command_ran =
       config_run_str_api_command(mp->config, mp->error, &mp->output);
+  // Counted as it was created (see run_async_with_output_format).
+  thread_control_worker_leave(config_get_thread_control(mp->config));
   if (!mp->output) {
     mp->output = empty_string();
   }
@@ -175,7 +179,14 @@ static cmd_exit_code run_async_with_output_format(Magpie *mp,
     mp->last_exit_code = MAGPIE_DID_NOT_RUN;
     return mp->last_exit_code;
   }
-  cpthread_create(&mp->async_thread, async_command_worker, mp);
+  // The command's thread is one of the threads a pause waits for.
+  thread_control_worker_enter(config_get_thread_control(mp->config));
+  if (CMD_API_ASYNC_STACK_BYTES > 0) {
+    cpthread_create_with_stack(&mp->async_thread, async_command_worker, mp,
+                               CMD_API_ASYNC_STACK_BYTES);
+  } else {
+    cpthread_create(&mp->async_thread, async_command_worker, mp);
+  }
   mp->async_thread_joinable = true;
   return MAGPIE_SUCCESS;
 }
@@ -241,17 +252,40 @@ void magpie_stop_current_command(Magpie *mp) {
 
 // The command name is immutable until this command has been joined.
 // cppcheck-suppress constParameterPointer
+// The commands whose workers stop at thread_control_search_checkpoint.
+static bool command_is_pausable(const char *command) {
+  static const char *const pausable_commands[] = {
+      "peg",      "endgame",   "simulate",   "rsimulate",
+      "snoprune", "gsimulate", "rgsimulate", "infer",
+  };
+  for (size_t command_idx = 0;
+       command_idx < sizeof(pausable_commands) / sizeof(pausable_commands[0]);
+       command_idx++) {
+    if (strings_equal(command, pausable_commands[command_idx])) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool magpie_set_search_paused(Magpie *mp, bool paused) {
   if (!mp || !mp->config) {
     return false;
   }
   const char *command = config_get_current_exec_name(mp->config);
-  if (!command ||
-      (!strings_equal(command, "peg") && !strings_equal(command, "endgame"))) {
+  if (!command || !command_is_pausable(command)) {
     return false;
   }
   return thread_control_set_paused(config_get_thread_control(mp->config),
                                    paused);
+}
+
+bool magpie_search_pause_is_complete(const Magpie *mp) {
+  if (!mp || !mp->config) {
+    return false;
+  }
+  return thread_control_pause_is_complete(
+      config_get_thread_control(mp->config));
 }
 
 magpie_thread_status magpie_get_thread_status(const Magpie *mp) {
@@ -263,6 +297,8 @@ magpie_thread_status magpie_get_thread_status(const Magpie *mp) {
 }
 
 void magpie_free_string(char *str) { free(str); }
+
+Config *cmd_api_get_config(const Magpie *mp) { return mp->config; }
 
 // Do not mutate the shared error stack while an async command owns it.
 static bool prepare_word_map_operation(Magpie *mp) {

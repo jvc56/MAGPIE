@@ -1,0 +1,378 @@
+use crate::components::{
+    analysis::EnginePanel,
+    board::Board,
+    dialogs::Dialogs,
+    history::HistoryPanel,
+    rack::RackPanel,
+    side::{ScoresPanel, UnseenStrip},
+    toolbar::TopBar,
+    StatusBar,
+};
+use crate::layout::{Layout, PanelId, Slot};
+use crate::notes::NoteBox;
+use crate::state::{AppState, Tab};
+use dioxus::prelude::*;
+
+const MAIN_CSS: Asset = asset!("/assets/main.css");
+/// The tiles' letters and values: Inter Extra Bold and Semi Bold, cut down
+/// to the Latin letters and digits (assets/fonts/Inter-LICENSE.txt), so a
+/// tile looks the same on every system.
+const TILE_FONT: Asset = asset!("/assets/fonts/inter-tiles-800.woff2");
+const VALUE_FONT: Asset = asset!("/assets/fonts/inter-values-600.woff2");
+/// The panels' tab names: Inter Semi Bold, cut down to the Latin letters,
+/// whose i no system font at that size can mistake for an I.
+const LABEL_FONT: Asset = asset!("/assets/fonts/inter-labels-600.woff2");
+
+/// The Quackle-style layout (D58): the menus and analysis buttons in one
+/// row, and under them the panels, in columns the user arranges
+/// (layout.rs). Narrow screens stack the panels (CSS).
+#[component]
+pub fn App() -> Element {
+    let state = use_context_provider(AppState::new);
+    use_hook(crate::platform::tune_webview);
+    // The tabs the last run left, before anything saves them again.
+    use_hook(move || state.restore_tabs());
+    use_hook(move || state.connect());
+    use_hook(move || state.load_saved_analysis());
+    use_hook(move || crate::entry::run_tile_drag(state));
+    use_hook(move || crate::layout::run_dock(state));
+    use_hook(move || crate::shortcuts::run_shortcuts(state));
+    // The shortcuts' keys, again whenever the settings change them.
+    use_effect(move || crate::shortcuts::send_keymap(&state.settings.read().keymap()));
+    use_hook(move || crate::lifecycle::run(state));
+    crate::lifecycle::keep_awake(state);
+    // Settings and the game on screen are saved whenever they change (D45),
+    // so a closed window or a discarded tab loses nothing (D28).
+    use_effect(move || crate::persist::save_settings(&state.settings.read()));
+    // Annotation mode on or off as its switch says, from the start too.
+    use_effect(move || state.sync_annotation());
+    use_effect(move || {
+        let cursor = *state.cursor.read();
+        // The session as it is, a finished one too: a game lost on time
+        // keeps its clocks and result (restore_or_new_game).
+        let play = *state.play.read();
+        let scratch = state.scratch.read().clone();
+        let start_owners = state.start_owners.read().clone();
+        let saved_path = state.saved_path.read().clone();
+        if let Some(record) = state.record.read().as_ref() {
+            crate::persist::save_autosave(record, cursor, play, scratch, start_owners, saved_path);
+        }
+    });
+    // The game tabs, kept for the next run (T5).
+    use_effect(move || crate::persist::save_tabs(&state.stored_tabs()));
+    use_effect(move || {
+        let theme = state.settings.read().theme.attribute();
+        document::eval(&format!(
+            "document.documentElement.dataset.theme = {theme:?};"
+        ));
+    });
+    // Colors of your own (appearance.rs), over the theme's: a style element
+    // of their own, its text replaced as they change.
+    use_effect(move || {
+        let style = crate::appearance::custom_style(&state.settings.read().colors);
+        document::eval(&format!(
+            "let sheet = document.getElementById('custom-colors');
+             if (!sheet) {{
+               sheet = document.createElement('style');
+               sheet.id = 'custom-colors';
+               document.head.append(sheet);
+             }}
+             sheet.textContent = {style:?};"
+        ));
+    });
+    // The players, and `*` while the game has changes not saved.
+    let title = state.window_title();
+    // The window's own title bar too, which on Wayland doesn't follow the
+    // page's title (platform/desktop.rs).
+    let mut shown_title = use_signal(String::new);
+    if *shown_title.peek() != title {
+        shown_title.set(title.clone());
+    }
+    use_effect(move || crate::platform::set_window_title(&shown_title.read()));
+    let settings = state.settings.read().clone();
+    let tile_style = settings.tile_style.attribute();
+    let column_gap = settings.column_spacing;
+    let report_width = settings.report_width;
+    // How blanks on the board look, and the tiles' sizes (Settings ▸
+    // Appearance).
+    let blanks = if settings.blank_lowercase {
+        "lower"
+    } else {
+        "upper"
+    };
+    let blank_mark = settings.blank_mark.attribute();
+    // Letter scores on the tiles, or none (Settings ▸ Appearance).
+    let tile_values = if settings.tile_values {
+        ""
+    } else {
+        "no-tile-values"
+    };
+    // A Summary tab shown covers the panels (components/summary.rs).
+    let summary_class = if crate::components::summary::shown_run(&state).is_some() {
+        "summary-shown"
+    } else {
+        ""
+    };
+    let tile_scale = f64::from(settings.tile_text_size.clamp(50, 200)) / 100.0;
+    let blank_mark_scale = f64::from(settings.blank_mark_width.clamp(25, 800)) / 100.0;
+    // Below 100% the rack shrinks within its room; above, the largest its
+    // tiles may be grows, and the panel with them.
+    let rack_scale = f64::from(settings.rack_size.clamp(30, 100)) / 100.0;
+    let rack_grow = f64::from(settings.rack_size.clamp(100, 200)) / 100.0;
+    let zen = settings.zen;
+    rsx! {
+        document::Title { "{title}" }
+        document::Meta { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" }
+        document::Stylesheet { href: MAIN_CSS }
+        Fonts {}
+        div {
+            class: "app tiles-{tile_style} blanks-{blanks} blank-mark-{blank_mark} {tile_values} {summary_class}",
+            style: "--column-gap: {column_gap}px; --report-width: {report_width}px; --tile-text-scale: {tile_scale}; --rack-scale: {rack_scale}; --rack-grow: {rack_grow}; --blank-mark-scale: {blank_mark_scale};",
+            // Zen mode (components/zen.rs) in place of the menus and panels.
+            if zen {
+                crate::components::zen::ZenView {}
+            } else {
+                TopBar {}
+                crate::update::UpdateBanner {}
+                Dock {}
+                crate::components::summary::SummaryView {}
+                StatusBar {}
+            }
+            crate::toasts::Toasts {}
+            Dialogs {}
+        }
+    }
+}
+
+/// The tiles' and labels' fonts. A component of its own, with no props,
+/// so the app's renders (each settings change) leave its style alone:
+/// Dioxus can't change a Style's props, and warns on each try.
+#[component]
+fn Fonts() -> Element {
+    rsx! {
+        document::Style {
+            "@font-face {{ font-family: 'MAGPIE Tiles'; src: url('{TILE_FONT}') format('woff2'); font-weight: 800; font-display: block; }}
+            @font-face {{ font-family: 'MAGPIE Values'; src: url('{VALUE_FONT}') format('woff2'); font-weight: 600; font-display: block; }}
+            @font-face {{ font-family: 'MAGPIE Labels'; src: url('{LABEL_FONT}') format('woff2'); font-weight: 600; font-display: block; }}"
+        }
+    }
+}
+
+/// The panels in their columns, with a divider between each two columns
+/// and each two panels to resize them by (assets/dock.js). A column the
+/// window has no room for folds into a rail of its panels' names, which
+/// slide it out over the board (assets/dock.js sets `data-folded`).
+#[component]
+fn Dock() -> Element {
+    let state = use_context::<AppState>();
+    let layout = state.settings.read().layout.clone().sanitized();
+    // While the layout follows the window in one of the default's shapes,
+    // assets/dock.js may change it to another; the Engine's columns need
+    // this much width.
+    let arrangement = if layout.fit {
+        layout.arrangement().map_or("", |each| each.key())
+    } else {
+        ""
+    };
+    let engine_want = crate::layout::engine_need(&state.settings.read());
+    // Settings ▸ Appearance ▸ Hide the unseen tiles takes their panel out,
+    // and a column that holds nothing else, with the divider beside it.
+    // They stay in the layout, hidden, so the dividers keep their places.
+    let hide_unseen = state.settings.read().hide_unseen;
+    let slot_hidden =
+        move |slot: &Slot| hide_unseen && slot.panels.iter().all(|panel| *panel == PanelId::Unseen);
+    let column_hidden = |column_idx: usize| {
+        layout
+            .columns
+            .get(column_idx)
+            .is_some_and(|column| column.slots.iter().all(slot_hidden))
+    };
+    // A divider goes with the panel after it, or, for the first panel, the
+    // one before it.
+    let split_hidden = |hidden: &dyn Fn(usize) -> bool, after_idx: usize| {
+        hidden(after_idx) || (after_idx == 1 && hidden(0))
+    };
+    rsx! {
+        main { class: "dock", "data-fit": layout.fit, "data-arrangement": arrangement, "data-engine-want": engine_want,
+            for (column_idx, column) in layout.columns.iter().enumerate() {
+                Fragment { key: "column-{column_idx}",
+                    if column_idx > 0 {
+                        div {
+                            class: if split_hidden(&column_hidden, column_idx) { "splitter splitter-columns panel-hidden" } else { "splitter splitter-columns" },
+                            role: "separator",
+                            "aria-orientation": "vertical",
+                            "data-split": "columns",
+                            "data-index": "{column_idx - 1}",
+                        }
+                    }
+                    div {
+                        class: if column_hidden(column_idx) { "dock-column panel-hidden" } else { "dock-column" },
+                        style: "flex: {column.size} {column.size} 0px;",
+                        "data-key": column.slots.first().map(|slot| slot.lead().key()).unwrap_or_default(),
+                        // Its panels, which tell assets/dock.js what the column is for.
+                        "data-holds": column.slots.iter().flat_map(|slot| slot.panels.iter()).map(|panel| panel.key()).collect::<Vec<_>>().join(" "),
+                        // The least width the column keeps (assets/dock.js).
+                        "data-min": column.slots.iter().flat_map(|slot| slot.panels.iter()).map(|panel| panel.min_width()).max().unwrap_or_default(),
+                        DockRail { panels: column.slots.iter().filter(|slot| !slot_hidden(slot)).flat_map(|slot| slot.panels.clone()).collect::<Vec<_>>() }
+                        button {
+                            class: "dock-fold",
+                            title: "Fold this column into a rail again",
+                            "Fold"
+                        }
+                        div { class: "dock-stack",
+                            for (slot_idx, (slot, flex)) in column.slots.iter().zip(Layout::slot_flex(column)).enumerate() {
+                                Fragment { key: "{slot.lead().key()}",
+                                    if slot_idx > 0 {
+                                        div {
+                                            class: if split_hidden(&|at: usize| column.slots.get(at).is_some_and(slot_hidden), slot_idx) { "splitter splitter-rows panel-hidden" } else { "splitter splitter-rows" },
+                                            role: "separator",
+                                            "aria-orientation": "horizontal",
+                                            "data-split": "slots",
+                                            "data-column": "{column_idx}",
+                                            "data-index": "{slot_idx - 1}",
+                                        }
+                                    }
+                                    DockPanel { slot: slot.clone(), flex, hidden: slot_hidden(slot) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A folded column's rail: its panels' names, each sliding the column out
+/// (assets/dock.js) and showing that tab, then Keep open, which unfolds it.
+#[component]
+fn DockRail(panels: Vec<PanelId>) -> Element {
+    let state = use_context::<AppState>();
+    rsx! {
+        div { class: "dock-rail",
+            for panel in panels {
+                button {
+                    key: "{panel.key()}",
+                    class: "rail-item",
+                    "data-panel": panel.key(),
+                    title: "Show {panel.title()}",
+                    onclick: move |_| {
+                        if let Some(tab) = panel.tab() {
+                            state.select_tab(tab);
+                        }
+                    },
+                    span { class: "rail-label", "{panel.title()}" }
+                }
+            }
+            button {
+                class: "rail-item rail-pin",
+                title: "Keep this column open, making the board smaller",
+                span { class: "rail-label", "Keep open" }
+            }
+        }
+    }
+}
+
+#[component]
+fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Element {
+    let state = use_context::<AppState>();
+    let order = *state.tab_order.read();
+    let shown = slot.shown(&order);
+    let tabs = slot.is_tabs();
+    let lead = slot.lead();
+    // The panel shown: the tab shown in a box of tabs.
+    let panel = match shown {
+        Some(Tab::History) => PanelId::History,
+        Some(Tab::Engine) => PanelId::Engine,
+        None => lead,
+    };
+    // The panel's own text size (Settings, or Ctrl+= and Ctrl+− in it),
+    // always written out: an empty style leaves the last tab's zoom behind.
+    // The score boxes size their text to their room, so theirs scales that.
+    let body_style = match panel {
+        PanelId::History | PanelId::Engine | PanelId::Notes => {
+            format!("zoom: {}%;", state.settings.read().panel_text_size(panel))
+        }
+        PanelId::Scores => format!(
+            "--scores-text-scale: {};",
+            f64::from(state.settings.read().scores_text_size) / 100.0
+        ),
+        _ => String::new(),
+    };
+    let mut text_panel = state.text_panel;
+    let mut mark_text_panel = move || {
+        if *text_panel.peek() != panel {
+            text_panel.set(panel);
+        }
+    };
+    // A panel given a share of the column, rather than its content's
+    // height, may scale its content to the room (the score boxes do).
+    let shared = if flex.ends_with(" 0px") {
+        " shared"
+    } else {
+        ""
+    };
+    let kind = if tabs { "tabs" } else { lead.key() };
+    let hidden_class = if hidden { " panel-hidden" } else { "" };
+    // A box of one tab needs no tab to pick: it has a grip, as the other
+    // panels do.
+    let header = tabs && slot.panels.len() > 1;
+    let solo = if tabs && !header { " solo" } else { "" };
+    let label = slot
+        .panels
+        .iter()
+        .map(|panel| panel.title())
+        .collect::<Vec<_>>()
+        .join(", ");
+    rsx! {
+        section {
+            class: "dock-panel panel-{kind}{shared}{solo}{hidden_class}",
+            style: "flex: {flex};",
+            "data-panel": lead.key(),
+            "aria-label": "{label}",
+            // The panel Ctrl+=, Ctrl+− and Ctrl+0 size.
+            onpointerdown: move |_| mark_text_panel(),
+            onfocusin: move |_| mark_text_panel(),
+            // Panels have no titles: the grip carries one, in its corner, or
+            // beside the tabs. A tab is dragged by its name, out of its box
+            // or into another's.
+            if header {
+                div { class: "panel-header",
+                    span { class: "grip", title: "Drag to move this panel", "aria-hidden": "true", "⠿" }
+                    div { class: "tabs", role: "tablist",
+                        for panel in slot.panels.clone() {
+                            if let Some(id) = panel.tab() {
+                                button {
+                                    key: "{panel.key()}",
+                                    role: "tab",
+                                    class: if shown == Some(id) { "tab active" } else { "tab" },
+                                    "data-tab": panel.key(),
+                                    "aria-selected": shown == Some(id),
+                                    title: "Drag to move this tab",
+                                    onclick: move |_| state.select_tab(id),
+                                    "{panel.title()}"
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                span { class: "grip corner-grip", title: "Drag to move this panel", "aria-hidden": "true", "⠿" }
+            }
+            div { class: "dock-body", style: "{body_style}",
+                match (shown, lead) {
+                    (Some(Tab::History), _) => rsx! { HistoryPanel {} },
+                    (Some(Tab::Engine), _) => rsx! { EnginePanel {} },
+                    (None, PanelId::Board) => rsx! {
+                        div { class: "board-area", Board {} }
+                    },
+                    (None, PanelId::Rack) => rsx! { RackPanel {} },
+                    (None, PanelId::Unseen) if hidden => rsx! {},
+                    (None, PanelId::Unseen) => rsx! { UnseenStrip {} },
+                    (None, PanelId::Notes) => rsx! { NoteBox {} },
+                    (None, _) => rsx! { ScoresPanel {} },
+                }
+            }
+        }
+    }
+}

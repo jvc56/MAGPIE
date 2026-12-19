@@ -11,6 +11,9 @@ magpie*
 !tui/assets/magpie.ttf
 !examples/magpie.py
 !windows/magpie.iss
+!windows/magpiedx.*
+!api/magpie-*/
+!api/magpie-*/**
 dev/*.txt
 perf*
 .env
@@ -49,3 +52,13 @@ tags
 PR_DESCRIPTION.md
 PR_TITLE.txt
 SPEEDUP_NOTES.md
+
+# The GUI (gui/docker/run.sh caches, Cargo build output)
+.gui-docker-cache/
+gui/target/
+gui/target-docker/
+api/target/
+# The GUI's web build products: the engine worker (make -f Makefile-wasm
+# magpie_gui_worker) and the packaged data (gui/scripts/package_web_data.py).
+gui/public/engine/
+gui/public/data/

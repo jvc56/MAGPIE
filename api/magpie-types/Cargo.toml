@@ -1,0 +1,11 @@
+[package]
+name = "magpie-types"
+description = "Data types and engine protocol messages shared by MAGPIE's GUI and engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

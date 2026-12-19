@@ -29,6 +29,7 @@
 struct PegPoolBatch {
   atomic_int pending; // remaining items in this batch
   int total;          // items submitted
+  int queued;         // items still in a queue (under the pool's q_mutex)
   cpthread_mutex_t mutex;
   cpthread_cond_t cv; // signaled when pending hits 0
 };
@@ -83,11 +84,13 @@ struct PegPool {
   // No-progress watchdog budget (seconds); 0 disables. Seeded from
   // PEG_POOL_STUCK_TIMEOUT_S at create; override via the setter.
   int stuck_timeout_s;
+  ThreadControl *thread_control;
 };
 
 static void pp_batch_init(PegPoolBatch *batch, int n) {
   atomic_init(&batch->pending, n);
   batch->total = n;
+  batch->queued = n;
   cpthread_mutex_init(&batch->mutex);
   cpthread_cond_init(&batch->cv);
 }
@@ -118,11 +121,38 @@ static void pp_queue_push(PegPoolQueue *queue, PegPoolItem item) {
   queue->count++;
 }
 
-static PegPoolItem pp_queue_pop(PegPoolQueue *queue) {
-  const PegPoolItem item = queue->items[queue->head];
+// Takes the item `offset` from the queue's head (0 for the head itself),
+// moving those before it up one, and counts it out of its batch's queued
+// items. Caller holds the pool's q_mutex.
+static PegPoolItem pp_queue_take(PegPoolQueue *queue, int offset) {
+  const PegPoolItem item = queue->items[(queue->head + offset) % queue->cap];
+  for (int queue_idx = offset; queue_idx > 0; queue_idx--) {
+    queue->items[(queue->head + queue_idx) % queue->cap] =
+        queue->items[(queue->head + queue_idx - 1) % queue->cap];
+  }
   queue->head = (queue->head + 1) % queue->cap;
   queue->count--;
+  if (item.batch) {
+    item.batch->queued--;
+  }
   return item;
+}
+
+static PegPoolItem pp_queue_pop(PegPoolQueue *queue) {
+  return pp_queue_take(queue, 0);
+}
+
+// Takes `batch`'s first queued item from `queue`, if it has one there.
+// Caller holds the pool's q_mutex.
+static bool pp_queue_take_of(PegPoolQueue *queue, const PegPoolBatch *batch,
+                             PegPoolItem *out) {
+  for (int offset = 0; offset < queue->count; offset++) {
+    if (queue->items[(queue->head + offset) % queue->cap].batch == batch) {
+      *out = pp_queue_take(queue, offset);
+      return true;
+    }
+  }
+  return false;
 }
 
 // The next item any thread between jobs may run, of those queued. Caller holds
@@ -158,6 +188,19 @@ static bool pp_try_pop(PegPool *pool, PegPoolItem *out) {
 // Pop the next re-entrant-safe item. Used by a waiter that is itself executing
 // a job: it may only help with re-entrant items, never start an outer job that
 // would clobber the in-progress one.
+// Pops one of `batch`'s own queued items, if any are left: its items queue
+// together, near the head, so the search is short, and none is made once
+// they have all been taken.
+static bool pp_try_pop_own(PegPool *pool, const PegPoolBatch *batch,
+                           PegPoolItem *out) {
+  cpthread_mutex_lock(&pool->q_mutex);
+  const bool popped =
+      batch->queued > 0 && (pp_queue_take_of(&pool->outer, batch, out) ||
+                            pp_queue_take_of(&pool->reentrant, batch, out));
+  cpthread_mutex_unlock(&pool->q_mutex);
+  return popped;
+}
+
 static bool pp_try_pop_reentrant(PegPool *pool, PegPoolItem *out) {
   cpthread_mutex_lock(&pool->q_mutex);
   const bool popped = pool->reentrant.count > 0;
@@ -175,9 +218,11 @@ static bool pp_pop_or_shutdown(PegPool *pool, PegPoolItem *out) {
   if (!pp_any_queued_locked(pool) && !pool->shutdown) {
     // Count this worker as idle for exactly the span it blocks on the queue.
     atomic_fetch_add(&pool->idle_workers, 1);
+    thread_control_park(pool->thread_control);
     while (!pp_any_queued_locked(pool) && !pool->shutdown) {
       cpthread_cond_wait(&pool->q_cv_nonempty, &pool->q_mutex);
     }
+    thread_control_unpark(pool->thread_control);
     atomic_fetch_sub(&pool->idle_workers, 1);
   }
   const bool popped = pp_any_queued_locked(pool);
@@ -227,6 +272,7 @@ static void *pp_worker_main(void *arg) {
     }
     pp_run_item(&item, ctx->worker_idx);
   }
+  thread_control_worker_leave(ctx->pool->thread_control);
   return NULL;
 }
 
@@ -251,8 +297,13 @@ static void pp_push_batch(PegPool *pool, PegPoolBatch *batch, PegPoolFn fn,
 // `helper_worker_idx` is the thread index used for cache keying when the helper
 // runs items; pass the calling worker's idx if you're inside a worker, else any
 // idx outside [thread_index_offset, thread_index_offset + num_workers).
+//
+// `own_only` helps with the batch's own items alone, and otherwise sleeps
+// until they finish: a waiter that has to act as soon as its batch is done
+// (peg_pool_wait) must not be in the middle of someone else's long item then.
 static void pp_wait_batch(PegPool *pool, PegPoolBatch *batch,
-                          int helper_worker_idx, bool reentrant) {
+                          int helper_worker_idx, bool reentrant,
+                          bool own_only) {
   // Help-while-waiting. Exit MUST go through the locked batch.mutex
   // check — otherwise we could observe pending == 0 via atomic_load
   // while a decrementer (with prev == 1) is still mid-broadcast, and
@@ -281,18 +332,35 @@ static void pp_wait_batch(PegPool *pool, PegPoolBatch *batch,
   int last_logged_pending = -1;
   int stuck_iterations = 0;
   while (true) {
+    // Done: no more help with the queue, which can hold far more work than
+    // the batch had (every candidate of a stage, queued at once).
+    if (atomic_load(&batch->pending) == 0) {
+      cpthread_mutex_lock(&batch->mutex);
+      const bool done = atomic_load(&batch->pending) == 0;
+      cpthread_mutex_unlock(&batch->mutex);
+      if (done) {
+        break;
+      }
+    }
     PegPoolItem item;
     // A re-entrant waiter (one already executing a job) must only help with
     // re-entrant-safe items; a top-level waiter (the main thread on the outer
     // submit) may help with anything queued.
-    const bool got =
-        reentrant ? pp_try_pop_reentrant(pool, &item) : pp_try_pop(pool, &item);
+    bool got = false;
+    if (own_only) {
+      got = pp_try_pop_own(pool, batch, &item);
+    } else if (reentrant) {
+      got = pp_try_pop_reentrant(pool, &item);
+    } else {
+      got = pp_try_pop(pool, &item);
+    }
     if (got) {
       pp_run_item(&item, helper_worker_idx);
       stuck_iterations = 0;
       continue;
     }
-    // Queue empty. Acquire batch.mutex and check pending under the lock.
+    // Nothing to help with. Acquire batch.mutex and check pending under the
+    // lock.
     // If pending == 0 here, we're guaranteed that any decrementer with
     // prev == 1 has already released the lock (since they hold it across
     // the sub+broadcast+unlock window).
@@ -308,7 +376,9 @@ static void pp_wait_batch(PegPool *pool, PegPoolBatch *batch,
     // diagnostic watchdog below. Any other failure ends the process rather
     // than spinning here forever with no diagnostic.
     atomic_fetch_add(&pool->blocked_waiters, 1);
+    thread_control_park(pool->thread_control);
     const bool woken = cpthread_cond_timedwait(&batch->cv, &batch->mutex, &ts);
+    thread_control_unpark(pool->thread_control);
     atomic_fetch_sub(&pool->blocked_waiters, 1);
     if (!woken) {
       const int p_after = atomic_load(&batch->pending);
@@ -340,7 +410,8 @@ static void pp_wait_batch(PegPool *pool, PegPoolBatch *batch,
   }
 }
 
-PegPool *peg_pool_create(int num_workers, int thread_index_offset) {
+PegPool *peg_pool_create(int num_workers, int thread_index_offset,
+                         ThreadControl *thread_control) {
   if (num_workers < 1) {
     num_workers = 1;
   }
@@ -350,6 +421,7 @@ PegPool *peg_pool_create(int num_workers, int thread_index_offset) {
   pp_queue_init(&pool->outer);
   pp_queue_init(&pool->reentrant);
   pool->shutdown = false;
+  pool->thread_control = thread_control;
   atomic_init(&pool->idle_workers, 0);
   atomic_init(&pool->blocked_waiters, 0);
   const char *to_env = getenv("PEG_POOL_STUCK_TIMEOUT_S");
@@ -367,6 +439,8 @@ PegPool *peg_pool_create(int num_workers, int thread_index_offset) {
   for (int worker_idx = 0; worker_idx < num_workers; worker_idx++) {
     pool->worker_ctxs[worker_idx].pool = pool;
     pool->worker_ctxs[worker_idx].worker_idx = thread_index_offset + worker_idx;
+    // Counted before it starts, so a pause never sees it missing.
+    thread_control_worker_enter(thread_control);
     cpthread_create_with_stack(&pool->threads[worker_idx], pp_worker_main,
                                &pool->worker_ctxs[worker_idx],
                                PEG_POOL_WORKER_STACK_BYTES);
@@ -383,7 +457,9 @@ void peg_pool_destroy(PegPool *pool) {
   cpthread_cond_broadcast(&pool->q_cv_nonempty);
   cpthread_mutex_unlock(&pool->q_mutex);
   for (int worker_idx = 0; worker_idx < pool->num_workers; worker_idx++) {
+    thread_control_park(pool->thread_control);
     cpthread_join(pool->threads[worker_idx]);
+    thread_control_unpark(pool->thread_control);
   }
   free(pool->threads);
   free(pool->worker_ctxs);
@@ -448,7 +524,8 @@ static void pp_submit_batch(PegPool *pool, PegPoolFn fn, void *const *args,
   PegPoolBatch batch;
   pp_batch_init(&batch, n);
   pp_push_batch(pool, &batch, fn, args, n, reentrant);
-  pp_wait_batch(pool, &batch, helper_worker_idx, reentrant);
+  pp_wait_batch(pool, &batch, helper_worker_idx, reentrant,
+                /*own_only=*/false);
 }
 
 void peg_pool_submit_and_wait(PegPool *pool, PegPoolFn fn, void *const *args,
@@ -471,6 +548,7 @@ PegPoolBatch *peg_pool_submit(PegPool *pool, PegPoolFn fn, void *const *args,
 }
 
 void peg_pool_wait(PegPool *pool, PegPoolBatch *batch, int helper_worker_idx) {
-  pp_wait_batch(pool, batch, helper_worker_idx, /*reentrant=*/false);
+  pp_wait_batch(pool, batch, helper_worker_idx, /*reentrant=*/false,
+                /*own_only=*/true);
   free(batch);
 }

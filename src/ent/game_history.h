@@ -31,8 +31,20 @@ Equity game_event_get_cumulative_score(const GameEvent *event);
 void game_event_set_score_adjustment(GameEvent *event, Equity score_adjustment);
 Equity game_event_get_score_adjustment(const GameEvent *event);
 
+// The move's score as recorded: in a GCG, as the players wrote it. The
+// players' totals follow from it.
 void game_event_set_move_score(GameEvent *event, Equity move_score);
 Equity game_event_get_move_score(const GameEvent *event);
+
+// The score the board gives the move, found when the event is validated. A
+// GCG may record another score for a play (a misscored play), which loading
+// keeps (see gcg_scores_t): the event is then misscored. Set after the
+// recorded score. Without a misscore, the calculated score is the recorded
+// one.
+void game_event_set_calculated_move_score(GameEvent *event,
+                                          Equity calculated_move_score);
+Equity game_event_get_calculated_move_score(const GameEvent *event);
+bool game_event_is_misscored(const GameEvent *event);
 
 void game_event_set_cgp_move_string(GameEvent *event, char *cgp_move_string);
 const char *game_event_get_cgp_move_string(const GameEvent *event);

@@ -34,13 +34,16 @@
 #include "../str/rack_string.h"
 #include "../str/sim_string.h"
 #include "../util/io_util.h"
+#include "../util/json.h"
 #include "../util/string_util.h"
 #include "endgame.h"
 #include "gameplay.h"
 #include "move_gen.h"
 #include "peg.h"
+#include "plain_static.h"
 #include "simmer.h"
 #include <assert.h>
+#include <float.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +52,17 @@ enum {
   ANALYZE_NOTE_TRUNCATE_LEN = 40,
   ANALYZE_SUMMARY_COLS_BASE = 10,
   ANALYZE_SUMMARY_COL_PADDING = 2,
+  // Endgame spread lost (points) up to which a mistake is small, and medium;
+  // more is large (Macondo's gameanalysis thresholds).
+  MISTAKE_SPREAD_SMALL_MAX = 7,
+  MISTAKE_SPREAD_MEDIUM_MAX = 15,
+  // A game decided before the pre-endgame: more than this many tiles in the
+  // bag, with the best play's win% within MISTAKE_DECIDED_WIN_PCT of 0 or
+  // 100 (Macondo's early/mid blowout).
+  MISTAKE_DECIDED_MIN_BAG = 8,
+  // The plays kept to find a turn's plain static ranking (see
+  // analyze_plain_static_gap): well past the plays a sim takes.
+  ANALYZE_PLAIN_STATIC_MOVES = 1000,
 };
 
 // Equity loss (EqL) is normally best.equity - actual.equity, but this can go
@@ -69,11 +83,14 @@ typedef enum {
   ANALYSIS_TYPE_ENDGAME,
 } analysis_type_t;
 
-// Discrete mistake-size grading. Pre-endgame turns (sim or PEG, i.e. win% is
-// available) are graded on win% lost (WPL); endgame turns, solved to the end
-// of the game so each play's result is proven, on the result alone: a win
-// turned into a draw or a loss, or a draw into a loss. Static-analysis turns
-// (no win% available) are always MISTAKE_NONE.
+// Discrete mistake-size grading, on Macondo's scale (its gameanalysis
+// package): a turn is optimal (MISTAKE_NONE) or a small, medium or large
+// mistake. Pre-endgame turns (sim or PEG, i.e. win% is available) are graded
+// on win% lost (WPL), or in a game already decided before the pre-endgame on
+// equity lost; endgame turns on the spread lost when it is known, and on the
+// result alone when the turn was solved first-win: a win turned into a draw
+// or a loss, or a draw into a loss, is large either way. Static-analysis
+// turns (no win% available) are always MISTAKE_NONE, and are not graded.
 typedef enum {
   MISTAKE_NONE,
   MISTAKE_SMALL,
@@ -81,9 +98,32 @@ typedef enum {
   MISTAKE_LARGE,
 } mistake_size_t;
 
-#define MISTAKE_WPL_SMALL_MIN 0.5
-#define MISTAKE_WPL_MEDIUM_MIN 3.0
-#define MISTAKE_WPL_LARGE_MIN 7.0
+// WPL below which a turn is optimal (within the sims' noise), and up to which
+// a mistake is small, and medium; more is large.
+#define MISTAKE_WPL_OPTIMAL_MAX 0.25
+#define MISTAKE_WPL_SMALL_MAX 3.0
+#define MISTAKE_WPL_MEDIUM_MAX 7.0
+// In a decided game (see MISTAKE_DECIDED_MIN_BAG), the equity lost below
+// which a turn is optimal, and up to which a mistake is small, and medium;
+// more is large. Macondo doubles its spread thresholds here.
+#define MISTAKE_DECIDED_EQUITY_OPTIMAL_MAX 1.0
+#define MISTAKE_DECIDED_EQUITY_SMALL_MAX 15.0
+#define MISTAKE_DECIDED_EQUITY_MEDIUM_MAX 30.0
+#define MISTAKE_DECIDED_WIN_PCT 0.5
+
+// An optimal sim turn (the sim's best play or not) whose play was far down the
+// plain static ranking (score and leave, without PAT, the pool shift or
+// pre-endgame adjustments): its
+// plain static equity at least GREAT_PLAY_STATIC_GAP points behind the best
+// play's is great (!), at least BRILLIANT_PLAY_STATIC_GAP brilliant (!!).
+typedef enum {
+  PLAY_MARK_NONE,
+  PLAY_MARK_GREAT,
+  PLAY_MARK_BRILLIANT,
+} play_mark_t;
+
+#define GREAT_PLAY_STATIC_GAP 10.0
+#define BRILLIANT_PLAY_STATIC_GAP 20.0
 
 // Per-move data for best or actual play, used to print them side by side.
 // rank_idx is the 0-based rank in the final sorted move list; -1 when
@@ -122,6 +162,16 @@ typedef struct TurnResult {
   // An endgame turn solved first-win: its endgame_spread fields hold only the
   // sign of the result (+1 win, 0 draw, -1 loss), not the spread.
   bool spread_unknown;
+  // The tiles in the bag as the player on turn counts them: those unseen to
+  // them less a rack.
+  int bag_size;
+  // An optimal sim turn's play from far down the plain static ranking (see
+  // play_mark_t).
+  play_mark_t play_mark;
+  // A static turn whose play was a pass, or a phony taken off: static equity
+  // has no value for keeping the whole rack, so the play's equity, and the
+  // equity it lost, are unknown. It counts as losing none.
+  bool equity_unmeasured;
 } TurnResult;
 
 // Result of analyze_gen_moves_with_actual: the effective actual move and its
@@ -130,6 +180,12 @@ typedef struct GenMovesResult {
   int heap_idx;
   Move actual_move_or_pass_if_phony;
 } GenMovesResult;
+
+// Whether a static equity means anything for move: not for a pass, whose
+// equity is the move generator's stand-in that ranks it last.
+static bool move_has_static_equity(const Move *move) {
+  return move_get_type(move) != GAME_EVENT_PASS;
+}
 
 static double move_equity_to_double(const Move *move) {
   if (move_get_type(move) == GAME_EVENT_PASS) {
@@ -172,22 +228,56 @@ static mistake_size_t compute_mistake_size(const TurnResult *tr) {
     const int actual_spread = tr->actual.endgame_spread;
     const int best_result = (best_spread > 0) - (best_spread < 0);
     const int actual_result = (actual_spread > 0) - (actual_spread < 0);
-    return actual_result < best_result ? MISTAKE_LARGE : MISTAKE_NONE;
+    if (actual_result < best_result) {
+      return MISTAKE_LARGE;
+    }
+    const int spread_lost = best_spread - actual_spread;
+    if (tr->spread_unknown || spread_lost <= 0) {
+      return MISTAKE_NONE;
+    }
+    if (spread_lost <= MISTAKE_SPREAD_SMALL_MAX) {
+      return MISTAKE_SMALL;
+    }
+    if (spread_lost <= MISTAKE_SPREAD_MEDIUM_MAX) {
+      return MISTAKE_MEDIUM;
+    }
+    return MISTAKE_LARGE;
   }
   if (tr->actual.win_pct < 0.0) {
     return MISTAKE_NONE; // static analysis: no meaningful win% difference
   }
+  const bool decided = tr->bag_size >= MISTAKE_DECIDED_MIN_BAG &&
+                       (tr->best.win_pct < MISTAKE_DECIDED_WIN_PCT ||
+                        tr->best.win_pct > 100.0 - MISTAKE_DECIDED_WIN_PCT);
+  if (decided) {
+    const double equity_lost = tr->best.equity - tr->actual.equity;
+    if (equity_lost < MISTAKE_DECIDED_EQUITY_OPTIMAL_MAX) {
+      return MISTAKE_NONE;
+    }
+    if (equity_lost <= MISTAKE_DECIDED_EQUITY_SMALL_MAX) {
+      return MISTAKE_SMALL;
+    }
+    if (equity_lost <= MISTAKE_DECIDED_EQUITY_MEDIUM_MAX) {
+      return MISTAKE_MEDIUM;
+    }
+    return MISTAKE_LARGE;
+  }
   const double win_pct_lost = compute_win_pct_lost(tr);
-  if (win_pct_lost < MISTAKE_WPL_SMALL_MIN) {
+  if (win_pct_lost < MISTAKE_WPL_OPTIMAL_MAX) {
     return MISTAKE_NONE;
   }
-  if (win_pct_lost < MISTAKE_WPL_MEDIUM_MIN) {
+  if (win_pct_lost <= MISTAKE_WPL_SMALL_MAX) {
     return MISTAKE_SMALL;
   }
-  if (win_pct_lost < MISTAKE_WPL_LARGE_MIN) {
+  if (win_pct_lost <= MISTAKE_WPL_MEDIUM_MAX) {
     return MISTAKE_MEDIUM;
   }
   return MISTAKE_LARGE;
+}
+
+// Whether a turn can be graded: static analysis has no win% to grade on.
+static bool turn_is_graded(const TurnResult *tr) {
+  return tr->was_endgame || tr->actual.win_pct >= 0.0;
 }
 
 static double mistake_size_to_index(mistake_size_t size) {
@@ -204,7 +294,13 @@ static double mistake_size_to_index(mistake_size_t size) {
   }
 }
 
-static const char *mistake_size_to_label(mistake_size_t size) {
+// The turn's grade as the report's Mist column writes it: !! or ! for a
+// brilliant or great play, Opt for another optimal one, Sm, Med or Lg for a
+// mistake, and - for a turn that isn't graded.
+static const char *turn_grade_label(const TurnResult *tr, mistake_size_t size) {
+  if (!turn_is_graded(tr)) {
+    return "-";
+  }
   switch (size) {
   case MISTAKE_SMALL:
     return "Sm";
@@ -214,11 +310,26 @@ static const char *mistake_size_to_label(mistake_size_t size) {
     return "Lg";
   case MISTAKE_NONE:
   default:
-    return "-";
+    break;
+  }
+  switch (tr->play_mark) {
+  case PLAY_MARK_BRILLIANT:
+    return "!!";
+  case PLAY_MARK_GREAT:
+    return "!";
+  case PLAY_MARK_NONE:
+  default:
+    return "Opt";
   }
 }
 
-static const char *mistake_size_to_csv_label(mistake_size_t size) {
+// The turn's grade as the CSV writes it: brilliant, great, optimal, small,
+// medium or large, and none for a turn that isn't graded.
+static const char *turn_grade_csv_label(const TurnResult *tr,
+                                        mistake_size_t size) {
+  if (!turn_is_graded(tr)) {
+    return "none";
+  }
   switch (size) {
   case MISTAKE_SMALL:
     return "small";
@@ -228,7 +339,16 @@ static const char *mistake_size_to_csv_label(mistake_size_t size) {
     return "large";
   case MISTAKE_NONE:
   default:
-    return "none";
+    break;
+  }
+  switch (tr->play_mark) {
+  case PLAY_MARK_BRILLIANT:
+    return "brilliant";
+  case PLAY_MARK_GREAT:
+    return "great";
+  case PLAY_MARK_NONE:
+  default:
+    return "optimal";
   }
 }
 
@@ -243,11 +363,16 @@ static const char *mistake_size_to_csv_label(mistake_size_t size) {
 // tracked here; this can happen with near-tied Wp/Eq values where the actual
 // play still ranked below best on the sim's own ordering, so it is not
 // treated as a logic error -- AEqL is just 0, same as when actual was best.
+// Only a sim's turn converts: an endgame's or a pre-endgame solve's equity is
+// a spread, and a play that kept more of it lost no equity.
 static double compute_adjusted_equity_lost(const TurnResult *tr,
                                            double equity_lost,
                                            double win_pct_lost) {
   if (tr->actual.rank_idx == 0 || (equity_lost < 0.0 && win_pct_lost < 0.0)) {
     return 0.0;
+  }
+  if (tr->was_endgame || tr->was_peg) {
+    return equity_lost > 0.0 ? equity_lost : 0.0;
   }
   if (equity_lost < 0.0) {
     return win_pct_lost * WPL_TO_EQL_CONVERSION_FACTOR;
@@ -268,6 +393,12 @@ static double compute_adjusted_equity_lost(const TurnResult *tr,
 static void compute_turn_losses(const TurnResult *tr, double *win_pct_lost_out,
                                 double *equity_lost_out,
                                 double *adjusted_equity_lost_out) {
+  if (tr->equity_unmeasured) {
+    *win_pct_lost_out = 0.0;
+    *equity_lost_out = 0.0;
+    *adjusted_equity_lost_out = 0.0;
+    return;
+  }
   const double win_pct_lost = compute_win_pct_lost(tr);
   const double equity_lost = tr->best.equity - tr->actual.equity;
   const double adjusted_equity_lost =
@@ -288,9 +419,17 @@ struct AnalyzeCtx {
   PegResult peg_result;
   InferenceResults *inference_results;
   SimCtx *sim_ctx; // NULL initially; persisted across sim calls
+  // A copy of the game without PAT, the pool shift or pre-endgame
+  // adjustments, and its plays, for the plain static ranking; NULL until a
+  // sim turn needs them.
+  Game *plain_game;
+  MoveList *plain_move_list;
   TurnResult *turn_results;
   int turn_results_count;
   int turn_results_capacity;
+  // The turns' objects of the .analysis.json report, comma-separated, when
+  // AnalyzeArgs.json_path asks for one; NULL until the first such game.
+  StringBuilder *json_turns;
 };
 
 AnalyzeCtx *analyze_ctx_create(void) {
@@ -309,7 +448,12 @@ void analyze_ctx_destroy(AnalyzeCtx *ctx) {
   peg_result_destroy(&ctx->peg_result);
   inference_results_destroy(ctx->inference_results);
   sim_ctx_destroy(ctx->sim_ctx);
+  game_destroy(ctx->plain_game);
+  move_list_destroy(ctx->plain_move_list);
   free(ctx->turn_results);
+  if (ctx->json_turns) {
+    string_builder_destroy(ctx->json_turns);
+  }
   free(ctx);
 }
 
@@ -332,6 +476,11 @@ static void analyze_ctx_init(AnalyzeCtx *ctx, const AnalyzeArgs *args) {
     move_list_resize(ctx->move_list, num_plays);
   }
   ctx->turn_results_count = 0;
+  if (ctx->json_turns) {
+    string_builder_clear(ctx->json_turns);
+  } else if (args->json_path) {
+    ctx->json_turns = string_builder_create();
+  }
 }
 
 // Appends a turn result to the context's array, expanding capacity as needed.
@@ -465,6 +614,9 @@ static void add_move_comparison_rows(StringGrid *move_sg, const TurnResult *tr,
   const double best_st_eq = move_equity_to_double(&best_trm->move);
   const double actual_st_eq = move_equity_to_double(&actual_trm->move);
 
+  const bool best_has_st_eq = move_has_static_equity(&best_trm->move);
+  const bool actual_has_st_eq = move_has_static_equity(&actual_trm->move);
+
   const double equity_lost = tr->best.equity - tr->actual.equity;
   const double win_pct_lost = compute_win_pct_lost(tr);
   const mistake_size_t mistake_size = compute_mistake_size(tr);
@@ -489,8 +641,8 @@ static void add_move_comparison_rows(StringGrid *move_sg, const TurnResult *tr,
                                : string_duplicate("-"),
       best_trm->win_pct >= 0.0 ? get_formatted_string("%.2f", best_trm->equity)
                                : string_duplicate("-"),
-      is_endgame ? string_duplicate("-")
-                 : get_formatted_string("%.2f", best_st_eq),
+      is_endgame || !best_has_st_eq ? string_duplicate("-")
+                                    : get_formatted_string("%.2f", best_st_eq),
       string_duplicate("-"), wp_col, is_endgame, show_mistakes);
 
   // Actual row (row 2).
@@ -512,8 +664,9 @@ static void add_move_comparison_rows(StringGrid *move_sg, const TurnResult *tr,
       actual_trm->win_pct >= 0.0
           ? get_formatted_string("%.2f", actual_trm->equity)
           : string_duplicate("-"),
-      is_endgame ? string_duplicate("-")
-                 : get_formatted_string("%.2f", actual_st_eq),
+      is_endgame || !actual_has_st_eq
+          ? string_duplicate("-")
+          : get_formatted_string("%.2f", actual_st_eq),
       string_duplicate("-"), wp_col, is_endgame, show_mistakes);
 
   // Diff row (row 3): dashes for R/Mv/Lv; score diff for S[/Spr]; diffs for
@@ -526,10 +679,12 @@ static void add_move_comparison_rows(StringGrid *move_sg, const TurnResult *tr,
       analyze_endgame_spread_diff_cell(best_trm, actual_trm, is_endgame,
                                        show_results),
       get_formatted_string("%.2f", win_pct_lost),
-      get_formatted_string("%.2f", equity_lost),
-      is_endgame ? string_duplicate("-")
-                 : get_formatted_string("%.2f", best_st_eq - actual_st_eq),
-      get_formatted_string("%s (%.2f)", mistake_size_to_label(mistake_size),
+      tr->equity_unmeasured ? string_duplicate("-")
+                            : get_formatted_string("%.2f", equity_lost),
+      is_endgame || !best_has_st_eq || !actual_has_st_eq
+          ? string_duplicate("-")
+          : get_formatted_string("%.2f", best_st_eq - actual_st_eq),
+      get_formatted_string("%s (%.2f)", turn_grade_label(tr, mistake_size),
                            mistake_size_to_index(mistake_size)),
       wp_col, is_endgame, show_mistakes);
 
@@ -720,9 +875,9 @@ static void write_per_turn_csv(const TurnResult *turn_result,
       equity_lost, win_pct_lost, adjusted_equity_lost);
   if (show_mistakes) {
     const mistake_size_t mistake_size = compute_mistake_size(turn_result);
-    string_builder_add_formatted_string(sb, ",%s,%.2f",
-                                        mistake_size_to_csv_label(mistake_size),
-                                        mistake_size_to_index(mistake_size));
+    string_builder_add_formatted_string(
+        sb, ",%s,%.2f", turn_grade_csv_label(turn_result, mistake_size),
+        mistake_size_to_index(mistake_size));
   }
   string_builder_add_string(sb, "\n");
 
@@ -731,6 +886,348 @@ static void write_per_turn_csv(const TurnResult *turn_result,
   char *section = string_builder_dump_and_destroy(sb, NULL);
   append_string_to_file(report_path, section, error_stack);
   free(section);
+}
+
+// Writes the separator before an array's element: a comma after the first.
+static void json_write_element_separator(StringBuilder *sb, bool *first) {
+  if (!*first) {
+    string_builder_add_string(sb, ",");
+  }
+  *first = false;
+}
+
+// Appends one play's object to a JSON array: the move as shown, its score,
+// its rank among the plays (1 for the best), and its equity and win% where
+// the analysis has them (has_equity false, or a negative win_pct, iterations
+// or rank, leaves that field out).
+static void json_write_play(StringBuilder *sb, bool *first_play,
+                            const char *move_str, int score, bool has_equity,
+                            double equity, double win_pct, int64_t iterations,
+                            int rank) {
+  json_write_element_separator(sb, first_play);
+  bool first = true;
+  json_write_object_start(sb);
+  json_write_string_field(sb, "move", move_str, &first);
+  json_write_int_field(sb, "score", score, &first);
+  if (has_equity) {
+    json_write_double_field(sb, "equity", equity, &first);
+  }
+  if (win_pct >= 0.0) {
+    json_write_double_field(sb, "win", win_pct, &first);
+  }
+  if (iterations >= 0) {
+    json_write_int_field(sb, "iterations", iterations, &first);
+  }
+  if (rank > 0) {
+    json_write_int_field(sb, "rank", rank, &first);
+  }
+  json_write_object_end(sb);
+}
+
+// Writes the best or played move of a turn as an object under key: as
+// json_write_play does (has_equity false leaving the equity out), plus, for an
+// endgame turn, the final spread (or with spread_unknown, only its sign: 1 a
+// win, 0 a draw, -1 a loss).
+static void json_write_turn_move(StringBuilder *sb, const char *key,
+                                 bool *first, const TurnResultMove *trm,
+                                 bool has_equity, bool is_endgame,
+                                 bool spread_unknown) {
+  json_write_raw_key(sb, key, first);
+  bool first_field = true;
+  json_write_object_start(sb);
+  json_write_string_field(sb, "move", trm->display_move, &first_field);
+  json_write_int_field(sb, "score", equity_to_int(move_get_score(&trm->move)),
+                       &first_field);
+  if (has_equity) {
+    json_write_double_field(sb, "equity", trm->equity, &first_field);
+  }
+  if (trm->win_pct >= 0.0) {
+    json_write_double_field(sb, "win", trm->win_pct, &first_field);
+  }
+  if (trm->rank_idx >= 0) {
+    json_write_int_field(sb, "rank", trm->rank_idx + 1, &first_field);
+  }
+  if (is_endgame) {
+    json_write_int_field(sb, spread_unknown ? "result" : "spread",
+                         trm->endgame_spread, &first_field);
+  }
+  json_write_object_end(sb);
+}
+
+// Lists a sim turn's simmed plays, best first, up to ANALYSIS_JSON_MAX_PLAYS
+// and the play made after them when it ranks lower.
+static void json_write_sim_plays(StringBuilder *sb, const AnalyzeCtx *ctx,
+                                 const TurnResult *tr,
+                                 const LetterDistribution *ld) {
+  const Board *board = game_get_board(ctx->game);
+  const int num_plays = sim_results_get_number_of_plays(ctx->sim_results);
+  bool first_play = true;
+  char move_str[sizeof(tr->actual.display_move)];
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    if (play_idx >= ANALYSIS_JSON_MAX_PLAYS &&
+        play_idx != tr->actual.rank_idx) {
+      continue;
+    }
+    const SimmedPlay *simmed_play =
+        sim_results_get_display_simmed_play(ctx->sim_results, play_idx);
+    const Move *move = simmed_play_get_move(simmed_play);
+    analyze_format_move(move_str, sizeof(move_str), move, board, ld);
+    json_write_play(
+        sb, &first_play, move_str, equity_to_int(move_get_score(move)), true,
+        stat_get_mean(simmed_play_get_equity_stat(simmed_play)),
+        stat_get_mean(simmed_play_get_win_pct_stat(simmed_play)) * 100.0,
+        (int64_t)simmed_play_get_num_rollouts(simmed_play), play_idx + 1);
+  }
+}
+
+// Lists a static turn's plays by equity, as json_write_sim_plays does.
+static void json_write_static_plays(StringBuilder *sb, const AnalyzeCtx *ctx,
+                                    const TurnResult *tr,
+                                    const LetterDistribution *ld) {
+  const Board *board = game_get_board(ctx->game);
+  const int num_plays = move_list_get_count(ctx->move_list);
+  bool first_play = true;
+  char move_str[sizeof(tr->actual.display_move)];
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    if (play_idx >= ANALYSIS_JSON_MAX_PLAYS &&
+        play_idx != tr->actual.rank_idx) {
+      continue;
+    }
+    const Move *move = move_list_get_move(ctx->move_list, play_idx);
+    analyze_format_move(move_str, sizeof(move_str), move, board, ld);
+    json_write_play(sb, &first_play, move_str,
+                    equity_to_int(move_get_score(move)),
+                    move_has_static_equity(move), move_equity_to_double(move),
+                    -1.0, -1, play_idx + 1);
+  }
+}
+
+// What analyzed a turn, as the .analysis.json report names it.
+static const char *analysis_kind_name(analysis_type_t analysis_type,
+                                      const TurnResult *tr) {
+  if (tr->was_peg) {
+    return "peg";
+  }
+  switch (analysis_type) {
+  case ANALYSIS_TYPE_STATIC:
+    return "static";
+  case ANALYSIS_TYPE_ENDGAME:
+    return "endgame";
+  case ANALYSIS_TYPE_SIM:
+  default:
+    return "sim";
+  }
+}
+
+// Appends the analyzed turn's object to ctx->json_turns while the turn's
+// plays are still in ctx: its rack, grade and losses, the best and played
+// moves, and for a sim or static turn its top plays.
+static void analyze_add_turn_json(AnalyzeCtx *ctx, const TurnResult *tr,
+                                  const LetterDistribution *ld,
+                                  analysis_type_t analysis_type) {
+  StringBuilder *sb = ctx->json_turns;
+  if (string_builder_length(sb) > 0) {
+    string_builder_add_string(sb, ",");
+  }
+  string_builder_add_string(sb, "\n    ");
+  bool first = true;
+  json_write_object_start(sb);
+  json_write_int_field(sb, "turn", tr->turn_number, &first);
+  json_write_int_field(sb, "event", tr->event_idx, &first);
+  json_write_int_field(sb, "player", tr->player_index, &first);
+  char *rack_str = analyze_format_rack(&tr->rack, ld);
+  json_write_string_field(sb, "rack", rack_str, &first);
+  free(rack_str);
+  json_write_string_field(sb, "kind", analysis_kind_name(analysis_type, tr),
+                          &first);
+  json_write_int_field(sb, "bag", tr->bag_size, &first);
+  double win_pct_lost;
+  double equity_lost;
+  double adjusted_equity_lost;
+  compute_turn_losses(tr, &win_pct_lost, &equity_lost, &adjusted_equity_lost);
+  const mistake_size_t mistake_size = compute_mistake_size(tr);
+  json_write_string_field(sb, "grade", turn_grade_csv_label(tr, mistake_size),
+                          &first);
+  json_write_double_field(sb, "wpl", win_pct_lost, &first);
+  json_write_double_field(sb, "eql", equity_lost, &first);
+  json_write_double_field(sb, "aeql", adjusted_equity_lost, &first);
+  json_write_double_field(sb, "mi", mistake_size_to_index(mistake_size),
+                          &first);
+  const bool is_static = analysis_type == ANALYSIS_TYPE_STATIC;
+  json_write_turn_move(sb, "best", &first, &tr->best,
+                       !is_static || move_has_static_equity(&tr->best.move),
+                       tr->was_endgame, tr->spread_unknown);
+  json_write_turn_move(sb, "played", &first, &tr->actual,
+                       !is_static || !tr->equity_unmeasured, tr->was_endgame,
+                       tr->spread_unknown);
+  if (!tr->was_peg && analysis_type == ANALYSIS_TYPE_SIM) {
+    json_write_array_start(sb, "plays", &first);
+    json_write_sim_plays(sb, ctx, tr, ld);
+    json_write_array_end(sb);
+  } else if (analysis_type == ANALYSIS_TYPE_STATIC) {
+    json_write_array_start(sb, "plays", &first);
+    json_write_static_plays(sb, ctx, tr, ld);
+    json_write_array_end(sb);
+  }
+  json_write_object_end(sb);
+}
+
+// Sums one player's turns of turn_results: losses, and mistakes by size.
+static AnalyzePlayerTotals compute_player_totals(const TurnResult *turn_results,
+                                                 int turn_results_count,
+                                                 int player_idx) {
+  AnalyzePlayerTotals totals = {0};
+  for (int result_idx = 0; result_idx < turn_results_count; result_idx++) {
+    const TurnResult *turn_result = &turn_results[result_idx];
+    if (turn_result->player_index != player_idx) {
+      continue;
+    }
+    totals.turn_count++;
+    double win_pct_lost;
+    double equity_lost;
+    double adjusted_equity_lost;
+    compute_turn_losses(turn_result, &win_pct_lost, &equity_lost,
+                        &adjusted_equity_lost);
+    totals.win_pct_lost += win_pct_lost;
+    totals.equity_lost += equity_lost;
+    totals.adjusted_equity_lost += adjusted_equity_lost;
+    const mistake_size_t mistake_size = compute_mistake_size(turn_result);
+    if (mistake_size == MISTAKE_SMALL) {
+      totals.small_mistakes++;
+    } else if (mistake_size == MISTAKE_MEDIUM) {
+      totals.medium_mistakes++;
+    } else if (mistake_size == MISTAKE_LARGE) {
+      totals.large_mistakes++;
+    }
+    totals.mistake_index += mistake_size_to_index(mistake_size);
+  }
+  return totals;
+}
+
+// Writes the .analysis.json report of the game analyze_game just analyzed:
+// what it was and with which settings, its turns (ctx->json_turns), each
+// analyzed player's totals, and whether every turn was analyzed.
+static void write_analysis_json(const AnalyzeArgs *args, const AnalyzeCtx *ctx,
+                                bool complete, ErrorStack *error_stack) {
+  const GameHistory *game_history = args->game_history;
+  StringBuilder *sb = string_builder_create();
+  bool first = true;
+  json_write_object_start(sb);
+  json_write_int_field(sb, "version", ANALYSIS_JSON_VERSION, &first);
+  json_write_string_field(sb, "writer", "magpie", &first);
+  const char *gcg_filename = game_history_get_gcg_filename(game_history);
+  json_write_string_field(sb, "gcg", gcg_filename ? gcg_filename : "", &first);
+  json_write_string_field(sb, "lexicon",
+                          game_history_get_lexicon_name(game_history), &first);
+  json_write_string_field(sb, "settings", args->settings_fingerprint, &first);
+  json_write_array_start(sb, "players", &first);
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    if (player_idx > 0) {
+      string_builder_add_string(sb, ",");
+    }
+    json_write_quoted(
+        sb, game_history_player_get_nickname(game_history, player_idx));
+  }
+  json_write_array_end(sb);
+  json_write_array_start(sb, "analyzed", &first);
+  string_builder_add_formatted_string(
+      sb, "%s,%s", args->analyze_players[0] ? "true" : "false",
+      args->analyze_players[1] ? "true" : "false");
+  json_write_array_end(sb);
+  json_write_array_start(sb, "turns", &first);
+  string_builder_add_string(sb, string_builder_peek(ctx->json_turns));
+  string_builder_add_string(sb, "\n");
+  json_write_array_end(sb);
+  json_write_array_start(sb, "totals", &first);
+  bool first_totals = true;
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    if (!args->analyze_players[player_idx]) {
+      continue;
+    }
+    const AnalyzePlayerTotals totals = compute_player_totals(
+        ctx->turn_results, ctx->turn_results_count, player_idx);
+    json_write_element_separator(sb, &first_totals);
+    string_builder_add_string(sb, "\n    ");
+    bool first_field = true;
+    json_write_object_start(sb);
+    json_write_int_field(sb, "player", player_idx, &first_field);
+    json_write_int_field(sb, "turns", totals.turn_count, &first_field);
+    json_write_double_field(sb, "wpl", totals.win_pct_lost, &first_field);
+    json_write_double_field(sb, "eql", totals.equity_lost, &first_field);
+    json_write_double_field(sb, "aeql", totals.adjusted_equity_lost,
+                            &first_field);
+    json_write_int_field(sb, "small", totals.small_mistakes, &first_field);
+    json_write_int_field(sb, "medium", totals.medium_mistakes, &first_field);
+    json_write_int_field(sb, "large", totals.large_mistakes, &first_field);
+    json_write_double_field(sb, "mi", totals.mistake_index, &first_field);
+    json_write_object_end(sb);
+  }
+  string_builder_add_string(sb, "\n");
+  json_write_array_end(sb);
+  json_write_raw_key(sb, "complete", &first);
+  string_builder_add_string(sb, complete ? "true" : "false");
+  string_builder_add_string(sb, "}\n");
+  char *json = string_builder_dump_and_destroy(sb, NULL);
+  write_string_to_file(args->json_path, "wb", json, error_stack);
+  free(json);
+}
+
+bool analysis_json_read_totals(const char *json_text,
+                               const char *settings_fingerprint,
+                               const bool analyze_players[2],
+                               AnalyzePlayerTotals totals[2]) {
+  ErrorStack *error_stack = error_stack_create();
+  JsonValue *root = json_parse(json_text, error_stack);
+  const bool parsed = error_stack_is_empty(error_stack);
+  error_stack_destroy(error_stack);
+  if (!parsed) {
+    json_destroy(root);
+    return false;
+  }
+  const char *settings = json_get_string_or_null(root, "settings");
+  const JsonValue *analyzed = json_object_get(root, "analyzed");
+  bool reusable =
+      json_get_int_or(root, "version", 0) == ANALYSIS_JSON_VERSION &&
+      json_get_bool_or(root, "complete", false) && settings &&
+      settings_fingerprint && strings_equal(settings, settings_fingerprint) &&
+      json_array_length(analyzed) == 2;
+  AnalyzePlayerTotals parsed_totals[2] = {{0}, {0}};
+  bool has_totals[2] = {false, false};
+  const JsonValue *totals_array = json_object_get(root, "totals");
+  const int num_totals = json_array_length(totals_array);
+  for (int totals_idx = 0; reusable && totals_idx < num_totals; totals_idx++) {
+    const JsonValue *entry = json_array_get(totals_array, totals_idx);
+    const int player_idx = json_get_int_or(entry, "player", -1);
+    if (player_idx != 0 && player_idx != 1) {
+      continue;
+    }
+    AnalyzePlayerTotals *player_totals = &parsed_totals[player_idx];
+    player_totals->turn_count = json_get_int_or(entry, "turns", 0);
+    player_totals->win_pct_lost = json_get_double_or(entry, "wpl", 0.0);
+    player_totals->equity_lost = json_get_double_or(entry, "eql", 0.0);
+    player_totals->adjusted_equity_lost =
+        json_get_double_or(entry, "aeql", 0.0);
+    player_totals->small_mistakes = json_get_int_or(entry, "small", 0);
+    player_totals->medium_mistakes = json_get_int_or(entry, "medium", 0);
+    player_totals->large_mistakes = json_get_int_or(entry, "large", 0);
+    player_totals->mistake_index = json_get_double_or(entry, "mi", 0.0);
+    has_totals[player_idx] = true;
+  }
+  for (int player_idx = 0; reusable && player_idx < 2; player_idx++) {
+    if (analyze_players[player_idx] && !has_totals[player_idx]) {
+      reusable = false;
+    }
+  }
+  json_destroy(root);
+  if (!reusable) {
+    return false;
+  }
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    if (analyze_players[player_idx]) {
+      totals[player_idx] = parsed_totals[player_idx];
+    }
+  }
+  return true;
 }
 
 // Fills one data row of the analysis summary grid for turn_result and updates
@@ -781,9 +1278,14 @@ static void add_summary_event_row(
   string_grid_set_cell(sg, row, curr_col++,
                        get_formatted_string("%.2f", win_pct_lost));
   string_grid_set_cell(sg, row, curr_col++,
-                       get_formatted_string("%.2f", equity_lost));
-  string_grid_set_cell(sg, row, curr_col++,
-                       get_formatted_string("%.2f", adjusted_equity_lost));
+                       tr->equity_unmeasured
+                           ? string_duplicate("-")
+                           : get_formatted_string("%.2f", equity_lost));
+  string_grid_set_cell(
+      sg, row, curr_col++,
+      tr->equity_unmeasured
+          ? string_duplicate("-")
+          : get_formatted_string("%.2f", adjusted_equity_lost));
   if (show_mistakes) {
     string_grid_set_cell(sg, row, curr_col++,
                          get_formatted_string("%.2f", mistake_index));
@@ -868,6 +1370,7 @@ write_analysis_summary(GameHistory *game_history, const LetterDistribution *ld,
   double total_adjusted_equity_lost = 0.0;
   double total_mistake_index = 0.0;
   int mistake_counts[4] = {0, 0, 0, 0}; // indexed by mistake_size_t
+  int play_mark_counts[3] = {0, 0, 0};  // indexed by play_mark_t
   int grid_row = 1;
   int player_turn_counts[2] = {0, 0};
 
@@ -879,6 +1382,7 @@ write_analysis_summary(GameHistory *game_history, const LetterDistribution *ld,
     }
     if (show_mistakes) {
       mistake_counts[compute_mistake_size(tr)]++;
+      play_mark_counts[tr->play_mark]++;
     }
     add_summary_event_row(sg, grid_row, tr, game_history, game, ld,
                           player_turn_counts[tr->player_index],
@@ -941,9 +1445,13 @@ write_analysis_summary(GameHistory *game_history, const LetterDistribution *ld,
   string_builder_add_string_grid(sb, sg, false);
   if (show_mistakes) {
     string_builder_add_formatted_string(
-        sb, "\nMistakes: %d small, %d medium, %d large (MI %.2f)\n",
+        sb,
+        "\nMistakes: %d small, %d medium, %d large (MI %.2f); %d brilliant "
+        "(!!), %d great (!)\n",
         mistake_counts[MISTAKE_SMALL], mistake_counts[MISTAKE_MEDIUM],
-        mistake_counts[MISTAKE_LARGE], total_mistake_index);
+        mistake_counts[MISTAKE_LARGE], total_mistake_index,
+        play_mark_counts[PLAY_MARK_BRILLIANT],
+        play_mark_counts[PLAY_MARK_GREAT]);
   }
   char *section = string_builder_dump_and_destroy(sb, NULL);
   append_string_to_file(report_path, section, error_stack);
@@ -1070,6 +1578,7 @@ static void analyze_with_static(const GameEvent *event, TurnResult *turn_result,
   turn_result->actual.win_pct = -1.0;
   turn_result->actual.rank_idx = actual_move_rank_idx;
   turn_result->actual.equity = move_equity_to_double(actual_move);
+  turn_result->equity_unmeasured = !move_has_static_equity(actual_move);
 
   const Move *best_move = move_list_get_move(ctx->move_list, 0);
   if (move_get_equity(best_move) == move_get_equity(actual_move)) {
@@ -1093,6 +1602,75 @@ static void analyze_with_static(const GameEvent *event, TurnResult *turn_result,
     write_per_turn_csv(turn_result, game_history, ld, report_path,
                        is_first_analyzed_turn, show_mistakes, error_stack);
   }
+}
+
+// How far the actual play is behind the best by plain static equity (score
+// and leave, without PAT, the pool shift or pre-endgame adjustments), in
+// points.
+static double analyze_plain_static_gap(AnalyzeCtx *ctx, const Move *actual,
+                                       bool vertical_opening_is_transposable) {
+  if (!ctx->plain_game) {
+    ctx->plain_game = game_duplicate(ctx->game);
+    ctx->plain_move_list = move_list_create(ANALYZE_PLAIN_STATIC_MOVES);
+  }
+  plain_static_generate(ctx->game, ctx->plain_game, ctx->plain_move_list);
+  const bool opening = vertical_opening_is_transposable &&
+                       board_get_tiles_played(game_get_board(ctx->game)) == 0;
+  return plain_static_gap(ctx->plain_move_list, actual, opening);
+}
+
+// The highest mean equity among the plays a sim kept.
+static double analyze_top_sim_equity(const SimResults *sim_results) {
+  double top = -DBL_MAX;
+  const int num_plays = sim_results_get_number_of_plays(sim_results);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const double equity = stat_get_mean(simmed_play_get_equity_stat(
+        sim_results_get_simmed_play(sim_results, play_idx)));
+    if (equity > top) {
+      top = equity;
+    }
+  }
+  return top;
+}
+
+// Whether an optimal sim turn's play may be marked great or brilliant. With
+// the result all but certain (the best play's win chance within
+// MISTAKE_DECIDED_WIN_PCT of 0 or 100), every play wins or loses as surely,
+// so only one within MISTAKE_DECIDED_EQUITY_OPTIMAL_MAX of the highest equity
+// any simmed play had may be: otherwise a play losing 30 equity in a decided
+// game, near the end, would be brilliant for being far down the plain
+// static ranking.
+static bool analyze_sim_play_markable(const TurnResult *tr,
+                                      const SimResults *sim_results) {
+  const bool certain = tr->best.win_pct < MISTAKE_DECIDED_WIN_PCT ||
+                       tr->best.win_pct > 100.0 - MISTAKE_DECIDED_WIN_PCT;
+  return !certain || analyze_top_sim_equity(sim_results) - tr->actual.equity <
+                         MISTAKE_DECIDED_EQUITY_OPTIMAL_MAX;
+}
+
+// The mark a sim turn's play earns when the turn is optimal: great or
+// brilliant when it was far enough down the plain static ranking.
+static play_mark_t analyze_play_mark(AnalyzeCtx *ctx, const Move *actual,
+                                     bool vertical_opening_is_transposable) {
+  const double gap =
+      analyze_plain_static_gap(ctx, actual, vertical_opening_is_transposable);
+  if (gap >= BRILLIANT_PLAY_STATIC_GAP) {
+    return PLAY_MARK_BRILLIANT;
+  }
+  if (gap >= GREAT_PLAY_STATIC_GAP) {
+    return PLAY_MARK_GREAT;
+  }
+  return PLAY_MARK_NONE;
+}
+
+// Gives the sim the settings of a sim with RLAMC or without.
+static void analyze_set_sim_settings(SimArgs *sim_args,
+                                     const AnalyzeSimSettings *settings) {
+  sim_args->rlamc_args = settings->rlamc_args;
+  sim_args->lamc_args.max_evaluated = settings->lamc_max_evaluated;
+  sim_args->lamc_args.max_rounds = settings->lamc_max_rounds;
+  sim_args->bai_options.sample_minimum = settings->sample_minimum;
+  sim_args->bai_options.time_limit_seconds = settings->time_limit_seconds;
 }
 
 // Analyzes a single turn using simulation. The sim_args in analyze_args must
@@ -1191,6 +1769,12 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
               &turn_result->rack);
   }
 
+  // RLAMC from -arlamcbag tiles in the bag down.
+  analyze_set_sim_settings(&args->sim_args,
+                           turn_result->bag_size <= args->rlamc_max_bag
+                               ? &args->rlamc_sim
+                               : &args->rlamc_off_sim);
+
   // Designate the player's actual move as not prunable so BAI always fully
   // simulates it.
   args->sim_args.bai_options.arm_avoid_prune = &actual_move_idx;
@@ -1201,6 +1785,7 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   args->sim_args.bai_options.arm_avoid_prune = NULL;
   args->sim_args.bai_options.num_arm_avoid_prune = 0;
   args->sim_args.use_inference = original_infer_arg;
+  analyze_set_sim_settings(&args->sim_args, &args->rlamc_off_sim);
 
   // Reset inference racks so they do not carry over to the next turn.
   if (use_inference_for_this_turn) {
@@ -1284,6 +1869,13 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   }
   turn_result->was_endgame = false;
   turn_result->used_inference = use_inference_for_this_turn;
+  turn_result->play_mark = PLAY_MARK_NONE;
+  if (compute_mistake_size(turn_result) == MISTAKE_NONE &&
+      analyze_sim_play_markable(turn_result, ctx->sim_results)) {
+    turn_result->play_mark =
+        analyze_play_mark(ctx, &gmr.actual_move_or_pass_if_phony,
+                          vertical_opening_is_transposable);
+  }
 
   if (args->human_readable) {
     write_per_turn_human_readable(turn_result, game_history, ld, report_path,
@@ -1587,6 +2179,7 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
   int turn_counter = 0;
   bool is_first_analyzed_turn = true;
   int player_turn_counts[2] = {0, 0};
+  bool interrupted = false;
   const bool vertical_opening_is_transposable =
       board_is_vertical_opening_transposable(game_get_board(ctx->game));
 
@@ -1662,7 +2255,11 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
     // and only when the mover currently has a full rack to draw back up to.
     const int unseen_for_peg = bag_letters + off_turn_rack_in_live_game;
     const int mover_rack_size = rack_get_total_letters(event_rack);
+    turn_result.bag_size =
+        unseen_for_peg > RACK_SIZE ? unseen_for_peg - RACK_SIZE : 0;
+    analysis_type_t analysis_type = ANALYSIS_TYPE_SIM;
     if (analyze_args->sim_args.num_plies == 0) {
+      analysis_type = ANALYSIS_TYPE_STATIC;
       analyze_with_static(event, &turn_result, game_history, ld, report_path,
                           ctx, analyze_args->max_num_display_plays,
                           analyze_args->human_readable,
@@ -1674,6 +2271,7 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
       analyze_with_peg(event, &turn_result, game_history, ld, report_path, ctx,
                        analyze_args, is_first_analyzed_turn, error_stack);
     } else if (bag_letters == 0) {
+      analysis_type = ANALYSIS_TYPE_ENDGAME;
       analyze_with_endgame(event, &turn_result, game_history, ld, report_path,
                            ctx, analyze_args, is_first_analyzed_turn,
                            error_stack);
@@ -1691,9 +2289,13 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
 
     player_turn_counts[player_index]++;
     analyze_ctx_push_turn_result(ctx, &turn_result);
+    if (analyze_args->json_path) {
+      analyze_add_turn_json(ctx, &turn_result, ld, analysis_type);
+    }
 
     if (thread_control_get_status(analyze_args->sim_args.thread_control) ==
         THREAD_CONTROL_STATUS_USER_INTERRUPT) {
+      interrupted = true;
       break;
     }
   }
@@ -1732,22 +2334,14 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
 
   // Write a machine-parseable trailer marking this report as complete,
   // regardless of output format: one line per analyzed player, keyed by
-  // player index, with that player's turn count and total losses. This lets a
-  // later run skip re-analyzing an already-complete game and lets
-  // directory-mode batches (e.g. tournament aggregation) read back each
-  // player's losses without reparsing the human-readable tables.
+  // player index, with that player's turn count and total losses, so a script
+  // can read them back without reparsing the human-readable tables.
   // compute_turn_losses already clamps WPL/EqL (and therefore AEqL) to >= 0
   // per turn, so these sums need no further clamping. Every analyzed player
-  // gets a line, even one with no turns, so the skip logic can tell which
-  // players a report covers. Deliberate consequences of always appending
-  // this trailer:
-  // - It is appended to CSV-mode reports too, so downstream CSV consumers
-  //   must tolerate these non-CSV footer lines.
-  // - Directory-mode skip logic in parse_report_completion_stats checks that
-  //   the trailer covers every requested player, but not the analysis
-  //   settings used to produce it. A report re-run under different
-  //   plies/plays/budgets still counts as complete; the only way to force a
-  //   refresh is to delete the report.
+  // gets a line, even one with no turns. It is appended to CSV-mode reports
+  // too, so downstream CSV consumers must tolerate these non-CSV footer
+  // lines. Directory mode reads the .analysis.json report instead, which also
+  // records the settings, to know whether a game's analysis can be reused.
   if (error_stack_is_empty(error_stack)) {
     StringBuilder *trailer_sb = string_builder_create();
     string_builder_add_string(trailer_sb, "\n");
@@ -1755,49 +2349,28 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
       if (!analyze_args->analyze_players[player_idx]) {
         continue;
       }
-      int player_turns = 0;
-      double total_win_pct_lost = 0.0;
-      double total_equity_lost = 0.0;
-      double total_adjusted_equity_lost = 0.0;
-      double total_mistake_index = 0.0;
-      int mistake_counts[4] = {0, 0, 0, 0}; // indexed by mistake_size_t
-      for (int result_idx = 0; result_idx < ctx->turn_results_count;
-           result_idx++) {
-        const TurnResult *turn_result = &ctx->turn_results[result_idx];
-        if (turn_result->player_index != player_idx) {
-          continue;
-        }
-        player_turns++;
-        double win_pct_lost;
-        double equity_lost;
-        double adjusted_equity_lost;
-        compute_turn_losses(turn_result, &win_pct_lost, &equity_lost,
-                            &adjusted_equity_lost);
-        total_win_pct_lost += win_pct_lost;
-        total_equity_lost += equity_lost;
-        total_adjusted_equity_lost += adjusted_equity_lost;
-        if (analyze_args->show_mistakes) {
-          const mistake_size_t mistake_size = compute_mistake_size(turn_result);
-          mistake_counts[mistake_size]++;
-          total_mistake_index += mistake_size_to_index(mistake_size);
-        }
-      }
+      const AnalyzePlayerTotals totals = compute_player_totals(
+          ctx->turn_results, ctx->turn_results_count, player_idx);
       string_builder_add_formatted_string(
           trailer_sb,
           "=== Analysis Complete: player=%d turns=%d wpl=%.2f eql=%.2f "
           "aeql=%.2f",
-          player_idx, player_turns, total_win_pct_lost, total_equity_lost,
-          total_adjusted_equity_lost);
+          player_idx, totals.turn_count, totals.win_pct_lost,
+          totals.equity_lost, totals.adjusted_equity_lost);
       if (analyze_args->show_mistakes) {
         string_builder_add_formatted_string(
             trailer_sb, " small=%d medium=%d large=%d mi=%.2f",
-            mistake_counts[MISTAKE_SMALL], mistake_counts[MISTAKE_MEDIUM],
-            mistake_counts[MISTAKE_LARGE], total_mistake_index);
+            totals.small_mistakes, totals.medium_mistakes,
+            totals.large_mistakes, totals.mistake_index);
       }
       string_builder_add_string(trailer_sb, " ===\n");
     }
     char *trailer = string_builder_dump_and_destroy(trailer_sb, NULL);
     append_string_to_file(report_path, trailer, error_stack);
     free(trailer);
+  }
+
+  if (error_stack_is_empty(error_stack) && analyze_args->json_path) {
+    write_analysis_json(analyze_args, ctx, !interrupted, error_stack);
   }
 }

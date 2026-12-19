@@ -1,0 +1,58 @@
+name: Download page
+
+# The download page (gui/download/index.html), for people who aren't
+# developers: MAGPIEdx and the MAGPIE command line, published on GitHub Pages
+# at https://jvc56.github.io/MAGPIE/. The page reads the releases from
+# GitHub's API as it loads, so releases don't redeploy it: only a change to
+# the page does. With ?beta in the address it offers the newest pre-release
+# instead, for beta testers. gui/download/preview.py shows it locally.
+#
+# Needs, once: Settings ▸ Pages ▸ Build and deployment ▸ Source set to
+# GitHub Actions.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/download-page.yml
+      - gui/download/**
+      - gui/assets/icon.png
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: download-page
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble the page
+        run: |
+          mkdir -p site
+          cp gui/download/index.html site/
+          cp gui/assets/icon.png site/
+      - name: Check that preview.py can still show the page
+        run: python3 gui/download/preview.py --check
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

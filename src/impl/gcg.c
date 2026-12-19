@@ -386,9 +386,12 @@ void common_gcg_token_validation(GCGParser *gcg_parser, gcg_token_t token,
   }
   // The redundancy check for these tokens was performed above,
   // so any errors here are necessarily other tokens appearing
-  // after the last rack token(s).
-  if (gcg_parser->gcg_token_count[GCG_RACK1_TOKEN] > 0 ||
-      gcg_parser->gcg_token_count[GCG_RACK2_TOKEN] > 0) {
+  // after the last rack token(s). Both racks may be given, in either order.
+  const bool token_is_last_rack =
+      token == GCG_RACK1_TOKEN || token == GCG_RACK2_TOKEN;
+  if (!token_is_last_rack &&
+      (gcg_parser->gcg_token_count[GCG_RACK1_TOKEN] > 0 ||
+       gcg_parser->gcg_token_count[GCG_RACK2_TOKEN] > 0)) {
     error_stack_push(
         error_stack, ERROR_STATUS_GCG_PARSE_EVENT_AFTER_LAST_RACK,
         get_formatted_string(
@@ -1078,7 +1081,7 @@ static void validate_initial_racks(const GameHistory *history,
   }
 }
 
-void parse_gcg_events(GCGParser *gcg_parser, Game *game,
+void parse_gcg_events(GCGParser *gcg_parser, Game *game, gcg_scores_t scores,
                       ErrorStack *error_stack) {
   gcg_parser->ld = game_get_ld(game);
   int number_of_gcg_lines =
@@ -1122,9 +1125,31 @@ void parse_gcg_events(GCGParser *gcg_parser, Game *game,
   }
 
   // Play through the game to detected errors
-  game_play_n_events(gcg_parser->game_history, game,
-                     game_history_get_num_events(gcg_parser->game_history),
-                     true, error_stack);
+  game_play_n_events_validating_scores(
+      gcg_parser->game_history, game,
+      game_history_get_num_events(gcg_parser->game_history), scores,
+      error_stack);
+}
+
+// Writes a note a line at a time, each line as a #note line of its own, as
+// Macondo does: a pragma it reads on a line of its own (its lost turn's
+// #unsuccessful-challenge) stays one. An empty line stays empty, which the
+// parser reads as the note going on.
+static void write_note_lines(StringBuilder *gcg_sb, const char *note) {
+  const char *line = note;
+  while (*line) {
+    const char *end = strchr(line, '\n');
+    const size_t length = end ? (size_t)(end - line) : string_length(line);
+    if (length > 0) {
+      string_builder_add_formatted_string(gcg_sb, "#%s ", GCG_NOTE_STRING);
+      string_builder_add_bytes(gcg_sb, line, length);
+    }
+    string_builder_add_char(gcg_sb, '\n');
+    if (!end) {
+      break;
+    }
+    line = end + 1;
+  }
 }
 
 void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
@@ -1240,8 +1265,10 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
       string_builder_add_char(gcg_sb, ' ');
       const ValidatedMoves *vms = game_event_get_vms(event);
       const Move *move = validated_moves_get_move(vms, 0);
-      string_builder_add_gcg_move(gcg_sb, move, ld);
-      previous_move_score = move_get_score(move);
+      // The score as recorded, which may not be the board's: the totals
+      // follow from it.
+      previous_move_score = game_event_get_move_score(event);
+      string_builder_add_gcg_move(gcg_sb, move, ld, previous_move_score);
       player_on_turn = 1 - game_event_get_player_index(event);
       break;
     case GAME_EVENT_PHONY_TILES_RETURNED:
@@ -1309,12 +1336,7 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
         gcg_sb, " %d\n", equity_to_int(game_event_get_cumulative_score(event)));
     const char *note = game_event_get_note(event);
     if (note) {
-      string_builder_add_formatted_string(gcg_sb, "#%s %s", GCG_NOTE_STRING,
-                                          note);
-      // If note does not end with newline, add one
-      if (note[string_length(note) - 1] != '\n') {
-        string_builder_add_char(gcg_sb, '\n');
-      }
+      write_note_lines(gcg_sb, note);
     }
   }
   if (!game_is_over) {

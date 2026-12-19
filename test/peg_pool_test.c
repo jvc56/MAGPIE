@@ -33,7 +33,7 @@ static void add_fn(void *arg, int worker_idx) {
 static void test_peg_pool_basic(void) {
   const int num_workers = 4;
   const int offset = 10;
-  PegPool *pool = peg_pool_create(num_workers, offset);
+  PegPool *pool = peg_pool_create(num_workers, offset, NULL);
   assert(peg_pool_num_workers(pool) == num_workers);
   assert(peg_pool_thread_index_offset(pool) == offset);
 
@@ -104,7 +104,7 @@ static void outer_fn(void *arg, int worker_idx) {
 
 static void test_peg_pool_nested(void) {
   const int num_workers = 3;
-  PegPool *pool = peg_pool_create(num_workers, 0);
+  PegPool *pool = peg_pool_create(num_workers, 0, NULL);
   // Disable the no-progress watchdog; the nested reentry is legitimate work.
   peg_pool_set_stuck_timeout_seconds(pool, 0);
 
@@ -127,7 +127,7 @@ static void test_peg_pool_nested(void) {
 // A single worker must still run a multi-item batch (the calling thread
 // help-drains alongside it) — a degenerate case that should not deadlock.
 static void test_peg_pool_single_worker(void) {
-  PegPool *pool = peg_pool_create(1, 0);
+  PegPool *pool = peg_pool_create(1, 0, NULL);
   enum { N = 100 };
   atomic_long sum;
   atomic_init(&sum, 0);
@@ -178,7 +178,7 @@ static void test_peg_pool_null_inline(void) {
 static void test_peg_pool_queued_batches(void) {
   enum { NUM_BATCHES = 3, BATCH_SIZE = 200 };
   const int num_workers = 3;
-  PegPool *pool = peg_pool_create(num_workers, 0);
+  PegPool *pool = peg_pool_create(num_workers, 0, NULL);
   peg_pool_set_stuck_timeout_seconds(pool, 0);
   atomic_long sums[NUM_BATCHES];
   atomic_int bad_idx;
@@ -244,7 +244,7 @@ static void blocked_outer_fn(void *arg, int worker_idx) {
 
 static void test_peg_pool_spare_cores(void) {
   assert(peg_pool_spare_cores(NULL) == 0);
-  PegPool *pool = peg_pool_create(2, 0);
+  PegPool *pool = peg_pool_create(2, 0, NULL);
   peg_pool_set_stuck_timeout_seconds(pool, 0);
   BlockedWaiter blocked = {.pool = pool};
   atomic_init(&blocked.submitter_idx, -1);

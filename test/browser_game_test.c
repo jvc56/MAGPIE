@@ -143,6 +143,45 @@ static void test_finished_cgp_import(void) {
   }
 }
 
+// A game whose last play went out, with its rack points not yet recorded, is
+// played out, not ended; with them, it ended.
+static void test_played_out(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
+  assert(error_stack_is_empty(errors));
+  error_stack_destroy(errors);
+  char *loaded = browser_game_import_gcg(gcg, "CSW24");
+  assert(has_substring(loaded, "\"ended\":true,\"playedOut\":false"));
+  assert_success(loaded);
+  // Without the last line, the rack points.
+  char *points = strstr(gcg, ">Josh:  (RELATCH)");
+  assert(points);
+  *points = '\0';
+  loaded = browser_game_import_gcg(gcg, "CSW24");
+  assert(has_substring(loaded, "\"ended\":false,\"playedOut\":true"));
+  assert_success(loaded);
+  // A pass committed after the outplay, with no rack, records the rack
+  // points and ends the game, as the GUI does once an outplay stands.
+  int event_count = 0;
+  for (const char *cursor = gcg; *cursor; cursor++) {
+    if (*cursor == '>' && (cursor == gcg || cursor[-1] == '\n')) {
+      event_count++;
+    }
+  }
+  char *finished = browser_game_action(gcg, "CSW24", event_count, "", "pass",
+                                       "", BROWSER_GAME_COMMIT, "", 0, 0, 0);
+  if (!has_substring(finished, "\"ended\":true,\"playedOut\":false") ||
+      !has_substring(finished, "(ACEHLRT) +24 539")) {
+    log_fatal("an outplay followed by a pass didn't end the game: %s",
+              finished);
+  }
+  assert_success(finished);
+  free(gcg);
+}
+
 static void test_live_challenge_rules(void) {
   if (BOARD_DIM != 15) {
     return;
@@ -166,6 +205,7 @@ static void test_live_challenge_rules(void) {
     free(expected);
     if (rule == BROWSER_CHALLENGE_DOUBLE) {
       assert(has_substring(result, ">B: BCDFGHJ - +0 0"));
+      assert(has_substring(result, "#note #unsuccessful-challenge"));
       assert(has_substring(result, " AINRTXY/BCDFGHJ 8/0 1"));
     } else {
       expected = get_formatted_string(" BCDFGHJ/AINRTXY 0/%d 0", 8 + bonus);
@@ -183,9 +223,47 @@ static void test_live_challenge_rules(void) {
   free(record);
 }
 
+// A phony played live comes off by challenge, its tiles back on the rack,
+// whether the last position holds the other player's rack or not (a game
+// opened again from its record does not).
+static void test_live_phony(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  const char *record = "#lexicon CSW24\n#player1 A Alice\n#player2 B Bob\n"
+                       ">A: AEHKLUU 8G HULK +22 22\n"
+                       ">B: BEINOTU 7F TUNE +17 17\n"
+                       "#rack1 AEGPRUU\n";
+  const char *cgps[] = {"15/15/15/15/15/15/5TUNE6/6HULK5/15/15/15/15/15/15/15 "
+                        "AEGPRUU/BINOOST 22/17 0",
+                        "15/15/15/15/15/15/5TUNE6/6HULK5/15/15/15/15/15/15/15 "
+                        "AEGPRUU/ 22/17 0"};
+  for (int cgp_idx = 0; cgp_idx < 2; cgp_idx++) {
+    for (int rule = BROWSER_CHALLENGE_SINGLE;
+         rule <= BROWSER_CHALLENGE_TEN_PER_WORD; rule++) {
+      char *result = browser_game_action(record, "CSW24", 2, "", "9G GRUP", "",
+                                         BROWSER_GAME_LIVE_MOVE, cgps[cgp_idx],
+                                         42, 0, rule);
+      assert(has_substring(result, ">A: AEGPRUU 9G GRUP +34 56"));
+      assert(has_substring(result, ">A: AEGPRUU -- -34 22"));
+      assert_success(result);
+    }
+  }
+  // A rack other than the one the position holds can't play the phony.
+  char *wrong = browser_game_action(
+      record, "CSW24", 2, "", "9G GRUP", "", BROWSER_GAME_LIVE_MOVE,
+      "15/15/15/15/15/15/5TUNE6/6HULK5/15/15/15/15/15/15/15 "
+      "AEGPRRX/BINOOST 22/17 0",
+      42, 0, BROWSER_CHALLENGE_SINGLE);
+  assert(has_substring(wrong, "are not on the rack"));
+  free(wrong);
+}
+
 void test_browser_game(void) {
+  test_live_phony();
   test_live_challenge_rules();
   test_finished_cgp_import();
+  test_played_out();
   test_cgp_start();
   test_cgp_endgame_rack_retention();
   const int center_row = (BOARD_DIM / 2) + 1;
@@ -237,9 +315,17 @@ void test_browser_game(void) {
                                      BROWSER_GAME_NOTE, "", 0, 0, 0));
   assert_success(browser_game_action(opening_game, "CSW24", 1, "", "", "  \n  ",
                                      BROWSER_GAME_NOTE, "", 0, 0, 0));
-  const char *bad_notes[] = {"Plan:\n#identify trouble",
-                             "a\n>B: BCDFGHJ - +0 0", "a\n#rack2 BCDFGHJ"};
-  for (int index = 0; index < 3; index++) {
+  // Each note line is written as its own #note, so a line that reads as a
+  // move stays part of the note.
+  char *move_line =
+      browser_game_action(opening_game, "CSW24", 1, "", "",
+                          "a\n>B: BCDFGHJ - +0 0", BROWSER_GAME_NOTE, "", 0,
+                          0, 0);
+  assert(has_substring(move_line, "#note >B: BCDFGHJ - +0 0"));
+  assert_success(move_line);
+  assert_success(browser_game_import_gcg(opening_game, "CSW24"));
+  const char *bad_notes[] = {"Plan:\n#identify trouble", "a\n#rack2 BCDFGHJ"};
+  for (int index = 0; index < 2; index++) {
     char *rejected =
         browser_game_action(opening_game, "CSW24", 1, "", "", bad_notes[index],
                             BROWSER_GAME_NOTE, "", 0, 0, 0);
@@ -252,10 +338,24 @@ void test_browser_game(void) {
   assert_success(browser_game_action(EMPTY_GAME, "CSW24", 0, "AEINRST",
                                      opening_move, "", BROWSER_GAME_LIVE_MOVE,
                                      initial_cgp, 42, 0, 0));
+  // A valid play challenged, with the bonus given.
+  char *bonus = browser_game_action(opening_game, "CSW24", 1, "", "7", "",
+                                    BROWSER_GAME_CHALLENGE, "", 0, 0, 0);
+  assert(has_substring(bonus, "(challenge) +7"));
+  assert_success(bonus);
+  char *bad_bonus =
+      browser_game_action(opening_game, "CSW24", 1, "", "7 -lex NWL23", "",
+                          BROWSER_GAME_CHALLENGE, "", 0, 0, 0);
+  assert(has_substring(bad_bonus, "\"error\":"));
+  free(bad_bonus);
   char *phony = get_formatted_string("%s>A: II %d%c II +4 4\n", EMPTY_GAME,
                                      center_row, center_col);
-  assert_success(browser_game_action(phony, "CSW24", 1, "", "", "",
-                                     BROWSER_GAME_CHALLENGE, "", 0, 0, 0));
+  char *challenged = browser_game_action(phony, "CSW24", 1, "", "", "",
+                                         BROWSER_GAME_CHALLENGE, "", 0, 0, 0);
+  // Its player is known to hold the phony's tiles once it comes off.
+  assert(has_substring(challenged, "\"known\":[\"\",\"\"]"));
+  assert(has_substring(challenged, "\"known\":[\"II\",\"\"]"));
+  assert_success(challenged);
   const char *bad_moves[] = {"8H TRAIN -lex NWL23", "pass -threads 32",
                              "ex AE -lex NWL23"};
   for (int move_idx = 0;

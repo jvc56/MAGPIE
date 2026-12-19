@@ -266,6 +266,10 @@ struct PlayChooser {
   // when the chooser was not told; borrowed.
   const Game *game_before_previous_move;
   const Move *previous_move;
+  // The game history and carry-over of play_chooser_set_game_history, for
+  // the next play_chooser_choose_move call, or NULL; borrowed.
+  GameHistory *game_history;
+  InferenceCarry *game_inference_carry;
   // The args of the inference of previous_move, and the racks they point at.
   InferenceArgs inference_args;
   Rack target_played_tiles;
@@ -325,6 +329,8 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   play_chooser->inference_carry = NULL;
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
+  play_chooser->game_history = NULL;
+  play_chooser->game_inference_carry = NULL;
   return play_chooser;
 }
 
@@ -361,6 +367,13 @@ void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Move *move) {
   play_chooser->game_before_previous_move = game_before_move;
   play_chooser->previous_move = move;
+}
+
+void play_chooser_set_game_history(PlayChooser *play_chooser,
+                                   GameHistory *game_history,
+                                   InferenceCarry *carry) {
+  play_chooser->game_history = game_history;
+  play_chooser->game_inference_carry = carry;
 }
 
 // Adds the letters a tile placement move takes from the player's rack
@@ -403,7 +416,12 @@ static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
   if (play_chooser->inference_results == NULL) {
     play_chooser->inference_results = inference_results_create(NULL);
   }
-  if (strategy->sim_inference_carry && play_chooser->inference_carry == NULL) {
+  // With the game's history, the inference keeps the carry-over it was
+  // given up to date by itself; without, the chooser carries over from one
+  // call to the next in its own.
+  GameHistory *game_history = play_chooser->game_history;
+  if (game_history == NULL && strategy->sim_inference_carry &&
+      play_chooser->inference_carry == NULL) {
     play_chooser->inference_carry = inference_carry_create();
   }
   const bool is_tile_placement =
@@ -420,11 +438,11 @@ static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
   InferenceArgs *args = &play_chooser->inference_args;
   infer_args_fill(
       args, settings->leave_list_capacity, settings->equity_margin,
-      /*game_history=*/NULL, play_chooser->game_before_previous_move,
-      num_threads,
+      game_history, play_chooser->game_before_previous_move, num_threads,
       /*parent_worker_thread_index=*/0, /*print_interval=*/0, thread_control,
-      /*use_game_history=*/false, settings->use_inference_cutoff_optimization,
-      1 - player_on_turn_index, move_get_score(previous_move),
+      /*use_game_history=*/game_history != NULL,
+      settings->use_inference_cutoff_optimization, 1 - player_on_turn_index,
+      move_get_score(previous_move),
       move_get_type(previous_move) == GAME_EVENT_EXCHANGE
           ? move_get_tiles_played(previous_move)
           : 0,
@@ -433,7 +451,8 @@ static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
   args->temperature = settings->temperature;
   args->temperatures[0] = settings->temperatures[0];
   args->temperatures[1] = settings->temperatures[1];
-  args->carry = play_chooser->inference_carry;
+  args->carry = game_history != NULL ? play_chooser->game_inference_carry
+                                     : play_chooser->inference_carry;
   args->steer_racks = settings->steer_racks;
   args->steer_rollouts = settings->steer_rollouts;
   args->steer_max_bag = settings->steer_max_bag;
@@ -560,6 +579,28 @@ double play_chooser_get_seconds_for_move(const PlayChooserStrategy *strategy,
   return budget_seconds;
 }
 
+// The thread control a search for the chooser's own play runs under: the
+// strategy's, which another thread may interrupt, or a new one, started.
+static ThreadControl *
+play_chooser_search_thread_control(const PlayChooserStrategy *strategy) {
+  if (strategy->thread_control != NULL) {
+    return strategy->thread_control;
+  }
+  ThreadControl *thread_control = thread_control_create();
+  thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+  return thread_control;
+}
+
+// Destroys a thread control from play_chooser_search_thread_control, unless
+// it is the strategy's.
+static void
+play_chooser_release_thread_control(const PlayChooserStrategy *strategy,
+                                    ThreadControl *thread_control) {
+  if (thread_control != strategy->thread_control) {
+    thread_control_destroy(thread_control);
+  }
+}
+
 static double play_chooser_get_min_budget_for_eval(play_chooser_eval_t eval) {
   if (eval == PLAY_CHOOSER_EVAL_ENDGAME) {
     return PLAY_CHOOSER_MIN_ENDGAME_BUDGET_SECONDS;
@@ -632,8 +673,7 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   const int sim_plies = strategy->sim_plies > 0
                             ? strategy->sim_plies
                             : PLAY_CHOOSER_DEFAULT_SIM_PLIES;
-  ThreadControl *thread_control = thread_control_create();
-  thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+  ThreadControl *thread_control = play_chooser_search_thread_control(strategy);
 
   const int player_on_turn_index = game_get_player_on_turn_index(game);
   const Player *opponent = game_get_player(game, 1 - player_on_turn_index);
@@ -655,7 +695,7 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
                                      budget_seconds, thread_control,
                                      error_stack);
     if (!error_stack_is_empty(error_stack)) {
-      thread_control_destroy(thread_control);
+      play_chooser_release_thread_control(strategy, thread_control);
       return false;
     }
     if (out_inferred != NULL) {
@@ -717,7 +757,7 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
         &play_chooser_benchmark_stats.sim_nodes,
         sim_results_get_node_count(play_chooser->sim_results));
   }
-  thread_control_destroy(thread_control);
+  play_chooser_release_thread_control(strategy, thread_control);
   if (!error_stack_is_empty(error_stack)) {
     return false;
   }
@@ -926,8 +966,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
         &play_chooser_benchmark_stats.peg_calls, 1, memory_order_relaxed);
     benchmark_context.start_ns = ctimer_monotonic_ns();
   }
-  ThreadControl *thread_control = thread_control_create();
-  thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+  ThreadControl *thread_control = play_chooser_search_thread_control(strategy);
   PegArgs peg_args = {0};
   peg_args_fill(game, thread_control, /*num_threads=*/
                 num_threads > 0 ? num_threads : 1,
@@ -986,7 +1025,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
           &play_chooser_benchmark_stats.peg_partial_calls, 1);
     }
   }
-  thread_control_destroy(thread_control);
+  play_chooser_release_thread_control(strategy, thread_control);
   bool chose = false;
   if (error_stack_is_empty(error_stack) && peg_result.n_top_cands > 0 &&
       peg_result.best_win >= 0.0) {
@@ -1041,8 +1080,8 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
         play_chooser_get_endgame_tt(play_chooser,
                                     play_chooser_get_num_threads(strategy)),
         game, play_chooser_get_num_threads(strategy), budget_seconds,
-        /*external_thread_control=*/NULL, /*use_window=*/false, 0, 0, out_move,
-        NULL, error_stack);
+        /*external_thread_control=*/strategy->thread_control,
+        /*use_window=*/false, 0, 0, out_move, NULL, error_stack);
     break;
   case PLAY_CHOOSER_EVAL_PEG:
     // Selecting the actual play: run the full cascade so the halving stages'
@@ -1082,6 +1121,8 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
   }
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
+  play_chooser->game_history = NULL;
+  play_chooser->game_inference_carry = NULL;
 }
 
 // Spread for the player on turn, in points.

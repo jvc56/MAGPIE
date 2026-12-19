@@ -1042,6 +1042,8 @@ void iterate_through_all_possible_leaves(Inference *inference,
       }
       if (inference->current_rack_index + 1 ==
           inference->claimed_rack_index + inference->claim_size) {
+        // A pause holds the worker between claims; it holds no lock here.
+        (void)thread_control_search_checkpoint(inference->thread_control);
         claim_next_racks(inference);
       }
     }
@@ -1067,6 +1069,7 @@ void *infer_worker(void *uncasted_inference) {
       (RACK_SIZE)-rack_get_total_letters(inference->current_target_rack),
       BLANK_MACHINE_LETTER);
   (void)gen_set_movegen_budget(NULL);
+  thread_control_worker_leave(inference->thread_control);
   return NULL;
 }
 
@@ -1079,6 +1082,9 @@ void infer_manager(InferenceCtx *ctx, InferenceResults *results) {
   for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
     ctx->worker_inferences[thread_index]->movegen_budget =
         gen_get_movegen_budget();
+    // Counted before it starts, so a pause never sees it missing.
+    thread_control_worker_enter(
+        ctx->worker_inferences[thread_index]->thread_control);
     cpthread_create(&ctx->worker_inferences[thread_index]->cpthread_id,
                     infer_worker, ctx->worker_inferences[thread_index]);
   }
@@ -1086,8 +1092,11 @@ void infer_manager(InferenceCtx *ctx, InferenceResults *results) {
   const bool tiles_were_exchanged =
       ctx->worker_inferences[0]->target_number_of_tiles_exchanged > 0;
 
+  ThreadControl *thread_control = ctx->worker_inferences[0]->thread_control;
   for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
+    thread_control_park(thread_control);
     cpthread_join(ctx->worker_inferences[thread_index]->cpthread_id);
+    thread_control_unpark(thread_control);
     InferenceResults *worker_results =
         ctx->worker_inferences[thread_index]->results;
     add_inference_results(worker_results, results);
@@ -1260,7 +1269,9 @@ static void populate_inference_args_with_game_event(
     }
   }
   args->target_index = game_event_get_player_index(target_move_event);
-  args->target_score = game_event_get_move_score(target_move_event);
+  // The board's score, which the plays the rack could have made are scored
+  // by, rather than a recorded score that differs from it.
+  args->target_score = move_get_score(move);
   args->target_num_exch = 0;
   args->target_move =
       (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) ? move : NULL;

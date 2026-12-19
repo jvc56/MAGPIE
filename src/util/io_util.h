@@ -355,6 +355,9 @@ typedef enum {
   ERROR_STATUS_INFERENCE_TEMPERATURES_INVALID_ROW,
   // inftempfit's self-play gave no tile placements to fit to.
   ERROR_STATUS_INFERENCE_TEMPERATURE_FIT_NO_PLAYS,
+  // p1 or p2 gave a player the other player's name or nickname, which a GCG
+  // can't hold.
+  ERROR_STATUS_DUPLICATE_PLAYER_NAMES,
 } error_code_t;
 
 typedef enum {

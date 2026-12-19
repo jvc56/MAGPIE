@@ -26,7 +26,8 @@ Checkpoint *checkpoint_create(int num_threads,
 
 void checkpoint_destroy(Checkpoint *checkpoint) { free(checkpoint); }
 
-void checkpoint_wait(Checkpoint *checkpoint, void *data) {
+void checkpoint_wait_parked(Checkpoint *checkpoint, void *data,
+                            ThreadControl *thread_control) {
   cpthread_mutex_lock(&checkpoint->mutex);
   checkpoint->count++;
 
@@ -35,7 +36,13 @@ void checkpoint_wait(Checkpoint *checkpoint, void *data) {
     checkpoint->count = 0;
     cpthread_cond_broadcast(&checkpoint->cond);
   } else {
+    thread_control_park(thread_control);
     cpthread_cond_wait(&checkpoint->cond, &checkpoint->mutex);
+    thread_control_unpark(thread_control);
   }
   cpthread_mutex_unlock(&checkpoint->mutex);
+}
+
+void checkpoint_wait(Checkpoint *checkpoint, void *data) {
+  checkpoint_wait_parked(checkpoint, data, NULL);
 }

@@ -212,6 +212,29 @@ static const MoveList *sim_protect_plays(SimArgs *sim_args, SimCtx *sim_ctx,
   return protected_plays;
 }
 
+// Marks the simmed plays sim_args adjusts (a challenge bonus, or challenged
+// off), each found by its move; a play the sim doesn't hold is left out.
+static void sim_apply_candidate_adjustments(const SimArgs *sim_args,
+                                            const SimResults *sim_results) {
+  const int num_plays = sim_results_get_number_of_plays(sim_results);
+  for (int adjustment_idx = 0;
+       adjustment_idx < sim_args->num_candidate_adjustments; adjustment_idx++) {
+    const SimCandidateAdjustment *adjustment =
+        &sim_args->candidate_adjustments[adjustment_idx];
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      SimmedPlay *simmed_play =
+          sim_results_get_simmed_play(sim_results, play_idx);
+      if (compare_moves_without_equity(&adjustment->move,
+                                       simmed_play_get_move(simmed_play),
+                                       true) == -1) {
+        simmed_play_set_adjustment(simmed_play, adjustment->score_bonus,
+                                   adjustment->challenged_off);
+        break;
+      }
+    }
+  }
+}
+
 void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
               ErrorStack *error_stack) {
   if (!sim_args->move_list || move_list_get_count(sim_args->move_list) == 0) {
@@ -282,8 +305,19 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     (*sim_ctx)->protected_capacity = 0;
   }
 
+  // With -tliminfer, the inference spends the time limit first; the sim
+  // gets what is left, and at least a moment (D47).
+  const double limit_before_inference =
+      sim_args->bai_options.time_limit_seconds;
   uint64_t num_infer_leaves = 0;
   if (sim_args->use_inference) {
+    // A stop during or just after inference (or before a sim drawing from one
+    // inferred earlier starts) returns before the sim resets its results,
+    // which must not then still hold the last sim's. A resumed sim keeps the
+    // results it resumes.
+    if (!sim_args->resume_results) {
+      sim_results_clear(sim_results);
+    }
     if (!sim_args->use_precomputed_inference) {
       Timer inference_timer;
       ctimer_start(&inference_timer);
@@ -301,6 +335,15 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     num_infer_leaves =
         stat_get_num_unique_samples(inference_results_get_equity_values(
             sim_args->inference_results, INFERENCE_TYPE_LEAVE));
+    if (sim_args->time_limit_includes_inference && limit_before_inference > 0 &&
+        !sim_args->use_precomputed_inference) {
+      const double time_left =
+          limit_before_inference -
+          inference_results_get_elapsed_seconds(sim_args->inference_results);
+      sim_args->bai_options.time_limit_seconds =
+          time_left > SIM_LAMC_MIN_TIME_LEFT ? time_left
+                                             : SIM_LAMC_MIN_TIME_LEFT;
+    }
   }
 
   // The LAMC gate counts the real bag: the bag object also holds the
@@ -367,6 +410,17 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     sim_args_set_bag_cycle_bai_options(sim_args);
   }
 
+  // On resume the existing results already carry the rack / known
+  // opponent rack they were built with — don't stomp them with the
+  // (possibly reconstructed) move list's view. Set before the random
+  // variables reset the plays and build any census, so that the leaves of
+  // the plays shown while they do are this rack's.
+  if (!sim_args->resume_results) {
+    sim_results_set_rack(sim_results, move_list_get_rack(sim_args->move_list));
+    sim_results_set_known_opp_rack(sim_results, sim_args->known_opp_rack);
+    sim_results_set_num_infer_leaves(sim_results, num_infer_leaves);
+  }
+
   RandomVariablesArgs rv_sim_args = {
       .type = RANDOM_VARIABLES_SIMMED_PLAYS,
       .sim_args = sim_args,
@@ -378,15 +432,8 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
   } else {
     (*sim_ctx)->rvs = rvs_create(&rv_sim_args);
   }
+  sim_apply_candidate_adjustments(sim_args, sim_results);
 
-  // On resume the existing results already carry the rack / known
-  // opponent rack they were built with — don't stomp them with the
-  // (possibly reconstructed) move list's view.
-  if (!sim_args->resume_results) {
-    sim_results_set_rack(sim_results, move_list_get_rack(sim_args->move_list));
-    sim_results_set_known_opp_rack(sim_results, sim_args->known_opp_rack);
-    sim_results_set_num_infer_leaves(sim_results, num_infer_leaves);
-  }
   sim_results_set_cutoff(sim_results, sim_args->bai_options.cutoff);
   sim_results_set_utility_w_spread(sim_results, sim_args->utility_w_spread);
 
@@ -407,8 +454,8 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     sim_args->bai_options.num_arm_avoid_prune = original_num_arm_avoid_prune;
     sim_args->seed = original_seed;
     sim_args->bai_options.sample_limit = original_lamc_sample_limit;
-    sim_args->bai_options.time_limit_seconds = original_time_limit;
   }
+  sim_args->bai_options.time_limit_seconds = limit_before_inference;
 }
 
 void simulate_without_ctx(SimArgs *sim_args, SimResults *sim_results,

@@ -267,6 +267,15 @@ typedef struct PegArgs {
   // zero-initialized PegArgs) computes exact spreads.
   bool first_win;
 
+  // Solve every endgame for its exact spread, so that the candidates' mean
+  // spreads are exact and break their ties in win% exactly: the play that
+  // does best on spread among those that win as often, as in a game too far
+  // gone for win% to tell the plays apart. first_win,
+  // first_win_intermediate, early_cutoff and final_stage_cutoff must be off.
+  // False (peg_args_fill) looks only for wins. Either way the candidates rank
+  // by win% first.
+  bool exact_spread;
+
   // In an exhaustive solve (a single uncapped stage, PegArgs.stage_top_k =
   // {INT_MAX}), with first-win endgames: score candidates separately, and
   // stop solving one, and mark it PegRankedCand.cut, once its losses and
@@ -411,6 +420,7 @@ static inline void peg_args_fill(
     TranspositionTable *shared_endgame_tt, PegCheckpoint *checkpoint,
     bool resume, PegArgs *peg_args) {
   peg_args->game = game;
+  peg_args->exact_spread = false;
   peg_args->thread_control = thread_control;
   peg_args->num_threads = num_threads;
   peg_args->tt_fraction_of_mem = 0;
@@ -498,6 +508,8 @@ typedef struct PegRankedCand {
   bool cut;            // stopped by PegArgs.early_cutoff once it could not
                        // reach the best: win_pct is the most it could have
                        // reached, and the counts are of the orderings solved
+  bool exact_spread;   // its spreads exact (PegArgs.exact_spread), mean
+                       // spread breaking its ties in win%
 } PegRankedCand;
 
 typedef struct PegResult {
@@ -576,6 +588,21 @@ typedef struct PegPerScenario {
   int32_t mover_total;
   // Endgame continuation for bag emptiers; NULL for non-emptiers/greedy.
   char *pv;
+  // How many of pv's moves the endgame search found; the rest play the line
+  // out to the game's end greedily (pvline_extend_from_tt), as the search's
+  // depth-limited leaves are valued. 0 when pv is NULL.
+  int pv_searched;
+  // The mover's spread at the end of pv: the draw's spread when the solve
+  // finds spreads, and an estimate of it when it looks only for wins (its
+  // mover_total then a bound). 0 when pv is NULL.
+  int32_t line_spread;
+  // Where the search stopped, as a CGP (the player to move first), when pv
+  // goes on past it before the game's end; NULL otherwise. An exact endgame
+  // from there finds the rest of the line in place of its playout.
+  char *stop_cgp;
+  // The mover's spread at stop_cgp, and whether the mover is to move there.
+  int32_t stop_spread;
+  bool stop_mover_to_move;
 } PegPerScenario;
 
 void peg_scenario_rows_destroy(PegPerScenario *rows, int count);

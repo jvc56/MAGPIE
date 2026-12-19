@@ -5,6 +5,7 @@
 #include "../def/config_defs.h"
 #include "../def/convert_defs.h"
 #include "../def/game_defs.h"
+#include "../def/game_history_defs.h"
 #include "../ent/autoplay_results.h"
 #include "../ent/autoplay_solver_settings.h"
 #include "../ent/board_layout.h"
@@ -12,9 +13,11 @@
 #include "../ent/endgame_results.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
+#include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
+#include "../ent/opening_book.h"
 #include "../ent/players_data.h"
 #include "../ent/rack.h"
 #include "../ent/rlamc_args.h"
@@ -86,6 +89,9 @@ int config_get_autoplay_static_bag(const Config *config);
 bool config_get_player_use_book(const Config *config, int player_index);
 const char *config_get_opening_book_name(const Config *config);
 bool config_get_inference_carry(const Config *config);
+// The tables the inferences of the game history carry over in (see
+// inference_carry.h), kept between commands.
+InferenceCarry *config_get_inference_carry_tables(const Config *config);
 int config_get_player_num_plays(const Config *config, int player_index);
 uint64_t config_get_player_max_iterations(const Config *config,
                                           int player_index);
@@ -204,6 +210,7 @@ bool config_run_str_api_command(Config *config, ErrorStack *error_stack,
 // Getters
 const char *config_get_data_paths(const Config *config);
 int config_get_bingo_bonus(const Config *config);
+gcg_scores_t config_get_gcg_scores(const Config *config);
 BoardLayout *config_get_board_layout(const Config *config);
 game_variant_t config_get_game_variant(const Config *config);
 WinPct *config_get_win_pcts(const Config *config);
@@ -217,6 +224,8 @@ int config_get_plies(const Config *config);
 int config_get_shplies(const Config *config);
 bool config_get_show_bu(const Config *config);
 int config_get_endgame_plies(const Config *config);
+// How many lines an endgame solve finds (-etopk).
+int config_get_endgame_top_k(const Config *config);
 uint64_t config_get_max_iterations(const Config *config);
 // Each command's movegen budget (-movegenlimit); 0 is none.
 uint64_t config_get_movegen_limit(const Config *config);
@@ -261,14 +270,56 @@ exec_mode_t config_get_exec_mode(const Config *config);
 Game *config_get_game(const Config *config);
 GameHistory *config_get_game_history(const Config *config);
 MoveList *config_get_move_list(const Config *config);
+// Empties the move list, for a list built move by move (addmoves), and
+// marks the sim results stale.
+void config_reset_move_list_and_invalidate_sim_results(Config *config);
+// Whether the next sims that infer draw from the inference already in the
+// inference results instead of inferring again. Only for a caller that knows
+// those results are a finished sim inference of the position the sim is
+// given, with the same inference settings (a sim run again with other
+// settings of its own).
+void config_set_sim_reuse_inference(Config *config, bool reuse);
+// Whether the last sim inferred (or drew from a reused inference) and its
+// inference finished, not interrupted.
+bool config_get_sim_used_valid_inference(const Config *config);
+// How the next sims treat some of their plays besides playing them (a
+// challenge bonus, or challenged off; see SimArgs.candidate_adjustments),
+// copied; none clears them, as resetting the move list does.
+void config_set_sim_candidate_adjustments(
+    Config *config, const SimCandidateAdjustment *adjustments,
+    int num_adjustments);
 SimResults *config_get_sim_results(const Config *config);
+// The last infer command's results. Read them only once it has finished.
+InferenceResults *config_get_inference_results(const Config *config);
 EndgameResults *config_get_endgame_results(const Config *config);
 char *config_get_peg_outcomes(Config *config, const char *move);
 
 const PegResult *config_get_peg_result(const Config *config);
+// The play the last choose command chose, or NULL when it chose none.
+const Move *config_get_chosen_move(const Config *config);
+// The seconds the last choose command gave its search.
+double config_get_chosen_move_seconds(const Config *config);
+// Whether the last decidechallenge command's play was a phony, and in
+// *should_challenge whether it is challenged off.
+bool config_get_challenge_decision(const Config *config,
+                                   bool *should_challenge);
+// Copies the pre-endgame solve's live ranking into *snapshot. Safe while the
+// peg command runs on another thread. Returns false before any solve began.
+bool config_read_peg_poll(Config *config, PegPollSnapshot *snapshot);
+// Copies the draw outcomes the running or last pre-endgame solve kept, each
+// play's (none when it kept none). The caller frees them with
+// peg_cand_outcomes_destroy_array.
+void config_copy_peg_outcomes(Config *config, PegCandOutcomes **outcomes,
+                              int *count);
 AutoplayResults *config_get_autoplay_results(const Config *config);
 const char *config_get_settings_filename(const Config *config);
 const char *config_get_current_exec_name(const Config *config);
+// The opening book's record the last sim showed in place of simulating
+// (-obook), or NULL when it simulated.
+const OpeningBookRecord *config_get_opening_book_record(const Config *config);
+// Whether a wordmap can be built for the lexicon (one can't for a letter
+// distribution with more letters than a wordmap's rack bits hold).
+bool config_lexicon_supports_wordmap(const char *lexicon);
 int config_get_num_threads(const Config *config);
 int config_get_print_interval(const Config *config);
 Equity config_get_inference_temperature(const Config *config);

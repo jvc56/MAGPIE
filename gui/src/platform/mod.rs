@@ -1,0 +1,270 @@
+//! Everything that differs between desktop and the web (§6.3). The only
+//! place in `gui/src` with `cfg`s.
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod annotate;
+#[cfg(not(target_arch = "wasm32"))]
+mod board_image;
+#[cfg(not(target_arch = "wasm32"))]
+mod desktop;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod installer;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod lexicon_files;
+#[cfg(not(target_arch = "wasm32"))]
+mod results_image;
+#[cfg(target_arch = "wasm32")]
+mod web;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod woogles;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use desktop::{
+    downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms, folder_files,
+    forget_startup_link, has_text, launch, load_record, load_records, load_text, mobile_device,
+    now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store, remove_text,
+    save_record, save_text, save_text_file, set_window_title, startup_link, text_bytes,
+    tune_webview, write_text_file, RECORDS_ON_DEMAND,
+};
+#[cfg(target_arch = "wasm32")]
+pub use web::{
+    downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms, folder_files,
+    forget_startup_link, has_text, launch, load_record, load_records, load_text, mobile_device,
+    now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store, remove_text,
+    save_record, save_text, save_text_file, set_window_title, startup_link, text_bytes,
+    tune_webview, write_text_file, RECORDS_ON_DEMAND,
+};
+
+/// Waits `ms` milliseconds, through the page's timer on every platform.
+pub async fn sleep_ms(ms: u64) {
+    let mut eval = dioxus::prelude::document::eval(&format!(
+        "await new Promise((resolve) => setTimeout(resolve, {ms})); dioxus.send(true);"
+    ));
+    let _ = eval.recv::<bool>().await;
+}
+
+/// Copies text to the clipboard through the page, on every platform: the
+/// Clipboard API where the page may use it, else a selected text area.
+pub async fn copy_text(text: String) -> bool {
+    let mut eval = dioxus::prelude::document::eval(
+        r#"
+        const text = await dioxus.recv();
+        let copied = false;
+        try { await navigator.clipboard.writeText(text); copied = true; } catch (error) {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            document.body.append(area);
+            area.select();
+            try { copied = document.execCommand("copy"); } catch (ignored) {}
+            area.remove();
+        }
+        dioxus.send(copied);
+        "#,
+    );
+    if eval.send(text).is_err() {
+        return false;
+    }
+    eval.recv::<bool>().await.unwrap_or(false)
+}
+
+/// What annotation mode's picture of the board shows
+/// (platform/board_image.rs): the position written, the last move's
+/// squares, the tiles' values, and how it looks.
+#[derive(Clone, Debug, PartialEq)]
+// The web has no annotation mode to draw it.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub struct BoardPicture {
+    pub position: magpie_client::types::Position,
+    pub last: Vec<(usize, usize)>,
+    pub distribution: Option<magpie_client::types::Distribution>,
+    pub look: crate::appearance::BoardLook,
+}
+
+/// What annotation mode's results image shows (platform/results_image.rs):
+/// the Engine tab shown's best plays, a row each, with lines of detail
+/// under a play (its plies, its endgame line, its draws).
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub struct ResultsPicture {
+    /// What the results are, and how far along: "Sim · 2 plies · 4,000
+    /// iterations".
+    pub title: String,
+    /// The columns' headings, and whether each holds numbers (set right).
+    pub columns: Vec<(String, bool)>,
+    pub rows: Vec<ResultsRow>,
+    pub light: bool,
+}
+
+/// A play of the results image: its cells, a column each, and the lines
+/// under it.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub struct ResultsRow {
+    pub cells: Vec<String>,
+    pub details: Vec<ResultsDetail>,
+}
+
+/// A line of detail under a play: a label, then its cells, each as wide
+/// as the widest cell of its kind, so they line up from play to play; the
+/// cells of a long line (an endgame line) wrap.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub struct ResultsDetail {
+    pub label: String,
+    pub cells: Vec<String>,
+    /// Cells laid out as a grid of equal columns (plies), rather than
+    /// written one after another (a line's moves).
+    pub grid: bool,
+}
+
+/// Whether this build has annotation mode, which watches a GCG file and
+/// writes files beside it: desktop alone.
+pub const ANNOTATION: bool = cfg!(not(target_arch = "wasm32"));
+
+/// Annotation mode's file side (platform/annotate.rs); the web has none.
+#[cfg(target_arch = "wasm32")]
+pub mod annotate {
+    use crate::state::AnnotationSettings;
+
+    pub struct Annotated {
+        pub written: usize,
+    }
+
+    #[derive(Default)]
+    pub struct Definitions;
+
+    impl Definitions {
+        pub fn of(_: std::rc::Rc<std::collections::HashMap<String, String>>) -> Definitions {
+            Definitions
+        }
+    }
+
+    pub fn annotate(
+        _: &AnnotationSettings,
+        _: &str,
+        _: &Definitions,
+        _: Option<&super::BoardPicture>,
+    ) -> Result<Annotated, String> {
+        Err("Streaming mode is for the desktop app.".into())
+    }
+
+    pub fn write_output(_: &AnnotationSettings, _: &str, _: &str) -> Result<(), String> {
+        Err("Streaming mode is for the desktop app.".into())
+    }
+
+    pub fn write_results(
+        _: &AnnotationSettings,
+        _: Option<&super::ResultsPicture>,
+    ) -> Result<(), String> {
+        Err("Streaming mode is for the desktop app.".into())
+    }
+
+    pub async fn pick_path(_: bool, _: &[&str]) -> Option<String> {
+        None
+    }
+
+    pub fn read_file(_: &str) -> Result<String, String> {
+        Err("Reading files needs the desktop app.".into())
+    }
+}
+
+/// What a followed game sends.
+#[derive(Clone, Debug, PartialEq)]
+// The web build only ever fails to follow.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub enum LiveUpdate {
+    /// The game so far, as a GCG.
+    Game {
+        gcg: String,
+        rule: magpie_client::types::ChallengeRule,
+        ended: bool,
+    },
+    Ended,
+    Status(String),
+    Failed(String),
+    Lobby(Vec<crate::live::LiveGame>),
+}
+
+/// Whether this build can follow woogles.io games: desktop alone, since
+/// Woogles gives its socket token to no page on another site.
+pub const FOLLOW_WOOGLES: bool = cfg!(not(target_arch = "wasm32"));
+
+/// A lexicon's files in the user data folder (platform/lexicon_files.rs);
+/// the web keeps none of its own.
+#[cfg(target_arch = "wasm32")]
+pub mod lexicon_files {
+    use crate::lexicons::LexiconFile;
+
+    pub fn bytes(_: &str, _: LexiconFile) -> u64 {
+        0
+    }
+
+    pub fn remove(_: &str, _: LexiconFile) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Updating the app in place (platform/installer.rs); the web updates
+/// itself.
+#[cfg(target_arch = "wasm32")]
+pub mod installer {
+    use futures::channel::mpsc::{unbounded, UnboundedReceiver};
+
+    // The web's stub only fails; the variants match the desktop's.
+    #[allow(dead_code)]
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum DownloadEvent {
+        Progress(u64, u64),
+        Done(String),
+        Failed(String),
+    }
+
+    pub const QUIT_TO_INSTALL: bool = false;
+
+    pub fn download(_: String, _: String, _: Option<String>) -> UnboundedReceiver<DownloadEvent> {
+        let (sender, receiver) = unbounded();
+        let _ = sender.unbounded_send(DownloadEvent::Failed("The web app updates itself.".into()));
+        receiver
+    }
+
+    pub fn open_installer(_: &str) -> Result<(), String> {
+        Err("The web app updates itself.".into())
+    }
+
+    pub async fn fetch_text(
+        _: String,
+        _: &'static str,
+        _: Option<futures::channel::mpsc::UnboundedSender<DownloadEvent>>,
+    ) -> Result<String, String> {
+        Err("Downloading definitions needs the desktop app.".into())
+    }
+}
+
+/// Following woogles.io games (platform/woogles.rs); the web can't.
+#[cfg(target_arch = "wasm32")]
+pub mod woogles {
+    use crate::live::LiveUpdate;
+    use futures::channel::mpsc::{unbounded, UnboundedReceiver};
+
+    pub struct FollowHandle;
+
+    impl FollowHandle {
+        pub fn stop(&self) {}
+    }
+
+    pub fn follow(_: Option<String>) -> (UnboundedReceiver<LiveUpdate>, FollowHandle) {
+        let (sender, receiver) = unbounded();
+        let _ = sender.unbounded_send(LiveUpdate::Failed(
+            "Following Woogles games needs the desktop app.".into(),
+        ));
+        (receiver, FollowHandle)
+    }
+}
+
+/// Whether this is the web build, which alone acts on a hidden tab (D28).
+pub const WEB: bool = cfg!(target_arch = "wasm32");
+
+/// Whether this build talks to the canned mock engine.
+pub const MOCK_ENGINE: bool = cfg!(feature = "mock");

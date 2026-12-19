@@ -1,0 +1,46 @@
+//! MAGPIE's desktop and web app (MAGPIE_GUI_PLAN.md). No `cfg` here or
+//! anywhere in `src/` outside `platform/` (§2, rule 2).
+
+mod annotation;
+mod app;
+mod appearance;
+mod bonus;
+mod components;
+mod continuation;
+mod definitions;
+mod diagnostics;
+mod editor;
+mod entry;
+mod folder_run;
+mod game_analysis;
+mod game_tabs;
+mod heat_map;
+mod layout;
+mod lexicons;
+mod lifecycle;
+mod live;
+mod notes;
+mod output_format;
+mod peg_table;
+mod persist;
+mod platform;
+mod play;
+mod report;
+mod review;
+mod score_edit;
+mod selection;
+mod share;
+mod shortcuts;
+mod state;
+mod tabs;
+mod toasts;
+mod update;
+mod win_graph;
+mod words;
+
+fn main() {
+    // The desktop engine runs in a copy of this executable (D24); in that
+    // copy this never returns.
+    magpie_client::run_engine_if_requested();
+    platform::launch(app::App);
+}

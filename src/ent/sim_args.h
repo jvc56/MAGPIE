@@ -8,6 +8,7 @@
 #include "../ent/inference_args.h"
 #include "../ent/inference_results.h"
 #include "../ent/lamc_args.h"
+#include "../ent/move.h"
 #include "../ent/rack.h"
 #include "../ent/rlamc_args.h"
 #include "../ent/sim_results.h"
@@ -15,6 +16,15 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+
+// How the sim treats one of its plays besides playing it (see
+// simmed_play_set_adjustment): a challenge bonus added to the player's score
+// after it, or the play challenged off, a pass that shows its tiles.
+typedef struct SimCandidateAdjustment {
+  Move move;
+  Equity score_bonus;
+  bool challenged_off;
+} SimCandidateAdjustment;
 
 typedef struct SimArgs {
   int num_plies;
@@ -81,6 +91,9 @@ typedef struct SimArgs {
   // (see sim_args_set_bag_cycle_bai_options). sim_args_fill clears it; the
   // config turns it on by default.
   bool bag_cycle;
+  // Whether the time limit counts the inference before the sim, which then
+  // gets what is left of it, and at least a moment. sim_args_fill clears it.
+  bool time_limit_includes_inference;
   // Whether a census of the position steers the rollouts' move generation
   // (see census_rollout.h): the same moves, found faster. sim_args_fill
   // clears it.
@@ -113,6 +126,11 @@ typedef struct SimArgs {
   // the sim would simulate the rest of the list without them, so a LAMC
   // search hands on that many plays. sim_args_fill clears it.
   int num_new_added_plays;
+  // How some of the plays are simmed besides being played (a challenge bonus,
+  // or challenged off), matched to the simmed plays by their moves. Plays
+  // with none are simmed as they are. sim_args_fill clears them.
+  const SimCandidateAdjustment *candidate_adjustments;
+  int num_candidate_adjustments;
 } SimArgs;
 
 // Unlike endgame_args_fill and peg_args_fill, this does NOT take a parameter
@@ -180,6 +198,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->utility_spread_scale = utility_spread_scale;
   sim_args->use_margin_forecast = use_margin_forecast;
   sim_args->bag_cycle = false;
+  sim_args->time_limit_includes_inference = false;
   sim_args->use_census_rollout = false;
   lamc_args_set_defaults(&sim_args->lamc_args);
   rlamc_args_set_defaults(&sim_args->rlamc_args);
@@ -188,6 +207,8 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->added_play_indices = NULL;
   sim_args->num_added_plays = 0;
   sim_args->num_new_added_plays = 0;
+  sim_args->candidate_adjustments = NULL;
+  sim_args->num_candidate_adjustments = 0;
   // Start fresh, not resuming a prior SimResults. Only the TUI's analysis-
   // resume path sets this true; every other caller fills SimArgs through
   // here, so leaving it uninitialized let stack garbage spuriously trigger

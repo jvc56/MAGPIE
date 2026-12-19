@@ -5,6 +5,17 @@
 
 typedef uint8_t MachineLetter;
 
+typedef enum {
+  LD_TYPE_UNKNOWN,
+  LD_TYPE_ENGLISH,
+  LD_TYPE_GERMAN,
+  LD_TYPE_NORWEGIAN,
+  LD_TYPE_CATALAN,
+  LD_TYPE_POLISH,
+  LD_TYPE_DUTCH,
+  LD_TYPE_FRENCH,
+} ld_t;
+
 enum {
   ALPHABET_EMPTY_SQUARE_MARKER = 0,
   PLAYED_THROUGH_MARKER = 0,

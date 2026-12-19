@@ -43,6 +43,7 @@
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
+#include "../ent/game_timer.h"
 #include "../ent/heat_map.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
@@ -66,6 +67,7 @@
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
+#include "../ent/transposition_table.h"
 #include "../ent/trie.h"
 #include "../ent/validated_move.h"
 #include "../ent/win_pct.h"
@@ -122,6 +124,11 @@
 #include <string.h>
 #include <time.h>
 
+// The share of a sim's time limit that the steering of its inference may
+// take, when the limit counts the inference (-tliminfer), as autoplay's play
+// chooser gives it of a turn's budget.
+static const double SIM_STEER_BUDGET_FRACTION = 0.25;
+
 enum {
   // The most plays threats generates, however many are asked for: it
   // allocates a move for each up front.
@@ -142,6 +149,10 @@ enum {
   // by up to 12.5 points; the end of the game agreed with 3 plies on every
   // one it could check. 3 plies took a median 2.7 times as long.
   CONFIG_DEFAULT_PEG_PLIES = 3,
+  // The largest bag at which analyze's sim turns use RLAMC (-arlamcbag), and
+  // the most the option takes: more than any bag holds.
+  CONFIG_DEFAULT_ANALYZE_RLAMC_MAX_BAG = 14,
+  CONFIG_ANALYZE_RLAMC_MAX_BAG_LIMIT = 1000,
   // The format -savesettings writes as -fileversion. Raise it whenever a
   // default that settings files record changes, and list the setting in
   // config_stale_settings.
@@ -252,8 +263,9 @@ struct Config {
   bool p1_use_book;
   bool p2_use_book;
   // The opening book -obook loaded, or NULL. A sim of the game's first move
-  // shows its record instead of simulating.
+  // shows its record instead of simulating, unless -sbook is false.
   OpeningBook *opening_book;
+  bool sim_use_book;
   // The record shown for the current position and moves, or NULL; anything
   // that resets the moves clears it.
   const OpeningBookRecord *opening_book_record;
@@ -261,6 +273,13 @@ struct Config {
   // without a clock.
   double p1_play_chooser_time_ms;
   double p2_play_chooser_time_ms;
+  // The last choose command's play and its search budget in seconds, and the
+  // last decidechallenge command's verdict.
+  Move chosen_move;
+  bool has_chosen_move;
+  double chosen_move_seconds;
+  bool challenge_move_is_phony;
+  bool challenge_should_challenge;
   double overtime_period_ms;
   double p1_utility_w_winpct;
   double p2_utility_w_winpct;
@@ -291,6 +310,11 @@ struct Config {
   bool *added_moves_new;
   int num_added_moves;
   int added_moves_capacity;
+  // How the next sims treat some of their plays besides playing them (a
+  // challenge bonus, or challenged off): SimArgs.candidate_adjustments.
+  // Cleared with the move list.
+  SimCandidateAdjustment *sim_adjustments;
+  int num_sim_adjustments;
   EndgameCtx *endgame_ctx;
   // The bingo bonus the entries in endgame_ctx's TT were found under.
   int endgame_tt_bingo_bonus;
@@ -327,6 +351,7 @@ struct Config {
   exec_mode_t exec_mode;
   int bingo_bonus;
   int challenge_bonus;
+  gcg_scores_t gcg_scores;
   int num_plays;
   int max_num_display_plays;
   // Each seat's cap on the ranked plays a captured position keeps, set by a
@@ -394,6 +419,9 @@ struct Config {
   bool show_bu;
   // PEG pessimistic opponent model (-pegpess, the default); else rational.
   bool peg_pessimistic;
+  // PEG solves every endgame for its exact spread, which breaks ties in win%
+  // (-pegspread); else it looks only for wins.
+  bool peg_rank_spread;
   // Whether -pegncaps, -pegndepth and -pegnstrides were given. They set the
   // nested schedule of both autoplay players (solver_settings) and of the peg
   // command and analyze; until they are given, peg and analyze use the
@@ -418,10 +446,16 @@ struct Config {
   // Whether analyze's endgame turns are solved with a full window, for their
   // exact spreads (-aegspread), rather than first-win.
   bool analyze_endgame_spread;
+  // The largest bag at which analyze's sim turns use RLAMC (-arlamcbag); 0 =
+  // none.
+  int analyze_rlamc_max_bag;
   bool use_small_plays;
   bool sim_with_inference;
   bool sim_margin_forecast;
   bool sim_bag_cycle;
+  // -tliminfer: whether a sim's time limit (-tlim) counts the inference
+  // before it. Off, as the limit has always meant only the sim.
+  bool sim_time_limit_includes_inference;
   // -scensus: true or false, or auto (sim_census_rollout_auto, with
   // sim_census_rollout set), which steers a sim's rollouts with the census
   // when it fits in this machine's memory and the sim's rollouts pay for its
@@ -508,6 +542,11 @@ struct Config {
   // archive that inference alongside the sim's results. Cleared whenever
   // sim_results is invalidated.
   bool sim_used_valid_inference;
+  // Whether the next sims that infer use the inference already in
+  // inference_results rather than inferring again: set by a caller that knows
+  // those results are a finished sim inference of the same position with the
+  // same inference settings (engine_dispatch.c, a sim run again).
+  bool sim_reuse_inference;
 };
 
 void parsed_arg_create(Config *config, arg_token_t arg_token, const char *name,
@@ -621,6 +660,10 @@ exec_mode_t config_get_exec_mode(const Config *config) {
 
 int config_get_bingo_bonus(const Config *config) { return config->bingo_bonus; }
 
+gcg_scores_t config_get_gcg_scores(const Config *config) {
+  return config->gcg_scores;
+}
+
 int config_get_num_plays(const Config *config) { return config->num_plays; }
 
 int config_get_num_small_plays(const Config *config) {
@@ -634,6 +677,10 @@ bool config_get_show_bu(const Config *config) { return config->show_bu; }
 
 int config_get_endgame_plies(const Config *config) {
   return config->endgame_plies;
+}
+
+int config_get_endgame_top_k(const Config *config) {
+  return config->endgame_top_k;
 }
 
 uint64_t config_get_player_movegen_budget(const Config *config,
@@ -758,6 +805,10 @@ GameHistory *config_get_game_history(const Config *config) {
   return config->game_history;
 }
 
+const OpeningBookRecord *config_get_opening_book_record(const Config *config) {
+  return config->opening_book_record;
+}
+
 MoveList *config_get_move_list(const Config *config) {
   return config->move_list;
 }
@@ -766,12 +817,37 @@ SimResults *config_get_sim_results(const Config *config) {
   return config->sim_results;
 }
 
+InferenceResults *config_get_inference_results(const Config *config) {
+  return config->inference_results;
+}
+
 EndgameResults *config_get_endgame_results(const Config *config) {
   return config->endgame_results;
 }
 
 const PegResult *config_get_peg_result(const Config *config) {
   return &config->peg_result;
+}
+
+bool config_read_peg_poll(Config *config, PegPollSnapshot *snapshot) {
+  cpthread_mutex_lock(&config->peg_status_mutex);
+  const bool armed = peg_poll_is_armed(config->peg_poll);
+  if (armed) {
+    peg_poll_read(config->peg_poll, snapshot);
+  }
+  cpthread_mutex_unlock(&config->peg_status_mutex);
+  return armed;
+}
+
+void config_copy_peg_outcomes(Config *config, PegCandOutcomes **outcomes,
+                              int *count) {
+  cpthread_mutex_lock(&config->peg_status_mutex);
+  *outcomes = NULL;
+  *count = 0;
+  if (peg_poll_is_armed(config->peg_poll)) {
+    peg_poll_copy_outcomes(config->peg_poll, outcomes, count);
+  }
+  cpthread_mutex_unlock(&config->peg_status_mutex);
 }
 
 AutoplayResults *config_get_autoplay_results(const Config *config) {
@@ -863,8 +939,33 @@ void config_init_game(Config *config) {
   }
 }
 
+void config_set_sim_reuse_inference(Config *config, const bool reuse) {
+  config->sim_reuse_inference = reuse;
+}
+
+bool config_get_sim_used_valid_inference(const Config *config) {
+  return config->sim_used_valid_inference;
+}
+
+void config_set_sim_candidate_adjustments(
+    Config *config, const SimCandidateAdjustment *adjustments,
+    const int num_adjustments) {
+  free(config->sim_adjustments);
+  config->sim_adjustments = NULL;
+  config->num_sim_adjustments = 0;
+  if (num_adjustments <= 0) {
+    return;
+  }
+  config->sim_adjustments =
+      malloc_or_die(sizeof(SimCandidateAdjustment) * (size_t)num_adjustments);
+  memcpy(config->sim_adjustments, adjustments,
+         sizeof(SimCandidateAdjustment) * (size_t)num_adjustments);
+  config->num_sim_adjustments = num_adjustments;
+}
+
 void config_reset_move_list_and_invalidate_sim_results(Config *config) {
   config->num_added_moves = 0;
+  config_set_sim_candidate_adjustments(config, NULL, 0);
   if (config->move_list) {
     move_list_reset(config->move_list);
     Rack new_move_list_rack;
@@ -1222,6 +1323,10 @@ const char *config_get_opening_book_name(const Config *config) {
                               : NULL;
 }
 
+InferenceCarry *config_get_inference_carry_tables(const Config *config) {
+  return config->inference_carry_tables;
+}
+
 bool config_get_inference_carry(const Config *config) {
   return config->inference_carry;
 }
@@ -1251,9 +1356,9 @@ static void config_print_data_fetch_progress(void *context,
   thread_control_print_formatted((ThreadControl *)context, "%s\n", message);
 }
 
-// data fetch [<base url>]: downloads the data into the first data path.
-// data fetch book [<name>]: downloads an opening book there, or every one.
-// See src/impl/data_fetch.h.
+// data fetch [<base url>] [-release <tag>]: downloads the data into the first
+// data path. data fetch book [<name>] [-release <tag>]: downloads an opening
+// book there, or every one. See src/impl/data_fetch.h.
 void execute_data(Config *config, ErrorStack *error_stack) {
   const char *subcommand = config_get_parg_value(config, ARG_TOKEN_DATA, 0);
   if (!strings_iequal(subcommand, "fetch")) {
@@ -1274,12 +1379,14 @@ void execute_data(Config *config, ErrorStack *error_stack) {
                              book));
     return;
   }
+  const char *release =
+      config_get_parg_value(config, ARG_TOKEN_DATA_RELEASE, 0);
   char *data_dir = cpath_list_first(config->data_paths);
   if (fetches_books) {
-    data_fetch_book(book, NULL, data_dir, config_print_data_fetch_progress,
+    data_fetch_book(book, release, data_dir, config_print_data_fetch_progress,
                     config->thread_control, error_stack);
   } else {
-    data_fetch(what, data_dir, config_print_data_fetch_progress,
+    data_fetch(what, release, data_dir, config_print_data_fetch_progress,
                config->thread_control, error_stack);
   }
   free(data_dir);
@@ -1484,6 +1591,15 @@ static void add_analyze_and_settings_help_arg(arg_token_t arg_token,
             "by default: they are solved first-win, which proves each play's "
             "result -- win, draw or loss -- and grades a turn on the result "
             "alone, much faster.";
+    break;
+  case ARG_TOKEN_ANALYZE_RLAMC_MAX_BAG:
+    usages[0] = "<bag_size>";
+    examples[0] = "14";
+    examples[1] = "0";
+    *text = "The largest bag at which analyze simulates a turn with RLAMC "
+            "(see rlamc), with the -rlamc* settings. Turns with more tiles in "
+            "the bag are simulated without it, and 0 never uses it; with "
+            "-rlamc on, every simulated turn uses it. Defaults to 14.";
     break;
   case ARG_TOKEN_ANALYZE_PEG_MAX_BAG:
     usages[0] = "<bag_size>";
@@ -2064,6 +2180,15 @@ static void add_book_help_arg(arg_token_t arg_token, const char **usages,
             "become the move list, in its order, for commit and the rest. "
             "The book comes from birdtest's simulations of every full rack "
             "(convert pooled2book). Not loaded by default.";
+    break;
+  case ARG_TOKEN_SIM_USE_BOOK:
+    usages[0] = "<true_or_false>";
+    examples[0] = "false";
+    examples[1] = "true";
+    *text = "Specifies whether simulations show the opening book's results "
+            "for a game's first move (see obook). sim, gsimulate and "
+            "rgsimulate all do; false simulates the position as any other, "
+            "leaving the book loaded. On by default.";
     break;
   default:
     break;
@@ -2691,6 +2816,34 @@ static void help_entry_fill(const Config *config, int token,
           "moves, coordinate and tiles joined by a period (11J.MEH), and pass "
           "as pass. Exchanges are not pre-endgame moves.";
       break;
+    case ARG_TOKEN_CHOOSE:
+      usages[0] = "<seconds>";
+      usages[1] = "<seconds> <used_seconds> <total_seconds>";
+      examples[0] = "15";
+      examples[1] = "0 600 1500";
+      text = "Chooses a play for the player on turn as the play chooser does "
+             "in a game. It uses a sim while the bag is large, the pre-endgame "
+             "solver while it is small and the endgame solver once it is empty, "
+             "each "
+             "with the analysis settings, inferring the opponent's tiles from "
+             "their last play when -sinfer is true. Each search takes the "
+             "given seconds or, given a clock of total_seconds with "
+             "used_seconds used, the time the chooser budgets from it. A stop "
+             "ends the search with its best play so far.";
+      break;
+    case ARG_TOKEN_CHALLENGE_DECIDE:
+      usages[0] = "<move>";
+      usages[1] = "<move> <seconds>";
+      examples[0] = "8D.QIS";
+      examples[1] = "8D.QIS 5";
+      text = "Decides whether the player not on turn challenges the given "
+             "play, as the play chooser would. It never challenges a "
+             "play whose words are all valid, and challenges a phony only when "
+             "the game is worth more to them with it taken off than with it "
+             "kept. The move is in the period format (8D.QIS). They know only "
+             "the play's tiles of the rack on turn. The "
+             "decision takes at most the given seconds (5 by default).";
+      break;
     case ARG_TOKEN_AUTOPLAY:
       usages[0] = "<type1> <num_games>";
       usages[1] = "<type1>,<type2>,... <num_games>";
@@ -3030,6 +3183,18 @@ static void help_entry_fill(const Config *config, int token,
           "Specifies the number of additional points plays receive when they "
           "are unsuccessfully challenged.";
       break;
+    case ARG_TOKEN_GCG_SCORES:
+      usages[0] = "<recorded_or_strict>";
+      examples[0] = GCG_SCORES_RECORDED_STRING;
+      examples[1] = GCG_SCORES_STRICT_STRING;
+      text = "Specifies whether a GCG's misscored plays load as recorded or "
+             "are refused. A misscored play's recorded score is not the one "
+             "the board gives it. " GCG_SCORES_RECORDED_STRING
+             " (the default) keeps the recorded score, as the players kept "
+             "it: the totals follow from it, and the game remembers the "
+             "board's score, which analysis judges the play "
+             "by. " GCG_SCORES_STRICT_STRING " refuses the GCG.";
+      break;
     case ARG_TOKEN_BOARD_LAYOUT:
       usages[0] = "<board_layout>";
       examples[0] = "standard15";
@@ -3269,6 +3434,18 @@ static void help_entry_fill(const Config *config, int token,
              "rational: the opponent chooses from what it can see, and its "
              "choice is scored on the actual racks.";
       break;
+    case ARG_TOKEN_PEG_SPREAD:
+      usages[0] = "<true/false>";
+      examples[0] = "true";
+      text = "PEG spread. Either way the plays rank by win%, mean spread "
+             "breaking ties. false (the default) looks only for wins: its "
+             "endgames may be solved first-win, which tells a win from a loss "
+             "but not by how much, so a tie in win% may stay unbroken. true "
+             "solves every endgame for its exact spread (never first-win) and "
+             "cuts no play early, so every play's mean spread is exact and "
+             "breaks its ties exactly, as in a game too far gone for win% to "
+             "tell the plays apart; it is slower.";
+      break;
     case ARG_TOKEN_PEG_NESTED:
       usages[0] = "<true/false>";
       examples[0] = "false";
@@ -3440,6 +3617,17 @@ static void help_entry_fill(const Config *config, int token,
              "The projection feeds the equity and the spread term "
              "of the utility blend.";
       break;
+    case ARG_TOKEN_SIM_TIME_LIMIT_INCLUDES_INFERENCE:
+      usages[0] = "<true_or_false>";
+      examples[0] = "true";
+      examples[1] = "false";
+      text = "Specifies whether a simulation's time limit counts the "
+             "inference before it. When inference uses up the limit, the "
+             "simulation still gets a moment, as after a LAMC search, and "
+             "the inference's steering takes at most a quarter of the limit. "
+             "Off by default: the time limit counts only the simulation, "
+             "which starts once the inference is done.";
+      break;
     case ARG_TOKEN_SIM_BAG_CYCLE:
       usages[0] = "<true_or_false>";
       examples[0] = "true";
@@ -3502,12 +3690,23 @@ static void help_entry_fill(const Config *config, int token,
       usages[0] = "<true_or_false>";
       examples[0] = "true";
       examples[1] = "false";
-      text = "Specifies whether analyze grades each turn into a discrete "
-             "mistake size (small/medium/large). Its output then includes "
-             "mistake counts and the mistake index (MI). Off by default.";
+      text =
+          "Specifies whether analyze grades each turn on Macondo's mistake "
+          "scale. A turn is optimal under 0.25 win% lost, or a small (up to "
+          "3), medium (up to 7) or large mistake; endgames go by spread lost "
+          "(up to 7, up to 15, more, and large for a lost result), and a "
+          "game decided with more than 7 tiles in the bag by equity lost (up "
+          "to 15, up to 30, more). An optimal simulated play that simmed "
+          "best though its plain static equity (score and leave, without "
+          "PAT, the pool shift or pre-endgame adjustments) was 10 or 20 "
+          "points behind the best is marked great (!) or brilliant (!!). Its "
+          "output then includes the grade counts and the mistake index (MI: "
+          "0.2, 0.5 and 1 a small, medium and large mistake). Off by "
+          "default.";
       break;
     case ARG_TOKEN_ANALYZE_ENDGAME_SPREAD:
     case ARG_TOKEN_ANALYZE_PEG_MAX_BAG:
+    case ARG_TOKEN_ANALYZE_RLAMC_MAX_BAG:
     case ARG_TOKEN_SETTINGS_VERSION:
       add_analyze_and_settings_help_arg(arg_token, usages, examples, &text);
       break;
@@ -3802,6 +4001,7 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_P1_BOOK:
     case ARG_TOKEN_P2_BOOK:
     case ARG_TOKEN_OPENING_BOOK:
+    case ARG_TOKEN_SIM_USE_BOOK:
       add_book_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_P1_SIM_BAG_CYCLE:
@@ -3948,19 +4148,28 @@ static void help_entry_fill(const Config *config, int token,
       usages[1] = "fetch book [<name>]";
       examples[0] = "fetch";
       examples[1] = "fetch book CSW24";
-      text = "Downloads the data set this version of MAGPIE goes with into the "
-             "first data path. It holds lexica, leaves, layouts, letter "
-             "distributions and win percentages, about 340 MB. Like "
-             "download_data.sh, this checks every part against the SHA-256 "
-             "MAGPIE pins for it. Does "
-             "nothing if that data version is already there. <base_url> "
-             "fetches the same parts from a mirror. 'fetch book' downloads "
-             "the opening book <name> (a lexicon, such as CSW24), or every "
+      examples[2] = "fetch -release data-20260925";
+      text = "Downloads MAGPIE-DATA's latest data release into the first data "
+             "path. It holds lexica, leaves, layouts, letter distributions "
+             "and win percentages, about 345 MB, and new editions of lexica "
+             "arrive in it with no new MAGPIE: run it again to get them. The "
+             "release's manifest gives the download's SHA-256, which it is "
+             "checked against before anything is unpacked. Does nothing if "
+             "that release is already there. -release <tag> fetches that "
+             "release instead of the latest, and <base_url> the release whose "
+             "manifest.json is at that address. 'fetch book' downloads the "
+             "opening book <name> (a lexicon, such as CSW24), or every "
              "opening book without one, into books/ in the first data path, "
              "as download_data.sh --book does: they are too big for the data "
              "set (CSW24's is a 632 MB download and 1.3 GB on disk). Each is "
-             "checked against the SHA-256 MAGPIE pins for it, and a book that "
-             "is already the pinned one is left alone.";
+             "checked against the SHA-256 the manifest gives it, and a book "
+             "that is already that one is left alone.";
+      break;
+    case ARG_TOKEN_DATA_RELEASE:
+      usages[0] = "<tag>";
+      examples[0] = "data-20260925";
+      text = "The MAGPIE-DATA release 'data fetch' downloads, in place of the "
+             "latest.";
       break;
     case ARG_TOKEN_BUILDERS:
       usages[0] = "";
@@ -4962,6 +5171,15 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
       config->utility_w_spread, config->utility_spread_scale,
       config->sim_margin_forecast, &inference_args, sim_args);
   sim_args->bag_cycle = config->sim_bag_cycle;
+  sim_args->time_limit_includes_inference =
+      config->sim_time_limit_includes_inference;
+  // A time limit that counts the inference bounds its steering too, which
+  // otherwise takes as long as its rollouts do.
+  if (config->sim_with_inference && config->sim_time_limit_includes_inference &&
+      config->time_limit_seconds > 0) {
+    sim_args->inference_args.steer_time_limit_seconds =
+        config->time_limit_seconds * SIM_STEER_BUDGET_FRACTION;
+  }
   sim_args->use_census_rollout = config->sim_census_rollout;
   config_set_sim_args_lamc(&config->lamc_args, config->sim_lamc, sim_args);
   config_set_sim_args_rlamc(config, &config->sim_rlamc,
@@ -5079,6 +5297,15 @@ static void config_contribute_use_win_pct(Config *config, const char *name,
   }
 }
 
+// Whether a sim of the position infers the opponent's rack first: with
+// -sinfer on and a move before this one to infer from. The game's first move
+// has none, so its sim runs without inference.
+static bool config_sim_infers(const Config *config) {
+  return config->sim_with_inference &&
+         game_history_get_most_recent_move_event_index(config->game_history) >=
+             0;
+}
+
 void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
                      SimResults *sim_results, int *arm_avoid_prune,
                      int num_arm_avoid_prune, ErrorStack *error_stack) {
@@ -5125,8 +5352,15 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
   args.added_play_indices = added_play_indices;
   args.num_added_plays = num_added_plays;
   args.num_new_added_plays = num_new_added_plays;
-  if (game_history_get_most_recent_move_event_index(config->game_history) < 0) {
+  args.candidate_adjustments = config->sim_adjustments;
+  args.num_candidate_adjustments = config->num_sim_adjustments;
+  if (!config_sim_infers(config)) {
     args.use_inference = false;
+  } else if (config->sim_reuse_inference) {
+    // The inference in inference_results is this position's: the sim draws
+    // from it without inferring, so it took no time of this sim's.
+    args.use_precomputed_inference = true;
+    inference_results_set_elapsed_seconds(config->inference_results, 0.0);
   }
   if (sim_ctx) {
     simulate(&args, sim_ctx, sim_results, error_stack);
@@ -5158,8 +5392,9 @@ static bool config_load_opening_book_moves(Config *config,
                                            const Rack *known_opp_rack) {
   const OpeningBook *book = config->opening_book;
   const Game *game = config->game;
-  if (book == NULL || config_get_use_small_plays(config) ||
-      !rack_is_empty(known_opp_rack) || !config_game_is_at_first_move(game)) {
+  if (book == NULL || !config->sim_use_book ||
+      config_get_use_small_plays(config) || !rack_is_empty(known_opp_rack) ||
+      !config_game_is_at_first_move(game)) {
     return false;
   }
   const int player_index = game_get_player_on_turn_index(game);
@@ -5253,9 +5488,9 @@ static void impl_sim_searching(Config *config,
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  const bool use_inference_for_this_run =
-      config->sim_with_inference &&
-      game_history_get_num_events(config->game_history) > 0;
+  // Only an inference this sim ran can have been interrupted: one a sim of
+  // the game's first move skips leaves the flag as the last one set it.
+  const bool use_inference_for_this_run = config_sim_infers(config);
   bool sim_results_valid = true;
   if (use_inference_for_this_run) {
     // Inference ran as a sim side effect; check interruption without touching
@@ -5437,9 +5672,9 @@ void impl_snoprune(Config *config, ErrorStack *error_stack) {
            unpruned_vm_idx++) {
         const Move *unpruned_move =
             validated_moves_get_move(unpruned_vms, unpruned_vm_idx);
+        // A move given twice matches each time it is given.
         if (compare_moves_without_equity(move, unpruned_move, true) == -1) {
           unpruned_move_idxs[unpruned_vm_idx] = move_idx;
-          break;
         }
       }
     }
@@ -5465,6 +5700,21 @@ void impl_snoprune(Config *config, ErrorStack *error_stack) {
       free(unpruned_move_idxs);
       return;
     }
+    // Each move once, however often it was given.
+    int num_distinct = 0;
+    for (int unpruned_idx = 0; unpruned_idx < num_unpruned_moves;
+         unpruned_idx++) {
+      bool seen = false;
+      for (int distinct_idx = 0; distinct_idx < num_distinct && !seen;
+           distinct_idx++) {
+        seen = unpruned_move_idxs[distinct_idx] ==
+               unpruned_move_idxs[unpruned_idx];
+      }
+      if (!seen) {
+        unpruned_move_idxs[num_distinct++] = unpruned_move_idxs[unpruned_idx];
+      }
+    }
+    num_unpruned_moves = num_distinct;
   }
 
   const bool prev_inference_valid_snoprune =
@@ -5476,9 +5726,7 @@ void impl_snoprune(Config *config, ErrorStack *error_stack) {
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  const bool use_inference_for_this_run =
-      config->sim_with_inference &&
-      game_history_get_num_events(config->game_history) > 0;
+  const bool use_inference_for_this_run = config_sim_infers(config);
   bool sim_results_valid = true;
   if (use_inference_for_this_run) {
     sim_results_valid =
@@ -5573,6 +5821,63 @@ void config_fill_endgame_args(Config *config, EndgameArgs *endgame_args) {
       /*external_deadline_ns=*/0, /*actual_move=*/NULL, endgame_args);
 }
 
+// Keeps a solve of several lines' ranking at each depth its main worker
+// completes, so a status reader can show every line while the solve runs.
+static void keep_endgame_ranking(int depth, int32_t value,
+                                 const PVLine *pv_line, const Game *game,
+                                 const PVLine *ranked_pvs, int num_ranked_pvs,
+                                 void *user_data) {
+  (void)value;
+  (void)pv_line;
+  (void)game;
+  endgame_results_set_ranked_pvlines((EndgameResults *)user_data, ranked_pvs,
+                                     num_ranked_pvs, depth);
+}
+
+// Parses a space-free UCGI PEG move list (coordinate.tiles, comma-separated)
+// into a ValidatedMoves plus a borrowed Move-pointer array. The shared move
+// validator splits between moves on commas and within a move on whitespace, so
+// the in-move period separators are translated to spaces first. On success
+// returns the ValidatedMoves (caller frees with validated_moves_destroy),
+// writes the move-pointer array (caller free()s it) to *moves_out and the count
+// to *n_out. On parse error pushes onto error_stack and returns NULL.
+static ValidatedMoves *config_parse_peg_move_list(const Config *config,
+                                                  const char *move_str,
+                                                  const Move ***moves_out,
+                                                  int *n_out,
+                                                  ErrorStack *error_stack) {
+  char *whitespace_form = string_duplicate(move_str);
+  for (char *cursor = whitespace_form; *cursor; cursor++) {
+    if (*cursor == '.') {
+      *cursor = ' ';
+    }
+  }
+  const int mover_idx = game_get_player_on_turn_index(config->game);
+  ValidatedMoves *vms = validated_moves_create(
+      config->game, mover_idx, whitespace_form, true, true, error_stack);
+  free(whitespace_form);
+  if (!error_stack_is_empty(error_stack)) {
+    validated_moves_destroy(vms);
+    return NULL;
+  }
+  validated_moves_sort_exchange_tiles(vms);
+  // Exchange validation (is_exchange_allowed) counts the game's bag plus the
+  // opponent's rack against 2 * RACK_SIZE, as move generation does, so the
+  // tiles of an unknown opponent rack, counted in the bag, do not let an
+  // exchange validate. With a full mover rack a parsed exchange validates only
+  // when the PEG-effective bag holds at least RACK_SIZE tiles, outside the
+  // normal 1..PEG_MAX_BAG range; there peg_solve's bag-emptying-guarantee
+  // check rejects it, since an exchange leaves the whole bag.
+  const int num_moves = validated_moves_get_number_of_moves(vms);
+  const Move **moves = malloc_or_die((size_t)num_moves * sizeof(Move *));
+  for (int i = 0; i < num_moves; i++) {
+    moves[i] = validated_moves_get_move(vms, i);
+  }
+  *moves_out = moves;
+  *n_out = num_moves;
+  return vms;
+}
+
 static void impl_endgame_with_pos_args(Config *config, const char *move_text,
                                        const char *tiles,
                                        ErrorStack *error_stack) {
@@ -5595,8 +5900,29 @@ static void impl_endgame_with_pos_args(Config *config, const char *move_text,
   }
   EndgameArgs args;
   config_fill_endgame_args(config, &args);
+  // A solve of one line shows its best line as it goes, and needs no ranking.
+  if (args.num_top_moves > 1) {
+    args.per_ply_callback = keep_endgame_ranking;
+    args.per_ply_callback_data = config->endgame_results;
+  }
+  // "endgame only 8D.WORD,11J.MEH" ranks only those moves: the moves after
+  // them are all searched.
+  const bool only = move_text && tiles && strings_iequal(move_text, "only");
+  ValidatedMoves *only_vms = NULL;
+  const Move **only_moves = NULL;
+  if (only) {
+    only_vms = config_parse_peg_move_list(config, tiles, &only_moves,
+                                          &args.num_only_moves, error_stack);
+    if (!only_vms) {
+      return;
+    }
+    args.only_moves = only_moves;
+    // The table's root entry would hold a value over these moves alone, and
+    // one from an earlier solve a value over moves outside them.
+    config_clear_endgame_tt(config);
+  }
   ValidatedMoves *actual = NULL;
-  if (move_text && !is_string_empty_or_whitespace(move_text)) {
+  if (!only && move_text && !is_string_empty_or_whitespace(move_text)) {
     char *full_move = tiles ? get_formatted_string("%s %s", move_text, tiles)
                             : string_duplicate(move_text);
     actual = validated_moves_create(config->game,
@@ -5627,8 +5953,10 @@ static void impl_endgame_with_pos_args(Config *config, const char *move_text,
             "played move was not evaluated by the endgame search"));
   }
   validated_moves_destroy(actual);
-  if (!error_stack_is_empty(error_stack)) {
-    return;
+  if (only) {
+    config_clear_endgame_tt(config);
+    free(only_moves);
+    validated_moves_destroy(only_vms);
   }
 }
 
@@ -5839,6 +6167,11 @@ static void config_load_books(Config *config, ErrorStack *error_stack) {
   }
   config_load_bool(config, ARG_TOKEN_P2_BOOK, &config->p2_use_book,
                    error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_bool(config, ARG_TOKEN_SIM_USE_BOOK, &config->sim_use_book,
+                   error_stack);
 }
 
 static void config_unload_opening_book(Config *config) {
@@ -5865,12 +6198,12 @@ static void config_load_opening_book(Config *config, ErrorStack *error_stack) {
   OpeningBook *book =
       opening_book_create(config->data_paths, name, error_stack);
   if (book == NULL) {
-    if (error_stack_top(error_stack) == ERROR_STATUS_FILEPATH_FILE_NOT_FOUND &&
-        data_fetch_is_known_book(name)) {
+    if (error_stack_top(error_stack) == ERROR_STATUS_FILEPATH_FILE_NOT_FOUND) {
       error_stack_push(
           error_stack, ERROR_STATUS_FILEPATH_FILE_NOT_FOUND,
           get_formatted_string("the %s opening book is not installed; 'data "
-                               "fetch book %s' downloads it",
+                               "fetch book %s' downloads it, if MAGPIE-DATA "
+                               "has one",
                                name, name));
     }
     return;
@@ -6172,50 +6505,15 @@ void config_fill_peg_args(Config *config, PegArgs *peg_args) {
   // A solve that keeps every candidate in one stage, the complete one or
   // -pegtopk all, searches its endgames -pegplies deep.
   peg_args->exhaustive_plies = config->peg_plies;
-}
-
-// Parses a space-free UCGI PEG move list (coordinate.tiles, comma-separated)
-// into a ValidatedMoves plus a borrowed Move-pointer array. The shared move
-// validator splits between moves on commas and within a move on whitespace, so
-// the in-move period separators are translated to spaces first. On success
-// returns the ValidatedMoves (caller frees with validated_moves_destroy),
-// writes the move-pointer array (caller free()s it) to *moves_out and the count
-// to *n_out. On parse error pushes onto error_stack and returns NULL.
-static ValidatedMoves *config_parse_peg_move_list(const Config *config,
-                                                  const char *move_str,
-                                                  const Move ***moves_out,
-                                                  int *n_out,
-                                                  ErrorStack *error_stack) {
-  char *whitespace_form = string_duplicate(move_str);
-  for (char *cursor = whitespace_form; *cursor; cursor++) {
-    if (*cursor == '.') {
-      *cursor = ' ';
-    }
+  // With spread, every endgame is solved for its exact spread, and no play is
+  // cut for its win%, so every play's mean spread is exact.
+  if (config->peg_rank_spread) {
+    peg_args->exact_spread = true;
+    peg_args->first_win = false;
+    peg_args->first_win_intermediate = false;
+    peg_args->early_cutoff = false;
+    peg_args->final_stage_cutoff = false;
   }
-  const int mover_idx = game_get_player_on_turn_index(config->game);
-  ValidatedMoves *vms = validated_moves_create(
-      config->game, mover_idx, whitespace_form, true, true, error_stack);
-  free(whitespace_form);
-  if (!error_stack_is_empty(error_stack)) {
-    validated_moves_destroy(vms);
-    return NULL;
-  }
-  validated_moves_sort_exchange_tiles(vms);
-  // Exchange validation (is_exchange_allowed) counts the game's bag plus the
-  // opponent's rack against 2 * RACK_SIZE, as move generation does, so the
-  // tiles of an unknown opponent rack, counted in the bag, do not let an
-  // exchange validate. With a full mover rack a parsed exchange validates only
-  // when the PEG-effective bag holds at least RACK_SIZE tiles, outside the
-  // normal 1..PEG_MAX_BAG range; there peg_solve's bag-emptying-guarantee
-  // check rejects it, since an exchange leaves the whole bag.
-  const int num_moves = validated_moves_get_number_of_moves(vms);
-  const Move **moves = malloc_or_die((size_t)num_moves * sizeof(Move *));
-  for (int i = 0; i < num_moves; i++) {
-    moves[i] = validated_moves_get_move(vms, i);
-  }
-  *moves_out = moves;
-  *n_out = num_moves;
-  return vms;
 }
 
 // Parses the leaves<N> candidate set (and "empty", which is leaves0): the
@@ -6352,13 +6650,16 @@ void config_peg(Config *config, ErrorStack *error_stack) {
 }
 
 void impl_peg(Config *config, ErrorStack *error_stack) {
-  if (search_memory_is_bounded()) {
-    endgame_results_lock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
-    endgame_results_reset(config->endgame_results);
-    endgame_ctx_destroy(config->endgame_ctx);
-    config->endgame_ctx = NULL;
-    endgame_results_unlock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
-  }
+  // PEG makes its own endgame table, as large as the endgame solver's, which
+  // the solver keeps between solves: free the solver's first, so the two
+  // never take memory at once. An analysis of several games otherwise held
+  // both, half the memory, from an endgame turn to the next game's pre-endgame
+  // turn. The next endgame solve makes its table again.
+  endgame_results_lock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
+  endgame_results_reset(config->endgame_results);
+  endgame_ctx_destroy(config->endgame_ctx);
+  config->endgame_ctx = NULL;
+  endgame_results_unlock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
 
   if (!config_has_game_data(config)) {
     error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
@@ -6715,6 +7016,295 @@ void config_fill_autoplay_player_sim_args(const Config *config,
   config_fill_autoplay_args(config, &args, AUTOPLAY_TYPE_DEFAULT, "1", 0, NULL,
                             0);
   *sim_args = player_index == 0 ? args.p1_sim_args : args.p2_sim_args;
+}
+
+// The play chooser strategy of the choose and decidechallenge commands for
+// player_index: the analysis settings' sims (their inference, utility and
+// rollouts), the pre-endgame solve and the endgame solve, on the
+// configuration's threads. Its own plays are searched under the
+// configuration's thread control, so stopping the command ends a search with
+// its best play so far.
+static void config_fill_play_chooser_strategy(const Config *config,
+                                              int player_index,
+                                              GameTimer *game_timer,
+                                              double fixed_seconds,
+                                              double challenge_seconds,
+                                              PlayChooserStrategy *strategy) {
+  const int ld_size = ld_get_size(config->ld);
+  Rack target_played_tiles;
+  Rack nontarget_known_tiles;
+  Rack target_known_tiles;
+  rack_set_dist_size_and_reset(&target_played_tiles, ld_size);
+  rack_set_dist_size_and_reset(&nontarget_known_tiles, ld_size);
+  rack_set_dist_size_and_reset(&target_known_tiles, ld_size);
+  // Only the sims' settings are kept: the chooser fills in the rest of the
+  // inference's arguments, the racks above among them.
+  SimArgs sim_args;
+  config_fill_sim_args(config, /*known_opp_rack=*/NULL, &target_played_tiles,
+                       &nontarget_known_tiles, &target_known_tiles, &sim_args);
+  *strategy = (PlayChooserStrategy){
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
+      .endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME,
+      .fixed_seconds_per_move = fixed_seconds,
+      .game_timer = game_timer,
+      .overtime_period_seconds = config->overtime_period_ms / 1000.0,
+      .enable_challenges = true,
+      .challenge_decision_seconds = challenge_seconds,
+      .win_pcts = config->win_pcts,
+      .num_threads = config->num_threads,
+      .peg_scenario_stride = config->peg_scenario_stride,
+      .utility_w_winpct = config->utility_w_winpct,
+      .utility_w_spread = config->utility_w_spread,
+      .utility_spread_scale = config->utility_spread_scale,
+      .pat_rollout_disabled = players_data_get_pat_rollout_disabled(
+          config->players_data, player_index),
+      .pat_rollout_disabled_classes_mask =
+          players_data_get_pat_rollout_disabled_classes_mask(
+              config->players_data, player_index),
+      .pat_rollout_exact = players_data_get_pat_rollout_exact(
+          config->players_data, player_index),
+      .sim_bag_cycle = sim_args.bag_cycle,
+      .sim_finish_endgame = sim_args.finish_endgame,
+      .sim_lamc_args = sim_args.lamc_args,
+      .sim_rlamc_args = sim_args.rlamc_args,
+      .sim_use_inference = sim_args.use_inference,
+      .sim_inference_args = sim_args.inference_args,
+      .seed = config->seed,
+      .thread_control = config->thread_control,
+  };
+}
+
+// Whether the position allows choosing a play, with the win percentages the
+// chooser's sims need loaded.
+static bool config_check_choose_position(Config *config,
+                                         ErrorStack *error_stack) {
+  if (!config_has_game_data(config)) {
+    error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
+                     string_duplicate("cannot choose a play without lexicon"));
+    return false;
+  }
+  if (game_over(config->game)) {
+    error_stack_push(error_stack, ERROR_STATUS_COMMIT_GAME_OVER,
+                     string_duplicate("the game is over"));
+    return false;
+  }
+  config_load_win_pcts(config, error_stack);
+  return error_stack_is_empty(error_stack);
+}
+
+// The command's value_index'th value as a number of seconds, 0 when it is
+// not given.
+static double config_get_seconds_arg(const Config *config,
+                                     arg_token_t arg_token, int value_index,
+                                     ErrorStack *error_stack) {
+  const char *text = config_get_parg_value(config, arg_token, value_index);
+  if (text == NULL) {
+    return 0.0;
+  }
+  const double seconds = string_to_double(text, error_stack);
+  if (error_stack_is_empty(error_stack) && !(seconds >= 0.0)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONFIG_LOAD_DOUBLE_ARG_OUT_OF_BOUNDS,
+        get_formatted_string("'%s' isn't a number of seconds", text));
+  }
+  return seconds;
+}
+
+// The position before the last play of the player on turn's opponent, for
+// the chooser to infer from, or NULL: when there is none, or it was
+// challenged off and told nothing. The caller destroys it. *move_out is that
+// play.
+static Game *config_game_before_opponent_move(Config *config,
+                                              const Move **move_out,
+                                              ErrorStack *error_stack) {
+  GameHistory *game_history = config->game_history;
+  const int num_played = game_history_get_num_played_events(game_history);
+  const int move_index =
+      game_history_get_most_recent_move_event_index(game_history);
+  if (move_index < 0 || game_event_get_player_index(
+                            game_history_get_event(game_history, move_index)) ==
+                            game_get_player_on_turn_index(config->game)) {
+    return NULL;
+  }
+  for (int event_idx = move_index + 1; event_idx < num_played; event_idx++) {
+    if (game_event_get_type(game_history_get_event(game_history, event_idx)) ==
+        GAME_EVENT_PHONY_TILES_RETURNED) {
+      return NULL;
+    }
+  }
+  Game *game_before_move = game_duplicate(config->game);
+  game_play_n_events(game_history, game_before_move, move_index, false,
+                     error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    game_destroy(game_before_move);
+    return NULL;
+  }
+  *move_out = validated_moves_get_move(
+      game_event_get_vms(game_history_get_event(game_history, move_index)), 0);
+  return game_before_move;
+}
+
+void impl_choose(Config *config, ErrorStack *error_stack) {
+  config->has_chosen_move = false;
+  config->chosen_move_seconds = 0.0;
+  if (!config_check_choose_position(config, error_stack)) {
+    return;
+  }
+  const double fixed_seconds =
+      config_get_seconds_arg(config, ARG_TOKEN_CHOOSE, 0, error_stack);
+  const double used_seconds =
+      config_get_seconds_arg(config, ARG_TOKEN_CHOOSE, 1, error_stack);
+  const double total_seconds =
+      config_get_seconds_arg(config, ARG_TOKEN_CHOOSE, 2, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  const bool timed = config_get_parg_value(config, ARG_TOKEN_CHOOSE, 1) != NULL;
+  if (timed && config_get_parg_value(config, ARG_TOKEN_CHOOSE, 2) == NULL) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONFIG_LOAD_INSUFFICIENT_NUMBER_OF_VALUES,
+        string_duplicate("a clock needs its used and total seconds"));
+    return;
+  }
+  Game *game = config->game;
+  const int player_index = game_get_player_on_turn_index(game);
+  GameTimer game_timer;
+  game_timer_reset(&game_timer, 0.0);
+  if (timed) {
+    game_timer.time_per_player_seconds[player_index] = total_seconds;
+    game_timer.seconds_used[player_index] = used_seconds;
+  }
+  PlayChooserStrategy strategy;
+  config_fill_play_chooser_strategy(config, player_index, &game_timer,
+                                    timed ? 0.0 : fixed_seconds,
+                                    /*challenge_seconds=*/0.0, &strategy);
+  config->chosen_move_seconds =
+      play_chooser_get_seconds_for_move(&strategy, game);
+  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  const Move *previous_move = NULL;
+  Game *game_before_move =
+      config_game_before_opponent_move(config, &previous_move, error_stack);
+  if (game_before_move != NULL) {
+    play_chooser_set_previous_move(play_chooser, game_before_move,
+                                   previous_move);
+    // The chooser lasts this one play, so its inference of the opponent's
+    // carries over from their earlier plays through the game history, in the
+    // tables the config keeps between commands: up to date already with the
+    // opponent's play before, when it was inferred for the last choose.
+    play_chooser_set_game_history(
+        play_chooser, config->game_history,
+        config->inference_carry ? config->inference_carry_tables : NULL);
+  }
+  if (error_stack_is_empty(error_stack)) {
+    play_chooser_choose_move(play_chooser, game, &config->chosen_move,
+                             error_stack);
+    config->has_chosen_move = error_stack_is_empty(error_stack);
+  }
+  if (game_before_move != NULL) {
+    game_destroy(game_before_move);
+  }
+  play_chooser_destroy(play_chooser);
+}
+
+void impl_challenge_decide(Config *config, ErrorStack *error_stack) {
+  config->challenge_move_is_phony = false;
+  config->challenge_should_challenge = false;
+  if (!config_check_choose_position(config, error_stack)) {
+    return;
+  }
+  const double seconds = config_get_seconds_arg(
+      config, ARG_TOKEN_CHALLENGE_DECIDE, 1, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  const Game *game = config->game;
+  const int player_index = game_get_player_on_turn_index(game);
+  char *move_text = snoprune_moves_to_space_format(
+      config_get_parg_value(config, ARG_TOKEN_CHALLENGE_DECIDE, 0));
+  ValidatedMoves *vms =
+      validated_moves_create(game, player_index, move_text,
+                             /*allow_phonies=*/true,
+                             /*allow_playthrough=*/true, error_stack);
+  free(move_text);
+  if (!error_stack_is_empty(error_stack)) {
+    validated_moves_destroy(vms);
+    return;
+  }
+  // The challenger knows only the play's tiles of the rack on turn: the rest
+  // go back to the bag and are drawn again at random, unless the bag is
+  // empty, when the rack is all the unseen tiles and they know it.
+  Game *game_before_move = game_duplicate(game);
+  const Move *move = validated_moves_get_move(vms, 0);
+  if (bag_get_letters(game_get_bag(game_before_move)) > 0 &&
+      move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    const int ld_size = ld_get_size(config->ld);
+    Rack leave;
+    rack_set_dist_size_and_reset(&leave, ld_size);
+    get_leave_for_move(move, game, &leave);
+    Rack played;
+    rack_set_dist_size_and_reset(&played, ld_size);
+    rack_copy(&played, player_get_rack(game_get_player(game, player_index)));
+    rack_subtract_using_floor_zero(&played, &leave);
+    return_rack_to_bag(game_before_move, player_index);
+    if (draw_rack_from_bag(game_before_move, player_index, &played)) {
+      draw_to_full_rack(game_before_move, player_index);
+    }
+  }
+  PlayChooserStrategy strategy;
+  config_fill_play_chooser_strategy(config, 1 - player_index,
+                                    /*game_timer=*/NULL,
+                                    /*fixed_seconds=*/0.0, seconds, &strategy);
+  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  ChallengeDecision decision;
+  play_chooser_decide_challenge(play_chooser, game_before_move, move, &decision,
+                                error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    config->challenge_move_is_phony = decision.move_is_phony;
+    config->challenge_should_challenge = decision.should_challenge;
+  }
+  play_chooser_destroy(play_chooser);
+  game_destroy(game_before_move);
+  validated_moves_destroy(vms);
+}
+
+const Move *config_get_chosen_move(const Config *config) {
+  return config->has_chosen_move ? &config->chosen_move : NULL;
+}
+
+double config_get_chosen_move_seconds(const Config *config) {
+  return config->chosen_move_seconds;
+}
+
+bool config_get_challenge_decision(const Config *config,
+                                   bool *should_challenge) {
+  *should_challenge = config->challenge_should_challenge;
+  return config->challenge_move_is_phony;
+}
+
+// The choose command's result: the play in UCGI form, its score and the
+// seconds it was given.
+static char *config_chosen_move_string(const Config *config) {
+  if (!config->has_chosen_move) {
+    return empty_string();
+  }
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_ucgi_move(sb, &config->chosen_move,
+                               game_get_board(config->game), config->ld);
+  string_builder_add_formatted_string(
+      sb, " %d %.1f\n", equity_to_int(move_get_score(&config->chosen_move)),
+      config->chosen_move_seconds);
+  char *text = string_builder_dump(sb, NULL);
+  string_builder_destroy(sb);
+  return text;
+}
+
+// The decidechallenge command's result: valid, challenge or accept.
+static char *config_challenge_decision_string(const Config *config) {
+  const char *verdict = "valid";
+  if (config->challenge_move_is_phony) {
+    verdict = config->challenge_should_challenge ? "challenge" : "accept";
+  }
+  return get_formatted_string("%s\n", verdict);
 }
 
 void impl_autoplay(Config *config, ErrorStack *error_stack) {
@@ -9518,6 +10108,26 @@ char *impl_set_player_name(Config *config, ErrorStack *error_stack,
     log_fatal("encountered unexpected arg token when setting player name");
     break;
   }
+  // The name and nickname are made as game_history_player_reset_names makes
+  // them; a GCG can't hold two players with the same name or nickname.
+  const int other_index = 1 - player_index;
+  char *trimmed_name = string_duplicate(new_player_name);
+  trim_whitespace(trimmed_name);
+  char *nickname = replace_whitespace_with_underscore(trimmed_name);
+  const bool duplicate =
+      strings_equal(trimmed_name, game_history_player_get_name(
+                                      config->game_history, other_index)) ||
+      strings_equal(nickname, game_history_player_get_nickname(
+                                  config->game_history, other_index));
+  free(nickname);
+  if (duplicate) {
+    error_stack_push(error_stack, ERROR_STATUS_DUPLICATE_PLAYER_NAMES,
+                     get_formatted_string("player %d already has the name '%s'",
+                                          other_index + 1, trimmed_name));
+    free(trimmed_name);
+    return empty_string();
+  }
+  free(trimmed_name);
   game_history_player_reset_names(config->game_history, player_index,
                                   new_player_name, NULL);
   impl_export_if_autosave(config, error_stack);
@@ -9637,6 +10247,10 @@ static const char *config_wordmap_unsupported_reason(const char *lexicon) {
     return "wordmaps do not support this lexicon";
   }
   return NULL;
+}
+
+bool config_lexicon_supports_wordmap(const char *lexicon) {
+  return config_wordmap_unsupported_reason(lexicon) == NULL;
 }
 
 static char *contribute_size_text(int64_t bytes);
@@ -10303,8 +10917,15 @@ static void config_choose_auto_tables(Config *config,
       config_auto_table_disk_reserve(directory, &budget.free_disk_bytes);
   free(directory);
   const int64_t physical = (int64_t)get_search_memory_budget_base();
-  const int64_t search_table =
-      (int64_t)(config->tt_fraction_of_mem * (double)physical);
+  // The search table as it is made: a power of two, which can be as little
+  // as half of -ttfraction of physical memory. Charging the whole fraction
+  // left a 16 GB machine about 2 GB short, so a rack info table that fit was
+  // skipped with "0.0 kB free" (Windows, where little memory is available).
+  const uint64_t search_table_bytes =
+      transposition_table_bytes(config->tt_fraction_of_mem);
+  const int64_t search_table = search_table_bytes > (uint64_t)INT64_MAX / 4
+                                   ? INT64_MAX / 4
+                                   : (int64_t)search_table_bytes;
   int64_t available = INT64_MAX;
   if (!get_available_memory_bytes(&available)) {
     available = INT64_MAX;
@@ -10410,11 +11031,18 @@ static void config_choose_auto_tables(Config *config,
       }
       char *needed = contribute_size_text(table->needed_bytes);
       char *room = contribute_size_text(table->available_bytes);
+      // Free beyond what is kept back, which the line names, so 0 free
+      // isn't read as the machine having no memory at all.
+      const bool disk = table->skip == CONTRIBUTE_TABLE_NO_DISK;
       string_builder_add_formatted_string(
-          skipped, "%s%s skipped: %s %s needed, %s free",
+          skipped, "%s%s skipped: %s %s needed, %s free%s",
           string_builder_length(skipped) > 0 ? "; " : "", what, needed,
-          table->skip == CONTRIBUTE_TABLE_NO_DISK ? "of disk" : "of memory",
-          room);
+          disk ? "of disk" : "of memory", room,
+          disk ? " beyond the disk reserve"
+          : table->skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_HOLD
+              ? " beyond the endgame search table (-ttfraction) and a 1 GB "
+                "reserve"
+              : " beyond a 1 GB reserve");
       free(needed);
       free(room);
     }
@@ -10695,6 +11323,24 @@ static char *config_updated_ld_name(const Config *config,
   return string_duplicate(ld_get_name(config->ld));
 }
 
+// A lexicon missing from data `data fetch` put there may be a newer edition
+// than that data holds: says how to get the latest.
+static void config_add_lexicon_fetch_hint(const Config *config,
+                                          ErrorStack *error_stack) {
+  if (error_stack_top(error_stack) != ERROR_STATUS_FILEPATH_FILE_NOT_FOUND) {
+    return;
+  }
+  char *data_dir = cpath_list_first(config->data_paths);
+  const bool fetched =
+      data_dir && data_fetch_get_state(data_dir) == DATA_FETCH_STATE_FETCHED;
+  free(data_dir);
+  if (fetched) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_FILEPATH_FILE_NOT_FOUND,
+        string_duplicate("Run `magpie data fetch` to get the latest lexica."));
+  }
+}
+
 static void config_load_lexicon_dependent_data_internal(
     Config *config, const char *new_lexicon_name,
     const char *new_p1_lexicon_name, const char *new_p2_lexicon_name,
@@ -10866,6 +11512,7 @@ static void config_load_lexicon_dependent_data_internal(
                    updated_p2_lexicon_name, false, error_stack);
 
   if (!error_stack_is_empty(error_stack)) {
+    config_add_lexicon_fetch_hint(config, error_stack);
     return;
   }
 
@@ -11555,7 +12202,7 @@ void config_parse_gcg_string_with_parser(Config *config, GCGParser *gcg_parser,
     config->game = NULL;
   }
   config_init_game(config);
-  parse_gcg_events(gcg_parser, config->game, error_stack);
+  parse_gcg_events(gcg_parser, config->game, config->gcg_scores, error_stack);
 }
 
 void config_parse_gcg_string(Config *config, const char *gcg_string,
@@ -16467,6 +17114,24 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  const char *gcg_scores_str =
+      config_get_parg_value(config, ARG_TOKEN_GCG_SCORES, 0);
+  if (gcg_scores_str) {
+    if (has_iprefix(gcg_scores_str, GCG_SCORES_RECORDED_STRING)) {
+      config->gcg_scores = GCG_SCORES_RECORDED;
+    } else if (has_iprefix(gcg_scores_str, GCG_SCORES_STRICT_STRING)) {
+      config->gcg_scores = GCG_SCORES_STRICT;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG,
+          get_formatted_string("unrecognized GCG scores setting '%s': use '%s' "
+                               "or '%s'",
+                               gcg_scores_str, GCG_SCORES_RECORDED_STRING,
+                               GCG_SCORES_STRICT_STRING));
+      return;
+    }
+  }
+
   config_load_int(config, ARG_TOKEN_PLIES, 0, MAX_PLIES, &config->plies,
                   error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -16546,6 +17211,12 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   }
 
   config_load_bool(config, ARG_TOKEN_PEG_PESSIMISTIC, &config->peg_pessimistic,
+                   error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  config_load_bool(config, ARG_TOKEN_PEG_SPREAD, &config->peg_rank_spread,
                    error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
@@ -16778,6 +17449,12 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   }
   config_load_bool(config, ARG_TOKEN_ANALYZE_ENDGAME_SPREAD,
                    &config->analyze_endgame_spread, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_int(config, ARG_TOKEN_ANALYZE_RLAMC_MAX_BAG, 0,
+                  CONFIG_ANALYZE_RLAMC_MAX_BAG_LIMIT,
+                  &config->analyze_rlamc_max_bag, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -17081,6 +17758,12 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   }
 
   config_load_sim_bag_cycle(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  config_load_bool(config, ARG_TOKEN_SIM_TIME_LIMIT_INCLUDES_INFERENCE,
+                   &config->sim_time_limit_includes_inference, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -17979,6 +18662,42 @@ char *str_api_peg(Config *config, ErrorStack *error_stack) {
   return impl_show_peg(config, error_stack);
 }
 
+void execute_choose(Config *config, ErrorStack *error_stack) {
+  impl_choose(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  char *result = config_chosen_move_string(config);
+  thread_control_print(config->thread_control, result);
+  free(result);
+}
+
+char *str_api_choose(Config *config, ErrorStack *error_stack) {
+  impl_choose(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return empty_string();
+  }
+  return config_chosen_move_string(config);
+}
+
+void execute_challenge_decide(Config *config, ErrorStack *error_stack) {
+  impl_challenge_decide(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  char *result = config_challenge_decision_string(config);
+  thread_control_print(config->thread_control, result);
+  free(result);
+}
+
+char *str_api_challenge_decide(Config *config, ErrorStack *error_stack) {
+  impl_challenge_decide(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return empty_string();
+  }
+  return config_challenge_decision_string(config);
+}
+
 void execute_autoplay(Config *config, ErrorStack *error_stack) {
   impl_autoplay(config, error_stack);
 }
@@ -18114,6 +18833,37 @@ static void resolve_analyze_players(const GameHistory *game_history,
   }
 }
 
+// The sim settings that differ between a sim with RLAMC and one without.
+static AnalyzeSimSettings analyze_sim_settings(const SimArgs *sim_args) {
+  return (AnalyzeSimSettings){
+      .rlamc_args = sim_args->rlamc_args,
+      .lamc_max_evaluated = sim_args->lamc_args.max_evaluated,
+      .lamc_max_rounds = sim_args->lamc_args.max_rounds,
+      .sample_minimum = sim_args->bai_options.sample_minimum,
+      .time_limit_seconds = sim_args->bai_options.time_limit_seconds,
+  };
+}
+
+// Fills analyze's two sets of sim settings: the sim as filled, for bags
+// larger than -arlamcbag, and the same sim with RLAMC on, for the bags up to
+// it. With -rlamc on, both are the sim as filled.
+static void config_fill_analyze_rlamc(const Config *config,
+                                      AnalyzeArgs *analyze_args) {
+  analyze_args->rlamc_max_bag = config->analyze_rlamc_max_bag;
+  analyze_args->rlamc_off_sim = analyze_sim_settings(&analyze_args->sim_args);
+  if (config->sim_rlamc.enabled) {
+    analyze_args->rlamc_sim = analyze_args->rlamc_off_sim;
+    return;
+  }
+  SimArgs rlamc_sim_args = analyze_args->sim_args;
+  RlamcArgs rlamc_args = config->sim_rlamc;
+  rlamc_args.enabled = true;
+  config_set_sim_args_rlamc(config, &rlamc_args,
+                            config->min_play_iterations_set,
+                            config->time_limit_set, &rlamc_sim_args);
+  analyze_args->rlamc_sim = analyze_sim_settings(&rlamc_sim_args);
+}
+
 // Fills the AnalyzeArgs fields that depend on the current Config state. Called
 // once before analyzing; the per-turn game/move_list/rack fields in sim_args
 // and endgame_args are set later inside analyze.c.
@@ -18138,28 +18888,16 @@ static void config_fill_analyze_args(Config *config, AnalyzeArgs *analyze_args,
   analyze_args->human_readable = config->human_readable;
   analyze_args->show_mistakes = config->show_mistakes;
   analyze_args->peg_max_bag = config->analyze_peg_max_bag;
+  config_fill_analyze_rlamc(config, analyze_args);
   analyze_args->max_num_display_plays = config->max_num_display_plays;
 }
-
-// One player's turn count and total losses in one game, as read back from
-// that player's "=== Analysis Complete: player=<idx> ..." trailer line.
-typedef struct PlayerAnalysisStats {
-  int turn_count;
-  double win_pct_lost;
-  double equity_lost;
-  double adjusted_equity_lost;
-  int small_mistakes;
-  int medium_mistakes;
-  int large_mistakes;
-  double mistake_index;
-} PlayerAnalysisStats;
 
 // One player's totals across every game of a directory run in which that
 // player was analyzed, keyed by the player's nickname.
 typedef struct PlayerTournamentStats {
   char *nickname;
   int game_count;
-  PlayerAnalysisStats totals;
+  AnalyzePlayerTotals totals;
 } PlayerTournamentStats;
 
 typedef struct AnalyzeSummary {
@@ -18173,9 +18911,9 @@ typedef struct AnalyzeSummary {
   StringBuilder *error_details;
   // Tournament aggregate accumulated across every game in this directory
   // run (freshly analyzed or skipped), one entry per analyzed player, read
-  // back from the trailer lines of the players each game was asked to
-  // analyze. Losses are already clamped to >= 0 per turn by the trailer
-  // writer in analyze.c.
+  // back from the totals of each game's .analysis.json report for the
+  // players it was asked to analyze. Losses are already clamped to >= 0 per
+  // turn by analyze.c.
   PlayerTournamentStats *player_stats;
   int num_player_stats;
   int player_stats_capacity;
@@ -18267,130 +19005,6 @@ static char *get_string_from_file_if_exists(const char *path) {
   return content;
 }
 
-// Parses one trailer line starting just past its
-// "=== Analysis Complete: player=" prefix: the player index, then the turn
-// count and clamped WPL/EqL/AEqL totals, plus the small/medium/large mistake
-// counts and mistake index (MI) if present. The mistake fields appear only
-// when the report was written with -mistakes true; without them the four
-// mistake outputs are left at 0. Returns the player index (0 or 1) and fills
-// *stats, or returns -1 if the line is malformed.
-static int parse_report_completion_line(const char *pos,
-                                        PlayerAnalysisStats *stats) {
-  ErrorStack *parse_error_stack = error_stack_create();
-  PlayerAnalysisStats parsed = {0};
-  const char *end;
-  const int player_idx = string_to_int_prefix(pos, &end, parse_error_stack);
-  pos = end;
-  bool ok = error_stack_is_empty(parse_error_stack) &&
-            (player_idx == 0 || player_idx == 1) &&
-            consume_literal(&pos, " turns=");
-  if (ok) {
-    parsed.turn_count = string_to_int_prefix(pos, &end, parse_error_stack);
-    pos = end;
-    ok = error_stack_is_empty(parse_error_stack) &&
-         consume_literal(&pos, " wpl=");
-  }
-  if (ok) {
-    parsed.win_pct_lost = string_to_double_prefix(pos, &end, parse_error_stack);
-    pos = end;
-    ok = error_stack_is_empty(parse_error_stack) &&
-         consume_literal(&pos, " eql=");
-  }
-  if (ok) {
-    parsed.equity_lost = string_to_double_prefix(pos, &end, parse_error_stack);
-    pos = end;
-    ok = error_stack_is_empty(parse_error_stack) &&
-         consume_literal(&pos, " aeql=");
-  }
-  if (ok) {
-    parsed.adjusted_equity_lost =
-        string_to_double_prefix(pos, &end, parse_error_stack);
-    pos = end;
-    ok = error_stack_is_empty(parse_error_stack);
-  }
-  if (ok) {
-    const char *mistake_pos = pos;
-    bool has_mistake_fields = consume_literal(&mistake_pos, " small=");
-    if (has_mistake_fields) {
-      parsed.small_mistakes =
-          string_to_int_prefix(mistake_pos, &end, parse_error_stack);
-      mistake_pos = end;
-      has_mistake_fields = error_stack_is_empty(parse_error_stack) &&
-                           consume_literal(&mistake_pos, " medium=");
-    }
-    if (has_mistake_fields) {
-      parsed.medium_mistakes =
-          string_to_int_prefix(mistake_pos, &end, parse_error_stack);
-      mistake_pos = end;
-      has_mistake_fields = error_stack_is_empty(parse_error_stack) &&
-                           consume_literal(&mistake_pos, " large=");
-    }
-    if (has_mistake_fields) {
-      parsed.large_mistakes =
-          string_to_int_prefix(mistake_pos, &end, parse_error_stack);
-      mistake_pos = end;
-      has_mistake_fields = error_stack_is_empty(parse_error_stack) &&
-                           consume_literal(&mistake_pos, " mi=");
-    }
-    if (has_mistake_fields) {
-      parsed.mistake_index =
-          string_to_double_prefix(mistake_pos, &end, parse_error_stack);
-      mistake_pos = end;
-      has_mistake_fields = error_stack_is_empty(parse_error_stack);
-    }
-    // Reports written without -mistakes go straight from aeql to "===";
-    // only advance pos past the mistake fields when they were all present.
-    if (has_mistake_fields) {
-      pos = mistake_pos;
-    }
-    ok = consume_literal(&pos, " ===");
-  }
-  error_stack_destroy(parse_error_stack);
-  if (!ok) {
-    return -1;
-  }
-  *stats = parsed;
-  return player_idx;
-}
-
-// Scans report content for the per-player "=== Analysis Complete: player=..."
-// trailer lines analyze_game writes on a clean run. Returns true and fills
-// player_stats[player_idx] for each player_idx in analyze_players if every
-// one of those players has a trailer line; otherwise returns false and
-// leaves player_stats untouched. A report missing a requested player's line
-// (that player wasn't analyzed, or a previous run crashed or errored partway
-// through) is therefore not complete for this run. Reports written before
-// per-player trailers, whose single "=== Analysis Complete: turns=..." line
-// does not say which players it covers, never count as complete.
-static bool parse_report_completion_stats(const char *content,
-                                          const bool analyze_players[2],
-                                          PlayerAnalysisStats player_stats[2]) {
-  const char *trailer_prefix = "=== Analysis Complete: player=";
-  PlayerAnalysisStats parsed[2] = {{0}, {0}};
-  bool has_line[2] = {false, false};
-  const char *cursor = content;
-  while ((cursor = strstr(cursor, trailer_prefix)) != NULL) {
-    cursor += strlen(trailer_prefix);
-    PlayerAnalysisStats line_stats;
-    const int player_idx = parse_report_completion_line(cursor, &line_stats);
-    if (player_idx >= 0) {
-      parsed[player_idx] = line_stats;
-      has_line[player_idx] = true;
-    }
-  }
-  for (int player_idx = 0; player_idx < 2; player_idx++) {
-    if (analyze_players[player_idx] && !has_line[player_idx]) {
-      return false;
-    }
-  }
-  for (int player_idx = 0; player_idx < 2; player_idx++) {
-    if (analyze_players[player_idx]) {
-      player_stats[player_idx] = parsed[player_idx];
-    }
-  }
-  return true;
-}
-
 // Loads the game to analyze and resolves player_list_str into
 // analyze_args->analyze_players. If gcg_source is NULL the game history is
 // already loaded and parsing is skipped. When gcg_source is non-NULL the GCG
@@ -18432,6 +19046,68 @@ static void load_game_for_analysis(Config *config, AnalyzeArgs *analyze_args,
     resolve_analyze_players(config->game_history, player_list_str,
                             analyze_args->analyze_players, error_stack);
   }
+}
+
+// The settings that change only how analysis results are shown, or how fast
+// they come, not what they are: left out of a .analysis.json report's
+// settings fingerprint, so a run with more threads or other display options
+// still reuses a game's analysis.
+static const char *const ANALYSIS_FINGERPRINT_IGNORED_SETTINGS[] = {
+    "path",        "threads",       "pfrequency",   "mode",
+    "mtmode",      "ttfraction",    "wb",           "hr",
+    "mistakes",    "maxnumdplays",  "showbu",       "shplies",
+    "useheatmap",  "printboards",   "boardcolor",   "boardtiles",
+    "boardborder", "boardcolumns",  "onturnmarker", "onturncolor",
+    "onturnscore", "printonfinish", "shprompt",     "savesettings",
+    "fileversion", "autosavegcg",   "fgrequired",   "shwithmoves",
+    "pegoutwidth", "pegoutlines",
+};
+
+static bool analysis_fingerprint_ignores(const char *flag) {
+  const int num_ignored =
+      (int)(sizeof(ANALYSIS_FINGERPRINT_IGNORED_SETTINGS) /
+            sizeof(ANALYSIS_FINGERPRINT_IGNORED_SETTINGS[0]));
+  for (int ignored_idx = 0; ignored_idx < num_ignored; ignored_idx++) {
+    if (strings_equal(flag,
+                      ANALYSIS_FINGERPRINT_IGNORED_SETTINGS[ignored_idx])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The settings an analysis runs with, as config's settings string gives
+// them less ANALYSIS_FINGERPRINT_IGNORED_SETTINGS: what a game's
+// .analysis.json report records, to be reused only by a run with the same.
+// Each setting there is a "-<name>" token and one value; a value can itself
+// start with '-' (a negative number), but never with "-" and a letter.
+static char *analysis_settings_fingerprint(const Config *config) {
+  StringBuilder *settings_sb = string_builder_create();
+  config_add_settings_to_string_builder(config, settings_sb);
+  StringSplitter *tokens =
+      split_string_by_whitespace(string_builder_peek(settings_sb), true);
+  string_builder_destroy(settings_sb);
+  StringBuilder *fingerprint_sb = string_builder_create();
+  const int num_tokens = string_splitter_get_number_of_items(tokens);
+  bool skipping = false;
+  for (int token_idx = 0; token_idx < num_tokens; token_idx++) {
+    const char *token = string_splitter_get_item(tokens, token_idx);
+    const bool is_flag = token[0] == '-' && token[1] != '\0' &&
+                         !(token[1] >= '0' && token[1] <= '9') &&
+                         token[1] != '.';
+    if (is_flag) {
+      skipping = analysis_fingerprint_ignores(token + 1);
+    }
+    if (skipping) {
+      continue;
+    }
+    if (string_builder_length(fingerprint_sb) > 0) {
+      string_builder_add_string(fingerprint_sb, " ");
+    }
+    string_builder_add_string(fingerprint_sb, token);
+  }
+  string_splitter_destroy(tokens);
+  return string_builder_dump_and_destroy(fingerprint_sb, NULL);
 }
 
 // Analyzes the game load_game_for_analysis loaded, for the players it
@@ -18537,7 +19213,7 @@ static void extract_game_summary_blocks(const char *content, const char *label,
 // e.g. "Tim 11 turns, WPL 14.20, Mistakes S:1 M:0 L:0 (MI 0.60)".
 static void
 string_builder_add_player_game_stats(StringBuilder *sb, const char *nickname,
-                                     const PlayerAnalysisStats *stats,
+                                     const AnalyzePlayerTotals *stats,
                                      bool show_mistakes) {
   string_builder_add_formatted_string(sb, "%s %d turns, WPL %.2f", nickname,
                                       stats->turn_count, stats->win_pct_lost);
@@ -18554,7 +19230,7 @@ string_builder_add_player_game_stats(StringBuilder *sb, const char *nickname,
 // game's progress line, labeled by player.
 static void analyze_summary_add_game(
     AnalyzeSummary *summary, const GameHistory *game_history,
-    const bool analyze_players[2], const PlayerAnalysisStats player_stats[2],
+    const bool analyze_players[2], const AnalyzePlayerTotals player_stats[2],
     const char *report_content, const char *gcg_filename, int file_idx,
     int num_gcg_files, bool skipped, ThreadControl *thread_control) {
   const char *nicknames[2];
@@ -18568,10 +19244,10 @@ static void analyze_summary_add_game(
     }
     const char *nickname =
         game_history_player_get_nickname(game_history, player_idx);
-    const PlayerAnalysisStats *game_stats = &player_stats[player_idx];
+    const AnalyzePlayerTotals *game_stats = &player_stats[player_idx];
     PlayerTournamentStats *tournament_stats =
         analyze_summary_get_player_stats(summary, nickname);
-    PlayerAnalysisStats *totals = &tournament_stats->totals;
+    AnalyzePlayerTotals *totals = &tournament_stats->totals;
     tournament_stats->game_count++;
     totals->turn_count += game_stats->turn_count;
     totals->win_pct_lost += game_stats->win_pct_lost;
@@ -18610,7 +19286,7 @@ static void
 append_player_tournament_averages(StringBuilder *sb,
                                   const PlayerTournamentStats *player_stats,
                                   bool show_mistakes) {
-  const PlayerAnalysisStats *totals = &player_stats->totals;
+  const AnalyzePlayerTotals *totals = &player_stats->totals;
   const int turn_count = totals->turn_count;
   const int game_count = player_stats->game_count;
   const double avg_wpl_per_turn =
@@ -18779,33 +19455,41 @@ void impl_analyze(Config *config, AnalyzeSummary *summary,
     }
     thread_control_print_formatted(analyze_args.sim_args.thread_control,
                                    "Analyzing %d game(s)\n", num_gcg_files);
+    char *fingerprint = analysis_settings_fingerprint(config);
     for (int file_idx = 0; file_idx < num_gcg_files; file_idx++) {
       char *gcg_path = get_formatted_string("%s/%s", arg0, gcg_files[file_idx]);
       char *report_base = cut_off_after_last_char(gcg_path, '.');
       char *report_path = get_formatted_string("%s_report.txt", report_base);
+      char *json_path = get_formatted_string("%s.analysis.json", report_base);
       free(report_base);
 
       // Load the game first so the requested players are known: an
-      // existing report only lets this game be skipped if its trailer
-      // covers every one of them.
+      // existing analysis is reused only if its .analysis.json report is
+      // complete, was made with these settings, and covers every one of
+      // them.
       load_game_for_analysis(config, &analyze_args, gcg_path, player_list_str,
                              analyze_error_stack);
       free(gcg_path);
-      PlayerAnalysisStats player_stats[2] = {{0}, {0}};
+      AnalyzePlayerTotals player_stats[2] = {{0}, {0}};
       char *report_content = NULL;
       bool skipped = false;
       bool report_complete = false;
       if (error_stack_is_empty(analyze_error_stack)) {
-        report_content = get_string_from_file_if_exists(report_path);
-        skipped = report_content &&
-                  parse_report_completion_stats(report_content,
-                                                analyze_args.analyze_players,
-                                                player_stats);
+        char *json_content = get_string_from_file_if_exists(json_path);
+        skipped = json_content &&
+                  analysis_json_read_totals(json_content, fingerprint,
+                                            analyze_args.analyze_players,
+                                            player_stats);
+        free(json_content);
         report_complete = skipped;
-        if (!skipped) {
-          free(report_content);
-          report_content = NULL;
+        if (skipped) {
+          report_content = get_string_from_file_if_exists(report_path);
+        } else {
+          analyze_args.json_path = json_path;
+          analyze_args.settings_fingerprint = fingerprint;
           analyze_loaded_game(config, &analyze_args, &ctx, analyze_error_stack);
+          analyze_args.json_path = NULL;
+          analyze_args.settings_fingerprint = NULL;
         }
       }
       if (!error_stack_is_empty(analyze_error_stack)) {
@@ -18824,20 +19508,24 @@ void impl_analyze(Config *config, AnalyzeSummary *summary,
           summary->skipped_count++;
         } else {
           report_content = get_string_from_file_if_exists(report_path);
+          char *json_content = get_string_from_file_if_exists(json_path);
           report_complete =
-              report_content &&
-              parse_report_completion_stats(
-                  report_content, analyze_args.analyze_players, player_stats);
+              json_content && analysis_json_read_totals(
+                                  json_content, fingerprint,
+                                  analyze_args.analyze_players, player_stats);
+          free(json_content);
         }
         if (report_complete) {
-          analyze_summary_add_game(
-              summary, config->game_history, analyze_args.analyze_players,
-              player_stats, report_content, gcg_files[file_idx], file_idx,
-              num_gcg_files, skipped, thread_control);
+          analyze_summary_add_game(summary, config->game_history,
+                                   analyze_args.analyze_players, player_stats,
+                                   report_content ? report_content : "",
+                                   gcg_files[file_idx], file_idx, num_gcg_files,
+                                   skipped, thread_control);
         }
       }
       free(report_content);
       free(report_path);
+      free(json_path);
       if (!skipped && thread_control_get_status(thread_control) ==
                           THREAD_CONTROL_STATUS_USER_INTERRUPT) {
         summary->interrupted = true;
@@ -18849,6 +19537,7 @@ void impl_analyze(Config *config, AnalyzeSummary *summary,
       qsort(summary->player_stats, (size_t)summary->num_player_stats,
             sizeof(PlayerTournamentStats), compare_player_tournament_stats);
     }
+    free(fingerprint);
     write_tournament_summary(arg0, summary, thread_control);
     for (int file_idx = 0; file_idx < num_gcg_files; file_idx++) {
       free(gcg_files[file_idx]);
@@ -19069,6 +19758,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_INFER, "infer", 0, 5, infer, generic, false);
   cmd(ARG_TOKEN_ENDGAME, "endgame", 0, 2, endgame, endgame, false);
   cmd(ARG_TOKEN_PEG, "peg", 0, 2, peg, peg, false);
+  cmd(ARG_TOKEN_CHOOSE, "choose", 1, 3, choose, generic, false);
+  cmd(ARG_TOKEN_CHALLENGE_DECIDE, "decidechallenge", 1, 2, challenge_decide,
+      generic, false);
   cmd(ARG_TOKEN_AUTOPLAY, "autoplay", 2, 2, autoplay, autoplay, false);
   cmd(ARG_TOKEN_CONVERT, "convert", 2, 5, convert, generic, false);
   cmd(ARG_TOKEN_CONTRIBUTE, "contribute", 0, 1, contribute, generic, false);
@@ -19088,8 +19780,10 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_P2_NAME, "p2", 1, 1, set_player_two_name, generic, false);
 
   arg(ARG_TOKEN_DATA_PATH, "path", 1, 1);
+  arg(ARG_TOKEN_DATA_RELEASE, "release", 1, 1);
   arg(ARG_TOKEN_BINGO_BONUS, "bb", 1, 1);
   arg(ARG_TOKEN_CHALLENGE_BONUS, "cb", 1, 1);
+  arg(ARG_TOKEN_GCG_SCORES, "gcgscores", 1, 1);
   arg(ARG_TOKEN_BOARD_LAYOUT, "bdn", 1, 1);
   arg(ARG_TOKEN_GAME_VARIANT, "var", 1, 1);
   arg(ARG_TOKEN_LETTER_DISTRIBUTION, "ld", 1, 1);
@@ -19148,6 +19842,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_PEG_STRIDE, "pegstride", 1, 1);
   arg(ARG_TOKEN_PEG_NOPRUNE, "pnoprune", 1, 1);
   arg(ARG_TOKEN_PEG_PESSIMISTIC, "pegpess", 1, 1);
+  arg(ARG_TOKEN_PEG_SPREAD, "pegspread", 1, 1);
   arg(ARG_TOKEN_PEG_NESTED, "pegnested", 1, 1);
   arg(ARG_TOKEN_PEG_OUTCOMES, "pegoutcomes", 1, 1);
   arg(ARG_TOKEN_PEG_JSON, "pegjson", 1, 1);
@@ -19178,6 +19873,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_SIM_WITH_INFERENCE, "sinfer", 1, 1);
   arg(ARG_TOKEN_SIM_MARGIN_FORECAST, "smargin", 1, 1);
   arg(ARG_TOKEN_SIM_BAG_CYCLE, "sbagcycle", 1, 1);
+  arg(ARG_TOKEN_SIM_TIME_LIMIT_INCLUDES_INFERENCE, "tliminfer", 1, 1);
   arg(ARG_TOKEN_SIM_CENSUS_ROLLOUT, "scensus", 1, 1);
   arg(ARG_TOKEN_LAMC, "lamc", 1, 1);
   arg(ARG_TOKEN_LAMC_POOL, "lamcpool", 1, 1);
@@ -19202,6 +19898,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_SHOW_MISTAKES, "mistakes", 1, 1);
   arg(ARG_TOKEN_ANALYZE_PEG_MAX_BAG, "apegmaxbag", 1, 1);
   arg(ARG_TOKEN_ANALYZE_ENDGAME_SPREAD, "aegspread", 1, 1);
+  arg(ARG_TOKEN_ANALYZE_RLAMC_MAX_BAG, "arlamcbag", 1, 1);
   arg(ARG_TOKEN_WRITE_BUFFER_SIZE, "wb", 1, 1);
   arg(ARG_TOKEN_RANDOM_SEED, "seed", 1, 1);
   arg(ARG_TOKEN_NUMBER_OF_THREADS, "threads", 1, 1);
@@ -19268,6 +19965,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_P1_BOOK, "book1", 1, 1);
   arg(ARG_TOKEN_P2_BOOK, "book2", 1, 1);
   arg(ARG_TOKEN_OPENING_BOOK, "obook", 1, 1);
+  arg(ARG_TOKEN_SIM_USE_BOOK, "sbook", 1, 1);
   arg(ARG_TOKEN_P1_PLAY_CHOOSER_TIME, "pc1", 1, 1);
   arg(ARG_TOKEN_P2_PLAY_CHOOSER_TIME, "pc2", 1, 1);
   arg(ARG_TOKEN_OVERTIME_PENALTY_POINTS, "otpenalty", 1, 1);
@@ -19340,6 +20038,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->exec_mode = EXEC_MODE_ASYNC;
   config->bingo_bonus = DEFAULT_BINGO_BONUS;
   config->challenge_bonus = DEFAULT_CHALLENGE_BONUS;
+  config->gcg_scores = GCG_SCORES_RECORDED;
   config->num_plays = CONFIG_DEFAULT_NUM_PLAYS;
   config->max_num_display_plays = 15;
   config->position_play_caps[0] = 0;
@@ -19364,6 +20063,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->leavegen_write_files = true;
   config->peg_scenario_stride = 0;
   config->peg_pessimistic = true;
+  config->peg_rank_spread = false;
   config->peg_nested = true;
   config->peg_nested_cand_caps_set = false;
   config->peg_nested_depth_set = false;
@@ -19395,6 +20095,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->use_book = false;
   config->p1_use_book = false;
   config->p2_use_book = false;
+  config->sim_use_book = true;
   config->stop_cond_pct = CONFIG_DEFAULT_STOP_COND_PCT;
   config->cutoff = convert_user_cutoff_to_cutoff(CONFIG_DEFAULT_USER_CUTOFF);
   config->utility_w_winpct = CONFIG_DEFAULT_UTILITY_W_WINPCT;
@@ -19430,10 +20131,12 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   // the bag even 2 plies ran past 5 minutes in 13 of 30, so analyze solves
   // only 1-in-bag turns with PEG unless told otherwise.
   config->analyze_peg_max_bag = 1;
+  config->analyze_rlamc_max_bag = CONFIG_DEFAULT_ANALYZE_RLAMC_MAX_BAG;
   config->sim_with_inference = true;
   config->pat_label_plies = 1;
   config->sim_margin_forecast = false;
   config->sim_bag_cycle = true;
+  config->sim_time_limit_includes_inference = false;
   config->p1_sim_plies = 0;
   config->p2_sim_plies = 0;
   config->p1_num_plays = config->num_plays;
@@ -19524,6 +20227,8 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->added_moves_new = NULL;
   config->num_added_moves = 0;
   config->added_moves_capacity = 0;
+  config->sim_adjustments = NULL;
+  config->num_sim_adjustments = 0;
   config->game_history = game_history_create();
   config->game_history_backup = NULL;
   config->endgame_ctx = NULL;
@@ -19567,6 +20272,7 @@ void config_destroy(Config *config) {
   move_list_destroy(config->move_list);
   free(config->added_moves);
   free(config->added_moves_new);
+  free(config->sim_adjustments);
   sim_results_destroy(config->sim_results);
   inference_results_destroy(config->inference_results);
   inference_carry_destroy(config->inference_carry_tables);
@@ -19834,6 +20540,7 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_VERSION:
     case ARG_TOKEN_BUILDERS:
     case ARG_TOKEN_DATA:
+    case ARG_TOKEN_DATA_RELEASE:
     case ARG_TOKEN_SET:
     case ARG_TOKEN_CGP:
     case ARG_TOKEN_MOVES:
@@ -19852,6 +20559,8 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_PEG_NOPRUNE:
     case ARG_TOKEN_PEG_JSON:
     case ARG_TOKEN_PEG_OUTCOMES:
+    case ARG_TOKEN_CHOOSE:
+    case ARG_TOKEN_CHALLENGE_DECIDE:
     case ARG_TOKEN_AUTOPLAY:
     case ARG_TOKEN_CONTRIBUTE:
     case ARG_TOKEN_CONVERT:
@@ -19910,6 +20619,12 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_CHALLENGE_BONUS:
       config_add_int_setting_to_string_builder(config, sb, arg_token,
                                                config->challenge_bonus);
+      break;
+    case ARG_TOKEN_GCG_SCORES:
+      config_add_string_setting_to_string_builder(
+          config, sb, arg_token,
+          config->gcg_scores == GCG_SCORES_STRICT ? GCG_SCORES_STRICT_STRING
+                                                  : GCG_SCORES_RECORDED_STRING);
       break;
     case ARG_TOKEN_BOARD_LAYOUT:
       config_add_string_setting_to_string_builder(
@@ -20178,6 +20893,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_PEG_PESSIMISTIC:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->peg_pessimistic);
+      break;
+    case ARG_TOKEN_PEG_SPREAD:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->peg_rank_spread);
       break;
     case ARG_TOKEN_PEG_NESTED:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
@@ -20453,6 +21172,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->sim_bag_cycle);
       break;
+    case ARG_TOKEN_SIM_TIME_LIMIT_INCLUDES_INFERENCE:
+      config_add_bool_setting_to_string_builder(
+          config, sb, arg_token, config->sim_time_limit_includes_inference);
+      break;
     case ARG_TOKEN_SIM_CENSUS_ROLLOUT:
       // Auto as auto, as the table options are saved: what it decides
       // depends on the machine.
@@ -20497,6 +21220,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_ANALYZE_ENDGAME_SPREAD:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->analyze_endgame_spread);
+      break;
+    case ARG_TOKEN_ANALYZE_RLAMC_MAX_BAG:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->analyze_rlamc_max_bag);
       break;
     case ARG_TOKEN_RANDOM_SEED:
       // Do not save the seed in the settings.
@@ -20562,6 +21289,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
           config->opening_book != NULL
               ? opening_book_get_name(config->opening_book)
               : "false");
+      break;
+    case ARG_TOKEN_SIM_USE_BOOK:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->sim_use_book);
       break;
     case ARG_TOKEN_P1_PLAY_CHOOSER_TIME:
       config_add_double_setting_to_string_builder(

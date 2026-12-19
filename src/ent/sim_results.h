@@ -49,11 +49,25 @@ typedef struct SimmedPlaySampleRecord {
 } SimmedPlaySampleRecord;
 
 const Move *simmed_play_get_move(const SimmedPlay *simmed_play);
+// How the play is simmed, apart from its move: score_bonus is added to the
+// player's score after the play in each rollout (a challenge bonus, as if the
+// play scored that much more), and a play challenged_off is rolled out as a
+// pass that shows the play's tiles to the opponent (see the player's known
+// rack from phonies). Both are cleared when the play is created or reset.
+void simmed_play_set_adjustment(SimmedPlay *simmed_play, Equity score_bonus,
+                                bool challenged_off);
+Equity simmed_play_get_score_bonus(const SimmedPlay *simmed_play);
+bool simmed_play_get_challenged_off(const SimmedPlay *simmed_play);
 const Stat *simmed_play_get_score_stat(const SimmedPlay *simmed_play,
                                        int ply_index);
 const Stat *simmed_play_get_bingo_stat(const SimmedPlay *simmed_play,
                                        int ply_index);
 HeatMap *simmed_play_get_heat_map(SimmedPlay *simmed_play, int ply_index);
+// Copies a ply's heat map while the sim may still add to it, with the moves
+// the ply has counted (passes, exchanges and placements), which its counts
+// are out of; false when the sim keeps none.
+bool simmed_play_copy_heat_map(SimmedPlay *simmed_play, int ply_index,
+                               HeatMap *heat_map, uint64_t *moves);
 uint64_t simmed_play_get_ply_info_count(const SimmedPlay *simmed_play,
                                         int ply_index,
                                         ply_info_count_t count_type);
@@ -107,6 +121,10 @@ SimResults *sim_results_duplicate(SimResults *sim_results);
 void sim_results_reset(const MoveList *move_list, SimResults *sim_results,
                        int num_plies, uint64_t seed, bool use_heat_map);
 void sim_results_destroy(SimResults *sim_results);
+// Empties the results (no plays, no iterations) and marks them invalid,
+// keeping their allocations, so nothing reads the last sim's results as this
+// one's before it starts.
+void sim_results_clear(SimResults *sim_results);
 
 int sim_results_get_number_of_plays(const SimResults *sim_results);
 int sim_results_get_num_plies(const SimResults *sim_results);

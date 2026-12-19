@@ -38,10 +38,12 @@
 #include "dawg_packed_test.h"
 #include "embedding_lifecycle_test.h"
 #include "endgame_test.h"
+#include "engine_dispatch_test.h"
 #include "equity_adjustment_test.h"
 #include "equity_test.h"
 #include "game_test.h"
 #include "gameplay_test.h"
+#include "gcg_scores_test.h"
 #include "gcg_test.h"
 #include "gzip_reader_test.h"
 #include "heat_map_test.h"
@@ -113,6 +115,7 @@
 #include "wmp_move_gen_test.h"
 #include "wmp_test.h"
 #include "woadwage_test.h"
+#include "word_lookup_test.h"
 #include "word_map_embedding_test.h"
 #include "word_prune_test.h"
 #include "word_test.h"
@@ -188,12 +191,15 @@ static TestEntry test_table[] = {
     {"wordmapapi", test_word_map_embedding},
     {"cmdapi", test_cmd_api},
     {"browsergame", test_browser_game},
+    {"enginedispatch", test_engine_dispatch},
     {"gcg", test_gcg},
+    {"gcgscores", test_gcg_scores},
     {"analyze", test_analyze},
     {"autoplay", test_autoplay},
     {"apsolvers", test_autoplay_solvers},
     {"contribute", test_contribute},
     {"words", test_words},
+    {"wordlookup", test_word_lookup},
     {"woadwage", test_woadwage},
     {"wordprune", test_word_prune},
     {"kwgmaker", test_kwg_maker},

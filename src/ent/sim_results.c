@@ -117,6 +117,13 @@ struct SimmedPlay {
   // Copied from SimResults at the same points cutoff is refreshed. Nonzero
   // means the BU (blended utility) stat is meaningful for this play.
   double utility_w_spread;
+  // Points added to the player's score after the play in each rollout: a
+  // challenge bonus the play is simmed with (simmed_play_set_adjustment).
+  Equity score_bonus;
+  // Whether the play is simmed as a phony challenged off: each rollout plays
+  // a pass instead, and the opponent knows the play's tiles are on the
+  // player's rack.
+  bool challenged_off;
 };
 
 struct SimResults {
@@ -192,6 +199,8 @@ SimmedPlay *simmed_play_create(const MoveList *move_list, int num_plies,
   simmed_play->play_index_by_sort_type = i;
   simmed_play->cutoff = cutoff;
   simmed_play->utility_w_spread = 0.0;
+  simmed_play->score_bonus = 0;
+  simmed_play->challenged_off = false;
   simmed_play->prng = prng_create(seed);
   cpthread_mutex_init(&simmed_play->mutex);
   return simmed_play;
@@ -224,6 +233,8 @@ SimmedPlay *simmed_play_reset(SimmedPlay *simmed_play,
   simmed_play->similarity_key = 0;
   simmed_play->play_index_by_sort_type = i;
   simmed_play->cutoff = cutoff;
+  simmed_play->score_bonus = 0;
+  simmed_play->challenged_off = false;
   prng_seed(simmed_play->prng, seed);
   return simmed_play;
 }
@@ -319,6 +330,8 @@ void simmed_play_copy(SimmedPlay *dst, const SimmedPlay *src,
   dst->num_rollouts = src->num_rollouts;
   dst->similarity_key = src->similarity_key;
   dst->play_index_by_sort_type = src->play_index_by_sort_type;
+  dst->score_bonus = src->score_bonus;
+  dst->challenged_off = src->challenged_off;
   for (int i = 0; i < num_plies; i++) {
     stat_copy(dst->ply_infos[i].score_stat, src->ply_infos[i].score_stat);
     stat_copy(dst->ply_infos[i].bingo_stat, src->ply_infos[i].bingo_stat);
@@ -348,6 +361,8 @@ static SimmedPlay *simmed_play_duplicate(const SimmedPlay *src) {
   dst->num_rollouts = src->num_rollouts;
   dst->similarity_key = src->similarity_key;
   dst->play_index_by_sort_type = src->play_index_by_sort_type;
+  dst->score_bonus = src->score_bonus;
+  dst->challenged_off = src->challenged_off;
   dst->num_alloc_plies = src->num_alloc_plies;
   dst->ply_infos = malloc_or_die(sizeof(PlyInfo) * src->num_alloc_plies);
   for (int i = 0; i < src->num_alloc_plies; i++) {
@@ -427,6 +442,18 @@ void sim_results_reset(const MoveList *move_list, SimResults *sim_results,
   }
   atomic_init(&sim_results->node_count, 0);
   atomic_init(&sim_results->iteration_count, 0);
+  sim_results->valid_for_current_game_state = false;
+  cpthread_mutex_unlock(&sim_results->display_mutex);
+}
+
+void sim_results_clear(SimResults *sim_results) {
+  cpthread_mutex_lock(&sim_results->display_mutex);
+  sim_results->num_simmed_plays = 0;
+  atomic_store(&sim_results->node_count, 0);
+  atomic_store(&sim_results->iteration_count, 0);
+  // The last sim's inference is not this one's: until this sim's inference
+  // ends, the results report none.
+  sim_results->num_infer_leaves = 0;
   sim_results->valid_for_current_game_state = false;
   cpthread_mutex_unlock(&sim_results->display_mutex);
 }
@@ -513,6 +540,21 @@ const Move *simmed_play_get_move(const SimmedPlay *simmed_play) {
   return &simmed_play->move;
 }
 
+void simmed_play_set_adjustment(SimmedPlay *simmed_play,
+                                const Equity score_bonus,
+                                const bool challenged_off) {
+  simmed_play->score_bonus = score_bonus;
+  simmed_play->challenged_off = challenged_off;
+}
+
+Equity simmed_play_get_score_bonus(const SimmedPlay *simmed_play) {
+  return simmed_play->score_bonus;
+}
+
+bool simmed_play_get_challenged_off(const SimmedPlay *simmed_play) {
+  return simmed_play->challenged_off;
+}
+
 const Stat *simmed_play_get_score_stat(const SimmedPlay *simmed_play,
                                        int ply_index) {
   return simmed_play->ply_infos[ply_index].score_stat;
@@ -525,6 +567,21 @@ const Stat *simmed_play_get_bingo_stat(const SimmedPlay *simmed_play,
 
 HeatMap *simmed_play_get_heat_map(SimmedPlay *simmed_play, int ply_index) {
   return simmed_play->ply_infos[ply_index].heat_map;
+}
+
+bool simmed_play_copy_heat_map(SimmedPlay *simmed_play, int ply_index,
+                               HeatMap *heat_map, uint64_t *moves) {
+  cpthread_mutex_lock(&simmed_play->mutex);
+  const PlyInfo *ply_info = &simmed_play->ply_infos[ply_index];
+  const HeatMap *source = ply_info->heat_map;
+  if (source) {
+    *heat_map = *source;
+    *moves = ply_info->ply_info_counts[PLY_INFO_COUNT_PASS] +
+             ply_info->ply_info_counts[PLY_INFO_COUNT_EXCHANGE] +
+             ply_info->ply_info_counts[PLY_INFO_COUNT_TILE_PLACEMENT];
+  }
+  cpthread_mutex_unlock(&simmed_play->mutex);
+  return source != NULL;
 }
 
 uint64_t simmed_play_get_ply_info_count(const SimmedPlay *simmed_play,

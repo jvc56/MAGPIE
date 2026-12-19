@@ -1,8 +1,10 @@
 #include "analyze_test.h"
 
 #include "../src/compat/cfile.h"
+#include "../src/impl/analyze.h"
 #include "../src/impl/config.h"
 #include "../src/util/io_util.h"
+#include "../src/util/json.h"
 #include "../src/util/string_util.h"
 #include "test_platform.h"
 #include "test_util.h"
@@ -43,12 +45,12 @@ static char *make_temp_gcg_dir(void) {
 }
 
 // Removes everything analyzing the directory can leave in it -- the game, its
-// report, and the tournament summary a directory analysis writes -- and then
+// reports, and the tournament summary a directory analysis writes -- and then
 // the directory. The removal is checked: a file this misses would otherwise
 // leave a directory behind on every run.
 static void remove_temp_gcg_dir(const char *dir_path) {
   const char *files[] = {"test_game.gcg", "test_game_report.txt",
-                         "tournament_summary.txt"};
+                         "test_game.analysis.json", "tournament_summary.txt"};
   for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
     char *path = get_formatted_string("%s/%s", dir_path, files[i]);
     (void)remove(path);
@@ -335,6 +337,157 @@ static void test_analyze_directory_old_trailer(void) {
   config_destroy(config);
 }
 
+// A directory run writes each game's .analysis.json report: the settings,
+// a turn per analyzed play with its grade, losses and top plays, and each
+// player's totals. In the fixture GCG Tim's WAITE is the best play and
+// Josh's DEFO loses 4.06 equity.
+static void test_analyze_directory_json_report(void) {
+  Config *config = config_create_or_die("set -lex CSW21 -plies 0");
+  char *tmp_dir = make_temp_gcg_dir();
+  char *cmd = get_formatted_string("analyze %s", tmp_dir);
+  assert_config_exec_status(config, cmd, ERROR_STATUS_SUCCESS);
+  free(cmd);
+
+  char *json_text =
+      get_dir_file_string_or_die(tmp_dir, "test_game.analysis.json");
+  ErrorStack *error_stack = error_stack_create();
+  JsonValue *root = json_parse(json_text, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(json_get_int(root, "version", error_stack) == ANALYSIS_JSON_VERSION);
+  assert(strings_equal(json_get_string(root, "writer", error_stack), "magpie"));
+  assert(strings_equal(json_get_string(root, "lexicon", error_stack), "CSW21"));
+  assert(json_get_bool_or(root, "complete", false));
+  const char *settings = json_get_string(root, "settings", error_stack);
+  assert(has_substring(settings, "-plies 0"));
+  assert(!has_substring(settings, "-threads"));
+  const JsonValue *players = json_object_get(root, "players");
+  assert(strings_equal(json_array_get_string(players, 0), "Tim"));
+  assert(strings_equal(json_array_get_string(players, 1), "Josh"));
+
+  const JsonValue *turns = json_object_get(root, "turns");
+  assert(json_array_length(turns) == 2);
+  const JsonValue *first_turn = json_array_get(turns, 0);
+  assert(json_get_int(first_turn, "player", error_stack) == 0);
+  assert(strings_equal(json_get_string(first_turn, "kind", error_stack),
+                       "static"));
+  assert(
+      strings_equal(json_get_string(first_turn, "rack", error_stack), "AEITW"));
+  const JsonValue *played = json_object_get(first_turn, "played");
+  assert(json_get_int(played, "rank", error_stack) == 1);
+  assert(json_get_int(played, "score", error_stack) == 24);
+  const JsonValue *plays = json_object_get(first_turn, "plays");
+  // The config's 15 plays, fewer than ANALYSIS_JSON_MAX_PLAYS.
+  assert(json_array_length(plays) == 15);
+  assert(json_get_int(json_array_get(plays, 0), "rank", error_stack) == 1);
+
+  const JsonValue *second_turn = json_array_get(turns, 1);
+  assert(json_get_int(second_turn, "player", error_stack) == 1);
+  assert(json_get_double(second_turn, "eql", error_stack) > 4.05);
+  assert(json_get_double(second_turn, "eql", error_stack) < 4.07);
+  assert(json_get_int(json_object_get(second_turn, "played"), "rank",
+                      error_stack) > 1);
+
+  const JsonValue *totals = json_object_get(root, "totals");
+  assert(json_array_length(totals) == 2);
+  const JsonValue *josh_totals = json_array_get(totals, 1);
+  assert(json_get_int(josh_totals, "player", error_stack) == 1);
+  assert(json_get_int(josh_totals, "turns", error_stack) == 1);
+  assert(json_get_double(josh_totals, "eql", error_stack) > 4.05);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  json_destroy(root);
+  free(json_text);
+
+  remove_temp_gcg_dir(tmp_dir);
+  free(tmp_dir);
+  config_destroy(config);
+}
+
+// A game's analysis is reused by a run whose settings differ only in ones
+// that don't change results (here the threads), and redone by a run with
+// other analysis settings.
+static void test_analyze_directory_reuses_by_settings(void) {
+  Config *config =
+      config_create_or_die("set -lex CSW21 -plies 0 -numplays 10 -threads 1");
+  char *tmp_dir = make_temp_gcg_dir();
+  char *cmd = get_formatted_string("analyze %s", tmp_dir);
+  assert_config_exec_status(config, cmd, ERROR_STATUS_SUCCESS);
+  char *json_text =
+      get_dir_file_string_or_die(tmp_dir, "test_game.analysis.json");
+  assert(has_substring(json_text, "-numplays 10"));
+
+  // Remove the human-readable report: a reused analysis leaves it absent.
+  char *report_path = get_formatted_string("%s/test_game_report.txt", tmp_dir);
+  remove_or_die(report_path);
+  load_and_exec_config_or_die(config, "set -threads 2");
+  assert_config_exec_status(config, cmd, ERROR_STATUS_SUCCESS);
+  TestPlatformFileStatus status;
+  assert(!test_platform_stat(report_path, &status));
+  char *json_after =
+      get_dir_file_string_or_die(tmp_dir, "test_game.analysis.json");
+  assert(strings_equal(json_text, json_after));
+  free(json_after);
+  free(json_text);
+
+  load_and_exec_config_or_die(config, "set -numplays 20");
+  assert_config_exec_status(config, cmd, ERROR_STATUS_SUCCESS);
+  assert(test_platform_stat(report_path, &status));
+  json_text = get_dir_file_string_or_die(tmp_dir, "test_game.analysis.json");
+  assert(has_substring(json_text, "-numplays 20"));
+  free(json_text);
+  free(report_path);
+  free(cmd);
+
+  remove_temp_gcg_dir(tmp_dir);
+  free(tmp_dir);
+  config_destroy(config);
+}
+
+// A report a run left incomplete (it was stopped) is analyzed again.
+static void test_analyze_directory_incomplete_json(void) {
+  Config *config = config_create_or_die("set -lex CSW21 -plies 0");
+  char *tmp_dir = make_temp_gcg_dir();
+  char *cmd = get_formatted_string("analyze %s", tmp_dir);
+  assert_config_exec_status(config, cmd, ERROR_STATUS_SUCCESS);
+  char *json_path = get_formatted_string("%s/test_game.analysis.json", tmp_dir);
+  char *json_text = get_string_from_file_or_die(json_path);
+  const bool reusable[2] = {true, true};
+  AnalyzePlayerTotals totals[2] = {{0}, {0}};
+  ErrorStack *error_stack = error_stack_create();
+  JsonValue *root = json_parse(json_text, error_stack);
+  const char *settings = json_get_string(root, "settings", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(analysis_json_read_totals(json_text, settings, reusable, totals));
+  assert(totals[1].turn_count == 1);
+  assert(!analysis_json_read_totals(json_text, "-plies 1", reusable, totals));
+
+  char *incomplete = get_formatted_string(
+      "%.*s", (int)(strstr(json_text, "\"complete\":true") - json_text),
+      json_text);
+  char *incomplete_json =
+      get_formatted_string("%s\"complete\":false\n}\n", incomplete);
+  assert(
+      !analysis_json_read_totals(incomplete_json, settings, reusable, totals));
+  write_string_to_file(json_path, "w", incomplete_json, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  json_destroy(root);
+  error_stack_destroy(error_stack);
+  free(incomplete);
+  free(incomplete_json);
+
+  assert_config_exec_status(config, cmd, ERROR_STATUS_SUCCESS);
+  char *json_after = get_string_from_file_or_die(json_path);
+  assert(strings_equal(json_text, json_after));
+  free(json_after);
+  free(json_text);
+  free(json_path);
+  free(cmd);
+
+  remove_temp_gcg_dir(tmp_dir);
+  free(tmp_dir);
+  config_destroy(config);
+}
+
 // Error: no lexicon loaded — GCG parse fails before we can check game data.
 static void test_analyze_no_lexicon(void) {
   Config *config = config_create_default_test();
@@ -397,6 +550,38 @@ static void test_analyze_mistakes_flag_csv(void) {
   config_destroy(config);
 }
 
+// Static analysis has no equity for a pass (or a phony taken off, analyzed as
+// a pass): it keeps the whole rack, which static equity can't value. Such a
+// turn loses no equity, rather than the best play's equity plus the 1000 a
+// pass shows as, and the report shows "-" for its static equity.
+static void test_analyze_static_pass_loses_no_equity(void) {
+  Config *config = config_create_or_die("set -lex CSW21 -plies 0");
+  load_game_history_with_gcg_string(config, MINIMAL_GCG_HEADER,
+                                    ">Tim: AEITW - +0 0\n"
+                                    ">Josh: DEEFINO 8D DEFNO +22 22\n"
+                                    ">Josh: DEEFINO -- -22 0\n");
+  (void)remove(PLAYER_NAMES_REPORT_PATH);
+  assert_config_exec_status(config, "analyze", ERROR_STATUS_SUCCESS);
+  char *report = get_string_from_file_or_die(PLAYER_NAMES_REPORT_PATH);
+  assert(has_substring(report, "1,Tim,AEITW,pass,8D WAITE,0.00,0.00,0.00\n"));
+  assert(has_substring(report,
+                       "2,Josh,DEEFINO,8D DEFNO*,8D FOINED,0.00,0.00,0.00\n"));
+  free(report);
+  remove_or_die(PLAYER_NAMES_REPORT_PATH);
+
+  load_game_history_with_gcg_string(config, MINIMAL_GCG_HEADER,
+                                    ">Tim: AEITW - +0 0\n");
+  assert_config_exec_status(config, "set -hr true", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "analyze", ERROR_STATUS_SUCCESS);
+  report = get_string_from_file_or_die(PLAYER_NAMES_REPORT_PATH);
+  // The game summary shows no equity lost for the pass.
+  assert(has_substring(report, "pass    8D WAITE  0.00  -     -"));
+  assert(has_substring(report, "player=0 turns=1 wpl=0.00 eql=0.00"));
+  free(report);
+  remove_or_die(PLAYER_NAMES_REPORT_PATH);
+  config_destroy(config);
+}
+
 // -mistakes true, -hr true: Game Summary gains the MI column and a
 // "Mistakes: ..." line.
 static void test_analyze_mistakes_flag_human_readable(void) {
@@ -449,11 +634,15 @@ void test_analyze(void) {
   test_analyze_directory_unnamed_then_named();
   test_analyze_directory_named_then_unnamed();
   test_analyze_directory_old_trailer();
+  test_analyze_directory_json_report();
+  test_analyze_directory_reuses_by_settings();
+  test_analyze_directory_incomplete_json();
   test_analyze_no_lexicon();
   test_analyze_no_game();
   test_analyze_unknown_player();
   test_analyze_vertical_opening_transposable();
   test_analyze_mistakes_flag_csv();
+  test_analyze_static_pass_loses_no_equity();
   test_analyze_mistakes_flag_human_readable();
   test_analyze_lamc_actual_play_ranked_last();
 }

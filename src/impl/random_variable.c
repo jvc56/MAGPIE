@@ -5,6 +5,7 @@
 #include "../compat/memory_info.h"
 #include "../def/bai_defs.h"
 #include "../def/game_defs.h"
+#include "../def/letter_distribution_defs.h"
 #include "../def/rack_defs.h"
 #include "../ent/alias_method.h"
 #include "../ent/bag.h"
@@ -619,6 +620,23 @@ void simmer_worker_destroy(SimmerWorker *simmer_worker) {
   free(simmer_worker);
 }
 
+// Adds the tiles move places (a blank as a blank) to known_rack, as a phony
+// challenged off shows them: a letter already known is not counted twice.
+static void sim_reveal_played_tiles(const Move *move, Rack *known_rack) {
+  Rack played;
+  rack_set_dist_size_and_reset(&played, rack_get_dist_size(known_rack));
+  const int tiles_length = move_get_tiles_length(move);
+  for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
+    const MachineLetter tile = move_get_tile(move, tile_idx);
+    if (tile == PLAYED_THROUGH_MARKER) {
+      continue;
+    }
+    rack_add_letter(&played,
+                    get_is_blanked(tile) ? BLANK_MACHINE_LETTER : tile);
+  }
+  rack_union(known_rack, &played);
+}
+
 // One rollout of simmed_play from seed's shuffled bag, rotated left by
 // rotation * RACK_SIZE letters (see bag_rotate) before the opponent's rack is
 // drawn. When record is non-NULL, the rollout's contributions to its
@@ -689,19 +707,45 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
     set_random_rack(game, player_off_turn_index, simmer->known_opp_rack);
   }
 
+  // A play challenged off is rolled out as a pass that shows its tiles to
+  // the opponent: they join the player's known rack from phonies, which the
+  // rollout's searches deal that player (see rlamc_rollout), until the
+  // rollout is undone. The game's backups restore scores, not known racks.
+  const bool challenged_off = simmed_play_get_challenged_off(simmed_play);
+  Move challenged_pass;
+  Rack known_before;
+  Rack *known_rack = NULL;
+  const Move *candidate = simmed_play_get_move(simmed_play);
+  if (challenged_off) {
+    known_rack = player_get_known_rack_from_phonies(
+        game_get_player(game, simmer->initial_player));
+    rack_copy(&known_before, known_rack);
+    move_set_as_pass(&challenged_pass);
+    candidate = &challenged_pass;
+  }
+
   Equity leftover = 0;
   game_set_backup_mode(game, BACKUP_MODE_SIMULATION);
   // For one-ply sims, we need to account for the candidate move's leave value
   if (plies == 1) {
-    leftover += get_leftover_value_for_move(game, simmer->initial_player,
-                                            simmed_play_get_move(simmed_play));
+    leftover +=
+        get_leftover_value_for_move(game, simmer->initial_player, candidate);
   }
   // play move
-  play_move(simmed_play_get_move(simmed_play), game, NULL);
+  play_move(candidate, game, NULL);
+  if (challenged_off) {
+    sim_reveal_played_tiles(simmed_play_get_move(simmed_play), known_rack);
+  }
+  // A challenge bonus, as if the play scored that much more. The backup
+  // play_move made restores the score.
+  const Equity score_bonus = simmed_play_get_score_bonus(simmed_play);
+  if (score_bonus != 0) {
+    player_add_to_score(game_get_player(game, simmer->initial_player),
+                        score_bonus);
+  }
   if (simmer->use_census_rollout) {
     census_rollout_worker_set_candidate(simmer_worker->census_rollout_worker,
-                                        simmer->census_rollout,
-                                        simmed_play_get_move(simmed_play));
+                                        simmer->census_rollout, candidate);
   }
   sim_results_increment_node_count(sim_results);
   game_set_backup_mode(game, BACKUP_MODE_OFF);
@@ -848,6 +892,9 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
       record);
   // reset to first state. we only need to restore one backup.
   game_unplay_last_move(game);
+  if (known_rack) {
+    rack_copy(known_rack, &known_before);
+  }
   return_rack_to_bag(game, player_off_turn_index);
 
   const Equity utility_spread =

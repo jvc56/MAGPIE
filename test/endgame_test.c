@@ -2869,6 +2869,37 @@ static void test_endgame_played_move(void) {
   config_destroy(config);
 }
 
+// "endgame only" ranks only the moves given. The transposition table's root
+// entry then holds a value over those moves alone, so the solve leaves no such
+// entry for the next solve of the position.
+static void test_endgame_only_moves(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -threads 1 -ttfraction 0.0001 -eplies 10 -etopk 1");
+  load_and_exec_config_or_die(
+      config, "cgp 2ABERRaNT4G/5HE6FE/5OS5CUR/5DI5OMA/1HARPIST4WEN/"
+              "5ET2Q3TI/6E1VIVO2A/4JUDY2ABOIL/4I2ERASERS1/1DOWLY8M/"
+              "4TaLEGGIO2I/7Z6C/7I3PUNK/7NONTONAL/7E2AX2E AD/EFU 467/497 0");
+  EndgameResults *results = config_get_endgame_results(config);
+  assert_config_exec_status(config, "endgame", ERROR_STATUS_SUCCESS);
+  const int best_value =
+      endgame_results_get_value(results, ENDGAME_RESULT_BEST);
+  assert_config_exec_status(config, "endgame pass", ERROR_STATUS_SUCCESS);
+  const int pass_value =
+      endgame_results_get_value(results, ENDGAME_RESULT_ACTUAL);
+  assert(pass_value < best_value);
+  assert_config_exec_status(config, "endgame only pass", ERROR_STATUS_SUCCESS);
+  assert(endgame_results_get_value(results, ENDGAME_RESULT_BEST) == pass_value);
+  const PVLine *pv = endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
+  assert(pv->num_moves >= 1);
+  Move first_move;
+  small_move_to_move(&first_move, &pv->moves[0],
+                     game_get_board(config_get_game(config)));
+  assert(move_get_type(&first_move) == GAME_EVENT_PASS);
+  assert_config_exec_status(config, "endgame", ERROR_STATUS_SUCCESS);
+  assert(endgame_results_get_value(results, ENDGAME_RESULT_BEST) == best_value);
+  config_destroy(config);
+}
+
 typedef struct PauseAfterDepth {
   ThreadControl *control;
   atomic_int depth;
@@ -2954,6 +2985,7 @@ void test_endgame_pause(void) {
 
 void test_endgame(void) {
   test_endgame_played_move();
+  test_endgame_only_moves();
   test_root_pvs_actual_pass();
   test_before_search_callback();
   test_single_pv_display();
