@@ -1491,8 +1491,6 @@ static void test_engine_pause(MagpieEngine *engine) {
   }
 }
 
-// A command line runs on a handle of its own, at once or in the background,
-// and its output comes back as the command line prints it.
 // The moves of a generate request with the engine's pool shift set to
 // pool_shift first.
 static char *moves_with_pool_shift(MagpieEngine *engine, const char *pool_shift,
@@ -1548,6 +1546,101 @@ static void assert_pool_shifted_moves(MagpieEngine *engine,
   free(exact);
 }
 
+static int compare_strings(const void *left, const void *right) {
+  return strcmp(*(const char *const *)left, *(const char *const *)right);
+}
+
+// Whether the moves in both of two lists of "move raw" lines have the same
+// raw equity in each, and some are in both.
+static void assert_shared_raw_equities_agree(const char *first,
+                                             const char *second) {
+  int shared = 0;
+  StringSplitter *lines = split_string_by_newline(first, true);
+  for (int line_idx = 0; line_idx < string_splitter_get_number_of_items(lines);
+       line_idx++) {
+    const char *line = string_splitter_get_item(lines, line_idx);
+    const char *raw = strrchr(line, ' ');
+    char *move = get_substring(line, 0, (int)(raw - line) + 1);
+    char *found = strstr(second, move);
+    if (found == NULL) {
+      free(move);
+      continue;
+    }
+    shared++;
+    if (strncmp(found, line, strlen(line)) != 0) {
+      log_fatal("expected the same raw equity whatever the pool shift:\n%s\n%s",
+                first, second);
+    }
+    free(move);
+  }
+  string_splitter_destroy(lines);
+  if (shared == 0) {
+    log_fatal("expected moves in both lists:\n%s\n%s", first, second);
+  }
+}
+
+// The parts of each move's static equity the GUI shows apart, with the pool
+// shift: its leave's value with the shift ("leaveValue") and its PAT
+// adjustment. With 79 tiles in the bag and the board past its opening,
+// nothing else counts, so they and the score add up to the equity. The raw
+// equity ("rawEquity") is the score and the leave's own value, without the
+// shift: the score and the leave value with no shift, and something else for
+// some move with one. Returns each move's raw equity, one "move raw" line
+// each, sorted.
+static char *assert_moves_have_equity_parts(MagpieEngine *engine,
+                                            const char *pool_shift,
+                                            const char *generate,
+                                            bool shifted) {
+  char *reply = moves_with_pool_shift(engine, pool_shift, generate);
+  ErrorStack *error_stack = error_stack_create();
+  JsonValue *parsed = json_parse(reply, error_stack);
+  const JsonValue *moves = json_object_get(parsed, "moves");
+  const int count = json_array_length(moves);
+  bool some_leave_value = false;
+  bool some_raw_apart = false;
+  char **raw_lines = malloc_or_die(sizeof(char *) * (size_t)(count + 1));
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    const JsonValue *move = json_array_get(moves, move_idx);
+    const char *text = json_get_string(move, "move", error_stack);
+    const double score = json_get_double(move, "score", error_stack);
+    const double equity = json_get_double(move, "equity", error_stack);
+    const double leave_value = json_get_double(move, "leaveValue", error_stack);
+    const double pat = json_get_double(move, "pat", error_stack);
+    const double raw = json_get_double(move, "rawEquity", error_stack);
+    if (!error_stack_is_empty(error_stack) ||
+        fabs(score + leave_value + pat - equity) > 0.0015) {
+      log_fatal("expected the score, leave value and PAT to add up to the "
+                "equity with pool shift %s: %s",
+                pool_shift, reply);
+    }
+    const bool raw_apart = fabs(score + leave_value - raw) > 0.0015;
+    if (!shifted && raw_apart) {
+      log_fatal("expected the raw equity to be the score and leave value "
+                "without a pool shift: %s",
+                reply);
+    }
+    some_leave_value = some_leave_value || leave_value != 0;
+    some_raw_apart = some_raw_apart || raw_apart;
+    raw_lines[move_idx] = get_formatted_string("%s %.3f", text, raw);
+  }
+  if (count == 0 || !some_leave_value || (shifted && !some_raw_apart)) {
+    log_fatal("expected moves with leave values, and with pool shift %s a raw "
+              "equity apart from the shifted one: %s",
+              pool_shift, reply);
+  }
+  qsort(raw_lines, (size_t)count, sizeof(char *), compare_strings);
+  StringBuilder *raw_sb = string_builder_create();
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    string_builder_add_formatted_string(raw_sb, "%s\n", raw_lines[move_idx]);
+    free(raw_lines[move_idx]);
+  }
+  free(raw_lines);
+  json_destroy(parsed);
+  error_stack_destroy(error_stack);
+  free(reply);
+  return string_builder_dump_and_destroy(raw_sb, NULL);
+}
+
 // The pool shift the GUI configures: the exact leave values change the moves'
 // equities from the linear shift's and from none. Leaves without a rack value
 // table (OSPS49's), or with one made for other leaves (the test data's CSW21
@@ -1565,6 +1658,17 @@ static void test_engine_pool_shift(MagpieEngine *engine) {
                    "Invalid engine settings.");
   char *generate = second_turn_generate("CSW24");
   assert_pool_shifted_moves(engine, generate, true);
+  // The raw equities of the moves listed both ways agree, whatever the shift.
+  char *raw_off = assert_moves_have_equity_parts(engine, "0", generate, false);
+  char *raw_linear =
+      assert_moves_have_equity_parts(engine, "1.2", generate, true);
+  char *raw_exact =
+      assert_moves_have_equity_parts(engine, "exact", generate, true);
+  assert_shared_raw_equities_agree(raw_off, raw_linear);
+  assert_shared_raw_equities_agree(raw_off, raw_exact);
+  free(raw_off);
+  free(raw_linear);
+  free(raw_exact);
   free(generate);
   generate = second_turn_generate("CSW21");
   assert_pool_shifted_moves(engine, generate, false);
@@ -1597,6 +1701,8 @@ static void test_engine_pool_shift(MagpieEngine *engine) {
                    "{\"id\":127}");
 }
 
+// A command line runs on a handle of its own, at once or in the background,
+// and its output comes back as the command line prints it.
 static void test_engine_command(MagpieEngine *engine) {
   assert_reply_has(engine,
                    "{\"id\":1,\"type\":\"command\",\"line\":\"set -lex "
