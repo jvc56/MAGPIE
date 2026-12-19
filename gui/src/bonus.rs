@@ -461,7 +461,8 @@ impl AppState {
             let Some(gcg) = without_last_event(&record.gcg) else {
                 return;
             };
-            let rack = events[pass].rack.clone();
+            // The tiles the record doesn't know (`_`) aren't tiles to hold.
+            let rack = events[pass].rack.replace('_', "");
             self.stop_analysis();
             self.busy.set(true);
             spawn_forever(async move {
