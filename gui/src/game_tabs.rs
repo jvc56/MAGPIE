@@ -217,14 +217,19 @@ impl GameTabs {
             .map(|tab| tab.id)
     }
 
-    /// The game tab nearest `id` whose game is open (not one restored from
-    /// the last run and not yet imported).
+    /// The game tab nearest `id` that can be live at once: its game open,
+    /// or else empty; not one whose game isn't imported yet (restored from
+    /// the last run, or a folder run's reused report).
     fn opened_neighbor(&self, id: TabId) -> Option<TabId> {
+        self.nearest_game(id, |kind| {
+            matches!(kind, TabKind::Game(Some(kept)) if kept.record.is_some())
+        })
+        .or_else(|| self.nearest_game(id, |kind| matches!(kind, TabKind::Game(None))))
+    }
+
+    fn nearest_game(&self, id: TabId, wanted: impl Fn(&TabKind) -> bool) -> Option<TabId> {
         let at = self.tabs.iter().position(|tab| tab.id == id)?;
-        let fits = |tab: &&GameTab| {
-            tab.id != id
-                && matches!(&tab.kind, TabKind::Game(Some(kept)) if kept.record.is_some())
-        };
+        let fits = |tab: &&GameTab| tab.id != id && wanted(&tab.kind);
         self.tabs[at + 1..]
             .iter()
             .find(fits)
@@ -475,7 +480,7 @@ impl AppState {
                 tabs.touch(id);
             }
             TabKind::Game(Some(snapshot)) if snapshot.record.is_none() && live != id => {
-                self.open_restored(id, *snapshot, None);
+                self.open_restored(id, *snapshot);
             }
             TabKind::Game(snapshot) => {
                 if live != id {
@@ -544,8 +549,7 @@ impl AppState {
     /// is imported again: until then the live game stays as it is, so a
     /// game that doesn't open (its lexicon gone, or the engine not started
     /// yet) leaves every tab and its game as they were.
-    /// `then_close`, the live tab being closed, closes once it is shown.
-    fn open_restored(mut self, id: TabId, mut snapshot: GameSnapshot, then_close: Option<TabId>) {
+    fn open_restored(mut self, id: TabId, mut snapshot: GameSnapshot) {
         let Some(engine) = self.engine() else {
             self.note("The engine is starting: show the tab again in a moment.");
             return;
@@ -592,11 +596,6 @@ impl AppState {
                 }
             }
             self.switch_tab(id);
-            if let Some(closing) = then_close {
-                if self.game_tabs.peek().live == id {
-                    self.close_tab(closing, true);
-                }
-            }
         });
     }
 
@@ -784,22 +783,19 @@ impl AppState {
             };
             if let Some(next) = next {
                 if id == live && next != live {
-                    let kept = match self.game_tabs.peek().get(next).map(|tab| &tab.kind) {
-                        Some(TabKind::Game(Some(kept))) if kept.record.is_none() => {
-                            Some((**kept).clone())
-                        }
-                        _ => None,
-                    };
-                    // Only restored tabs besides: an empty tab closing gives
-                    // way to one once its game is imported (open_restored),
-                    // and a game closing to a new empty tab, which leaves
-                    // the restored ones as they are.
-                    let next = match kept {
-                        Some(kept) if self.record.peek().is_none() => {
-                            self.open_restored(next, kept, Some(id));
+                    let unopened = matches!(
+                        self.game_tabs.peek().get(next).map(|tab| &tab.kind),
+                        Some(TabKind::Game(Some(kept))) if kept.record.is_none()
+                    );
+                    // Only tabs whose game isn't imported besides: a game
+                    // closing gives way to a new empty tab, which leaves them
+                    // as they are; an empty tab stays, as one would replace it.
+                    let next = match unopened {
+                        true if self.record.peek().is_none() => {
+                            self.note("Show another tab's game before closing this empty tab.");
                             return;
                         }
-                        Some(_) => {
+                        true => {
                             let mut tabs = self.game_tabs.write();
                             let new_id = tabs.take_id();
                             tabs.tabs.push(GameTab {
@@ -812,7 +808,7 @@ impl AppState {
                             });
                             new_id
                         }
-                        None => next,
+                        false => next,
                     };
                     // The closing game isn't kept: its tab goes, so leaving
                     // it only stops what runs, and the next run doesn't
@@ -833,7 +829,10 @@ impl AppState {
                         if let Some(tab) = tabs.get_mut(next) {
                             tab.kind = TabKind::Game(None);
                         }
-                        tabs.shown = next;
+                        // A Summary tab shown stays shown.
+                        if id == shown {
+                            tabs.shown = next;
+                        }
                         tabs.touch(next);
                     }
                     match snapshot {
