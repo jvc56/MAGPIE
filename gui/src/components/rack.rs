@@ -22,7 +22,7 @@ pub fn RackPanel() -> Element {
 }
 
 /// Focuses the rack tile shown at `index`, once it is drawn.
-fn focus_rack_tile(index: usize) {
+pub(crate) fn focus_rack_tile(index: usize) {
     document::eval(&format!(
         "requestAnimationFrame(() => document.querySelector('.rack [data-rack-index=\"{index}\"]')?.focus());"
     ));
@@ -69,10 +69,70 @@ fn RackBar() -> Element {
             .unwrap_or_default()
     };
     let type_title = format!("Type the rack{}", key_of("typeRack"));
+    let exchange_key = key_of("exchange");
     let draw_title = format!("Draw a random rack{}", key_of("drawRack"));
     let show_input = !ended && !dealt && (*typing.read() || rack.is_empty());
     let letters = state.rack_shown();
-    let held = state.held.read().clone();
+    // The tiles picked, to put down or to exchange, and with them picked,
+    // Exchange in Type the rack's place.
+    let picks = state.held_tiles();
+    let exchange_text = {
+        let mut sorted = picks.clone();
+        sorted.sort_by_key(|pick| pick.index);
+        let letters: Vec<String> = sorted
+            .into_iter()
+            .map(|pick| magpie_client::types::display_letter(&pick.letter).to_string())
+            .collect();
+        letters.concat()
+    };
+    // What an exchange of them keeps, and whether the bag allows one.
+    let kept_text = {
+        let kept: Vec<String> = state
+            .kept_after(&picks)
+            .iter()
+            .map(|letter| magpie_client::types::display_letter(letter).to_string())
+            .collect();
+        if kept.is_empty() {
+            "nothing".to_string()
+        } else {
+            kept.concat()
+        }
+    };
+    let exchange_refusal = state.exchange_refusal();
+    // Too few in the bag leaves Exchange to be pointed at and clicked, to
+    // say why it can't: a disabled button shows no tooltip everywhere.
+    let can_exchange = !ended && state.can_act();
+    let bag_refuses = exchange_refusal.is_some();
+    let exchange_title = match &exchange_refusal {
+        Some(refusal) => refusal.clone(),
+        None => format!(
+            "Exchange {exchange_text}, keeping {kept_text}: put it in the Moves list{exchange_key}. Escape on the rack lets go of the tiles"
+        ),
+    };
+    // What the keys do on a tile, and what is picked, said aloud.
+    let pick_title = format!(
+        "Click or Space picks the tile, to put down where you tap a square or to exchange; its letter picks a tile of it, Backspace lets go of the last picked, Escape of all{}",
+        if exchange_key.is_empty() {
+            String::new()
+        } else {
+            format!(". Exchange:{exchange_key}")
+        }
+    );
+    let picked_aloud = if picks.is_empty() {
+        String::new()
+    } else {
+        let names = picks
+            .iter()
+            .map(|pick| magpie_client::types::display_letter(&pick.letter).to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        match &exchange_refusal {
+            Some(refusal) => format!("Picked {names}. {refusal}"),
+            None => format!(
+                "Picked {names}, keeping {kept_text}. Exchange{exchange_key}, or tap a square to put down the first."
+            ),
+        }
+    };
     let distribution = state.distribution.read().clone();
     let placed = !state.draft.read().is_empty();
     let on_turn_name = {
@@ -242,18 +302,21 @@ fn RackBar() -> Element {
                                     &typed,
                                     state.distribution.peek().as_ref(),
                                 );
-                                let (text, cut) = crate::entry::limit_rack(&allowed);
+                                let distribution = state.distribution.peek().clone();
+                                // The distribution's letters, upper case: those of
+                                // several characters are a tile each, typed bare.
+                                let letters: Vec<String> = distribution
+                                    .iter()
+                                    .flat_map(|distribution| &distribution.letters)
+                                    .map(|entry| magpie_client::types::display_letter(&entry.letter).to_uppercase())
+                                    .collect();
+                                let (text, cut) = crate::entry::limit_rack(&allowed, &letters);
                                 // Tiles the unseen tiles have run out of aren't taken.
-                                let unseen = state.position().zip(state.distribution.peek().clone()).map(|(position, distribution)| {
-                                    let letters: Vec<String> = distribution
-                                        .letters
-                                        .iter()
-                                        .map(|entry| magpie_client::types::display_letter(&entry.letter).to_uppercase())
-                                        .collect();
-                                    (distribution.unseen(&position, &[]), letters)
+                                let unseen = state.position().zip(distribution).map(|(position, distribution)| {
+                                    (distribution.unseen(&position, &[]), distribution.tile_keys())
                                 });
                                 let (text, gone) = match unseen {
-                                    Some((pool, letters)) => crate::entry::limit_to_unseen(&text, &pool, &letters),
+                                    Some((pool, keys)) => crate::entry::limit_to_unseen(&text, &pool, &letters, &keys),
                                     None => (text, None),
                                 };
                                 state.edit_rack(&text);
@@ -279,6 +342,7 @@ fn RackBar() -> Element {
                     }
                 }
             } else {
+                span { class: "visually-hidden", "aria-live": "polite", "{picked_aloud}" }
                 div {
                     class: "rack",
                     role: "group",
@@ -297,9 +361,11 @@ fn RackBar() -> Element {
                                 .filter(|_| !blank)
                                 .map(|distribution| distribution.tile_score(letter, false).to_string())
                                 .unwrap_or_default();
-                            // One held tile of its letter is marked, the first.
-                            let is_held = held.as_ref() == Some(letter)
-                                && letters.iter().position(|other| other == letter) == Some(index);
+                            let pick_order = picks.iter().position(|pick| pick.index == index);
+                            let is_held = pick_order.is_some();
+                            // With two or more picked, each shows its turn
+                            // to go down.
+                            let order_mark = pick_order.filter(|_| picks.len() > 1).map(|at| at + 1);
                             let mut class = String::from("rack-tile");
                             if blank {
                                 class.push_str(" blank");
@@ -315,13 +381,28 @@ fn RackBar() -> Element {
                                     class: "{class}",
                                     "aria-pressed": is_held,
                                     "data-rack-index": "{index}",
-                                    onclick: move |_| state.tap_rack_tile(tapped.clone()),
+                                    title: "{pick_title}",
+                                    onclick: move |_| state.tap_rack_tile(index, tapped.clone()),
                                     // Ctrl+Left and Ctrl+Right move the tile (⌘ on
                                     // a Mac, where Control+arrows switch Spaces);
                                     // Alt, the keys before, still do.
+                                    // A letter picks a tile of it, Backspace lets go
+                                    // of the tile picked last and Escape of all of
+                                    // them; Space picks or lets go of this one.
                                     onkeydown: move |event| {
                                         let modifiers = event.modifiers();
                                         let moving = modifiers.ctrl() || modifiers.meta() || modifiers.alt();
+                                        let used = match event.key() {
+                                            Key::Character(text) if !moving => state.pick_rack_key(&text),
+                                            Key::Backspace if !moving => state.pick_rack_key("Backspace"),
+                                            Key::Escape => state.let_go_of_tiles(),
+                                            _ => false,
+                                        };
+                                        if used {
+                                            event.prevent_default();
+                                            event.stop_propagation();
+                                            return;
+                                        }
                                         let step = match event.key() {
                                             Key::ArrowLeft if moving => index.checked_sub(1),
                                             Key::ArrowRight if moving => Some(index + 2),
@@ -347,6 +428,9 @@ fn RackBar() -> Element {
                                         }
                                     }
                                     span { class: "value", "aria-hidden": "true", "{value}" }
+                                    if let Some(order) = order_mark {
+                                        span { class: "pick-order", title: "Picked {order}: the tile number {order} goes down where you tap", "{order}" }
+                                    }
                                 }
                             }
                         }
@@ -354,6 +438,36 @@ fn RackBar() -> Element {
                 }
             }
             div { class: "rack-side rack-right",
+                if !picks.is_empty() {
+                    // Tiles picked: Exchange takes Type the rack's place,
+                    // so the row keeps its shape.
+                    button {
+                        class: "icon-button exchange",
+                        title: "{exchange_title}",
+                        "aria-label": "Exchange {exchange_text}",
+                        "aria-disabled": bag_refuses,
+                        disabled: !can_exchange,
+                        onclick: move |_| {
+                            state.exchange_held();
+                        },
+                        svg {
+                            view_box: "0 0 24 24",
+                            width: "20",
+                            height: "20",
+                            "aria-hidden": "true",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            path { d: "M7 4 3 8l4 4" }
+                            path { d: "M3 8h14" }
+                            path { d: "m17 20 4-4-4-4" }
+                            path { d: "M21 16H7" }
+                        }
+                        span { class: "exchange-count", "aria-hidden": "true", "{picks.len()}" }
+                    }
+                } else {
                 button {
                     class: "icon-button",
                     title: if dealt { "In a game against MAGPIE the rack is the one dealt".to_string() } else { type_title },
@@ -377,6 +491,7 @@ fn RackBar() -> Element {
                         path { d: "M4 20h4L19 9l-4-4L4 16v4z" }
                         path { d: "M13.5 6.5l4 4" }
                     }
+                }
                 }
                 button {
                     class: "icon-button",
@@ -427,6 +542,34 @@ fn RackBar() -> Element {
 }
 
 /// The move typed, and Add Move: at the foot of the Moves tab.
+/// For a lexicon with letters an English keyboard has no key for (D48):
+/// the keys that type its tiles of several letters (Catalan's Y for NY),
+/// and a picker that puts any of its letters on the typing square.
+#[component]
+pub fn LetterHelp() -> Element {
+    let state = use_context::<AppState>();
+    let distribution = state.distribution.read().clone();
+    let Some(distribution) = distribution.filter(|distribution| distribution.has_unusual_letters())
+    else {
+        return rsx! {};
+    };
+    let keys = distribution.tile_keys_note();
+    rsx! {
+        div { class: "letter-help",
+            if let Some(keys) = keys {
+                span { "When you type tiles: {keys}." }
+            }
+            button {
+                class: "link",
+                r#type: "button",
+                title: "Put a letter your keyboard has no key for on the board, where you're typing",
+                onclick: move |_| state.pick_letter(),
+                "Pick a letter…"
+            }
+        }
+    }
+}
+
 #[component]
 pub fn MoveBox() -> Element {
     let state = use_context::<AppState>();
@@ -448,7 +591,7 @@ pub fn MoveBox() -> Element {
                 "aria-label": "Move",
                 autocomplete: "off",
                 spellcheck: "false",
-                title: "Position and word (8D RETAINS), exchange and tiles (ex ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it.",
+                title: "Position and word (8D RETAINS), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it.",
                 value: "{move_text}",
                 disabled: ended,
                 oninput: move |event| {

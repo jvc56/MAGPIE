@@ -180,6 +180,7 @@ pub(crate) mod tests {
                     note: String::new(),
                     known: Default::default(),
                     phonies: String::new(),
+                    board_score: None,
                 })
                 .collect(),
         }

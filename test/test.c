@@ -43,6 +43,7 @@
 #include "equity_test.h"
 #include "game_test.h"
 #include "gameplay_test.h"
+#include "gcg_scores_test.h"
 #include "gcg_test.h"
 #include "gcg_unknown_tiles_test.h"
 #include "gzip_reader_test.h"
@@ -194,6 +195,7 @@ static TestEntry test_table[] = {
     {"enginedispatch", test_engine_dispatch},
     {"gcg", test_gcg},
     {"gcgunknown", test_gcg_unknown_tiles},
+    {"gcgscores", test_gcg_scores},
     {"analyze", test_analyze},
     {"autoplay", test_autoplay},
     {"apsolvers", test_autoplay_solvers},

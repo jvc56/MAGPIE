@@ -480,6 +480,13 @@ void string_builder_add_game_internal(
               game_string, board,
               validated_moves_get_move(game_event_get_vms(game_event), 0), ld,
               true);
+          // The move shows the board's score; the totals follow the one
+          // recorded.
+          if (game_event_is_misscored(game_event)) {
+            string_builder_add_formatted_string(
+                game_string, " (recorded %d)",
+                equity_to_int(game_event_get_move_score(game_event)));
+          }
           string_builder_add_string(game_string, " ");
           string_builder_add_game_event_rack(game_string, game_event, ld,
                                              false);

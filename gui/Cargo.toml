@@ -28,6 +28,8 @@ woff2-patched = "0.4"
 # request for its token. Dioxus desktop builds both already.
 tungstenite = { version = "0.28", features = ["native-tls"] }
 native-tls = "0.2"
+# An update's package is checked against its release's SHA-256.
+sha2 = "0.10"
 
 # WebKitGTK's own settings (smooth scrolling off), the version wry uses;
 # and GTK, tao's, for the title of the window drawn on Wayland.

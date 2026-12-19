@@ -42,6 +42,9 @@ typedef struct PlayEventsData {
   bool played_end_rack_penalty[2];
   bool played_time_penalty[2];
   bool played_end_rack_points;
+  // What validation does with a play whose recorded score isn't the
+  // board's (see gcg_scores_t).
+  gcg_scores_t scores;
 } PlayEventsData;
 
 Equity get_leave_value_for_move(const KLV *klv, const Move *move, Rack *rack) {
@@ -57,26 +60,34 @@ Equity get_leave_value_for_move(const KLV *klv, const Move *move, Rack *rack) {
   return klv_get_leave_value(klv, rack);
 }
 
-// The value to the player of the tiles a play of theirs keeps, for a play
-// not yet played: the leave's value and its pool shift (see pool_shift.h), as
-// move generation values the play's leave. The shift is for the tiles the
-// player sees as unseen before the play draws, and is 0 where move generation
-// adds none.
-Equity get_leftover_value_for_move(const Game *game, int player_index,
-                                   const Move *move) {
+// The value to player_index of keeping leave from a rack of tiles_on_rack
+// tiles: the leave's value and its pool shift (see pool_shift.h), as move
+// generation values a play's leave. The shift is for the tiles the player
+// sees as unseen before the play draws, and is 0 where move generation adds
+// none.
+Equity get_shifted_leave_value(const Game *game, int player_index,
+                               const Rack *leave, int tiles_on_rack) {
   const Player *player = game_get_player(game, player_index);
   const KLV *klv = player_get_klv(player);
-  const int tiles_on_rack = rack_get_total_letters(player_get_rack(player));
-  Rack leave;
-  rack_copy(&leave, player_get_rack(player));
-  const Equity leave_value = get_leave_value_for_move(klv, move, &leave);
-  return leave_value +
+  return klv_get_leave_value(klv, leave) +
          pool_shift_get_leave_shift(
              player_get_pool_shift_table(player), klv,
              player_get_pool_shift_weight(player), game_get_ld(game),
              game_get_bag(game),
-             player_get_rack(game_get_player(game, 1 - player_index)), &leave,
+             player_get_rack(game_get_player(game, 1 - player_index)), leave,
              tiles_on_rack, game_get_real_bag_size(game));
+}
+
+// The value to the player of the tiles a play of theirs keeps, for a play
+// not yet played (get_shifted_leave_value).
+Equity get_leftover_value_for_move(const Game *game, int player_index,
+                                   const Move *move) {
+  const Player *player = game_get_player(game, player_index);
+  const int tiles_on_rack = rack_get_total_letters(player_get_rack(player));
+  Rack leave;
+  rack_copy(&leave, player_get_rack(player));
+  (void)get_leave_value_for_move(player_get_klv(player), move, &leave);
+  return get_shifted_leave_value(game, player_index, &leave, tiles_on_rack);
 }
 
 // Assumes the move hasn't been played yet and is in the rack
@@ -1565,19 +1576,23 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
         return;
       }
 
-      // Confirm the score from the GCG matches the score from the validated
-      // move
-      if (move_get_score(validated_moves_get_move(vms, 0)) != move_score) {
+      // A recorded score that isn't the board's is kept, as what happened,
+      // unless the scores are strict: the event remembers the board's.
+      const Equity calculated_score =
+          move_get_score(validated_moves_get_move(vms, 0));
+      if (calculated_score != move_score &&
+          play_events_data->scores == GCG_SCORES_STRICT) {
         error_stack_push(
             error_stack, ERROR_STATUS_GCG_PARSE_MOVE_SCORING_ERROR,
             get_formatted_string(
                 "calculated move score (%d) does not match the move "
                 "score in the GCG (%d) for move: %s",
-                move_get_score(validated_moves_get_move(vms, 0)), move_score,
+                equity_to_int(move_get_score(validated_moves_get_move(vms, 0))),
+                equity_to_int(move_score),
                 game_event_get_cgp_move_string(game_event)));
         return;
       }
-
+      game_event_set_calculated_move_score(game_event, calculated_score);
     } else {
       vms = game_event_get_vms(game_event);
     }
@@ -1604,6 +1619,14 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
     game_set_backup_mode(game, BACKUP_MODE_GCG);
     play_move_without_drawing_tiles(played_move, game);
     game_set_backup_mode(game, BACKUP_MODE_OFF);
+    // The board's score went on the player's total: a misscored play counts
+    // as recorded. Taking a phony off restores the total from before it,
+    // so it takes back the recorded score.
+    if (game_event_is_misscored(game_event)) {
+      player_add_to_score(game_get_player(game, game_event_player_index),
+                          move_score -
+                              game_event_get_calculated_move_score(game_event));
+    }
     // A rack is played out only if the record knew all its tiles: the
     // player still holds any it doesn't know, and an exchange of tiles it
     // doesn't know takes none from the rack.
@@ -1745,8 +1768,8 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
           get_formatted_string(
               "calculated cumulative score (%d) does not match the cumulative "
               "score in the GCG (%d)",
-              equity_to_int(game_event_cume),
-              equity_to_int(player_score_cume)));
+              equity_to_int(player_score_cume),
+              equity_to_int(game_event_cume)));
       return;
     }
     set_after_game_event_racks(game_history, game, game_event_index,
@@ -1790,6 +1813,7 @@ static bool replay_initial_position(GameHistory *game_history, const Game *game,
 
 static void replay_history(GameHistory *game_history, Game *game,
                            int num_events_to_play, const bool validate,
+                           const gcg_scores_t scores,
                            GameHistoryCallback callback, void *user_data,
                            ErrorStack *error_stack) {
   game_reset(game);
@@ -1854,6 +1878,7 @@ static void replay_history(GameHistory *game_history, Game *game,
   play_events_data.played_time_penalty[0] = false;
   play_events_data.played_time_penalty[1] = false;
   play_events_data.played_end_rack_points = false;
+  play_events_data.scores = scores;
 
   int number_of_game_events = game_history_get_num_events(game_history);
   if (num_events_to_play > number_of_game_events) {
@@ -1910,13 +1935,21 @@ static void replay_history(GameHistory *game_history, Game *game,
 void game_play_n_events(GameHistory *game_history, Game *game,
                         int num_events_to_play, bool validate,
                         ErrorStack *error_stack) {
-  replay_history(game_history, game, num_events_to_play, validate, NULL, NULL,
-                 error_stack);
+  replay_history(game_history, game, num_events_to_play, validate,
+                 GCG_SCORES_RECORDED, NULL, NULL, error_stack);
+}
+
+void game_play_n_events_validating_scores(GameHistory *game_history, Game *game,
+                                          int num_events_to_play,
+                                          gcg_scores_t scores,
+                                          ErrorStack *error_stack) {
+  replay_history(game_history, game, num_events_to_play, true, scores, NULL,
+                 NULL, error_stack);
 }
 
 void game_replay_history(GameHistory *game_history, Game *game,
                          GameHistoryCallback callback, void *user_data,
                          ErrorStack *error_stack) {
   replay_history(game_history, game, game_history_get_num_events(game_history),
-                 false, callback, user_data, error_stack);
+                 false, GCG_SCORES_RECORDED, callback, user_data, error_stack);
 }

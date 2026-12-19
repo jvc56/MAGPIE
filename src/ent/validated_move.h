@@ -7,6 +7,7 @@
 #include "game.h"
 #include "letter_distribution.h"
 #include "move.h"
+#include "pat_eval.h"
 #include "words.h"
 #include <stdbool.h>
 
@@ -59,4 +60,9 @@ int validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
                                             MoveList *ml, bool *new_moves);
 void validated_moves_set_rack_to_played_letters(const ValidatedMoves *vms,
                                                 int i, Rack *rack_to_set);
+// Loads pat_eval_ctx for the moves of player_index in game as the move
+// generator values them, or disables it (see validated_move.c).
+void pat_eval_context_load_for_mover(PATEvalContext *pat_eval_ctx,
+                                     const Game *game, int player_index);
+
 #endif

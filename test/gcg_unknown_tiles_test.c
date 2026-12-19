@@ -210,7 +210,8 @@ static void test_partly_known_game(void) {
   assert(move_get_tiles_played(exchange_move) == 5);
   assert(move_get_score(exchange_move) == 0);
   StringBuilder *move_sb = string_builder_create();
-  string_builder_add_gcg_move(move_sb, exchange_move, ld);
+  string_builder_add_gcg_move(move_sb, exchange_move, ld,
+                              move_get_score(exchange_move));
   assert_strings_equal(string_builder_peek(move_sb), "-5 +0");
   string_builder_clear(move_sb);
   string_builder_add_ucgi_move(move_sb, exchange_move, game_get_board(game),

@@ -280,10 +280,11 @@ void string_builder_add_ucgi_move(StringBuilder *move_string_builder,
   }
 }
 
-// Add the move and the move score to the string builder
+// Add the move and a score for it to the string builder: the move's own, or
+// another recorded for it
 void string_builder_add_gcg_move(StringBuilder *move_string_builder,
-                                 const Move *move,
-                                 const LetterDistribution *ld) {
+                                 const Move *move, const LetterDistribution *ld,
+                                 Equity score) {
   const game_event_t move_type = move_get_type(move);
   switch (move_type) {
   case GAME_EVENT_PASS:
@@ -329,7 +330,7 @@ void string_builder_add_gcg_move(StringBuilder *move_string_builder,
     break;
   }
   string_builder_add_formatted_string(move_string_builder, " +%d",
-                                      equity_to_int(move_get_score(move)));
+                                      equity_to_int(score));
 }
 
 void string_builder_add_move_leave(StringBuilder *sb, const Rack *rack,

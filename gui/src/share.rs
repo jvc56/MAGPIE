@@ -126,6 +126,13 @@ impl AppState {
             self.busy.set(false);
             match opened {
                 Ok(record) => {
+                    // The game left open last time, which the link takes
+                    // the place of, stays in a tab of its own.
+                    if at_startup {
+                        if let Some(saved) = crate::persist::load_autosave() {
+                            self.keep_unopened_game(saved);
+                        }
+                    }
                     self.play.set(None);
                     self.show_new_record(record, 0);
                 }

@@ -34,6 +34,18 @@ pub struct Move {
     pub equity: f64,
     /// The tiles kept, as engine text (multi-character letters bracketed).
     pub leave: String,
+    /// Two parts of `equity`, in points, from an engine that reports them
+    /// (static move lists, while the bag has tiles): the leave's value, with
+    /// its pool shift, if any, and the PAT adjustment. The rest is the score
+    /// and any opening or pre-endgame adjustment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leave_value: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pat: Option<f64>,
+    /// The equity a leave table alone gives, from the same engines: the
+    /// score and the leave's own value, without pool shift or PAT.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_equity: Option<f64>,
     /// The first square, for a placement, counted from 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row: Option<u8>,
@@ -581,6 +593,9 @@ mod tests {
             score: 62,
             equity: 50.7,
             leave: String::new(),
+            leave_value: None,
+            pat: None,
+            raw_equity: None,
             row: Some(7),
             col: Some(3),
             dir: Some(Direction::Horizontal),

@@ -1015,7 +1015,11 @@ impl AppState {
         turns: &[usize],
         analyzed: [bool; 2],
     ) {
-        let path = if self.game_tabs.peek().live == tab_id {
+        // A tab that holds another game now (one opened in it meanwhile)
+        // keeps its own file and report: this one is kept by its GCG.
+        let path = if !self.tab_has_game(tab_id, &record.gcg) {
+            None
+        } else if self.game_tabs.peek().live == tab_id {
             self.saved_path.peek().clone()
         } else {
             match self.game_tabs.peek().get(tab_id).map(|tab| &tab.kind) {
@@ -1224,6 +1228,9 @@ mod tests {
                 score: 0,
                 equity,
                 leave: String::new(),
+                leave_value: None,
+                pat: None,
+                raw_equity: None,
                 row: Some(7),
                 // Each play on squares of its own: its own key.
                 col: Some(rank as u8),

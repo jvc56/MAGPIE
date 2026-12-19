@@ -5,7 +5,7 @@
 
 /// The site the links the GUI makes point at (D55). A link is recognised by
 /// its parameter on any host, so links to other hosts open too.
-pub const SHARE_SITE: &str = "https://magpiedx.birdtest.org/";
+pub const SHARE_SITE: &str = "https://magpie.birdtest.org/";
 
 /// The longest token accepted, as `wasmentry` accepts.
 pub const MAX_SHARE_TOKEN: usize = 65536;

@@ -1121,7 +1121,7 @@ static void validate_initial_racks(const GameHistory *history,
   }
 }
 
-void parse_gcg_events(GCGParser *gcg_parser, Game *game,
+void parse_gcg_events(GCGParser *gcg_parser, Game *game, gcg_scores_t scores,
                       ErrorStack *error_stack) {
   gcg_parser->ld = game_get_ld(game);
   int number_of_gcg_lines =
@@ -1165,9 +1165,10 @@ void parse_gcg_events(GCGParser *gcg_parser, Game *game,
   }
 
   // Play through the game to detected errors
-  game_play_n_events(gcg_parser->game_history, game,
-                     game_history_get_num_events(gcg_parser->game_history),
-                     true, error_stack);
+  game_play_n_events_validating_scores(
+      gcg_parser->game_history, game,
+      game_history_get_num_events(gcg_parser->game_history), scores,
+      error_stack);
 }
 
 // Writes a note a line at a time, each line as a #note line of its own, as
@@ -1304,8 +1305,10 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
       string_builder_add_char(gcg_sb, ' ');
       const ValidatedMoves *vms = game_event_get_vms(event);
       const Move *move = validated_moves_get_move(vms, 0);
-      string_builder_add_gcg_move(gcg_sb, move, ld);
-      previous_move_score = move_get_score(move);
+      // The score as recorded, which may not be the board's: the totals
+      // follow from it.
+      previous_move_score = game_event_get_move_score(event);
+      string_builder_add_gcg_move(gcg_sb, move, ld, previous_move_score);
       player_on_turn = 1 - game_event_get_player_index(event);
       break;
     case GAME_EVENT_PHONY_TILES_RETURNED:

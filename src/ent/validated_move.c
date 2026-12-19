@@ -427,6 +427,40 @@ void validate_split_move(const StringSplitter *split_move, const Game *game,
   }
 }
 
+// Loads pat_eval_ctx for the moves of player_index in game as the move
+// generator values them, or disables it when the player has no weights or
+// the board state cannot support the scans. As in the move generator, PAT
+// reads the real bag: while it has tiles the opponent's rack is full, whether
+// or not the game knows its tiles.
+void pat_eval_context_load_for_mover(PATEvalContext *pat_eval_ctx,
+                                     const Game *game, int player_index) {
+  pat_eval_context_disable(pat_eval_ctx);
+  const Player *player = game_get_player(game, player_index);
+  const Board *board = game_get_board(game);
+  const int real_bag_size = game_get_real_bag_size(game);
+  const PATWeights *pat = player_get_pat(player);
+  if (!pat || player_get_pat_disabled(player) || real_bag_size <= 0 ||
+      board_get_transposed(board) || !board_get_cross_sets_valid(board)) {
+    return;
+  }
+  const Player *opponent = game_get_player(game, 1 - player_index);
+  pat_eval_context_load(
+      pat_eval_ctx, pat,
+      board_get_readonly_lanes(
+          board, board_get_cross_set_index(
+                     game_get_data_is_shared(game, PLAYERS_DATA_TYPE_KWG),
+                     player_index)),
+      game_get_ld(game), player_get_rack(player),
+      PAT_CLASS_MASK_ALL & ~player_get_pat_disabled_classes_mask(player),
+      RACK_SIZE);
+  pat_eval_context_set_kwg(pat_eval_ctx, player_get_kwg(player),
+                           game_get_variant(game));
+  pat_eval_context_set_utility(
+      pat_eval_ctx,
+      equity_to_int(player_get_score(player) - player_get_score(opponent)),
+      real_bag_size);
+}
+
 void validate_move(ValidatedMove *vm, const Game *game, int player_index,
                    const char *move_string, bool allow_playthrough,
                    ErrorStack *error_stack) {
@@ -523,35 +557,11 @@ void validated_move_load(ValidatedMove *vm, const Game *game, int player_index,
 
   if (move_type != GAME_EVENT_PASS) {
     if (player_get_move_sort_type(player) == MOVE_SORT_EQUITY) {
-      // Build the PAT context on the stack so validated moves get
-      // the same equity as movegen-recorded moves. Disabled when the
-      // player has no weights or the board state cannot support the scans.
-      // As in the move generator, PAT and the table read the real bag: while
-      // it has tiles the opponent's rack is full, whether or not the game
-      // knows its tiles.
+      // The PAT context on the stack, so that validated moves get the same
+      // equity as movegen-recorded moves.
       const int real_bag_size = game_get_real_bag_size(game);
       PATEvalContext pat_eval_ctx;
-      pat_eval_context_disable(&pat_eval_ctx);
-      const PATWeights *pat = player_get_pat(player);
-      if (pat && !player_get_pat_disabled(player) && real_bag_size > 0 &&
-          !board_get_transposed(board) && board_get_cross_sets_valid(board)) {
-        const Player *opponent = game_get_player(game, 1 - player_index);
-        pat_eval_context_load(
-            &pat_eval_ctx, pat,
-            board_get_readonly_lanes(
-                board, board_get_cross_set_index(
-                           game_get_data_is_shared(game, PLAYERS_DATA_TYPE_KWG),
-                           player_index)),
-            ld, player_get_rack(player),
-            PAT_CLASS_MASK_ALL & ~player_get_pat_disabled_classes_mask(player),
-            RACK_SIZE);
-        pat_eval_context_set_kwg(&pat_eval_ctx, player_get_kwg(player),
-                                 game_get_variant(game));
-        pat_eval_context_set_utility(&pat_eval_ctx,
-                                     equity_to_int(player_get_score(player) -
-                                                   player_get_score(opponent)),
-                                     real_bag_size);
-      }
+      pat_eval_context_load_for_mover(&pat_eval_ctx, game, player_index);
       // The leave's value with its pool shift, as the move generator's is.
       const Rack *opponent_rack =
           player_get_rack(game_get_player(game, 1 - player_index));
