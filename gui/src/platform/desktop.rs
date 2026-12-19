@@ -388,9 +388,18 @@ pub async fn save_text_file(
     Ok(Some(handle.path().to_string_lossy().to_string()))
 }
 
-/// Writes a text file saved before over again.
+/// Writes a text file saved before over again: beside it first, then
+/// renamed over it, so a full disk or a crash never leaves the user's file
+/// empty or cut short.
 pub fn write_text_file(path: &str, contents: &str) -> Result<(), String> {
-    std::fs::write(path, contents).map_err(|error| format!("Couldn't save {path}: {error}"))
+    let mut temporary = std::ffi::OsString::from(path);
+    temporary.push(".magpiedx-saving");
+    let written = std::fs::write(&temporary, contents)
+        .and_then(|()| std::fs::rename(&temporary, path));
+    written.map_err(|error| {
+        let _ = std::fs::remove_file(&temporary);
+        format!("Couldn't save {path}: {error}")
+    })
 }
 
 /// A file's text, by its path; `None` when it can't be read.
@@ -427,13 +436,23 @@ pub fn file_created_ms(path: &str) -> Option<f64> {
     Some(since.as_secs_f64() * 1000.0)
 }
 
+/// When the file at `path` was last changed, in milliseconds since the Unix
+/// epoch.
+pub fn file_modified_ms(path: &str) -> Option<f64> {
+    let time = std::fs::metadata(path).ok()?.modified().ok()?;
+    let since = time.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(since.as_secs_f64() * 1000.0)
+}
+
 /// The full path of the file at `path`, when there is a file there.
 pub fn existing_file(path: &str) -> Option<String> {
     let path = std::path::Path::new(path);
     if !path.is_file() {
         return None;
     }
-    let full = std::fs::canonicalize(path).ok()?;
+    // Not canonicalize, whose Windows paths start \\?\, unlike those
+    // folder_files lists, so the same file would compare unequal.
+    let full = std::path::absolute(path).ok()?;
     Some(full.to_string_lossy().to_string())
 }
 

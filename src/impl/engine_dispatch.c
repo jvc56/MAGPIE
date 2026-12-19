@@ -2135,10 +2135,20 @@ static void set_opponent_rack(const Config *config, const JsonValue *request,
   const int opponent_idx = 1 - game_get_player_on_turn_index(game);
   Rack known;
   rack_set_dist_size_and_reset(&known, ld_get_size(ld));
-  if (*opponent && rack_set_to_string(ld, &known, opponent) < 0) {
+  const int tile_count =
+      *opponent ? rack_set_to_string(ld, &known, opponent) : 0;
+  if (tile_count < 0) {
     error_stack_push(
         errors, ERROR_STATUS_CONFIG_LOAD_MALFORMED_RACK_ARG,
         get_formatted_string("'%s' isn't tiles of this game.", opponent));
+    return;
+  }
+  // draw_rack_from_bag only asserts the rack fits.
+  if (tile_count > RACK_SIZE) {
+    error_stack_push(errors, ERROR_STATUS_CONFIG_LOAD_MALFORMED_RACK_ARG,
+                     get_formatted_string(
+                         "The opponent can't have %d tiles: a rack holds %d.",
+                         tile_count, RACK_SIZE));
     return;
   }
   return_rack_to_bag(game, opponent_idx);
@@ -3319,7 +3329,7 @@ static void request_build_wordmap(MagpieEngine *engine,
     return;
   }
   const char *lexicon = json_get_string_or_null(request, "lexicon");
-  if (!lexicon || !*lexicon) {
+  if (!lexicon || !lexicon_name_is_safe(lexicon)) {
     write_error_reply(reply, id, "A word map build needs a lexicon.");
     return;
   }

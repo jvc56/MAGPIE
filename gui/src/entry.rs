@@ -598,7 +598,7 @@ impl AppState {
             ) => {
                 let letter = index
                     .as_u64()
-                    .and_then(|index| self.remaining_rack().get(index as usize).cloned());
+                    .and_then(|index| self.rack_shown().get(index as usize).cloned());
                 let Some(letter) = letter else { return };
                 if !self.square_is_open(row, col) {
                     return;

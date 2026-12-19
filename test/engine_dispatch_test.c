@@ -609,6 +609,18 @@ static void test_engine_opponent_rack(MagpieEngine *engine) {
       "}");
   assert_reply_has(engine, unseen, "aren't all unseen");
   free(unseen);
+  // More tiles than a rack holds, though all unseen.
+  char *too_many = request_with_game(
+      "{\"id\":43,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":200,\"seed\":3,\"opponentRack\":\"EEEEEEEEEE\"",
+      "}");
+  assert_reply_has(engine, too_many, "a rack holds");
+  free(too_many);
+  // A word map is built only for a lexicon in the data folder.
+  assert_reply_has(engine,
+                   "{\"id\":44,\"type\":\"buildWordmap\",\"lexicon\":\"../x\"}",
+                   "needs a lexicon");
   // An empty rack deals the opponent none known.
   char *none = request_with_game(
       "{\"id\":42,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","

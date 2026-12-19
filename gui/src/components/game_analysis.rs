@@ -403,7 +403,7 @@ pub fn AnalysisFoot() -> Element {
                             names: graph_names,
                             report: false,
                             onhover: move |event| graph_hover.set(event),
-                            onpick: move |at| state.visit(at),
+                            onpick: move |at| state.navigate(at),
                         }
                     }
                 }

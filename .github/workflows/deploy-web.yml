@@ -30,8 +30,10 @@ on:
 permissions:
   contents: read
 
+# Pull requests' test runs in a group of their own, so that one never holds
+# up or cancels a waiting deploy.
 concurrency:
-  group: deploy-web
+  group: deploy-web-${{ github.event_name }}
   cancel-in-progress: false
 
 env:
@@ -96,9 +98,11 @@ jobs:
         run: make -f Makefile-wasm -j4 magpie_gui_worker
 
       # The share links' frozen files are only in the data tarball.
+      # Restored only: the other jobs save this key with converted lexica,
+      # which this one skips.
       - name: Get datafile cache
         id: cache-datafiles
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             data/*

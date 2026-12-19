@@ -127,6 +127,10 @@ pub fn folder_files(_: &str, _: &str) -> Vec<String> {
 }
 
 /// The web has no files by path.
+pub fn file_modified_ms(_: &str) -> Option<f64> {
+    None
+}
+
 pub fn file_created_ms(_: &str) -> Option<f64> {
     None
 }

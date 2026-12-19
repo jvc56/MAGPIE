@@ -137,6 +137,11 @@ fn parse_settings(text: &str) -> Option<Settings> {
     serde_json::from_value(value).ok()
 }
 
+/// Forgets the live game kept: it was closed, or is kept in a tab now.
+pub fn forget_autosave() {
+    platform::remove_text(AUTOSAVE);
+}
+
 /// Forgets the games open and their tabs, which then don't come back when
 /// the app starts again.
 pub fn forget_games() {

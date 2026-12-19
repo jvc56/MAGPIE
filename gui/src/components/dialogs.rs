@@ -905,7 +905,16 @@ fn OpenGcgDialog() -> Element {
                             "elapsedMs": (crate::platform::now_ms() - started).round(),
                         }),
                     );
-                    read.push((contents, name));
+                    // The desktop's chosen or dropped file is known by its
+                    // full path, which Save writes back to; a bare name
+                    // would be looked up in the working folder instead.
+                    let path = file.path();
+                    let source = if path.is_absolute() {
+                        path.to_string_lossy().to_string()
+                    } else {
+                        name
+                    };
+                    read.push((contents, source));
                 }
                 Err(failure) => {
                     let message = failure.to_string();

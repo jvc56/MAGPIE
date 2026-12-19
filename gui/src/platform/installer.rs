@@ -6,6 +6,7 @@
 //! desktop's software installer.
 
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
+use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
@@ -27,11 +28,17 @@ const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// How many bytes pass between progress events.
 const PROGRESS_STEP: u64 = 256 * 1024;
 
-/// Downloads `url` into the Downloads folder as `name`, on a thread.
-pub fn download(url: String, name: String) -> UnboundedReceiver<DownloadEvent> {
+/// Downloads `url` into the Downloads folder as `name`, on a thread. The
+/// file is kept only when its SHA-256 is `sha256` (hex): an installer is
+/// run, so one the release doesn't vouch for is never kept.
+pub fn download(
+    url: String,
+    name: String,
+    sha256: Option<String>,
+) -> UnboundedReceiver<DownloadEvent> {
     let (sender, receiver) = unbounded();
     std::thread::spawn(move || {
-        let event = match fetch_to_file(&url, &name, &sender) {
+        let event = match fetch_to_file(&url, &name, sha256.as_deref(), &sender) {
             Ok(path) => DownloadEvent::Done(path),
             Err(message) => DownloadEvent::Failed(message),
         };
@@ -142,6 +149,24 @@ fn get(url: &str, accept: &str) -> Result<Body, String> {
     Err("The download was redirected too many times".into())
 }
 
+/// A writer that hashes what passes through it.
+struct Hashing<W: Write> {
+    inner: W,
+    hasher: Sha256,
+}
+
+impl<W: Write> Write for Hashing<W> {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        let written = self.inner.write(buffer)?;
+        self.hasher.update(&buffer[..written]);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
 /// Copies a body into `into`, reporting progress.
 fn copy(
     body: Body,
@@ -159,8 +184,12 @@ fn copy(
 fn fetch_to_file(
     url: &str,
     name: &str,
+    sha256: Option<&str>,
     sender: &UnboundedSender<DownloadEvent>,
 ) -> Result<String, String> {
+    let sha256 = sha256.ok_or(
+        "The release doesn't give this package's checksum: download it from the release page",
+    )?;
     let folder = downloads_folder().ok_or("There is no folder to download to")?;
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     let path = folder.join(name);
@@ -168,12 +197,26 @@ fn fetch_to_file(
     let mut partial = path.clone().into_os_string();
     partial.push(".part");
     let partial = PathBuf::from(partial);
-    let mut file = std::fs::File::create(&partial).map_err(|error| error.to_string())?;
-    if let Err(error) = copy(body, &mut file, sender) {
+    let file = std::fs::File::create(&partial).map_err(|error| error.to_string())?;
+    let mut hashing = Hashing {
+        inner: file,
+        hasher: Sha256::new(),
+    };
+    if let Err(error) = copy(body, &mut hashing, sender) {
         let _ = std::fs::remove_file(&partial);
         return Err(error);
     }
+    let Hashing { inner: file, hasher } = hashing;
     drop(file);
+    let got: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if !got.eq_ignore_ascii_case(sha256) {
+        let _ = std::fs::remove_file(&partial);
+        return Err("The download doesn't match the release's checksum".into());
+    }
     std::fs::rename(&partial, &path).map_err(|error| error.to_string())?;
     Ok(path.to_string_lossy().to_string())
 }
