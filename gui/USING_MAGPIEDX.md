@@ -8,6 +8,10 @@ This guide has two parts:
 - **Features** explain each tool in detail: what it does, how to read its
   results and which settings matter.
 
+In the app, **Help ▸ Using MAGPIEdx** shows this guide. Its search box
+lists the sections holding every word you type and marks them in the
+text: Enter goes to the next, Shift+Enter to the one before.
+
 ---
 
 ## Journeys
@@ -88,25 +92,40 @@ the game has unsaved changes. Your tabs come back when you restart.
 Annotating is entering a game's moves, whether from a scoresheet
 afterwards or as the game is played.
 
-1. **Type the rack.** Click the pencil beside the rack (Ctrl+Shift+R) and
-   type up to 7 tiles; use ? or . for a blank. Or press Ctrl+R (the dice)
+1. **Type the rack.** Click the pencil beside the rack (Ctrl+R) and
+   type up to 7 tiles; use ? or . for a blank. Or press Ctrl+Shift+R (the dice)
    to draw a random rack from the unseen tiles.
    The rack is optional, but without it only the tiles played are
    recorded as the rack, and Analyze game can't judge the move fairly.
 2. **Put the play down.** Click the starting square on the board and type
    the letters. Click the square again to go down instead of across; Space moves
    the arrow forward, leaving a square empty; Backspace takes back the last
-   tile. Shift with a letter plays the blank as that letter.
-3. **List or commit it.** Enter adds the play to the Moves list and
+   tile. Shift with a letter plays the blank as that letter. For letters
+   your keyboard has no key for, see **Typing other languages' letters**
+   under Features. Tiles can also be clicked on the rack and then on a
+   square: click several and they are numbered, and each square clicked
+   takes the next.
+3. **Or exchange.** Click the rack tiles to throw back, then the ⇄ button
+   that takes the pencil's place while tiles are picked (**Ctrl+X**).
+   The exchange goes in the Moves list, selected; the button's tooltip
+   says what it keeps. With fewer than 7 tiles in the bag, the button is
+   dimmed and says so. From the keyboard,
+   Ctrl+X with nothing picked goes to the rack; there, type the
+   letters to throw back (or Space on each tile, Tab between them). A
+   letter picks one more of its tiles each time, and once all are picked
+   lets go of them, so pressing it again and again cycles through them.
+   Backspace lets go of the last, Escape of all of them, and Enter or
+   Ctrl+X exchanges them. Typing `ex IUV` or `-IUV` in the move box does the same.
+4. **List or commit it.** Enter adds the play to the Moves list and
    selects it. **Ctrl+Enter** commits it to the game. Enter on a play in
    the Moves or Sim list also commits it, and Ctrl+T commits the top play.
-4. **Phonies.** A play that forms words not in the lexicon asks whether it
+5. **Phonies.** A play that forms words not in the lexicon asks whether it
    was challenged off or stayed on. One that stayed is marked with `*`;
    one challenged off is recorded as the play and its withdrawal.
-5. **Challenges.** Right-click a play in the History to give it a
+6. **Challenges.** Right-click a play in the History to give it a
    challenge bonus (or press Ctrl+Y), or, under double challenge, to
    record the challenger's lost turn.
-6. **Notes.** Type in the Notes panel to attach a note to the move shown.
+7. **Notes.** Type in the Notes panel to attach a note to the move shown.
    Notes are saved in the GCG.
 
 Go back and forth through the game with the arrows on either side of the
@@ -212,7 +231,9 @@ settings as Analyze game (Settings ▸ Analysis). See
    time**, a different one for MAGPIE, to give one side an advantage),
    and an optional increment. See [Clocks](#clocks).
 3. MAGPIE deals your rack. Put your play down on the board and press
-   Ctrl+Enter (or Enter, then Enter again).
+   Ctrl+Enter (or Enter, then Enter again). To exchange, pick the tiles
+   and press the ⇄ button (Ctrl+X), then commit, as in
+   [Annotating a game](#annotating-a-game).
 4. MAGPIE's search shows in the Engine panel's MAGPIE tab, with its time.
    **Play now** makes it play the best move it has found so far.
 5. To end the game early, click **Stop playing** at the foot of the
@@ -309,8 +330,16 @@ adjusted by the lexicon's positional adjustment tables (PAT), which weigh
 what the play opens or blocks on the board, and near the end of the game
 by pre-endgame adjustments. PAT is on by default for the lexica that have
 the tables, on the standard board. The columns are the rank (#), the
-play, its score (Sc), its leave (Lv) and its equity (Eq). Click a column
-heading to sort by it.
+play, its score (Sc), its leave (Lv), the leave's value (Val, with its
+pool shift, if any), the PAT adjustment (PAT) and its equity (Eq). The
+score, Val and PAT add up to Eq, but for any opening or pre-endgame
+adjustment. Val and PAT show in the Sim tab too, and for the opening
+book's plays; they are left out in a game against MAGPIE, which hides the
+equities, and in the endgame, where the endgame adjustment takes their
+place. Click a column heading to sort by it, high to low; click it again
+to reverse the order. **Settings ▸ Move generation ▸ Columns shown** hides
+any of these but the play, in the Moves and Sim lists both, and shows Raw
+(the score and the leave's own value, without pool shift or PAT).
 
 - **Plays** sets how many plays are listed. Settings ▸ Move generation
   can list a different number depending on how many tiles are in the bag.
@@ -657,6 +686,28 @@ blank.
   definition on the right. Dots around a word show its inner hooks (it
   stays a word without its first or last letter).
 - Click a word to look it up.
+
+### Typing other languages' letters
+
+German's Ä, Ö and Ü, Polish's Ą, Ć, Ę, Ł, Ń, Ó, Ś, Ź and Ż, and Catalan's
+Ç type as themselves on a keyboard that has them, on the board, in the
+rack and in the move box.
+
+- **Catalan's tiles of several letters** have keys of their own, the
+  same as on Woogles: **Q** types QU, **W** types L·L, **Y** types NY and
+  **K** types Ç. Catalan has no Q, W, Y or K tile, so nothing is lost,
+  and Shift with one plays the blank as that tile. In the rack and the
+  move box you can also type the tile out (QU, NY, L·L) or put it in
+  brackets ([NY]).
+- **A letter your keyboard has no key for:** with the board's arrow on a
+  square, click **Pick a letter…** under the move box (or under the rack,
+  in zen mode) and choose it. It goes down as a typed letter does: the
+  rack's tile, or its blank when it has none. Your system's own ways of
+  typing accents also work, such as the US-International keyboard's
+  dead keys (" then U for Ü) or Option+U then U on a Mac, but not the
+  Mac's press-and-hold accent menu on the board.
+
+The line under the move box lists the keys for the game's lexicon.
 
 ### Zen mode
 

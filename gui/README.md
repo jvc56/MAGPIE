@@ -460,7 +460,7 @@ ply under the play clicked instead, in a grid of a column a ply, each as wide, s
 the plies line up from play to play, with their decimal points in a
 column; several plays' plies can be open at once, and choosing the play
 shown again closes its own. A ply's heading, P1, P2, …, is in the color of
-the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Eq,
+the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Val, PAT, Eq,
 W%, It, P1S, P1B, ...); pointing at one gives its full name, as Ply 1
 average score. A small dot before a play marks the move played. A play
 with bonuses has a green +5 badge beside it, and its score and equity count
@@ -598,12 +598,12 @@ stayed on or was challenged off (its title names the phony words); a phony
 challenged off is also followed by a red ✕, with — for its score. A pass is a
 filled grey "pass" badge. A move with a note has a bubble beside it that shows the note when
 pointed at, and the two players can't share a name; the
-dice beside the rack (Ctrl+R) draws a random rack from the tiles not on the
+dice beside the rack (Ctrl+Shift+R) draws a random rack from the tiles not on the
 board (and with Settings ▸ Game setup ▸ Draw a random rack after each
 commit on, each commit draws the next player's, when the record has none:
 what they kept from their last move, when the record has the rack they
 played it from, and random tiles for the rest),
-and the pencil (Ctrl+Shift+R) opens the box to type the rack in,
+and the pencil (Ctrl+R) opens the box to type the rack in,
 its letters selected. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
 link, the URL of any GCG file (in the browser, from a site that lets other
@@ -760,7 +760,16 @@ or moved with Ctrl+← and Ctrl+→ (⌘ on a Mac). Ctrl+J shuffles them and Ctr
 in the order Settings ▸ Appearance ▸ Rack order gives (alphabetical at
 first; or vowels, or consonants, first, each alphabetical), with blanks
 last or first as Blanks on the rack says. A new rack shows in that order;
-one shuffled, sorted or dragged keeps its order until the rack changes. Settings ▸
+one shuffled, sorted or dragged keeps its order until the rack changes.
+Clicking rack tiles picks them, numbered when there are several: each
+square clicked then takes the next, and the ⇄ button that takes Type the
+rack's place while tiles are picked (Ctrl+X) puts their exchange in
+the Moves list; its tooltip says what the exchange keeps, and with fewer
+than 7 tiles in the bag it is dimmed and says why. The move box takes an
+exchange as ex IUV or -IUV. On a focused rack tile, a letter picks a tile of it, one
+more each time until all are picked, and then none (I, I, I on two Is
+picks one, both, then neither); Space the tile itself, Backspace lets go of the last picked, Escape of all, and
+Enter exchanges them; Ctrl+X with none picked focuses the rack. Settings ▸
 Appearance sets how empty premium squares look (filled with their bonuses'
 colors at first; filled but plain, as the other squares, and unlabelled
 while the heat map shows; or always plain) and whether they

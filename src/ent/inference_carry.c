@@ -17,6 +17,9 @@ typedef struct InferenceCarryChain {
   int tiles_kept;
   double floor;
   uint64_t key;
+  // The plays of the target's that inferences brought the table up to date
+  // with (inference_carry_get_plays_inferred).
+  uint64_t plays_inferred;
 } InferenceCarryChain;
 
 struct InferenceCarry {
@@ -38,16 +41,23 @@ void inference_carry_destroy(InferenceCarry *carry) {
   free(carry);
 }
 
-void inference_carry_break_at_key(InferenceCarry *carry, int target_index,
-                                  uint64_t key) {
-  InferenceCarryChain *chain = &carry->chains[target_index];
+static void inference_carry_chain_break(InferenceCarryChain *chain,
+                                        uint64_t key) {
   chain->tiles_kept = 0;
   chain->floor = 0;
   chain->key = key;
 }
 
+void inference_carry_break_at_key(InferenceCarry *carry, int target_index,
+                                  uint64_t key) {
+  InferenceCarryChain *chain = &carry->chains[target_index];
+  inference_carry_chain_break(chain, key);
+  // An inference's play, which leaves nothing to carry over.
+  chain->plays_inferred++;
+}
+
 void inference_carry_break(InferenceCarry *carry, int target_index) {
-  inference_carry_break_at_key(carry, target_index, 0);
+  inference_carry_chain_break(&carry->chains[target_index], 0);
 }
 
 void inference_carry_reset(InferenceCarry *carry) {
@@ -96,6 +106,7 @@ inference_carry_start_next_table(InferenceCarry *carry, int target_index,
 void inference_carry_finish_next_table(InferenceCarry *carry, int target_index,
                                        int tiles_kept, uint64_t key) {
   InferenceCarryChain *chain = &carry->chains[target_index];
+  chain->plays_inferred++;
   const InferenceCarrySlot *next_table =
       chain->tables[1 - chain->current_table_index];
   float largest_weight = 0;
@@ -107,7 +118,7 @@ void inference_carry_finish_next_table(InferenceCarry *carry, int target_index,
     }
   }
   if (largest_weight <= 0 || tiles_kept <= 0 || tiles_kept >= (RACK_SIZE)) {
-    inference_carry_break_at_key(carry, target_index, key);
+    inference_carry_chain_break(chain, key);
     return;
   }
   chain->current_table_index = 1 - chain->current_table_index;
@@ -119,4 +130,9 @@ void inference_carry_finish_next_table(InferenceCarry *carry, int target_index,
 uint64_t inference_carry_get_key(const InferenceCarry *carry,
                                  int target_index) {
   return carry->chains[target_index].key;
+}
+
+uint64_t inference_carry_get_plays_inferred(const InferenceCarry *carry,
+                                            int target_index) {
+  return carry->chains[target_index].plays_inferred;
 }

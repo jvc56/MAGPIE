@@ -266,6 +266,10 @@ struct PlayChooser {
   // when the chooser was not told; borrowed.
   const Game *game_before_previous_move;
   const Move *previous_move;
+  // The game history and carry-over of play_chooser_set_game_history, for
+  // the next play_chooser_choose_move call, or NULL; borrowed.
+  GameHistory *game_history;
+  InferenceCarry *game_inference_carry;
   // The args of the inference of previous_move, and the racks they point at.
   InferenceArgs inference_args;
   Rack target_played_tiles;
@@ -325,6 +329,8 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   play_chooser->inference_carry = NULL;
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
+  play_chooser->game_history = NULL;
+  play_chooser->game_inference_carry = NULL;
   return play_chooser;
 }
 
@@ -361,6 +367,13 @@ void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Move *move) {
   play_chooser->game_before_previous_move = game_before_move;
   play_chooser->previous_move = move;
+}
+
+void play_chooser_set_game_history(PlayChooser *play_chooser,
+                                   GameHistory *game_history,
+                                   InferenceCarry *carry) {
+  play_chooser->game_history = game_history;
+  play_chooser->game_inference_carry = carry;
 }
 
 // Adds the letters a tile placement move takes from the player's rack
@@ -403,7 +416,12 @@ static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
   if (play_chooser->inference_results == NULL) {
     play_chooser->inference_results = inference_results_create(NULL);
   }
-  if (strategy->sim_inference_carry && play_chooser->inference_carry == NULL) {
+  // With the game's history, the inference keeps the carry-over it was
+  // given up to date by itself; without, the chooser carries over from one
+  // call to the next in its own.
+  GameHistory *game_history = play_chooser->game_history;
+  if (game_history == NULL && strategy->sim_inference_carry &&
+      play_chooser->inference_carry == NULL) {
     play_chooser->inference_carry = inference_carry_create();
   }
   const bool is_tile_placement =
@@ -420,11 +438,11 @@ static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
   InferenceArgs *args = &play_chooser->inference_args;
   infer_args_fill(
       args, settings->leave_list_capacity, settings->equity_margin,
-      /*game_history=*/NULL, play_chooser->game_before_previous_move,
-      num_threads,
+      game_history, play_chooser->game_before_previous_move, num_threads,
       /*parent_worker_thread_index=*/0, /*print_interval=*/0, thread_control,
-      /*use_game_history=*/false, settings->use_inference_cutoff_optimization,
-      1 - player_on_turn_index, move_get_score(previous_move),
+      /*use_game_history=*/game_history != NULL,
+      settings->use_inference_cutoff_optimization, 1 - player_on_turn_index,
+      move_get_score(previous_move),
       move_get_type(previous_move) == GAME_EVENT_EXCHANGE
           ? move_get_tiles_played(previous_move)
           : 0,
@@ -433,7 +451,8 @@ static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
   args->temperature = settings->temperature;
   args->temperatures[0] = settings->temperatures[0];
   args->temperatures[1] = settings->temperatures[1];
-  args->carry = play_chooser->inference_carry;
+  args->carry = game_history != NULL ? play_chooser->game_inference_carry
+                                     : play_chooser->inference_carry;
   args->steer_racks = settings->steer_racks;
   args->steer_rollouts = settings->steer_rollouts;
   args->steer_max_bag = settings->steer_max_bag;
@@ -1102,6 +1121,8 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
   }
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
+  play_chooser->game_history = NULL;
+  play_chooser->game_inference_carry = NULL;
 }
 
 // Spread for the player on turn, in points.

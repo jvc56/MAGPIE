@@ -85,6 +85,7 @@ pub fn ZenView() -> Element {
                 }
                 div { class: "board-area zen-board", Board {} }
                 div { class: "zen-rack", RackPanel {} }
+                super::rack::LetterHelp {}
                 if let Some(bag) = bag {
                     p { class: "zen-bag",
                         if bag == 1 { "1 tile in the bag" } else { "{bag} tiles in the bag" }

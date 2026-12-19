@@ -10,7 +10,9 @@ name: Deploy web
 # Needs, from the owner's Cloudflare account (D55): the repository secrets
 # CLOUDFLARE_API_TOKEN (Pages: Edit) and CLOUDFLARE_ACCOUNT_ID, and the Pages
 # project, named by the repository variable CLOUDFLARE_PAGES_PROJECT
-# (magpiedx when unset), with magpiedx.birdtest.org as its domain.
+# (magpiedx when unset), with magpie.birdtest.org as its domain. The
+# bundle's _redirects and old-link.html send the first browser version's
+# addresses there (wasmentry/), and its share links, to the app.
 #
 # Run by hand from main: Actions, Deploy web, Run workflow, with a version
 # never used before. A pull request that changes this file runs the build
@@ -97,7 +99,7 @@ jobs:
       - name: Build the engine worker
         run: make -f Makefile-wasm -j4 magpie_gui_worker
 
-      # The share links' frozen files are only in the data tarball.
+      # download_data.sh also fetches the share links' frozen files (data/xs).
       # Restored only: the other jobs save this key with converted lexica,
       # which this one skips.
       - name: Get datafile cache
@@ -125,6 +127,8 @@ jobs:
         run: |
           site=gui/target/dx/magpiedx/release/web/public
           test -f "$site/_headers"
+          test -f "$site/_redirects"
+          test -f "$site/old-link.html"
           test -f "$site/data/xs/english-v1/CSW24.kwg"
           files=$(find "$site" -type f | wc -l)
           echo "$files files, $(du -sh "$site" | cut -f1)"
@@ -171,7 +175,7 @@ jobs:
       contents: write
     environment:
       name: web
-      url: https://magpiedx.birdtest.org
+      url: https://magpie.birdtest.org
     steps:
       - uses: actions/download-artifact@v4
         with:
