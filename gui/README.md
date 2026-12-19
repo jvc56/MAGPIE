@@ -917,7 +917,15 @@ search.
 MAGPIEdx ▸ Open GCG… takes GCG files dropped on its drop zone or chosen
 from it, which open at once (the first as the dialog says, each of the
 others in a new tab), or GCG text, a CGP or a share link pasted
-into the box under it (Enter opens it). MAGPIEdx ▸ Share… makes a link to the
+into the box under it (Enter opens it). On desktop, GCG files named on the
+command line (`magpiedx game1.gcg game2.gcg`), and on macOS those the
+system sends (Open With, a double-click on a .gcg, a file dropped on the
+Dock icon, `open -a`, at launch or while the app runs: Info.plist declares
+the type), open the same way once the last run's game and tabs are back:
+the first in the tab shown when that holds a new game with nothing played,
+else in a new tab, the rest each in a new tab; a file a tab has open, with
+no changes, shows that tab; what doesn't open is listed in an error
+(platform/opened_files.rs, `AppState::open_waiting_files`). MAGPIEdx ▸ Share… makes a link to the
 position shown, or to the whole game, with Copy link beside it, then
 copies the position as a CGP or the game as GCG, or saves the GCG; Open a
 link… takes a link someone shared.

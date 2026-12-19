@@ -2924,28 +2924,10 @@ impl AppState {
             ));
             return;
         };
-        let fallback = self.settings.read().lexicon.clone();
         self.gcg_error.set(None);
         self.busy.set(true);
         spawn_forever(async move {
-            let mut failed = Vec::new();
-            let mut opened = 0;
-            for (text, source) in files {
-                let in_new_tab = new_tab || opened > 0;
-                match self
-                    .load_gcg(
-                        engine.clone(),
-                        text,
-                        source.clone(),
-                        fallback.clone(),
-                        in_new_tab,
-                    )
-                    .await
-                {
-                    Ok(()) => opened += 1,
-                    Err(error) => failed.push(format!("{source}: {error}")),
-                }
-            }
+            let (opened, failed) = self.load_gcgs(engine, files, new_tab).await;
             self.busy.set(false);
             if !failed.is_empty() {
                 let list = failed.join("\n");
@@ -2957,6 +2939,110 @@ impl AppState {
                 }
             }
         });
+    }
+
+    /// Opens the GCG files the app was asked to open (platform/
+    /// opened_files.rs: named on its command line, or sent by the system
+    /// while it starts or runs) as Open GCG opens files chosen: the first
+    /// in the tab shown when that holds a new game with nothing in it yet,
+    /// else in a new tab, and the rest each in a new tab. A file a tab has
+    /// open already, without changes, shows that tab instead. With no
+    /// dialog open, what doesn't open is said in a message.
+    pub fn open_waiting_files(mut self) {
+        let paths = crate::platform::opened_files::take();
+        if paths.is_empty() {
+            return;
+        }
+        let mut files = Vec::new();
+        let mut failed = Vec::new();
+        let mut open_already = None;
+        for path in paths {
+            if let Some(tab) = self.open_tab_of(&path, None) {
+                open_already.get_or_insert(tab);
+                continue;
+            }
+            match crate::platform::read_file(&path) {
+                Some(text) => files.push((text, path)),
+                None => failed.push(format!("{path}: the file can't be read.")),
+            }
+        }
+        let Some(engine) = self.engine().filter(|_| !files.is_empty()) else {
+            if let Some(tab) = open_already {
+                self.switch_tab(tab);
+            }
+            if !failed.is_empty() {
+                let list = failed.join("\n");
+                self.report(format!("Couldn't open these games:\n{list}"));
+            }
+            return;
+        };
+        let new_tab = !self.shows_empty_game();
+        self.busy.set(true);
+        spawn_forever(async move {
+            let (_, more) = self.load_gcgs(engine, files, new_tab).await;
+            self.busy.set(false);
+            failed.extend(more);
+            if !failed.is_empty() {
+                let list = failed.join("\n");
+                self.report(format!("Couldn't open these games:\n{list}"));
+            }
+        });
+    }
+
+    /// Whether files the app is asked to open can open now: a game is
+    /// shown (the last one restored, or a new one started), and no game is
+    /// loading and MAGPIE isn't choosing its move.
+    pub fn ready_for_files(&self) -> bool {
+        self.engine.read().is_some()
+            && self.record.read().is_some()
+            && !*self.busy.read()
+            && !*self.thinking.read()
+    }
+
+    /// Whether the tab shown holds a new game with nothing in it yet (no
+    /// move, no starting position, no file, not against MAGPIE), which a
+    /// game opened may take the place of.
+    fn shows_empty_game(&self) -> bool {
+        let tabs = self.game_tabs.peek();
+        tabs.shown == tabs.live
+            && self.play.peek().is_none()
+            && self.saved_path.peek().is_none()
+            && self
+                .record
+                .peek()
+                .as_ref()
+                .is_some_and(|record| record.event_count() == 0 && !record.gcg.contains("#cgp "))
+    }
+
+    /// Reads games from GCG files, `(text, name)`, and shows each in turn:
+    /// the first in a new tab or in place of the one shown, the rest each
+    /// in a new tab. How many opened, and why each other didn't.
+    async fn load_gcgs(
+        self,
+        engine: Engine,
+        files: Vec<(String, String)>,
+        new_tab: bool,
+    ) -> (usize, Vec<String>) {
+        let fallback = self.settings.peek().lexicon.clone();
+        let mut failed = Vec::new();
+        let mut opened = 0;
+        for (text, source) in files {
+            let in_new_tab = new_tab || opened > 0;
+            match self
+                .load_gcg(
+                    engine.clone(),
+                    text,
+                    source.clone(),
+                    fallback.clone(),
+                    in_new_tab,
+                )
+                .await
+            {
+                Ok(()) => opened += 1,
+                Err(error) => failed.push(format!("{source}: {error}")),
+            }
+        }
+        (opened, failed)
     }
 
     /// Reads a game from its GCG text and shows it, in a new tab or in
