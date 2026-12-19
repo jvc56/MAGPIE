@@ -423,6 +423,54 @@ static void test_unknown_tiles_inference(void) {
   config_destroy(config);
 }
 
+// The leaves inferred for Cheryl's Q..I, after her count-only exchange, with
+// and without carry-over, as text.
+static char *get_partly_known_q_leaves(bool inference_carry) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 50 "
+      "-threads 1 -inftemp 2 -ima 20 -isteer false");
+  load_and_exec_config_or_die(config, inference_carry ? "set -icarry true"
+                                                      : "set -icarry false");
+  GameHistory *game_history = config_get_game_history(config);
+  game_history_reset(game_history);
+  assert(test_parse_gcg_string(PARTLY_KNOWN_GAME, config, game_history) ==
+         ERROR_STATUS_SUCCESS);
+  char *goto_cmd =
+      get_formatted_string("goto %d", PARTLY_KNOWN_EXCHANGE_EVENT + 3);
+  load_and_exec_config_or_die(config, goto_cmd);
+  free(goto_cmd);
+  load_and_exec_config_or_die(config, "infer");
+  const InferenceResults *results = config_get_inference_results(config);
+  assert(inference_results_get_valid_for_current_game_state(results));
+  const LeaveRackList *leaves = inference_results_get_leave_rack_list(results);
+  const LetterDistribution *ld = config_get_ld(config);
+  StringBuilder *sb = string_builder_create();
+  Rack leave;
+  rack_set_dist_size_and_reset(&leave, ld_get_size(ld));
+  for (int leave_idx = 0; leave_idx < leave_rack_list_get_count(leaves);
+       leave_idx++) {
+    const LeaveRack *leave_rack = leave_rack_list_get_rack(leaves, leave_idx);
+    leave_rack_get_leave(leave_rack, &leave);
+    string_builder_add_rack(sb, &leave, ld, false);
+    string_builder_add_formatted_string(sb, " %.17g\n",
+                                        leave_rack_get_weight(leave_rack));
+  }
+  config_destroy(config);
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
+// A count-only exchange carries over as any exchange does: from the other
+// player's side "-5" says what "-ABCDE" says. Cheryl's Q..I follows her
+// G.EEK and her -5, with nothing taken back between, so with carry-over its
+// inference starts from what the exchange says she kept, and differs.
+static void test_unknown_tiles_carry(void) {
+  char *without_carry = get_partly_known_q_leaves(false);
+  char *with_carry = get_partly_known_q_leaves(true);
+  assert(!strings_equal(without_carry, with_carry));
+  free(without_carry);
+  free(with_carry);
+}
+
 // Analysis grades the turns played from a known rack and skips the others,
 // as it skips a player not analyzed.
 static void test_unknown_tiles_analyze(void) {
@@ -453,5 +501,6 @@ void test_gcg_unknown_tiles(void) {
   test_unknown_racks_and_counted_exchanges();
   test_unknown_tiles_errors();
   test_unknown_tiles_inference();
+  test_unknown_tiles_carry();
   test_unknown_tiles_analyze();
 }
