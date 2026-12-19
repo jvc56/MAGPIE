@@ -274,7 +274,7 @@ struct Config {
   double p1_play_chooser_time_ms;
   double p2_play_chooser_time_ms;
   // The last choose command's play and its search budget in seconds, and the
-  // last challengedecide command's verdict.
+  // last decidechallenge command's verdict.
   Move chosen_move;
   bool has_chosen_move;
   double chosen_move_seconds;
@@ -2818,8 +2818,9 @@ static void help_entry_fill(const Config *config, int token,
       examples[0] = "15";
       examples[1] = "0 600 1500";
       text = "Chooses a play for the player on turn as the play chooser does "
-             "in a game: a sim while the bag is large, the pre-endgame solver "
-             "while it is small and the endgame solver once it is empty, each "
+             "in a game. It uses a sim while the bag is large, the pre-endgame "
+             "solver while it is small and the endgame solver once it is empty, "
+             "each "
              "with the analysis settings, inferring the opponent's tiles from "
              "their last play when -sinfer is true. Each search takes the "
              "given seconds or, given a clock of total_seconds with "
@@ -2831,10 +2832,10 @@ static void help_entry_fill(const Config *config, int token,
       usages[1] = "<move> <seconds>";
       examples[0] = "8D.QIS";
       examples[1] = "8D.QIS 5";
-      text = "Decides, as the play chooser does in a game, whether the player "
-             "not on turn challenges the given play of the player on turn: "
-             "never one whose words are all valid, and a phony only when the "
-             "game is worth more to them with it taken off than with it "
+      text = "Decides whether the player not on turn challenges the given "
+             "play, as the play chooser would. It never challenges a "
+             "play whose words are all valid, and challenges a phony only when "
+             "the game is worth more to them with it taken off than with it "
              "kept. The move is in the period format (8D.QIS). They know only "
              "the play's tiles of the rack on turn. The "
              "decision takes at most the given seconds (5 by default).";
@@ -7013,7 +7014,7 @@ void config_fill_autoplay_player_sim_args(const Config *config,
   *sim_args = player_index == 0 ? args.p1_sim_args : args.p2_sim_args;
 }
 
-// The play chooser strategy of the choose and challengedecide commands for
+// The play chooser strategy of the choose and decidechallenge commands for
 // player_index: the analysis settings' sims (their inference, utility and
 // rollouts), the pre-endgame solve and the endgame solve, on the
 // configuration's threads. Its own plays are searched under the
@@ -7286,7 +7287,7 @@ static char *config_chosen_move_string(const Config *config) {
   return text;
 }
 
-// The challengedecide command's result: valid, challenge or accept.
+// The decidechallenge command's result: valid, challenge or accept.
 static char *config_challenge_decision_string(const Config *config) {
   const char *verdict = "valid";
   if (config->challenge_move_is_phony) {
@@ -19747,7 +19748,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_ENDGAME, "endgame", 0, 2, endgame, endgame, false);
   cmd(ARG_TOKEN_PEG, "peg", 0, 2, peg, peg, false);
   cmd(ARG_TOKEN_CHOOSE, "choose", 1, 3, choose, generic, false);
-  cmd(ARG_TOKEN_CHALLENGE_DECIDE, "challengedecide", 1, 2, challenge_decide,
+  cmd(ARG_TOKEN_CHALLENGE_DECIDE, "decidechallenge", 1, 2, challenge_decide,
       generic, false);
   cmd(ARG_TOKEN_AUTOPLAY, "autoplay", 2, 2, autoplay, autoplay, false);
   cmd(ARG_TOKEN_CONVERT, "convert", 2, 5, convert, generic, false);
