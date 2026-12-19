@@ -6,6 +6,7 @@
 #include "../src/ent/lexicon_languages.h"
 #include "../src/impl/engine_dispatch.h"
 #include "../src/util/io_util.h"
+#include "../src/util/json.h"
 #include "../src/util/string_util.h"
 #include "test_platform.h"
 #include "test_util.h"
@@ -247,6 +248,89 @@ static void test_engine_requests(MagpieEngine *engine) {
       "}");
   assert_reply_has(engine, injected, "\"error\":");
   free(injected);
+}
+
+// Whether the parts of a move's static equity the GUI shows apart, its
+// leave's value (with its pool shift, if any) and its PAT adjustment, add up
+// with its score to its equity, as they do past the opening while the bag
+// has tiles enough for no pre-endgame adjustment. Notes whether either part
+// is not 0.
+static bool equity_parts_add_up(const JsonValue *move, bool *some_leave_value,
+                                bool *some_pat) {
+  ErrorStack *error_stack = error_stack_create();
+  const double score = json_get_double(move, "score", error_stack);
+  const double equity = json_get_double(move, "equity", error_stack);
+  const double leave_value = json_get_double(move, "leaveValue", error_stack);
+  const double pat = json_get_double(move, "pat", error_stack);
+  const bool adds_up = error_stack_is_empty(error_stack) &&
+                       fabs(score + leave_value + pat - equity) <= 0.0015;
+  error_stack_destroy(error_stack);
+  *some_leave_value = *some_leave_value || leave_value != 0;
+  *some_pat = *some_pat || pat != 0;
+  return adds_up;
+}
+
+// The parts of the moves' static equity that the Moves list shows apart, for
+// each move generated and for a typed one: in the midgame they and the score
+// add up to the equity, and some leave and some PAT adjustment are worth
+// something. The engine's game has no pool shift to set (the GUI sets
+// none), so the leave values are the leaves' own. In the endgame, where the
+// endgame adjustment takes their place, there are none.
+static void test_engine_equity_parts(MagpieEngine *engine) {
+  char *generate = request_with_game(
+      "{\"id\":120,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"count\":100,"
+      "\"move\":\"9C OUTSIDE\"",
+      "}");
+  char *reply = engine_request(engine, generate);
+  free(generate);
+  ErrorStack *error_stack = error_stack_create();
+  const JsonValue *parsed = json_parse(reply, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const JsonValue *moves = json_object_get(parsed, "moves");
+  const int count = json_array_length(moves);
+  bool some_leave_value = false;
+  bool some_pat = false;
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    if (!equity_parts_add_up(json_array_get(moves, move_idx), &some_leave_value,
+                             &some_pat)) {
+      log_fatal("expected the score, leave value and PAT of move %d to add "
+                "up to its equity: %s",
+                move_idx, reply);
+    }
+  }
+  if (count != 100 || !some_leave_value || !some_pat) {
+    log_fatal("expected 100 moves with leave values and PAT: %s", reply);
+  }
+  const JsonValue *typed = json_object_get(parsed, "typed");
+  if (!typed || !equity_parts_add_up(typed, &some_leave_value, &some_pat)) {
+    log_fatal("expected the typed move's parts to add up: %s", reply);
+  }
+  json_destroy(parsed);
+  error_stack_destroy(error_stack);
+  free(reply);
+
+  error_stack = error_stack_create();
+  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  // After 22 events the bag is empty, and Tim has ACEHLRT.
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":121,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+          "\"eventIndex\":22,\"rack\":\"ACEHLRT\",\"count\":20,\"gcg\":");
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  free(gcg);
+  char *endgame = string_builder_dump_and_destroy(sb, NULL);
+  reply = engine_request(engine, endgame);
+  free(endgame);
+  if (!has_substring(reply, "\"moves\":[{") ||
+      has_substring(reply, "\"leaveValue\":") ||
+      has_substring(reply, "\"pat\":")) {
+    log_fatal("expected endgame moves without leave values or PAT: %s", reply);
+  }
+  free(reply);
 }
 
 static void test_engine_sim(MagpieEngine *engine) {
@@ -1465,6 +1549,7 @@ void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
     test_engine_requests(engine);
+    test_engine_equity_parts(engine);
     test_engine_sim(engine);
     test_engine_sim_reuses_inference(engine);
     test_engine_opponent_rack(engine);

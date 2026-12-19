@@ -52,6 +52,10 @@ void return_rack_to_bag(const Game *game, int player_index);
 // pass leaves the count as it is.
 int bag_letters_after_play(const Bag *bag, const Move *play);
 Equity get_leave_value_for_move(const KLV *klv, const Move *move, Rack *rack);
+// The value to player_index of keeping leave from a rack of tiles_on_rack
+// tiles: the leave's value and its pool shift (see pool_shift.h).
+Equity get_shifted_leave_value(const Game *game, int player_index,
+                               const Rack *leave, int tiles_on_rack);
 // The value to the player of the tiles a play of theirs keeps, with its pool
 // shift (see pool_shift.h), for a play not yet played.
 Equity get_leftover_value_for_move(const Game *game, int player_index,

@@ -57,26 +57,34 @@ Equity get_leave_value_for_move(const KLV *klv, const Move *move, Rack *rack) {
   return klv_get_leave_value(klv, rack);
 }
 
-// The value to the player of the tiles a play of theirs keeps, for a play
-// not yet played: the leave's value and its pool shift (see pool_shift.h), as
-// move generation values the play's leave. The shift is for the tiles the
-// player sees as unseen before the play draws, and is 0 where move generation
-// adds none.
-Equity get_leftover_value_for_move(const Game *game, int player_index,
-                                   const Move *move) {
+// The value to player_index of keeping leave from a rack of tiles_on_rack
+// tiles: the leave's value and its pool shift (see pool_shift.h), as move
+// generation values a play's leave. The shift is for the tiles the player
+// sees as unseen before the play draws, and is 0 where move generation adds
+// none.
+Equity get_shifted_leave_value(const Game *game, int player_index,
+                               const Rack *leave, int tiles_on_rack) {
   const Player *player = game_get_player(game, player_index);
   const KLV *klv = player_get_klv(player);
-  const int tiles_on_rack = rack_get_total_letters(player_get_rack(player));
-  Rack leave;
-  rack_copy(&leave, player_get_rack(player));
-  const Equity leave_value = get_leave_value_for_move(klv, move, &leave);
-  return leave_value +
+  return klv_get_leave_value(klv, leave) +
          pool_shift_get_leave_shift(
              player_get_pool_shift_table(player), klv,
              player_get_pool_shift_weight(player), game_get_ld(game),
              game_get_bag(game),
-             player_get_rack(game_get_player(game, 1 - player_index)), &leave,
+             player_get_rack(game_get_player(game, 1 - player_index)), leave,
              tiles_on_rack, game_get_real_bag_size(game));
+}
+
+// The value to the player of the tiles a play of theirs keeps, for a play
+// not yet played (get_shifted_leave_value).
+Equity get_leftover_value_for_move(const Game *game, int player_index,
+                                   const Move *move) {
+  const Player *player = game_get_player(game, player_index);
+  const int tiles_on_rack = rack_get_total_letters(player_get_rack(player));
+  Rack leave;
+  rack_copy(&leave, player_get_rack(player));
+  (void)get_leave_value_for_move(player_get_klv(player), move, &leave);
+  return get_shifted_leave_value(game, player_index, &leave, tiles_on_rack);
 }
 
 // Assumes the move hasn't been played yet and is in the rack
