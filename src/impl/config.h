@@ -5,6 +5,7 @@
 #include "../def/config_defs.h"
 #include "../def/convert_defs.h"
 #include "../def/game_defs.h"
+#include "../def/game_history_defs.h"
 #include "../ent/autoplay_results.h"
 #include "../ent/autoplay_solver_settings.h"
 #include "../ent/board_layout.h"
@@ -205,6 +206,7 @@ bool config_run_str_api_command(Config *config, ErrorStack *error_stack,
 // Getters
 const char *config_get_data_paths(const Config *config);
 int config_get_bingo_bonus(const Config *config);
+gcg_scores_t config_get_gcg_scores(const Config *config);
 BoardLayout *config_get_board_layout(const Config *config);
 game_variant_t config_get_game_variant(const Config *config);
 WinPct *config_get_win_pcts(const Config *config);
@@ -289,6 +291,14 @@ EndgameResults *config_get_endgame_results(const Config *config);
 char *config_get_peg_outcomes(Config *config, const char *move);
 
 const PegResult *config_get_peg_result(const Config *config);
+// The play the last choose command chose, or NULL when it chose none.
+const Move *config_get_chosen_move(const Config *config);
+// The seconds the last choose command gave its search.
+double config_get_chosen_move_seconds(const Config *config);
+// Whether the last decidechallenge command's play was a phony, and in
+// *should_challenge whether it is challenged off.
+bool config_get_challenge_decision(const Config *config,
+                                   bool *should_challenge);
 // Copies the pre-endgame solve's live ranking into *snapshot. Safe while the
 // peg command runs on another thread. Returns false before any solve began.
 bool config_read_peg_poll(Config *config, PegPollSnapshot *snapshot);

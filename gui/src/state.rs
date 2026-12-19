@@ -5,7 +5,7 @@
 //! started from a dialog would otherwise be cancelled when the dialog
 //! closes.
 
-use crate::entry::{DraftTile, PendingBlank, TypingCursor};
+use crate::entry::{DraftTile, HeldTile, PendingBlank, TypingCursor};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -34,9 +34,13 @@ pub enum Dialog {
     /// A game from cross-tables, woogles.io or a GCG's link, as the command
     /// line's `load` takes one.
     About,
+    /// Help ▸ Using MAGPIEdx: the user guide (components/guide.rs).
+    Guide,
     Share,
     /// The letter for a blank being put down.
     BlankPicker,
+    /// A letter for the typing square, for keyboards without it.
+    LetterPicker,
     /// The lexica, their downloads and disk use (D45, D53).
     Lexicons,
     /// The keyboard shortcuts (shortcuts.rs).
@@ -126,8 +130,10 @@ impl Dialog {
             Dialog::NewGame => "New game",
             Dialog::OpenGcg => "Open GCG",
             Dialog::About => "About MAGPIE",
+            Dialog::Guide => "Using MAGPIEdx",
             Dialog::Share => "Share",
             Dialog::BlankPicker => "Choose the blank's letter",
+            Dialog::LetterPicker => "Choose a letter",
             Dialog::Lexicons => "Lexicons",
             Dialog::Shortcuts => "Keyboard shortcuts",
             Dialog::Words => "Anagram Search",
@@ -206,7 +212,7 @@ impl SettingsSection {
             SettingsSection::Inference => "Inference",
             SettingsSection::EndgamePeg => "Endgame and PEG",
             SettingsSection::Analyze => "Analysis",
-            SettingsSection::Annotation => "Annotation",
+            SettingsSection::Annotation => "Streaming",
             SettingsSection::Session => "Session",
         }
     }
@@ -239,7 +245,7 @@ impl SettingsSection {
                 "Going through a game's turns; Analyze game: whose moves, how much time per turn, and how it grades them; and how MAGPIE searches its moves when you play it."
             }
             SettingsSection::Annotation => {
-                "Write annotation files, a picture of the board and the engine's analysis for a broadcast, as a game is entered."
+                "Streaming mode: write the game's scores, unseen tiles, a picture of the board and the engine's analysis to files for a stream, as the game is entered."
             }
             SettingsSection::Session => "The app itself, and how much of the computer the engine uses.",
         }
@@ -261,10 +267,16 @@ pub struct Choice {
     pub win_error: Option<f64>,
     #[serde(default)]
     pub equity_error: Option<f64>,
+    /// A sim's blended utility (win % blended with spread), which it ranks
+    /// its plays by, on win %'s scale, and its standard error.
+    #[serde(default)]
+    pub utility: Option<f64>,
+    #[serde(default)]
+    pub utility_error: Option<f64>,
     pub rollouts: u64,
-    /// A finished sim's gap from the best play by plain static equity (no
-    /// PAT or dynamic leaves), in points, which marks a play that sims best
-    /// though it looked worse.
+    /// A finished analysis's gap from the best play by plain static equity
+    /// (no PAT or dynamic leaves), in points, which marks a play that sims
+    /// or solves best though it looked worse.
     #[serde(default)]
     pub plain_gap: Option<f64>,
     /// A sim's statistics for each ply after the play: the mean score and
@@ -420,6 +432,8 @@ pub fn meter_limits(request: &AnalysisRequest) -> (u64, u64) {
         AnalysisRequest::Endgame(params) => (params.seconds, 0),
         AnalysisRequest::Peg(params) => (params.seconds, 0),
         AnalysisRequest::Infer(_) => (0, 0),
+        AnalysisRequest::Choose(params) => (params.seconds, 0),
+        AnalysisRequest::Challenge(params) => (params.seconds, 0),
     }
 }
 
@@ -443,6 +457,18 @@ impl Theme {
             Theme::System => "system",
         }
     }
+}
+
+/// What the Sim tab orders its plays by at first (Settings ▸ Simulation):
+/// the blended utility the sim ranks them by (its own order), their win %,
+/// or their equity. A column's heading orders them by it too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SimSort {
+    #[default]
+    Utility,
+    Win,
+    Equity,
 }
 
 /// How a played tile shows who played it (Settings ▸ Appearance).
@@ -512,6 +538,36 @@ pub enum HistoryGrades {
     Off,
 }
 
+/// The columns of the Moves and Sim lists that Settings ▸ Move generation
+/// can hide, each shown at first: the rank (#), score (Sc), leave (Lv),
+/// leave value (Val), PAT, equity (Eq) and win % (W%). The play itself
+/// always shows; Raw, BU, It and the plies have settings of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlayColumns {
+    pub rank: bool,
+    pub score: bool,
+    pub leave: bool,
+    pub leave_value: bool,
+    pub pat: bool,
+    pub equity: bool,
+    pub win: bool,
+}
+
+impl Default for PlayColumns {
+    fn default() -> Self {
+        PlayColumns {
+            rank: true,
+            score: true,
+            leave: true,
+            leave_value: true,
+            pat: true,
+            equity: true,
+            win: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -539,6 +595,34 @@ pub struct Settings {
     /// challenge rule.
     pub against_magpie: bool,
     pub seat: crate::play::Seat,
+    /// Whether, in a game against MAGPIE, nothing says a play of the
+    /// user's is a phony before MAGPIE has had its say: MAGPIE challenges
+    /// one off only when that is worth more to it than letting it stand.
+    /// Off, MAGPIE challenges every phony. Not under the void rule, which
+    /// refuses phonies.
+    pub magpie_hidden_phonies: bool,
+    /// Whether a game against MAGPIE is played on clocks: each player has
+    /// `magpie_clock_minutes` (half a minute at the least), and `magpie_increment`
+    /// seconds more after each of their moves; then loses
+    /// `magpie_overtime_penalty` points for each minute (or, with
+    /// `magpie_penalty_per_second`, second), or part of one, over, and
+    /// loses the game `magpie_max_overtime` minutes over (at 0:00 with 0).
+    pub magpie_clock: bool,
+    pub magpie_clock_minutes: f64,
+    /// Whether MAGPIE starts with a time of its own,
+    /// `magpie_own_clock_minutes`, rather than the human's
+    /// `magpie_clock_minutes`. Each is set apart from the other: MAGPIE's
+    /// is the human's when first ticked (none until then), and neither
+    /// follows the other after.
+    pub magpie_clock_differs: bool,
+    pub magpie_own_clock_minutes: Option<f64>,
+    pub magpie_increment: u32,
+    pub magpie_overtime_penalty: u32,
+    pub magpie_penalty_per_second: bool,
+    pub magpie_max_overtime: u32,
+    /// Whether, in a game against MAGPIE, the Moves tab leaves out the
+    /// plays' scores.
+    pub magpie_hide_scores: bool,
     /// The challenge rule, when one was picked; until then each lexicon's
     /// own (`default_challenge_rule`).
     pub challenge_rule: ChallengeRule,
@@ -603,6 +687,35 @@ pub struct Settings {
     /// with numbers, rather than the rows with numbers and the columns with
     /// letters. Only the labels: moves keep their usual coordinates.
     pub letter_rows: bool,
+    /// Whether a play put down or picked shows its score in a bubble on
+    /// the board.
+    pub score_badges: bool,
+    /// Whether the tiles, on the board and the rack, show their letters'
+    /// scores beside them.
+    pub tile_values: bool,
+    /// Whether the unseen tiles are hidden, their totals left: to track
+    /// them yourself. The panel's Show shows them for a while.
+    pub hide_unseen: bool,
+    /// Zen mode (components/zen.rs): the board, the rack and the scores
+    /// alone, without the menus and the other panels.
+    pub zen: bool,
+    /// What zen mode shows besides the board and the rack: the scores
+    /// (with the clocks of a game on clocks, unless `zen_clocks` is off),
+    /// the tiles in the bag, the last move's tiles lit, the board's row
+    /// and column labels, and the unseen tiles.
+    pub zen_scores: bool,
+    pub zen_clocks: bool,
+    pub zen_bag: bool,
+    pub zen_last_move: bool,
+    pub zen_coordinates: bool,
+    pub zen_unseen: bool,
+    /// Whether a game against MAGPIE starts in zen mode.
+    pub zen_against_magpie: bool,
+    /// Following woogles.io, once the game followed ends, follow the game
+    /// being played then whose players' ratings add up to the most.
+    pub follow_top_woogles: bool,
+    /// The lexicon the top game followed is in; empty for any.
+    pub follow_top_lexicon: String,
     /// How a played tile shows who played it.
     pub tile_owner: TileOwner,
     /// Whether the engine loads a lexicon's rack info table (D13, desktop):
@@ -645,6 +758,11 @@ pub struct Settings {
     /// How wide a report (a Summary tab, a player's report) is, in
     /// pixels: wider only where a table needs more to show all it holds.
     pub report_width: u32,
+    /// Whether the Moves and Sim lists show each play's raw equity: its
+    /// score and its leave's own value, without pool shift or PAT.
+    pub raw_equity_column: bool,
+    /// Which of the Moves and Sim lists' usual columns show.
+    pub play_columns: PlayColumns,
     /// Whether the history shows each play's rack under it.
     pub history_racks: bool,
     /// Whether, in a game against MAGPIE, the history shows MAGPIE's
@@ -731,12 +849,25 @@ pub struct Settings {
     /// Whether the PEG tab's In progress table is open, or folded shut.
     pub peg_progress_open: bool,
     pub auto_endgame: bool,
+    /// Whether going to the Infer tab infers at once, when it has nothing.
+    pub auto_infer: bool,
     /// Whether a sim's time limit counts the inference before it
     /// (-tliminfer); off, the sim gets its whole limit after inferring.
     pub sim_time_includes_inference: bool,
     pub sim_finish: bool,
     pub sim_lamc: bool,
     pub sim_cutoff: f64,
+    /// The blended utility a sim ranks its plays by and stops on: win %
+    /// and the rollouts' spread (through a logistic curve of
+    /// `utility_spread_scale` points) weighted together (-uwin, -uspread,
+    /// -uspreadscale). A spread weight of 0 ranks by win % alone.
+    pub utility_win_weight: f64,
+    pub utility_spread_weight: f64,
+    pub utility_spread_scale: f64,
+    /// What the Sim tab orders its plays by at first.
+    pub sim_sort: SimSort,
+    /// A BU column in the Sim tab: each play's blended utility.
+    pub show_utility: bool,
     /// Whether a sim keeps its plays' heat maps (-useheatmap), which cost
     /// it about 2% of its speed; and whether the board shows the selected
     /// play's (heat_map.rs).
@@ -1260,6 +1391,16 @@ impl Default for Settings {
             peg_ignore_spread: true,
             pause_when_hidden: None,
             against_magpie: false,
+            magpie_hidden_phonies: true,
+            magpie_clock: false,
+            magpie_clock_minutes: 25.0,
+            magpie_clock_differs: false,
+            magpie_own_clock_minutes: None,
+            magpie_increment: 0,
+            magpie_overtime_penalty: 10,
+            magpie_penalty_per_second: false,
+            magpie_max_overtime: 10,
+            magpie_hide_scores: false,
             seat: crate::play::Seat::First,
             challenge_rule: ChallengeRule::Single,
             challenge_rule_chosen: false,
@@ -1285,6 +1426,19 @@ impl Default for Settings {
             premium_labels: true,
             premium_style: crate::appearance::PremiumStyle::default(),
             letter_rows: false,
+            score_badges: true,
+            tile_values: true,
+            hide_unseen: false,
+            zen: false,
+            zen_scores: true,
+            zen_clocks: true,
+            zen_bag: true,
+            zen_last_move: true,
+            zen_coordinates: false,
+            zen_unseen: false,
+            zen_against_magpie: false,
+            follow_top_woogles: false,
+            follow_top_lexicon: String::new(),
             tile_owner: TileOwner::None,
             rack_info_table: false,
             opening_book: true,
@@ -1298,6 +1452,8 @@ impl Default for Settings {
             layout: crate::layout::Layout::default(),
             column_spacing: DEFAULT_COLUMN_SPACING,
             report_width: DEFAULT_REPORT_WIDTH,
+            raw_equity_column: false,
+            play_columns: PlayColumns::default(),
             history_racks: false,
             magpie_racks: false,
             history_scores: true,
@@ -1337,6 +1493,7 @@ impl Default for Settings {
             auto_sim: true,
             auto_peg: true,
             auto_endgame: true,
+            auto_infer: true,
             sim_time_includes_inference: false,
             sim_heat_map: true,
             show_heat_map: true,
@@ -1345,6 +1502,11 @@ impl Default for Settings {
             sim_finish: true,
             sim_lamc: false,
             sim_cutoff: 0.005,
+            utility_win_weight: 1.0,
+            utility_spread_weight: 0.5,
+            utility_spread_scale: 100.0,
+            sim_sort: SimSort::Utility,
+            show_utility: false,
             show_iterations: true,
             margin_confidence: 95.0,
             show_margins: true,
@@ -1391,6 +1553,8 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             sim_equity: Some(play.sim_equity),
             win_error: Some(play.win_pct_error),
             equity_error: Some(play.sim_equity_error),
+            utility: play.utility,
+            utility_error: play.utility_error,
             rollouts: play.rollouts,
             plain_gap: play.plain_static_gap,
             plies: play.plies.clone(),
@@ -1405,9 +1569,11 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             win_pct: play.win_pct,
             sim_equity: None,
             win_error: None,
+            utility: None,
+            utility_error: None,
             equity_error: None,
             rollouts: 0,
-            plain_gap: None,
+            plain_gap: play.plain_static_gap,
             plies: Vec::new(),
             endgame: None,
             peg: Some(PegChoice {
@@ -1441,9 +1607,11 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         win_pct: None,
                         sim_equity: None,
                         win_error: None,
+                        utility: None,
+                        utility_error: None,
                         equity_error: None,
                         rollouts: 0,
-                        plain_gap: None,
+                        plain_gap: line.plain_static_gap,
                         plies: Vec::new(),
                         endgame: Some(EndgameChoice::from_line(line)),
                         peg: None,
@@ -1461,9 +1629,11 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         win_pct: None,
                         sim_equity: None,
                         win_error: None,
+                        utility: None,
+                        utility_error: None,
                         equity_error: None,
                         rollouts: 0,
-                        plain_gap: None,
+                        plain_gap: line.plain_static_gap,
                         plies: Vec::new(),
                         endgame: Some(EndgameChoice::from_line(line)),
                         peg: None,
@@ -1745,6 +1915,14 @@ impl Settings {
                 } else {
                     "none".into()
                 };
+                // Both weights 0 is no blend at all: win % alone.
+                let (win_weight, spread_weight) = match (
+                    self.utility_win_weight.max(0.0),
+                    self.utility_spread_weight.max(0.0),
+                ) {
+                    (win, spread) if win + spread > 0.0 => (win, spread),
+                    _ => (1.0, 0.0),
+                };
                 let min_iterations = if self.sim_rlamc {
                     self.rlamc_min_iterations
                 } else {
@@ -1762,6 +1940,9 @@ impl Settings {
                     ("sfinish".into(), self.sim_finish.to_string()),
                     ("lamc".into(), self.sim_lamc.to_string()),
                     ("cutoff".into(), number(self.sim_cutoff.max(0.0))),
+                    ("uwin".into(), number(win_weight)),
+                    ("uspread".into(), number(spread_weight)),
+                    ("uspreadscale".into(), number(self.utility_spread_scale.max(1.0))),
                     ("rlamc".into(), self.sim_rlamc.to_string()),
                     // A game's first move shows the opening book's results,
                     // when one is loaded; simulate_without_book sims it.
@@ -1802,6 +1983,20 @@ impl Settings {
             peg_max_bag: self.analysis_peg_max_bag,
             peg_seconds: self.analysis_peg_seconds,
             endgame_seconds: self.analysis_endgame_seconds,
+        }
+    }
+
+    /// The human's time on a new game's clock, in minutes.
+    pub fn human_start_minutes(&self) -> f64 {
+        self.magpie_clock_minutes.max(crate::play::MIN_CLOCK_MINUTES)
+    }
+
+    /// MAGPIE's time on a new game's clock, in minutes: its own when it
+    /// starts with a different time, else the human's.
+    pub fn magpie_start_minutes(&self) -> f64 {
+        match (self.magpie_clock_differs, self.magpie_own_clock_minutes) {
+            (true, Some(minutes)) => minutes.max(crate::play::MIN_CLOCK_MINUTES),
+            _ => self.human_start_minutes(),
         }
     }
 
@@ -2034,8 +2229,9 @@ pub struct AppState {
     pub sim_seed: Signal<u64>,
     /// The move being entered on the board (entry.rs).
     pub draft: Signal<Vec<DraftTile>>,
-    /// The rack tile picked up, to go where a square is tapped.
-    pub held: Signal<Option<String>>,
+    /// The rack tiles picked, in order: the first goes where a square is
+    /// tapped, and Exchange throws them all back (entry.rs).
+    pub held: Signal<Vec<HeldTile>>,
     pub typing: Signal<Option<TypingCursor>>,
     pub blank_pending: Signal<Option<PendingBlank>>,
     /// Opening a game: each step's log (diagnostics.rs), and why the last
@@ -2053,6 +2249,9 @@ pub struct AppState {
     pub definitions_shown: Signal<Option<crate::definitions::ShownDefinitions>>,
     /// The lexicon whose definitions are downloading (definitions.rs).
     pub definitions_download: Signal<Option<String>>,
+    /// Counts the data manifests the app has taken (lexicons.rs), for what
+    /// lists the lexica to show a new one's.
+    pub manifest_revision: Signal<u32>,
     /// An endgame line shown on the board through some of its moves: the
     /// line's first move (`ucgi`) and how many moves.
     pub line_preview: Signal<Option<(String, usize)>>,
@@ -2184,6 +2383,7 @@ impl AppState {
             saved_game: Signal::new(None),
             definitions_shown: Signal::new(None),
             definitions_download: Signal::new(None),
+            manifest_revision: Signal::new(0),
             line_preview: Signal::new(None),
             peg_line: Signal::new(None),
             infer_sort: Signal::new((crate::components::choices::InferSort::Kept, true)),
@@ -2221,7 +2421,7 @@ impl AppState {
             rack_order: Signal::new(Vec::new()),
             sim_seed: Signal::new(0),
             draft: Signal::new(Vec::new()),
-            held: Signal::new(None),
+            held: Signal::new(Vec::new()),
             typing: Signal::new(None),
             blank_pending: Signal::new(None),
         }
@@ -2526,6 +2726,7 @@ impl AppState {
                         Err(error) => self.report(error),
                     }
                     self.check_for_update();
+                    self.check_data_manifest_at_startup();
                 }
                 Err(error) => self.engine_error.set(Some(error.to_string())),
             }
@@ -2590,7 +2791,8 @@ impl AppState {
                     // A game against MAGPIE goes on from both racks; a
                     // finished one is a game like any other.
                     let over = record.ended || record.played_out;
-                    if let (Some(session), Some(cgp), false) = (saved.play, saved.last_cgp, over) {
+                    let live = saved.play.filter(|session| !session.finished);
+                    if let (Some(session), Some(cgp), false) = (live, saved.last_cgp, over) {
                         if let Some(last) = record.positions.last_mut() {
                             last.cgp = cgp;
                         }
@@ -2601,6 +2803,11 @@ impl AppState {
                         return;
                     }
                     self.set_record(record.clone(), saved.cursor);
+                    // A game on clocks that is over keeps its clocks and
+                    // result.
+                    if let Some(session) = saved.play.filter(|session| session.finished) {
+                        self.play.set(Some(session));
+                    }
                     // Its file, unchanged since, makes it saved, and the
                     // report beside it grades its history.
                     if let Some(path) = saved.saved_path {
@@ -2612,8 +2819,17 @@ impl AppState {
                         self.load_report_grades();
                     }
                 }
-                Err(_) => {
+                Err(error) => {
                     self.busy.set(false);
+                    // The game kept (its lexicon gone, say) stays in a tab
+                    // of its own, unopened, as the last run's other tabs
+                    // are, not replaced by the new game.
+                    self.keep_unopened_game(saved);
+                    // Kept by its tab now, so not added again next time.
+                    crate::persist::forget_autosave();
+                    self.report(format!(
+                        "Couldn't open the game left open last time: {error}. Its tab keeps it."
+                    ));
                     self.new_game();
                 }
             }
@@ -2632,6 +2848,14 @@ impl AppState {
     pub fn import_game_in(mut self, source: String, new_tab: bool) {
         let source = source.trim().to_string();
         if source.is_empty() {
+            return;
+        }
+        // A MAGPIE share link opens its position or game, as Open GCG…'s
+        // box does.
+        if let Ok(Some(_)) = magpie_client::types::read_shared_link(&source) {
+            if let Err(error) = self.open_link_text(&source) {
+                self.gcg_error.set(Some(error));
+            }
             return;
         }
         if crate::editor::looks_like_cgp(&source) {
@@ -2886,6 +3110,8 @@ impl AppState {
                             win_pct: None,
                             sim_equity: None,
                             win_error: None,
+                            utility: None,
+                            utility_error: None,
                             equity_error: None,
                             rollouts: 0,
                             plain_gap: None,
@@ -2939,6 +3165,8 @@ impl AppState {
                             win_pct: None,
                             sim_equity: None,
                             win_error: None,
+                            utility: None,
+                            utility_error: None,
                             equity_error: None,
                             rollouts: 0,
                             plain_gap: None,
@@ -3051,9 +3279,17 @@ impl AppState {
 
     /// Whether a sim at the cursor infers the opponent's rack: as the
     /// setting says, but not with the bag empty, when the opponent's rack is
-    /// just the tiles unseen.
+    /// just the tiles unseen, nor with nothing to infer it from (the game's
+    /// first move, or after a bingo: `GameRecord::infers_before`).
     pub fn sim_infers(&self) -> bool {
-        self.settings.read().sim_infer && self.bag_tiles() != Some(0)
+        let cursor = *self.cursor.read();
+        self.settings.read().sim_infer
+            && self.bag_tiles() != Some(0)
+            && self
+                .record
+                .read()
+                .as_ref()
+                .is_none_or(|record| record.infers_before(cursor))
     }
 
     /// Infers what the player who made the last play kept.
@@ -3501,11 +3737,19 @@ impl AppState {
     /// A typed move as the engine reads it: `normalize_typed_move`, with
     /// the game's multi-character letters (Catalan's QU, NY and L·L)
     /// bracketed when typed without.
+    /// Its tiles may use the keys for tiles a keyboard lacks (Catalan's Y
+    /// for NY); its coordinates are read as they are (K is a column).
     pub fn read_typed_move(&self, typed: &str) -> String {
         let typed = normalize_typed_move(typed);
-        match self.distribution.peek().as_ref() {
-            Some(distribution) => distribution.read_typed(&typed),
-            None => typed,
+        let Some(distribution) = self.distribution.peek().clone() else {
+            return typed;
+        };
+        let mut words = typed.split_whitespace();
+        match (words.next(), words.next(), words.next()) {
+            (Some(first), Some(tiles), None) => {
+                format!("{first} {}", distribution.read_typed_keys(tiles))
+            }
+            _ => distribution.read_typed(&typed),
         }
     }
 
@@ -3601,9 +3845,14 @@ impl AppState {
                 words: typed.phonies,
                 listing: Some(listing),
             };
-            // Against MAGPIE, which challenges every phony, it comes off.
-            if self.session().is_some() {
-                self.decide_phony(phony, true);
+            // Against MAGPIE, which challenges every phony, it comes off; one
+            // MAGPIE decides about lists as any play, unmarked.
+            if let Some(session) = self.session() {
+                if session.hidden_phonies {
+                    self.list_move(typed.mv, rank, false, &text);
+                } else {
+                    self.decide_phony(phony, true);
+                }
                 return;
             }
             // Asked once: listed again, it is as it was told.
@@ -3638,6 +3887,8 @@ impl AppState {
                 win_pct: None,
                 sim_equity: None,
                 win_error: None,
+                utility: None,
+                utility_error: None,
                 equity_error: None,
                 rollouts: 0,
                 plain_gap: None,
@@ -4046,7 +4297,8 @@ impl AppState {
     }
 
     /// Shuffles the rack's tiles.
-    pub fn shuffle_rack(self) {
+    pub fn shuffle_rack(mut self) {
+        self.held.set(Vec::new());
         let seed = next_seed(self.shuffle_seed);
         let letters = shuffle_letters(self.rack_letters(), seed);
         self.set_rack_order(letters);
@@ -4069,15 +4321,42 @@ impl AppState {
     /// before the one at `slot` (counted before the move), and returns its
     /// new index.
     pub fn move_rack_tile(self, from: usize, slot: usize) -> Option<usize> {
-        let mut letters = self.remaining_rack();
+        // Counted among the tiles the rack shows, as the drag and the
+        // arrows count them: a selected play's tiles are on the board.
+        let mut letters = self.rack_shown();
         if from >= letters.len() || slot > letters.len() {
             return None;
         }
+        let mut hidden = self.remaining_rack();
+        for letter in &letters {
+            if let Some(index) = hidden.iter().position(|each| each == letter) {
+                hidden.remove(index);
+            }
+        }
         let letter = letters.remove(from);
         let to = if slot > from { slot - 1 } else { slot };
+        // A picked tile moved stays picked where it goes, and one passed
+        // over moves along with the tiles around it.
+        let mut held = self.held;
+        let moved: Vec<HeldTile> = self
+            .held_tiles()
+            .into_iter()
+            .map(|mut tile| {
+                if tile.index == from {
+                    tile.index = to;
+                } else if from < tile.index && tile.index <= to {
+                    tile.index -= 1;
+                } else if to <= tile.index && tile.index < from {
+                    tile.index += 1;
+                }
+                tile
+            })
+            .collect();
+        held.set(moved);
         letters.insert(to, letter);
         // The tiles on the board keep their places after the rest.
         let mut order = letters;
+        order.extend(hidden);
         order.extend(self.draft.read().iter().map(DraftTile::rack_letter));
         self.set_rack_order(order);
         Some(to)
@@ -4196,9 +4475,17 @@ fn shuffle_letters(mut letters: Vec<String>, seed: u64) -> Vec<String> {
     letters
 }
 
-/// A typed move as the engine reads it: "exch ABC" or "exchange ABC" is
-/// "ex ABC".
+/// A typed move as the engine reads it: "exch ABC", "exchange ABC" and
+/// "-ABC" are "ex ABC".
 pub fn normalize_typed_move(typed: &str) -> String {
+    // A minus and the tiles, as GCG writes an exchange and the TUI takes
+    // it: -IUV, or - IUV.
+    if let Some(tiles) = typed.trim().strip_prefix('-') {
+        let tiles = tiles.trim();
+        if !tiles.is_empty() && !tiles.contains(char::is_whitespace) {
+            return format!("ex {tiles}");
+        }
+    }
     let mut words = typed.split_whitespace();
     match (words.next(), words.next(), words.next()) {
         (Some(first), Some(tiles), None)
@@ -4366,6 +4653,17 @@ mod tests {
             sort("STRAIGHT", RackSort::ConsonantsFirst, true),
             "GHRSTTAI"
         );
+    }
+
+    #[test]
+    fn an_exchange_reads_in_its_every_form() {
+        for typed in ["ex IUV", "EXCH IUV", "exchange IUV", "-IUV", "- IUV", " -IUV "] {
+            assert_eq!(normalize_typed_move(typed), "ex IUV", "{typed}");
+        }
+        // A minus alone, or before more than the tiles, is left as typed.
+        assert_eq!(normalize_typed_move("-"), "-");
+        assert_eq!(normalize_typed_move("- IUV X"), "- IUV X");
+        assert_eq!(normalize_typed_move("8D RETAINS"), "8D RETAINS");
     }
 
     #[test]
@@ -4696,6 +4994,7 @@ mod tests {
         let turn = |kind, bag| TurnSearchOf {
             kind,
             bag,
+            inferable: true,
             rack: Some("AEINRST".into()),
             played: None,
             adjustments: Vec::new(),

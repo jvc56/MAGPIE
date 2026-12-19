@@ -486,6 +486,7 @@ pub async fn live_game_plays_turns(engine: &Engine, platform: &impl Platform) {
                 mv: exchange,
                 rule: ChallengeRule::Single,
                 seed: 8,
+                unchallenged: false,
             },
         )
         .await
@@ -521,6 +522,7 @@ pub async fn live_game_plays_turns(engine: &Engine, platform: &impl Platform) {
                 mv: best,
                 rule: ChallengeRule::Single,
                 seed: 9,
+                unchallenged: false,
             },
         )
         .await
@@ -572,6 +574,7 @@ pub async fn live_phony_comes_off(engine: &Engine) {
                     mv: best,
                     rule: ChallengeRule::Single,
                     seed,
+                    unchallenged: false,
                 },
             )
             .await
@@ -621,6 +624,7 @@ pub async fn live_phony_comes_off(engine: &Engine) {
                 mv: phony.mv.ucgi.clone(),
                 rule: ChallengeRule::Single,
                 seed: 10,
+                unchallenged: false,
             },
         )
         .await
@@ -633,6 +637,24 @@ pub async fn live_phony_comes_off(engine: &Engine) {
     kept.sort();
     held.sort();
     assert_eq!(kept, held, "the phony's tiles go back on the rack");
+    // Unchallenged, it stays and scores.
+    let update = engine
+        .apply(
+            &game,
+            &GameAction::LiveMove {
+                player: 0,
+                mv: phony.mv.ucgi.clone(),
+                rule: ChallengeRule::Single,
+                seed: 10,
+                unchallenged: true,
+            },
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{} stayed with an error: {error:?}", phony.mv.text));
+    let after = update.record.position(update.record.event_count()).unwrap();
+    assert_eq!(after.on_turn, 1);
+    assert_eq!(after.scores[0], before.scores[0] + phony.mv.score);
+    assert_eq!(after.scores[1], before.scores[1]);
 }
 
 pub async fn share_links_round_trip(engine: &Engine, gcg: &str) {

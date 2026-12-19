@@ -110,6 +110,8 @@ impl MockTransport {
                 play["winPctError"] = json!(3.0 / (1.0 + iterations as f64 / 200.0));
                 play["simEquity"] = json!(18.0 - rank as f64 * 3.0);
                 play["simEquityError"] = json!(1.5);
+                play["utility"] = json!(60.0 - rank as f64 * 4.0);
+                play["utilityError"] = json!(2.0 / (1.0 + iterations as f64 / 200.0));
                 play["rollouts"] = json!(iterations / 4);
                 play["plies"] = json!([
                     {"score": 34.0 - rank as f64, "bingo": 12.0},
@@ -171,6 +173,10 @@ impl MockTransport {
             "commandStatus" => json!({"running": false, "status": "", "output": ""}),
             "buildWordmap" | "checkReleases" => json!({"started": true}),
             "releaseCheckStatus" => json!({"finished": true, "releases": []}),
+            "fetchManifest" => json!({"started": true}),
+            "manifestStatus" => {
+                json!({"finished": true, "fetchError": "The mock engine fetches nothing."})
+            }
             "wordmapStatus" => {
                 json!({"lexicon": "CSW24", "stage": 4, "completed": 1, "total": 1, "finished": true})
             }

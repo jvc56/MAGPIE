@@ -2,6 +2,9 @@ use crate::appearance::UnseenView;
 use crate::score_edit::{parse_score, score_change};
 use crate::state::AppState;
 use dioxus::prelude::*;
+
+/// How often the score cards' clocks are redrawn, in milliseconds.
+const CLOCK_TICK_MS: u64 = 250;
 use magpie_client::types::{display_letter, split_letters};
 
 /// Each player's name in their color, with their score under it; the
@@ -9,10 +12,25 @@ use magpie_client::types::{display_letter, split_letters};
 /// outline. Clicking a name edits it, and clicking a score sets it to
 /// another for a what-if (score_edit.rs): an edited score has a badge with
 /// how far it is from the game's, and the game's under it with ↺ to put it
-/// back.
+/// back. In a game against MAGPIE on clocks, each player's time left is
+/// under their score, the one to move's running, and in red once in
+/// overtime.
 #[component]
 pub fn ScoresPanel() -> Element {
     let state = use_context::<AppState>();
+    // The clocks' time, moved on while a game on clocks goes on.
+    let mut now_ms = use_signal(crate::platform::now_ms);
+    use_future(move || async move {
+        loop {
+            crate::platform::sleep_ms(CLOCK_TICK_MS).await;
+            if state
+                .session()
+                .is_some_and(|session| session.clock.is_some())
+            {
+                now_ms.set(crate::platform::now_ms());
+            }
+        }
+    });
     let record = state.record.read().clone();
     let position = state.position();
     let (Some(record), Some(position)) = (record, position) else {
@@ -29,6 +47,31 @@ pub fn ScoresPanel() -> Element {
     let edits = [state.score_edit(0), state.score_edit(1)];
     let shown = [0, 1].map(|player| edits[player].unwrap_or(position.scores[player]));
     let spread = shown[0] - shown[1];
+    // A game lost on time ends there: its cards say who won, whatever
+    // the scores.
+    let at_end = *state.cursor.read() >= record.event_count();
+    let lost_on_time = state.time_loss().map(|(loser, _)| loser).filter(|_| at_end);
+    // The clock runs for the player to move at the end of the game; a
+    // finished game's clocks show as they stopped.
+    let final_clocks = state
+        .final_clocks()
+        .map(|clock| [0, 1].map(|player| (clock.remaining(player, 2, 0.0), false)));
+    let clocks = state
+        .session()
+        .and_then(|session| session.clock)
+        .map(|clock| {
+            let on_turn = record
+                .position(record.event_count())
+                .map_or(2, |position| position.on_turn);
+            let now = *now_ms.read();
+            [0, 1].map(|player| {
+                (
+                    clock.remaining(player, on_turn, now),
+                    player == on_turn && clock.since_ms.is_some(),
+                )
+            })
+        })
+        .or(final_clocks);
     rsx! {
         div { class: "scores",
             button {
@@ -48,8 +91,11 @@ pub fn ScoresPanel() -> Element {
                     score: position.scores[player],
                     edited: edits[player],
                     can_edit,
-                    to_move: position.on_turn == player && !over,
-                    result: if !over {
+                    to_move: position.on_turn == player && !over && lost_on_time.is_none(),
+                    clock: clocks.map(|clocks| clocks[player]),
+                    result: if let Some(loser) = lost_on_time {
+                        Some(if loser == player { GameResult::LostOnTime } else { GameResult::Won })
+                    } else if !over {
                         None
                     } else if spread == 0 {
                         Some(GameResult::Tie)
@@ -71,6 +117,8 @@ enum GameResult {
     Tie,
     /// By this many points.
     Lost(u32),
+    /// Out of time on the clock, whatever the scores.
+    LostOnTime,
 }
 
 #[component]
@@ -83,6 +131,9 @@ fn ScoreCard(
     can_edit: bool,
     to_move: bool,
     result: Option<GameResult>,
+    /// The player's time left on a clock, in seconds (below zero in
+    /// overtime), and whether it is running.
+    clock: Option<(f64, bool)>,
 ) -> Element {
     let state = use_context::<AppState>();
     let mut editing = use_signal(|| false);
@@ -106,6 +157,7 @@ fn ScoreCard(
     let turn = match result {
         Some(GameResult::Won | GameResult::Tie) => " to-move result",
         Some(GameResult::Lost(_)) => " lost result",
+        Some(GameResult::LostOnTime) => " lost result lost-on-time",
         None if to_move => " to-move",
         None => "",
     };
@@ -124,6 +176,7 @@ fn ScoreCard(
         Some(GameResult::Won) => "Winner".to_string(),
         Some(GameResult::Tie) => "Tie".to_string(),
         Some(GameResult::Lost(by)) => format!("Lost by {by}"),
+        Some(GameResult::LostOnTime) => "Lost on time".to_string(),
         None => String::new(),
     };
     rsx! {
@@ -229,6 +282,13 @@ fn ScoreCard(
                     }
                 }
             }
+            if let Some((left, running)) = clock {
+                div {
+                    class: if left < 0.0 { "score-clock overtime" } else if running { "score-clock running" } else { "score-clock" },
+                    title: if left < 0.0 { "In overtime: points off for each minute, or part of one, at the end of the game" } else { "Time left on the clock" },
+                    "{crate::play::clock_text(left)}"
+                }
+            }
             if edited.is_some() {
                 div { class: "score-was",
                     span { "was {score}" }
@@ -250,7 +310,36 @@ fn ScoreCard(
 
 /// A letter of the set: its name, its tiles unseen, all its tiles, and
 /// whether it is a vowel.
-type SetLetter = (String, u32, u32, bool);
+pub(crate) type SetLetter = (String, u32, u32, bool);
+
+/// Every letter of the set, in order with the blanks last (or first): its
+/// tiles unseen by a player with `own_rack` at `position`, and all of its
+/// tiles.
+pub(crate) fn set_letters(
+    distribution: &magpie_client::types::Distribution,
+    position: &magpie_client::types::Position,
+    own_rack: &[String],
+    blanks_first: bool,
+) -> Vec<SetLetter> {
+    let unseen = distribution.unseen(position, own_rack);
+    let unseen_of = |letter: &str| {
+        unseen
+            .iter()
+            .find(|(name, _)| name == letter)
+            .map_or(0, |(_, count)| *count)
+    };
+    let mut letters: Vec<SetLetter> = distribution
+        .letters
+        .iter()
+        .map(|entry| {
+            let letter = display_letter(&entry.letter).to_string();
+            let left = unseen_of(&letter);
+            (letter, left, entry.count, entry.vowel)
+        })
+        .collect();
+    letters.sort_by_key(|(letter, ..)| (letter == "?") != blanks_first);
+    letters
+}
 
 /// The tiles not on the board or the rack, in a panel of their own: the
 /// total and how many are in the bag, then the tiles as letters (EEEEEEE),
@@ -270,26 +359,9 @@ pub fn UnseenStrip() -> Element {
         return rsx! {};
     };
     let own_rack = split_letters(&state.rack.read());
-    let unseen = distribution.unseen(&position, &own_rack);
-    let unseen_of = |letter: &str| {
-        unseen
-            .iter()
-            .find(|(name, _)| name == letter)
-            .map_or(0, |(_, count)| *count)
-    };
-    // Every letter of the set, in order with the blanks last (or first, as
-    // Settings ▸ Appearance says): its unseen tiles and all of its tiles.
-    let mut letters: Vec<SetLetter> = distribution
-        .letters
-        .iter()
-        .map(|entry| {
-            let letter = display_letter(&entry.letter).to_string();
-            let left = unseen_of(&letter);
-            (letter, left, entry.count, entry.vowel)
-        })
-        .collect();
+    // Blanks last, or first, as Settings ▸ Appearance says.
     let blanks_first = state.settings.read().unseen_blanks_first;
-    letters.sort_by_key(|(letter, ..)| (letter == "?") != blanks_first);
+    let letters = set_letters(&distribution, &position, &own_rack, blanks_first);
     let (head_scale, view, font_class, min_px, max_px) = {
         let settings = state.settings.read();
         (
@@ -373,7 +445,7 @@ fn unseen_head(letters: &[SetLetter]) -> Element {
 }
 
 /// The strip's tiles, as `view` shows them: a group for each letter.
-fn unseen_body(
+pub(crate) fn unseen_body(
     letters: &[SetLetter],
     view: UnseenView,
     font_class: &str,

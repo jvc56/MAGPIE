@@ -14,6 +14,12 @@ use std::rc::Rc;
 
 pub use crate::platform::LiveUpdate;
 
+/// How long, with no game to follow, before the lobby is read again.
+const LOBBY_RETRY_SECONDS: u64 = 30;
+/// The most games passed over (ended, or not followed) that the search for
+/// the top game remembers.
+const MOST_PASSED_OVER: usize = 20;
+
 /// A game being played on woogles.io, from its lobby.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiveGame {
@@ -59,6 +65,68 @@ pub struct LiveStatus {
     /// The lobby's games, once read.
     pub lobby: Option<Vec<LiveGame>>,
     pub lobby_loading: bool,
+    /// Looking for the top game being played, to follow it.
+    pub searching: bool,
+    /// The games the search for the top game passes over: those that ended
+    /// while followed, and those that couldn't be followed.
+    pub passed_over: Vec<String>,
+    /// The game tab the last game followed showed in, which the next game
+    /// followed takes over.
+    pub tab: Option<crate::game_tabs::TabId>,
+}
+
+/// The game whose players' ratings add up to the most (the first of those
+/// that tie), of those not passed over, in `lexicon` unless it is empty.
+pub fn top_game<'a>(
+    games: &'a [LiveGame],
+    passed_over: &[String],
+    lexicon: &str,
+) -> Option<&'a LiveGame> {
+    games
+        .iter()
+        .filter(|game| !passed_over.contains(&game.id))
+        .filter(|game| lexicon.is_empty() || game.lexicon.eq_ignore_ascii_case(lexicon))
+        .min_by_key(|game| std::cmp::Reverse(game.combined_rating()))
+}
+
+/// The games being played on woogles.io now, the strongest first.
+async fn read_lobby() -> Result<Vec<LiveGame>, String> {
+    let (mut updates, handle) = crate::platform::woogles::follow(None);
+    // Kept until the lobby is read: dropping it stops the read.
+    let _handle = handle;
+    while let Some(update) = updates.next().await {
+        match update {
+            LiveUpdate::Lobby(mut found) => {
+                found.sort_by_key(|game| std::cmp::Reverse(game.combined_rating()));
+                return Ok(found);
+            }
+            LiveUpdate::Failed(message) => return Err(message),
+            _ => {}
+        }
+    }
+    Ok(Vec::new())
+}
+
+/// The Top game in select's value for any lexicon.
+const ANY_LEXICON: &str = "*";
+
+/// The lexica the top game can be followed in: those installed, those of
+/// the games being played, and the one chosen, each once, in order.
+pub fn lexicon_choices(installed: &[String], lobby: &[LiveGame], chosen: &str) -> Vec<String> {
+    let mut choices: Vec<String> = Vec::new();
+    let names = installed
+        .iter()
+        .map(String::as_str)
+        .chain(lobby.iter().map(|game| game.lexicon.as_str()))
+        .chain(std::iter::once(chosen));
+    for name in names {
+        let name = name.trim();
+        if !name.is_empty() && !choices.iter().any(|known| known.eq_ignore_ascii_case(name)) {
+            choices.push(name.to_string());
+        }
+    }
+    choices.sort();
+    choices
 }
 
 /// A woogles.io game's id, from its link or itself.
@@ -80,13 +148,44 @@ impl AppState {
             self.report("That isn't a woogles.io game's link or id.");
             return;
         };
+        // The game followed has a tab of its own, which it is shown in: the
+        // last game followed's, or an empty one, else a new one. A game of
+        // your own, one against MAGPIE or one Analyze game is going through
+        // keeps its tab. The new tab opens before the follow starts:
+        // leaving a tab stops its follow.
+        let live_tab = self.game_tabs.peek().live;
+        let followed_here = self.live.peek().tab == Some(live_tab);
+        let empty = self
+            .record
+            .peek()
+            .as_ref()
+            .is_none_or(|record| record.event_count() == 0);
+        let new_tab = self.playing_magpie() || self.reviewing_live() || !(followed_here || empty);
+        if new_tab && !self.can_change_tabs() {
+            self.note("Wait for the game to load, or MAGPIE to move, before following a game.");
+            return;
+        }
         self.stop_following();
+        if new_tab {
+            self.new_game_tab_now();
+        }
+        // Out of a Summary tab's report, to the game.
+        {
+            let mut tabs = self.game_tabs.write();
+            let live = tabs.live;
+            tabs.shown = live;
+            tabs.touch(live);
+        }
+        // The clocks and Stop playing of a game against MAGPIE over here
+        // are no longer the game shown's.
+        self.play.set(None);
         let (mut updates, handle) = crate::platform::woogles::follow(Some(id.clone()));
         self.live_follow.set(Some(Rc::new(handle)));
         let generation = {
             let mut status = self.live.write();
             status.generation += 1;
-            status.game = Some(id);
+            status.game = Some(id.clone());
+            status.tab = Some(self.game_tabs.peek().live);
             status.message = "Joining the game…".into();
             status.failed = false;
             status.ended = false;
@@ -96,6 +195,9 @@ impl AppState {
         self.dialog.set(None);
         spawn_forever(async move {
             let mut first = true;
+            // Following the top game, a game that ends (or can't be
+            // followed) gives way to the top game being played then.
+            let follow_top = move || self.settings.peek().follow_top_woogles;
             while let Some(update) = updates.next().await {
                 if self.live.peek().generation != generation {
                     return;
@@ -116,6 +218,10 @@ impl AppState {
                         // The first time, the game is shown at its latest turn.
                         match self.follow_gcg(&gcg, first).await {
                             Ok(()) => first = false,
+                            Err(_) if first && follow_top() => {
+                                self.follow_next_top(&id);
+                                return;
+                            }
                             Err(message) => {
                                 let mut status = self.live.write();
                                 status.failed = true;
@@ -123,11 +229,23 @@ impl AppState {
                                     format!("Couldn't read the game's latest turn: {message}");
                             }
                         }
+                        if ended && follow_top() && self.live.peek().generation == generation {
+                            self.follow_next_top(&id);
+                            return;
+                        }
+                    }
+                    LiveUpdate::Ended if follow_top() => {
+                        self.follow_next_top(&id);
+                        return;
                     }
                     LiveUpdate::Ended => {
                         let mut status = self.live.write();
                         status.ended = true;
                         status.message = "The game is over.".into();
+                    }
+                    LiveUpdate::Failed(_) if first && follow_top() => {
+                        self.follow_next_top(&id);
+                        return;
                     }
                     LiveUpdate::Status(message) => self.live.write().message = message,
                     LiveUpdate::Failed(message) => {
@@ -152,6 +270,69 @@ impl AppState {
         status.rule = None;
         status.message.clear();
         status.failed = false;
+        status.searching = false;
+    }
+
+    /// Follows the top game being played: the one whose players' ratings
+    /// add up to the most, of those not `passed_over`. With none, the
+    /// lobby is read again every LOBBY_RETRY_SECONDS until one is played or
+    /// the search is stopped.
+    pub fn follow_top_woogles(mut self, passed_over: Vec<String>) {
+        self.stop_following();
+        let generation = {
+            let mut status = self.live.write();
+            status.searching = true;
+            status.passed_over = passed_over.clone();
+            status.message = "Finding the top game being played…".into();
+            status.generation
+        };
+        spawn_forever(async move {
+            loop {
+                let found = read_lobby().await;
+                if self.live.peek().generation != generation {
+                    return;
+                }
+                let waiting = match found {
+                    Ok(games) => {
+                        let lexicon = self.settings.peek().follow_top_lexicon.clone();
+                        let top = top_game(&games, &passed_over, &lexicon)
+                            .map(|game| game.id.clone());
+                        self.live.write().lobby = Some(games);
+                        if let Some(id) = top {
+                            self.follow_woogles(&id);
+                            return;
+                        }
+                        let which = if lexicon.is_empty() {
+                            "other game".to_string()
+                        } else {
+                            format!("other {lexicon} game")
+                        };
+                        format!("No {which} is being played; looking again in {LOBBY_RETRY_SECONDS} s.")
+                    }
+                    Err(message) => format!(
+                        "Couldn't read the games being played ({message}); looking again in {LOBBY_RETRY_SECONDS} s."
+                    ),
+                };
+                self.live.write().message = waiting;
+                for _ in 0..LOBBY_RETRY_SECONDS * 2 {
+                    crate::platform::sleep_ms(500).await;
+                    if self.live.peek().generation != generation {
+                        return;
+                    }
+                }
+            }
+        });
+    }
+
+    /// Passes over the game followed, which ended or couldn't be followed,
+    /// for the top game being played now.
+    fn follow_next_top(self, id: &str) {
+        let mut passed_over = self.live.peek().passed_over.clone();
+        passed_over.retain(|passed| passed != id);
+        passed_over.push(id.to_string());
+        let excess = passed_over.len().saturating_sub(MOST_PASSED_OVER);
+        passed_over.drain(..excess);
+        self.follow_top_woogles(passed_over);
     }
 
     /// Reads the games being played on woogles.io now.
@@ -161,33 +342,17 @@ impl AppState {
             status.lobby_loading = true;
             status.lobby = None;
         }
-        let (mut updates, handle) = crate::platform::woogles::follow(None);
         spawn_forever(async move {
-            // Kept until the lobby is read: dropping it stops the read.
-            let _handle = handle;
-            let mut games = Vec::new();
-            let mut failed = None;
-            while let Some(update) = updates.next().await {
-                match update {
-                    LiveUpdate::Lobby(mut found) => {
-                        // The strongest games first.
-                        found.sort_by_key(|game| std::cmp::Reverse(game.combined_rating()));
-                        games = found;
-                        break;
-                    }
-                    LiveUpdate::Failed(message) => {
-                        failed = Some(message);
-                        break;
-                    }
-                    _ => {}
-                }
-            }
+            let found = read_lobby().await;
             let mut status = self.live.write();
             status.lobby_loading = false;
-            status.lobby = Some(games);
-            if let Some(message) = failed {
-                status.failed = true;
-                status.message = message;
+            match found {
+                Ok(games) => status.lobby = Some(games),
+                Err(message) => {
+                    status.lobby = Some(Vec::new());
+                    status.failed = true;
+                    status.message = message;
+                }
             }
         });
     }
@@ -207,10 +372,16 @@ impl AppState {
             return Ok(());
         };
         let fallback = self.settings.peek().lexicon.clone();
+        let generation = self.live.peek().generation;
         let record = engine
             .import_gcg(gcg, &fallback, None)
             .await
             .map_err(|error| error.to_string())?;
+        // Stopped following meanwhile (another tab or game shown): the
+        // game shown now isn't this one's to replace.
+        if self.live.peek().generation != generation {
+            return Ok(());
+        }
         let end = record.event_count();
         let shown = self.record.peek().as_ref().filter(|_| !fresh).map(|shown| {
             let cursor = *self.cursor.peek();
@@ -235,8 +406,17 @@ impl AppState {
 pub fn LiveChip() -> Element {
     let state = use_context::<AppState>();
     let status = state.live.read().clone();
-    let Some(_) = status.game else {
+    if status.game.is_none() && !status.searching {
         return rsx! {};
+    }
+    let (follow_top, top_lexicon) = {
+        let settings = state.settings.read();
+        (settings.follow_top_woogles, settings.follow_top_lexicon.clone())
+    };
+    let top_label = if top_lexicon.is_empty() {
+        "· top game".to_string()
+    } else {
+        format!("· top {top_lexicon} game")
     };
     let end = state
         .record
@@ -245,7 +425,9 @@ pub fn LiveChip() -> Element {
         .map_or(0, |record| record.event_count());
     let cursor = *state.cursor.read();
     let ahead = end.saturating_sub(cursor);
-    let label = if status.failed {
+    let label = if status.searching {
+        "Finding the top game…".to_string()
+    } else if status.failed {
         "Live: error".to_string()
     } else if status.ended {
         "Game over".to_string()
@@ -254,8 +436,11 @@ pub fn LiveChip() -> Element {
     };
     rsx! {
         div { class: "live-chip", role: "status",
-            span { class: if status.ended { "live-dot ended" } else { "live-dot" }, "aria-hidden": "true" }
+            span { class: if status.ended || status.searching { "live-dot ended" } else { "live-dot" }, "aria-hidden": "true" }
             span { title: "{status.message}", "{label}" }
+            if follow_top && !status.searching {
+                span { class: "muted small", title: "When this game ends, the top game being played then is followed", "{top_label}" }
+            }
             if ahead > 0 {
                 button {
                     class: "quiet",
@@ -266,7 +451,7 @@ pub fn LiveChip() -> Element {
             }
             button {
                 class: "quiet",
-                title: "Stop following the game; it stays as it is",
+                title: if status.searching { "Stop looking for a game to follow" } else { "Stop following the game; it stays as it is" },
                 "aria-label": "Stop following",
                 onclick: move |_| state.stop_following(),
                 "×"
@@ -282,6 +467,7 @@ pub fn FollowWooglesDialog() -> Element {
     let mut dialog = state.dialog;
     let mut link = use_signal(String::new);
     let status = state.live.read().clone();
+    let top_lexicon = state.settings.read().follow_top_lexicon.clone();
     use_hook(move || {
         if crate::platform::FOLLOW_WOOGLES && state.live.peek().lobby.is_none() {
             state.load_lobby();
@@ -309,6 +495,44 @@ pub fn FollowWooglesDialog() -> Element {
                     oninput: move |event| link.set(event.value()),
                 }
                 button { r#type: "submit", class: "primary", disabled: woogles_game_id(&link.read()).is_none(), "Follow" }
+            }
+            div { class: "follow-top",
+                button {
+                    title: "Follow the game being played whose players' ratings add up to the most, in the lexicon chosen",
+                    onclick: move |_| {
+                        dialog.set(None);
+                        state.follow_top_woogles(Vec::new());
+                    },
+                    "Follow the top game"
+                }
+                label { class: "check",
+                    title: "When the game followed ends, follow the game being played then whose players' ratings add up to the most, and so on",
+                    input {
+                        r#type: "checkbox",
+                        checked: state.settings.read().follow_top_woogles,
+                        onchange: move |event| {
+                            let mut settings = state.settings;
+                            settings.write().follow_top_woogles = event.checked();
+                        },
+                    }
+                    "Keep following the top game: when a game ends, follow the top game being played then"
+                }
+                label { class: "follow-lexicon",
+                    title: "The top game followed is the top game in this lexicon",
+                    "Top game in"
+                    select {
+                        onchange: move |event| {
+                            let mut settings = state.settings;
+                            let value = event.value();
+                            settings.write().follow_top_lexicon = if value == ANY_LEXICON { String::new() } else { value };
+                        },
+                        option { value: ANY_LEXICON, selected: top_lexicon.is_empty(), "any lexicon" }
+                        crate::components::lexicons::LexiconOptions {
+                            lexica: lexicon_choices(&state.lexica.read().iter().map(|lexicon| lexicon.name.clone()).collect::<Vec<_>>(), status.lobby.as_deref().unwrap_or(&[]), &top_lexicon),
+                            selected: top_lexicon.clone(),
+                        }
+                    }
+                }
             }
             div { class: "lobby-head",
                 h3 { "Being played now" }
@@ -408,5 +632,51 @@ mod tests {
             ..game
         };
         assert_eq!(unrated.combined_rating(), 0);
+    }
+
+    #[test]
+    fn the_top_game_is_the_highest_rated_not_passed_over() {
+        let game = |id: &str, first: &str, second: &str| LiveGame {
+            id: id.into(),
+            players: vec![("a".into(), first.into()), ("b".into(), second.into())],
+            ..Default::default()
+        };
+        let games = vec![
+            game("low", "1500", "1500"),
+            game("high", "2000", "1900"),
+            game("tie", "1950", "1950"),
+        ];
+        let top = |passed: &[&str]| {
+            let passed: Vec<String> = passed.iter().map(|id| id.to_string()).collect();
+            top_game(&games, &passed, "").map(|game| game.id.clone())
+        };
+        assert_eq!(top(&[]).as_deref(), Some("high"));
+        assert_eq!(top(&["high"]).as_deref(), Some("tie"));
+        assert_eq!(top(&["high", "tie", "low"]), None);
+        assert_eq!(top_game(&[], &[], ""), None);
+    }
+
+    #[test]
+    fn the_top_game_can_be_one_lexicons() {
+        let game = |id: &str, lexicon: &str, rating: &str| LiveGame {
+            id: id.into(),
+            players: vec![("a".into(), rating.into()), ("b".into(), rating.into())],
+            lexicon: lexicon.into(),
+            ..Default::default()
+        };
+        let games = vec![
+            game("csw", "CSW24", "2000"),
+            game("nwl", "NWL23", "1900"),
+            game("nwl-low", "NWL23", "1500"),
+        ];
+        let top = |lexicon: &str| top_game(&games, &[], lexicon).map(|game| game.id.clone());
+        assert_eq!(top("").as_deref(), Some("csw"));
+        assert_eq!(top("NWL23").as_deref(), Some("nwl"));
+        assert_eq!(top("nwl23").as_deref(), Some("nwl"));
+        assert_eq!(top("RD29"), None);
+        assert_eq!(
+            lexicon_choices(&["NWL23".into(), "CSW24".into()], &games, "RD29"),
+            ["CSW24", "NWL23", "RD29"]
+        );
     }
 }

@@ -45,14 +45,20 @@ pub fn EnginePanel() -> Element {
     // The PEG or Endgame tab only where its solvers can run (or while it
     // has results); shown where it isn't, Moves takes its place.
     let solve_offered = state.solve_tab_offered();
+    // In the endgame the Endgame tab takes the Sim tab's place.
+    let sim_offered = state.sim_tab_offered();
     use_effect(move || {
-        if *state.analysis_tab.read() == EngineTab::Solve && !state.solve_tab_offered() {
+        let tab = *state.analysis_tab.read();
+        if tab == EngineTab::Solve && !state.solve_tab_offered() {
             spawn(async move { state.show_tab(EngineTab::Moves) });
+        } else if tab == EngineTab::Sim && !state.sim_tab_offered() {
+            spawn(async move { state.show_tab(EngineTab::Solve) });
         }
     });
     let offered: Vec<EngineTab> = EngineTab::ALL
         .into_iter()
         .filter(|tab| *tab != EngineTab::Solve || solve_offered)
+        .filter(|tab| *tab != EngineTab::Sim || sim_offered)
         .collect();
     // While MAGPIE chooses its move, its own tab, first and shown, until
     // another tab is chosen for this move.
@@ -154,7 +160,10 @@ pub fn EnginePanel() -> Element {
             TabSettings { tab: shown }
             // The move typed, and Commit, under the moves.
             if shown == EngineTab::Moves {
-                div { class: "tab-move", MoveBox {} }
+                div { class: "tab-move",
+                    MoveBox {}
+                    super::rack::LetterHelp {}
+                }
             }
         }
     }
@@ -179,7 +188,7 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             Some(bag) => format!("Solving the pre-endgame, {} in the bag", tiles(bag)),
             None => "Solving the pre-endgame".to_string(),
         },
-        _ => format!("Simming its {} best plays", thinking.plays),
+        _ => "Simming its best plays".to_string(),
     };
     let mut chips: Vec<String> = Vec::new();
     match thinking.kind {
@@ -193,7 +202,6 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             });
         }
         _ => {
-            chips.push(format!("{} plies", thinking.plies));
             chips.push(
                 if thinking.infers {
                     "inferring your rack"
@@ -205,11 +213,10 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             if thinking.rlamc {
                 chips.push("RLAMC".to_string());
             }
-            chips.push(format!(
-                "{} iterations",
-                group_thousands(thinking.iterations)
-            ));
         }
+    }
+    if thinking.on_clock {
+        chips.push("on its clock".to_string());
     }
     let share = thinking.share();
     rsx! {
@@ -233,7 +240,9 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             }
             div { class: "magpie-time",
                 span { class: "mono", "{thinking.clock()}" }
-                if thinking.budget == 0 {
+                if thinking.on_clock {
+                    span { "as long as its clock allows" }
+                } else if thinking.budget == 0 {
                     span { "with no time limit" }
                 }
                 button {
@@ -247,19 +256,6 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             }
         }
     }
-}
-
-/// 1840 as "1,840".
-fn group_thousands(value: u64) -> String {
-    let digits = value.to_string();
-    let mut out = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
 }
 
 /// A tab's name, as its title says it.
@@ -347,7 +343,8 @@ fn ActionBar(tab: EngineTab) -> Element {
                 ),
             )
         });
-    // A tab set not to start by itself (Settings) starts from its button.
+    // A tab set not to start by itself (Settings) starts from its button,
+    // alone in the tab.
     let manual = !quiet
         && idle_reason.is_none()
         && running.is_none()
@@ -357,17 +354,15 @@ fn ActionBar(tab: EngineTab) -> Element {
         && state.can_start_tab(tab);
     let start_label = match tab {
         EngineTab::Sim => "Sim",
+        EngineTab::Infer => "Infer",
         _ => "Solve",
     };
     rsx! {
         if manual {
-            div { class: "action-bar tab-waiting",
-                span { class: "muted",
-                    "{tab_name(&state, tab)} starts when you choose (Settings)."
-                }
+            div { class: "action-bar tab-waiting tab-start",
                 button {
                     class: "primary",
-                    title: "Run this analysis of the turn shown, with its settings",
+                    title: "Run this analysis of the turn shown, with its settings (its section of Settings can have it start by itself when the tab opens)",
                     onclick: move |_| state.start_tab(tab),
                     "{start_label}"
                 }

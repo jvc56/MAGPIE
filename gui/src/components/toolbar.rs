@@ -104,7 +104,7 @@ pub fn TopBar() -> Element {
     )));
     if crate::platform::ANNOTATION {
         game_items.push(Entry::Item(item(
-            "Annotation mode…",
+            "Streaming mode…",
             String::new(),
             true,
             show(Dialog::Settings(SettingsSection::Annotation)),
@@ -155,6 +155,12 @@ pub fn TopBar() -> Element {
         show(Dialog::Words),
     )));
     game_items.push(Entry::Item(item(
+        "Zen mode",
+        key("zen"),
+        true,
+        Callback::new(move |()| state.set_zen(true)),
+    )));
+    game_items.push(Entry::Item(item(
         "Lexicons…",
         String::new(),
         true,
@@ -183,6 +189,12 @@ pub fn TopBar() -> Element {
         )));
     }
     let help_items = vec![
+        Entry::Item(item(
+            "Using MAGPIEdx",
+            String::new(),
+            true,
+            show(Dialog::Guide),
+        )),
         Entry::Item(item(
             "Keyboard shortcuts",
             String::new(),

@@ -7,6 +7,7 @@
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
 #include "../ent/rlamc_args.h"
+#include "../ent/thread_control.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
 #include <stdbool.h>
@@ -143,6 +144,13 @@ typedef struct PlayChooserStrategy {
   bool sim_inference_carry;
   InferenceArgs sim_inference_args;
   uint64_t seed;
+  // The thread control the searches for the chooser's own play run under,
+  // so that another thread can interrupt them (THREAD_CONTROL_STATUS_
+  // USER_INTERRUPT): the chooser then plays the best play found so far, or
+  // its best static play. Not owned; NULL: each search has its own, which
+  // nothing outside the chooser interrupts. A challenge decision's branches
+  // always run under their own.
+  ThreadControl *thread_control;
 } PlayChooserStrategy;
 
 typedef struct PlayChooser PlayChooser;

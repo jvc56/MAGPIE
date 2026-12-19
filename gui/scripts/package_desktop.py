@@ -6,8 +6,10 @@ D31, D45, D46, D54, D56) from executables `dx build --release` made.
         The data the app ships with, read-only beside it: the board layout,
         the English letter distribution and win% table, and CSW24 and NWL23,
         so a fresh install plays offline, and the share links' frozen files
-        (D21). Files come from data/ when they have the pinned checksums and
-        are downloaded otherwise; the share links' must be in data/xs.
+        (D21), all of the MAGPIE-DATA release data-release.txt names, whose
+        manifest is built into the app (gui/data-manifest.json). Files come
+        from data/ when they have the release's checksums and are downloaded
+        otherwise; the share links' must be in data/xs.
 
     package_desktop.py deb --version V --arch x86_64|aarch64 --binary EXE
                            --data DIR --out DIR
@@ -56,7 +58,12 @@ def write_checksum(package):
 
 def stage_data(destination):
     import json
-    manifest = json.loads(package_web_data.MANIFEST.read_text())
+    manifest = json.loads(package_web_data.release_manifest_text("pinned"))
+    built_in = json.loads(package_web_data.MANIFEST.read_text())
+    if built_in["tag"] != manifest["tag"]:
+        raise SystemExit(f"gui/data-manifest.json is {built_in['tag']}'s manifest, but "
+                         f"data-release.txt names {manifest['tag']}: copy that release's "
+                         "manifest.json to gui/data-manifest.json")
     entries = {entry["path"]: entry for entry in manifest["common"]}
     for name in BUNDLED_LEXICA:
         lexicon = next(entry for entry in manifest["lexica"] if entry["name"] == name)

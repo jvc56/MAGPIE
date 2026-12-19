@@ -26,7 +26,7 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 43] = [
+pub const BINDINGS: [Binding; 45] = [
     binding("newGame", "New game", "Ctrl+N"),
     binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
     binding("open", "Open a GCG", "Ctrl+O"),
@@ -101,6 +101,11 @@ pub const BINDINGS: [Binding; 43] = [
     ),
     binding("drawRack", "Draw a random rack from the tiles not on the board", "Ctrl+R"),
     binding("typeRack", "Type the rack", "Ctrl+Shift+R"),
+    binding(
+        "exchange",
+        "Exchange the rack tiles picked, putting the exchange in the Moves list; with none picked, go to the rack to pick them (Space, or their letters)",
+        "Ctrl+Shift+X",
+    ),
     binding("shuffle", "Shuffle the rack", "Ctrl+J"),
     binding("sort", "Sort the rack alphabetically, blanks last", "Ctrl+K"),
     binding("pause", "Pause or resume the analysis", "Ctrl+P"),
@@ -120,6 +125,11 @@ pub const BINDINGS: [Binding; 43] = [
         "words",
         "Open Anagram Search: check a word, or list the words letters spell",
         "Ctrl+D",
+    ),
+    binding(
+        "zen",
+        "Zen mode: the board, the rack and the scores alone, or everything again",
+        "Ctrl+Shift+Z",
     ),
     binding("settings", "Open Settings", "Ctrl+,"),
     binding("help", "List the keyboard shortcuts", "Ctrl+/"),
@@ -426,6 +436,13 @@ impl AppState {
                     self.open_tab(EngineTab::Moves);
                 }
             }
+            // In the endgame, with no Sim tab, the endgame.
+            "sim" if !self.sim_tab_offered() => {
+                self.tab_shortcut(EngineTab::Solve, AnalysisKind::Endgame)
+            }
+            "simNew" if !self.sim_tab_offered() => {
+                self.run_tab_shortcut(EngineTab::Solve, AnalysisKind::Endgame)
+            }
             "sim" => self.tab_shortcut(EngineTab::Sim, AnalysisKind::Sim),
             "simNew" => self.run_tab_shortcut(EngineTab::Sim, AnalysisKind::Sim),
             // The PEG with tiles in the bag, else the endgame, which says
@@ -455,6 +472,10 @@ impl AppState {
                 crate::state::SettingsSection::default(),
             ))),
             "help" => self.dialog.set(Some(Dialog::Shortcuts)),
+            "zen" => {
+                let zen = self.settings.read().zen;
+                self.set_zen(!zen);
+            }
             "words" => self.dialog.set(Some(Dialog::Words)),
             "solveTab" => {
                 if self.solve_tab_offered() {
@@ -471,6 +492,13 @@ impl AppState {
             "bonusDown" => self.step_selected_bonus(false),
             "drawRack" => self.draw_random_rack(),
             "typeRack" => self.type_rack(),
+            "exchange" => {
+                // With none picked, the rack takes the keys, to pick them:
+                // no message box, which would take them instead.
+                if !self.exchange_held() && self.can_act() && !self.rack_shown().is_empty() {
+                    crate::components::rack::focus_rack_tile(0);
+                }
+            }
             "shuffle" => self.shuffle_rack(),
             "sort" => self.sort_rack(),
             "pause" => self.toggle_pause(),

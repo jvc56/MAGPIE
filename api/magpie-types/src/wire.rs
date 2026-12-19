@@ -6,11 +6,12 @@
 //! Over a pipe (the desktop engine process), each message is one line.
 
 use crate::analysis::{
-    AnalysisEvent, AnalysisResult, AnalysisSnapshot, EndgameLine, EndgameStatus, Inference,
-    PegPlay, PegStatus, PegWorking, SimPlay,
+    AnalysisEvent, AnalysisResult, AnalysisSnapshot, ChallengeVerdict, ChosenMove, EndgameLine,
+    EndgameStatus, Inference, PegPlay, PegStatus, PegWorking, SimPlay,
 };
 use crate::error::EngineError;
 use crate::game::{GameRecord, GameUpdate, PositionSnapshot};
+use crate::moves::Move;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -143,6 +144,15 @@ pub enum Request {
         /// the position's: what the analysis says for other scores.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scores: Option<[i32; 2]>,
+        /// A challenge decision's: the play announced, in the engine's
+        /// notation.
+        #[serde(rename = "move", default, skip_serializing_if = "Option::is_none")]
+        announced: Option<String>,
+        /// A chosen play's: the chooser's clock, in whole seconds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clock_used: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clock_total: Option<u64>,
         /// More MAGPIE settings (`EngineOptions`).
         #[serde(skip_serializing_if = "crate::EngineOptions::is_empty")]
         options: crate::EngineOptions,
@@ -208,6 +218,11 @@ pub enum Request {
         url: String,
     },
     ReleaseCheckStatus,
+    /// Fetches MAGPIE-DATA's data manifest at `url` (the latest release's).
+    FetchManifest {
+        url: String,
+    },
+    ManifestStatus,
     /// A share link's token from a CGP or GCG (`encodePosition`,
     /// `encodeGame`), or back (`decodePosition`, `decodeGame`).
     Xs {
@@ -325,6 +340,16 @@ pub struct WireEvent {
     pub lines: Vec<EndgameLine>,
     #[serde(default)]
     pub played: Option<EndgameLine>,
+    /// A play chooser's play, and the seconds it budgeted.
+    #[serde(default)]
+    pub chosen: Option<Move>,
+    #[serde(default)]
+    pub budget: f64,
+    /// A challenge decision's verdict.
+    #[serde(default)]
+    pub phony: Option<bool>,
+    #[serde(default)]
+    pub challenge: Option<bool>,
     #[serde(default)]
     pub stopped: bool,
     #[serde(default)]
@@ -380,6 +405,14 @@ impl WireEvent {
             inference: self.inference,
             inference_seconds: self.inference_seconds,
             from_book: self.from_book,
+            chosen: self.chosen.map(|mv| ChosenMove {
+                mv,
+                budget: self.budget,
+            }),
+            verdict: self.phony.map(|phony| ChallengeVerdict {
+                phony,
+                challenge: self.challenge.unwrap_or(false),
+            }),
         };
         match self.event.as_str() {
             "snapshot" => AnalysisEvent::Snapshot(snapshot),

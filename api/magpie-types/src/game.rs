@@ -19,6 +19,12 @@ pub struct PositionSnapshot {
     /// none, and for the start and an event that isn't a play.
     #[serde(default)]
     pub phonies: String,
+    /// The score the board gives the event's play, when the record has
+    /// another (a misscored play, kept as the players recorded it): the
+    /// event's score and the totals are the recorded ones. `None` for a
+    /// play recorded at the board's score, and for any other event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_score: Option<i32>,
 }
 
 /// A game, the GUI's canonical state (§5.1): its GCG text, which the engine
@@ -168,6 +174,16 @@ impl GameRecord {
             .is_some_and(|snapshot| !snapshot.phonies.is_empty())
     }
 
+    /// The board's score for the play at event `at` when the record has
+    /// another, the one its score and the totals follow (a misscored play):
+    /// `None` for a play the record scores as the board does, and for any
+    /// other event.
+    pub fn board_score(&self, at: usize) -> Option<i32> {
+        at.checked_add(1)
+            .and_then(|after| self.positions.get(after))
+            .and_then(|snapshot| snapshot.board_score)
+    }
+
     /// What `player` kept from their last move before event `at`: the rack
     /// they held less the tiles they put down or threw in, all of it after a
     /// pass or a phony taken off. Empty when that rack wasn't recorded, an
@@ -210,6 +226,34 @@ impl GameRecord {
             }
         }
         rack
+    }
+
+    /// Whether a sim at event `at` has anything to infer about the
+    /// opponent's rack from the last move before it: a play that kept
+    /// tiles, an exchange or a pass. Not at the game's start, with no move
+    /// yet, nor after a bingo, which kept none of the rack.
+    pub fn infers_before(&self, at: usize) -> bool {
+        let events = self.events();
+        let end = at.min(events.len());
+        // A play, exchange or pass: not a phony's `--`, a challenge bonus or
+        // the end's rack points.
+        let Some(index) = (0..end).rev().find(|&index| {
+            let description = &events[index].description;
+            description != "--" && !description.starts_with('(')
+        }) else {
+            return false;
+        };
+        let event = &events[index];
+        let taken_off = events
+            .get(index + 1)
+            .is_some_and(|next| next.description == "--" && next.player == event.player);
+        if event.description.starts_with('-') || taken_off {
+            return true;
+        }
+        match (self.position(index), self.position(index + 1)) {
+            (Ok(before), Ok(after)) => placed_tiles(&before, &after).len() < FULL_RACK,
+            _ => true,
+        }
     }
 
     /// The note on event `index` (counted from 0), if any.
@@ -315,6 +359,9 @@ impl EventSummary {
 
 /// The tiles on `after`'s board that weren't on `before`'s, as rack letters
 /// (`?` a blank).
+/// The tiles a full rack holds: a play that places them all is a bingo.
+const FULL_RACK: usize = 7;
+
 fn placed_tiles(before: &Position, after: &Position) -> Vec<String> {
     let mut placed = Vec::new();
     for (row, squares) in after.board.iter().enumerate() {
@@ -387,13 +434,16 @@ pub enum GameAction {
     Deal { first: usize, seed: u32 },
     /// Plays `mv` (UCGI, as `Move::ucgi`) for `player` in a live game,
     /// drawing from the bag. Under any rule but `Void` a phony is played
-    /// and then taken off by challenge; under `Void` it is refused.
+    /// and then taken off by challenge, unless `unchallenged`, when the
+    /// opponent lets it stand; under `Void` it is refused.
     LiveMove {
         player: usize,
         #[serde(rename = "move")]
         mv: String,
         rule: ChallengeRule,
         seed: u32,
+        #[serde(default)]
+        unchallenged: bool,
     },
     /// `player` challenges the other player's last play in a live game.
     LiveChallenge { player: usize, rule: ChallengeRule },
@@ -459,6 +509,7 @@ mod tests {
             note: String::new(),
             known: Default::default(),
             phonies: String::new(),
+            board_score: None,
         };
         let empty = board("15");
         let played = board("3RAId8");
@@ -491,6 +542,48 @@ mod tests {
     }
 
     #[test]
+    fn a_sim_infers_only_from_a_move_that_kept_tiles() {
+        let board = |row8: &str| {
+            let mut rows = vec!["15"; 15];
+            rows[7] = row8;
+            rows.join("/")
+        };
+        let snapshot = |cgp: String, on_turn| PositionSnapshot {
+            cgp,
+            on_turn,
+            owners: Vec::new(),
+            note: String::new(),
+            known: Default::default(),
+            phonies: String::new(),
+            board_score: None,
+        };
+        let empty = board("15");
+        let bingo = board("3RETAINS5");
+        let record = |gcg_moves: &str, after: &str| GameRecord {
+            lexicon: "CSW24".into(),
+            gcg: GameRecord::new_gcg("CSW24", ["Alice", "Bob"]) + gcg_moves,
+            players: ["Alice".into(), "Bob".into()],
+            ended: false,
+            played_out: false,
+            positions: vec![
+                snapshot(format!("{empty} AEINRST/ 0/0 0"), 0),
+                snapshot(format!("{after} / 0/66 0"), 1),
+            ],
+        };
+        // Nothing to infer from at the game's first move, nor from a bingo.
+        let bingoed = record(">Alice: AEINRST 8D RETAINS +66 66\n", &bingo);
+        assert!(!bingoed.infers_before(0));
+        assert!(!bingoed.infers_before(1));
+        // A play that kept tiles, an exchange and a pass leave something.
+        let kept = record(">Alice: AEINRST 8D RET +6 6\n", &board("3RET9"));
+        assert!(kept.infers_before(1));
+        let exchanged = record(">Alice: AEINRST -AE +0 0\n", &empty);
+        assert!(exchanged.infers_before(1));
+        let passed = record(">Alice: AEINRST - +0 0\n", &empty);
+        assert!(passed.infers_before(1));
+    }
+
+    #[test]
     fn events_belong_to_the_named_player() {
         let snapshot = |on_turn| PositionSnapshot {
             cgp: String::new(),
@@ -499,6 +592,7 @@ mod tests {
             note: String::new(),
             known: Default::default(),
             phonies: String::new(),
+            board_score: None,
         };
         let gcg = GameRecord::new_gcg("CSW24", ["Alice", "MAGPIE"])
             + ">Alice: AADMNST 8D TSNMD +18 18\n"
@@ -514,5 +608,25 @@ mod tests {
         };
         let players: Vec<usize> = record.events().iter().map(|event| event.player).collect();
         assert_eq!(players, [0, 0, 1]);
+    }
+
+    #[test]
+    fn a_misscored_play_keeps_its_recorded_score_and_the_boards() {
+        // As the engine sends a game: the misscored play's position has the
+        // board's score; the GCG, the recorded one and the totals from it.
+        let json = r##"{"lexicon":"CSW24","players":["Alice","Bob"],"ended":false,
+            "gcg":"#player1 Alice Alice\n#player2 Bob Bob\n>Alice: ADDIRT? 8D TRIAD +23 23\n>Bob: ABCDEFG -ABC +0 0\n",
+            "positions":[{"cgp":"","onTurn":0,"owners":[],"phonies":""},
+              {"cgp":"","onTurn":1,"owners":[],"phonies":"","boardScore":24},
+              {"cgp":"","onTurn":0,"owners":[],"phonies":""}]}"##;
+        let record: GameRecord = serde_json::from_str(json).unwrap();
+        assert_eq!(record.board_score(0), Some(24));
+        assert_eq!(record.board_score(1), None);
+        assert_eq!(record.board_score(5), None);
+        let events = record.events();
+        assert_eq!((events[0].score, events[0].total), (23, 23));
+        // Written back without a board score where there is none.
+        let written = serde_json::to_string(&record).unwrap();
+        assert_eq!(written.matches("boardScore").count(), 1);
     }
 }

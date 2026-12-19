@@ -57,7 +57,16 @@ pub fn HistoryPanel() -> Element {
     // has for it), in the last row or a row of its own.
     let mut rows = history_rows(&events);
     let end = events.len();
-    let next_cell = if ended || record.played_out {
+    // The last event with a cell of its own: the game's end is its.
+    let last_cell = rows.iter().flatten().flatten().copied().max();
+    // A game lost on time: a row across the history says so at its end,
+    // and nobody is to play.
+    let time_loss = state.time_loss().map(|(loser, clock)| {
+        let name = record.players.get(loser).cloned().unwrap_or_default();
+        let left = clock.remaining(loser, 2, 0.0);
+        (name, crate::play::clock_text(left))
+    });
+    let next_cell = if ended || record.played_out || time_loss.is_some() {
         None
     } else {
         let seat = record
@@ -209,22 +218,40 @@ pub fn HistoryPanel() -> Element {
                                         let to_end = events[index..].iter().all(is_rack_points);
                                         let target = if to_end { end } else { index };
                                         let current = if to_end {
-                                            cursor == end && Some(index) == last_event
+                                            cursor == end && Some(index) == last_cell
                                         } else {
                                             cursor == index || (follow.is_some() && cursor == index + 1)
                                         };
                                         let bonus_score = bonus.map(|bonus| bonus.score);
+                                        // A time penalty at the game's end shows on its
+                                        // player's last turn, with a chip.
+                                        let time = time_penalty(&events, index).map(|at| (at, events[at].score));
                                         // The play's score with its bonus, or with the
-                                        // points taken back, as it counted.
-                                        let counted = event.score + follow.map_or(0, |follow| follow.score);
+                                        // points taken back, as it counted, and any
+                                        // time penalty.
+                                        let counted = event.score
+                                            + follow.map_or(0, |follow| follow.score)
+                                            + time.map_or(0, |(_, points)| points);
                                         let score = if counted < 0 { counted.to_string() } else { format!("+{counted}") };
                                         let score_title = match (bonus_score, withdrawal) {
                                             (Some(points), _) => format!("{} for the play, and {points} challenge bonus", event.score),
                                             (None, Some(_)) => format!("{} for the play, taken back when it was challenged off", event.score),
                                             (None, None) => String::new(),
                                         };
-                                        let game_total = follow.map_or(event.total, |follow| follow.total);
-                                        let after = index + if follow.is_some() { 2 } else { 1 };
+                                        let time_title = time.map(|(_, points)| format!("{} points off for going over time on the clock", -points));
+                                        let score_title = match (&time_title, score_title.is_empty()) {
+                                            (Some(time_title), true) => format!("{} for the turn; {time_title}", event.score),
+                                            (Some(time_title), false) => format!("{score_title}; {time_title}"),
+                                            (None, _) => score_title,
+                                        };
+                                        let game_total = match time {
+                                            Some((at, _)) => events[at].total,
+                                            None => follow.map_or(event.total, |follow| follow.total),
+                                        };
+                                        let after = match time {
+                                            Some((at, _)) => at + 1,
+                                            None => index + if follow.is_some() { 2 } else { 1 },
+                                        };
                                         let shift = shifts.get(after).map_or(0, |shift| shift[event.player.min(1)]);
                                         let total = game_total + shift;
                                         let total_class = if shift != 0 { "num strong move-total edited" } else { "num strong move-total" };
@@ -234,6 +261,18 @@ pub fn HistoryPanel() -> Element {
                                             String::new()
                                         };
                                         let challenged_off = withdrawal.is_some();
+                                        // A play the record scores otherwise than the
+                                        // board: its score (and the totals) as recorded,
+                                        // marked, with the board's on pointing at it.
+                                        let misscore = record.board_score(index).map(|board| {
+                                            let recorded = format!("Recorded {}; the board scores {board}", event.score);
+                                            if score_title.is_empty() { recorded } else { format!("{recorded}. {score_title}") }
+                                        });
+                                        let score_title = match (&misscore, challenged_off) {
+                                            (Some(misscore), true) => misscore.clone(),
+                                            _ => score_title,
+                                        };
+                                        let misscore = misscore.filter(|_| !challenged_off);
                                         // The phony words the play formed.
                                         let phonies = record
                                             .positions
@@ -285,7 +324,7 @@ pub fn HistoryPanel() -> Element {
                                                 "aria-current": if current { "step" } else { "false" },
                                                 // The rack, when it has no line of its own.
                                                 title: if show_racks || rack.is_empty() { String::new() } else { format!("Rack: {rack}") },
-                                                onclick: move |_| state.visit(target),
+                                                onclick: move |_| state.navigate(target),
                                                 // Right-clicking a play opens its challenges
                                                 // (bonus.rs).
                                                 oncontextmenu: move |event| {
@@ -298,7 +337,7 @@ pub fn HistoryPanel() -> Element {
                                                 onkeydown: move |event| {
                                                     if crate::components::activates(&event) {
                                                         event.prevent_default();
-                                                        state.visit(target);
+                                                        state.navigate(target);
                                                         return;
                                                     }
                                                     // + and − add a challenge bonus to the play and
@@ -391,6 +430,11 @@ pub fn HistoryPanel() -> Element {
                                                             if let Some(points) = bonus_score.filter(|points| *points > 0) {
                                                                 BonusBadge { total: points as u32 }
                                                             }
+                                                            if let (Some((_, points)), Some(time_title)) = (time, time_title.clone()) {
+                                                                span { class: "time-penalty-chip", title: "{time_title}",
+                                                                    "\u{2212}{-points} time"
+                                                                }
+                                                            }
                                                             // Marking, under double challenge, the turn
                                                             // shown lost challenging the play before it.
                                                             if let Some(play) = lost_to.filter(|_| current && !lost_here) {
@@ -400,8 +444,12 @@ pub fn HistoryPanel() -> Element {
                                                                 }
                                                             }
                                                             if show_scores {
-                                                                span { class: "num muted move-score", title: "{score_title}",
-                                                                    if challenged_off { "—" } else { "{score}" }
+                                                                if let Some(misscore) = misscore.clone() {
+                                                                    MisscoreMark { seat, score: score.clone(), detail: misscore }
+                                                                } else {
+                                                                    span { class: "num muted move-score", title: "{score_title}",
+                                                                        if challenged_off { "—" } else { "{score}" }
+                                                                    }
                                                                 }
                                                                 span { class: "{total_class}", title: "{total_title}", "{total}" }
                                                             }
@@ -421,11 +469,11 @@ pub fn HistoryPanel() -> Element {
                                         tabindex: "0",
                                         title: "The turn to play",
                                         "aria-current": if cursor == end { "step" } else { "false" },
-                                        onclick: move |_| state.visit(end),
+                                        onclick: move |_| state.navigate(end),
                                         onkeydown: move |event| {
                                             if crate::components::activates(&event) {
                                                 event.prevent_default();
-                                                state.visit(end);
+                                                state.navigate(end);
                                             }
                                         },
                                         div { class: "move-line",
@@ -443,6 +491,30 @@ pub fn HistoryPanel() -> Element {
                                     }
                                 } else {
                                     td { key: "{seat}", class: "move-cell empty-cell" }
+                                }
+                            }
+                        }
+                    }
+                    if let Some((name, left)) = time_loss {
+                        tr {
+                            class: "time-loss-row",
+                            onclick: move |_| state.navigate(end),
+                            td { colspan: "3",
+                                div { class: "time-loss",
+                                    span { class: "time-loss-who",
+                                        svg {
+                                            width: "16",
+                                            height: "16",
+                                            view_box: "0 0 24 24",
+                                            fill: "none",
+                                            stroke: "currentColor",
+                                            stroke_width: "2",
+                                            "aria-hidden": "true",
+                                            path { d: "M5 21V4h11l-2 4 2 4H5" }
+                                        }
+                                        "{name} lost on time"
+                                    }
+                                    span { class: "num muted", "{left} on the clock" }
                                 }
                             }
                         }
@@ -491,6 +563,27 @@ fn is_rack_points(event: &EventSummary) -> bool {
     text.len() > 2 && text.starts_with('(') && text.ends_with(')') && text != "(challenge)"
 }
 
+/// Whether an event is a time penalty, `(time)`.
+fn is_time_penalty(event: &EventSummary) -> bool {
+    event.description == "(time)"
+}
+
+/// The time penalty that shows on the turn at `index`: the one at the
+/// game's end that is its player's next event (after the turn's challenge
+/// bonus, or its withdrawal), so on their last turn.
+fn time_penalty(events: &[EventSummary], index: usize) -> Option<usize> {
+    let event = events.get(index)?;
+    if is_time_penalty(event) {
+        return None;
+    }
+    let follows = challenge_bonus(events, index)
+        .or_else(|| phony_withdrawal(events, index))
+        .is_some();
+    let next = (index + 1 + usize::from(follows)..events.len())
+        .find(|at| events[*at].player == event.player)?;
+    is_time_penalty(&events[next]).then_some(next)
+}
+
 /// The history's rows: each event, by index, in its player's column. A
 /// row holds the first player's turn and then the second's; an event that
 /// can't follow in its row (a player moving twice) starts the next. A
@@ -504,6 +597,10 @@ pub fn history_rows(events: &[EventSummary]) -> Vec<[Option<usize>; 2]> {
                 .or_else(|| phony_withdrawal(events, index - 1))
                 .is_some_and(|follow| std::ptr::eq(follow, event))
         {
+            continue;
+        }
+        // A time penalty shows on its player's last turn, when they had one.
+        if is_time_penalty(event) && (0..index).any(|at| time_penalty(events, at) == Some(index)) {
             continue;
         }
         let seat = event.player.min(1);
@@ -592,15 +689,38 @@ mod tests {
             vec![[Some(0), Some(2)], [Some(3), None]]
         );
     }
+
+    #[test]
+    fn a_time_penalty_shows_on_its_players_last_turn() {
+        // The first player goes out, takes the rack left, and the second
+        // has a time penalty, then the first.
+        let mut events = by(&[0, 1, 0, 0, 1, 0]);
+        events[3].description = "(EIU)".to_string();
+        events[4].description = "(time)".to_string();
+        events[5].description = "(time)".to_string();
+        assert_eq!(time_penalty(&events, 1), Some(4));
+        assert_eq!(time_penalty(&events, 3), Some(5));
+        assert_eq!(time_penalty(&events, 2), None);
+        assert_eq!(
+            history_rows(&events),
+            vec![[Some(0), Some(1)], [Some(2), None], [Some(3), None]]
+        );
+        // A penalty with no turn of its player's before it keeps its cell.
+        let mut alone = by(&[0, 1]);
+        alone[1].description = "(time)".to_string();
+        assert_eq!(history_rows(&alone), vec![[Some(0), Some(1)]]);
+    }
 }
 
 /// The bubble on a move with a note; pointing at it, or focusing it, shows
-/// the note.
+/// the note. Its empty title keeps the move's own (its rack) from showing
+/// over the note.
 #[component]
 fn NoteMark(seat: usize, who: String, description: String, note: String) -> Element {
     rsx! {
         span {
             class: "note-mark owner-{seat}",
+            title: "",
             tabindex: "0",
             "aria-label": "Note: {note}",
             onclick: move |event| event.stop_propagation(),
@@ -618,6 +738,27 @@ fn NoteMark(seat: usize, who: String, description: String, note: String) -> Elem
                 span { class: "muted small note-card-who", "{who}, on {description}" }
                 "{note}"
             }
+        }
+    }
+}
+
+/// A misscored play's score, as recorded: in amber with a raised ≠, as a
+/// phony's word is with its *, and pointing at it, or focusing it, shows
+/// `detail`, the recorded score and the board's, inward from `seat`'s side
+/// of the history. Its empty title keeps the move's own (its rack) from
+/// showing over the card.
+#[component]
+fn MisscoreMark(seat: usize, score: String, detail: String) -> Element {
+    rsx! {
+        span {
+            class: "num move-score misscored owner-{seat}",
+            title: "",
+            tabindex: "0",
+            "aria-label": "{score}: {detail}",
+            onclick: move |event| event.stop_propagation(),
+            "{score}"
+            span { class: "misscore-mark", "aria-hidden": "true", "\u{2260}" }
+            span { class: "note-card misscore-card", role: "tooltip", "{detail}" }
         }
     }
 }

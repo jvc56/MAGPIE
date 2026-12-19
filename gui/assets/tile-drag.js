@@ -47,17 +47,34 @@ function installTileDrag(onDrop) {
     }
     const rack = element.closest(".rack-bar");
     if (rack && source.value.square) return {element: document.querySelector(".rack") || rack, value: {rack: true}};
-    if (rack && source.value.rack !== undefined) return slotFor(x, source.value.rack);
+    if (rack && source.value.rack !== undefined) {
+      // Where the tile dragged is, by its middle, not the pointer's.
+      return slotFor(x - drag.offsetX + drag.width / 2, source.value.rack);
+    }
     return null;
   }
-  // The gap nearest the pointer, between the rack's tiles; none where the
-  // tile already is.
-  function slotFor(x, from) {
+  // Where a rack tile dragged goes, with its middle at `center`: past each
+  // tile beside it whose gap with the next one toward it the middle has
+  // crossed, as the rest move aside for it. Dragged half a tile toward its
+  // neighbor, it takes the neighbor's place: the first tile dragged to just
+  // left of the second swaps with it. The slot is the index it goes before,
+  // counting the tiles before the drag; null where it already is.
+  function rackSlot(centers, from, center) {
+    let slot = from;
+    for (let index = from + 1; index < centers.length; index++) {
+      if (center > (centers[index - 1] + centers[index]) / 2) slot = index + 1;
+    }
+    for (let index = from - 1; index >= 0; index--) {
+      if (center < (centers[index] + centers[index + 1]) / 2) slot = index;
+    }
+    return slot === from ? null : slot;
+  }
+  function slotFor(center, from) {
     const tiles = [...document.querySelectorAll(".rack [data-rack-index]")];
     if (!tiles.length) return null;
     const rects = tiles.map((tile) => tile.getBoundingClientRect());
-    let slot = rects.filter((rect) => rect.left + rect.width / 2 < x).length;
-    if (slot === from || slot === from + 1) return null;
+    const slot = rackSlot(rects.map((rect) => rect.left + rect.width / 2), from, center);
+    if (slot === null) return null;
     const gap = rects.length > 1 ? rects[1].left - rects[0].right : 4;
     const edge = slot === 0 ? rects[0].left - gap / 2 : rects[slot - 1].right + gap / 2;
     const anchor = rects[Math.min(slot, rects.length - 1)];

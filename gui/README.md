@@ -80,7 +80,9 @@ panel, from 12 to 28 pixels (Settings ▸ Appearance ▸ Unseen tiles' minimum
 and maximum size): they grow as the bag empties, and with the panel, and
 scroll when even the minimum size doesn't fit. Unseen tiles show as says how: the letters written
 out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
-the tiles seen greyed out. The rack has four buttons either side: Start,
+the tiles seen greyed out. Hide the unseen tiles (Settings ▸ Appearance,
+off at first) takes their panel out of the window, for tracking them
+yourself (and a column that held nothing else). The rack has four buttons either side: Start,
 Back, Shuffle and Return tiles (which also puts the rack in order, so it
 is there with no tiles on the board too), then Type the rack, Random rack, Forward
 and End. In a game against MAGPIE the rack is the one dealt, and neither
@@ -107,15 +109,22 @@ of them, to the game's end, has their score moved by as much, as do the
 history's totals after it (in amber, the game's total in their title),
 until another edit of that player's score, which ↺ on a later turn is
 too. It changes nothing else: not the game, Analyze
-game, the report, the turn's grade or annotation mode's files, and its
+game, the report, the turn's grade or streaming mode's files, and its
 results are kept apart from the real ones and not saved to disk, so
-putting the score back shows the turn's real analysis again. The Moves tab
+putting the score back shows the turn's real analysis again. The Moves
+tab's #, Sc and Eq headers and the Sim tab's #, Sc, Eq, W% and BU headers sort
+its plays by that column (a second click turns the order round; plays with
+no value for it go last), and shift-click and dragging select the plays as
+shown. In a game against MAGPIE the plays' rank and equity are hidden. The Moves tab
 and inferences don't depend on the score. A sim with edited scores doesn't
 use the opening book, whose results are for the game's. Scores can't be
 edited in a game against MAGPIE or once the game is over (where an earlier
 edit still shows).
 
-Help ▸ Keyboard shortcuts lists the
+Help ▸ Using MAGPIEdx shows the user guide, [USING_MAGPIEDX.md](USING_MAGPIEDX.md),
+built into the app: its parts and sections listed on the left, each a
+button that goes to it, and its links within it going to their sections
+(pulldown-cmark renders it). Help ▸ Keyboard shortcuts lists the
 shortcuts, Quackle's where it has one, and sets them: a key's button takes
 the next key pressed (with Ctrl or Alt, or an F key; Backspace for none),
 a key two shortcuts share is flagged, and Default puts one or all back.
@@ -132,7 +141,8 @@ challenge, in the history, marks and unmarks the lost turn of the
 challenger of the last play made; Ctrl+Shift+A
 analyzes the game shown, as Analyze… does, for the players it was last
 asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
-Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Anagram Search, Ctrl+,
+Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Anagram Search, Ctrl+Shift+Z
+turns zen mode on and off, Ctrl+,
 Settings and Ctrl+/ the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
 loads the game in a new tab. The MAGPIEdx menu groups its items under
@@ -196,9 +206,13 @@ however many points it costs. An endgame turn's spread lost is its
 equity lost (whichever way it is graded), and the result it loses its win
 % lost: a win counts 100% and a tie 50%, so a move that turns a win into a
 loss loses 100%, and one that keeps the result none. A pre-endgame turn's solve looks only for wins, so its plays have no
-equity: it adds only win % lost. A sim's move graded optimal (the best or not) that was 10 or more points behind the
+equity: it adds only win % lost. A move graded optimal (the best or not) that was 10 or more points behind the
 best by plain static equity (score and leave, without PAT or dynamic
-leaves) is ! great, and 20 or more !! brilliant. With Size each mistake off,
+leaves; in an endgame, score and going out's bonus) is ! great, and 20 or
+more !! brilliant, whether a sim, a pre-endgame solve or an endgame solve
+graded it. An endgame move earns a mark only if it loses no spread, and a
+pre-endgame move whose solve's best play wins (or loses) all but certainly
+only if it loses no spread its solve found. With Size each mistake off,
 every mistake is just ? a mistake. Settings ▸ History ▸ Grade marks shows
 the marks only for the players Analyze game last analyzed in the game
 (analyzed, at first: those it ran for here, else those its report
@@ -302,7 +316,10 @@ at a turn says beside it whose move it was, the move and its score, the
 win % and the grade, and lights its row up, and a click opens a turn of
 the player's; its Hide and Show hide and show the graph in every report;
 a turn clicked opens to
-the board before it with the play made in amber, what was lost, and the
+the board before it with the play made in amber, under it the tiles the
+player couldn't see then (those not on the board or their rack, as the
+unseen tiles' panel shows them, with how many, how many in the bag, and
+their vowels, consonants and blanks), what was lost, and the
 analysis's best 10 plays (and the one made): their score (0 for an
 exchange or a pass), win % to a hundredth and equity, each
 column left-aligned beside the one before it; the play made and the best
@@ -310,14 +327,15 @@ have their scores and win % right after them. A play
 clicked there shows on the board in green instead (clicked again, the play
 made is back) and opens its plies (the sim's average score and bingo
 percentage at each), with Open at this turn ›, which opens the game there,
-at its analysis (reading it from its file again if its tab was closed, as
-the board is then). By game and One list choose between a row a game and
+at its analysis and that turn's rack (reading it from its file again if
+its tab was closed, as the board is then). By game and One list choose between a row a game and
 every game's turns in one table, with a Game column, so a heading's sort
 orders the turns of all of them; All turns and Mistakes only (which opens
 every game with a mistake) select the turns listed, and Collapse all
 closes every row. Under the table, their biggest mistakes by equity lost,
 worst first (its W% lost heading orders them by win % lost instead, and
-Eq lost back), and under those their brilliancies: the 10 optimal sim plays
+Eq lost back), then every bingo they missed, in that order, with the
+bingo and what it lost, and under those their brilliancies: the 10 optimal plays
 that score and leave alone had furthest behind, by static equity, the
 most first, marked ! or !! where they were 10 or 20 equity behind, the
 rest the plays that came close (a report from before the gap was kept
@@ -331,7 +349,8 @@ pixels at first), centred, and every part of a player's report as wide as
 the rest; a table that needs more to show all it holds widens it, and a
 window narrower than that scrolls sideways. A table's headings stay at the
 top as it scrolls. Copy as text and Copy as CSV copy the
-summary, each saying Copied ✓ a moment once it has (as every copy button
+summary (its text with the biggest mistakes, then the bingos missed),
+each saying Copied ✓ a moment once it has (as every copy button
 does, with no note); Stop stops the run,
 and the game being analyzed with it. Names are as the GCGs write them. One
 analysis runs at a time, so analyzing in another tab meanwhile interrupts
@@ -346,16 +365,19 @@ Summary tab isn't kept when the app closes; its games' tabs are.
 The Engine tab has a tab for each analysis (Moves, Sim, Infer, Threats,
 and Endgame or PEG), each with its own results and its most used settings;
 More opens the Settings window (the Settings button in the top row), which
-has every setting, a section at a time; its Export… saves them all to a
+has every setting, a section at a time, and a search box in its head that
+shows every setting, of every section, whose name or description has the
+words typed (Esc clears it); its Export… saves them all to a
 file, and Import… takes them from one (on another computer, say), keeping
 this computer's own: the definitions fetched, the browser's word maps,
 Build word maps automatically and the window's graphics. A tab runs its analysis when it is
 opened and the position allows it, once a turn: results kept for the turn
 show instead, and Rerun (in Sim) or Run again runs it again. For Sim, PEG
-and Endgame that is a setting (Sim when the Sim tab opens, Solve when the
-PEG tab opens, Solve when the Endgame tab opens, in their sections of
-Settings, all on at first); off, the tab has a Sim or Solve button that
-starts it. An analysis
+Infer and Endgame that is a setting (Sim when the Sim tab opens, Solve when the
+PEG tab opens, Infer when the Infer tab opens, Solve when the Endgame tab opens, in their sections of
+Settings, all on at first); off, the tab shows only a Sim, Infer or Solve button that
+starts it. With the bag empty there is no Sim tab: the endgame solver
+takes its place, and Sim's shortcuts solve the endgame. An analysis
 keeps running when another tab is shown. A sim that infers first keeps its
 inference for the Infer tab, which shows it rather than inferring again,
 and a sim run again at the same turn, with other plies, plays or limits,
@@ -407,7 +429,15 @@ the bag empty, Endgame takes Sim's place and solves the endgame over just
 the plays selected; with 1 to 4 tiles in the bag, PEG beside Sim solves the
 pre-endgame over just them, and with 5 to 7, over just them when each
 leaves 4 or fewer in the bag.
-The Sim tab's plays are the move list's, simmed: its bar's Sim to button
+The Sim tab's plays are the move list's, simmed, in the order of the sim's
+own ranking, blended utility: a weighted mix of a play's win % and its
+spread, the spread passed through a sigmoid (Settings ▸ Simulation ▸
+Blended utility: win % weight, spread weight and spread scale; 1, 0.5 and
+100 points at first, as the command line's -uwin, -uspread and
+-uspreadscale; a spread weight of 0 ranks by win % alone). Settings ▸
+Simulation ▸ Order the plays by orders them by win % or equity instead,
+and Show each play's blended utility (off at first) adds it as a column,
+BU, a percentage with its margin. Its bar's Sim to button
 sims the plays selected on to the iterations a play Settings ▸ Simulation
 ▸ Sim selected plays to says (10,000), taking them in turn; when one of
 them has that many already, the button offers the least multiple of it past
@@ -430,7 +460,7 @@ ply under the play clicked instead, in a grid of a column a ply, each as wide, s
 the plies line up from play to play, with their decimal points in a
 column; several plays' plies can be open at once, and choosing the play
 shown again closes its own. A ply's heading, P1, P2, …, is in the color of
-the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Eq,
+the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Val, PAT, Eq,
 W%, It, P1S, P1B, ...); pointing at one gives its full name, as Ply 1
 average score. A small dot before a play marks the move played. A play
 with bonuses has a green +5 badge beside it, and its score and equity count
@@ -460,12 +490,41 @@ back the last tile, and with none put down moves the start back a square,
 over any tiles already played. The New game
 dialog starts in the first player's name, with the last game's players
 swapped, so the one who went second goes first; the new game comes to the
-front, from a Summary tab too. In a game against MAGPIE (Opponent: MAGPIE),
-MAGPIE searches its moves as Analyze game searches a turn (Settings ▸
-Analysis), or with search settings of its own (Settings ▸ Analysis ▸
-Playing against MAGPIE): a sim with the Simulation settings, inferring
-your rack from your last play, with RLAMC late in the game as it says,
-then the pre-endgame and the endgame solved. Its sim gets its whole time
+front, from a Summary tab too. Zen mode (MAGPIEdx ▸ Zen mode, or Ctrl+Shift+Z) shows only the board, the rack and the
+scores, in one column, with no menus, tabs, analysis or other panels; Leave zen in
+its corner, or Ctrl+Shift+Z again, brings them all back as they were. There
+Enter on the board plays the move put down at once, as Ctrl+Enter does,
+since no Moves list shows. Settings ▸ Appearance ▸ Zen mode has what zen shows:
+the scores, the clocks, the tiles in the bag and the last move lit (on at first),
+and the board's labels and the unseen tiles (off), and Zen in games against
+MAGPIE (off), which starts each game against MAGPIE in zen.
+In a game against MAGPIE (Opponent: MAGPIE),
+MAGPIE's play chooser makes its moves, as MAGPIE's autoplay does: a sim
+with the Simulation settings, inferring your rack from your last play,
+then the pre-endgame solved with 4 tiles or fewer in the bag, and the
+endgame. Untimed, each search takes as long as Analyze game searches a
+turn (Settings ▸ Analysis), or as MAGPIE's own search settings say
+(Settings ▸ Analysis ▸ Playing against MAGPIE). Timed (New game's
+Clocks, or Settings ▸ Analysis ▸ Playing against MAGPIE ▸ Play on clocks,
+off at first) each player has 25 minutes (Start time, half a minute at
+the least), or MAGPIE a time of its own with MAGPIE starts with a
+different time ticked (off at first; MAGPIE's start time starts as yours,
+and after that neither changes the other), and any
+Increment, seconds added after each of their moves, shown under their
+score and running on their turn, and MAGPIE budgets each move's time
+from its own; a player over their time loses 10 points for each minute,
+or part of one, over (or for each second), as a time penalty at the
+game's end, shown on their last turn in the history as a chip (−30 time)
+counted in its score; and 10 minutes over loses the game there (with 0,
+a clock that reaches 0:00 loses). New game sets these, as Settings does.
+A game lost on time ends with a row across the history (Ann lost on
+time, −10:00 on the clock), and its score cards say Winner and Lost on
+time whatever the scores; a finished game's cards keep its clocks as
+they stopped. With Don't mark my phonies (on at first; not under the
+void rule, which refuses phonies) nothing says a play of yours is a
+phony, not the Moves tab either: MAGPIE decides whether to challenge it,
+as its play chooser judges, knowing only the tiles you played, and lets
+it stand when that is worth more to it; off, it challenges every phony. Its sim gets its whole time
 limit after the inference, unless Count the inference in MAGPIE's sim time
 (there, the same setting as Settings ▸ Simulation's) is on: then the limit
 covers the inference too (a steered inference gets at most a quarter of
@@ -518,9 +577,15 @@ Notes panel, under the unseen tiles, keeps a note on
 the move at the cursor (or the last move) in the game's GCG, saved as it is
 typed. A play and its withdrawal or challenge bonus, two lines in the GCG,
 share one note: the play's, or the next line's when the play has none.
-In a game against MAGPIE the panel is a scratch pad instead, for anything
-you want to keep track of; it stays with the game (and its tab) but not
-in its GCG. With no moves, as for a position opened from a CGP, the History tab
+In a game against MAGPIE the panel's Notes are for the game instead, for
+anything you want to keep track of; they stay with the game (and its
+tab) but not in its GCG. Its + adds the play on the board, with its
+score, on a line of its own (tiles played through in parentheses, 7H
+Q(I)), or the rack when no play is on the board. Hide the plays'
+scores in the Moves tab (Settings ▸ Analysis ▸ Playing against MAGPIE,
+off at first) leaves the plays you list there without their scores; the
+bubble on the board has its own setting. Pointing at a
+history move with a note shows the note, not the move's rack. With no moves, as for a position opened from a CGP, the History tab
 says so instead. Settings ▸ History has what the history shows: each play's
 score and the running totals (on at first), the racks under the plays
 (off), Show MAGPIE's racks in games against it (off: in a game against
@@ -541,7 +606,8 @@ played it from, and random tiles for the rest),
 and the pencil (Ctrl+Shift+R) opens the box to type the rack in,
 its letters selected. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
-link, a GCG's link, or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
+link, the URL of any GCG file (in the browser, from a site that lets other
+sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position, and a MAGPIE share link the position or game it shares. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
@@ -682,12 +748,22 @@ running analysis how often a running analysis redraws its plays and status
 window draws with the graphics card, natively on Wayland; Settings ▸
 Session ▸ Compatible graphics draws it in software instead, as through
 XWayland, for a card that shows it wrongly (on from the next start, and
-always with NVIDIA's own driver). The rack's tiles can be dragged into another order,
+always with NVIDIA's own driver). The rack's tiles can be dragged into another order (a tile
+takes the place of the tile whose middle it is dragged past, as a tile
+dragged just left of its neighbour swaps with it),
 or moved with Ctrl+← and Ctrl+→ (⌘ on a Mac). Ctrl+J shuffles them and Ctrl+K sorts them,
 in the order Settings ▸ Appearance ▸ Rack order gives (alphabetical at
 first; or vowels, or consonants, first, each alphabetical), with blanks
 last or first as Blanks on the rack says. A new rack shows in that order;
-one shuffled, sorted or dragged keeps its order until the rack changes. Settings ▸
+one shuffled, sorted or dragged keeps its order until the rack changes.
+Clicking rack tiles picks them, numbered when there are several: each
+square clicked then takes the next, and the ⇄ button that takes Type the
+rack's place while tiles are picked (Ctrl+Shift+X) puts their exchange in
+the Moves list; its tooltip says what the exchange keeps, and with fewer
+than 7 tiles in the bag it is dimmed and says why. The move box takes an
+exchange as ex IUV or -IUV. On a focused rack tile, a letter picks a tile of it, Space
+the tile itself, Backspace lets go of the last picked and Escape of all;
+Ctrl+Shift+X with none picked focuses the rack. Settings ▸
 Appearance sets how empty premium squares look (filled with their bonuses'
 colors at first; filled but plain, as the other squares, and unlabelled
 while the heat map shows; or always plain) and whether they
@@ -713,9 +789,20 @@ the spread there (a tie lights both).
 On desktop, MAGPIEdx ▸ Follow Woogles game… follows a woogles.io game, from its
 link or from the lobby's list (the highest combined rating first), turn by turn. The Live chip at the left of the status bar
 shows it, offers the new turns when you have gone back, and × stops it.
-MAGPIEdx ▸ Annotation mode… (Settings ▸ Annotation) has a switch that turns
+Follow the top game follows the game being played whose players' ratings
+add up to the most, in the lexicon Top game in names (any lexicon at
+first), and with Keep following the top game ticked (off at first) a game
+that ends gives way at once to the top game being played then, and so on,
+"· top game" in the Live chip; a game that can't be followed (one in a
+lexicon not installed, say) is passed over for the next, and with no other
+game being played the lobby is read again every 30 seconds. A game
+followed is shown in a tab of its own, brought to the front from any other
+tab or Summary tab's report: the tab of the game followed before, or an
+empty one, else a new one, so a game of your own, one against MAGPIE or one
+Analyze game is going through keeps its tab.
+MAGPIEdx ▸ Streaming mode… (Settings ▸ Streaming) has a switch that turns
 it on, for streams, once an output folder is named (clearing the folder
-turns it off); an Annotating chip at the left of the status bar says
+turns it off); a Streaming chip at the left of the status bar says
 so, and opens these settings. While it is on, the files below are written in the
 output folder each time the game is saved (where you save it; no other
 GCG is written), as its Publish switches say, any of them on together:
@@ -732,13 +819,13 @@ statistics and a picture of the board (board.png at first; a name ending
 a look of its own, set under Board image. Every few seconds (2 at first)
 the analysis file gets what the engine is working on: the best plays of
 the sim, pre-endgame or endgame running, else of the one shown, in
-columns whose formats Settings ▸ Annotation ▸ Analysis sets for each of
+columns whose formats Settings ▸ Streaming ▸ Analysis sets for each of
 the three: a heading, rank, play, score, win %, equity, iterations, record,
 spread, value and the endgame's line, each written from fields in braces,
 and left out when its format is empty. As often, the results image
 (results.png at first, in the board image's theme) pictures the Engine
 tab shown, Moves, Threats, Sim or Solve: its best plays as a table, as
-many as Settings ▸ Annotation ▸ Results image says (5 at first), with a
+many as Settings ▸ Streaming ▸ Results image says (5 at first), with a
 sim's mean score, or score and bingo %, at each ply under each play if
 asked, and the endgame plays' lines and the pre-endgame's best play's
 draws unless turned off; with nothing to show (or the scores edited) it
@@ -751,7 +838,20 @@ Settings ▸ Game names it, with Change in Lexicons…. A lexicon not yet downlo
 button and size; a downloaded one has four badges: Word map, Rack info,
 Book and Defs. A badge is green when its file is there, a dashed button
 that builds, downloads or imports it when not, amber when out of date,
-and filled as it builds or downloads, with × to stop that. The ⋯ at a
+and filled as it builds or downloads, with × to stop that. The lexica,
+which edition of each list is the newest, their files and their books are
+those of MAGPIE-DATA's latest data release (github.com/jvc56/MAGPIE-DATA
+releases), whose manifest the desktop app reads at startup at most once a
+day and when Lexicons… opens at most once an hour, keeping the last one in
+its data folder (until then it goes by the one it was built with). A new
+edition shows as soon as a release lists it, with its download button. A
+downloaded lexicon whose files a later release changed has an amber
+↻ Update, which downloads only the files that changed, nothing being
+downloaded before you click; a game already open in it uses the new files
+once MAGPIEdx restarts. A changed opening book has ↻ Book, which downloads
+the new one in its place. The web app reads the manifest of the data its
+site serves, so it has a new release's lexica once the site is deployed
+again. The ⋯ at a
 row's end lists the lexicon's files in your data folder with their sizes,
 each with Delete and the space it frees: word map, rack info table,
 opening book, definitions; what came with MAGPIE isn't listed, since it
@@ -827,8 +927,9 @@ engine and its data go there:
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp \
   -e EM_CACHE=/src/.gui-docker-cache/emcache -v $PWD:/src -w /src \
   emscripten/emsdk:6.0.12 make -f Makefile-wasm -j magpie_gui_worker
-# The lexica: gui/public/data/, every one data-manifest.json pins (about
-# 180 MB), from data/ where it matches and otherwise downloaded
+# The lexica: gui/public/data/, every one of MAGPIE-DATA's latest data
+# release (about 180 MB; --release <tag>, or pinned for data-release.txt's),
+# from data/ where it matches and otherwise downloaded
 python3 gui/scripts/package_web_data.py
 # The app
 ./gui/docker/run.sh sh -c 'cd gui && dx build --platform web'
@@ -903,7 +1004,9 @@ release tags, and `.github/workflows/deploy-web.yml` deploys the site by
 hand. Locally:
 
 ```bash
-# The data every package ships: CSW24, NWL23 and the share links' files
+# The data every package ships: CSW24, NWL23 and the share links' files, of
+# the data release data-release.txt names, whose manifest.json
+# gui/data-manifest.json must be (the manifest built into the app)
 python3 gui/scripts/package_desktop.py stage-data /tmp/stage
 # Linux: a .deb from a release build, in the toolchain image (Ubuntu 22.04)
 ./gui/docker/run.sh sh -c 'cd gui && dx build --platform linux --release'

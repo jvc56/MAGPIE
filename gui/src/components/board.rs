@@ -78,6 +78,31 @@ pub(crate) fn last_move_squares(
 #[component]
 pub fn Board() -> Element {
     let state = use_context::<AppState>();
+    // The score of a play put down that no list has (against MAGPIE, the
+    // Moves tab lists only the plays typed in), from the engine, for its
+    // bubble: the play's text and its score.
+    let draft_score = use_resource(move || async move {
+        if !state.settings.read().score_badges || state.draft.read().is_empty() {
+            return None;
+        }
+        let text = state.move_text.read().trim().to_string();
+        if text.is_empty() || state.known_score(&text).is_some() {
+            return None;
+        }
+        let record = state.record.read().clone()?;
+        let at = *state.cursor.read();
+        let rack = state.rack.read().clone();
+        let engine = state.engine()?;
+        let opts = magpie_client::types::GenOpts {
+            rack: (!rack.is_empty()).then_some(rack),
+            count: 1,
+        };
+        let (_, typed) = engine
+            .generate_typed(&record, at, &opts, &text)
+            .await
+            .ok()?;
+        Some((text, typed.ok()?.mv.score))
+    });
     let layout = BoardLayout::standard();
     let position = state.position();
     let cursor = *state.cursor.read();
@@ -198,8 +223,16 @@ pub fn Board() -> Element {
     // badge covers an earlier one's on the same square.
     let badges: Vec<((usize, usize), i32)> = if !draft.is_empty() {
         let tiles: Vec<(usize, usize)> = draft.iter().map(|tile| (tile.row, tile.col)).collect();
+        let text = state.move_text.read().trim().to_string();
+        let scored = draft_score
+            .read()
+            .clone()
+            .flatten()
+            .filter(|(scored, _)| *scored == text)
+            .map(|(_, score)| score);
         state
-            .known_score(&state.move_text.read())
+            .known_score(&text)
+            .or(scored)
             .and_then(|score| badge_square(&tiles, occupied).map(|at| (at, score)))
             .into_iter()
             .collect()
@@ -258,6 +291,12 @@ pub fn Board() -> Element {
             })
             .collect()
     };
+    // Settings ▸ Appearance can leave the bubbles out.
+    let badges = if state.settings.read().score_badges {
+        badges
+    } else {
+        Vec::new()
+    };
     let badge_at = |row: usize, col: usize| {
         badges
             .iter()
@@ -266,6 +305,12 @@ pub fn Board() -> Element {
             .map(|(_, score)| *score)
     };
     let dim = position.as_ref().map_or(layout.dim(), Position::dim);
+    // Zen mode may leave the last move's tiles unlit (Settings ▸
+    // Appearance ▸ Zen mode).
+    let light_last = {
+        let settings = state.settings.read();
+        !settings.zen || settings.zen_last_move
+    };
     let last = position
         .as_ref()
         .map(|after| last_move_squares(previous.as_ref(), after))
@@ -334,7 +379,7 @@ pub fn Board() -> Element {
                 if tile.blank {
                     class.push_str(" blank");
                 }
-                if last.contains(&(row, col)) {
+                if light_last && last.contains(&(row, col)) {
                     class.push_str(" last");
                 }
                 let owner = owners

@@ -96,7 +96,7 @@ pub fn NoteBox() -> Element {
     let Some((index, play)) = state.note_target() else {
         return rsx! {
             div { class: "note-box",
-                span { class: "strong note-label", "Note" }
+                span { class: "strong note-label", "Notes" }
                 p { class: "muted small", "Notes go on moves, and there are none yet." }
             }
         };
@@ -122,12 +122,13 @@ pub fn NoteBox() -> Element {
             .unwrap_or_else(|_| event.description.clone())
     });
     let saved = note_text(record.note(index));
+    let misscore = record.board_score(play);
     let hidden = state.settings.read().hide_spoilers && play >= *state.cursor.read();
     let can_edit = state.session().is_none();
     rsx! {
         div { class: "note-box",
             label { r#for: "move-note", class: "note-label",
-                span { class: "strong", "Note" }
+                span { class: "strong", "Notes" }
                 if hidden {
                     span { class: "muted", " on the move to come" }
                 } else {
@@ -137,6 +138,10 @@ pub fn NoteBox() -> Element {
             if hidden {
                 p { class: "muted small", "Hidden with the upcoming moves." }
             } else {
+                // A play the record scores otherwise than the board.
+                if let Some(board) = misscore {
+                    p { class: "small misscore-note", "Recorded {event.score}; the board scores {board}." }
+                }
                 // Kept while the note is typed, though each save changes
                 // the record: anew for another move or game. A key counts
                 // only on a list's items, so the box is the one item of a
@@ -159,12 +164,60 @@ pub fn NoteBox() -> Element {
 /// but not in its GCG.
 #[component]
 fn ScratchPad() -> Element {
-    let mut scratch = use_context::<AppState>().scratch;
+    let state = use_context::<AppState>();
+    let mut scratch = state.scratch;
+    // The + adds the play on the board, with its score when known: the
+    // one put down, or the one selected in a list. With none, the rack.
+    let typed = state.move_text.read().trim().to_string();
+    let selected = state.selected_choice().map(|choice| choice.mv);
+    let (play, score) = if !typed.is_empty() {
+        (typed.clone(), state.known_score(&typed))
+    } else if let Some(mv) = &selected {
+        (mv.text.clone(), Some(mv.score))
+    } else {
+        (String::new(), None)
+    };
+    // The tiles played through as their letters: 7H Q(I), not 7H Q.
+    let play = match state.position() {
+        Some(position) if !play.is_empty() => display_move_text(&position, &play),
+        _ => play,
+    };
+    let entry = if play.is_empty() {
+        state.rack.read().trim().to_string()
+    } else {
+        match score {
+            Some(score) => format!("{play} {score}"),
+            None => play.clone(),
+        }
+    };
+    let add_title = if play.is_empty() {
+        "Add your rack to the notes"
+    } else {
+        "Add the play on the board to the notes"
+    };
     rsx! {
         div { class: "note-box",
-            label { r#for: "scratch-pad", class: "note-label",
-                span { class: "strong", "Scratch pad" }
-                span { class: "muted", " for this game" }
+            div { class: "note-label scratch-head",
+                label { r#for: "scratch-pad",
+                    span { class: "strong", "Notes" }
+                }
+                button {
+                    r#type: "button",
+                    class: "scratch-add",
+                    title: "{add_title}",
+                    "aria-label": "{add_title}",
+                    disabled: entry.is_empty(),
+                    onclick: move |_| {
+                        let mut text = scratch.peek().clone();
+                        if !text.is_empty() && !text.ends_with('\n') {
+                            text.push('\n');
+                        }
+                        text.push_str(&entry);
+                        text.push('\n');
+                        scratch.set(text);
+                    },
+                    "+"
+                }
             }
             textarea {
                 id: "scratch-pad",

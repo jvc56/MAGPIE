@@ -22,10 +22,15 @@ struct Row {
     has_wordmap: bool,
     wordmap_stale: bool,
     has_rack_info_table: bool,
-    /// Whether it has an opening book to download, and whether it is there.
+    /// Whether it has an opening book to download, whether it is there, and
+    /// whether MAGPIE-DATA has another than the one there.
     book_available: bool,
     book_bytes: u64,
     has_opening_book: bool,
+    book_changed: bool,
+    /// What Update downloads, when MAGPIE-DATA has other files for it than
+    /// the app has.
+    update_bytes: Option<u64>,
     /// Its language, as a heading says it ("English").
     language: String,
     /// Whether it has definitions (definitions.rs).
@@ -110,6 +115,20 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                 }
             } else {
                 div { class: "lexicon-badges",
+                    // An update to its files.
+                    if let Some(bytes) = row.update_bytes {
+                        button {
+                            class: "lexicon-badge stale",
+                            disabled: busy,
+                            title: "Update available: MAGPIE-DATA has newer files for {row.name}. Download the ones that changed ({megabytes(bytes)})",
+                            "aria-label": "Update {row.name}",
+                            onclick: {
+                                let name = name.clone();
+                                move |_| state.update_lexicon(name.clone())
+                            },
+                            "↻ Update"
+                        }
+                    }
                     // The word map.
                     if let Some(build) = wordmap_build {
                         span {
@@ -184,6 +203,17 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                                 onclick: move |_| state.cancel_download(),
                                 "×"
                             }
+                        }
+                    } else if row.has_opening_book && row.book_changed && !web {
+                        button {
+                            class: "lexicon-badge stale",
+                            disabled: busy,
+                            title: "Update available: MAGPIE-DATA has a newer opening book ({megabytes(row.book_bytes)}). Download it in place of this one",
+                            onclick: {
+                                let name = name.clone();
+                                move |_| state.download_book(name.clone())
+                            },
+                            "↻ Book"
                         }
                     } else if row.has_opening_book {
                         span { class: "lexicon-badge ok", title: "Has an opening book", "✓ Book" }
@@ -678,18 +708,30 @@ pub fn LexiconsDialog() -> Element {
             book_available: !web && crate::lexicons::opening_book(name).is_some(),
             book_bytes: crate::lexicons::opening_book(name).map_or(0, |book| book.bytes),
             has_opening_book: known.is_some_and(|known| known.has_opening_book),
+            book_changed: !web && crate::lexicons::book_changed(name),
+            update_bytes: if web || known.is_none() {
+                None
+            } else {
+                let changed = crate::lexicons::changed_files(name);
+                (!changed.is_empty()).then(|| changed.iter().map(|file| file.bytes).sum())
+            },
             language: crate::lexicons::language_name(distribution),
             has_definitions: known.is_some() && crate::definitions::has_definitions(name),
         }
     };
     // Read again after definitions are imported or removed.
     let _ = definitions_revision.read();
+    // And when the app takes a newer data manifest, which it fetches as the
+    // window opens, at most once an hour.
+    let _ = state.manifest_revision.read();
+    use_hook(move || state.check_data_manifest(crate::lexicons::HOUR_MS));
+    let manifest = manifest();
     // And once a download of them ends.
     let _ = state.definitions_download.read();
     let mut rows: Vec<Row> = Vec::new();
     if !web {
-        for lexicon in &manifest().lexica {
-            let bytes = manifest()
+        for lexicon in &manifest.lexica {
+            let bytes = manifest
                 .files_for(&lexicon.name)
                 .iter()
                 .map(|file| file.bytes)
@@ -699,7 +741,7 @@ pub fn LexiconsDialog() -> Element {
     }
     // Lexica the engine has that the manifest doesn't list (all, on the web).
     for lexicon in &ready {
-        if web || manifest().lexicon(&lexicon.name).is_none() {
+        if web || manifest.lexicon(&lexicon.name).is_none() {
             rows.push(row(&lexicon.name, &lexicon.distribution, None));
         }
     }
@@ -752,6 +794,11 @@ pub fn LexiconsDialog() -> Element {
         }
         if web {
             p { class: "muted small", "Each lexicon downloads the first time a game uses it." }
+        }
+        if !web && crate::lexicons::manifest_needs_newer_app() {
+            p { class: "notice",
+                "MAGPIE-DATA has newer data than this version of MAGPIEdx can read. Update MAGPIEdx for the newest lexica; these stay as they are."
+            }
         }
         // Focusable, so the keyboard can scroll it.
         div { class: "lexicon-groups", tabindex: "0", role: "region", "aria-label": "Lexica",

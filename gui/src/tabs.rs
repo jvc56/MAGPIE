@@ -97,6 +97,7 @@ impl AppState {
     /// started has none yet, nor a list to focus), and ← and → the tabs
     /// beside it.
     pub fn open_tab(self, tab: EngineTab) {
+        let tab = self.offered_tab(tab);
         self.show_tab(tab);
         spawn_forever(async move {
             crate::platform::sleep_ms(30).await;
@@ -108,6 +109,7 @@ impl AppState {
 
     /// Shows `tab` and its results.
     pub fn show_tab(mut self, tab: EngineTab) {
+        let tab = self.offered_tab(tab);
         if *self.analysis_tab.peek() == tab {
             return;
         }
@@ -236,6 +238,21 @@ impl AppState {
     /// Whether the PEG (or Endgame) tab is offered: with an empty bag or 1
     /// to 7 tiles in it, which its solvers take, or while it holds results
     /// or a solve runs in it.
+    /// Whether the Sim tab is offered: not in the endgame (the bag empty),
+    /// where the Endgame tab takes its place.
+    pub fn sim_tab_offered(&self) -> bool {
+        self.bag_tiles() != Some(0)
+    }
+
+    /// The tab shown for `tab`: the Endgame tab for Sim in the endgame.
+    pub fn offered_tab(&self, tab: EngineTab) -> EngineTab {
+        if tab == EngineTab::Sim && !self.sim_tab_offered() {
+            EngineTab::Solve
+        } else {
+            tab
+        }
+    }
+
     pub fn solve_tab_offered(&self) -> bool {
         self.bag_tiles()
             .is_some_and(|tiles| tiles <= crate::game_analysis::PEG_MAX_SOLVE_BAG)
@@ -348,7 +365,8 @@ impl AppState {
             EngineTab::Sim => settings.auto_sim,
             EngineTab::Solve if self.bag_tiles() == Some(0) => settings.auto_endgame,
             EngineTab::Solve => settings.auto_peg,
-            EngineTab::Moves | EngineTab::Infer | EngineTab::Threats => true,
+            EngineTab::Infer => settings.auto_infer,
+            EngineTab::Moves | EngineTab::Threats => true,
         }
     }
 

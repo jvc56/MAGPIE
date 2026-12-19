@@ -4,6 +4,7 @@
 //! mistakes and their brilliancies, each a link to its turn in the table.
 
 use crate::components::choices::{ply_owner, ply_title, SortHeader};
+use crate::components::side::{set_letters, unseen_body};
 use crate::components::summary::{player_games, state_text, PlayerGame};
 use crate::folder_run::{FolderRun, RunGameState};
 use crate::game_analysis::Grade;
@@ -11,7 +12,9 @@ use crate::game_tabs::{RunId, TabId, TabKind};
 use crate::report::{ReportMove, ReportTurn};
 use crate::state::{AnalysisKind, AppState};
 use dioxus::prelude::*;
-use magpie_client::types::{typed_placement_squares, BoardLayout, Bonus, GameRecord};
+use magpie_client::types::{
+    split_letters, typed_placement_squares, BoardLayout, Bonus, GameRecord,
+};
 use std::collections::{HashMap, HashSet};
 
 /// How many mistakes the Biggest mistakes list has, at most.
@@ -43,7 +46,7 @@ fn sort_mistakes<T>(mistakes: &mut [T], by: MistakeSort, turn: impl Fn(&T) -> &R
 const LISTED_BRILLIANCIES: usize = 10;
 
 /// How a brilliancy is found, behind the Brilliancies heading's ?.
-const BRILLIANCY_RULE: &str = "A brilliancy is a play the sim found optimal (the best, or within 0.25% win of it) that scoring and leave alone put well behind: 10 or more equity behind the best play by plain static equity (score and leave, without PAT or dynamic leaves) is great (!), 20 or more brilliant (!!).";
+const BRILLIANCY_RULE: &str = "A brilliancy is a play the analysis found optimal (a sim's or pre-endgame solve's best, or within 0.25% win of it; an endgame's best, losing no spread) that scoring and leave alone put well behind: 10 or more equity behind the best play by plain static equity (score and leave, without PAT or dynamic leaves; in an endgame, score and going out's bonus) is great (!), 20 or more brilliant (!!).";
 
 /// How many of a turn's plays its detail lists, best first; the play made
 /// is listed too when it ranks lower.
@@ -238,14 +241,14 @@ fn is_brilliancy(turn: &ReportTurn) -> bool {
     matches!(turn.grade.as_str(), "great" | "brilliant")
 }
 
-/// A turn's brilliancy metric: for a sim's play graded optimal (the best
-/// or not), how far behind the best by score and leave alone it was, in
+/// A turn's brilliancy metric: for a play graded optimal (the best or
+/// not), how far behind the best by score and leave alone it was, in
 /// points. A report from before the metric was kept gives a brilliancy its
 /// grade's least.
 fn brilliancy_gap(turn: &ReportTurn) -> Option<f64> {
     let optimal = matches!(turn.grade.as_str(), "optimal" | "great" | "brilliant");
     match turn.played.gap {
-        Some(gap) if optimal && turn.kind == "sim" => Some(gap),
+        Some(gap) if optimal => Some(gap),
         _ => match turn.grade.as_str() {
             "brilliant" => Some(20.0),
             "great" => Some(10.0),
@@ -482,6 +485,17 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     let by = *mistake_sort.read();
     sort_mistakes(&mut mistakes, by, |mistake| &mistake.2);
     mistakes.truncate(LISTED_MISTAKES);
+    // Every missed bingo, in the Biggest mistakes list's order.
+    let mut missed_bingos: Vec<(usize, String, ReportTurn)> = games
+        .iter()
+        .flat_map(|game| {
+            game.turns
+                .iter()
+                .filter(|turn| turn.is_missed_bingo())
+                .map(move |turn| (game.index, game.name.clone(), turn.clone()))
+        })
+        .collect();
+    sort_mistakes(&mut missed_bingos, by, |missed| &missed.2);
     let mut brilliancies: Vec<(usize, String, ReportTurn, Option<ReportMove>)> = games
         .iter()
         .flat_map(|game| {
@@ -753,6 +767,49 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                     }
                     ol { class: "report-list",
                         for (rank, (index, name, turn)) in mistakes.into_iter().enumerate() {
+                            {
+                                let grade = grade_of(&turn);
+                                let shown = turn.clone();
+                                rsx! {
+                                    li { key: "{index}-{turn.event}",
+                                        button {
+                                            r#type: "button",
+                                            title: "Open this turn in the table",
+                                            onclick: move |_| show_turn(open, mistakes_only, index, &shown),
+                                            span { class: "muted number", "{rank + 1}" }
+                                            GradeMark { grade }
+                                            span { class: "report-list-play",
+                                                PlayText { play: turn.played.clone() }
+                                                span { class: "muted small", if single { "Turn {turn.turn}" } else { "{name}, turn {turn.turn}" } }
+                                            }
+                                            span { class: "report-list-alt",
+                                                PlayText { play: turn.best.clone() }
+                                            }
+                                            span { class: "number", "{turn.wpl:.2}" }
+                                            span { class: "number", "{turn.aeql:.1}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            section { class: "summary-section",
+                h3 { "Missed bingos" }
+                if missed_bingos.is_empty() {
+                    p { class: "muted report-none", "No bingos missed." }
+                } else {
+                    div { class: "report-list-head", "aria-hidden": "true",
+                        span {}
+                        span {}
+                        span { "Played" }
+                        span { "Bingo missed" }
+                        span { class: "number", "W% lost" }
+                        span { class: "number", "Eq lost" }
+                    }
+                    ol { class: "report-list",
+                        for (rank, (index, name, turn)) in missed_bingos.into_iter().enumerate() {
                             {
                                 let grade = grade_of(&turn);
                                 let shown = turn.clone();
@@ -1165,6 +1222,7 @@ fn TurnDetail(
                         } else {
                             MiniBoard { record: record.clone(), event, play: turn.played.shown_text().to_string(), made: true }
                         }
+                        ReportUnseen { record: record.clone(), event, rack: turn.rack.clone() }
                     },
                     None if failed => rsx! {
                         p { class: "muted small report-no-board", "The board isn't available: the game couldn't be read." }
@@ -1375,6 +1433,69 @@ fn MiniBoard(record: GameRecord, event: usize, play: String, made: bool) -> Elem
     }
 }
 
+/// The tiles the mover couldn't see at the turn, under its board: those not
+/// on the board before it or on their rack, as the unseen tiles' panel shows
+/// them (Settings ▸ Appearance's view, font and blanks' place), with how
+/// many there were, how many in the bag, and their vowels, consonants and
+/// blanks.
+#[component]
+fn ReportUnseen(record: GameRecord, event: usize, rack: String) -> Element {
+    let state = use_context::<AppState>();
+    let lexicon = record.lexicon.clone();
+    // The engine keeps each lexicon's tile set once read.
+    let distribution = use_resource(move || {
+        let engine = state.engine.read().clone();
+        let lexicon = lexicon.clone();
+        async move { engine?.distribution(&lexicon).await.ok() }
+    });
+    let Some(Some(distribution)) = distribution.read().clone() else {
+        return rsx! {};
+    };
+    let Ok(position) = record.position(event) else {
+        return rsx! {};
+    };
+    let (blanks_first, view, font_class) = {
+        let settings = state.settings.read();
+        (
+            settings.unseen_blanks_first,
+            settings.unseen_view,
+            format!(
+                "font-{}{}",
+                settings.unseen_font.attribute(),
+                if settings.unseen_bold { " bold" } else { "" }
+            ),
+        )
+    };
+    let letters = set_letters(
+        &distribution,
+        &position,
+        &split_letters(&rack),
+        blanks_first,
+    );
+    let unseen: u32 = letters.iter().map(|(_, left, ..)| left).sum();
+    let blanks: u32 = letters
+        .iter()
+        .filter(|(letter, ..)| letter == "?")
+        .map(|(_, left, ..)| left)
+        .sum();
+    let vowels: u32 = letters
+        .iter()
+        .filter(|(letter, _, _, vowel)| *vowel && letter != "?")
+        .map(|(_, left, ..)| left)
+        .sum();
+    let consonants = unseen - vowels - blanks;
+    let in_bag = unseen.saturating_sub(7);
+    rsx! {
+        div { class: "report-unseen", "aria-label": "Tiles unseen by the player at this turn",
+            p { class: "report-unseen-head muted small",
+                span { class: "strong", "{unseen} unseen" }
+                " · {in_bag} in the bag · {vowels} V · {consonants} C · {blanks} ?"
+            }
+            {unseen_body(&letters, view, &font_class, "")}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1457,7 +1578,7 @@ mod tests {
     }
 
     #[test]
-    fn the_brilliancy_metric_is_the_gap_of_a_sims_optimal_play() {
+    fn the_brilliancy_metric_is_the_gap_of_an_optimal_play() {
         // An optimal play near the mark, though not graded great, is
         // listed, the best or not.
         assert_eq!(
@@ -1468,9 +1589,17 @@ mod tests {
             brilliancy_gap(&turn("sim", "optimal", 1, Some(8.5))),
             Some(8.5)
         );
-        // A mistake, or not a sim: no metric.
+        // A mistake: no metric. A pre-endgame or endgame play has one as a
+        // sim's does.
         assert_eq!(brilliancy_gap(&turn("sim", "small", 3, Some(12.0))), None);
-        assert_eq!(brilliancy_gap(&turn("peg", "optimal", 1, Some(12.0))), None);
+        assert_eq!(
+            brilliancy_gap(&turn("peg", "optimal", 1, Some(12.0))),
+            Some(12.0)
+        );
+        assert_eq!(
+            brilliancy_gap(&turn("endgame", "brilliant", 1, Some(24.0))),
+            Some(24.0)
+        );
         // A report from before the metric was kept: the grade's least.
         assert_eq!(
             brilliancy_gap(&turn("sim", "brilliant", 1, None)),

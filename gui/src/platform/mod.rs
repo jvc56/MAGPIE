@@ -20,7 +20,7 @@ pub mod woogles;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::{
-    downloaded_data_bytes, engine_config, existing_file, file_created_ms, folder_files,
+    downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms, folder_files,
     forget_startup_link, has_text, launch, load_record, load_records, load_text, mobile_device,
     now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store, remove_text,
     save_record, save_text, save_text_file, set_window_title, startup_link, text_bytes,
@@ -28,7 +28,7 @@ pub use desktop::{
 };
 #[cfg(target_arch = "wasm32")]
 pub use web::{
-    downloaded_data_bytes, engine_config, existing_file, file_created_ms, folder_files,
+    downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms, folder_files,
     forget_startup_link, has_text, launch, load_record, load_records, load_text, mobile_device,
     now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store, remove_text,
     save_record, save_text, save_text_file, set_window_title, startup_link, text_bytes,
@@ -147,18 +147,18 @@ pub mod annotate {
         _: &Definitions,
         _: Option<&super::BoardPicture>,
     ) -> Result<Annotated, String> {
-        Err("Annotation mode is for the desktop app.".into())
+        Err("Streaming mode is for the desktop app.".into())
     }
 
     pub fn write_output(_: &AnnotationSettings, _: &str, _: &str) -> Result<(), String> {
-        Err("Annotation mode is for the desktop app.".into())
+        Err("Streaming mode is for the desktop app.".into())
     }
 
     pub fn write_results(
         _: &AnnotationSettings,
         _: Option<&super::ResultsPicture>,
     ) -> Result<(), String> {
-        Err("Annotation mode is for the desktop app.".into())
+        Err("Streaming mode is for the desktop app.".into())
     }
 
     pub async fn pick_path(_: bool, _: &[&str]) -> Option<String> {
@@ -223,7 +223,7 @@ pub mod installer {
 
     pub const QUIT_TO_INSTALL: bool = false;
 
-    pub fn download(_: String, _: String) -> UnboundedReceiver<DownloadEvent> {
+    pub fn download(_: String, _: String, _: Option<String>) -> UnboundedReceiver<DownloadEvent> {
         let (sender, receiver) = unbounded();
         let _ = sender.unbounded_send(DownloadEvent::Failed("The web app updates itself.".into()));
         receiver

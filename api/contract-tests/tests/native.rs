@@ -202,8 +202,9 @@ fn share_links_round_trip() {
     block_on(suite::share_links_round_trip(&engine(), &success_gcg()));
 }
 
-/// Downloads a lexicon's files from the pinned MAGPIE-DATA commit into an
-/// empty data folder, and plays from them. Needs the network, so it runs
+/// Downloads a lexicon's files from the MAGPIE-DATA release the app's
+/// built-in manifest is a copy of into an empty data folder, and plays from
+/// them. Needs the network, so it runs
 /// only when asked: `cargo test -p contract-tests -- --ignored downloads`.
 #[test]
 #[ignore]
@@ -326,6 +327,28 @@ fn serve(body: &'static [u8]) -> String {
         }
     });
     format!("http://127.0.0.1:{port}")
+}
+
+/// Fetches MAGPIE-DATA's data manifest from a local server through the
+/// engine, as the app learns of new editions, and reads it.
+#[test]
+fn fetches_the_data_manifest() {
+    const MANIFEST: &[u8] = include_bytes!("../../../gui/data-manifest.json");
+    let url = format!("{}/manifest.json", serve(MANIFEST));
+    let engine = engine();
+    block_on(engine.fetch_manifest(&url)).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        let status = block_on(engine.manifest_status()).unwrap().unwrap();
+        if status.finished || Instant::now() > deadline {
+            break status;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(status.fetch_error, None, "{status:?}");
+    let manifest =
+        magpie_client::types::DataManifest::from_value(status.manifest.unwrap()).unwrap();
+    assert!(manifest.lexicon("CSW24").is_some_and(|lexicon| lexicon.current));
 }
 
 /// Downloads a gzipped opening book from a local server into the first

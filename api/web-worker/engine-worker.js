@@ -18,6 +18,7 @@
 
 const PROTOCOL_VERSION = 1;
 const POLL_INTERVAL_MS = 100;
+const FETCH_TIMEOUT_MS = 30000;
 const DATA_ROOT = "data";
 // The engine's threads, plus the pool's spare workers for helpers
 // (wasmentry/warm-threads.js).
@@ -108,8 +109,20 @@ function takeString(pointer) {
   }
 }
 
+// Each file is requested with its SHA-256 in the URL, when the manifest
+// gives it, so a copy of an older file in the browser's HTTP cache is never
+// used after the site is redeployed with new data.
+function dataUrl(path) {
+  const url = new URL(path, dataBase);
+  const sha256 = manifest && manifest.sha256 && manifest.sha256[path];
+  if (sha256) {
+    url.searchParams.set("sha256", sha256);
+  }
+  return url;
+}
+
 async function fetchBytes(path) {
-  const response = await fetch(new URL(path, dataBase));
+  const response = await fetch(dataUrl(path));
   if (!response.ok) {
     throw new Error(`Could not download ${path} (HTTP ${response.status}).`);
   }
@@ -340,6 +353,32 @@ async function keepBuiltWordmap(reply) {
   }
 }
 
+// The MAGPIE-DATA release manifest the site's data came from, which the app
+// reads for which editions are current: the site serves its own copy, as
+// it serves the data, whatever URL the request names.
+let manifestFetch = null;
+
+function fetchReleaseManifest() {
+  manifestFetch = {finished: false};
+  const fetching = manifestFetch;
+  fetch(new URL("release-manifest.json", dataBase), {cache: "no-cache"})
+    .then((response) => {
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      return response.json();
+    })
+    .then((released) => {
+      fetching.manifest = released;
+    })
+    .catch((error) => {
+      fetching.fetchError = `Could not read the data manifest: ${error.message}`;
+    })
+    .finally(() => {
+      fetching.finished = true;
+    });
+}
+
 async function lexicaReply(id) {
   const saved = await savedWordmaps();
   return JSON.stringify({
@@ -352,6 +391,62 @@ async function lexicaReply(id) {
       wordmapSupported: wordmapSupported(entry),
     })),
   });
+}
+
+// A game's GCG for the Load box, from where the command line's `load`
+// takes one (get_gcg.c): a cross-tables game's id or link, a woogles.io
+// game's id or link, or any other URL of a GCG file. The engine downloads
+// them on desktop; in a browser it can't, so the worker does, as far as each
+// site lets a page on another site read it.
+async function fetchGcg(source) {
+  const text = source.trim();
+  const crossTables = text.match(/cross-tables\.com\/annotated\.php\?u=(\d+)/);
+  const crossTablesId = crossTables ? crossTables[1] : (/^\d+$/.test(text) ? text : null);
+  if (crossTablesId) {
+    return fetchText(
+        `https://cross-tables.com/annotated/selfgcg/${crossTablesId.slice(0, 3)}/anno${crossTablesId}.gcg`,
+        {}, `cross-tables game ${crossTablesId}`);
+  }
+  const woogles = text.match(/woogles\.io\/game\/([A-Za-z0-9]+)/);
+  const wooglesId = woogles ? woogles[1] : (/^[A-Za-z0-9]+$/.test(text) ? text : null);
+  if (wooglesId) {
+    const reply = await fetchText(
+        "https://woogles.io/api/game_service.GameMetadataService/GetGCG",
+        {method: "POST", headers: {"Content-Type": "application/json"},
+         body: JSON.stringify({game_id: wooglesId})},
+        `woogles.io game ${wooglesId}`);
+    const gcg = JSON.parse(reply).gcg;
+    if (typeof gcg !== "string") {
+      throw new Error(`woogles.io sent no GCG for game ${wooglesId}.`);
+    }
+    return gcg;
+  }
+  if (/^https?:\/\//i.test(text)) {
+    return fetchText(text, {}, text);
+  }
+  throw new Error(
+      "That isn't a cross-tables or woogles.io game's id or link, or a GCG file's URL. " +
+      "In a browser, open a GCG on your computer with MAGPIEdx ▸ Open GCG….");
+}
+
+// A download's text, or an error that says what couldn't be downloaded.
+async function fetchText(url, options, what) {
+  let response;
+  try {
+    // A server that never answers would hold up every later request.
+    response = await fetch(url, {...options, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)});
+  } catch (error) {
+    if (error.name === "TimeoutError") {
+      throw new Error(`Couldn't download ${what}: the site didn't answer.`);
+    }
+    throw new Error(
+        `Couldn't download ${what}: the site may not let a browser page read it. ` +
+        "Download the file and open it with MAGPIEdx ▸ Open GCG…, or use the desktop app.");
+  }
+  if (!response.ok) {
+    throw new Error(`Couldn't download ${what}: the site answered ${response.status}.`);
+  }
+  return response.text();
 }
 
 async function handle(line) {
@@ -371,6 +466,23 @@ async function handle(line) {
       postLine(await lexicaReply(id));
       return;
     }
+    if (request.type === "fetchGcg") {
+      try {
+        postLine(JSON.stringify({id, gcg: await fetchGcg(String(request.source || ""))}));
+      } catch (error) {
+        postLine(JSON.stringify({id, error: error.message}));
+      }
+      return;
+    }
+    if (request.type === "fetchManifest") {
+      fetchReleaseManifest();
+      postLine(JSON.stringify({id, started: true}));
+      return;
+    }
+    if (request.type === "manifestStatus") {
+      postLine(JSON.stringify({id, ...(manifestFetch || {})}));
+      return;
+    }
     if (request.type === "buildWordmap" &&
         (request.table === "rit" || !wordmapSupported(lexiconEntry(request.lexicon) || {}))) {
       postLine(JSON.stringify(
@@ -378,7 +490,10 @@ async function handle(line) {
       return;
     }
     if (typeof request.lexicon === "string" && request.lexicon) {
-      await ensureLexicon(request.lexicon, request.type === "buildWordmap");
+      // A word map build reads the KWG, and solveLine loads the lexicon on
+      // an engine handle of its own, so both need its files present.
+      await ensureLexicon(request.lexicon, request.type === "buildWordmap" ||
+                                               request.type === "solveLine");
       if (request.type !== "buildWordmap") {
         await installWordmap(request.lexicon);
       }
@@ -472,7 +587,8 @@ async function start(handshake) {
     // import.meta.url, not self.location: a worker can be given a blob: address.
     locateFile: (path) => new URL(path, import.meta.url).href,
   });
-  const response = await fetch(new URL("manifest.json", dataBase));
+  // Revalidated, since it names the files of the data deployed now.
+  const response = await fetch(new URL("manifest.json", dataBase), {cache: "no-cache"});
   if (!response.ok) {
     throw new Error(
       `Could not download the data manifest (HTTP ${response.status}).`);

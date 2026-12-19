@@ -43,6 +43,7 @@
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
+#include "../ent/game_timer.h"
 #include "../ent/heat_map.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
@@ -272,6 +273,13 @@ struct Config {
   // without a clock.
   double p1_play_chooser_time_ms;
   double p2_play_chooser_time_ms;
+  // The last choose command's play and its search budget in seconds, and the
+  // last decidechallenge command's verdict.
+  Move chosen_move;
+  bool has_chosen_move;
+  double chosen_move_seconds;
+  bool challenge_move_is_phony;
+  bool challenge_should_challenge;
   double overtime_period_ms;
   double p1_utility_w_winpct;
   double p2_utility_w_winpct;
@@ -343,6 +351,7 @@ struct Config {
   exec_mode_t exec_mode;
   int bingo_bonus;
   int challenge_bonus;
+  gcg_scores_t gcg_scores;
   int num_plays;
   int max_num_display_plays;
   // Each seat's cap on the ranked plays a captured position keeps, set by a
@@ -650,6 +659,10 @@ exec_mode_t config_get_exec_mode(const Config *config) {
 }
 
 int config_get_bingo_bonus(const Config *config) { return config->bingo_bonus; }
+
+gcg_scores_t config_get_gcg_scores(const Config *config) {
+  return config->gcg_scores;
+}
 
 int config_get_num_plays(const Config *config) { return config->num_plays; }
 
@@ -1339,9 +1352,9 @@ static void config_print_data_fetch_progress(void *context,
   thread_control_print_formatted((ThreadControl *)context, "%s\n", message);
 }
 
-// data fetch [<base url>]: downloads the data into the first data path.
-// data fetch book [<name>]: downloads an opening book there, or every one.
-// See src/impl/data_fetch.h.
+// data fetch [<base url>] [-release <tag>]: downloads the data into the first
+// data path. data fetch book [<name>] [-release <tag>]: downloads an opening
+// book there, or every one. See src/impl/data_fetch.h.
 void execute_data(Config *config, ErrorStack *error_stack) {
   const char *subcommand = config_get_parg_value(config, ARG_TOKEN_DATA, 0);
   if (!strings_iequal(subcommand, "fetch")) {
@@ -1362,12 +1375,14 @@ void execute_data(Config *config, ErrorStack *error_stack) {
                              book));
     return;
   }
+  const char *release =
+      config_get_parg_value(config, ARG_TOKEN_DATA_RELEASE, 0);
   char *data_dir = cpath_list_first(config->data_paths);
   if (fetches_books) {
-    data_fetch_book(book, NULL, data_dir, config_print_data_fetch_progress,
+    data_fetch_book(book, release, data_dir, config_print_data_fetch_progress,
                     config->thread_control, error_stack);
   } else {
-    data_fetch(what, data_dir, config_print_data_fetch_progress,
+    data_fetch(what, release, data_dir, config_print_data_fetch_progress,
                config->thread_control, error_stack);
   }
   free(data_dir);
@@ -2797,6 +2812,34 @@ static void help_entry_fill(const Config *config, int token,
           "moves, coordinate and tiles joined by a period (11J.MEH), and pass "
           "as pass. Exchanges are not pre-endgame moves.";
       break;
+    case ARG_TOKEN_CHOOSE:
+      usages[0] = "<seconds>";
+      usages[1] = "<seconds> <used_seconds> <total_seconds>";
+      examples[0] = "15";
+      examples[1] = "0 600 1500";
+      text = "Chooses a play for the player on turn as the play chooser does "
+             "in a game. It uses a sim while the bag is large, the pre-endgame "
+             "solver while it is small and the endgame solver once it is empty, "
+             "each "
+             "with the analysis settings, inferring the opponent's tiles from "
+             "their last play when -sinfer is true. Each search takes the "
+             "given seconds or, given a clock of total_seconds with "
+             "used_seconds used, the time the chooser budgets from it. A stop "
+             "ends the search with its best play so far.";
+      break;
+    case ARG_TOKEN_CHALLENGE_DECIDE:
+      usages[0] = "<move>";
+      usages[1] = "<move> <seconds>";
+      examples[0] = "8D.QIS";
+      examples[1] = "8D.QIS 5";
+      text = "Decides whether the player not on turn challenges the given "
+             "play, as the play chooser would. It never challenges a "
+             "play whose words are all valid, and challenges a phony only when "
+             "the game is worth more to them with it taken off than with it "
+             "kept. The move is in the period format (8D.QIS). They know only "
+             "the play's tiles of the rack on turn. The "
+             "decision takes at most the given seconds (5 by default).";
+      break;
     case ARG_TOKEN_AUTOPLAY:
       usages[0] = "<type1> <num_games>";
       usages[1] = "<type1>,<type2>,... <num_games>";
@@ -3135,6 +3178,18 @@ static void help_entry_fill(const Config *config, int token,
       text =
           "Specifies the number of additional points plays receive when they "
           "are unsuccessfully challenged.";
+      break;
+    case ARG_TOKEN_GCG_SCORES:
+      usages[0] = "<recorded_or_strict>";
+      examples[0] = GCG_SCORES_RECORDED_STRING;
+      examples[1] = GCG_SCORES_STRICT_STRING;
+      text = "Specifies whether a GCG's misscored plays load as recorded or "
+             "are refused. A misscored play's recorded score is not the one "
+             "the board gives it. " GCG_SCORES_RECORDED_STRING
+             " (the default) keeps the recorded score, as the players kept "
+             "it: the totals follow from it, and the game remembers the "
+             "board's score, which analysis judges the play "
+             "by. " GCG_SCORES_STRICT_STRING " refuses the GCG.";
       break;
     case ARG_TOKEN_BOARD_LAYOUT:
       usages[0] = "<board_layout>";
@@ -4089,19 +4144,28 @@ static void help_entry_fill(const Config *config, int token,
       usages[1] = "fetch book [<name>]";
       examples[0] = "fetch";
       examples[1] = "fetch book CSW24";
-      text = "Downloads the data set this version of MAGPIE goes with into the "
-             "first data path. It holds lexica, leaves, layouts, letter "
-             "distributions and win percentages, about 340 MB. Like "
-             "download_data.sh, this checks every part against the SHA-256 "
-             "MAGPIE pins for it. Does "
-             "nothing if that data version is already there. <base_url> "
-             "fetches the same parts from a mirror. 'fetch book' downloads "
-             "the opening book <name> (a lexicon, such as CSW24), or every "
+      examples[2] = "fetch -release data-20260925";
+      text = "Downloads MAGPIE-DATA's latest data release into the first data "
+             "path. It holds lexica, leaves, layouts, letter distributions "
+             "and win percentages, about 345 MB, and new editions of lexica "
+             "arrive in it with no new MAGPIE: run it again to get them. The "
+             "release's manifest gives the download's SHA-256, which it is "
+             "checked against before anything is unpacked. Does nothing if "
+             "that release is already there. -release <tag> fetches that "
+             "release instead of the latest, and <base_url> the release whose "
+             "manifest.json is at that address. 'fetch book' downloads the "
+             "opening book <name> (a lexicon, such as CSW24), or every "
              "opening book without one, into books/ in the first data path, "
              "as download_data.sh --book does: they are too big for the data "
              "set (CSW24's is a 632 MB download and 1.3 GB on disk). Each is "
-             "checked against the SHA-256 MAGPIE pins for it, and a book that "
-             "is already the pinned one is left alone.";
+             "checked against the SHA-256 the manifest gives it, and a book "
+             "that is already that one is left alone.";
+      break;
+    case ARG_TOKEN_DATA_RELEASE:
+      usages[0] = "<tag>";
+      examples[0] = "data-20260925";
+      text = "The MAGPIE-DATA release 'data fetch' downloads, in place of the "
+             "latest.";
       break;
     case ARG_TOKEN_BUILDERS:
       usages[0] = "";
@@ -6130,12 +6194,12 @@ static void config_load_opening_book(Config *config, ErrorStack *error_stack) {
   OpeningBook *book =
       opening_book_create(config->data_paths, name, error_stack);
   if (book == NULL) {
-    if (error_stack_top(error_stack) == ERROR_STATUS_FILEPATH_FILE_NOT_FOUND &&
-        data_fetch_is_known_book(name)) {
+    if (error_stack_top(error_stack) == ERROR_STATUS_FILEPATH_FILE_NOT_FOUND) {
       error_stack_push(
           error_stack, ERROR_STATUS_FILEPATH_FILE_NOT_FOUND,
           get_formatted_string("the %s opening book is not installed; 'data "
-                               "fetch book %s' downloads it",
+                               "fetch book %s' downloads it, if MAGPIE-DATA "
+                               "has one",
                                name, name));
     }
     return;
@@ -6582,13 +6646,16 @@ void config_peg(Config *config, ErrorStack *error_stack) {
 }
 
 void impl_peg(Config *config, ErrorStack *error_stack) {
-  if (search_memory_is_bounded()) {
-    endgame_results_lock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
-    endgame_results_reset(config->endgame_results);
-    endgame_ctx_destroy(config->endgame_ctx);
-    config->endgame_ctx = NULL;
-    endgame_results_unlock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
-  }
+  // PEG makes its own endgame table, as large as the endgame solver's, which
+  // the solver keeps between solves: free the solver's first, so the two
+  // never take memory at once. An analysis of several games otherwise held
+  // both, half the memory, from an endgame turn to the next game's pre-endgame
+  // turn. The next endgame solve makes its table again.
+  endgame_results_lock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
+  endgame_results_reset(config->endgame_results);
+  endgame_ctx_destroy(config->endgame_ctx);
+  config->endgame_ctx = NULL;
+  endgame_results_unlock(config->endgame_results, ENDGAME_RESULT_DISPLAY);
 
   if (!config_has_game_data(config)) {
     error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
@@ -6945,6 +7012,288 @@ void config_fill_autoplay_player_sim_args(const Config *config,
   config_fill_autoplay_args(config, &args, AUTOPLAY_TYPE_DEFAULT, "1", 0, NULL,
                             0);
   *sim_args = player_index == 0 ? args.p1_sim_args : args.p2_sim_args;
+}
+
+// The play chooser strategy of the choose and decidechallenge commands for
+// player_index: the analysis settings' sims (their inference, utility and
+// rollouts), the pre-endgame solve and the endgame solve, on the
+// configuration's threads. Its own plays are searched under the
+// configuration's thread control, so stopping the command ends a search with
+// its best play so far.
+static void config_fill_play_chooser_strategy(const Config *config,
+                                              int player_index,
+                                              GameTimer *game_timer,
+                                              double fixed_seconds,
+                                              double challenge_seconds,
+                                              PlayChooserStrategy *strategy) {
+  const int ld_size = ld_get_size(config->ld);
+  Rack target_played_tiles;
+  Rack nontarget_known_tiles;
+  Rack target_known_tiles;
+  rack_set_dist_size_and_reset(&target_played_tiles, ld_size);
+  rack_set_dist_size_and_reset(&nontarget_known_tiles, ld_size);
+  rack_set_dist_size_and_reset(&target_known_tiles, ld_size);
+  // Only the sims' settings are kept: the chooser fills in the rest of the
+  // inference's arguments, the racks above among them.
+  SimArgs sim_args;
+  config_fill_sim_args(config, /*known_opp_rack=*/NULL, &target_played_tiles,
+                       &nontarget_known_tiles, &target_known_tiles, &sim_args);
+  *strategy = (PlayChooserStrategy){
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
+      .endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME,
+      .fixed_seconds_per_move = fixed_seconds,
+      .game_timer = game_timer,
+      .overtime_period_seconds = config->overtime_period_ms / 1000.0,
+      .enable_challenges = true,
+      .challenge_decision_seconds = challenge_seconds,
+      .win_pcts = config->win_pcts,
+      .num_threads = config->num_threads,
+      .peg_scenario_stride = config->peg_scenario_stride,
+      .utility_w_winpct = config->utility_w_winpct,
+      .utility_w_spread = config->utility_w_spread,
+      .utility_spread_scale = config->utility_spread_scale,
+      .pat_rollout_disabled = players_data_get_pat_rollout_disabled(
+          config->players_data, player_index),
+      .pat_rollout_disabled_classes_mask =
+          players_data_get_pat_rollout_disabled_classes_mask(
+              config->players_data, player_index),
+      .pat_rollout_exact = players_data_get_pat_rollout_exact(
+          config->players_data, player_index),
+      .sim_bag_cycle = sim_args.bag_cycle,
+      .sim_finish_endgame = sim_args.finish_endgame,
+      .sim_lamc_args = sim_args.lamc_args,
+      .sim_rlamc_args = sim_args.rlamc_args,
+      .sim_use_inference = sim_args.use_inference,
+      .sim_inference_args = sim_args.inference_args,
+      .seed = config->seed,
+      .thread_control = config->thread_control,
+  };
+}
+
+// Whether the position allows choosing a play, with the win percentages the
+// chooser's sims need loaded.
+static bool config_check_choose_position(Config *config,
+                                         ErrorStack *error_stack) {
+  if (!config_has_game_data(config)) {
+    error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
+                     string_duplicate("cannot choose a play without lexicon"));
+    return false;
+  }
+  if (game_over(config->game)) {
+    error_stack_push(error_stack, ERROR_STATUS_COMMIT_GAME_OVER,
+                     string_duplicate("the game is over"));
+    return false;
+  }
+  config_load_win_pcts(config, error_stack);
+  return error_stack_is_empty(error_stack);
+}
+
+// The command's value_index'th value as a number of seconds, 0 when it is
+// not given.
+static double config_get_seconds_arg(const Config *config,
+                                     arg_token_t arg_token, int value_index,
+                                     ErrorStack *error_stack) {
+  const char *text = config_get_parg_value(config, arg_token, value_index);
+  if (text == NULL) {
+    return 0.0;
+  }
+  const double seconds = string_to_double(text, error_stack);
+  if (error_stack_is_empty(error_stack) && !(seconds >= 0.0)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONFIG_LOAD_DOUBLE_ARG_OUT_OF_BOUNDS,
+        get_formatted_string("'%s' isn't a number of seconds", text));
+  }
+  return seconds;
+}
+
+// The position before the last play of the player on turn's opponent, for
+// the chooser to infer from, or NULL: when there is none, or it was
+// challenged off and told nothing. The caller destroys it. *move_out is that
+// play.
+static Game *config_game_before_opponent_move(Config *config,
+                                              const Move **move_out,
+                                              ErrorStack *error_stack) {
+  GameHistory *game_history = config->game_history;
+  const int num_played = game_history_get_num_played_events(game_history);
+  const int move_index =
+      game_history_get_most_recent_move_event_index(game_history);
+  if (move_index < 0 || game_event_get_player_index(
+                            game_history_get_event(game_history, move_index)) ==
+                            game_get_player_on_turn_index(config->game)) {
+    return NULL;
+  }
+  for (int event_idx = move_index + 1; event_idx < num_played; event_idx++) {
+    if (game_event_get_type(game_history_get_event(game_history, event_idx)) ==
+        GAME_EVENT_PHONY_TILES_RETURNED) {
+      return NULL;
+    }
+  }
+  Game *game_before_move = game_duplicate(config->game);
+  game_play_n_events(game_history, game_before_move, move_index, false,
+                     error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    game_destroy(game_before_move);
+    return NULL;
+  }
+  *move_out = validated_moves_get_move(
+      game_event_get_vms(game_history_get_event(game_history, move_index)), 0);
+  return game_before_move;
+}
+
+void impl_choose(Config *config, ErrorStack *error_stack) {
+  config->has_chosen_move = false;
+  config->chosen_move_seconds = 0.0;
+  if (!config_check_choose_position(config, error_stack)) {
+    return;
+  }
+  const double fixed_seconds =
+      config_get_seconds_arg(config, ARG_TOKEN_CHOOSE, 0, error_stack);
+  const double used_seconds =
+      config_get_seconds_arg(config, ARG_TOKEN_CHOOSE, 1, error_stack);
+  const double total_seconds =
+      config_get_seconds_arg(config, ARG_TOKEN_CHOOSE, 2, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  const bool timed = config_get_parg_value(config, ARG_TOKEN_CHOOSE, 1) != NULL;
+  if (timed && config_get_parg_value(config, ARG_TOKEN_CHOOSE, 2) == NULL) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONFIG_LOAD_INSUFFICIENT_NUMBER_OF_VALUES,
+        string_duplicate("a clock needs its used and total seconds"));
+    return;
+  }
+  Game *game = config->game;
+  const int player_index = game_get_player_on_turn_index(game);
+  GameTimer game_timer;
+  game_timer_reset(&game_timer, 0.0);
+  if (timed) {
+    game_timer.time_per_player_seconds[player_index] = total_seconds;
+    game_timer.seconds_used[player_index] = used_seconds;
+  }
+  PlayChooserStrategy strategy;
+  config_fill_play_chooser_strategy(config, player_index, &game_timer,
+                                    timed ? 0.0 : fixed_seconds,
+                                    /*challenge_seconds=*/0.0, &strategy);
+  config->chosen_move_seconds =
+      play_chooser_get_seconds_for_move(&strategy, game);
+  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  const Move *previous_move = NULL;
+  Game *game_before_move =
+      config_game_before_opponent_move(config, &previous_move, error_stack);
+  if (game_before_move != NULL) {
+    play_chooser_set_previous_move(play_chooser, game_before_move,
+                                   previous_move);
+  }
+  if (error_stack_is_empty(error_stack)) {
+    play_chooser_choose_move(play_chooser, game, &config->chosen_move,
+                             error_stack);
+    config->has_chosen_move = error_stack_is_empty(error_stack);
+  }
+  if (game_before_move != NULL) {
+    game_destroy(game_before_move);
+  }
+  play_chooser_destroy(play_chooser);
+}
+
+void impl_challenge_decide(Config *config, ErrorStack *error_stack) {
+  config->challenge_move_is_phony = false;
+  config->challenge_should_challenge = false;
+  if (!config_check_choose_position(config, error_stack)) {
+    return;
+  }
+  const double seconds = config_get_seconds_arg(
+      config, ARG_TOKEN_CHALLENGE_DECIDE, 1, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  const Game *game = config->game;
+  const int player_index = game_get_player_on_turn_index(game);
+  char *move_text = snoprune_moves_to_space_format(
+      config_get_parg_value(config, ARG_TOKEN_CHALLENGE_DECIDE, 0));
+  ValidatedMoves *vms =
+      validated_moves_create(game, player_index, move_text,
+                             /*allow_phonies=*/true,
+                             /*allow_playthrough=*/true, error_stack);
+  free(move_text);
+  if (!error_stack_is_empty(error_stack)) {
+    validated_moves_destroy(vms);
+    return;
+  }
+  // The challenger knows only the play's tiles of the rack on turn: the rest
+  // go back to the bag and are drawn again at random, unless the bag is
+  // empty, when the rack is all the unseen tiles and they know it.
+  Game *game_before_move = game_duplicate(game);
+  const Move *move = validated_moves_get_move(vms, 0);
+  if (bag_get_letters(game_get_bag(game_before_move)) > 0 &&
+      move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    const int ld_size = ld_get_size(config->ld);
+    Rack leave;
+    rack_set_dist_size_and_reset(&leave, ld_size);
+    get_leave_for_move(move, game, &leave);
+    Rack played;
+    rack_set_dist_size_and_reset(&played, ld_size);
+    rack_copy(&played, player_get_rack(game_get_player(game, player_index)));
+    rack_subtract_using_floor_zero(&played, &leave);
+    return_rack_to_bag(game_before_move, player_index);
+    if (draw_rack_from_bag(game_before_move, player_index, &played)) {
+      draw_to_full_rack(game_before_move, player_index);
+    }
+  }
+  PlayChooserStrategy strategy;
+  config_fill_play_chooser_strategy(config, 1 - player_index,
+                                    /*game_timer=*/NULL,
+                                    /*fixed_seconds=*/0.0, seconds, &strategy);
+  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  ChallengeDecision decision;
+  play_chooser_decide_challenge(play_chooser, game_before_move, move, &decision,
+                                error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    config->challenge_move_is_phony = decision.move_is_phony;
+    config->challenge_should_challenge = decision.should_challenge;
+  }
+  play_chooser_destroy(play_chooser);
+  game_destroy(game_before_move);
+  validated_moves_destroy(vms);
+}
+
+const Move *config_get_chosen_move(const Config *config) {
+  return config->has_chosen_move ? &config->chosen_move : NULL;
+}
+
+double config_get_chosen_move_seconds(const Config *config) {
+  return config->chosen_move_seconds;
+}
+
+bool config_get_challenge_decision(const Config *config,
+                                   bool *should_challenge) {
+  *should_challenge = config->challenge_should_challenge;
+  return config->challenge_move_is_phony;
+}
+
+// The choose command's result: the play in UCGI form, its score and the
+// seconds it was given.
+static char *config_chosen_move_string(const Config *config) {
+  if (!config->has_chosen_move) {
+    return empty_string();
+  }
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_ucgi_move(sb, &config->chosen_move,
+                               game_get_board(config->game), config->ld);
+  string_builder_add_formatted_string(
+      sb, " %d %.1f\n", equity_to_int(move_get_score(&config->chosen_move)),
+      config->chosen_move_seconds);
+  char *text = string_builder_dump(sb, NULL);
+  string_builder_destroy(sb);
+  return text;
+}
+
+// The decidechallenge command's result: valid, challenge or accept.
+static char *config_challenge_decision_string(const Config *config) {
+  const char *verdict = "valid";
+  if (config->challenge_move_is_phony) {
+    verdict = config->challenge_should_challenge ? "challenge" : "accept";
+  }
+  return get_formatted_string("%s\n", verdict);
 }
 
 void impl_autoplay(Config *config, ErrorStack *error_stack) {
@@ -10963,6 +11312,24 @@ static char *config_updated_ld_name(const Config *config,
   return string_duplicate(ld_get_name(config->ld));
 }
 
+// A lexicon missing from data `data fetch` put there may be a newer edition
+// than that data holds: says how to get the latest.
+static void config_add_lexicon_fetch_hint(const Config *config,
+                                          ErrorStack *error_stack) {
+  if (error_stack_top(error_stack) != ERROR_STATUS_FILEPATH_FILE_NOT_FOUND) {
+    return;
+  }
+  char *data_dir = cpath_list_first(config->data_paths);
+  const bool fetched =
+      data_dir && data_fetch_get_state(data_dir) == DATA_FETCH_STATE_FETCHED;
+  free(data_dir);
+  if (fetched) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_FILEPATH_FILE_NOT_FOUND,
+        string_duplicate("Run `magpie data fetch` to get the latest lexica."));
+  }
+}
+
 static void config_load_lexicon_dependent_data_internal(
     Config *config, const char *new_lexicon_name,
     const char *new_p1_lexicon_name, const char *new_p2_lexicon_name,
@@ -11134,6 +11501,7 @@ static void config_load_lexicon_dependent_data_internal(
                    updated_p2_lexicon_name, false, error_stack);
 
   if (!error_stack_is_empty(error_stack)) {
+    config_add_lexicon_fetch_hint(config, error_stack);
     return;
   }
 
@@ -11823,7 +12191,7 @@ void config_parse_gcg_string_with_parser(Config *config, GCGParser *gcg_parser,
     config->game = NULL;
   }
   config_init_game(config);
-  parse_gcg_events(gcg_parser, config->game, error_stack);
+  parse_gcg_events(gcg_parser, config->game, config->gcg_scores, error_stack);
 }
 
 void config_parse_gcg_string(Config *config, const char *gcg_string,
@@ -16735,6 +17103,24 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  const char *gcg_scores_str =
+      config_get_parg_value(config, ARG_TOKEN_GCG_SCORES, 0);
+  if (gcg_scores_str) {
+    if (has_iprefix(gcg_scores_str, GCG_SCORES_RECORDED_STRING)) {
+      config->gcg_scores = GCG_SCORES_RECORDED;
+    } else if (has_iprefix(gcg_scores_str, GCG_SCORES_STRICT_STRING)) {
+      config->gcg_scores = GCG_SCORES_STRICT;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG,
+          get_formatted_string("unrecognized GCG scores setting '%s': use '%s' "
+                               "or '%s'",
+                               gcg_scores_str, GCG_SCORES_RECORDED_STRING,
+                               GCG_SCORES_STRICT_STRING));
+      return;
+    }
+  }
+
   config_load_int(config, ARG_TOKEN_PLIES, 0, MAX_PLIES, &config->plies,
                   error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -18265,6 +18651,42 @@ char *str_api_peg(Config *config, ErrorStack *error_stack) {
   return impl_show_peg(config, error_stack);
 }
 
+void execute_choose(Config *config, ErrorStack *error_stack) {
+  impl_choose(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  char *result = config_chosen_move_string(config);
+  thread_control_print(config->thread_control, result);
+  free(result);
+}
+
+char *str_api_choose(Config *config, ErrorStack *error_stack) {
+  impl_choose(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return empty_string();
+  }
+  return config_chosen_move_string(config);
+}
+
+void execute_challenge_decide(Config *config, ErrorStack *error_stack) {
+  impl_challenge_decide(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  char *result = config_challenge_decision_string(config);
+  thread_control_print(config->thread_control, result);
+  free(result);
+}
+
+char *str_api_challenge_decide(Config *config, ErrorStack *error_stack) {
+  impl_challenge_decide(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return empty_string();
+  }
+  return config_challenge_decision_string(config);
+}
+
 void execute_autoplay(Config *config, ErrorStack *error_stack) {
   impl_autoplay(config, error_stack);
 }
@@ -19325,6 +19747,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_INFER, "infer", 0, 5, infer, generic, false);
   cmd(ARG_TOKEN_ENDGAME, "endgame", 0, 2, endgame, endgame, false);
   cmd(ARG_TOKEN_PEG, "peg", 0, 2, peg, peg, false);
+  cmd(ARG_TOKEN_CHOOSE, "choose", 1, 3, choose, generic, false);
+  cmd(ARG_TOKEN_CHALLENGE_DECIDE, "decidechallenge", 1, 2, challenge_decide,
+      generic, false);
   cmd(ARG_TOKEN_AUTOPLAY, "autoplay", 2, 2, autoplay, autoplay, false);
   cmd(ARG_TOKEN_CONVERT, "convert", 2, 5, convert, generic, false);
   cmd(ARG_TOKEN_CONTRIBUTE, "contribute", 0, 1, contribute, generic, false);
@@ -19344,8 +19769,10 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_P2_NAME, "p2", 1, 1, set_player_two_name, generic, false);
 
   arg(ARG_TOKEN_DATA_PATH, "path", 1, 1);
+  arg(ARG_TOKEN_DATA_RELEASE, "release", 1, 1);
   arg(ARG_TOKEN_BINGO_BONUS, "bb", 1, 1);
   arg(ARG_TOKEN_CHALLENGE_BONUS, "cb", 1, 1);
+  arg(ARG_TOKEN_GCG_SCORES, "gcgscores", 1, 1);
   arg(ARG_TOKEN_BOARD_LAYOUT, "bdn", 1, 1);
   arg(ARG_TOKEN_GAME_VARIANT, "var", 1, 1);
   arg(ARG_TOKEN_LETTER_DISTRIBUTION, "ld", 1, 1);
@@ -19600,6 +20027,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->exec_mode = EXEC_MODE_ASYNC;
   config->bingo_bonus = DEFAULT_BINGO_BONUS;
   config->challenge_bonus = DEFAULT_CHALLENGE_BONUS;
+  config->gcg_scores = GCG_SCORES_RECORDED;
   config->num_plays = CONFIG_DEFAULT_NUM_PLAYS;
   config->max_num_display_plays = 15;
   config->position_play_caps[0] = 0;
@@ -20101,6 +20529,7 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_VERSION:
     case ARG_TOKEN_BUILDERS:
     case ARG_TOKEN_DATA:
+    case ARG_TOKEN_DATA_RELEASE:
     case ARG_TOKEN_SET:
     case ARG_TOKEN_CGP:
     case ARG_TOKEN_MOVES:
@@ -20119,6 +20548,8 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_PEG_NOPRUNE:
     case ARG_TOKEN_PEG_JSON:
     case ARG_TOKEN_PEG_OUTCOMES:
+    case ARG_TOKEN_CHOOSE:
+    case ARG_TOKEN_CHALLENGE_DECIDE:
     case ARG_TOKEN_AUTOPLAY:
     case ARG_TOKEN_CONTRIBUTE:
     case ARG_TOKEN_CONVERT:
@@ -20177,6 +20608,12 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_CHALLENGE_BONUS:
       config_add_int_setting_to_string_builder(config, sb, arg_token,
                                                config->challenge_bonus);
+      break;
+    case ARG_TOKEN_GCG_SCORES:
+      config_add_string_setting_to_string_builder(
+          config, sb, arg_token,
+          config->gcg_scores == GCG_SCORES_STRICT ? GCG_SCORES_STRICT_STRING
+                                                  : GCG_SCORES_RECORDED_STRING);
       break;
     case ARG_TOKEN_BOARD_LAYOUT:
       config_add_string_setting_to_string_builder(

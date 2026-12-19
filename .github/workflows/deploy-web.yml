@@ -10,7 +10,9 @@ name: Deploy web
 # Needs, from the owner's Cloudflare account (D55): the repository secrets
 # CLOUDFLARE_API_TOKEN (Pages: Edit) and CLOUDFLARE_ACCOUNT_ID, and the Pages
 # project, named by the repository variable CLOUDFLARE_PAGES_PROJECT
-# (magpiedx when unset), with magpiedioxus.birdtest.org as its domain.
+# (magpiedx when unset), with magpie.birdtest.org as its domain. The
+# bundle's _redirects and old-link.html send the first browser version's
+# addresses there (wasmentry/), and its share links, to the app.
 #
 # Run by hand from main: Actions, Deploy web, Run workflow, with a version
 # never used before. A pull request that changes this file runs the build
@@ -30,8 +32,10 @@ on:
 permissions:
   contents: read
 
+# Pull requests' test runs in a group of their own, so that one never holds
+# up or cancels a waiting deploy.
 concurrency:
-  group: deploy-web
+  group: deploy-web-${{ github.event_name }}
   cancel-in-progress: false
 
 env:
@@ -95,22 +99,26 @@ jobs:
       - name: Build the engine worker
         run: make -f Makefile-wasm -j4 magpie_gui_worker
 
-      # The share links' frozen files are only in the data tarball.
+      # download_data.sh also fetches the share links' frozen files (data/xs).
+      # Restored only: the other jobs save this key with converted lexica,
+      # which this one skips.
       - name: Get datafile cache
         id: cache-datafiles
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-38
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
 
       - name: Download data files
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
         run: ./download_data.sh
 
+      # The latest data release's lexica: deploying after a data release
+      # brings its new editions and changed files to the web.
       - name: Package the web data
-        run: python3 gui/scripts/package_web_data.py
+        run: python3 gui/scripts/package_web_data.py --release latest
 
       - name: Build the web app
         run: cd gui && dx build --platform web --release
@@ -119,6 +127,8 @@ jobs:
         run: |
           site=gui/target/dx/magpiedx/release/web/public
           test -f "$site/_headers"
+          test -f "$site/_redirects"
+          test -f "$site/old-link.html"
           test -f "$site/data/xs/english-v1/CSW24.kwg"
           files=$(find "$site" -type f | wc -l)
           echo "$files files, $(du -sh "$site" | cut -f1)"
@@ -165,7 +175,7 @@ jobs:
       contents: write
     environment:
       name: web
-      url: https://magpiedioxus.birdtest.org
+      url: https://magpie.birdtest.org
     steps:
       - uses: actions/download-artifact@v4
         with:

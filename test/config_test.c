@@ -4031,7 +4031,9 @@ void test_config_load_replacing_lexical_data(void) {
   exec_with_path(french_config, "ex", french_path, ERROR_STATUS_SUCCESS);
   config_destroy(french_config);
 
-  Config *config = config_create_or_die("set -s1 score -s2 score -threads 2");
+  // Strict scores, which refuse the NWL20 GCG's misscored play.
+  Config *config = config_create_or_die(
+      "set -s1 score -s2 score -threads 2 -gcgscores strict");
   assert_config_exec_status(config, "load testdata/gcgs/success_standard.gcg",
                             ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "goto end", ERROR_STATUS_SUCCESS);
@@ -4258,11 +4260,13 @@ static void test_config_inference_temperature(void) {
   config_destroy(config);
 }
 
-// `data fetch` takes a base URL, and `data fetch book` a book's name, which
-// must be one data fetch knows: anything else is refused before any download.
+// `data fetch` takes a base URL, `data fetch book` a book's name, and either
+// a release's tag: anything else is refused before any download.
 static void test_config_data_fetch_arguments(void) {
   Config *config = config_create_or_die("set -lex CSW21");
-  assert_config_exec_status(config, "data fetch book CSW99",
+  assert_config_exec_status(config, "data fetch book CSW24 -release ../x",
+                            ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG);
+  assert_config_exec_status(config, "data fetch -release data/20260925",
                             ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG);
   assert_config_exec_status(config, "data fetch http://127.0.0.1:9 extra",
                             ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG);

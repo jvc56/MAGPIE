@@ -2,7 +2,7 @@ use crate::bonus::{BonusBadge, BonusSteps};
 use crate::carry_chart::CarriedPlay;
 use crate::components::peg_outcomes::PegOutcomesView;
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
-use crate::state::{AnalysisKind, AppState, EndgameChoice};
+use crate::state::{AnalysisKind, AppState, EndgameChoice, SimSort};
 use crate::tabs::EngineTab;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
@@ -110,9 +110,70 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // The pre-endgame table's order: the engine's ranking in its tiers, or
     // a column's, and whether it runs high to low.
     let peg_sort = use_signal(|| (PegSort::Rank, false));
+    // The Moves and Sim tables' orders, each its own: by rank at first, or
+    // by a column's values.
+    let moves_sort = use_signal(|| (PlaySort::Rank, false));
+    // The Sim table starts in the order Settings ▸ Simulation names, and
+    // goes back to it when that setting changes.
+    let sim_sort_setting = use_memo(move || state.settings.read().sim_sort);
+    let mut sims_sort = use_signal(|| sim_order(*sim_sort_setting.peek()));
+    use_effect(move || sims_sort.set(sim_order(sim_sort_setting())));
+    let play_sort = if tab == EngineTab::Sim {
+        sims_sort
+    } else {
+        moves_sort
+    };
+    // Against MAGPIE, the plays' ranks and equities are left out: a play
+    // typed in shows only its score and leave.
+    let playing = state.session().is_some();
+    // Two parts of the plays' static equity, the leave's value (with its pool
+    // shift, if any) and the PAT adjustment, from an engine that reports
+    // them: not against MAGPIE, which leaves the equities out, nor in the
+    // endgame, where the engine reports neither.
+    let show_parts = !playing
+        && choices
+            .iter()
+            .any(|choice| choice.mv.leave_value.is_some() || choice.mv.pat.is_some());
+    // Settings ▸ Move generation ▸ Raw equity column: each play's score and
+    // its leave's own value, without pool shift or PAT, where the engine
+    // reports it, as it does the parts.
+    let show_raw = !playing
+        && settings.raw_equity_column
+        && choices.iter().any(|choice| choice.mv.raw_equity.is_some());
+    // A game where MAGPIE decides about the user's phonies marks none.
+    let phonies_unmarked = state
+        .session()
+        .is_some_and(|session| session.hidden_phonies);
     let tiers = if pre_endgame {
         let (column, descending) = *peg_sort.read();
         peg_tiers(&choices, column, descending)
+    } else if matches!(tab, EngineTab::Moves | EngineTab::Sim) && !solved {
+        let (column, descending) = *play_sort.read();
+        let bonus_points = state.challenge_bonus_points();
+        let keys: Vec<PlayKeys> = choices
+            .iter()
+            .map(|choice| {
+                let bonus = (state.bonus_count(&choice.mv.ucgi) * bonus_points) as i32;
+                let score = if state.is_challenged_off(&choice.mv.ucgi) {
+                    0
+                } else {
+                    choice.mv.score + bonus
+                };
+                PlayKeys {
+                    rank: choice.rank,
+                    score,
+                    equity: choice
+                        .sim_equity
+                        .unwrap_or(choice.mv.equity + f64::from(bonus)),
+                    win: choice.win_pct,
+                    utility: choice.utility,
+                    leave_value: choice.mv.leave_value,
+                    pat: choice.mv.pat,
+                    raw_equity: choice.mv.raw_equity.map(|raw| raw + f64::from(bonus)),
+                }
+            })
+            .collect();
+        vec![(None, sort_plays(&keys, column, descending))]
     } else {
         vec![(None, (0..choices.len()).collect())]
     };
@@ -138,10 +199,31 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // Threats list the opponent's plays: their rank, the play and its score.
     let threats_tab = tab == EngineTab::Threats;
     // The columns of the table, for a row opened under another to span.
+    let hide_ranks = playing && plain;
+    // Settings ▸ Analysis ▸ Hide the plays' scores, against MAGPIE.
+    let hide_scores = hide_ranks && state.settings.read().magpie_hide_scores;
+    // Settings ▸ Move generation ▸ Columns shown: of the Moves and Sim
+    // lists' plays; the endgame's and the threats' keep theirs.
+    let shown = if plain {
+        settings.play_columns
+    } else {
+        crate::state::PlayColumns::default()
+    };
+    let show_rank = plain && !playing && shown.rank;
+    let show_value = show_parts && shown.leave_value;
+    let show_pat = show_parts && shown.pat;
+    // The usual columns hidden, beyond those a game against MAGPIE hides.
+    let hidden = usize::from(!shown.rank && !hide_ranks)
+        + usize::from(!shown.score && !hide_scores)
+        + usize::from(!shown.leave)
+        + usize::from(!shown.equity && !hide_ranks)
+        + usize::from(!shown.win);
     let columns = if pre_endgame {
         5 + usize::from(peg_spreads)
     } else {
-        6 + line_cols
+        (6 + line_cols + usize::from(show_value) + usize::from(show_pat) + usize::from(show_raw))
+            .saturating_sub(2 * usize::from(hide_ranks) + usize::from(hide_scores) + hidden)
+            .max(1)
     };
     let picked_count = choices
         .iter()
@@ -181,6 +263,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let sim_shown = sim.running || sim.ended.is_some();
     // A sim's own columns: each play's iterations, and its plies'.
     let show_iterations = plain && simulated && settings.show_iterations;
+    // A BU column: the blended utility the sim ranks by, when it has one.
+    let show_utility = plain
+        && settings.show_utility
+        && !playing
+        && choices.iter().any(|choice| choice.utility.is_some());
     let num_plies = if plain && simulated {
         choices
             .iter()
@@ -214,7 +301,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         num_plies.min(settings.show_plies as usize)
     };
-    let ply_span = columns + usize::from(show_iterations) + 2 * ply_count;
+    let ply_span =
+        columns + usize::from(show_iterations) + usize::from(show_utility) + 2 * ply_count;
     // The sim's own plies, which the settings may have changed since.
     let sim_plies = match if num_plies > 0 {
         num_plies as u32
@@ -542,7 +630,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 }
                                 th { class: "wtl-col", title: "Draw orders won, tied, and lost", "W–T–L" }
                             } else {
-                            if plain || threats_tab {
+                            if show_rank {
+                                SortHeader { label: "#", column: PlaySort::Rank, sort: play_sort, class: "num col-rank", title: "Rank", no_arrow: *play_sort.read() == (PlaySort::Rank, false) }
+                            } else if threats_tab {
                                 th { class: "num col-rank", title: "Rank", "#" }
                             } else if solved {
                                 th { class: "col-status", "aria-label": "Solved", title: "Whether each line is solved" }
@@ -561,13 +651,31 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                             } else {
                                 // Short headings, to leave the columns room;
                                 // the full names show on hover.
-                                th { class: "num col-score", title: "Score", "Sc" }
-                                th { class: "num col-leave", title: "Leave", "Lv" }
-                                th { class: "num col-equity", title: "Equity", "Eq" }
-                                if simulated {
-                                    th { class: "num col-win", title: "Win percentage", "W%" }
-                                } else {
+                                if !hide_scores && shown.score {
+                                    SortHeader { label: "Sc", column: PlaySort::Score, sort: play_sort, class: "num col-score", title: "Score", high_first: true }
+                                }
+                                if shown.leave {
+                                    th { class: "num col-leave", title: "Leave", "Lv" }
+                                }
+                                if show_value {
+                                    SortHeader { label: "Val", column: PlaySort::LeaveValue, sort: play_sort, class: "num col-part", title: "Leave value: what the tiles kept are worth, with its pool shift, if any", high_first: true }
+                                }
+                                if show_pat {
+                                    SortHeader { label: "PAT", column: PlaySort::Pat, sort: play_sort, class: "num col-part", title: "PAT: the positional adjustment for what the play opens or blocks on the board", high_first: true }
+                                }
+                                if show_raw {
+                                    SortHeader { label: "Raw", column: PlaySort::RawEquity, sort: play_sort, class: "num col-part", title: "Raw equity: the score and the leave's own value, without pool shift or PAT", high_first: true }
+                                }
+                                if !playing && shown.equity {
+                                    SortHeader { label: "Eq", column: PlaySort::Equity, sort: play_sort, class: "num col-equity", title: "Equity", high_first: true }
+                                }
+                                if simulated && shown.win {
+                                    SortHeader { label: "W%", column: PlaySort::Win, sort: play_sort, class: "num col-win", title: "Win percentage", high_first: true }
+                                } else if !playing && shown.win {
                                     th { class: "num col-win" }
+                                }
+                                if show_utility {
+                                    SortHeader { label: "BU", column: PlaySort::Utility, sort: play_sort, class: "num col-utility", title: "Blended utility: win % blended with spread, which the sim ranks the plays by", high_first: true }
                                 }
                                 if show_iterations {
                                     th { class: "num col-iters", title: "Iterations: how many rollouts each play got", "It" }
@@ -654,9 +762,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 // of its own; elsewhere a played move shown below the
                                 // ranking carries its rank.
                                 let row_order = order.clone();
+                                let range_order = order.clone();
+                                let drag_order = order.clone();
                                 let rank_cell = choice.rank.map_or("—".to_string(), |rank| rank.to_string());
                                 let rank = match choice.rank {
-                                    _ if plain || peg_row || threats_tab => None,
+                                    _ if plain || peg_row || threats_tab || playing => None,
                                     Some(rank) if rank != index + 1 => Some(format!("#{rank}")),
                                     None => Some("—".to_string()),
                                     _ => None,
@@ -679,7 +789,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 state.pick_toggle(index);
                                             } else if pick_tab && modifiers.shift() {
                                                 event.prevent_default();
-                                                state.pick_range(anchor.unwrap_or(index), index);
+                                                state.pick_range(&range_order, anchor.unwrap_or(index), index);
                                             } else if can_open && expanded.read().contains(&open_ucgi) {
                                                 // An open play closes with one click, and is
                                                 // unpicked if picked, the other plays left as
@@ -708,7 +818,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         onmouseenter: move |event| {
                                             let Some(start) = *drag.read() else { return };
                                             if event.held_buttons().contains(MouseButton::Primary) {
-                                                state.pick_range(start, index);
+                                                state.pick_range(&drag_order, start, index);
                                             } else {
                                                 drag.set(None);
                                             }
@@ -797,7 +907,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         // The rank, or an endgame line's state, and
                                         // between it and the play a dot for the
                                         // move played.
-                                        if plain || peg_row || threats_tab {
+                                        if show_rank || peg_row || threats_tab {
                                             td { class: "num muted rank-cell lead-cell",
                                                 "{rank_cell}"
                                                 if played {
@@ -832,12 +942,13 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 if let Some(rank) = rank {
                                                     span { class: "rank muted small", "{rank}" }
                                                 }
-                                                if played && !(plain || peg_row || threats_tab || solved) {
+                                                // With no rank column, the dot is the play's.
+                                                if played && !((plain && (playing || show_rank)) || peg_row || threats_tab || solved) {
                                                     span { class: "played-dot", title: "The move played", "aria-label": "Played" }
                                                 }
                                                 span { class: "play-text",
                                                     "{choice.mv.text}"
-                                                    if state.is_phony(&choice.mv.ucgi) {
+                                                    if !phonies_unmarked && state.is_phony(&choice.mv.ucgi) {
                                                         span { class: "phony-mark", title: "This play forms a word not in {lexicon}", "*" }
                                                     }
                                                     if challenged_off {
@@ -853,7 +964,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                             }
                                         }
-                                        td { class: "num", "{score}" }
+                                        if !hide_scores && shown.score {
+                                            td { class: "num", "{score}" }
+                                        }
                                         if let Some(peg) = &choice.peg {
                                             td { class: "num strong",
                                                 title: if peg.cut { "Cut short: this value is the maximum this play could win" } else { "" },
@@ -912,19 +1025,48 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                             }
                                         } else if !threats_tab {
-                                            td { class: "num mono",
-                                                if challenged_off { "{state.rack}" } else { "{choice.mv.leave}" }
-                                            }
-                                            td { class: "num", title: if choice.sim_equity.is_some() { margin_title("Sim equity") } else { String::new() },
-                                                "{valuation:.1}"
-                                                if choice.sim_equity.is_some() {
-                                                    small { class: "margin", "{margin(choice.equity_error)}" }
+                                            if shown.leave {
+                                                td { class: "num mono",
+                                                    if challenged_off { "{state.rack}" } else { "{choice.mv.leave}" }
                                                 }
                                             }
-                                            td { class: "num strong", title: if choice.win_pct.is_some() { margin_title("Win %") } else { String::new() },
-                                                if let Some(win) = choice.win_pct { "{win:.2}%" }
-                                                if choice.win_pct.is_some() {
-                                                    small { class: "margin", "{margin(choice.win_error)}" }
+                                            if show_value {
+                                                td { class: "num col-part",
+                                                    if let Some(value) = choice.mv.leave_value { "{value:+.1}" }
+                                                }
+                                            }
+                                            if show_pat {
+                                                td { class: "num col-part",
+                                                    if let Some(pat) = choice.mv.pat { "{pat:+.1}" }
+                                                }
+                                            }
+                                            if show_raw {
+                                                td { class: "num col-part",
+                                                    if let Some(raw) = choice.mv.raw_equity { "{raw + f64::from(bonus):.1}" }
+                                                }
+                                            }
+                                            if !playing && shown.equity {
+                                                td { class: "num", title: if choice.sim_equity.is_some() { margin_title("Sim equity") } else { String::new() },
+                                                    "{valuation:.1}"
+                                                    if choice.sim_equity.is_some() {
+                                                        small { class: "margin", "{margin(choice.equity_error)}" }
+                                                    }
+                                                }
+                                            }
+                                            if (!playing || choice.win_pct.is_some()) && shown.win {
+                                                td { class: "num strong", title: if choice.win_pct.is_some() { margin_title("Win %") } else { String::new() },
+                                                    if let Some(win) = choice.win_pct { "{win:.2}%" }
+                                                    if choice.win_pct.is_some() {
+                                                        small { class: "margin", "{margin(choice.win_error)}" }
+                                                    }
+                                                }
+                                            }
+                                            if show_utility {
+                                                td { class: "num", title: margin_title("Blended utility"),
+                                                    if let Some(utility) = choice.utility { "{utility:.2}" }
+                                                    if choice.utility.is_some() {
+                                                        small { class: "margin", "{margin(choice.utility_error)}" }
+                                                    }
                                                 }
                                             }
                                             if show_iterations {
@@ -1160,6 +1302,81 @@ pub(crate) fn SortHeader<T: Copy + PartialEq + 'static>(
 fn has_modifier(event: &KeyboardEvent) -> bool {
     let modifiers = event.modifiers();
     modifiers.ctrl() || modifiers.meta() || modifiers.alt() || modifiers.shift()
+}
+
+/// A column the Moves and Sim tables sort their plays by: rank (the
+/// engine's order) at first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PlaySort {
+    Rank,
+    Score,
+    Equity,
+    Win,
+    Utility,
+    LeaveValue,
+    Pat,
+    RawEquity,
+}
+
+/// The Sim table's order for Settings ▸ Simulation's Order the plays by:
+/// the sim's own ranking (by its blended utility), or win % or equity,
+/// high to low.
+fn sim_order(sort: SimSort) -> (PlaySort, bool) {
+    match sort {
+        SimSort::Utility => (PlaySort::Rank, false),
+        SimSort::Win => (PlaySort::Win, true),
+        SimSort::Equity => (PlaySort::Equity, true),
+    }
+}
+
+/// What a play sorts by: its rank, its score and equity as shown (with
+/// any challenge bonus), its win % and its blended utility, the two parts
+/// of its static equity the engine reports apart, and its raw equity (with
+/// any challenge bonus).
+struct PlayKeys {
+    rank: Option<usize>,
+    score: i32,
+    equity: f64,
+    win: Option<f64>,
+    utility: Option<f64>,
+    leave_value: Option<f64>,
+    pat: Option<f64>,
+    raw_equity: Option<f64>,
+}
+
+/// The plays' indices in the order `column` puts them, high to low when
+/// `descending`; plays with no value for it (no rank, no win %) last, and
+/// ties in the engine's order.
+fn sort_plays(keys: &[PlayKeys], column: PlaySort, descending: bool) -> Vec<usize> {
+    let value = |keys: &PlayKeys| -> Option<f64> {
+        match column {
+            PlaySort::Rank => keys.rank.map(|rank| rank as f64),
+            PlaySort::Score => Some(f64::from(keys.score)),
+            PlaySort::Equity => Some(keys.equity),
+            PlaySort::Win => keys.win,
+            PlaySort::Utility => keys.utility,
+            PlaySort::LeaveValue => keys.leave_value,
+            PlaySort::Pat => keys.pat,
+            PlaySort::RawEquity => keys.raw_equity,
+        }
+    };
+    let mut order: Vec<usize> = (0..keys.len()).collect();
+    order.sort_by(
+        |&first, &second| match (value(&keys[first]), value(&keys[second])) {
+            (Some(left), Some(right)) => {
+                let ordering = left.total_cmp(&right);
+                if descending {
+                    ordering.reverse()
+                } else {
+                    ordering
+                }
+            }
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        },
+    );
+    order
 }
 
 /// Picks the play at `index` alone and puts the keyboard on its row, as
@@ -2136,6 +2353,79 @@ fn InferenceView(inference: Inference) -> Element {
 mod tests {
 
     #[test]
+    fn plays_sort_by_a_column_with_the_unvalued_last() {
+        use super::{sort_plays, PlayKeys, PlaySort};
+        let keys = vec![
+            PlayKeys {
+                rank: Some(1),
+                score: 20,
+                equity: 30.0,
+                win: Some(55.0),
+                utility: Some(52.0),
+                leave_value: None,
+                pat: None,
+                raw_equity: None,
+            },
+            PlayKeys {
+                rank: Some(2),
+                score: 40,
+                equity: 25.0,
+                win: None,
+                utility: None,
+                leave_value: None,
+                pat: None,
+                raw_equity: None,
+            },
+            PlayKeys {
+                rank: None,
+                score: 30,
+                equity: 10.0,
+                win: Some(60.0),
+                utility: Some(57.0),
+                leave_value: None,
+                pat: None,
+                raw_equity: None,
+            },
+        ];
+        assert_eq!(sort_plays(&keys, PlaySort::Utility, true), [2, 0, 1]);
+        assert_eq!(sort_plays(&keys, PlaySort::Rank, false), [0, 1, 2]);
+        assert_eq!(sort_plays(&keys, PlaySort::Rank, true), [1, 0, 2]);
+        assert_eq!(sort_plays(&keys, PlaySort::Score, true), [1, 2, 0]);
+        assert_eq!(sort_plays(&keys, PlaySort::Score, false), [0, 2, 1]);
+        assert_eq!(sort_plays(&keys, PlaySort::Equity, true), [0, 1, 2]);
+        assert_eq!(sort_plays(&keys, PlaySort::Win, true), [2, 0, 1]);
+    }
+
+    #[test]
+    fn plays_sort_by_leave_value_and_pat_with_the_unvalued_last() {
+        use super::{sort_plays, PlayKeys, PlaySort};
+        let play = |leave_value: Option<f64>, pat: Option<f64>| PlayKeys {
+            rank: None,
+            score: 0,
+            equity: 0.0,
+            win: None,
+            utility: None,
+            leave_value,
+            pat,
+            raw_equity: leave_value.map(|value| value + 20.0),
+        };
+        // A play typed in that the engine valued without its parts (the
+        // last) goes after the others, either way.
+        let keys = vec![
+            play(Some(-0.1), Some(-3.6)),
+            play(Some(12.4), Some(0.0)),
+            play(Some(-6.8), Some(-1.2)),
+            play(None, None),
+        ];
+        assert_eq!(sort_plays(&keys, PlaySort::LeaveValue, true), [1, 0, 2, 3]);
+        assert_eq!(sort_plays(&keys, PlaySort::LeaveValue, false), [2, 0, 1, 3]);
+        assert_eq!(sort_plays(&keys, PlaySort::Pat, true), [1, 2, 0, 3]);
+        assert_eq!(sort_plays(&keys, PlaySort::Pat, false), [0, 2, 1, 3]);
+        assert_eq!(sort_plays(&keys, PlaySort::RawEquity, true), [1, 0, 2, 3]);
+        assert_eq!(sort_plays(&keys, PlaySort::RawEquity, false), [2, 0, 1, 3]);
+    }
+
+    #[test]
     fn rack_counts_carry_thousands_separators() {
         assert_eq!(thousands(0), "0");
         assert_eq!(thousands(950), "950");
@@ -2245,6 +2535,9 @@ mod tests {
                 score,
                 equity: 0.0,
                 leave: String::new(),
+                leave_value: None,
+                pat: None,
+                raw_equity: None,
                 row: None,
                 col: None,
                 dir: None,

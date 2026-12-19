@@ -94,8 +94,9 @@ pub struct ReportMove {
     /// An endgame turn's final spread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spread: Option<i32>,
-    /// A sim's play: how far behind the best play by plain static equity
-    /// (score and leave alone) it was, in points: the brilliancy metric.
+    /// How far behind the best play by plain static equity (score and leave
+    /// alone) it was, in points: the brilliancy metric. The play made has it
+    /// only where its grade could mark it (`grade_turn`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gap: Option<f64>,
     /// A sim's play: each ply of its rollouts, from the reply on.
@@ -509,7 +510,10 @@ impl AppState {
                 ..report_move(choice)
             })
             .collect();
-        let mut played_move = report_move(mine);
+        let mut played_move = ReportMove {
+            gap: grade.plain_gap,
+            ..report_move(mine)
+        };
         if phony {
             played_move.phony = true;
             played_move.score = 0;

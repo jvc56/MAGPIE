@@ -1,37 +1,178 @@
 //! The Lexicons view's work (D45, D53): which lexica there are, downloading
-//! one on desktop, and removing what was downloaded.
+//! and updating one on desktop, and removing what was downloaded.
+//!
+//! The lexica, their files and their books are a MAGPIE-DATA release's
+//! manifest's. The app reads the latest release's (at startup at most once a
+//! day, and when the Lexicons window opens at most once an hour) and keeps it
+//! in the user data folder, so a new edition shows with no new MAGPIEdx; the
+//! manifest built into the app is the one used until then.
 
 use crate::state::{AppState, Dialog};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use magpie_client::types::{BookDownload, DataManifest, DownloadStatus, WordmapStatus};
+use magpie_client::types::{
+    BookDownload, DataFile, DataManifest, DownloadStatus, ManifestBook, ManifestError,
+    WordmapStatus, LATEST_DATA_MANIFEST_URL,
+};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-/// The files each lexicon downloads, pinned to one MAGPIE-DATA commit.
-pub fn manifest() -> &'static DataManifest {
+/// The manifest built into the app: a copy of the release
+/// `data-release.txt` names, whose data the desktop packages bundle.
+pub fn built_in_manifest() -> &'static DataManifest {
     static MANIFEST: OnceLock<DataManifest> = OnceLock::new();
     MANIFEST.get_or_init(|| {
-        serde_json::from_str(include_str!("../data-manifest.json"))
-            .expect("data-manifest.json is the manifest make_data_manifest.py writes")
+        DataManifest::parse(include_str!("../data-manifest.json"))
+            .expect("data-manifest.json is a release's manifest.json")
     })
 }
 
-/// The current edition of each language's list, in the order lists show
-/// them (D53); every other lexicon is under "Older lexica".
-pub const CURRENT_LEXICA: [&str; 8] = [
-    "CSW24", "NWL23", "WOW24", "FRA20", "DISC2", "RD29", "DSW25", "OSPS49",
-];
+/// Where the app keeps the last manifest it fetched, and when it fetched it
+/// (milliseconds since the epoch).
+const MANIFEST_FILE: &str = "manifest.json";
+const MANIFEST_FETCHED_FILE: &str = "manifest-fetched";
+const DAY_MS: f64 = 24.0 * 3_600_000.0;
+pub(crate) const HOUR_MS: f64 = 3_600_000.0;
+/// How long a fetch is followed: the engine gives up on one that makes no
+/// progress for 20 seconds.
+const MANIFEST_POLL_MS: u64 = 500;
+const MANIFEST_POLLS: u32 = 90;
 
-/// `names` as lists show them (D53): the current editions in their order,
-/// then the older ones by name.
+/// The fetched manifest, once one is read; and whether the latest is of a
+/// format this app can't read.
+static FETCHED_MANIFEST: RwLock<Option<Arc<DataManifest>>> = RwLock::new(None);
+static NEEDS_NEWER_APP: AtomicBool = AtomicBool::new(false);
+/// When this run last tried to fetch it.
+static LAST_ATTEMPT_MS: Mutex<f64> = Mutex::new(0.0);
+
+/// Of two releases, whether `tag` is the later: data-YYYYMMDD, then -2 and
+/// on for a later one that day.
+fn is_later_release(tag: &str, than: &str) -> bool {
+    let key = |tag: &str| {
+        let mut parts = tag.trim_start_matches("data-").splitn(2, '-');
+        let date = parts.next().unwrap_or_default().to_string();
+        let number = parts
+            .next()
+            .and_then(|number| number.parse::<u32>().ok())
+            .unwrap_or(1);
+        (date, number)
+    };
+    key(tag) > key(than)
+}
+
+/// The manifest the app goes by: the one it last fetched, unless the one
+/// built into it is of a later release.
+pub fn manifest() -> Arc<DataManifest> {
+    static LOADED: OnceLock<()> = OnceLock::new();
+    LOADED.get_or_init(|| {
+        if let Some(saved) = crate::platform::load_text(MANIFEST_FILE)
+            .and_then(|text| DataManifest::parse(&text).ok())
+        {
+            keep_manifest(saved);
+        }
+    });
+    let fetched = FETCHED_MANIFEST
+        .read()
+        .ok()
+        .and_then(|fetched| fetched.clone());
+    newer_manifest(fetched, built_in_manifest())
+}
+
+/// The fetched manifest, unless the built-in one is of a later release (an
+/// app updated since, offline).
+fn newer_manifest(
+    fetched: Option<Arc<DataManifest>>,
+    built_in: &DataManifest,
+) -> Arc<DataManifest> {
+    match fetched {
+        Some(fetched) if !is_later_release(&built_in.tag, &fetched.tag) => fetched,
+        _ => Arc::new(built_in.clone()),
+    }
+}
+
+/// What to do with a manifest the engine fetched.
+#[derive(Debug, PartialEq)]
+enum Fetched {
+    /// Go by it.
+    Use(DataManifest),
+    /// Keep the one the app has, and say a newer app reads the latest.
+    NeedsNewerApp,
+    /// Keep the one the app has.
+    Ignore,
+}
+
+fn classify_fetched(value: serde_json::Value) -> Fetched {
+    match DataManifest::from_value(value) {
+        Ok(manifest) => Fetched::Use(manifest),
+        Err(ManifestError::NewerFormat(_)) => Fetched::NeedsNewerApp,
+        Err(ManifestError::Unreadable(_)) => Fetched::Ignore,
+    }
+}
+
+fn keep_manifest(manifest: DataManifest) {
+    if let Ok(mut fetched) = FETCHED_MANIFEST.write() {
+        *fetched = Some(Arc::new(manifest));
+    }
+}
+
+/// Whether MAGPIE-DATA's latest data is of a format this app can't read.
+pub fn manifest_needs_newer_app() -> bool {
+    NEEDS_NEWER_APP.load(Ordering::Relaxed)
+}
+
+/// Reads a manifest the engine fetched: one this app reads replaces the
+/// one it had (and is kept for the next run); one of a newer format says a
+/// newer app is needed; anything else is ignored. Returns whether the app's
+/// manifest changed or the note did.
+fn take_fetched_manifest(value: serde_json::Value) -> bool {
+    let text = value.to_string();
+    match classify_fetched(value) {
+        Fetched::Use(fetched) => {
+            crate::platform::save_text(MANIFEST_FILE, &text);
+            keep_manifest(fetched);
+            NEEDS_NEWER_APP.store(false, Ordering::Relaxed);
+            true
+        }
+        Fetched::NeedsNewerApp => {
+            NEEDS_NEWER_APP.store(true, Ordering::Relaxed);
+            true
+        }
+        Fetched::Ignore => false,
+    }
+}
+
+/// Whether `name` is its list's current edition, listed before the older
+/// ones (D53).
+pub fn is_current(name: &str) -> bool {
+    manifest()
+        .lexicon(name)
+        .is_some_and(|lexicon| lexicon.current)
+}
+
+/// `names` as lists show them (D53): the current editions in the
+/// manifest's order, then the older ones by name. A lexicon the manifest
+/// doesn't list (imported, or dropped from a newer release) is an older one.
 pub fn current_and_older<'a>(
     names: impl IntoIterator<Item = &'a str>,
 ) -> (Vec<&'a str>, Vec<&'a str>) {
-    let (mut current, mut older): (Vec<&str>, Vec<&str>) = names
-        .into_iter()
-        .partition(|name| CURRENT_LEXICA.contains(name));
-    current.sort_by_key(|name| CURRENT_LEXICA.iter().position(|known| known == name));
+    current_and_older_in(&manifest(), names)
+}
+
+fn current_and_older_in<'a>(
+    manifest: &DataManifest,
+    names: impl IntoIterator<Item = &'a str>,
+) -> (Vec<&'a str>, Vec<&'a str>) {
+    let position = |name: &str| {
+        manifest
+            .lexica
+            .iter()
+            .position(|lexicon| lexicon.name == name && lexicon.current)
+    };
+    let (mut current, mut older): (Vec<&str>, Vec<&str>) =
+        names.into_iter().partition(|name| position(name).is_some());
+    current.sort_by_key(|name| position(name));
     older.sort();
     (current, older)
 }
@@ -82,29 +223,120 @@ pub struct Download {
     pub status: DownloadStatus,
 }
 
-/// An opening book (D20): a gzipped `.obk` attached to a MAGPIE-DATA
-/// release, as `download_data.sh --book` lists them.
-pub struct OpeningBook {
-    pub lexicon: &'static str,
-    pub tag: &'static str,
-    pub gz_sha256: &'static str,
-    pub sha256: &'static str,
-    /// The unpacked book's size, which the download needs on disk.
-    pub bytes: u64,
+/// What a download installs, recorded once it finishes: each file's path
+/// and SHA-256, the release they are of, and whether it is an update.
+struct Installs {
+    files: Vec<(String, String)>,
+    tag: String,
+    update: bool,
 }
 
-pub const OPENING_BOOKS: &[OpeningBook] = &[OpeningBook {
-    lexicon: "CSW24",
-    tag: "book-CSW24-20261206",
-    gz_sha256: "289b870c0ce57d461f2ce67287db8691a058b3f9608c70eb526f522b1ca5eb6d",
-    sha256: "009265ae35d60012bf4b49c956391112b1034dd9234d15044a8ee7cd8916f888",
-    bytes: 1_300_000_000,
-}];
+/// A lexicon's opening book (D20), as the manifest gives it.
+pub fn opening_book(lexicon: &str) -> Option<ManifestBook> {
+    manifest().lexicon(lexicon)?.book.clone()
+}
 
-const BOOK_RELEASES: &str = "https://github.com/jvc56/MAGPIE-DATA/releases/download";
+/// Where a lexicon's opening book goes under the data folder.
+fn book_path(lexicon: &str) -> String {
+    format!("books/{lexicon}.obk")
+}
 
-pub fn opening_book(lexicon: &str) -> Option<&'static OpeningBook> {
-    OPENING_BOOKS.iter().find(|book| book.lexicon == lexicon)
+/// What the app installed from MAGPIE-DATA, by path under the data folder:
+/// each file's SHA-256 and the release it came from. Files aren't hashed:
+/// a download records what it checked.
+const INSTALLED_FILE: &str = "installed.json";
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Installed {
+    files: BTreeMap<String, InstalledFile>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct InstalledFile {
+    sha256: String,
+    tag: String,
+}
+
+fn installed() -> Installed {
+    crate::platform::load_text(INSTALLED_FILE)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_installed(installed: &Installed) {
+    if let Ok(text) = serde_json::to_string_pretty(installed) {
+        crate::platform::save_text(INSTALLED_FILE, &text);
+    }
+}
+
+/// Records files a download installed, `(path, sha256)`, from release `tag`.
+fn record_installed(files: &[(String, String)], tag: &str) {
+    let mut record = installed();
+    for (path, sha256) in files {
+        record.files.insert(
+            path.clone(),
+            InstalledFile {
+                sha256: sha256.clone(),
+                tag: tag.into(),
+            },
+        );
+    }
+    save_installed(&record);
+}
+
+/// Forgets the files at `paths`, deleted.
+fn forget_installed(paths: &[String]) {
+    let mut record = installed();
+    let before = record.files.len();
+    record.files.retain(|path, _| !paths.contains(path));
+    if record.files.len() != before {
+        save_installed(&record);
+    }
+}
+
+/// The SHA-256 of the file at `path` the app has: the one it recorded
+/// installing, else the built-in manifest's, whose release the app's data
+/// came from (bundled, or downloaded before the app recorded downloads).
+fn installed_sha256(installed: &Installed, path: &str) -> Option<String> {
+    if let Some(file) = installed.files.get(path) {
+        return Some(file.sha256.clone());
+    }
+    let built_in = built_in_manifest();
+    if let Some(file) = built_in.all_files().find(|file| file.path == path) {
+        return Some(file.sha256.clone());
+    }
+    built_in
+        .lexica
+        .iter()
+        .filter_map(|lexicon| lexicon.book.as_ref().map(|book| (&lexicon.name, book)))
+        .find(|(name, _)| book_path(name) == path)
+        .map(|(_, book)| book.sha256.clone())
+}
+
+/// The files of `lexicon` that the current manifest has other contents
+/// for than the app has: what Update downloads.
+fn changed_files_in(
+    manifest: &DataManifest,
+    installed: &Installed,
+    lexicon: &str,
+) -> Vec<DataFile> {
+    manifest
+        .files_for(lexicon)
+        .into_iter()
+        .filter(|file| installed_sha256(installed, &file.path).as_deref() != Some(&file.sha256))
+        .collect()
+}
+
+pub fn changed_files(lexicon: &str) -> Vec<DataFile> {
+    changed_files_in(&manifest(), &installed(), lexicon)
+}
+
+/// Whether the manifest has another opening book for `lexicon` than the
+/// one the app has.
+pub fn book_changed(lexicon: &str) -> bool {
+    opening_book(lexicon).is_some_and(|book| {
+        installed_sha256(&installed(), &book_path(lexicon)).as_deref() != Some(&book.sha256)
+    })
 }
 
 /// A kind of a lexicon's files in the user data folder
@@ -155,19 +387,14 @@ fn built_wordmaps() -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
-/// The SHA-256 the manifest gives a lexicon's KWG.
+/// The SHA-256 of the KWG the app has for a lexicon, which a word map built
+/// from it records.
 fn kwg_sha256(lexicon: &str) -> Option<String> {
-    let path = format!("lexica/{lexicon}.kwg");
-    manifest()
-        .lexicon(lexicon)?
-        .files
-        .iter()
-        .find(|file| file.path == path)
-        .map(|file| file.sha256.clone())
+    installed_sha256(&installed(), &format!("lexica/{lexicon}.kwg"))
 }
 
 /// Whether the word map the app built for `lexicon` came from another KWG
-/// than the one this version pins, so it needs building again.
+/// than the one it has now, so it needs building again.
 pub fn wordmap_is_stale(lexicon: &str) -> bool {
     match (built_wordmaps().get(lexicon), kwg_sha256(lexicon)) {
         (Some(built), Some(current)) => *built != current,
@@ -206,12 +433,48 @@ const WORDMAP_MB: [(&str, u32); 20] = [
 /// DISC2, DSW25 and RD29 (static autoplay), and 3.2 for a 2-ply CSW24 sim.
 const WORDMAP_SPEEDUP: &str = "about 3 times as fast";
 
+/// A lexicon's list, its name without its edition's number: CSW for CSW27.
+pub fn family(name: &str) -> &str {
+    name.trim_end_matches(|character: char| character.is_ascii_digit())
+}
+
+/// How recent an edition is, from its number: a two-digit year (98 is
+/// 1998, 24 2024), else the number itself.
+fn edition_order(name: &str) -> u32 {
+    let digits = &name[family(name).len()..];
+    match digits.parse::<u32>() {
+        Ok(year) if digits.len() == 2 => {
+            if year < 50 {
+                2000 + year
+            } else {
+                1900 + year
+            }
+        }
+        Ok(number) => number,
+        Err(_) => 0,
+    }
+}
+
+/// The entry `sizes` has for `name`, else that of the newest edition of its
+/// list it has: a new edition's is about its predecessor's.
+pub fn size_by_family<T: Copy>(sizes: &[(&str, T)], name: &str) -> Option<T> {
+    if let Some((_, size)) = sizes.iter().find(|(known, _)| *known == name) {
+        return Some(*size);
+    }
+    sizes
+        .iter()
+        .filter(|(known, _)| family(known) == family(name) && *known != family(known))
+        .max_by_key(|(known, _)| edition_order(known))
+        .map(|(_, size)| *size)
+}
+
 /// The space `lexicon`'s word map takes, as people say it: "about 180 MB",
-/// to the nearest 10 MB; a lexicon not measured (one imported) says a few
-/// hundred MB.
+/// to the nearest 10 MB, a new edition's as its list's newest measured
+/// one's; a lexicon of no list measured (one imported) says a few hundred
+/// MB.
 pub fn wordmap_size_text(lexicon: &str) -> String {
-    match WORDMAP_MB.iter().find(|(name, _)| *name == lexicon) {
-        Some((_, megabytes)) => {
+    match size_by_family(&WORDMAP_MB, lexicon) {
+        Some(megabytes) => {
             let tens = ((megabytes + 5) / 10).max(1);
             format!("about {} MB", tens * 10)
         }
@@ -436,15 +699,25 @@ impl AppState {
 
     /// Downloads a lexicon's files into the user data folder, then lists
     /// the lexica again. One download at a time.
-    pub fn download_lexicon(mut self, name: String) {
-        let Some(engine) = self.engine() else { return };
-        if self.download.read().is_some() {
-            return;
-        }
+    pub fn download_lexicon(self, name: String) {
         let files = manifest().files_for(&name);
-        if files.is_empty() {
+        self.download_files(name, files, false);
+    }
+
+    /// Update: downloads the files of a lexicon that MAGPIE-DATA's latest
+    /// release has other contents for than the app has. The engine keeps
+    /// the old ones it has loaded until it loads the lexicon again.
+    pub fn update_lexicon(self, name: String) {
+        let files = changed_files(&name);
+        self.download_files(name, files, true);
+    }
+
+    fn download_files(mut self, name: String, files: Vec<DataFile>, update: bool) {
+        let Some(engine) = self.engine() else { return };
+        if self.download.read().is_some() || files.is_empty() {
             return;
         }
+        let manifest = manifest();
         let bytes = files.iter().map(|file| file.bytes).sum();
         self.download.set(Some(Download {
             lexicon: name.clone(),
@@ -455,13 +728,23 @@ impl AppState {
                 ..DownloadStatus::default()
             },
         }));
+        let installs: Vec<(String, String)> = files
+            .iter()
+            .map(|file| (file.path.clone(), file.sha256.clone()))
+            .collect();
         spawn_forever(async move {
-            let started = engine.download(&manifest().base_url, files).await;
-            self.follow_download(engine, started, name).await;
+            let started = engine.download(&manifest.base_url, files).await;
+            let done = Installs {
+                files: installs,
+                tag: manifest.tag.clone(),
+                update,
+            };
+            self.follow_download(engine, started, name, done).await;
         });
     }
 
-    /// Downloads a lexicon's opening book (D20) into the user data folder.
+    /// Downloads a lexicon's opening book (D20) into the user data folder,
+    /// or a newer one in place of the one there.
     pub fn download_book(mut self, lexicon: String) {
         let Some(engine) = self.engine() else { return };
         let Some(book) = opening_book(&lexicon) else {
@@ -476,26 +759,32 @@ impl AppState {
             status: DownloadStatus::default(),
         }));
         let request = BookDownload {
-            url: format!("{BOOK_RELEASES}/{}/{}.obk.gz", book.tag, book.lexicon),
-            gz_sha256: book.gz_sha256.into(),
-            sha256: book.sha256.into(),
+            url: book.url(),
+            gz_sha256: book.gz_sha256.clone(),
+            sha256: book.sha256.clone(),
             lexicon: lexicon.clone(),
-            bytes: 0,
+            bytes: book.gz_bytes,
+        };
+        let done = Installs {
+            files: vec![(book_path(&lexicon), book.sha256.clone())],
+            tag: book.tag.clone(),
+            update: false,
         };
         spawn_forever(async move {
             let started = engine.download_book(request).await;
-            self.follow_download(engine, started, format!("the {lexicon} opening book"))
+            self.follow_download(engine, started, format!("the {lexicon} opening book"), done)
                 .await;
         });
     }
 
-    /// Follows the download started, reports how it ended, and lists the
-    /// lexica again when it finished.
+    /// Follows the download started, reports how it ended, and, when it
+    /// finished, records what it installed and lists the lexica again.
     async fn follow_download(
         mut self,
         engine: magpie_client::Engine,
         started: Result<(), magpie_client::types::EngineError>,
         name: String,
+        installs: Installs,
     ) {
         if let Err(error) = started {
             self.download.set(None);
@@ -527,18 +816,86 @@ impl AppState {
                     }
                 }
                 Ok(_) => {
+                    record_installed(&installs.files, &installs.tag);
                     // Its word map is built when a game is shown in it
-                    // (build_missing_wordmap), not now.
+                    // (build_missing_wordmap), not now; a changed word
+                    // graph makes the one it has out of date, built again
+                    // the same way.
                     self.refresh_lexica().await;
                     let mut ready = name.clone();
                     if let Some(first) = ready.get_mut(0..1) {
                         first.make_ascii_uppercase();
                     }
-                    self.note(format!("{ready} is ready."));
+                    if installs.update {
+                        self.note(format!(
+                            "{ready} is up to date with MAGPIE-DATA's {}. A game already open \
+                             in it uses the new files once MAGPIEdx restarts.",
+                            installs.tag
+                        ));
+                    } else {
+                        self.note(format!("{ready} is ready."));
+                    }
                 }
                 Err(error) => self.report(format!("Couldn't download {name}: {error}")),
             }
         }
+    }
+
+    /// Fetches MAGPIE-DATA's latest manifest unless the app has had it
+    /// within `interval_ms`: at startup once a day (DAY_MS), and when the
+    /// Lexicons window opens once an hour (HOUR_MS). A manifest the app
+    /// reads lists new editions and offers updates; failing to fetch one
+    /// (offline) leaves the one the app has, saying nothing. On the web the
+    /// worker answers with the manifest of the data the site serves, read
+    /// on each visit, since a deploy may change it.
+    pub(crate) fn check_data_manifest(mut self, interval_ms: f64) {
+        let interval_ms = if crate::platform::WEB {
+            0.0
+        } else {
+            interval_ms
+        };
+        let now = crate::platform::now_ms();
+        let fetched = crate::platform::load_text(MANIFEST_FETCHED_FILE)
+            .and_then(|text| text.trim().parse::<f64>().ok())
+            .unwrap_or(0.0);
+        let Ok(mut attempted) = LAST_ATTEMPT_MS.lock() else {
+            return;
+        };
+        if now - fetched.max(*attempted) < interval_ms {
+            return;
+        }
+        *attempted = now;
+        drop(attempted);
+        let Some(engine) = self.engine() else { return };
+        spawn_forever(async move {
+            if engine
+                .fetch_manifest(LATEST_DATA_MANIFEST_URL)
+                .await
+                .is_err()
+            {
+                return;
+            }
+            for _ in 0..MANIFEST_POLLS {
+                crate::platform::sleep_ms(MANIFEST_POLL_MS).await;
+                let Ok(Some(status)) = engine.manifest_status().await else {
+                    return;
+                };
+                if !status.finished {
+                    continue;
+                }
+                let Some(value) = status.manifest else { return };
+                if take_fetched_manifest(value) {
+                    crate::platform::save_text(MANIFEST_FETCHED_FILE, &now.to_string());
+                    *self.manifest_revision.write() += 1;
+                }
+                return;
+            }
+        });
+    }
+
+    /// At startup, at most once a day.
+    pub(crate) fn check_data_manifest_at_startup(self) {
+        self.check_data_manifest(DAY_MS);
     }
 
     /// Builds a lexicon's word map, or with `rack_info_table` its rack info
@@ -725,6 +1082,16 @@ impl AppState {
                 self.report(error);
                 break;
             }
+            // What's left of it is what it was bundled with, if anything.
+            let deleted: Vec<String> = match kind {
+                LexiconFile::Lexicon => manifest()
+                    .lexicon(&lexicon)
+                    .map(|entry| entry.files.iter().map(|file| file.path.clone()).collect())
+                    .unwrap_or_default(),
+                LexiconFile::OpeningBook => vec![book_path(&lexicon)],
+                LexiconFile::Wordmap | LexiconFile::RackInfoTable => Vec::new(),
+            };
+            forget_installed(&deleted);
         }
         // A word map built again is checked anew against its word graph.
         if kinds
@@ -756,8 +1123,10 @@ impl AppState {
                 let first_lexicon = self.lexica.read().is_empty() && !lexica.is_empty();
                 self.lexica.set(lexica);
                 self.fetch_missing_definitions();
+                // The game left open last time comes back (or stays in a
+                // tab of its own when it doesn't open), else a new one.
                 if first_lexicon && self.record.read().is_none() {
-                    self.new_game();
+                    self.restore_or_new_game();
                 }
             }
             Err(error) => self.report(error),
@@ -782,6 +1151,7 @@ impl AppState {
                 self.report(error);
             }
             crate::platform::save_text(WORDMAPS_FILE, "{}");
+            save_installed(&Installed::default());
             self.refresh_lexica().await;
         });
     }
@@ -804,9 +1174,12 @@ mod tests {
 
     #[test]
     fn current_editions_come_first() {
-        let (current, older) = current_and_older([
-            "TWL06", "OSPS49", "CSW21", "NWL23", "CSW24", "RD29", "CSW07",
-        ]);
+        let (current, older) = current_and_older_in(
+            built_in_manifest(),
+            [
+                "TWL06", "OSPS49", "CSW21", "NWL23", "CSW24", "RD29", "CSW07",
+            ],
+        );
         assert_eq!(current, ["CSW24", "NWL23", "RD29", "OSPS49"]);
         assert_eq!(older, ["CSW07", "CSW21", "TWL06"]);
     }
@@ -862,9 +1235,118 @@ mod tests {
     }
 
     #[test]
-    fn the_manifest_has_every_current_edition() {
-        for name in CURRENT_LEXICA {
-            assert!(manifest().lexicon(name).is_some(), "{name}");
+    fn the_built_in_manifest_lists_the_current_editions_first() {
+        let current: Vec<&str> = built_in_manifest()
+            .lexica
+            .iter()
+            .filter(|lexicon| lexicon.current)
+            .map(|lexicon| lexicon.name.as_str())
+            .collect();
+        assert_eq!(
+            current,
+            ["CSW24", "NWL23", "WOW24", "FRA20", "DISC2", "RD29", "DSW25", "OSPS49"]
+        );
+    }
+
+    /// The built-in manifest with a new edition, CSW27, in place of CSW24
+    /// as current, its leaves changed, from a later release.
+    fn with_new_edition() -> DataManifest {
+        let mut manifest = built_in_manifest().clone();
+        manifest.tag = "data-20991231".into();
+        let csw24 = manifest
+            .lexica
+            .iter_mut()
+            .find(|lexicon| lexicon.name == "CSW24")
+            .unwrap();
+        csw24.current = false;
+        let mut csw27 = csw24.clone();
+        for file in &mut csw24.files {
+            if file.path == "lexica/CSW24.klv2" {
+                file.sha256 = "0".repeat(64);
+            }
         }
+        csw27.name = "CSW27".into();
+        csw27.current = true;
+        for file in &mut csw27.files {
+            file.path = file.path.replace("CSW24", "CSW27");
+        }
+        manifest.lexica.insert(0, csw27);
+        manifest
+    }
+
+    #[test]
+    fn a_fetched_manifest_replaces_the_built_in_one() {
+        let fetched = Arc::new(with_new_edition());
+        let used = newer_manifest(Some(fetched.clone()), built_in_manifest());
+        assert!(used.lexicon("CSW27").is_some());
+        // The built-in one, of a later release than the one fetched, wins.
+        let mut later = built_in_manifest().clone();
+        later.tag = "data-21000101".into();
+        assert_eq!(newer_manifest(Some(fetched), &later).tag, "data-21000101");
+        assert_eq!(newer_manifest(None, &later).tag, "data-21000101");
+        assert!(is_later_release("data-20270115-2", "data-20270115"));
+        assert!(!is_later_release("data-20260925", "data-20270115"));
+    }
+
+    #[test]
+    fn a_manifest_of_an_unknown_format_or_unreadable_is_ignored() {
+        let mut value = serde_json::to_value(with_new_edition()).unwrap();
+        assert!(matches!(classify_fetched(value.clone()), Fetched::Use(_)));
+        value["format"] = serde_json::json!(magpie_client::types::DATA_MANIFEST_FORMAT + 1);
+        assert_eq!(classify_fetched(value.clone()), Fetched::NeedsNewerApp);
+        value["format"] = serde_json::json!(magpie_client::types::DATA_MANIFEST_FORMAT);
+        value["lexica"][0]["files"] = serde_json::json!("not a list");
+        assert_eq!(classify_fetched(value), Fetched::Ignore);
+        assert_eq!(
+            classify_fetched(serde_json::json!("not json")),
+            Fetched::Ignore
+        );
+    }
+
+    #[test]
+    fn the_current_and_older_split_follows_current() {
+        let (current, older) =
+            current_and_older_in(&with_new_edition(), ["CSW24", "NWL23", "CSW27", "MINE"]);
+        assert_eq!(current, ["CSW27", "NWL23"]);
+        assert_eq!(older, ["CSW24", "MINE"]);
+    }
+
+    #[test]
+    fn a_changed_manifest_marks_exactly_the_changed_lexica_for_update() {
+        let built_in = built_in_manifest();
+        // Installed from the built-in manifest's release, as the app records.
+        let mut installed = Installed::default();
+        for file in built_in.all_files() {
+            installed.files.insert(
+                file.path.clone(),
+                InstalledFile {
+                    sha256: file.sha256.clone(),
+                    tag: built_in.tag.clone(),
+                },
+            );
+        }
+        let newer = with_new_edition();
+        let changed = changed_files_in(&newer, &installed, "CSW24");
+        let paths: Vec<&str> = changed.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["lexica/CSW24.klv2"]);
+        for lexicon in &built_in.lexica {
+            if lexicon.name != "CSW24" {
+                assert!(
+                    changed_files_in(&newer, &installed, &lexicon.name).is_empty(),
+                    "{}",
+                    lexicon.name
+                );
+            }
+        }
+        // The new edition's files aren't installed at all.
+        assert!(!changed_files_in(&newer, &installed, "CSW27").is_empty());
+    }
+
+    #[test]
+    fn a_new_editions_word_map_is_sized_as_its_lists_newest() {
+        assert_eq!(wordmap_size_text("CSW27"), "about 180 MB");
+        assert_eq!(wordmap_size_text("TWL26"), "about 120 MB");
+        assert_eq!(wordmap_size_text("OSPS50"), "a few hundred MB");
+        assert_eq!(family("OSWI"), "OSWI");
     }
 }

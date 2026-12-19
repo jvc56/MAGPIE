@@ -651,9 +651,17 @@ impl AppState {
                 self.update_run_game(run, index, |each| each.state = RunGameState::Skipped);
                 continue;
             }
-            // Analyzed before with these settings: its report stands (D5).
+            // Analyzed before with these settings, and the GCG not changed
+            // since its report beside it was written: its report stands (D5).
+            let gcg_changed = matches!(
+                (
+                    crate::platform::file_modified_ms(&game.path),
+                    crate::platform::file_modified_ms(&crate::report::report_path(&game.path)),
+                ),
+                (Some(gcg), Some(report)) if gcg > report
+            );
             if let Some(report) = read_report(Some(&game.path), &text)
-                .filter(|report| report.reusable(&fingerprint, seats))
+                .filter(|report| !gcg_changed && report.reusable(&fingerprint, seats))
             {
                 let tab = self.add_run_tab(run, &game.path, &text, &lexicon, None);
                 self.update_run_game(run, index, |each| {
@@ -1024,6 +1032,11 @@ impl AppState {
                 .find(|each| each.id == tab)
                 .map(|each| &mut each.kind)
             {
+                // The rack kept is the one shown at the turn left, which
+                // entering the tab would put on this turn in place of its own.
+                if snapshot.cursor != event {
+                    snapshot.rack.clear();
+                }
                 snapshot.cursor = event;
                 snapshot.engine_tab = engine_tab;
             }

@@ -402,8 +402,14 @@ impl Engine {
                 mv,
                 rule,
                 seed,
+                unchallenged,
             } => {
-                self.live("liveMove", game, mv, *player, *seed, *rule, true)
+                let action = if *unchallenged {
+                    "liveMoveUnchallenged"
+                } else {
+                    "liveMove"
+                };
+                self.live(action, game, mv, *player, *seed, *rule, true)
                     .await
             }
             GameAction::LiveChallenge { player, rule } => {
@@ -641,6 +647,28 @@ impl Engine {
             .map_err(|error| EngineError::Protocol(error.to_string()))
     }
 
+    /// Starts fetching MAGPIE-DATA's data manifest at `url`;
+    /// `manifest_status` follows it.
+    pub async fn fetch_manifest(&self, url: &str) -> Result<(), EngineError> {
+        self.call(Request::FetchManifest { url: url.into() })
+            .await
+            .map(|_| ())
+    }
+
+    /// How the last fetch of the data manifest is going; `None` when there
+    /// was none.
+    pub async fn manifest_status(
+        &self,
+    ) -> Result<Option<magpie_types::ManifestStatus>, EngineError> {
+        let reply = self.call(Request::ManifestStatus).await?;
+        if reply.get("finished").is_none() {
+            return Ok(None);
+        }
+        serde_json::from_value(reply)
+            .map(Some)
+            .map_err(|error| EngineError::Protocol(error.to_string()))
+    }
+
     /// Stops the download before its next file.
     pub async fn cancel_download(&self) -> Result<(), EngineError> {
         self.call(Request::CancelDownload).await.map(|_| ())
@@ -680,6 +708,10 @@ impl Engine {
         #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
         if let Some(native) = &self.inner.native {
             native.set_startup_lines(vec![request.to_line(0)]);
+        }
+        #[cfg(all(feature = "web", target_arch = "wasm32"))]
+        if let Some(web) = &self.inner.web {
+            web.set_startup_lines(vec![request.to_line(0)]);
         }
         self.call(request).await.map(|_| ())
     }
@@ -863,6 +895,9 @@ impl Engine {
                 resume: false,
                 spread: false,
                 scores,
+                announced: None,
+                clock_used: None,
+                clock_total: None,
                 options: params.options.clone(),
             },
             AnalysisRequest::Endgame(params) => Request::Analyze {
@@ -889,6 +924,9 @@ impl Engine {
                 resume: false,
                 spread: false,
                 scores,
+                announced: None,
+                clock_used: None,
+                clock_total: None,
                 options: params.options.clone(),
             },
             AnalysisRequest::Infer(params) => Request::Analyze {
@@ -915,6 +953,9 @@ impl Engine {
                 resume: false,
                 spread: false,
                 scores: None,
+                announced: None,
+                clock_used: None,
+                clock_total: None,
                 options: params.options.clone(),
             },
             AnalysisRequest::Peg(params) => Request::Analyze {
@@ -941,6 +982,67 @@ impl Engine {
                 resume: params.resume,
                 spread: params.spread,
                 scores,
+                announced: None,
+                clock_used: None,
+                clock_total: None,
+                options: params.options.clone(),
+            },
+            AnalysisRequest::Choose(params) => Request::Analyze {
+                kind: "choose".into(),
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: at,
+                rack: params.rack.clone().unwrap_or_default(),
+                plies: 2,
+                num_plays: 1,
+                lines: 1,
+                iterations: 0,
+                seconds: params.seconds,
+                seed: 0,
+                inference: params.inference,
+                time_limit_includes_inference: false,
+                heat_map: false,
+                played: None,
+                opponent_rack: None,
+                moves: Vec::new(),
+                keep: Vec::new(),
+                adjustments: Vec::new(),
+                outcomes: None,
+                resume: false,
+                spread: false,
+                scores,
+                announced: None,
+                clock_used: params.clock.map(|clock| clock.used),
+                clock_total: params.clock.map(|clock| clock.total),
+                options: params.options.clone(),
+            },
+            AnalysisRequest::Challenge(params) => Request::Analyze {
+                kind: "challenge".into(),
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: at,
+                rack: params.rack.clone().unwrap_or_default(),
+                plies: 2,
+                num_plays: 1,
+                lines: 1,
+                iterations: 0,
+                seconds: params.seconds,
+                seed: 0,
+                inference: Some(false),
+                time_limit_includes_inference: false,
+                heat_map: false,
+                played: None,
+                opponent_rack: None,
+                moves: Vec::new(),
+                keep: Vec::new(),
+                adjustments: Vec::new(),
+                outcomes: None,
+                resume: false,
+                spread: false,
+                scores,
+                announced: Some(params.mv.clone()),
+                clock_used: None,
+                clock_total: None,
                 options: params.options.clone(),
             },
         };

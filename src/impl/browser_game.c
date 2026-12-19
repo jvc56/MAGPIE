@@ -114,6 +114,17 @@ static bool write_snapshot(const GameHistory *game_history, const Game *game,
   }
   string_builder_add_json_string(result, phonies ? phonies : "");
   free(phonies);
+  // The board's score for the event's play, when the record has another:
+  // the score and the totals are the recorded ones.
+  if (event_index) {
+    const GameEvent *event =
+        game_history_get_event(game_history, event_index - 1);
+    if (game_event_is_misscored(event)) {
+      string_builder_add_formatted_string(
+          result, ",\"boardScore\":%d",
+          equity_to_int(game_event_get_calculated_move_score(event)));
+    }
+  }
   string_builder_add_char(result, '}');
   return true;
 }
@@ -470,9 +481,15 @@ static char *challenge_command(const char *points, ErrorStack *error_stack) {
 char *browser_game_context_action(
     BrowserGameContext *context, const char *text, const char *lexicon,
     const int event_index, const char *rack, const char *move, const char *note,
-    const BrowserGameAction action, const char *current_cgp,
+    const BrowserGameAction requested_action, const char *current_cgp,
     const unsigned int seed, const int current_player,
     const int challenge_rule) {
+  // A live move whose phony stays on plays as any live move, but for the
+  // phony's challenge.
+  const bool phony_stays =
+      requested_action == BROWSER_GAME_LIVE_MOVE_UNCHALLENGED;
+  const BrowserGameAction action =
+      phony_stays ? BROWSER_GAME_LIVE_MOVE : requested_action;
   int event_count = 0;
   for (const char *cursor = text; *cursor; cursor++) {
     if (*cursor == '>' && (cursor == text || cursor[-1] == '\n')) {
@@ -480,7 +497,8 @@ char *browser_game_context_action(
     }
   }
   if (strlen(text) > 1024UL * 1024 || event_count > 1000 ||
-      action < BROWSER_GAME_IMPORT || action > BROWSER_GAME_LIVE_CHALLENGE ||
+      requested_action < BROWSER_GAME_IMPORT ||
+      requested_action > BROWSER_GAME_LIVE_MOVE_UNCHALLENGED ||
       (action == BROWSER_GAME_LIVE_CHALLENGE &&
        (current_player < 0 || current_player > 1)) ||
       challenge_rule < BROWSER_CHALLENGE_VOID ||
@@ -588,7 +606,7 @@ char *browser_game_context_action(
                                    true, error_stack);
         if (error_stack_is_empty(error_stack)) {
           live_phony = validated_moves_is_phony(moves, 0);
-          if (live_phony && action == BROWSER_GAME_LIVE_MOVE) {
+          if (live_phony && action == BROWSER_GAME_LIVE_MOVE && !phony_stays) {
             Move pass;
             move_set_as_pass(&pass);
             play_move(&pass, live_game, NULL);
@@ -671,10 +689,10 @@ char *browser_game_context_action(
         string_builder_add_string(warnings, warning);
         free(warning);
       }
-      if (action == BROWSER_GAME_LIVE_MOVE && live_phony) {
+      if (action == BROWSER_GAME_LIVE_MOVE && live_phony && !phony_stays) {
         run_game_command(config, error_stack, "challenge", NULL);
       }
-      if (action == BROWSER_GAME_LIVE_MOVE && !live_phony &&
+      if (action == BROWSER_GAME_LIVE_MOVE && (!live_phony || phony_stays) &&
           error_stack_is_empty(error_stack) &&
           game_history_get_waiting_for_final_pass_or_challenge(
               config_get_game_history(config))) {
