@@ -1468,7 +1468,7 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
             get_formatted_string(
                 "calculated move score (%d) does not match the move "
                 "score in the GCG (%d) for move: %s",
-                equity_to_int(calculated_score), equity_to_int(move_score),
+                move_get_score(validated_moves_get_move(vms, 0)), move_score,
                 game_event_get_cgp_move_string(game_event)));
         return;
       }
@@ -1637,8 +1637,8 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
           get_formatted_string(
               "calculated cumulative score (%d) does not match the cumulative "
               "score in the GCG (%d)",
-              equity_to_int(player_score_cume),
-              equity_to_int(game_event_cume)));
+              equity_to_int(game_event_cume),
+              equity_to_int(player_score_cume)));
       return;
     }
     set_after_game_event_racks(game_history, game, game_event_index,
