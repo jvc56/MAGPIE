@@ -8,6 +8,10 @@ This guide has two parts:
 - **Features** explain each tool in detail: what it does, how to read its
   results and which settings matter.
 
+In the app, **Help ▸ Using MAGPIEdx** shows this guide. Its search box
+lists the sections holding every word you type and marks them in the
+text: Enter goes to the next, Shift+Enter to the one before.
+
 ---
 
 ## Journeys
@@ -88,8 +92,8 @@ the game has unsaved changes. Your tabs come back when you restart.
 Annotating is entering a game's moves, whether from a scoresheet
 afterwards or as the game is played.
 
-1. **Type the rack.** Click the pencil beside the rack (Ctrl+Shift+R) and
-   type up to 7 tiles; use ? or . for a blank. Or press Ctrl+R (the dice)
+1. **Type the rack.** Click the pencil beside the rack (Ctrl+R) and
+   type up to 7 tiles; use ? or . for a blank. Or press Ctrl+Shift+R (the dice)
    to draw a random rack from the unseen tiles.
    The rack is optional, but without it only the tiles played are
    recorded as the rack, and Analyze game can't judge the move fairly.
@@ -102,13 +106,13 @@ afterwards or as the game is played.
    square: click several and they are numbered, and each square clicked
    takes the next.
 3. **Or exchange.** Click the rack tiles to throw back, then the ⇄ button
-   that takes the pencil's place while tiles are picked (**Ctrl+Shift+X**).
+   that takes the pencil's place while tiles are picked (**Ctrl+X**).
    The exchange goes in the Moves list, selected; the button's tooltip
    says what it keeps. With fewer than 7 tiles in the bag, the button is
    dimmed and says so. From the keyboard,
-   Ctrl+Shift+X with nothing picked goes to the rack; there, type the
+   Ctrl+X with nothing picked goes to the rack; there, type the
    letters to throw back (or Space on each tile, Tab between them),
-   Backspace lets go of the last, Escape of all of them, and Ctrl+Shift+X
+   Backspace lets go of the last, Escape of all of them, and Ctrl+X
    exchanges them. Typing `ex IUV` or `-IUV` in the move box does the same.
 4. **List or commit it.** Enter adds the play to the Moves list and
    selects it. **Ctrl+Enter** commits it to the game. Enter on a play in
@@ -226,7 +230,7 @@ settings as Analyze game (Settings ▸ Analysis). See
    and an optional increment. See [Clocks](#clocks).
 3. MAGPIE deals your rack. Put your play down on the board and press
    Ctrl+Enter (or Enter, then Enter again). To exchange, pick the tiles
-   and press the ⇄ button (Ctrl+Shift+X), then commit, as in
+   and press the ⇄ button (Ctrl+X), then commit, as in
    [Annotating a game](#annotating-a-game).
 4. MAGPIE's search shows in the Engine panel's MAGPIE tab, with its time.
    **Play now** makes it play the best move it has found so far.

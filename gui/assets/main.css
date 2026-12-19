@@ -6935,6 +6935,64 @@ table.history tr.time-loss-row td {
   border-bottom: 1px solid var(--border);
 }
 
+/* The search, between the title and Close. */
+.guide-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.guide-search-box {
+  flex: 0 1 280px;
+  min-width: 120px;
+}
+
+.guide-found {
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-search .icon-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+/* The words found, and the one shown. */
+.guide-text mark.guide-hit {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.guide-text mark.guide-hit.current {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* A section's count of matches, at the contents' right. */
+.guide-contents button {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.guide-contents .guide-hits {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-contents .guide-none {
+  margin: 8px;
+  font-size: 13px;
+}
+
 .guide-body {
   flex: 1;
   min-height: 0;

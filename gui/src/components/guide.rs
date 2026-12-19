@@ -13,12 +13,14 @@ const GUIDE: &str = include_str!("../../USING_MAGPIEDX.md");
 const ID_PREFIX: &str = "guide-";
 
 /// A heading in the contents list: its level (2 for a part, 3 for a
-/// section), its text and its id.
+/// section), its text and its id, and the text under it to the next such
+/// heading (its own included), lower case, which a search looks in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GuideHeading {
     pub level: u8,
     pub text: String,
     pub id: String,
+    pub body: String,
 }
 
 /// The guide as HTML, and its parts' and sections' headings.
@@ -94,6 +96,7 @@ pub fn render_guide(markdown: &str) -> RenderedGuide {
                         level: level_number,
                         text: text.clone(),
                         id: id.clone(),
+                        body: String::new(),
                     });
                 }
                 out.push(Event::Start(Tag::Heading {
@@ -124,6 +127,15 @@ pub fn render_guide(markdown: &str) -> RenderedGuide {
             Event::Html(text) | Event::InlineHtml(text) => out.push(Event::Text(text.clone())),
             event => out.push(event.clone()),
         }
+        // The section's text, as the page shows it, for a search: words
+        // apart at line breaks and between blocks.
+        if let Some(heading) = headings.last_mut() {
+            match &events[index] {
+                Event::Text(text) | Event::Code(text) => heading.body.push_str(&text.to_lowercase()),
+                Event::SoftBreak | Event::HardBreak | Event::End(_) => heading.body.push(' '),
+                _ => {}
+            }
+        }
         index += 1;
     }
     let mut rendered = String::new();
@@ -142,6 +154,145 @@ pub fn render_guide(markdown: &str) -> RenderedGuide {
     }
 }
 
+/// The words of a search, lower case.
+pub fn search_words(query: &str) -> Vec<String> {
+    query.split_whitespace().map(str::to_lowercase).collect()
+}
+
+/// How many times `words` occur in `text` (lower case), counted as the
+/// page marks them (MARK_HITS_JS): from the left, the first word found at
+/// each place, and on past it.
+pub fn hit_count(text: &str, words: &[String]) -> usize {
+    let mut count = 0;
+    let mut rest = text;
+    while !rest.is_empty() {
+        match words.iter().find(|word| !word.is_empty() && rest.starts_with(word.as_str())) {
+            Some(word) => {
+                count += 1;
+                rest = &rest[word.len()..];
+            }
+            None => {
+                let step = rest.chars().next().map_or(1, char::len_utf8);
+                rest = &rest[step..];
+            }
+        }
+    }
+    count
+}
+
+/// A heading the contents list shows for a search: the sections holding
+/// every word, with how many times the words occur in each, and the parts
+/// they are under. `hits` is 0 for a part shown only for its sections.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SearchedHeading {
+    pub heading: GuideHeading,
+    pub hits: usize,
+}
+
+/// The headings a search for `words` finds, in the guide's order; with no
+/// words, every heading.
+pub fn search_headings(headings: &[GuideHeading], words: &[String]) -> Vec<SearchedHeading> {
+    let found = |heading: &GuideHeading| words.iter().all(|word| heading.body.contains(word.as_str()));
+    let mut shown = Vec::new();
+    for (index, heading) in headings.iter().enumerate() {
+        let hits = if words.is_empty() || !found(heading) {
+            0
+        } else {
+            hit_count(&heading.body, words)
+        };
+        let keep = words.is_empty()
+            || hits > 0
+            // A part, for a section of its that holds them.
+            || (heading.level == 2
+                && headings[index + 1..]
+                    .iter()
+                    .take_while(|next| next.level > 2)
+                    .any(found));
+        if keep {
+            shown.push(SearchedHeading {
+                heading: heading.clone(),
+                hits,
+            });
+        }
+    }
+    shown
+}
+
+/// Marks the words searched (WORDS) in the guide's text, in the sections
+/// that hold them all (IDS), and sends back how many it marked; the first
+/// is shown. With no words, takes the marks away.
+const MARK_HITS_JS: &str = r#"
+const article = document.querySelector(".guide-text");
+let count = 0;
+if (article) {
+  for (const mark of article.querySelectorAll("mark.guide-hit")) {
+    mark.replaceWith(document.createTextNode(mark.textContent));
+  }
+  article.normalize();
+  const words = WORDS;
+  const ids = new Set(IDS);
+  if (words.length) {
+    const escaped = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const pattern = new RegExp(escaped.join("|"), "gi");
+    let section = null;
+    for (const block of Array.from(article.children)) {
+      if (/^H[23]$/.test(block.tagName)) {
+        section = block.id;
+      }
+      if (!ids.has(section)) {
+        continue;
+      }
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) {
+        nodes.push(walker.currentNode);
+      }
+      for (const node of nodes) {
+        const text = node.nodeValue;
+        pattern.lastIndex = 0;
+        if (!pattern.test(text)) {
+          continue;
+        }
+        pattern.lastIndex = 0;
+        const parts = document.createDocumentFragment();
+        let last = 0;
+        let found;
+        while ((found = pattern.exec(text))) {
+          parts.append(text.slice(last, found.index));
+          const mark = document.createElement("mark");
+          mark.className = "guide-hit";
+          mark.textContent = found[0];
+          parts.append(mark);
+          last = found.index + found[0].length;
+          count += 1;
+        }
+        parts.append(text.slice(last));
+        node.replaceWith(parts);
+      }
+    }
+    const first = article.querySelector("mark.guide-hit");
+    if (first) {
+      first.classList.add("current");
+      first.scrollIntoView({ block: "center" });
+    }
+  }
+}
+dioxus.send(count);
+"#;
+
+/// Shows the guide's mark number INDEX (from 0) as the current one.
+const SHOW_HIT_JS: &str = r#"
+const marks = document.querySelectorAll(".guide-text mark.guide-hit");
+for (const mark of marks) {
+  mark.classList.remove("current");
+}
+const mark = marks[INDEX];
+if (mark) {
+  mark.classList.add("current");
+  mark.scrollIntoView({ block: "center" });
+}
+"#;
+
 /// Scrolls the guide to the heading with `id`.
 fn go_to(id: &str) {
     let script = format!(
@@ -158,19 +309,133 @@ pub fn GuideDialog() -> Element {
     let mut dialog = state.dialog;
     let guide = use_hook(|| render_guide(GUIDE));
     let html = guide.html.clone();
+    // The search: what is typed, how many places in the text it marked,
+    // and which of them is shown.
+    let mut query = use_signal(String::new);
+    let mut hits = use_signal(|| 0usize);
+    let mut current = use_signal(|| 0usize);
+    let words = search_words(&query.read());
+    let searching = !words.is_empty();
+    let shown = search_headings(&guide.headings, &words);
+    // Marks the words in the sections that hold them all, after each
+    // change to the search.
+    let marked_headings = guide.headings.clone();
+    use_effect(move || {
+        let typed = query.read().clone();
+        let words = search_words(&typed);
+        let ids: Vec<String> = search_headings(&marked_headings, &words)
+            .into_iter()
+            .filter(|found| found.hits > 0)
+            .map(|found| found.heading.id)
+            .collect();
+        let script = MARK_HITS_JS
+            .replace("WORDS", &serde_json::to_string(&words).unwrap_or_default())
+            .replace("IDS", &serde_json::to_string(&ids).unwrap_or_default());
+        spawn(async move {
+            let mut eval = document::eval(&script);
+            let count = eval.recv::<usize>().await.unwrap_or(0);
+            // A later search has its own count.
+            if *query.peek() == typed {
+                hits.set(count);
+                current.set(0);
+            }
+        });
+    });
+    // Steps to the mark after or before the one shown, round the ends.
+    let mut step = move |forward: bool| {
+        let count = *hits.peek();
+        if count == 0 {
+            return;
+        }
+        let at = *current.peek();
+        let next = if forward { (at + 1) % count } else { (at + count - 1) % count };
+        current.set(next);
+        document::eval(&SHOW_HIT_JS.replace("INDEX", &next.to_string()));
+    };
+    let total = *hits.read();
+    let found_text = if !searching {
+        String::new()
+    } else if total == 0 {
+        "No matches".to_string()
+    } else {
+        format!("{} of {total}", *current.read() + 1)
+    };
     rsx! {
         div { class: "guide-head",
             h2 { "Using MAGPIEdx" }
+            div { class: "guide-search", role: "search",
+                input {
+                    class: "guide-search-box",
+                    r#type: "search",
+                    placeholder: "Search the guide",
+                    "aria-label": "Search the guide",
+                    title: "Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search.",
+                    // The box keeps what is typed, as Settings' search does.
+                    oninput: move |event| query.set(event.value()),
+                    onkeydown: move |event| {
+                        match event.key() {
+                            Key::Enter => {
+                                event.prevent_default();
+                                step(!event.modifiers().shift());
+                            }
+                            // Escape clears a search first, then closes.
+                            Key::Escape if !query.read().is_empty() => {
+                                query.set(String::new());
+                                document::eval(
+                                    "const box = document.querySelector('.guide-search-box'); if (box) { box.value = ''; }",
+                                );
+                            }
+                            Key::Escape => return,
+                            _ => {}
+                        }
+                        // Typing here isn't a shortcut.
+                        event.stop_propagation();
+                    },
+                }
+                if searching {
+                    span { class: "guide-found muted", "aria-live": "polite", "{found_text}" }
+                    button {
+                        class: "icon-button",
+                        r#type: "button",
+                        title: "The match before (Shift+Enter)",
+                        "aria-label": "Previous match",
+                        disabled: total == 0,
+                        onclick: move |_| step(false),
+                        "↑"
+                    }
+                    button {
+                        class: "icon-button",
+                        r#type: "button",
+                        title: "The next match (Enter)",
+                        "aria-label": "Next match",
+                        disabled: total == 0,
+                        onclick: move |_| step(true),
+                        "↓"
+                    }
+                }
+            }
             button { class: "primary", onclick: move |_| dialog.set(None), "Close" }
         }
         div { class: "guide-body",
             nav { class: "guide-contents", "aria-label": "Contents",
-                for heading in guide.headings.iter().cloned() {
-                    button {
-                        key: "{heading.id}",
-                        class: if heading.level == 2 { "guide-part" } else { "guide-section" },
-                        onclick: move |_| go_to(&heading.id),
-                        "{heading.text}"
+                if searching && shown.is_empty() {
+                    p { class: "guide-none muted", "No section has every word searched." }
+                }
+                for found in shown.into_iter() {
+                    {
+                        let heading = found.heading.clone();
+                        let id = heading.id.clone();
+                        rsx! {
+                            button {
+                                key: "{heading.id}",
+                                class: if heading.level == 2 { "guide-part" } else { "guide-section" },
+                                onclick: move |_| go_to(&id),
+                                "{heading.text}"
+                                if found.hits > 0 {
+                                    span { class: "guide-hits", title: "Matches in this section", "{found.hits}" }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -191,6 +456,30 @@ const GO_TO_LINK: &str = "event.preventDefault(); event.stopPropagation(); var h
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_finds_the_sections_holding_every_word() {
+        let guide = render_guide(GUIDE);
+        // Every heading shows with nothing searched.
+        assert_eq!(search_headings(&guide.headings, &[]).len(), guide.headings.len());
+        let found = search_headings(&guide.headings, &search_words("Ctrl+X exchange"));
+        let sections: Vec<&str> = found
+            .iter()
+            .filter(|found| found.hits > 0)
+            .map(|found| found.heading.text.as_str())
+            .collect();
+        assert!(sections.contains(&"Annotating a game"), "{sections:?}");
+        // Its part shows above it, with no count of its own.
+        assert!(found.iter().any(|found| found.heading.text == "Journeys" && found.hits == 0));
+        assert!(search_headings(&guide.headings, &search_words("zzyzx")).is_empty());
+    }
+
+    #[test]
+    fn hits_count_as_the_page_marks_them() {
+        let words = search_words("Rack ra");
+        assert_eq!(hit_count("the rack, a rack, rat", &words), 3);
+        assert_eq!(hit_count("nothing", &words), 0);
+    }
 
     #[test]
     fn every_link_in_the_guide_goes_to_one_of_its_headings() {

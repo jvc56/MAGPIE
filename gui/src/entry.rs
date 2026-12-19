@@ -443,7 +443,7 @@ impl AppState {
         });
     }
 
-    /// Opens the rack's box to type the rack in (Ctrl+Shift+R), its letters
+    /// Opens the rack's box to type the rack in (Ctrl+R), its letters
     /// selected to type over; not in a game against MAGPIE, whose rack is
     /// the one dealt, nor where the game is over.
     pub fn type_rack(mut self) {

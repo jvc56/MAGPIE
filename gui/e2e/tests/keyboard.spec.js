@@ -31,9 +31,9 @@ test("generate, choose and commit a move", async ({ page }) => {
   await expect(page.locator("footer.status")).toContainText("Turn 2 of 2");
 });
 
-test("Ctrl+R draws a random rack", async ({ page }) => {
+test("Ctrl+Shift+R draws a random rack", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Draw a random rack" })).toBeEnabled();
-  await page.keyboard.press("Control+r");
+  await page.keyboard.press("Control+Shift+R");
   await expect(page.getByRole("group", { name: "Rack tiles" }).locator(".rack-tile")).toHaveCount(7);
 });
 
