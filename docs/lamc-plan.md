@@ -1617,7 +1617,9 @@ by default (`-rlamc false`); `-sfinish`, built with them, is on.
   1-2, on by default in sims that start with 7 or more tiles in the bag),
   `-rlamccache` (the decision cache, on), and for development
   `-rlamcsamples` (4), `-rlamchorizon` (5), `-rlamcfinish` (true),
-  `-rlamcpool` (8), `-rlamcrounds` (3), `-rlamcsearch lamc|topk`, and for a
+  `-rlamcpool` (8), `-rlamcrounds` (3), `-rlamcbingo` (2, the [bingo
+  seeds](#bingo-seeds)), `-rlamcbingobag` (1), `-rlamcsplits` (false, the
+  [split rollouts](#split-rollouts)), `-rlamcsearch lamc|topk`, and for a
   top-k search `-rlamck` (6) and `-rlamcmargin` (30). The best setting
   measured had a horizon of 1 and no finish, but before the surrogate fix;
   5 and the finish have not been gated since (see [Measurements behind the
@@ -1725,6 +1727,102 @@ and board-undo record are never touched.
 A deeper level's search runs on a worker of its own, made the first time
 it is needed, with its own copy of the game and its own caches, so the
 levels never disturb one another.
+
+### Bingo seeds
+
+The play embedding has no feature for blocking, so a search over it finds a
+block only when a block is near the static top or the farthest-point picks
+land on one. With few tiles unseen, blocking a bingo is often the whole
+game, and the blocks score little: in cross-tables game 51701, after L12
+AND, the player on turn (AEEGHNT, 1 tile in the bag) stops every bingo of
+the opponent's with M14 ET, EE, EA or EN, which score 5 and rank 283rd to
+348th of 398 by static equity. Six of the opponent's eight possible racks
+bingo after a pass, seven after the top play, 14J HE(D)GE. The depth 1
+search chose none of the blocks in 20 searches.
+
+So with one tile in the bag (by default; `-rlamcbingobag N` for 1 to N
+tiles) the search puts the
+plays that leave the opponent the lowest chance to bingo in its first pool,
+in place of its last `-rlamcbingo` (2) farthest-point picks, and the GP and
+the rollouts judge them as they judge every other play. The chance is
+exact (`bingo_odds.c`): the opponent's rack is RACK_SIZE of the unseen
+tiles drawn evenly, so there are at most 8 distinct racks when one tile is
+in the bag. A census over the unseen tiles finds every bingo lane and which
+racks it holds a bingo for: a rack covers a bingo's tiles when what it
+lacks is at most its blanks. A play changes only the lanes of the rows and
+columns it places tiles in and of the squares just past the runs of tiles
+through it, so only those lanes are searched again after it, and the lanes
+it leaves alone give a lower bound that skips most plays without a search:
+a play whose bound is no better than the worst kept so far is not
+searched. Ties go to the play of higher static equity.
+
+With two tiles in the bag there are at most 36 racks, still exact. From
+three on there are usually more than the 64 a lane's mask holds
+(`BINGO_ODDS_MAX_RACKS`), and a fixed sample of 64 racks drawn evenly stands
+in for them: the chance is then an estimate, the same each time for a
+position, so the decision cache still holds. It also costs more, since the
+census searches a larger pool of unseen tiles and fewer plays leave every
+bingo lane alone, so fewer are skipped; this cost has not been measured.
+`-rlamcbingobag` above 1 is for experiments.
+
+On 60 bag-1 positions from depth 1 rollouts, judged by the pre-endgame
+rule's value of each choice (the `rlamcd1` harness of RLAMC.md row 129),
+two seeds cut the search's mean regret from 5.3 to 4.2 win% (paired -1.1,
+SE 0.8; 4 better, 0 worse), for 11 ms a decision against 8. At the
+position above the search chose a block in 18 of 20 searches, against 0.
+Most of the regret left is at positions where the opponent cannot bingo
+already. At two tiles in the bag the seeds gained nothing (-0.15, SE 0.42,
+with 2; +0.01 with 3), so by default they apply at one tile only. In sims from bag 4 to 6 at a
+fixed 3000 rollouts they cost 5% more time. In the bag 4-7 gate (sims of
+up to 180 s, choices judged by the bag-2 pre-endgame solve of RLAMC.md row
+118) the sims chose differently at 8 of 63 positions, for -0.05 win% (SE
+0.06): the seeds change choices at bag 1, which sims from bag 4 to 7 reach
+only in their rollouts.
+
+### Split rollouts
+
+With one tile in the bag, the player on turn cannot see 8 tiles: the
+other player holds 7 of them and the bag the eighth. Each of the 8 ways
+they can lie is equally likely, and once the bag is empty the rest of a
+rollout whose plays are static is fixed, so 8 rollouts, one a way, give a
+play's exact value. The search's rollouts draw the other rack at random
+instead, 4 a play a round. When 2 of the 8 racks bingo after a play and 6
+do not, 4 draws miss both bingos about a third of the time, and the play
+looks as good as a block; the GP's prior, linear in static equity, then
+favors the higher-scoring play.
+
+In MaltaGame24 (Will Anderson against Matthew O'Connor, CSW24), Matthew
+held ?AEGLOR, 75 behind with 3 tiles in the bag. Matthew reported that the
+pre-endgame solver put N6 GAOLERs at about 17% and the fishes RLAMC's sim
+preferred at about 3%. MAGPIE's solver, to 6 plies, finds the reverse:
+H1 GO(D) 16.2%, H1 LO(D) 13.2%, GAOLERs 2.5% (it empties the bag, and with
+each of Will's 120 possible racks solved as an endgame Matthew wins only
+when he draws EEJ). RLAMC's sim chose a fish too, but valued GO(D) and
+LO(D) at about 30%, twice the solver's values. After GO(D), with Will's
+actual rack EJMPRTV, 18 of Will's 394 plays win in every one of the 8
+splits, among them 2H (O)VERT, 2H (O)PT and 1H (G)ER, which rank 18th to
+343rd by static equity; the top static play, 14B J(A) for 36, loses 2. The
+bingo seeds put the blocks in the pool, but the search, with the decision
+cache's seeds, chose J(A) or F2 V(A)MP, plays that lose 2 of the 8.
+
+With `-rlamcsplits true` a LAMC search with one tile in the bag plays each
+play once in each split (the other rack takes every unseen tile but the
+split-th in letter order, which stays in the bag), and chooses by the
+plays' own means, which are exact, as at an empty bag; the GP still picks
+the plays to try. At the position above it chooses 2H (O)VERT on every
+seed. On the 60 bag-1 positions of the bingo seeds' test (`rlamcd1`, two
+seeds each) it cut the mean regret from 4.22 to 2.29 win% (paired -1.93,
+SE 0.82; 10 better, 0 worse), and on 60 fresh positions from 4.17 to 3.02
+(-1.15, SE 0.42; 10 better, 1 worse), at 1.4 times the time of a bag-1
+decision (42 ms against 30, 33 against 24). Matthew's sim without
+inference, as the solver (4 threads, 125 s), then values GO(D) at 16.1%
+and LO(D) at 19.2%, from 30.4% and 31.6%, against the solver's 16.2% and
+13.2%; GAOLERs is at 3.7% either way.
+
+With two tiles in the bag the splits number 36, and their order matters
+once a play draws only one of the two tiles, so the option applies at one
+tile only. It is off by default until a gate at bag 4-7 shows it costs
+nothing there.
 
 ### Sharing (Phase 3)
 
