@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download MAGPIE</title>
+<meta name="description" content="Download MAGPIEdx, the crossword game analysis app built on the MAGPIE engine, and the MAGPIE command line, for Windows, macOS and Linux.">
+<link rel="icon" href="icon.png">
+<!--
+  The MAGPIEdx download page, published on GitHub Pages by
+  .github/workflows/download-page.yml. It reads the releases from GitHub's
+  API when it loads, so a new release needs no change here: for the app,
+  the newest release that is neither a draft nor a pre-release, and has the
+  app's packages (named as release-gui.yml names them, and as the app's
+  update check looks for them: api/magpie-types/src/release.rs); for the
+  command line, the newest such release with its files (named as
+  release-windows.yml, release-macos.yml and release-linux.yml name them).
+  With ?beta in the address it offers the newest pre-release instead, for
+  beta testers. gui/download/preview.py shows the page locally, with sample
+  releases.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f5f7;
+    --panel: #ffffff;
+    --border: #d6dae2;
+    --text: #1b1e24;
+    --muted: #5b6270;
+    --accent: #1f5fbf;
+    --accent-text: #ffffff;
+    --beta: #8a5a00;
+    --beta-bg: #fff4dc;
+    --code-bg: #eef0f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161b;
+      --panel: #1c1f26;
+      --border: #2e3340;
+      --text: #e6e8ee;
+      --muted: #a3a9b7;
+      --accent: #4f8fea;
+      --accent-text: #08111f;
+      --beta: #ffcf70;
+      --beta-bg: #3a2e12;
+      --code-bg: #262a33;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  }
+  main {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 48px 20px 64px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin-bottom: 28px;
+  }
+  header img {
+    width: 72px;
+    height: 72px;
+    flex: none;
+  }
+  h1 {
+    margin: 0;
+    font-size: 32px;
+    line-height: 1.15;
+  }
+  .tagline {
+    margin: 4px 0 0;
+    color: var(--muted);
+  }
+  h2 {
+    font-size: 20px;
+    margin: 36px 0 12px;
+  }
+  a { color: var(--accent); }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+  }
+  .beta-note {
+    background: var(--beta-bg);
+    color: var(--beta);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 18px;
+    font-weight: 600;
+  }
+  .primary {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    background: var(--accent);
+    color: var(--accent-text);
+    text-decoration: none;
+    border-radius: 10px;
+    padding: 14px 22px;
+    font-size: 18px;
+    font-weight: 650;
+  }
+  .primary small {
+    font-size: 13px;
+    font-weight: 500;
+    opacity: 0.85;
+  }
+  .primary:focus-visible,
+  .downloads a:focus-visible,
+  summary:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .meta {
+    margin: 14px 0 0;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .downloads {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
+  }
+  .downloads th,
+  .downloads td {
+    text-align: left;
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .downloads th {
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .downloads tr:last-child td { border-bottom: none; }
+  .cli-intro { margin: 0 0 16px; }
+  .notes {
+    position: relative;
+    max-height: 420px;
+    overflow: hidden;
+  }
+  .notes.expanded { max-height: none; }
+  .notes:not(.expanded).overflowing::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 80px;
+    background: linear-gradient(transparent, var(--panel));
+  }
+  .notes > :first-child { margin-top: 0; }
+  .notes h3 { font-size: 17px; margin: 22px 0 8px; }
+  .notes h4 { font-size: 15px; margin: 18px 0 6px; }
+  .notes p, .notes li { font-size: 15px; }
+  .notes ul { padding-left: 22px; margin: 6px 0; }
+  .show-all {
+    margin-top: 12px;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--accent);
+    font: inherit;
+    font-size: 14px;
+    padding: 6px 14px;
+    cursor: pointer;
+  }
+  .size,
+  .checksum {
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .muted { color: var(--muted); }
+  details {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 4px 18px;
+    margin-bottom: 10px;
+  }
+  details[open] { padding-bottom: 14px; }
+  summary {
+    cursor: pointer;
+    font-weight: 650;
+    padding: 10px 0;
+  }
+  ol { padding-left: 22px; margin: 6px 0; }
+  li + li { margin-top: 6px; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    background: var(--code-bg);
+    border-radius: 4px;
+    padding: 1px 5px;
+  }
+  footer {
+    margin-top: 40px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.png" alt="">
+    <div>
+      <h1>MAGPIEdx</h1>
+      <p class="tagline">Crossword game analysis: move generation, simulation, inference and endgames, built on the MAGPIE engine.</p>
+    </div>
+  </header>
+
+  <section class="card" aria-live="polite">
+    <div id="beta-note" class="beta-note" hidden></div>
+    <div id="choice">
+      <p>Finding the latest version…</p>
+      <noscript>
+        <p>This page needs JavaScript to find the latest version. Download MAGPIEdx from the
+        <a href="https://github.com/jvc56/MAGPIE/releases">releases page</a>
+        instead: the files named <code>magpiedx-…</code>.</p>
+      </noscript>
+    </div>
+    <p class="meta">
+      Or use MAGPIEdx in your browser, with nothing to install:
+      <a href="https://magpie.birdtest.org">magpie.birdtest.org</a>.
+      For the terminal, the <a href="#command-line">MAGPIE command line</a> is below.
+    </p>
+  </section>
+
+  <div id="whats-new-section" hidden>
+    <h2 id="whats-new">What's new</h2>
+    <div class="card">
+      <div id="notes" class="notes"></div>
+      <button id="show-all" class="show-all" type="button" hidden>Show all</button>
+      <p class="meta"><a id="notes-link" href="https://github.com/jvc56/MAGPIE/releases">The release on GitHub</a></p>
+    </div>
+  </div>
+
+  <h2>All downloads</h2>
+  <div class="card">
+    <table class="downloads">
+      <thead>
+        <tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Size</th><th scope="col">Checksum</th></tr>
+      </thead>
+      <tbody id="all-downloads">
+        <tr><td colspan="4" class="muted">Finding the latest version…</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Installing</h2>
+  <p class="muted">The downloads aren't code-signed yet, so Windows and macOS ask you to confirm the first time you open them.</p>
+
+  <details id="install-windows">
+    <summary>Windows</summary>
+    <p class="muted">Windows 10 (version 1903 or later) or Windows 11, on a PC with an Intel or AMD processor (x64) or an ARM processor.</p>
+    <ol>
+      <li>Download the installer for your PC. Most PCs are x64; choose ARM for a Snapdragon (Copilot+) PC.</li>
+      <li>Open the downloaded file. If Windows shows <b>Windows protected your PC</b>, click <b>More info</b>, then <b>Run anyway</b>.</li>
+      <li>Follow the installer. It installs for you alone, without asking for an administrator, and adds <b>MAGPIE Dioxus</b> to the Start menu.</li>
+    </ol>
+  </details>
+
+  <details id="install-macos">
+    <summary>macOS</summary>
+    <p class="muted">macOS 11 (Big Sur) or later, on Apple silicon or Intel: one download runs on both.</p>
+    <ol>
+      <li>Download the <code>.dmg</code> file and open it.</li>
+      <li>Drag <b>MAGPIE</b> into the <b>Applications</b> folder.</li>
+      <li>Open MAGPIE from Applications. The first time, macOS says it can't check the app: click <b>Done</b> (or <b>OK</b>), then open <b>System Settings ▸ Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>, and confirm. After that, it opens like any other app.</li>
+    </ol>
+  </details>
+
+  <details id="install-linux">
+    <summary>Linux</summary>
+    <p class="muted">A <code>.deb</code> package for Ubuntu 22.04 or later, Debian 12 or later, and other distributions built on them, on x86_64 or ARM (aarch64).</p>
+    <ol>
+      <li>Download the package for your processor.</li>
+      <li>Install it from a terminal in the folder you downloaded it to, which also installs what it needs:
+        <code>sudo apt install ./magpiedx-*.deb</code></li>
+      <li>Open <b>MAGPIE</b> from your applications menu, or run <code>magpiedx</code>.</li>
+    </ol>
+  </details>
+
+  <h2>After installing</h2>
+  <p>MAGPIEdx comes with CSW24 and NWL23, so it works offline from the start. Other lexica download from <b>MAGPIEdx ▸ Lexicons…</b>, and <b>Help ▸ Using MAGPIEdx</b> walks through what it can do. When a new version is out, MAGPIEdx tells you and offers to download it.</p>
+
+  <h2 id="command-line">The MAGPIE command line</h2>
+  <section class="card" aria-live="polite">
+    <p class="cli-intro">MAGPIE itself, for the terminal and for scripts: the same analysis, plus
+    autoplay, leave generation and more. It needs nothing else installed, and downloads its
+    data (about 195 MB) the first time it runs.</p>
+    <div id="cli-choice">
+      <p>Finding the latest version…</p>
+    </div>
+  </section>
+  <div class="card" style="margin-top: 14px">
+    <table class="downloads">
+      <thead>
+        <tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Size</th></tr>
+      </thead>
+      <tbody id="cli-downloads">
+        <tr><td colspan="3" class="muted">Finding the latest version…</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">How to install and run each one:
+    <a href="https://github.com/jvc56/MAGPIE#windows">Windows</a>,
+    <a href="https://github.com/jvc56/MAGPIE#macos">macOS</a>,
+    <a href="https://github.com/jvc56/MAGPIE#linux">Linux</a>.
+    The command line's guide is the
+    <a href="https://github.com/jvc56/MAGPIE#quick-start">README</a>.</p>
+
+  <footer>
+    MAGPIE and MAGPIEdx are free software under the GNU GPL, version 3.
+    <a href="https://github.com/jvc56/MAGPIE">Source code</a> ·
+    <a href="https://github.com/jvc56/MAGPIE/releases">All releases</a> ·
+    <a href="https://github.com/jvc56/MAGPIE/issues">Report a problem</a>
+  </footer>
+</main>
+
+<script>
+(() => {
+  const REPO = "jvc56/MAGPIE";
+  const RELEASES_URL = `https://api.github.com/repos/${REPO}/releases?per_page=40`;
+  const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
+  const WEB_APP = "https://magpie.birdtest.org";
+  // MAGPIEdx's packages, as release-gui.yml names them.
+  const APP = {
+    prefix: "magpiedx",
+    packages: [
+      { os: "windows", arch: "x86", system: "Windows (x64)", suffix: "windows-x86_64-setup.exe",
+        ask: "On an Intel or AMD PC (x64)?", short: "Download for Windows (x64)" },
+      { os: "windows", arch: "arm", system: "Windows (ARM)", suffix: "windows-aarch64-setup.exe",
+        ask: "Have an ARM PC, such as a Snapdragon laptop?", short: "Download for Windows (ARM)" },
+      { os: "macos", arch: "any", system: "macOS (Apple silicon and Intel)", suffix: "macos-universal.dmg" },
+      { os: "linux", arch: "x86", system: "Linux (x86_64)", suffix: "linux-x86_64.deb", ask: "For an Intel or AMD PC:", short: "Linux (x86_64)" },
+      { os: "linux", arch: "arm", system: "Linux (ARM)", suffix: "linux-aarch64.deb", ask: "For ARM, such as a Raspberry Pi:", short: "Linux (ARM)" },
+    ],
+  };
+  // The command line's files, as release-windows.yml, release-macos.yml and
+  // release-linux.yml name them; each system's first is the one offered.
+  // Offered beside it: another processor's, asked about with `ask`, and the
+  // ones that run without installing (`portable`), each linked as `short`.
+  const CLI = {
+    prefix: "magpie",
+    packages: [
+      { os: "windows", arch: "any", system: "Windows installer (x64 and ARM)", suffix: "windows-setup.exe",
+        button: "Download the Windows installer" },
+      { os: "windows", arch: "x86", system: "Windows (x64), without installing", suffix: "windows-x64.exe",
+        portable: true, short: "Windows (x64)" },
+      { os: "windows", arch: "arm", system: "Windows (ARM), without installing", suffix: "windows-arm64.exe",
+        portable: true, short: "Windows (ARM)" },
+      { os: "macos", arch: "any", system: "macOS installer (Apple silicon and Intel)", suffix: "macos.pkg",
+        button: "Download the macOS installer" },
+      { os: "macos", arch: "any", system: "macOS (Apple silicon and Intel), without installing",
+        suffix: "macos-universal.zip", portable: true, short: "macOS (Apple silicon and Intel)" },
+      { os: "linux", arch: "x86", system: "Linux (x86_64)", suffix: "linux-x64.tar.gz", ask: "For an Intel or AMD PC:", short: "Linux (x86_64)" },
+      { os: "linux", arch: "arm", system: "Linux (ARM)", suffix: "linux-arm64.tar.gz", ask: "For ARM, such as a Raspberry Pi:", short: "Linux (ARM)" },
+    ],
+  };
+  const wantsBeta = new URLSearchParams(location.search).has("beta");
+
+  const choice = document.getElementById("choice");
+  const allDownloads = document.getElementById("all-downloads");
+  const cliChoice = document.getElementById("cli-choice");
+  const cliDownloads = document.getElementById("cli-downloads");
+  const betaNote = document.getElementById("beta-note");
+
+  function element(tag, attributes = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes)) {
+      if (name === "className") { node.className = value; } else { node.setAttribute(name, value); }
+    }
+    for (const child of children) {
+      node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    }
+    return node;
+  }
+
+  function versionOf(tag) {
+    const match = /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag || "");
+    return match ? match.slice(1).map(Number) : null;
+  }
+
+  function newer(left, right) {
+    for (let index = 0; index < 3; index++) {
+      if (left[index] !== right[index]) { return left[index] > right[index]; }
+    }
+    return false;
+  }
+
+  function sizeText(bytes) {
+    return bytes >= 1e6 ? `${(bytes / 1e6).toFixed(0)} MB` : `${Math.ceil(bytes / 1e3)} KB`;
+  }
+
+  // The release's packages of a product, each with its file and checksum file.
+  function packagesOf(product, release) {
+    const version = release.tag_name.slice(1);
+    const byName = new Map(release.assets.map((asset) => [asset.name, asset]));
+    return product.packages.map((entry) => {
+      const name = `${product.prefix}-${version}-${entry.suffix}`;
+      return { ...entry, asset: byName.get(name), checksum: byName.get(`${name}.sha256`) };
+    }).filter((entry) => entry.asset);
+  }
+
+  // The newest release with a product's packages: a published one, or with
+  // ?beta, a pre-release newer than that.
+  function pick(product, releases) {
+    const usable = releases
+      .filter((release) => !release.draft && versionOf(release.tag_name))
+      .filter((release) => packagesOf(product, release).length > 0)
+      .sort((left, right) => (newer(versionOf(left.tag_name), versionOf(right.tag_name)) ? -1 : 1));
+    const stable = usable.find((release) => !release.prerelease) || null;
+    const beta = usable.find((release) => release.prerelease
+      && (!stable || newer(versionOf(release.tag_name), versionOf(stable.tag_name)))) || null;
+    return { stable, beta, release: wantsBeta && beta ? beta : stable };
+  }
+
+  async function detect() {
+    const agent = navigator.userAgent;
+    let os = null;
+    if (/iPhone|iPad|iPod|Android/i.test(agent)) { os = "mobile"; }
+    else if (/Windows/i.test(agent)) { os = "windows"; }
+    else if (/Macintosh|Mac OS X/i.test(agent)) { os = "macos"; }
+    else if (/Linux|X11|CrOS/i.test(agent)) { os = "linux"; }
+    let arch = /aarch64|arm64/i.test(agent) ? "arm" : "x86";
+    const hints = navigator.userAgentData;
+    if (hints && hints.getHighEntropyValues) {
+      try {
+        const values = await hints.getHighEntropyValues(["architecture"]);
+        if (values.architecture === "arm") { arch = "arm"; }
+        if (values.architecture === "x86") { arch = "x86"; }
+      } catch (error) {
+        // The browser keeps it to itself: the user agent's guess stands.
+      }
+    }
+    return { os, arch };
+  }
+
+  function showAll(table, packages, withChecksums) {
+    table.replaceChildren(...packages.map((entry) => element("tr", {},
+      element("td", {}, entry.system),
+      element("td", {}, element("a", { href: entry.asset.browser_download_url }, entry.asset.name)),
+      element("td", { className: "size" }, sizeText(entry.asset.size)),
+      ...(withChecksums
+        ? [element("td", { className: "checksum" }, entry.checksum
+          ? element("a", { href: entry.checksum.browser_download_url, title: "Its SHA-256" }, "SHA-256")
+          : "—")]
+        : []),
+    )));
+  }
+
+  function releaseMeta(release) {
+    const date = new Date(release.published_at || release.created_at)
+      .toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+    return element("p", { className: "meta" },
+      `Version ${release.tag_name.slice(1)}${release.prerelease ? " (beta)" : ""}, released ${date}. `,
+      element("a", { href: release.html_url }, "What's new"));
+  }
+
+  // The download offered for this computer, the system's others, and the
+  // release it's from.
+  function showChoice(target, release, packages, platform, onPhone) {
+    const meta = releaseMeta(release);
+    if (platform.os === "mobile") {
+      target.replaceChildren(...onPhone, meta);
+      return;
+    }
+    const mine = packages.filter((entry) => entry.os === platform.os);
+    const best = mine.find((entry) => entry.arch === platform.arch || entry.arch === "any") || mine[0];
+    if (!best) {
+      target.replaceChildren(
+        element("p", {}, "Choose the download for your computer from the list below."),
+        meta);
+      return;
+    }
+    const others = mine.filter((entry) => entry !== best);
+    const link = (entry) => element("a", { href: entry.asset.browser_download_url }, entry.short || entry.system);
+    const processors = others.filter((entry) => entry.ask)
+      .map((entry) => element("p", { className: "meta" }, `${entry.ask} `, link(entry), "."));
+    const portable = others.filter((entry) => entry.portable);
+    const withoutInstalling = portable.length
+      ? [element("p", { className: "meta" }, "Or run it without installing: ",
+          ...portable.flatMap((entry, index) => [index ? " · " : "", link(entry)]), ".")]
+      : [];
+    target.replaceChildren(
+      element("a", { className: "primary", href: best.asset.browser_download_url },
+        best.button || `Download for ${best.system}`,
+        element("small", {}, `${best.asset.name} · ${sizeText(best.asset.size)}`)),
+      ...processors,
+      ...withoutInstalling,
+      meta);
+  }
+
+  // Release notes, from their Markdown, as elements (never as HTML): the
+  // headings, paragraphs, lists, bold, code, links and #123 references
+  // GitHub's notes use, up to their own list of downloads.
+  function inline(text) {
+    const nodes = [];
+    const pattern = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)]*[^\s).,;:!?])|(^|[\s(])#(\d+)\b/g;
+    let last = 0;
+    for (const match of text.matchAll(pattern)) {
+      nodes.push(text.slice(last, match.index));
+      const [whole, bold, code, label, url, bare, before, number] = match;
+      if (bold !== undefined) { nodes.push(element("strong", {}, ...inline(bold))); }
+      else if (code !== undefined) { nodes.push(element("code", {}, code)); }
+      else if (label !== undefined) { nodes.push(element("a", { href: url }, label)); }
+      else if (bare !== undefined) { nodes.push(element("a", { href: bare }, bare)); }
+      else {
+        nodes.push(before, element("a", { href: `https://github.com/${REPO}/issues/${number}` }, `#${number}`));
+      }
+      last = match.index + whole.length;
+    }
+    nodes.push(text.slice(last));
+    return nodes.filter((node) => node !== "");
+  }
+
+  function notesElements(markdown) {
+    const blocks = [];
+    let paragraph = [];
+    let list = null;
+    const flush = () => {
+      if (paragraph.length) { blocks.push(element("p", {}, ...inline(paragraph.join(" ")))); }
+      paragraph = [];
+      list = null;
+    };
+    for (const raw of (markdown || "").replace(/\r/g, "").split("\n")) {
+      const line = raw.trim();
+      const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (heading && /^downloads?$/i.test(heading[2].trim())) { break; }
+      const item = /^[-*]\s+(.*)$/.exec(line);
+      if (!line) {
+        flush();
+      } else if (heading) {
+        flush();
+        blocks.push(element(heading[1].length <= 2 ? "h3" : "h4", {}, ...inline(heading[2])));
+      } else if (item) {
+        if (paragraph.length) { flush(); }
+        if (!list) { list = element("ul"); blocks.push(list); }
+        list.append(element("li", {}, ...inline(item[1])));
+      } else if (list && /^\s/.test(raw)) {
+        list.lastChild.append(" ", ...inline(line));
+      } else {
+        list = null;
+        paragraph.push(line);
+      }
+    }
+    flush();
+    return blocks;
+  }
+
+  function showNotes(release) {
+    const notes = document.getElementById("notes");
+    const blocks = notesElements(release.body);
+    if (!blocks.length) { return; }
+    notes.replaceChildren(...blocks);
+    document.getElementById("whats-new").textContent =
+      `What's new in version ${release.tag_name.slice(1)}${release.prerelease ? " (beta)" : ""}`;
+    document.getElementById("notes-link").href = release.html_url;
+    document.getElementById("whats-new-section").hidden = false;
+    const showAll = document.getElementById("show-all");
+    if (notes.scrollHeight > notes.clientHeight + 4) {
+      notes.classList.add("overflowing");
+      showAll.hidden = false;
+      showAll.addEventListener("click", () => {
+        notes.classList.add("expanded");
+        showAll.hidden = true;
+      });
+    }
+  }
+
+  function showMissing(target, table, columns, message) {
+    target.replaceChildren(element("p", {}, message, " See the ",
+      element("a", { href: RELEASES_PAGE }, "releases page"), "."));
+    table.replaceChildren(element("tr", {}, element("td", { colspan: String(columns), className: "muted" },
+      "See the releases page.")));
+  }
+
+  async function main() {
+    let releases;
+    try {
+      const response = await fetch(RELEASES_URL, { headers: { Accept: "application/vnd.github+json" } });
+      if (!response.ok) { throw new Error(`GitHub answered ${response.status}`); }
+      releases = await response.json();
+    } catch (error) {
+      const message = "Couldn't reach GitHub to find the latest version.";
+      showMissing(choice, allDownloads, 4, message);
+      showMissing(cliChoice, cliDownloads, 3, message);
+      return;
+    }
+    const platform = await detect();
+
+    const app = pick(APP, releases);
+    if (wantsBeta) {
+      betaNote.hidden = false;
+      betaNote.textContent = app.beta
+        ? `Beta: version ${app.beta.tag_name.slice(1)}, a pre-release for testing. Please report anything that goes wrong.`
+        : "There is no beta right now: here is the current version.";
+      if (app.beta) {
+        document.title = `Download MAGPIE ${app.beta.tag_name.slice(1)} (beta)`;
+      }
+    }
+    if (app.release) {
+      const packages = packagesOf(APP, app.release);
+      showAll(allDownloads, packages, true);
+      showChoice(choice, app.release, packages, platform, [
+        element("p", {}, "MAGPIEdx's downloads are for computers. On a phone or tablet, use it in your browser:"),
+        element("a", { className: "primary", href: WEB_APP }, "Open MAGPIEdx in the browser"),
+      ]);
+      const steps = document.getElementById(`install-${platform.os}`);
+      if (steps) { steps.open = true; }
+    } else {
+      showMissing(choice, allDownloads, 4, "No version of MAGPIEdx has been released yet.");
+    }
+
+    const cli = pick(CLI, releases);
+    const offered = [app.release, cli.release].filter(Boolean)
+      .sort((left, right) => (newer(versionOf(left.tag_name), versionOf(right.tag_name)) ? -1 : 1));
+    if (offered.length) { showNotes(offered[0]); }
+    if (cli.release) {
+      const packages = packagesOf(CLI, cli.release);
+      showAll(cliDownloads, packages, false);
+      showChoice(cliChoice, cli.release, packages, platform, [
+        element("p", {}, "The command line runs on computers: choose its download for yours from the list below."),
+      ]);
+    } else {
+      showMissing(cliChoice, cliDownloads, 3, "No version of the command line has been released yet.");
+    }
+  }
+
+  main();
+})();
+</script>
+</body>
+</html>

@@ -160,7 +160,10 @@ pub fn EnginePanel() -> Element {
             TabSettings { tab: shown }
             // The move typed, and Commit, under the moves.
             if shown == EngineTab::Moves {
-                div { class: "tab-move", MoveBox {} }
+                div { class: "tab-move",
+                    MoveBox {}
+                    super::rack::LetterHelp {}
+                }
             }
         }
     }
@@ -340,7 +343,8 @@ fn ActionBar(tab: EngineTab) -> Element {
                 ),
             )
         });
-    // A tab set not to start by itself (Settings) starts from its button.
+    // A tab set not to start by itself (Settings) starts from its button,
+    // alone in the tab.
     let manual = !quiet
         && idle_reason.is_none()
         && running.is_none()
@@ -355,13 +359,10 @@ fn ActionBar(tab: EngineTab) -> Element {
     };
     rsx! {
         if manual {
-            div { class: "action-bar tab-waiting",
-                span { class: "muted",
-                    "{tab_name(&state, tab)} starts when you choose (Settings)."
-                }
+            div { class: "action-bar tab-waiting tab-start",
                 button {
                     class: "primary",
-                    title: "Run this analysis of the turn shown, with its settings",
+                    title: "Run this analysis of the turn shown, with its settings (its section of Settings can have it start by itself when the tab opens)",
                     onclick: move |_| state.start_tab(tab),
                     "{start_label}"
                 }

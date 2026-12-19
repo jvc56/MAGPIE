@@ -248,11 +248,8 @@ impl GameClock {
     /// The clocks the settings give a new game, with the human in seat
     /// `human`: their time, and MAGPIE's (the same unless set apart).
     pub fn from_settings(settings: &crate::state::Settings, human: usize) -> Self {
-        let yours = settings.magpie_clock_minutes.max(MIN_CLOCK_MINUTES);
-        let magpies = settings
-            .magpie_own_clock_minutes
-            .unwrap_or(yours)
-            .max(MIN_CLOCK_MINUTES);
+        let yours = settings.human_start_minutes();
+        let magpies = settings.magpie_start_minutes();
         let mut minutes = [magpies; 2];
         minutes[human.min(1)] = yours;
         GameClock {
@@ -1058,6 +1055,7 @@ mod tests {
     fn the_human_and_magpie_can_start_with_different_times() {
         let settings = crate::state::Settings {
             magpie_clock_minutes: 5.0,
+            magpie_clock_differs: true,
             magpie_own_clock_minutes: Some(1.0),
             ..crate::state::Settings::default()
         };
@@ -1066,12 +1064,24 @@ mod tests {
         assert_eq!(clock.minutes, [1.0, 5.0]);
         assert_eq!(clock.remaining(0, 1, 0.0), 60.0);
         assert_eq!(clock.remaining(1, 0, 0.0), 300.0);
-        // MAGPIE's unset is the human's time.
+        // Unticked, MAGPIE has the human's time, its own kept for later.
         let same = crate::state::Settings {
-            magpie_own_clock_minutes: None,
-            ..settings
+            magpie_clock_differs: false,
+            ..settings.clone()
         };
         assert_eq!(GameClock::from_settings(&same, 0).minutes, [5.0, 5.0]);
+        // Ticked, the two never change together: MAGPIE's stays its own
+        // when the human's changes, even to the same time.
+        let changed = crate::state::Settings {
+            magpie_clock_minutes: 1.0,
+            ..settings.clone()
+        };
+        assert_eq!(GameClock::from_settings(&changed, 0).minutes, [1.0, 1.0]);
+        let later = crate::state::Settings {
+            magpie_clock_minutes: 3.0,
+            ..changed
+        };
+        assert_eq!(GameClock::from_settings(&later, 0).minutes, [3.0, 1.0]);
         // A clock saved with a time each reads back.
         let saved: GameClock = serde_json::from_str(
             r#"{"minutes":[1.0,5.0],"penalty":10,"maxOvertime":10,"used":[0.0,0.0]}"#,

@@ -34,9 +34,13 @@ pub enum Dialog {
     /// A game from cross-tables, woogles.io or a GCG's link, as the command
     /// line's `load` takes one.
     About,
+    /// Help ▸ Using MAGPIEdx: the user guide (components/guide.rs).
+    Guide,
     Share,
     /// The letter for a blank being put down.
     BlankPicker,
+    /// A letter for the typing square, for keyboards without it.
+    LetterPicker,
     /// The lexica, their downloads and disk use (D45, D53).
     Lexicons,
     /// The keyboard shortcuts (shortcuts.rs).
@@ -126,8 +130,10 @@ impl Dialog {
             Dialog::NewGame => "New game",
             Dialog::OpenGcg => "Open GCG",
             Dialog::About => "About MAGPIE",
+            Dialog::Guide => "Using MAGPIEdx",
             Dialog::Share => "Share",
             Dialog::BlankPicker => "Choose the blank's letter",
+            Dialog::LetterPicker => "Choose a letter",
             Dialog::Lexicons => "Lexicons",
             Dialog::Shortcuts => "Keyboard shortcuts",
             Dialog::Words => "Anagram Search",
@@ -573,8 +579,12 @@ pub struct Settings {
     /// loses the game `magpie_max_overtime` minutes over (at 0:00 with 0).
     pub magpie_clock: bool,
     pub magpie_clock_minutes: f64,
-    /// MAGPIE's own time, when it starts with a different time from the
-    /// human's `magpie_clock_minutes`; none for the same.
+    /// Whether MAGPIE starts with a time of its own,
+    /// `magpie_own_clock_minutes`, rather than the human's
+    /// `magpie_clock_minutes`. Each is set apart from the other: MAGPIE's
+    /// is the human's when first ticked (none until then), and neither
+    /// follows the other after.
+    pub magpie_clock_differs: bool,
     pub magpie_own_clock_minutes: Option<f64>,
     pub magpie_increment: u32,
     pub magpie_overtime_penalty: u32,
@@ -723,6 +733,9 @@ pub struct Settings {
     /// How wide a report (a Summary tab, a player's report) is, in
     /// pixels: wider only where a table needs more to show all it holds.
     pub report_width: u32,
+    /// Whether the Moves and Sim lists show each play's raw equity: its
+    /// score and its leave's own value, without pool shift or PAT.
+    pub raw_equity_column: bool,
     /// Whether the history shows each play's rack under it.
     pub history_racks: bool,
     /// Whether, in a game against MAGPIE, the history shows MAGPIE's
@@ -1354,6 +1367,7 @@ impl Default for Settings {
             magpie_hidden_phonies: true,
             magpie_clock: false,
             magpie_clock_minutes: 25.0,
+            magpie_clock_differs: false,
             magpie_own_clock_minutes: None,
             magpie_increment: 0,
             magpie_overtime_penalty: 10,
@@ -1412,6 +1426,7 @@ impl Default for Settings {
             layout: crate::layout::Layout::default(),
             column_spacing: DEFAULT_COLUMN_SPACING,
             report_width: DEFAULT_REPORT_WIDTH,
+            raw_equity_column: false,
             history_racks: false,
             magpie_racks: false,
             history_scores: true,
@@ -1941,6 +1956,20 @@ impl Settings {
             peg_max_bag: self.analysis_peg_max_bag,
             peg_seconds: self.analysis_peg_seconds,
             endgame_seconds: self.analysis_endgame_seconds,
+        }
+    }
+
+    /// The human's time on a new game's clock, in minutes.
+    pub fn human_start_minutes(&self) -> f64 {
+        self.magpie_clock_minutes.max(crate::play::MIN_CLOCK_MINUTES)
+    }
+
+    /// MAGPIE's time on a new game's clock, in minutes: its own when it
+    /// starts with a different time, else the human's.
+    pub fn magpie_start_minutes(&self) -> f64 {
+        match (self.magpie_clock_differs, self.magpie_own_clock_minutes) {
+            (true, Some(minutes)) => minutes.max(crate::play::MIN_CLOCK_MINUTES),
+            _ => self.human_start_minutes(),
         }
     }
 
@@ -2725,8 +2754,17 @@ impl AppState {
                         self.load_report_grades();
                     }
                 }
-                Err(_) => {
+                Err(error) => {
                     self.busy.set(false);
+                    // The game kept (its lexicon gone, say) stays in a tab
+                    // of its own, unopened, as the last run's other tabs
+                    // are, not replaced by the new game.
+                    self.keep_unopened_game(saved);
+                    // Kept by its tab now, so not added again next time.
+                    crate::persist::forget_autosave();
+                    self.report(format!(
+                        "Couldn't open the game left open last time: {error}. Its tab keeps it."
+                    ));
                     self.new_game();
                 }
             }
@@ -3634,11 +3672,19 @@ impl AppState {
     /// A typed move as the engine reads it: `normalize_typed_move`, with
     /// the game's multi-character letters (Catalan's QU, NY and L·L)
     /// bracketed when typed without.
+    /// Its tiles may use the keys for tiles a keyboard lacks (Catalan's Y
+    /// for NY); its coordinates are read as they are (K is a column).
     pub fn read_typed_move(&self, typed: &str) -> String {
         let typed = normalize_typed_move(typed);
-        match self.distribution.peek().as_ref() {
-            Some(distribution) => distribution.read_typed(&typed),
-            None => typed,
+        let Some(distribution) = self.distribution.peek().clone() else {
+            return typed;
+        };
+        let mut words = typed.split_whitespace();
+        match (words.next(), words.next(), words.next()) {
+            (Some(first), Some(tiles), None) => {
+                format!("{first} {}", distribution.read_typed_keys(tiles))
+            }
+            _ => distribution.read_typed(&typed),
         }
     }
 
@@ -4209,15 +4255,24 @@ impl AppState {
     /// before the one at `slot` (counted before the move), and returns its
     /// new index.
     pub fn move_rack_tile(self, from: usize, slot: usize) -> Option<usize> {
-        let mut letters = self.remaining_rack();
+        // Counted among the tiles the rack shows, as the drag and the
+        // arrows count them: a selected play's tiles are on the board.
+        let mut letters = self.rack_shown();
         if from >= letters.len() || slot > letters.len() {
             return None;
+        }
+        let mut hidden = self.remaining_rack();
+        for letter in &letters {
+            if let Some(index) = hidden.iter().position(|each| each == letter) {
+                hidden.remove(index);
+            }
         }
         let letter = letters.remove(from);
         let to = if slot > from { slot - 1 } else { slot };
         letters.insert(to, letter);
         // The tiles on the board keep their places after the rest.
         let mut order = letters;
+        order.extend(hidden);
         order.extend(self.draft.read().iter().map(DraftTile::rack_letter));
         self.set_rack_order(order);
         Some(to)

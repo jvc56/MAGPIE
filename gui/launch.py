@@ -53,6 +53,8 @@ INPUT_FILES = [
     "gui/Dioxus.toml",
     "gui/build.rs",
     "gui/data-manifest.json",
+    # Help ▸ Using MAGPIEdx, built into the app (components/guide.rs).
+    "gui/USING_MAGPIEDX.md",
 ]
 INPUT_DIRS = [
     "src",

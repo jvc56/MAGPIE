@@ -115,6 +115,17 @@ static bool write_snapshot(const GameHistory *game_history, const Game *game,
   }
   string_builder_add_json_string(result, phonies ? phonies : "");
   free(phonies);
+  // The board's score for the event's play, when the record has another:
+  // the score and the totals are the recorded ones.
+  if (event_index) {
+    const GameEvent *event =
+        game_history_get_event(game_history, event_index - 1);
+    if (game_event_is_misscored(event)) {
+      string_builder_add_formatted_string(
+          result, ",\"boardScore\":%d",
+          equity_to_int(game_event_get_calculated_move_score(event)));
+    }
+  }
   string_builder_add_char(result, '}');
   return true;
 }

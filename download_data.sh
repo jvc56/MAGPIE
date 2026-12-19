@@ -142,6 +142,48 @@ sha256_of() {
     fi
 }
 
+# Downloads the share links' frozen files (MAGPIE-DATA's data/xs, which no
+# data release holds) from TESTDATA_COMMIT to data/xs, each checked against
+# data/xs/manifest.json. Its word graphs are links in MAGPIE-DATA: they are
+# written here as the files they name, so a new data release's lexica can't
+# change them.
+download_share_link_data() {
+    local raw="https://github.com/${REPO_OWNER}/${REPO_NAME}/raw/${TESTDATA_COMMIT}/data"
+    local xs_dir="${SCRIPT_DIR}/data/xs"
+    local temp_dir
+    temp_dir=$(mktemp -d)
+    echo "Downloading the share links' data..."
+    if ! curl -fsSL "${raw}/xs/manifest.json" -o "${temp_dir}/manifest.json"; then
+        rm -rf "$temp_dir"
+        echo "Error: could not download ${raw}/xs/manifest.json"
+        exit 1
+    fi
+    local files
+    files=$(manifest_field "${temp_dir}/manifest.json" \
+        '"\n".join(path + " " + entry["sha256"] for path, entry in manifest["files"].items())')
+    local path sha256 source
+    while read -r path sha256; do
+        source="${raw}/xs/${path}"
+        case "$path" in
+            *.kwg) source="${raw}/lexica/$(basename "$path")" ;;
+        esac
+        mkdir -p "${temp_dir}/$(dirname "$path")"
+        if ! curl -fsSL "$source" -o "${temp_dir}/${path}"; then
+            rm -rf "$temp_dir"
+            echo "Error: could not download ${source}"
+            exit 1
+        fi
+        if [ "$(sha256_of "${temp_dir}/${path}")" != "$sha256" ]; then
+            rm -rf "$temp_dir"
+            echo "Error: ${source} does not have the SHA-256 data/xs/manifest.json gives"
+            exit 1
+        fi
+    done <<< "$files"
+    chmod 755 "$temp_dir"
+    rm -rf "$xs_dir"
+    mv "$temp_dir" "$xs_dir"
+}
+
 # Downloads each opening book the release's manifest lists to
 # data/books/<LEX>.obk, checking its sha256, unless the book there already
 # matches.
@@ -188,6 +230,7 @@ download_opening_books() {
 case "${1:-}" in
     "")
         download_data
+        download_share_link_data
         download_and_extract "testdata" "$TESTDATA_VERSION"
 
         echo "Data download complete!"

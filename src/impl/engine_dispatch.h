@@ -61,7 +61,7 @@
 //              kind "challenge": gcg, lexicon, eventIndex, rack, move (the
 //              play announced from that rack, as a play's "ucgi" gives it),
 //              seconds: whether the player not on turn challenges it, as
-//              challengedecide decides; finished, it gives "phony" and
+//              decidechallenge decides; finished, it gives "phony" and
 //              "challenge";
 //              a sim, endgame or peg also takes played ("8D RETAINS", "ex
 //              ABC" or "pass", played-through tiles written as letters): the

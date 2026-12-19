@@ -190,6 +190,12 @@ pub fn TopBar() -> Element {
     }
     let help_items = vec![
         Entry::Item(item(
+            "Using MAGPIEdx",
+            String::new(),
+            true,
+            show(Dialog::Guide),
+        )),
+        Entry::Item(item(
             "Keyboard shortcuts",
             String::new(),
             true,

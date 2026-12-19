@@ -33,6 +33,7 @@ static const HelpOptionRow setup_rows[] = {
     HELP_ROW(GAME_VARIANT),
     HELP_ROW(BINGO_BONUS),
     HELP_ROW(CHALLENGE_BONUS),
+    HELP_ROW(GCG_SCORES),
 };
 
 static const HelpOptionRow tables_rows[] = {

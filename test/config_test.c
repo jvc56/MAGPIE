@@ -4031,7 +4031,9 @@ void test_config_load_replacing_lexical_data(void) {
   exec_with_path(french_config, "ex", french_path, ERROR_STATUS_SUCCESS);
   config_destroy(french_config);
 
-  Config *config = config_create_or_die("set -s1 score -s2 score -threads 2");
+  // Strict scores, which refuse the NWL20 GCG's misscored play.
+  Config *config = config_create_or_die(
+      "set -s1 score -s2 score -threads 2 -gcgscores strict");
   assert_config_exec_status(config, "load testdata/gcgs/success_standard.gcg",
                             ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "goto end", ERROR_STATUS_SUCCESS);

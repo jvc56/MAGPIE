@@ -156,7 +156,7 @@ def main():
     share_missing = [path for path in SHARE_LINK_FILES if not (source / path).is_file()]
     if share_missing:
         print(f"Share links won't work: missing {', '.join(share_missing)} under {source} "
-              "(copy MAGPIE-DATA's data/xs, resolving its links)")
+              "(run ./download_data.sh)")
     else:
         for path in SHARE_LINK_FILES:
             target = destination / path

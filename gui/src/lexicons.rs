@@ -1131,8 +1131,10 @@ impl AppState {
                 let first_lexicon = self.lexica.read().is_empty() && !lexica.is_empty();
                 self.lexica.set(lexica);
                 self.fetch_missing_definitions();
+                // The game left open last time comes back (or stays in a
+                // tab of its own when it doesn't open), else a new one.
                 if first_lexicon && self.record.read().is_none() {
-                    self.new_game();
+                    self.restore_or_new_game();
                 }
             }
             Err(error) => self.report(error),

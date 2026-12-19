@@ -372,10 +372,16 @@ impl AppState {
             return Ok(());
         };
         let fallback = self.settings.peek().lexicon.clone();
+        let generation = self.live.peek().generation;
         let record = engine
             .import_gcg(gcg, &fallback, None)
             .await
             .map_err(|error| error.to_string())?;
+        // Stopped following meanwhile (another tab or game shown): the
+        // game shown now isn't this one's to replace.
+        if self.live.peek().generation != generation {
+            return Ok(());
+        }
         let end = record.event_count();
         let shown = self.record.peek().as_ref().filter(|_| !fresh).map(|shown| {
             let cursor = *self.cursor.peek();
