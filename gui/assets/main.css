@@ -3844,6 +3844,44 @@ table.choices tr.shown .bonus-add,
   color: var(--phony);
 }
 
+/* A play whose recorded score isn't the board's: the score, as recorded,
+   in amber with a raised amber ≠, as a phony's word is with its *.
+   Pointing at it, or focusing it, shows the two scores in a card. */
+.move-figures .move-score.misscored {
+  position: relative;
+  color: var(--phony);
+  font-weight: 600;
+  cursor: default;
+}
+
+.misscore-mark {
+  margin-left: 1px;
+  font: 800 11px/1 var(--sans);
+  vertical-align: super;
+}
+
+.move-score.misscored .misscore-card {
+  right: -8px;
+  text-align: left;
+}
+
+.move-score.misscored:hover .misscore-card,
+.move-score.misscored:focus-visible .misscore-card {
+  display: block;
+}
+
+.move-score.misscored:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+/* The two scores of a misscored play, in the notes on it. */
+.misscore-note {
+  margin: 0 0 6px;
+  color: var(--phony);
+}
+
 /* A pass that was a turn lost to a challenge. */
 .lost-turn-text {
   font-style: italic;
