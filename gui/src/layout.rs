@@ -244,10 +244,24 @@ pub fn engine_need(settings: &crate::state::Settings) -> u32 {
     // The columns' text, at 100%: the rank, play, score and leave, the
     // leave's value and PAT (Val, PAT, with their extra padding), equity
     // and win %.
-    let mut text = 15.0 + 92.0 + 26.0 + 50.0 + (44.0 + 44.0) + 40.0 + 52.0;
-    let mut columns = 8.0;
-    if margins {
-        text += 31.0 + 38.0;
+    // Settings ▸ Move generation ▸ Columns shown: each hidden gives its
+    // room back.
+    let shown = settings.play_columns;
+    let widths = [
+        (shown.rank, 15.0),
+        (shown.score, 26.0),
+        (shown.leave, 50.0),
+        (shown.leave_value, 44.0),
+        (shown.pat, 44.0),
+        (shown.equity, if margins { 40.0 + 31.0 } else { 40.0 }),
+        (shown.win, if margins { 52.0 + 38.0 } else { 52.0 }),
+    ];
+    // The play's column always shows.
+    let mut text = 92.0;
+    let mut columns = 1.0;
+    for (_, width) in widths.iter().filter(|(on, _)| *on) {
+        text += width;
+        columns += 1.0;
     }
     // Settings ▸ Move generation ▸ Raw equity column.
     if settings.raw_equity_column {
@@ -1366,5 +1380,10 @@ mod tests {
         settings.engine_text_size = 100;
         settings.plies_on_click = false;
         assert!(engine_need(&settings) > need + 200);
+        settings.plies_on_click = true;
+        // Columns hidden give their room back.
+        settings.play_columns.leave_value = false;
+        settings.play_columns.pat = false;
+        assert!(engine_need(&settings) < need - 80);
     }
 }

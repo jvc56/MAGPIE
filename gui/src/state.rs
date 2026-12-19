@@ -5,7 +5,7 @@
 //! started from a dialog would otherwise be cancelled when the dialog
 //! closes.
 
-use crate::entry::{DraftTile, PendingBlank, TypingCursor};
+use crate::entry::{DraftTile, HeldTile, PendingBlank, TypingCursor};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -538,6 +538,36 @@ pub enum HistoryGrades {
     Off,
 }
 
+/// The columns of the Moves and Sim lists that Settings ▸ Move generation
+/// can hide, each shown at first: the rank (#), score (Sc), leave (Lv),
+/// leave value (Val), PAT, equity (Eq) and win % (W%). The play itself
+/// always shows; Raw, BU, It and the plies have settings of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlayColumns {
+    pub rank: bool,
+    pub score: bool,
+    pub leave: bool,
+    pub leave_value: bool,
+    pub pat: bool,
+    pub equity: bool,
+    pub win: bool,
+}
+
+impl Default for PlayColumns {
+    fn default() -> Self {
+        PlayColumns {
+            rank: true,
+            score: true,
+            leave: true,
+            leave_value: true,
+            pat: true,
+            equity: true,
+            win: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -731,6 +761,8 @@ pub struct Settings {
     /// Whether the Moves and Sim lists show each play's raw equity: its
     /// score and its leave's own value, without pool shift or PAT.
     pub raw_equity_column: bool,
+    /// Which of the Moves and Sim lists' usual columns show.
+    pub play_columns: PlayColumns,
     /// Whether the history shows each play's rack under it.
     pub history_racks: bool,
     /// Whether, in a game against MAGPIE, the history shows MAGPIE's
@@ -1421,6 +1453,7 @@ impl Default for Settings {
             column_spacing: DEFAULT_COLUMN_SPACING,
             report_width: DEFAULT_REPORT_WIDTH,
             raw_equity_column: false,
+            play_columns: PlayColumns::default(),
             history_racks: false,
             magpie_racks: false,
             history_scores: true,
@@ -2193,8 +2226,9 @@ pub struct AppState {
     pub sim_seed: Signal<u64>,
     /// The move being entered on the board (entry.rs).
     pub draft: Signal<Vec<DraftTile>>,
-    /// The rack tile picked up, to go where a square is tapped.
-    pub held: Signal<Option<String>>,
+    /// The rack tiles picked, in order: the first goes where a square is
+    /// tapped, and Exchange throws them all back (entry.rs).
+    pub held: Signal<Vec<HeldTile>>,
     pub typing: Signal<Option<TypingCursor>>,
     pub blank_pending: Signal<Option<PendingBlank>>,
     /// Opening a game: each step's log (diagnostics.rs), and why the last
@@ -2379,7 +2413,7 @@ impl AppState {
             rack_order: Signal::new(Vec::new()),
             sim_seed: Signal::new(0),
             draft: Signal::new(Vec::new()),
-            held: Signal::new(None),
+            held: Signal::new(Vec::new()),
             typing: Signal::new(None),
             blank_pending: Signal::new(None),
         }
@@ -4226,7 +4260,8 @@ impl AppState {
     }
 
     /// Shuffles the rack's tiles.
-    pub fn shuffle_rack(self) {
+    pub fn shuffle_rack(mut self) {
+        self.held.set(Vec::new());
         let seed = next_seed(self.shuffle_seed);
         let letters = shuffle_letters(self.rack_letters(), seed);
         self.set_rack_order(letters);
@@ -4263,6 +4298,24 @@ impl AppState {
         }
         let letter = letters.remove(from);
         let to = if slot > from { slot - 1 } else { slot };
+        // A picked tile moved stays picked where it goes, and one passed
+        // over moves along with the tiles around it.
+        let mut held = self.held;
+        let moved: Vec<HeldTile> = self
+            .held_tiles()
+            .into_iter()
+            .map(|mut tile| {
+                if tile.index == from {
+                    tile.index = to;
+                } else if from < tile.index && tile.index <= to {
+                    tile.index -= 1;
+                } else if to <= tile.index && tile.index < from {
+                    tile.index += 1;
+                }
+                tile
+            })
+            .collect();
+        held.set(moved);
         letters.insert(to, letter);
         // The tiles on the board keep their places after the rest.
         let mut order = letters;
@@ -4385,9 +4438,17 @@ fn shuffle_letters(mut letters: Vec<String>, seed: u64) -> Vec<String> {
     letters
 }
 
-/// A typed move as the engine reads it: "exch ABC" or "exchange ABC" is
-/// "ex ABC".
+/// A typed move as the engine reads it: "exch ABC", "exchange ABC" and
+/// "-ABC" are "ex ABC".
 pub fn normalize_typed_move(typed: &str) -> String {
+    // A minus and the tiles, as GCG writes an exchange and the TUI takes
+    // it: -IUV, or - IUV.
+    if let Some(tiles) = typed.trim().strip_prefix('-') {
+        let tiles = tiles.trim();
+        if !tiles.is_empty() && !tiles.contains(char::is_whitespace) {
+            return format!("ex {tiles}");
+        }
+    }
     let mut words = typed.split_whitespace();
     match (words.next(), words.next(), words.next()) {
         (Some(first), Some(tiles), None)
@@ -4555,6 +4616,17 @@ mod tests {
             sort("STRAIGHT", RackSort::ConsonantsFirst, true),
             "GHRSTTAI"
         );
+    }
+
+    #[test]
+    fn an_exchange_reads_in_its_every_form() {
+        for typed in ["ex IUV", "EXCH IUV", "exchange IUV", "-IUV", "- IUV", " -IUV "] {
+            assert_eq!(normalize_typed_move(typed), "ex IUV", "{typed}");
+        }
+        // A minus alone, or before more than the tiles, is left as typed.
+        assert_eq!(normalize_typed_move("-"), "-");
+        assert_eq!(normalize_typed_move("- IUV X"), "- IUV X");
+        assert_eq!(normalize_typed_move("8D RETAINS"), "8D RETAINS");
     }
 
     #[test]

@@ -755,7 +755,15 @@ or moved with Ctrl+← and Ctrl+→ (⌘ on a Mac). Ctrl+J shuffles them and Ctr
 in the order Settings ▸ Appearance ▸ Rack order gives (alphabetical at
 first; or vowels, or consonants, first, each alphabetical), with blanks
 last or first as Blanks on the rack says. A new rack shows in that order;
-one shuffled, sorted or dragged keeps its order until the rack changes. Settings ▸
+one shuffled, sorted or dragged keeps its order until the rack changes.
+Clicking rack tiles picks them, numbered when there are several: each
+square clicked then takes the next, and the ⇄ button that takes Type the
+rack's place while tiles are picked (Ctrl+Shift+X) puts their exchange in
+the Moves list; its tooltip says what the exchange keeps, and with fewer
+than 7 tiles in the bag it is dimmed and says why. The move box takes an
+exchange as ex IUV or -IUV. On a focused rack tile, a letter picks a tile of it, Space
+the tile itself, Backspace lets go of the last picked and Escape of all;
+Ctrl+Shift+X with none picked focuses the rack. Settings ▸
 Appearance sets how empty premium squares look (filled with their bonuses'
 colors at first; filled but plain, as the other squares, and unlabelled
 while the heat map shows; or always plain) and whether they

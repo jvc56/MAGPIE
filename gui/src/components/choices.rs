@@ -197,12 +197,28 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let hide_ranks = playing && plain;
     // Settings ▸ Analysis ▸ Hide the plays' scores, against MAGPIE.
     let hide_scores = hide_ranks && state.settings.read().magpie_hide_scores;
+    // Settings ▸ Move generation ▸ Columns shown: of the Moves and Sim
+    // lists' plays; the endgame's and the threats' keep theirs.
+    let shown = if plain {
+        settings.play_columns
+    } else {
+        crate::state::PlayColumns::default()
+    };
+    let show_rank = plain && !playing && shown.rank;
+    let show_value = show_parts && shown.leave_value;
+    let show_pat = show_parts && shown.pat;
+    // The usual columns hidden, beyond those a game against MAGPIE hides.
+    let hidden = usize::from(!shown.rank && !hide_ranks)
+        + usize::from(!shown.score && !hide_scores)
+        + usize::from(!shown.leave)
+        + usize::from(!shown.equity && !hide_ranks)
+        + usize::from(!shown.win);
     let columns = if pre_endgame {
         5 + usize::from(peg_spreads)
     } else {
-        6 + line_cols + 2 * usize::from(show_parts) + usize::from(show_raw)
-            - 2 * usize::from(hide_ranks)
-            - usize::from(hide_scores)
+        (6 + line_cols + usize::from(show_value) + usize::from(show_pat) + usize::from(show_raw))
+            .saturating_sub(2 * usize::from(hide_ranks) + usize::from(hide_scores) + hidden)
+            .max(1)
     };
     let picked_count = choices
         .iter()
@@ -609,7 +625,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 }
                                 th { class: "wtl-col", title: "Draw orders won, tied, and lost", "W–T–L" }
                             } else {
-                            if plain && !playing {
+                            if show_rank {
                                 SortHeader { label: "#", column: PlaySort::Rank, sort: play_sort, class: "num col-rank", title: "Rank", no_arrow: *play_sort.read() == (PlaySort::Rank, false) }
                             } else if threats_tab {
                                 th { class: "num col-rank", title: "Rank", "#" }
@@ -630,23 +646,27 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                             } else {
                                 // Short headings, to leave the columns room;
                                 // the full names show on hover.
-                                if !hide_scores {
+                                if !hide_scores && shown.score {
                                     SortHeader { label: "Sc", column: PlaySort::Score, sort: play_sort, class: "num col-score", title: "Score", high_first: true }
                                 }
-                                th { class: "num col-leave", title: "Leave", "Lv" }
-                                if show_parts {
+                                if shown.leave {
+                                    th { class: "num col-leave", title: "Leave", "Lv" }
+                                }
+                                if show_value {
                                     SortHeader { label: "Val", column: PlaySort::LeaveValue, sort: play_sort, class: "num col-part", title: "Leave value: what the tiles kept are worth, with its pool shift, if any", high_first: true }
+                                }
+                                if show_pat {
                                     SortHeader { label: "PAT", column: PlaySort::Pat, sort: play_sort, class: "num col-part", title: "PAT: the positional adjustment for what the play opens or blocks on the board", high_first: true }
                                 }
                                 if show_raw {
                                     SortHeader { label: "Raw", column: PlaySort::RawEquity, sort: play_sort, class: "num col-part", title: "Raw equity: the score and the leave's own value, without pool shift or PAT", high_first: true }
                                 }
-                                if !playing {
+                                if !playing && shown.equity {
                                     SortHeader { label: "Eq", column: PlaySort::Equity, sort: play_sort, class: "num col-equity", title: "Equity", high_first: true }
                                 }
-                                if simulated {
+                                if simulated && shown.win {
                                     SortHeader { label: "W%", column: PlaySort::Win, sort: play_sort, class: "num col-win", title: "Win percentage", high_first: true }
-                                } else if !playing {
+                                } else if !playing && shown.win {
                                     th { class: "num col-win" }
                                 }
                                 if show_utility {
@@ -882,7 +902,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         // The rank, or an endgame line's state, and
                                         // between it and the play a dot for the
                                         // move played.
-                                        if (plain && !playing) || peg_row || threats_tab {
+                                        if show_rank || peg_row || threats_tab {
                                             td { class: "num muted rank-cell lead-cell",
                                                 "{rank_cell}"
                                                 if played {
@@ -917,7 +937,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 if let Some(rank) = rank {
                                                     span { class: "rank muted small", "{rank}" }
                                                 }
-                                                if played && !(plain || peg_row || threats_tab || solved) {
+                                                // With no rank column, the dot is the play's.
+                                                if played && !((plain && (playing || show_rank)) || peg_row || threats_tab || solved) {
                                                     span { class: "played-dot", title: "The move played", "aria-label": "Played" }
                                                 }
                                                 span { class: "play-text",
@@ -938,7 +959,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                             }
                                         }
-                                        if !hide_scores {
+                                        if !hide_scores && shown.score {
                                             td { class: "num", "{score}" }
                                         }
                                         if let Some(peg) = &choice.peg {
@@ -999,13 +1020,17 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                             }
                                         } else if !threats_tab {
-                                            td { class: "num mono",
-                                                if challenged_off { "{state.rack}" } else { "{choice.mv.leave}" }
+                                            if shown.leave {
+                                                td { class: "num mono",
+                                                    if challenged_off { "{state.rack}" } else { "{choice.mv.leave}" }
+                                                }
                                             }
-                                            if show_parts {
+                                            if show_value {
                                                 td { class: "num col-part",
                                                     if let Some(value) = choice.mv.leave_value { "{value:+.1}" }
                                                 }
+                                            }
+                                            if show_pat {
                                                 td { class: "num col-part",
                                                     if let Some(pat) = choice.mv.pat { "{pat:+.1}" }
                                                 }
@@ -1015,7 +1040,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     if let Some(raw) = choice.mv.raw_equity { "{raw + f64::from(bonus):.1}" }
                                                 }
                                             }
-                                            if !playing {
+                                            if !playing && shown.equity {
                                                 td { class: "num", title: if choice.sim_equity.is_some() { margin_title("Sim equity") } else { String::new() },
                                                     "{valuation:.1}"
                                                     if choice.sim_equity.is_some() {
@@ -1023,7 +1048,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     }
                                                 }
                                             }
-                                            if !playing || choice.win_pct.is_some() {
+                                            if (!playing || choice.win_pct.is_some()) && shown.win {
                                                 td { class: "num strong", title: if choice.win_pct.is_some() { margin_title("Win %") } else { String::new() },
                                                     if let Some(win) = choice.win_pct { "{win:.2}%" }
                                                     if choice.win_pct.is_some() {
