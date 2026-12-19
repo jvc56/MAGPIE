@@ -190,7 +190,7 @@ def system_override(system):
     _, agent, arch = SYSTEMS[system]
     if not agent:
         return ""
-    hints = ("{ getHighEntropyValues: async () => ({ architecture: %s }) }" % json.dumps(arch)
+    hints = ("({ getHighEntropyValues: async () => ({ architecture: %s }) })" % json.dumps(arch)
              if arch else "undefined")
     return f"""<script>
 Object.defineProperty(navigator, "userAgent", {{ get: () => {json.dumps(agent)} }});
