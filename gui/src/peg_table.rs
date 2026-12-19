@@ -57,7 +57,7 @@ pub fn peg_tiers(
                 PegSort::Spread => choice
                     .peg
                     .as_ref()
-                    .and_then(|peg| peg.spread.or(peg.spread_estimate))
+                    .and_then(|peg| peg.spread)
                     .unwrap_or(f64::NEG_INFINITY),
                 PegSort::Rank | PegSort::Play => 0.0,
             }
@@ -126,7 +126,6 @@ mod tests {
             endgame: None,
             peg: Some(PegChoice {
                 spread: Some(win / 10.0),
-                spread_estimate: None,
                 record: String::new(),
                 depth,
                 cut: outcomes.is_none(),

@@ -6274,35 +6274,28 @@ table.peg-progress-table .loss { color: var(--loss); }
 table.peg-progress-table .tie { color: var(--phony); }
 table.peg-progress-table .accent { color: var(--accent); }
 
-/* A PEG draw's line past the search, played out: muted, as an
-   endgame line's moves past its exact search. */
-.peg-outcomes .played-out,
-.peg-outcomes tr.played-out td.step-play {
-  color: var(--muted);
-}
-
-/* An estimated spread, from a solve that proved only results. */
-.choices td.estimate {
-  color: var(--muted);
-  font-style: italic;
-}
-
-.peg-outcomes .playout-start {
+/* A PEG draw's endgame solved exactly when opened: the note over its
+   line (solving, what it found, or Try again), and the spread it found,
+   which the draw's row shows in place of the solve's own. */
+.peg-outcomes .solve-note {
   font-family: var(--sans);
   font-style: italic;
   margin: 2px 0;
 }
 
-/* Solve exactly, in the note where a line's search stopped, and what it
-   found once it has. */
-.peg-outcomes .playout-start button {
+.peg-outcomes .solve-note button {
   font-style: normal;
   margin-left: 0.4em;
   padding: 0 0.5em;
 }
 
-.peg-outcomes .playout-start.solved {
+.peg-outcomes .solve-note.solved {
   color: var(--accent);
+}
+
+.peg-outcomes td.solved {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
 }
 
 /* Anagram Search (words.rs): the letters and the lexicon, which words,
