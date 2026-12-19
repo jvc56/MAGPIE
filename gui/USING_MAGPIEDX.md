@@ -111,7 +111,9 @@ afterwards or as the game is played.
    says what it keeps. With fewer than 7 tiles in the bag, the button is
    dimmed and says so. From the keyboard,
    Ctrl+X with nothing picked goes to the rack; there, type the
-   letters to throw back (or Space on each tile, Tab between them),
+   letters to throw back (or Space on each tile, Tab between them). A
+   letter picks one more of its tiles each time, and once all are picked
+   lets go of them, so pressing it again and again cycles through them.
    Backspace lets go of the last, Escape of all of them, and Ctrl+X
    exchanges them. Typing `ex IUV` or `-IUV` in the move box does the same.
 4. **List or commit it.** Enter adds the play to the Moves list and

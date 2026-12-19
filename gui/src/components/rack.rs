@@ -111,7 +111,7 @@ fn RackBar() -> Element {
     };
     // What the keys do on a tile, and what is picked, said aloud.
     let pick_title = format!(
-        "Click or Space picks the tile, to put down where you tap a square or to exchange; its letter picks a tile of it, Backspace lets go of the last picked, Escape of all{}",
+        "Click or Space picks the tile, to put down where you tap a square or to exchange; its letter picks a tile of it, one more each time, and once all are picked lets go of them; Backspace lets go of the last picked, Escape of all{}",
         if exchange_key.is_empty() {
             String::new()
         } else {
@@ -386,7 +386,8 @@ fn RackBar() -> Element {
                                     // Ctrl+Left and Ctrl+Right move the tile (⌘ on
                                     // a Mac, where Control+arrows switch Spaces);
                                     // Alt, the keys before, still do.
-                                    // A letter picks a tile of it, Backspace lets go
+                                    // A letter picks a tile of it (all picked, it lets
+                                    // go of them), Backspace lets go
                                     // of the tile picked last and Escape of all of
                                     // them; Space picks or lets go of this one.
                                     onkeydown: move |event| {
