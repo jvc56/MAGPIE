@@ -94,6 +94,7 @@
 #include "rack_test.h"
 #include "rack_value_table_test.h"
 #include "random_variable_test.h"
+#include "rlamc_paired_test.h"
 #include "rlamc_test.h"
 #include "shadow_test.h"
 #include "sim_benchmark_test.h"
@@ -171,6 +172,7 @@ static TestEntry test_table[] = {
     {"am", test_alias_method},
     {"hm", test_heat_map},
     {"sim", test_sim},
+    {"rlamcpaired", test_rlamc_paired},
     {"math", test_math_util},
     {"stablesort", test_stable_sort},
     {"compat", test_compat},

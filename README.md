@@ -406,6 +406,7 @@ magpie> threats - 50
 | `gsimulate` (`gs`)                               | Generates, then simulates.                            |
 | `rgsimulate` (`rgs`) `<rack>`                    | Sets the rack, generates, then simulates.             |
 | `rsimulate` (`rs`) `[<opponent rack>]`           | Simulates with RLAMC on for this simulation only.     |
+| `rsim paired` `<draws> [leaf_samples] [rows]` | Compares listed moves on shared RLAMC draws. |
 | `snoprune` (`sn`) `<moves>`                      | Simulates without ever pruning the given moves.       |
 | `heatmap` (`hea`) `<play> [<ply>] [all\|bingos]` | Shows where a simulated play's rollouts placed tiles. |
 
@@ -461,6 +462,44 @@ magpie> heatmap 1 bingos
 magpie> heatmap 1 3 all
 magpie> heatmap 2 4 b
 ```
+
+#### Comparing plays with RLAMC
+
+Use `rsim paired` after `generate` or `addmoves` to give every listed play
+the same opponent racks and bag orders. For example, with an English
+lexicon on an empty board, try
+
+```
+magpie> rack AAADERW
+magpie> gen -numplays 3
+magpie> rsim paired 32 -threads 3 -seed 42
+magpie> rsim paired 32 4 rows -rlamcsearch topk -rlamck 4 -rlamcsamples 4 -rlamcplies 2 -rlamchorizon 2 -seed 42
+```
+
+The first run records 32 ordinary RLAMC rollouts per play. The second
+asks RLAMC to search the opponent's reply, our reply and the opponent's
+next play (ply 2). It then holds that last choice and both sampled racks
+fixed, reshuffles the remaining bag and averages four fresh evaluations.
+Each plays the selected move and up to two static replies. The finish
+uses `-sfinish` and `-rlamcfinish`. A game that already ended contributes
+its final score. An empty bag needs only one evaluation.
+
+Omit `leaf_samples` or set it to zero for ordinary rollouts using `-plies`.
+A positive value uses the first level's `-rlamcplies` as the last decision
+and `-rlamchorizon` as the number of static replies after it. Both modes
+use the position's known opponent tiles and can share one inference
+calculated from the game history with `-sinfer`. They use fixed draws
+without root pruning, a time limit, bag cycling, census or opening books.
+They leave the move list and prior sim results alone. The limits are
+1,000,000 draw-move pairs and 4,096 evaluations per last choice.
+
+The summary follows move list order. Win percentage and projected spread
+are from the original mover's perspective. `delta_pp` and `paired_se_pp`
+are the mean and standard error of the within-draw win percentage-point
+differences from the first move. The error is `NA` for one draw. It measures
+sampling uncertainty for this position. Add `rows` to print tab-separated
+win percentage, spread and utility for each draw and move. Resample whole
+draws together across moves. Repeating a seed reuses the earlier draws.
 
 ### Inferring the opponent's rack
 
