@@ -6,6 +6,7 @@
 //! - each `#rack` line's tiles are taken out of the unseen tiles;
 //! - a `--` line takes the previous play's tiles off the board and puts
 //!   them back in the bag.
+//!
 //! Where WatchGCG fails the whole update (a name it doesn't know, a square
 //! off the board, a letter not in the bag), this leaves out only what
 //! can't be read: the tile off the board, the letter, the player's counts.
@@ -639,10 +640,7 @@ impl Annotation {
             }
             OutputFile::Blank1 | OutputFile::Blank2 => {
                 let which = usize::from(file == OutputFile::Blank2);
-                match self.blanks.get(which) {
-                    Some(blank) => vec![("word", blank.word.clone())],
-                    None => return None,
-                }
+                vec![("word", self.blanks.get(which)?.word.clone())]
             }
             OutputFile::Stats1 | OutputFile::Stats2 => {
                 let seat = seat_of(file);

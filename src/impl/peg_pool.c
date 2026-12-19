@@ -5,6 +5,7 @@
 #include "../compat/ctime.h"
 #include "../compat/memory_info.h"
 #include "../def/peg_defs.h"
+#include "../ent/thread_control.h"
 #include "../util/io_util.h"
 #include "move_gen.h"
 #include "move_gen_base.h"

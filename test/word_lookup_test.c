@@ -1,5 +1,6 @@
 #include "word_lookup_test.h"
 
+#include "../src/def/cmd_api_defs.h"
 #include "../src/impl/engine_dispatch.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"

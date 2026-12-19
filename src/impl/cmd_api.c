@@ -250,8 +250,6 @@ void magpie_stop_current_command(Magpie *mp) {
   thread_control_stop(tc);
 }
 
-// The command name is immutable until this command has been joined.
-// cppcheck-suppress constParameterPointer
 // The commands whose workers stop at thread_control_search_checkpoint.
 static bool command_is_pausable(const char *command) {
   static const char *const pausable_commands[] = {
@@ -268,6 +266,8 @@ static bool command_is_pausable(const char *command) {
   return false;
 }
 
+// The command name is immutable until this command has been joined.
+// cppcheck-suppress constParameterPointer
 bool magpie_set_search_paused(Magpie *mp, bool paused) {
   if (!mp || !mp->config) {
     return false;

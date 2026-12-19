@@ -569,7 +569,9 @@ fn image_look_settings(
 /// the Moves and Sim lists but the play's own, Raw among them. The Sim
 /// tab's own columns (BU, It and the plies) are in Settings ▸ Simulation.
 fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
-    type Column = (&'static str, &'static str, fn(&mut Settings) -> &mut bool);
+    // A column's label, its title and the setting that shows it.
+    type ColumnField = fn(&mut Settings) -> &mut bool;
+    type Column = (&'static str, &'static str, ColumnField);
     let columns: [Column; 8] = [
         ("#", "Rank: each play's place in the list", |settings| &mut settings.play_columns.rank),
         ("Sc", "Score", |settings| &mut settings.play_columns.score),
@@ -589,7 +591,7 @@ fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> E
         ("W%", "Win percentage, from a sim", |settings| &mut settings.play_columns.win),
     ];
     let mut snapshot = current.clone();
-    let rows: Vec<(&str, &str, fn(&mut Settings) -> &mut bool, bool)> = columns
+    let rows: Vec<(&str, &str, ColumnField, bool)> = columns
         .into_iter()
         .map(|(label, title, field)| (label, title, field, *field(&mut snapshot)))
         .collect();
@@ -2007,7 +2009,7 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
                 }
             }
         }
-        if cfg!(target_os = "linux") && !crate::platform::WEB {
+        if crate::platform::LINUX && !crate::platform::WEB {
             CheckSetting {
                 label: "Compatible graphics (takes effect when MAGPIE starts again)",
                 title: "Draw the window through XWayland, without GPU buffers: slower, and animations, resizing and pointing at plays lag. For a window that stays blank or flickers. Always on with NVIDIA's own driver.",

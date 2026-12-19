@@ -423,7 +423,9 @@ pub(super) fn save_svg(svg: &str, width: u32, height: u32, path: &Path) -> Resul
         // The picture is opaque, so its premultiplied pixels are its own.
         let rgb: Vec<u8> = pixmap
             .data()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
             .collect();
         let mut bytes = Vec::new();
