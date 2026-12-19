@@ -1036,3 +1036,16 @@ On macOS, `package_desktop.py macos` joins an arm64 and an x86_64 build into
 a universal, ad-hoc signed `MAGPIE.app` in a `.dmg`, as the workflow does.
 Run in the toolchain image, `/tmp/stage` is the container's, so stage the
 data there in the same command, or under the repository.
+
+### Desktop icons
+
+Edit the paths in `gui/icons/generate.mjs` and run `node gui/icons/generate.mjs`
+with librsvg's `rsvg-convert` on PATH. Commit the generated assets with the
+source. Normal builds use the checked-in files.
+
+- Windows uses `windows/magpiedx.ico` for the installer and executable.
+- Linux installs the scalable SVG and PNGs in hicolor. The GTK window
+  uses `gui/assets/icon.png`.
+- The macOS package step requires Xcode 26 or newer. It compiles
+  `gui/icons/MAGPIE.icon` for macOS 11 and later. Edit its appearance
+  settings in Icon Composer. The generator replaces the two SVG layers.

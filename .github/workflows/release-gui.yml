@@ -38,6 +38,8 @@ on:
     # for tag pushes, so every tag push runs.
     paths:
       - .github/workflows/release-gui.yml
+      - gui/icons/**
+      - gui/assets/icon.png
       - gui/scripts/package_desktop.py
       - gui/scripts/build_windows.sh
       - gui/.cargo/config.toml
@@ -242,6 +244,8 @@ jobs:
 
       - name: Build the package
         env:
+          # Icon Composer needs Xcode 26. Keep the engine build on the runner default.
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
           version: ${{ needs.data.outputs.version }}
         run: |
           python3 gui/scripts/package_desktop.py macos --version "$version" \
