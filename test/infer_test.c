@@ -2199,6 +2199,80 @@ static void test_choose_infer_carry(void) {
   }
 }
 
+// The first num_events events of the GCG text gcg, with its header lines:
+// the game as the GUI sends it when the last of them was just played.
+static char *get_gcg_prefix(const char *gcg, int num_events) {
+  StringBuilder *sb = string_builder_create();
+  int events = 0;
+  const char *line = gcg;
+  while (*line != '\0' && events < num_events) {
+    const char *end = strchr(line, '\n');
+    const size_t length = end ? (size_t)(end - line) + 1 : strlen(line);
+    if (line[0] == '>') {
+      events++;
+    }
+    if (line[0] == '>' || strncmp(line, "#note", 5) != 0) {
+      string_builder_add_bytes(sb, line, length);
+    }
+    line += length;
+  }
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
+// MAGPIE's play in a game against it as the GUI asks for it: the game's
+// record to the last play (num_events events), loaded afresh, MAGPIE's rack
+// on turn, and the choose command. Returns how many of opponent_index's
+// plays the inference before its sim inferred.
+static uint64_t choose_after_events(Config *config, const char *gcg,
+                                    int num_events, const char *rack,
+                                    int opponent_index) {
+  const InferenceCarry *tables = config_get_inference_carry_tables(config);
+  const uint64_t inferred_before =
+      inference_carry_get_plays_inferred(tables, opponent_index);
+  char *record = get_gcg_prefix(gcg, num_events);
+  ErrorStack *error_stack = error_stack_create();
+  config_parse_gcg_string(config, record, config_get_game_history(config),
+                          error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  free(record);
+  char *position = get_formatted_string("goto %d", num_events);
+  load_and_exec_config_or_die(config, position);
+  free(position);
+  char *rack_command = get_formatted_string("rack %s", rack);
+  load_and_exec_config_or_die(config, rack_command);
+  free(rack_command);
+  load_and_exec_config_or_die(config, "choose 1");
+  assert(config_get_chosen_move(config) != NULL);
+  return inference_carry_get_plays_inferred(tables, opponent_index) -
+         inferred_before;
+}
+
+// MAGPIE keeps the opponent's carry-over table from one of its plays to the
+// next, though each comes from a chooser of its own and a game record loaded
+// afresh: its first infers Josh's OI again before N..H, which carries over
+// from it, and its next infers LIDO alone.
+static void test_choose_keeps_carry_between_moves(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = create_carry_test_config(true);
+  load_and_exec_config_or_die(config, "set -sinfer true -plies 2");
+  const int josh_index = game_event_get_player_index(
+      game_history_get_event(config_get_game_history(config), 11));
+  ErrorStack *error_stack = error_stack_create();
+  char *gcg =
+      get_string_from_file("testdata/gcgs/success_long_game.gcg", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  // After N..H (10 events) Ather plays U.A from AU, and after LIDO (12)
+  // BU.L from BLU.
+  assert(choose_after_events(config, gcg, 10, "AU", josh_index) == 2);
+  assert(choose_after_events(config, gcg, 12, "BLU", josh_index) == 1);
+  free(gcg);
+  config_destroy(config);
+}
+
 // The number of events up to and including the first event of the given type
 // at or after first_event_index by the player at player_index (any player if
 // negative), or -1.
@@ -2629,6 +2703,7 @@ void test_infer(void) {
   test_infer_carry();
   test_infer_carry_validity();
   test_choose_infer_carry();
+  test_choose_keeps_carry_between_moves();
   test_inference_loss_model();
   test_infer_steer();
   test_softmax_weights();
