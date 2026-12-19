@@ -43,6 +43,7 @@
 #include "equity_test.h"
 #include "game_test.h"
 #include "gameplay_test.h"
+#include "gcg_scores_test.h"
 #include "gcg_test.h"
 #include "gzip_reader_test.h"
 #include "heat_map_test.h"
@@ -192,6 +193,7 @@ static TestEntry test_table[] = {
     {"browsergame", test_browser_game},
     {"enginedispatch", test_engine_dispatch},
     {"gcg", test_gcg},
+    {"gcgscores", test_gcg_scores},
     {"analyze", test_analyze},
     {"autoplay", test_autoplay},
     {"apsolvers", test_autoplay_solvers},

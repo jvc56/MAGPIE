@@ -5,6 +5,7 @@
 #include "../def/config_defs.h"
 #include "../def/convert_defs.h"
 #include "../def/game_defs.h"
+#include "../def/game_history_defs.h"
 #include "../ent/autoplay_results.h"
 #include "../ent/autoplay_solver_settings.h"
 #include "../ent/board_layout.h"
@@ -12,6 +13,7 @@
 #include "../ent/endgame_results.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
+#include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
@@ -87,6 +89,9 @@ int config_get_autoplay_static_bag(const Config *config);
 bool config_get_player_use_book(const Config *config, int player_index);
 const char *config_get_opening_book_name(const Config *config);
 bool config_get_inference_carry(const Config *config);
+// The tables the inferences of the game history carry over in (see
+// inference_carry.h), kept between commands.
+InferenceCarry *config_get_inference_carry_tables(const Config *config);
 int config_get_player_num_plays(const Config *config, int player_index);
 uint64_t config_get_player_max_iterations(const Config *config,
                                           int player_index);
@@ -205,6 +210,7 @@ bool config_run_str_api_command(Config *config, ErrorStack *error_stack,
 // Getters
 const char *config_get_data_paths(const Config *config);
 int config_get_bingo_bonus(const Config *config);
+gcg_scores_t config_get_gcg_scores(const Config *config);
 BoardLayout *config_get_board_layout(const Config *config);
 game_variant_t config_get_game_variant(const Config *config);
 WinPct *config_get_win_pcts(const Config *config);
@@ -293,7 +299,7 @@ const PegResult *config_get_peg_result(const Config *config);
 const Move *config_get_chosen_move(const Config *config);
 // The seconds the last choose command gave its search.
 double config_get_chosen_move_seconds(const Config *config);
-// Whether the last challengedecide command's play was a phony, and in
+// Whether the last decidechallenge command's play was a phony, and in
 // *should_challenge whether it is challenged off.
 bool config_get_challenge_decision(const Config *config,
                                    bool *should_challenge);

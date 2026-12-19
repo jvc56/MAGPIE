@@ -719,7 +719,9 @@ fn http_body(response: &[u8]) -> Result<Vec<u8>, String> {
     let mut unchunked = Vec::new();
     let mut at = 0;
     loop {
-        let line_end = body[at..]
+        let line_end = body
+            .get(at..)
+            .ok_or("Woogles' reply was cut short")?
             .windows(2)
             .position(|window| window == b"\r\n")
             .ok_or("Woogles' reply was cut short")?
@@ -743,6 +745,14 @@ fn http_body(response: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chunked_reply_cut_short_after_a_chunk_is_an_error() {
+        let response = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc";
+        assert!(http_body(response).is_err());
+        let whole = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n";
+        assert_eq!(http_body(whole).unwrap(), b"abc");
+    }
 
     /// Protobuf, by hand, for the tests.
     fn key(field: u64, wire: u64, into: &mut Vec<u8>) {

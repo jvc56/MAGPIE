@@ -31,6 +31,15 @@ function shortcutKey(event) {
   return parts.join("+");
 }
 
+// The keys a text box edits with, which a shortcut never takes from one.
+const TEXT_EDITING_KEYS = new Set([
+  "ctrl+z", "ctrl+shift+z", "ctrl+y", "ctrl+a", "ctrl+c", "ctrl+v", "ctrl+x",
+  "ctrl+shift+v", "ctrl+backspace", "ctrl+delete", "ctrl+home", "ctrl+end",
+  "ctrl+shift+home", "ctrl+shift+end", "ctrl+arrowleft", "ctrl+arrowright",
+  "ctrl+shift+arrowleft", "ctrl+shift+arrowright", "ctrl+arrowup",
+  "ctrl+arrowdown", "ctrl+shift+arrowup", "ctrl+shift+arrowdown",
+]);
+
 function installShortcuts(report) {
   // Which the last input was, a pointer or a key, for focus outlines
   // (main.css): WebKit counts a click on the board as reaching it by the
@@ -78,8 +87,9 @@ function installShortcuts(report) {
     const fixed = { "ctrl+shift+b": "first", "ctrl+shift+f": "last" };
     const action = keys[shortcutKey(event)] || fixed[shortcutKey(event)];
     if (!action) return;
-    // Ctrl+Home and Ctrl+End move within text being typed.
-    if (typing && (key === "home" || key === "end")) return;
+    // Text being typed keeps its own editing keys: undo and redo, select
+    // all, the clipboard, and moving or deleting by word or to either end.
+    if (typing && TEXT_EDITING_KEYS.has(shortcutKey(event))) return;
     event.preventDefault();
     event.stopPropagation();
     report(action);

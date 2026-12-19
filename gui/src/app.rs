@@ -51,7 +51,9 @@ pub fn App() -> Element {
     use_effect(move || state.sync_annotation());
     use_effect(move || {
         let cursor = *state.cursor.read();
-        let play = state.session();
+        // The session as it is, a finished one too: a game lost on time
+        // keeps its clocks and result (restore_or_new_game).
+        let play = *state.play.read();
         let scratch = state.scratch.read().clone();
         let start_owners = state.start_owners.read().clone();
         let saved_path = state.saved_path.read().clone();

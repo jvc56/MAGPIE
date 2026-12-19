@@ -183,14 +183,59 @@ jobs:
           name: contract-windows
           path: contract-windows/
 
+  # run-tests.yml's windows-data job, here too so that a change to the data
+  # release can't leave windows-contract without its copy: whichever runs
+  # first builds and saves it, and the other finds it.
+  windows-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Look up the Windows data cache
+        id: windows-data
+        uses: actions/cache/restore@v4
+        with:
+          path: windows-data
+          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+          enableCrossOsArchive: true
+          lookup-only: true
+
+      - name: Get datafile cache
+        if: steps.windows-data.outputs.cache-hit != 'true'
+        id: cache-datafiles
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+
+      - name: Download data files and convert lexica
+        if: steps.windows-data.outputs.cache-hit != 'true' && steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh && ./convert_lexica.sh
+
+      - name: Copy the data without symlinks
+        if: steps.windows-data.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p windows-data
+          cp -rL data testdata windows-data/
+
+      - name: Save the Windows data cache
+        if: steps.windows-data.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: windows-data
+          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+          enableCrossOsArchive: true
+
   windows-contract:
-    needs: windows-contract-build
+    needs: [windows-contract-build, windows-data]
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      # run-tests.yml's copy of the data without symlinks, saved on main.
+      # The copy of the data without symlinks windows-data saved.
       - name: Get the Windows data cache
         uses: actions/cache/restore@v4
         with:
