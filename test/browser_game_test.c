@@ -316,12 +316,13 @@ void test_browser_game(void) {
   assert_success(browser_game_action(opening_game, "CSW24", 1, "", "", "  \n  ",
                                      BROWSER_GAME_NOTE, "", 0, 0, 0));
   // Each note line is written as its own #note, so a line that reads as a
-  // move stays a note.
-  char *move_line_note = browser_game_action(opening_game, "CSW24", 1, "", "",
-                                             "a\n>B: BCDFGHJ - +0 0",
-                                             BROWSER_GAME_NOTE, "", 0, 0, 0);
-  assert(has_substring(move_line_note, "#note >B: BCDFGHJ - +0 0"));
-  assert_success(move_line_note);
+  // move stays part of the note.
+  char *move_line =
+      browser_game_action(opening_game, "CSW24", 1, "", "",
+                          "a\n>B: BCDFGHJ - +0 0", BROWSER_GAME_NOTE, "", 0,
+                          0, 0);
+  assert(has_substring(move_line, "#note >B: BCDFGHJ - +0 0"));
+  assert_success(move_line);
   assert_success(browser_game_import_gcg(opening_game, "CSW24"));
   const char *bad_notes[] = {"Plan:\n#identify trouble", "a\n#rack2 BCDFGHJ"};
   for (int index = 0; index < 2; index++) {

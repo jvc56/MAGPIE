@@ -27,7 +27,12 @@ struct GameEvent {
   int player_index;
   Equity cumulative_score;
   char *cgp_move_string;
+  // The score as recorded, which the totals follow.
   Equity move_score;
+  // The score the board gives the play, when it differs from the recorded
+  // move_score: then misscored is true.
+  Equity calculated_move_score;
+  bool misscored;
   // Adjustment for
   // - Challenge points
   // - Time penalty
@@ -51,6 +56,8 @@ void game_event_reset(GameEvent *game_event) {
   game_event->cumulative_score = 0;
   game_event->score_adjustment = 0;
   game_event->move_score = 0;
+  game_event->calculated_move_score = 0;
+  game_event->misscored = false;
   free(game_event->cgp_move_string);
   game_event->cgp_move_string = NULL;
   memset(&game_event->rack, 0, sizeof(Rack));
@@ -107,6 +114,20 @@ void game_event_set_move_score(GameEvent *event, Equity move_score) {
 
 Equity game_event_get_move_score(const GameEvent *event) {
   return event->move_score;
+}
+
+void game_event_set_calculated_move_score(GameEvent *event,
+                                          Equity calculated_move_score) {
+  event->calculated_move_score = calculated_move_score;
+  event->misscored = calculated_move_score != event->move_score;
+}
+
+Equity game_event_get_calculated_move_score(const GameEvent *event) {
+  return event->misscored ? event->calculated_move_score : event->move_score;
+}
+
+bool game_event_is_misscored(const GameEvent *event) {
+  return event->misscored;
 }
 
 // Takes ownership of the cgp_move_string
@@ -607,6 +628,8 @@ GameHistory *game_history_duplicate(const GameHistory *gh_orig) {
     ge_copy->cgp_move_string =
         string_duplicate_allow_null(ge_orig->cgp_move_string);
     ge_copy->move_score = ge_orig->move_score;
+    ge_copy->calculated_move_score = ge_orig->calculated_move_score;
+    ge_copy->misscored = ge_orig->misscored;
     ge_copy->score_adjustment = ge_orig->score_adjustment;
     rack_copy(&ge_copy->rack, &ge_orig->rack);
     rack_copy(&ge_copy->after_event_player_on_turn_rack,

@@ -565,6 +565,59 @@ fn image_look_settings(
     }
 }
 
+/// Settings ▸ Move generation ▸ Columns shown: a box for each column of
+/// the Moves and Sim lists but the play's own, Raw among them. The Sim
+/// tab's own columns (BU, It and the plies) are in Settings ▸ Simulation.
+fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    // A column's label, its title and the setting that shows it.
+    type ColumnField = fn(&mut Settings) -> &mut bool;
+    type Column = (&'static str, &'static str, ColumnField);
+    let columns: [Column; 8] = [
+        ("#", "Rank: each play's place in the list", |settings| &mut settings.play_columns.rank),
+        ("Sc", "Score", |settings| &mut settings.play_columns.score),
+        ("Lv", "Leave: the tiles the play keeps", |settings| &mut settings.play_columns.leave),
+        ("Val", "Leave value: what the tiles kept are worth, with its pool shift, if any", |settings| {
+            &mut settings.play_columns.leave_value
+        }),
+        ("PAT", "PAT: the positional adjustment for what the play opens or blocks on the board", |settings| {
+            &mut settings.play_columns.pat
+        }),
+        ("Raw", "Raw equity: each play's score and its leave's own value, without pool shift or PAT. Hidden at first", |settings| {
+            &mut settings.raw_equity_column
+        }),
+        ("Eq", "Equity: the play's score and leave value, with PAT; a sim's own, once it has one", |settings| {
+            &mut settings.play_columns.equity
+        }),
+        ("W%", "Win percentage, from a sim", |settings| &mut settings.play_columns.win),
+    ];
+    let mut snapshot = current.clone();
+    let rows: Vec<(&str, &str, ColumnField, bool)> = columns
+        .into_iter()
+        .map(|(label, title, field)| (label, title, field, *field(&mut snapshot)))
+        .collect();
+    rsx! {
+        div { class: "setting-row column-choices",
+            span {
+                class: "setting-label",
+                title: "The columns the Moves and Sim lists show, beside each play. The Sim tab's BU, It and plies' columns are in Settings ▸ Simulation",
+                "Columns shown:"
+            }
+            div { class: "column-checks", role: "group", "aria-label": "Columns shown",
+                for (label, title, field, checked) in rows {
+                    label { key: "{label}", class: "column-check", title: "{title}",
+                        input {
+                            r#type: "checkbox",
+                            checked,
+                            onchange: move |event| *field(&mut settings.write()) = event.checked(),
+                        }
+                        "{label}"
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// An on-or-off setting on one row.
 #[component]
 fn CheckSetting(
@@ -762,6 +815,7 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
         SettingsSection::MoveGeneration => rsx! {
             {num_plays_setting(settings, &current)}
             {threat_count_setting(settings, &current, None)}
+            {play_columns_setting(settings, &current)}
         },
         SettingsSection::Simulation => rsx! {
             CheckSetting {
@@ -1999,6 +2053,18 @@ pub fn TabSettings(tab: EngineTab) -> Element {
     let chips = match tab {
         EngineTab::Moves => rsx! {
             {plays_chip(state, &current)}
+            button {
+                class: "value-chip",
+                r#type: "button",
+                "aria-pressed": current.raw_equity_column,
+                title: if current.raw_equity_column { "The Raw column shows each play's score and its leave's own value, without pool shift or PAT: click to hide it" } else { "Click to show a Raw column: each play's score and its leave's own value, without pool shift or PAT" },
+                onclick: move |_| {
+                    let now = settings.read().raw_equity_column;
+                    settings.write().raw_equity_column = !now;
+                },
+                span { class: "chip-unit", "Raw equity" }
+                span { class: "chip-value", if current.raw_equity_column { "on" } else { "off" } }
+            }
         },
         EngineTab::Sim => rsx! {
             ValueChip {

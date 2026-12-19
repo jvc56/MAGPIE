@@ -1269,7 +1269,9 @@ static void populate_inference_args_with_game_event(
     }
   }
   args->target_index = game_event_get_player_index(target_move_event);
-  args->target_score = game_event_get_move_score(target_move_event);
+  // The board's score, which the plays the rack could have made are scored
+  // by, rather than a recorded score that differs from it.
+  args->target_score = move_get_score(move);
   args->target_num_exch = 0;
   args->target_move =
       (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) ? move : NULL;

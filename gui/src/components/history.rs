@@ -261,6 +261,18 @@ pub fn HistoryPanel() -> Element {
                                             String::new()
                                         };
                                         let challenged_off = withdrawal.is_some();
+                                        // A play the record scores otherwise than the
+                                        // board: its score (and the totals) as recorded,
+                                        // marked, with the board's on pointing at it.
+                                        let misscore = record.board_score(index).map(|board| {
+                                            let recorded = format!("Recorded {}; the board scores {board}", event.score);
+                                            if score_title.is_empty() { recorded } else { format!("{recorded}. {score_title}") }
+                                        });
+                                        let score_title = match (&misscore, challenged_off) {
+                                            (Some(misscore), true) => misscore.clone(),
+                                            _ => score_title,
+                                        };
+                                        let misscore = misscore.filter(|_| !challenged_off);
                                         // The phony words the play formed.
                                         let phonies = record
                                             .positions
@@ -432,8 +444,12 @@ pub fn HistoryPanel() -> Element {
                                                                 }
                                                             }
                                                             if show_scores {
-                                                                span { class: "num muted move-score", title: "{score_title}",
-                                                                    if challenged_off { "—" } else { "{score}" }
+                                                                if let Some(misscore) = misscore.clone() {
+                                                                    MisscoreMark { seat, score: score.clone(), detail: misscore }
+                                                                } else {
+                                                                    span { class: "num muted move-score", title: "{score_title}",
+                                                                        if challenged_off { "—" } else { "{score}" }
+                                                                    }
                                                                 }
                                                                 span { class: "{total_class}", title: "{total_title}", "{total}" }
                                                             }
@@ -722,6 +738,27 @@ fn NoteMark(seat: usize, who: String, description: String, note: String) -> Elem
                 span { class: "muted small note-card-who", "{who}, on {description}" }
                 "{note}"
             }
+        }
+    }
+}
+
+/// A misscored play's score, as recorded: in amber with a raised ≠, as a
+/// phony's word is with its *, and pointing at it, or focusing it, shows
+/// `detail`, the recorded score and the board's, inward from `seat`'s side
+/// of the history. Its empty title keeps the move's own (its rack) from
+/// showing over the card.
+#[component]
+fn MisscoreMark(seat: usize, score: String, detail: String) -> Element {
+    rsx! {
+        span {
+            class: "num move-score misscored owner-{seat}",
+            title: "",
+            tabindex: "0",
+            "aria-label": "{score}: {detail}",
+            onclick: move |event| event.stop_propagation(),
+            "{score}"
+            span { class: "misscore-mark", "aria-hidden": "true", "\u{2260}" }
+            span { class: "note-card misscore-card", role: "tooltip", "{detail}" }
         }
     }
 }

@@ -19,6 +19,12 @@ pub struct PositionSnapshot {
     /// none, and for the start and an event that isn't a play.
     #[serde(default)]
     pub phonies: String,
+    /// The score the board gives the event's play, when the record has
+    /// another (a misscored play, kept as the players recorded it): the
+    /// event's score and the totals are the recorded ones. `None` for a
+    /// play recorded at the board's score, and for any other event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_score: Option<i32>,
 }
 
 /// A game, the GUI's canonical state (§5.1): its GCG text, which the engine
@@ -166,6 +172,16 @@ impl GameRecord {
         at.checked_add(1)
             .and_then(|after| self.positions.get(after))
             .is_some_and(|snapshot| !snapshot.phonies.is_empty())
+    }
+
+    /// The board's score for the play at event `at` when the record has
+    /// another, the one its score and the totals follow (a misscored play):
+    /// `None` for a play the record scores as the board does, and for any
+    /// other event.
+    pub fn board_score(&self, at: usize) -> Option<i32> {
+        at.checked_add(1)
+            .and_then(|after| self.positions.get(after))
+            .and_then(|snapshot| snapshot.board_score)
     }
 
     /// What `player` kept from their last move before event `at`: the rack
@@ -493,6 +509,7 @@ mod tests {
             note: String::new(),
             known: Default::default(),
             phonies: String::new(),
+            board_score: None,
         };
         let empty = board("15");
         let played = board("3RAId8");
@@ -538,6 +555,7 @@ mod tests {
             note: String::new(),
             known: Default::default(),
             phonies: String::new(),
+            board_score: None,
         };
         let empty = board("15");
         let bingo = board("3RETAINS5");
@@ -574,6 +592,7 @@ mod tests {
             note: String::new(),
             known: Default::default(),
             phonies: String::new(),
+            board_score: None,
         };
         let gcg = GameRecord::new_gcg("CSW24", ["Alice", "MAGPIE"])
             + ">Alice: AADMNST 8D TSNMD +18 18\n"
@@ -589,5 +608,25 @@ mod tests {
         };
         let players: Vec<usize> = record.events().iter().map(|event| event.player).collect();
         assert_eq!(players, [0, 0, 1]);
+    }
+
+    #[test]
+    fn a_misscored_play_keeps_its_recorded_score_and_the_boards() {
+        // As the engine sends a game: the misscored play's position has the
+        // board's score; the GCG, the recorded one and the totals from it.
+        let json = r##"{"lexicon":"CSW24","players":["Alice","Bob"],"ended":false,
+            "gcg":"#player1 Alice Alice\n#player2 Bob Bob\n>Alice: ADDIRT? 8D TRIAD +23 23\n>Bob: ABCDEFG -ABC +0 0\n",
+            "positions":[{"cgp":"","onTurn":0,"owners":[],"phonies":""},
+              {"cgp":"","onTurn":1,"owners":[],"phonies":"","boardScore":24},
+              {"cgp":"","onTurn":0,"owners":[],"phonies":""}]}"##;
+        let record: GameRecord = serde_json::from_str(json).unwrap();
+        assert_eq!(record.board_score(0), Some(24));
+        assert_eq!(record.board_score(1), None);
+        assert_eq!(record.board_score(5), None);
+        let events = record.events();
+        assert_eq!((events[0].score, events[0].total), (23, 23));
+        // Written back without a board score where there is none.
+        let written = serde_json::to_string(&record).unwrap();
+        assert_eq!(written.matches("boardScore").count(), 1);
     }
 }

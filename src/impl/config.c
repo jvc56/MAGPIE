@@ -352,6 +352,7 @@ struct Config {
   exec_mode_t exec_mode;
   int bingo_bonus;
   int challenge_bonus;
+  gcg_scores_t gcg_scores;
   int num_plays;
   int max_num_display_plays;
   // Each seat's cap on the ranked plays a captured position keeps, set by a
@@ -659,6 +660,10 @@ exec_mode_t config_get_exec_mode(const Config *config) {
 }
 
 int config_get_bingo_bonus(const Config *config) { return config->bingo_bonus; }
+
+gcg_scores_t config_get_gcg_scores(const Config *config) {
+  return config->gcg_scores;
+}
 
 int config_get_num_plays(const Config *config) { return config->num_plays; }
 
@@ -2966,28 +2971,27 @@ static void help_entry_fill(const Config *config, int token,
       examples[0] = "15";
       examples[1] = "0 600 1500";
       text = "Chooses a play for the player on turn as the play chooser does "
-             "in a game. It sims while the bag is large, solves the "
-             "pre-endgame while the bag is small and the endgame once it is "
-             "empty, each with the analysis settings, inferring the "
-             "opponent's tiles from their last play when -sinfer is true. "
-             "Each search takes the given seconds or, given a clock of "
-             "total_seconds with used_seconds used, the time the chooser "
-             "budgets from it. A stop ends the search with its best play so "
-             "far.";
+             "in a game. It uses a sim while the bag is large, the pre-endgame "
+             "solver while it is small and the endgame solver once it is empty, "
+             "each "
+             "with the analysis settings, inferring the opponent's tiles from "
+             "their last play when -sinfer is true. Each search takes the "
+             "given seconds or, given a clock of total_seconds with "
+             "used_seconds used, the time the chooser budgets from it. A stop "
+             "ends the search with its best play so far.";
       break;
     case ARG_TOKEN_CHALLENGE_DECIDE:
       usages[0] = "<move>";
       usages[1] = "<move> <seconds>";
       examples[0] = "8D.QIS";
       examples[1] = "8D.QIS 5";
-      text = "Decides whether the opponent challenges the given play, as the "
-             "play chooser does in a game. The opponent, the player not on "
-             "turn, never challenges a play whose words are all valid, and "
-             "challenges a phony only when the game is worth more to them "
-             "with it taken off than with it kept. The move is in the period "
-             "format (8D.QIS). They know only the play's tiles of the rack on "
-             "turn. The decision takes at most the given seconds (5 by "
-             "default).";
+      text = "Decides whether the player not on turn challenges the given "
+             "play, as the play chooser would. It never challenges a "
+             "play whose words are all valid, and challenges a phony only when "
+             "the game is worth more to them with it taken off than with it "
+             "kept. The move is in the period format (8D.QIS). They know only "
+             "the play's tiles of the rack on turn. The "
+             "decision takes at most the given seconds (5 by default).";
       break;
     case ARG_TOKEN_AUTOPLAY:
       usages[0] = "<type1> <num_games>";
@@ -3327,6 +3331,18 @@ static void help_entry_fill(const Config *config, int token,
       text =
           "Specifies the number of additional points plays receive when they "
           "are unsuccessfully challenged.";
+      break;
+    case ARG_TOKEN_GCG_SCORES:
+      usages[0] = "<recorded_or_strict>";
+      examples[0] = GCG_SCORES_RECORDED_STRING;
+      examples[1] = GCG_SCORES_STRICT_STRING;
+      text = "Specifies whether a GCG's misscored plays load as recorded or "
+             "are refused. A misscored play's recorded score is not the one "
+             "the board gives it. " GCG_SCORES_RECORDED_STRING
+             " (the default) keeps the recorded score, as the players kept "
+             "it: the totals follow from it, and the game remembers the "
+             "board's score, which analysis judges the play "
+             "by. " GCG_SCORES_STRICT_STRING " refuses the GCG.";
       break;
     case ARG_TOKEN_BOARD_LAYOUT:
       usages[0] = "<board_layout>";
@@ -12202,7 +12218,7 @@ void config_parse_gcg_string_with_parser(Config *config, GCGParser *gcg_parser,
     config->game = NULL;
   }
   config_init_game(config);
-  parse_gcg_events(gcg_parser, config->game, error_stack);
+  parse_gcg_events(gcg_parser, config->game, config->gcg_scores, error_stack);
 }
 
 void config_parse_gcg_string(Config *config, const char *gcg_string,
@@ -17114,6 +17130,24 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  const char *gcg_scores_str =
+      config_get_parg_value(config, ARG_TOKEN_GCG_SCORES, 0);
+  if (gcg_scores_str) {
+    if (has_iprefix(gcg_scores_str, GCG_SCORES_RECORDED_STRING)) {
+      config->gcg_scores = GCG_SCORES_RECORDED;
+    } else if (has_iprefix(gcg_scores_str, GCG_SCORES_STRICT_STRING)) {
+      config->gcg_scores = GCG_SCORES_STRICT;
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG,
+          get_formatted_string("unrecognized GCG scores setting '%s': use '%s' "
+                               "or '%s'",
+                               gcg_scores_str, GCG_SCORES_RECORDED_STRING,
+                               GCG_SCORES_STRICT_STRING));
+      return;
+    }
+  }
+
   config_load_int(config, ARG_TOKEN_PLIES, 0, MAX_PLIES, &config->plies,
                   error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -19765,6 +19799,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_DATA_RELEASE, "release", 1, 1);
   arg(ARG_TOKEN_BINGO_BONUS, "bb", 1, 1);
   arg(ARG_TOKEN_CHALLENGE_BONUS, "cb", 1, 1);
+  arg(ARG_TOKEN_GCG_SCORES, "gcgscores", 1, 1);
   arg(ARG_TOKEN_BOARD_LAYOUT, "bdn", 1, 1);
   arg(ARG_TOKEN_GAME_VARIANT, "var", 1, 1);
   arg(ARG_TOKEN_LETTER_DISTRIBUTION, "ld", 1, 1);
@@ -20019,6 +20054,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->exec_mode = EXEC_MODE_ASYNC;
   config->bingo_bonus = DEFAULT_BINGO_BONUS;
   config->challenge_bonus = DEFAULT_CHALLENGE_BONUS;
+  config->gcg_scores = GCG_SCORES_RECORDED;
   config->num_plays = CONFIG_DEFAULT_NUM_PLAYS;
   config->max_num_display_plays = 15;
   config->position_play_caps[0] = 0;
@@ -20599,6 +20635,12 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_CHALLENGE_BONUS:
       config_add_int_setting_to_string_builder(config, sb, arg_token,
                                                config->challenge_bonus);
+      break;
+    case ARG_TOKEN_GCG_SCORES:
+      config_add_string_setting_to_string_builder(
+          config, sb, arg_token,
+          config->gcg_scores == GCG_SCORES_STRICT ? GCG_SCORES_STRICT_STRING
+                                                  : GCG_SCORES_RECORDED_STRING);
       break;
     case ARG_TOKEN_BOARD_LAYOUT:
       config_add_string_setting_to_string_builder(

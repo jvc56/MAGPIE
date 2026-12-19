@@ -5,6 +5,7 @@
 #include "../def/config_defs.h"
 #include "../def/convert_defs.h"
 #include "../def/game_defs.h"
+#include "../def/game_history_defs.h"
 #include "../ent/autoplay_results.h"
 #include "../ent/autoplay_solver_settings.h"
 #include "../ent/board_layout.h"
@@ -205,6 +206,7 @@ bool config_run_str_api_command(Config *config, ErrorStack *error_stack,
 // Getters
 const char *config_get_data_paths(const Config *config);
 int config_get_bingo_bonus(const Config *config);
+gcg_scores_t config_get_gcg_scores(const Config *config);
 BoardLayout *config_get_board_layout(const Config *config);
 game_variant_t config_get_game_variant(const Config *config);
 WinPct *config_get_win_pcts(const Config *config);
