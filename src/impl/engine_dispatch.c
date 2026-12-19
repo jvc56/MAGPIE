@@ -36,8 +36,10 @@
 #include "../ent/pat_eval.h"
 #include "../ent/player.h"
 #include "../ent/players_data.h"
+#include "../ent/pool_shift.h"
 #include "../ent/rack.h"
 #include "../ent/rack_info_table.h"
+#include "../ent/rack_value_table.h"
 #include "../ent/sim_results.h"
 #include "../ent/stats.h"
 #include "../ent/transposition_table.h"
@@ -249,6 +251,10 @@ struct MagpieEngine {
   // Whether late-game searches keep the word map. A phone releases it for
   // the endgame's memory (D3).
   bool late_game_wordmap;
+  // The pool shift (-poolshift) of analyses and of the game context's
+  // moves: "exact", or a weight. Leaves without a rack value table that fits
+  // them take browser_game_pool_shift_fallback's in place of "exact".
+  char *pool_shift;
   // What the inference in the analysis handle's results was inferred from:
   // the position, and the settings of the inference itself
   // (sim_inference_key), when the last analysis was a sim whose inference
@@ -321,6 +327,8 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->census = false;
   engine->book = false;
   engine->late_game_wordmap = true;
+  // MAGPIE's own default: off.
+  engine->pool_shift = string_duplicate("0");
   engine->analysis_kind = ANALYSIS_KIND_NONE;
   engine->analysis_id = 0;
   engine->stop_requested = false;
@@ -421,6 +429,7 @@ void magpie_engine_destroy(MagpieEngine *engine) {
   free(engine->data_paths);
   free(engine->wmp);
   free(engine->rit);
+  free(engine->pool_shift);
   free(engine->pending_analyze);
   free(engine->sim_inference_key);
   free(engine->running_sim_inference_key);
@@ -1307,16 +1316,51 @@ static void request_hello(StringBuilder *reply, int64_t id) {
   json_write_object_end(reply);
 }
 
+// Whether a configure request's "poolShift" is one MAGPIE takes: "exact",
+// or a weight from 0 to POOL_SHIFT_MAX_WEIGHT_MILLI thousandths in plain
+// digits.
+static bool pool_shift_setting_is_valid(const char *pool_shift) {
+  if (strings_equal(pool_shift, "exact")) {
+    return true;
+  }
+  const size_t length = strlen(pool_shift);
+  if (length == 0 || length > MAGPIE_ENGINE_MAX_OPTION_VALUE_LENGTH) {
+    return false;
+  }
+  int dots = 0;
+  int digits = 0;
+  for (size_t char_idx = 0; char_idx < length; char_idx++) {
+    const char character = pool_shift[char_idx];
+    if (character == '.') {
+      dots++;
+    } else if (character >= '0' && character <= '9') {
+      digits++;
+    } else {
+      return false;
+    }
+  }
+  return dots <= 1 && digits > 0 &&
+         strtod(pool_shift, NULL) * 1000.0 <=
+             (double)POOL_SHIFT_MAX_WEIGHT_MILLI;
+}
+
 static void request_configure(MagpieEngine *engine, const JsonValue *request,
                               StringBuilder *reply, int64_t id) {
   const char *wmp = json_get_string_or_null(request, "wmp");
   const char *rit = json_get_string_or_null(request, "rit");
+  const char *pool_shift = json_get_string_or_null(request, "poolShift");
   const int threads = json_get_int_or(request, "threads", engine->threads);
   if ((wmp && !table_setting_is_valid(wmp)) ||
-      (rit && !table_setting_is_valid(rit)) || threads < 1 ||
+      (rit && !table_setting_is_valid(rit)) ||
+      (pool_shift && !pool_shift_setting_is_valid(pool_shift)) || threads < 1 ||
       threads > MAGPIE_ENGINE_MAX_THREADS) {
     write_error_reply(reply, id, "Invalid engine settings.");
     return;
+  }
+  if (pool_shift) {
+    free(engine->pool_shift);
+    engine->pool_shift = string_duplicate(pool_shift);
+    browser_game_context_set_pool_shift(engine->game, pool_shift);
   }
   if (wmp) {
     free(engine->wmp);
@@ -2542,6 +2586,29 @@ static void keep_finished_sim_inference(MagpieEngine *engine,
   }
 }
 
+// Runs `settings`, a "set" command, on the analysis handle with the
+// engine's pool shift. With "exact" for leaves that have no rack value table
+// that fits them, it fails as it would without one, and runs again with the
+// linear shift in their place (browser_game_pool_shift_fallback): an
+// analysis never fails for want of one.
+static cmd_exit_code run_with_pool_shift(MagpieEngine *engine,
+                                         const char *settings) {
+  char *command =
+      get_formatted_string("%s -poolshift %s", settings, engine->pool_shift);
+  cmd_exit_code result = magpie_run_sync(engine->analysis, command);
+  free(command);
+  if (result != MAGPIE_SUCCESS && strings_equal(engine->pool_shift, "exact")) {
+    // Whatever else failed fails again, and says so.
+    free(magpie_get_and_clear_error(engine->analysis));
+    char *fallback = browser_game_pool_shift_fallback();
+    command = get_formatted_string("%s -poolshift %s", settings, fallback);
+    result = magpie_run_sync(engine->analysis, command);
+    free(command);
+    free(fallback);
+  }
+  return result;
+}
+
 static void request_analyze(MagpieEngine *engine, const JsonValue *request,
                             const char *request_json, StringBuilder *reply,
                             int64_t id) {
@@ -2674,7 +2741,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     free(settings);
     settings = with_book;
   }
-  const cmd_exit_code set_result = magpie_run_sync(engine->analysis, settings);
+  const cmd_exit_code set_result = run_with_pool_shift(engine, settings);
   free(settings);
   if (set_result != MAGPIE_SUCCESS) {
     free(option_arguments);
@@ -3716,6 +3783,19 @@ static void request_import_lexicon(MagpieEngine *engine,
     }
   }
   if (!message) {
+    // The full racks' values of those leaves, when they have them, for the
+    // exact leave values (-poolshift exact): without them the lexicon plays
+    // with the linear pool shift in their place.
+    ErrorStack *rvt_errors = error_stack_create();
+    RackValueTable *rvt =
+        rack_value_table_create(engine->data_paths, leaves, false, rvt_errors);
+    if (rvt && error_stack_is_empty(rvt_errors)) {
+      rack_value_table_write(rvt, data_dir, name, rvt_errors);
+    }
+    rack_value_table_destroy(rvt);
+    error_stack_destroy(rvt_errors);
+  }
+  if (!message) {
     char *language_file = data_filepaths_get_writable_filename(
         data_dir, name, DATA_FILEPATH_TYPE_LEXICON_LANGUAGE, errors);
     if (error_stack_is_empty(errors)) {
@@ -3733,8 +3813,9 @@ static void request_import_lexicon(MagpieEngine *engine,
   if (message) {
     // What was written goes: a word graph alone would list as a lexicon.
     const data_filepath_t written[] = {DATA_FILEPATH_TYPE_KWG,
-                                       DATA_FILEPATH_TYPE_KLV};
-    for (int type_idx = 0; type_idx < 2; type_idx++) {
+                                       DATA_FILEPATH_TYPE_KLV,
+                                       DATA_FILEPATH_TYPE_RACK_VALUE_TABLE};
+    for (int type_idx = 0; type_idx < 3; type_idx++) {
       char *path = get_filepath(data_dir, name, written[type_idx]);
       (void)remove(path);
       free(path);

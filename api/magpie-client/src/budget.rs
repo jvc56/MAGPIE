@@ -1,6 +1,6 @@
 //! Default budgets per target (§5.1: budgets are engine config).
 
-use magpie_types::{EngineBudget, EngineConfig, TablePolicy};
+use magpie_types::{EngineBudget, EngineConfig, PoolShift, TablePolicy};
 
 /// The desktop defaults: every core but one, the wordmap whenever it's
 /// built, no rack info table (D13), census rollouts on (D41), and inference
@@ -15,6 +15,7 @@ pub fn desktop_budget() -> EngineBudget {
         inference: true,
         opening_book: false,
         late_game_wordmap: true,
+        pool_shift: PoolShift::Off,
     }
 }
 
@@ -57,6 +58,7 @@ pub fn web_budget(device: WebDevice) -> EngineBudget {
         inference: true,
         opening_book: false,
         late_game_wordmap: !device.mobile,
+        pool_shift: PoolShift::Off,
     }
 }
 
