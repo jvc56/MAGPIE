@@ -801,6 +801,8 @@ mod tests {
                 score,
                 equity,
                 leave: String::new(),
+                leave_value: None,
+                pat: None,
                 row: Some(7),
                 col: Some(rank as u8),
                 dir: Some(Direction::Horizontal),

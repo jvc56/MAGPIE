@@ -309,8 +309,14 @@ adjusted by the lexicon's positional adjustment tables (PAT), which weigh
 what the play opens or blocks on the board, and near the end of the game
 by pre-endgame adjustments. PAT is on by default for the lexica that have
 the tables, on the standard board. The columns are the rank (#), the
-play, its score (Sc), its leave (Lv) and its equity (Eq). Click a column
-heading to sort by it.
+play, its score (Sc), its leave (Lv), the leave's value (Val, with its
+pool shift, if any), the PAT adjustment (PAT) and its equity (Eq). The
+score, Val and PAT add up to Eq, but for any opening or pre-endgame
+adjustment. Val and PAT show in the Sim tab too, and for the opening
+book's plays; they are left out in a game against MAGPIE, which hides the
+equities, and in the endgame, where the endgame adjustment takes their
+place. Click a column heading to sort by it, high to low; click it again
+to reverse the order.
 
 - **Plays** sets how many plays are listed. Settings ▸ Move generation
   can list a different number depending on how many tiles are in the bag.

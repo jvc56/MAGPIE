@@ -1228,6 +1228,8 @@ mod tests {
                 score: 0,
                 equity,
                 leave: String::new(),
+                leave_value: None,
+                pat: None,
                 row: Some(7),
                 // Each play on squares of its own: its own key.
                 col: Some(rank as u8),

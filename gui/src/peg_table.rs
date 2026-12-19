@@ -108,6 +108,8 @@ mod tests {
                 score: 10,
                 equity: 0.0,
                 leave: String::new(),
+                leave_value: None,
+                pat: None,
                 row: None,
                 col: None,
                 dir: None,
