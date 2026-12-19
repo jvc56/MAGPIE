@@ -1902,7 +1902,10 @@ impl Settings {
                     ("cutoff".into(), number(self.sim_cutoff.max(0.0))),
                     ("uwin".into(), number(win_weight)),
                     ("uspread".into(), number(spread_weight)),
-                    ("uspreadscale".into(), number(self.utility_spread_scale.max(1.0))),
+                    (
+                        "uspreadscale".into(),
+                        number(self.utility_spread_scale.max(1.0)),
+                    ),
                     ("rlamc".into(), self.sim_rlamc.to_string()),
                     // A game's first move shows the opening book's results,
                     // when one is loaded; simulate_without_book sims it.
@@ -1948,7 +1951,8 @@ impl Settings {
 
     /// The human's time on a new game's clock, in minutes.
     pub fn human_start_minutes(&self) -> f64 {
-        self.magpie_clock_minutes.max(crate::play::MIN_CLOCK_MINUTES)
+        self.magpie_clock_minutes
+            .max(crate::play::MIN_CLOCK_MINUTES)
     }
 
     /// MAGPIE's time on a new game's clock, in minutes: its own when it

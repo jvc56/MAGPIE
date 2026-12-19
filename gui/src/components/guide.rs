@@ -130,7 +130,10 @@ pub fn render_guide(markdown: &str) -> RenderedGuide {
     html::push_html(&mut rendered, out.into_iter());
     // A link within the guide scrolls to its heading, rather than
     // navigating the app's window.
-    let rendered = rendered.replace("<a href=\"#", &format!("<a onclick=\"{GO_TO_LINK}\" href=\"#"));
+    let rendered = rendered.replace(
+        "<a href=\"#",
+        &format!("<a onclick=\"{GO_TO_LINK}\" href=\"#"),
+    );
     // Links out of the guide open in the browser, not in the app's window.
     let rendered = rendered.replace(
         "<a href=\"http",
@@ -196,7 +199,11 @@ mod tests {
     fn every_link_in_the_guide_goes_to_one_of_its_headings() {
         let guide = render_guide(GUIDE);
         assert!(guide.headings.len() > 10);
-        let ids: Vec<&str> = guide.headings.iter().map(|heading| heading.id.as_str()).collect();
+        let ids: Vec<&str> = guide
+            .headings
+            .iter()
+            .map(|heading| heading.id.as_str())
+            .collect();
         let mut rest = guide.html.as_str();
         let mut links = 0;
         while let Some(start) = rest.find("href=\"#") {
@@ -215,8 +222,14 @@ mod tests {
 
     #[test]
     fn headings_are_numbered_when_repeated_and_lose_their_punctuation() {
-        let guide = render_guide("## Playing against MAGPIE\n\n### Playing against MAGPIE\n\n### Pre-endgame (PEG)\n");
-        let ids: Vec<&str> = guide.headings.iter().map(|heading| heading.id.as_str()).collect();
+        let guide = render_guide(
+            "## Playing against MAGPIE\n\n### Playing against MAGPIE\n\n### Pre-endgame (PEG)\n",
+        );
+        let ids: Vec<&str> = guide
+            .headings
+            .iter()
+            .map(|heading| heading.id.as_str())
+            .collect();
         assert_eq!(
             ids,
             [
@@ -225,6 +238,8 @@ mod tests {
                 "guide-pre-endgame-peg"
             ]
         );
-        assert!(guide.html.contains("<h2 id=\"guide-playing-against-magpie\">"));
+        assert!(guide
+            .html
+            .contains("<h2 id=\"guide-playing-against-magpie\">"));
     }
 }
