@@ -843,6 +843,105 @@ static void test_engine_peg(MagpieEngine *engine) {
   free(gcg_text);
 }
 
+// The California Open 2026's round 11 through event 21, with one tile in the
+// bag: olaugh has CEEGILO to play, 433 to evans's 315, and the 8 tiles unseen
+// to him are evans's AACDILT and the H.
+static const char *const ENGINE_TEST_LIEGE_GAME =
+    "#character-encoding UTF-8\n"
+    "#player1 olaugh olaugh\n"
+    "#player2 evans evans\n"
+    "#lexicon CSW24\n"
+    ">olaugh: ?BENRRV 8G VERB +18 18\n"
+    ">evans: AIITTUW H4 WAIT. +12 12\n"
+    ">olaugh: ?EELNRS K5 fRESNEL +84 102\n"
+    ">evans: EISSTTU 10F SUETI.ST +62 74\n"
+    ">olaugh: AEENPRV L1 PARVE +27 129\n"
+    ">evans: AEFIIIO 3J FI.IE +16 90\n"
+    ">olaugh: BENNUWZ M5 WUZ +30 159\n"
+    ">evans: AILMOPU 1K O.IUM +27 117\n"
+    ">olaugh: BEGMNNR N6 MENG +34 193\n"
+    ">evans: AHLNNPY O6 PLY +58 175\n"
+    ">olaugh: BENORST 4B BESTRO.N +76 269\n"
+    ">olaugh: ?AEIOTU (challenge) +5 274\n"
+    ">evans: ADGHNNO 11E HONDA +27 202\n"
+    ">olaugh: ?AEIOTU E2 OU.AsITE +64 338\n"
+    ">evans: EGJNRRT 2B REJ.N +28 230\n"
+    ">olaugh: DLNOOQY 3A DOY +31 369\n"
+    ">evans: AADGKRT 2N KA +30 260\n"
+    ">olaugh: EILNOQX 12D QIN +32 401\n"
+    ">evans: AADFGRT 8A DRAF. +39 299\n"
+    ">olaugh: EGILOOX 1F OXO +32 433\n"
+    ">evans: AAACGHT 9C GA. +16 315\n";
+
+// A draw's own endgame (startCgp), solved exactly. A first-win solve proves
+// only who wins each draw: after 13C LIEGE, where olaugh draws the H and evans
+// holds AACDILT, its line was two passes, ending about +156. Solved exactly
+// from the draw's position, evans plays 10B CAD 23 and olaugh goes out with
+// 12H HOC 26, for olaugh +165.
+static void test_engine_peg_draw_solves_exactly(MagpieEngine *engine) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":130,\"type\":\"analyze\",\"kind\":\"peg\","
+          "\"lexicon\":\"CSW24\",\"eventIndex\":21,\"rack\":\"CEEGILO\","
+          "\"seconds\":0,\"moves\":[\"13C LIEGE\"],\"spread\":false,"
+          "\"options\":{\"ttfraction\":\"0.02\",\"pegplies\":\"3\"},"
+          "\"gcg\":");
+  string_builder_add_json_string(sb, ENGINE_TEST_LIEGE_GAME);
+  string_builder_add_char(sb, '}');
+  char *analyze = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, analyze, "{\"id\":130,\"started\":true}");
+  free(analyze);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"kind\":\"peg\",") ||
+      !has_substring(finished, "\"done\":true") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("unexpected peg result: %s", finished);
+  }
+  free(finished);
+  char *outcomes = engine_request(
+      engine, "{\"id\":131,\"type\":\"pegOutcomes\",\"move\":\"13C LIEGE\"}");
+  // Each draw empties the bag, so each has its endgame's position: one for
+  // each of the 7 kinds of tile (the two A's are one draw).
+  int start_count = 0;
+  for (const char *start = strstr(outcomes, "\"startCgp\":"); start;
+       start = strstr(start + 1, "\"startCgp\":")) {
+    start_count++;
+  }
+  const char *h_draw = strstr(outcomes, "{\"drawn\":\"H\"");
+  if (start_count != 7 || !h_draw) {
+    log_fatal("expected 7 draws with their positions: %s", outcomes);
+  }
+  // olaugh's 469 to evans's 315, evans to move, with AACDILT to his CHO.
+  if (!has_substring(h_draw,
+                     "\"startSpread\":154,\"startMoverToMove\":false")) {
+    log_fatal("unexpected start of the H draw: %s", h_draw);
+  }
+  char *cgp = json_string_after(h_draw, "\"startCgp\":\"");
+  free(outcomes);
+  if (!has_substring(cgp, " AACDILT/CHO 315/469 ")) {
+    log_fatal("unexpected position of the H draw: %s", cgp);
+  }
+  sb = string_builder_create();
+  string_builder_add_string(sb, "{\"id\":132,\"type\":\"solveLine\","
+                                "\"lexicon\":\"CSW24\",\"seconds\":60,"
+                                "\"cgp\":");
+  string_builder_add_json_string(sb, cgp);
+  string_builder_add_char(sb, '}');
+  free(cgp);
+  char *solve = string_builder_dump_and_destroy(sb, NULL);
+  char *solved = engine_request(engine, solve);
+  free(solve);
+  // From evans's side: 11 more behind, -165 in all.
+  if (!has_substring(solved, "\"status\":\"finished\"") ||
+      !has_substring(solved, "\"lines\":[{\"value\":-11,") ||
+      !has_substring(solved, "\"move\":\"10B CAD\"") ||
+      !has_substring(solved, "\"move\":\"12H HOC\"")) {
+    log_fatal("unexpected exact solve of the H draw: %s", solved);
+  }
+  free(solved);
+}
+
 // The draw orders a finished pre-endgame solve's first play was solved
 // over: its wins, ties and losses.
 static int peg_first_play_draw_orders(const char *finished) {
@@ -1460,6 +1559,7 @@ void test_engine_dispatch(void) {
     test_engine_endgame(engine);
     test_engine_peg(engine);
     test_engine_peg_partial_opponent_rack(engine);
+    test_engine_peg_draw_solves_exactly(engine);
     test_engine_infer(engine);
     test_engine_choose_and_challenge(engine);
     test_engine_played(engine);
