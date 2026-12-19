@@ -225,14 +225,18 @@ pub fn typed_placement_squares(
 /// engine reads it in `position`, the position before it: `8D RETAINS`,
 /// `ex ABC`, `pass`. Played-through tiles are written as their letters (a
 /// blank's lower case), as the pre-endgame solver needs them. `None` for
-/// anything else: a phony taken off, a challenge, the tiles left at the end.
+/// anything else: a phony taken off, a challenge, the tiles left at the end,
+/// an exchange recorded by its count alone (`-5`), whose tiles aren't known.
 pub fn engine_move_text(position: &Position, gcg_move: &str) -> Option<String> {
     let gcg_move = gcg_move.trim();
     if gcg_move == "-" {
         return Some("pass".to_string());
     }
     if let Some(tiles) = gcg_move.strip_prefix('-') {
-        let valid = !tiles.is_empty() && !tiles.starts_with('-') && !tiles.contains(' ');
+        let valid = !tiles.is_empty()
+            && !tiles.starts_with('-')
+            && !tiles.contains(' ')
+            && !tiles.chars().all(|letter| letter.is_ascii_digit());
         return valid.then(|| format!("ex {tiles}"));
     }
     let (coordinate, letters) = gcg_placement_letters(position, gcg_move)?;
@@ -527,6 +531,7 @@ mod tests {
         let board = position_with_retains();
         assert_eq!(engine_move_text(&board, "-").as_deref(), Some("pass"));
         assert_eq!(engine_move_text(&board, "-AEI").as_deref(), Some("ex AEI"));
+        assert_eq!(engine_move_text(&board, "-5"), None);
         assert_eq!(engine_move_text(&board, "--"), None);
         assert_eq!(engine_move_text(&board, "(challenge)"), None);
         assert_eq!(engine_move_text(&board, "(AEI)"), None);

@@ -115,12 +115,13 @@ impl GameRecord {
     /// The move made at event `at`, as the engine reads it (`8D RETAINS`,
     /// `ex ABC`, `pass`): for review, where the analysis keeps it a
     /// candidate. `None` when the event isn't a play, exchange or pass by
-    /// the player on turn, or was a phony taken off.
+    /// the player on turn, was a phony taken off, or was made from a rack
+    /// the record doesn't fully know (see [`EventSummary::rack_is_unknown`]).
     pub fn played_move(&self, at: usize) -> Option<String> {
         let events = self.events();
         let event = events.get(at)?;
         let position = self.position(at).ok()?;
-        if event.player != position.on_turn {
+        if event.player != position.on_turn || event.rack_is_unknown() {
             return None;
         }
         if events
@@ -140,6 +141,7 @@ impl GameRecord {
         let event = events.get(at)?;
         let position = self.position(at).ok()?;
         if event.player != position.on_turn
+            || event.rack_is_unknown()
             || !events
                 .get(at + 1)
                 .is_some_and(|next| next.description == "--" && next.player == event.player)
@@ -186,7 +188,11 @@ impl GameRecord {
             return Vec::new();
         };
         let event = &events[index];
-        let mut rack = crate::letters::split_letters(&event.rack);
+        // The tiles the record doesn't know (`_`) aren't any the player kept.
+        let mut rack: Vec<String> = crate::letters::split_letters(&event.rack)
+            .into_iter()
+            .filter(|letter| letter != UNKNOWN_TILE)
+            .collect();
         let taken_off = events
             .get(index + 1)
             .is_some_and(|next| next.description == "--" && next.player == player);
@@ -289,11 +295,15 @@ impl GameRecord {
     }
 }
 
+/// How a GCG writes a rack tile it doesn't know (`DEOR___`).
+const UNKNOWN_TILE: &str = "_";
+
 /// One event of a game, as the history shows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventSummary {
     pub player: usize,
-    /// The rack the player held, when recorded.
+    /// The rack the player held, when recorded: a tile the record doesn't
+    /// know is `_`.
     pub rack: String,
     /// The move as recorded: `8D RETAINS`, `-ABC` (exchange), `-` (pass),
     /// `--` (a phony taken off), `(challenge)`, `(AEI)` (tiles left at the
@@ -304,6 +314,16 @@ pub struct EventSummary {
 }
 
 impl EventSummary {
+    /// Whether the record doesn't fully know the rack the move was made
+    /// from: some of its tiles are `_`, or the move is an exchange recorded
+    /// by its count alone (`-5`). Analysis has no rack to grade it from.
+    pub fn rack_is_unknown(&self) -> bool {
+        self.rack.contains(UNKNOWN_TILE)
+            || self.description.strip_prefix('-').is_some_and(|thrown| {
+                !thrown.is_empty() && thrown.chars().all(|c| c.is_ascii_digit())
+            })
+    }
+
     fn from_gcg_line(line: &str, player: usize) -> EventSummary {
         let body = line.split_once(':').map_or("", |(_, body)| body);
         let tokens: Vec<&str> = body.split_whitespace().collect();
@@ -477,6 +497,71 @@ mod tests {
         assert_eq!(exchange.description, "-ABC");
         let phony = EventSummary::from_gcg_line(">bob: ABCDEFG -- -12 8", 1);
         assert_eq!((phony.description.as_str(), phony.score), ("--", -12));
+        assert!(!event.rack_is_unknown() && !exchange.rack_is_unknown());
+    }
+
+    #[test]
+    fn summarizes_events_with_unknown_tiles() {
+        let partial = EventSummary::from_gcg_line(">Cheryl: DEOR___ E8 .ORED +16 16", 1);
+        assert_eq!(partial.rack, "DEOR___");
+        assert_eq!(partial.description, "E8 .ORED");
+        assert!(partial.rack_is_unknown());
+        let counted = EventSummary::from_gcg_line(">Cheryl: IO_____ -5 +0 182", 1);
+        assert_eq!(
+            (counted.rack.as_str(), counted.description.as_str()),
+            ("IO_____", "-5")
+        );
+        assert!(counted.rack_is_unknown());
+        let no_rack = EventSummary::from_gcg_line(">liana:  -2 +0 12", 0);
+        assert_eq!(
+            (no_rack.rack.as_str(), no_rack.description.as_str()),
+            ("", "-2")
+        );
+        assert_eq!((no_rack.score, no_rack.total), (0, 12));
+        assert!(no_rack.rack_is_unknown());
+    }
+
+    #[test]
+    fn unknown_tiles_are_no_leave_and_no_move_to_grade() {
+        let board = |row8: &str| {
+            let mut rows = vec!["15"; 15];
+            rows[7] = row8;
+            rows.join("/")
+        };
+        let snapshot = |cgp: String, on_turn| PositionSnapshot {
+            cgp,
+            on_turn,
+            owners: Vec::new(),
+            note: String::new(),
+            known: Default::default(),
+            phonies: String::new(),
+        };
+        let empty = board("15");
+        let played = board("3RAId8");
+        let record = GameRecord {
+            lexicon: "CSW24".into(),
+            gcg: GameRecord::new_gcg("CSW24", ["Alice", "Bob"])
+                + ">Alice: ADEIR__ 8D RAId +10 10\n"
+                + ">Bob: BC_____ -5 +0 0\n",
+            players: ["Alice".into(), "Bob".into()],
+            ended: false,
+            played_out: false,
+            positions: vec![
+                snapshot(format!("{empty} ADEIR/ 0/0 0"), 0),
+                snapshot(format!("{played} BC/ 0/10 0"), 1),
+                snapshot(format!("{played} / 10/0 1"), 0),
+            ],
+        };
+        // The unknown tiles aren't kept letters; the count alone keeps nothing
+        // known.
+        assert_eq!(record.leave_before(2, 0), ["D", "E"]);
+        assert!(record.leave_before(2, 1).is_empty());
+        // Neither move has a rack to grade it from, but an exchange still
+        // says something about what was kept.
+        assert_eq!(record.played_move(0), None);
+        assert_eq!(record.played_move(1), None);
+        assert_eq!(record.analyzed_move(0), None);
+        assert!(record.infers_before(2));
     }
 
     #[test]
