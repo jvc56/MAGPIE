@@ -2123,6 +2123,82 @@ static void test_infer_carry(void) {
   free(hard_margin_leaves[1]);
 }
 
+// The target's carry-over table in tables, as floats, with the number of
+// tiles kept on the play it is for, or NULL when the target has none.
+static float *get_carry_table(const InferenceCarry *tables, int target_index,
+                              uint32_t number_of_leaves, int *tiles_kept) {
+  double floor = 0;
+  const InferenceCarrySlot *table = inference_carry_get_table(
+      tables, target_index, number_of_leaves, tiles_kept, &floor);
+  if (table == NULL) {
+    return NULL;
+  }
+  float *values = malloc_or_die(number_of_leaves * sizeof(float));
+  for (uint32_t leave_idx = 0; leave_idx < number_of_leaves; leave_idx++) {
+    values[leave_idx] = inference_carry_slot_load(&table[leave_idx]);
+  }
+  return values;
+}
+
+// The choose command's play chooser lasts one play, but its inference of the
+// opponent's last play carries over from their earlier plays, as the infer
+// command's does, in the tables the config keeps. After 12 events of
+// success_long_game.gcg Josh has played LIDO, after N..H and OI, and Ather
+// chooses a play.
+static void test_choose_infer_carry(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  for (int carry_idx = 0; carry_idx < 2; carry_idx++) {
+    const bool inference_carry = carry_idx == 1;
+    Config *config = create_carry_test_config(inference_carry);
+    load_and_exec_config_or_die(config, "set -sinfer true -plies 2");
+    load_and_exec_config_or_die(config, "goto 12");
+    const GameHistory *game_history = config_get_game_history(config);
+    const int josh_index =
+        game_event_get_player_index(game_history_get_event(game_history, 11));
+    const InferenceCarry *tables = config_get_inference_carry_tables(config);
+    assert(inference_carry_get_key(tables, josh_index) == 0);
+    load_and_exec_config_or_die(config, "choose 1");
+    assert(config_get_chosen_move(config) != NULL);
+    if (!inference_carry) {
+      // Without carry-over the tables are left alone.
+      assert(inference_carry_get_key(tables, josh_index) == 0);
+      config_destroy(config);
+      continue;
+    }
+    // The chooser left Josh's table up to date with LIDO.
+    const uint64_t chosen_key = inference_carry_get_key(tables, josh_index);
+    assert(chosen_key != 0);
+    const uint32_t number_of_leaves = klv_get_number_of_leaves(
+        player_get_klv(game_get_player(config_get_game(config), josh_index)));
+    int chosen_tiles_kept = 0;
+    float *chosen_table = get_carry_table(tables, josh_index, number_of_leaves,
+                                          &chosen_tiles_kept);
+    assert(chosen_table != NULL);
+
+    // The infer command's inference of LIDO finds the table a play ahead of
+    // the one it needs, so it infers OI and N..H again first, and leaves the
+    // same table: the chooser's carried over from them too.
+    InferenceResults *inference_results = inference_results_create(NULL);
+    const error_code_t status =
+        infer_for_test_with_history(config, inference_results, 12, NULL);
+    assert(status == ERROR_STATUS_SUCCESS);
+    assert(inference_carry_get_key(tables, josh_index) == chosen_key);
+    int inferred_tiles_kept = 0;
+    float *inferred_table = get_carry_table(
+        tables, josh_index, number_of_leaves, &inferred_tiles_kept);
+    assert(inferred_table != NULL);
+    assert(inferred_tiles_kept == chosen_tiles_kept);
+    assert(memcmp(chosen_table, inferred_table,
+                  number_of_leaves * sizeof(float)) == 0);
+    free(inferred_table);
+    free(chosen_table);
+    inference_results_destroy(inference_results);
+    config_destroy(config);
+  }
+}
+
 // The number of events up to and including the first event of the given type
 // at or after first_event_index by the player at player_index (any player if
 // negative), or -1.
@@ -2552,6 +2628,7 @@ void test_infer(void) {
   test_inference_carry_tables();
   test_infer_carry();
   test_infer_carry_validity();
+  test_choose_infer_carry();
   test_inference_loss_model();
   test_infer_steer();
   test_softmax_weights();

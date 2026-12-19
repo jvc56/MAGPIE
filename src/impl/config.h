@@ -13,6 +13,7 @@
 #include "../ent/endgame_results.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
+#include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
@@ -88,6 +89,9 @@ int config_get_autoplay_static_bag(const Config *config);
 bool config_get_player_use_book(const Config *config, int player_index);
 const char *config_get_opening_book_name(const Config *config);
 bool config_get_inference_carry(const Config *config);
+// The tables the inferences of the game history carry over in (see
+// inference_carry.h), kept between commands.
+InferenceCarry *config_get_inference_carry_tables(const Config *config);
 int config_get_player_num_plays(const Config *config, int player_index);
 uint64_t config_get_player_max_iterations(const Config *config,
                                           int player_index);

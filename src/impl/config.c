@@ -1323,6 +1323,10 @@ const char *config_get_opening_book_name(const Config *config) {
                               : NULL;
 }
 
+InferenceCarry *config_get_inference_carry_tables(const Config *config) {
+  return config->inference_carry_tables;
+}
+
 bool config_get_inference_carry(const Config *config) {
   return config->inference_carry;
 }
@@ -7183,6 +7187,13 @@ void impl_choose(Config *config, ErrorStack *error_stack) {
   if (game_before_move != NULL) {
     play_chooser_set_previous_move(play_chooser, game_before_move,
                                    previous_move);
+    // The chooser lasts this one play, so its inference of the opponent's
+    // carries over from their earlier plays through the game history, in the
+    // tables the config keeps between commands: up to date already with the
+    // opponent's play before, when it was inferred for the last choose.
+    play_chooser_set_game_history(
+        play_chooser, config->game_history,
+        config->inference_carry ? config->inference_carry_tables : NULL);
   }
   if (error_stack_is_empty(error_stack)) {
     play_chooser_choose_move(play_chooser, game, &config->chosen_move,
