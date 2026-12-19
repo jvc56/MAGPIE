@@ -358,6 +358,12 @@ typedef enum {
   // p1 or p2 gave a player the other player's name or nickname, which a GCG
   // can't hold.
   ERROR_STATUS_DUPLICATE_PLAYER_NAMES,
+  // A game record's exchange given by its count alone ("-5") throws in no
+  // tiles, or more than a rack holds.
+  ERROR_STATUS_MOVE_VALIDATION_UNKNOWN_EXCHANGE_COUNT,
+  // A game record's rack with unknown tiles ('_') lacks letters its move
+  // uses, more of them than it has unknown tiles.
+  ERROR_STATUS_GCG_PARSE_UNKNOWN_TILES_EXCEEDED,
 } error_code_t;
 
 typedef enum {

@@ -34,7 +34,10 @@ struct GameEvent {
   // - End rack points
   // - End rack penalty
   Equity score_adjustment;
+  // The rack as recorded: its known tiles, with the number of tiles the
+  // record gives as unknown ('_') kept apart.
   Rack rack;
+  int num_unknown_rack_tiles;
   Rack after_event_player_on_turn_rack;
   Rack after_event_player_off_turn_rack;
   ValidatedMoves *vms;
@@ -54,6 +57,7 @@ void game_event_reset(GameEvent *game_event) {
   free(game_event->cgp_move_string);
   game_event->cgp_move_string = NULL;
   memset(&game_event->rack, 0, sizeof(Rack));
+  game_event->num_unknown_rack_tiles = 0;
   memset(&game_event->after_event_player_on_turn_rack, 0, sizeof(Rack));
   memset(&game_event->after_event_player_off_turn_rack, 0, sizeof(Rack));
   validated_moves_destroy(game_event->vms);
@@ -132,6 +136,15 @@ Rack *game_event_get_rack(GameEvent *event) { return &event->rack; }
 
 const Rack *game_event_get_const_rack(const GameEvent *event) {
   return &event->rack;
+}
+
+void game_event_set_num_unknown_rack_tiles(GameEvent *event,
+                                           int num_unknown_rack_tiles) {
+  event->num_unknown_rack_tiles = num_unknown_rack_tiles;
+}
+
+int game_event_get_num_unknown_rack_tiles(const GameEvent *event) {
+  return event->num_unknown_rack_tiles;
 }
 
 Rack *game_event_get_after_event_player_on_turn_rack(GameEvent *event) {
@@ -609,6 +622,7 @@ GameHistory *game_history_duplicate(const GameHistory *gh_orig) {
     ge_copy->move_score = ge_orig->move_score;
     ge_copy->score_adjustment = ge_orig->score_adjustment;
     rack_copy(&ge_copy->rack, &ge_orig->rack);
+    ge_copy->num_unknown_rack_tiles = ge_orig->num_unknown_rack_tiles;
     rack_copy(&ge_copy->after_event_player_on_turn_rack,
               &ge_orig->after_event_player_on_turn_rack);
     rack_copy(&ge_copy->after_event_player_off_turn_rack,

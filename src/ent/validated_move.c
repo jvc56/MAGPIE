@@ -286,10 +286,14 @@ void validate_tiles_played(const LetterDistribution *ld, const Board *board,
   free(machine_letters);
 }
 
-void validate_split_move(const StringSplitter *split_move, const Game *game,
-                         ValidatedMove *vm, int player_index,
-                         Rack *tiles_played_rack, bool allow_playthrough,
-                         ErrorStack *error_stack) {
+// Validates the move up to the tiles it takes from the rack, which it sets
+// tiles_played_rack to, without checking that the rack holds them. Returns
+// the tiles field of the move string, or NULL for a pass or an error.
+static const char *
+validate_split_move_tiles(const StringSplitter *split_move, const Game *game,
+                          ValidatedMove *vm, int player_index,
+                          Rack *tiles_played_rack, bool allow_playthrough,
+                          ErrorStack *error_stack) {
   // This function handles the following space-delimited move string types:
   //
   // Tile placement (horizontal): 8H HADJI
@@ -307,7 +311,7 @@ void validate_split_move(const StringSplitter *split_move, const Game *game,
         error_stack, ERROR_STATUS_MOVE_VALIDATION_EXCESS_FIELDS,
         get_formatted_string("move has %d fields but expected a maximum of %d",
                              number_of_fields, MOVE_MAX_FIELDS));
-    return;
+    return NULL;
   }
 
   // Validate move position
@@ -317,7 +321,7 @@ void validate_split_move(const StringSplitter *split_move, const Game *game,
     error_stack_push(error_stack,
                      ERROR_STATUS_MOVE_VALIDATION_EMPTY_MOVE_TYPE_OR_POSITION,
                      string_duplicate("missing move type or position"));
-    return;
+    return NULL;
   }
 
   if (strings_iequal(move_type_or_coords, UCGI_PASS_MOVE)) {
@@ -331,7 +335,7 @@ void validate_split_move(const StringSplitter *split_move, const Game *game,
           get_formatted_string(
               "cannot exchange with fewer than %d tiles in the bag",
               RACK_SIZE));
-      return;
+      return NULL;
     }
     // Equity is set later. row_start/col_start/dir are meaningless for an
     // exchange, but move_create leaves them as uninitialized malloc'd
@@ -350,7 +354,7 @@ void validate_split_move(const StringSplitter *split_move, const Game *game,
   }
 
   if (!error_stack_is_empty(error_stack)) {
-    return;
+    return NULL;
   }
 
   game_event_t move_type = move_get_type(vm->move);
@@ -360,7 +364,7 @@ void validate_split_move(const StringSplitter *split_move, const Game *game,
       error_stack_push(error_stack, ERROR_STATUS_MOVE_VALIDATION_MISSING_FIELDS,
                        string_duplicate("move is missing required fields"));
     }
-    return;
+    return NULL;
   }
 
   // number_of_fields == 2
@@ -368,7 +372,7 @@ void validate_split_move(const StringSplitter *split_move, const Game *game,
     error_stack_push(error_stack,
                      ERROR_STATUS_MOVE_VALIDATION_EXCESS_PASS_FIELDS,
                      string_duplicate("pass move contains too many fields"));
-    return;
+    return NULL;
   }
 
   // Validate tiles played or tiles exchanged
@@ -378,20 +382,33 @@ void validate_split_move(const StringSplitter *split_move, const Game *game,
     error_stack_push(
         error_stack, ERROR_STATUS_MOVE_VALIDATION_EMPTY_TILES_PLAYED,
         string_duplicate("move is missing tiles played or tiles exchanged"));
-    return;
+    return NULL;
   }
 
   if (is_all_digits_or_empty(tiles)) {
     error_stack_push(
         error_stack, ERROR_STATUS_MOVE_VALIDATION_NONEXCHANGE_NUMERIC_TILES,
         get_formatted_string("got a numeric value for move tiles: %s", tiles));
-    return;
+    return NULL;
   }
 
   validate_tiles_played(ld, board, vm->move, tiles, tiles_played_rack,
                         allow_playthrough, error_stack);
 
   if (!error_stack_is_empty(error_stack)) {
+    return NULL;
+  }
+  return tiles;
+}
+
+void validate_split_move(const StringSplitter *split_move, const Game *game,
+                         ValidatedMove *vm, int player_index,
+                         Rack *tiles_played_rack, bool allow_playthrough,
+                         ErrorStack *error_stack) {
+  const char *tiles = validate_split_move_tiles(split_move, game, vm,
+                                                player_index, tiles_played_rack,
+                                                allow_playthrough, error_stack);
+  if (!tiles) {
     return;
   }
 
@@ -419,6 +436,30 @@ void validate_move(ValidatedMove *vm, const Game *game, int player_index,
                       allow_playthrough, error_stack);
   string_splitter_destroy(split_move);
   rack_destroy(tiles_played_rack);
+}
+
+bool validated_moves_get_rack_tiles(const Game *game, int player_index,
+                                    const char *move_string,
+                                    Rack *tiles_played_rack) {
+  rack_set_dist_size_and_reset(tiles_played_rack,
+                               ld_get_size(game_get_ld(game)));
+  if (player_index != 0 && player_index != 1) {
+    return false;
+  }
+  ValidatedMove vm = {
+      .move = move_create(), .formed_words = NULL, .leave = NULL};
+  StringSplitter *split_move = split_string_by_whitespace(move_string, true);
+  ErrorStack *error_stack = error_stack_create();
+  validate_split_move_tiles(split_move, game, &vm, player_index,
+                            tiles_played_rack, true, error_stack);
+  const bool success = error_stack_is_empty(error_stack);
+  if (!success) {
+    rack_reset(tiles_played_rack);
+  }
+  error_stack_destroy(error_stack);
+  string_splitter_destroy(split_move);
+  move_destroy(vm.move);
+  return success;
 }
 
 void validated_move_load(ValidatedMove *vm, const Game *game, int player_index,
@@ -627,6 +668,62 @@ ValidatedMoves *validated_moves_create(const Game *game, int player_index,
     string_splitter_destroy(split_moves);
   }
 
+  return vms;
+}
+
+int validated_moves_get_unknown_exchange_count(const char *move_string) {
+  StringSplitter *split_move = split_string_by_whitespace(move_string, true);
+  int num_tiles_exchanged = 0;
+  if (string_splitter_get_number_of_items(split_move) == 2 &&
+      strings_iequal(string_splitter_get_item(split_move, 0),
+                     UCGI_EXCHANGE_MOVE)) {
+    const char *count_string = string_splitter_get_item(split_move, 1);
+    // A count of more than two digits is not a rack's, and is left to
+    // validation to refuse along with any other numeric tiles.
+    if (count_string[0] != '\0' && string_length(count_string) <= 2 &&
+        is_all_digits_or_empty(count_string)) {
+      for (const char *digit = count_string; *digit != '\0'; digit++) {
+        num_tiles_exchanged = num_tiles_exchanged * 10 + (*digit - '0');
+      }
+    }
+  }
+  string_splitter_destroy(split_move);
+  return num_tiles_exchanged;
+}
+
+ValidatedMoves *validated_moves_create_unknown_exchange(
+    const Game *game, int num_tiles_exchanged, ErrorStack *error_stack) {
+  ValidatedMoves *vms = malloc_or_die(sizeof(ValidatedMoves));
+  vms->number_of_moves = 1;
+  vms->moves = (ValidatedMove **)malloc_or_die(sizeof(ValidatedMove *));
+  ValidatedMove *vm = malloc_or_die(sizeof(ValidatedMove));
+  vm->formed_words = NULL;
+  vm->leave = NULL;
+  vm->leave_value = 0;
+  vm->move = move_create();
+  move_set_as_unknown_exchange(vm->move, num_tiles_exchanged);
+  vms->moves[0] = vm;
+  if (num_tiles_exchanged < 1 || num_tiles_exchanged > RACK_SIZE) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_MOVE_VALIDATION_UNKNOWN_EXCHANGE_COUNT,
+        get_formatted_string("cannot exchange %d tiles, which is not from 1 "
+                             "to the rack size of %d",
+                             num_tiles_exchanged, RACK_SIZE));
+    return vms;
+  }
+  // The racks' tiles that the game does not know are in the bag, so this
+  // counts every tile off the board. As for any exchange, the real bag must
+  // hold RACK_SIZE tiles once both racks are full.
+  const int tiles_off_board =
+      bag_get_letters(game_get_bag(game)) +
+      rack_get_total_letters(player_get_rack(game_get_player(game, 0))) +
+      rack_get_total_letters(player_get_rack(game_get_player(game, 1)));
+  if (tiles_off_board < RACK_SIZE * 3) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_MOVE_VALIDATION_EXCHANGE_INSUFFICIENT_TILES,
+        get_formatted_string(
+            "cannot exchange with fewer than %d tiles in the bag", RACK_SIZE));
+  }
   return vms;
 }
 

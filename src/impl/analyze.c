@@ -2199,6 +2199,15 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
       continue;
     }
 
+    // A turn whose rack the record doesn't fully know ('_' tiles) or an
+    // exchange it gives by its count alone has no rack to analyze the turn
+    // from, and is skipped as a turn of a player not analyzed is.
+    if (game_event_get_num_unknown_rack_tiles(event) > 0 ||
+        move_is_unknown_exchange(
+            validated_moves_get_move(game_event_get_vms(event), 0))) {
+      continue;
+    }
+
     game_play_n_events(game_history, ctx->game, event_idx, false, error_stack);
     if (!error_stack_is_empty(error_stack)) {
       break;

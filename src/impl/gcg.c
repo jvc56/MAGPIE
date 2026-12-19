@@ -3,6 +3,7 @@
 #include "../def/equity_defs.h"
 #include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
+#include "../def/rack_defs.h"
 #include "../def/validated_move_defs.h"
 #include "../ent/bag.h"
 #include "../ent/board_layout.h"
@@ -225,12 +226,11 @@ void copy_score_adjustment_to_game_event(const GCGParser *gcg_parser,
 }
 
 // Returns true if successful
-bool set_rack_from_matching_impl(const GCGParser *gcg_parser,
-                                 const char *gcg_line, int group_index,
-                                 Rack *rack_to_set, bool allow_empty) {
+bool set_rack_from_matching(const GCGParser *gcg_parser, const char *gcg_line,
+                            int group_index, Rack *rack_to_set) {
   rack_set_dist_size_and_reset(rack_to_set, ld_get_size(gcg_parser->ld));
   if (get_matching_group_string_length(gcg_parser, group_index) == 0) {
-    return allow_empty;
+    return false;
   }
   char *player_rack_string =
       get_matching_group_as_string(gcg_parser, gcg_line, group_index);
@@ -240,17 +240,46 @@ bool set_rack_from_matching_impl(const GCGParser *gcg_parser,
   return success;
 }
 
-bool set_rack_from_matching(const GCGParser *gcg_parser, const char *gcg_line,
-                            int group_index, Rack *rack_to_set) {
-  return set_rack_from_matching_impl(gcg_parser, gcg_line, group_index,
-                                     rack_to_set, false);
-}
-
-bool set_rack_from_matching_allow_empty(const GCGParser *gcg_parser,
-                                        const char *gcg_line, int group_index,
-                                        Rack *rack_to_set) {
-  return set_rack_from_matching_impl(gcg_parser, gcg_line, group_index,
-                                     rack_to_set, true);
+// Sets the event's rack from the matching group, a rack in which a record
+// can give tiles it doesn't know as '_': the rack takes the known tiles, and
+// the event counts the unknown ones. A rack of unknown tiles alone, as
+// "_______", is a rack with nothing known. Returns true if successful.
+static bool set_event_rack_from_matching(const GCGParser *gcg_parser,
+                                         const char *gcg_line, int group_index,
+                                         GameEvent *game_event,
+                                         bool allow_empty) {
+  Rack *rack_to_set = game_event_get_rack(game_event);
+  rack_set_dist_size_and_reset(rack_to_set, ld_get_size(gcg_parser->ld));
+  game_event_set_num_unknown_rack_tiles(game_event, 0);
+  char *player_rack_string =
+      get_matching_group_as_string(gcg_parser, gcg_line, group_index);
+  int num_unknown_tiles = 0;
+  int known_length = 0;
+  for (int char_idx = 0; player_rack_string[char_idx] != '\0'; char_idx++) {
+    if (player_rack_string[char_idx] == GCG_UNKNOWN_TILE_CHAR) {
+      num_unknown_tiles++;
+    } else {
+      player_rack_string[known_length++] = player_rack_string[char_idx];
+    }
+  }
+  player_rack_string[known_length] = '\0';
+  bool success = false;
+  if (known_length == 0) {
+    success = allow_empty || num_unknown_tiles > 0;
+  } else {
+    success =
+        rack_set_to_string(gcg_parser->ld, rack_to_set, player_rack_string) > 0;
+  }
+  free(player_rack_string);
+  // A rack that says how many tiles it doesn't know holds them all.
+  if (success && num_unknown_tiles > 0 &&
+      rack_get_total_letters(rack_to_set) + num_unknown_tiles > RACK_SIZE) {
+    success = false;
+  }
+  if (success) {
+    game_event_set_num_unknown_rack_tiles(game_event, num_unknown_tiles);
+  }
+  return success;
 }
 
 void add_matching_group_to_string_builder(StringBuilder *sb,
@@ -632,8 +661,8 @@ bool parse_gcg_line(GCGParser *gcg_parser, const char *gcg_line,
     add_letters_played_to_string_builder(move_string_builder, gcg_parser,
                                          gcg_line, 4);
 
-    if (!set_rack_from_matching(gcg_parser, gcg_line, 2,
-                                game_event_get_rack(game_event))) {
+    if (!set_event_rack_from_matching(gcg_parser, gcg_line, 2, game_event,
+                                      false)) {
       string_builder_destroy(move_string_builder);
       error_stack_push(
           error_stack, ERROR_STATUS_GCG_PARSE_RACK_MALFORMED,
@@ -725,8 +754,8 @@ bool parse_gcg_line(GCGParser *gcg_parser, const char *gcg_line,
     if (!error_stack_is_empty(error_stack)) {
       return false;
     }
-    if (!set_rack_from_matching(gcg_parser, gcg_line, 2,
-                                game_event_get_rack(game_event))) {
+    if (!set_event_rack_from_matching(gcg_parser, gcg_line, 2, game_event,
+                                      false)) {
       error_stack_push(
           error_stack, ERROR_STATUS_GCG_PARSE_RACK_MALFORMED,
           get_formatted_string("could not parse phony tiles returned rack: %s",
@@ -752,8 +781,8 @@ bool parse_gcg_line(GCGParser *gcg_parser, const char *gcg_line,
     game_event_set_player_index(game_event, player_index);
     game_event_set_type(game_event, GAME_EVENT_TIME_PENALTY);
     // Rack is allowed to be empty for time penalty
-    if (!set_rack_from_matching_allow_empty(gcg_parser, gcg_line, 2,
-                                            game_event_get_rack(game_event))) {
+    if (!set_event_rack_from_matching(gcg_parser, gcg_line, 2, game_event,
+                                      true)) {
       error_stack_push(error_stack, ERROR_STATUS_GCG_PARSE_RACK_MALFORMED,
                        get_formatted_string(
                            "could not parse time penalty rack: %s", gcg_line));
@@ -854,8 +883,8 @@ bool parse_gcg_line(GCGParser *gcg_parser, const char *gcg_line,
     game_event_set_player_index(game_event, player_index);
     game_event_set_type(game_event, GAME_EVENT_PASS);
 
-    if (!set_rack_from_matching(gcg_parser, gcg_line, 2,
-                                game_event_get_rack(game_event))) {
+    if (!set_event_rack_from_matching(gcg_parser, gcg_line, 2, game_event,
+                                      false)) {
       error_stack_push(
           error_stack, ERROR_STATUS_GCG_PARSE_RACK_MALFORMED,
           get_formatted_string("could not parse pass rack: %s", gcg_line));
@@ -880,8 +909,8 @@ bool parse_gcg_line(GCGParser *gcg_parser, const char *gcg_line,
     }
     game_event_set_player_index(game_event, player_index);
     game_event_set_type(game_event, GAME_EVENT_CHALLENGE_BONUS);
-    if (!set_rack_from_matching_allow_empty(gcg_parser, gcg_line, 2,
-                                            game_event_get_rack(game_event))) {
+    if (!set_event_rack_from_matching(gcg_parser, gcg_line, 2, game_event,
+                                      true)) {
       error_stack_push(
           error_stack, ERROR_STATUS_GCG_PARSE_RACK_MALFORMED,
           get_formatted_string("could not parse challenge bonus rack: %s",
@@ -968,8 +997,10 @@ bool parse_gcg_line(GCGParser *gcg_parser, const char *gcg_line,
     add_matching_group_to_string_builder(move_string_builder, gcg_parser,
                                          gcg_line, 3);
 
-    if (!set_rack_from_matching(gcg_parser, gcg_line, 2,
-                                game_event_get_rack(game_event))) {
+    // The rack may be missing, as the tiles may be a count alone ("-5"),
+    // which the move string keeps ("ex 5") for the replay to validate.
+    if (!set_event_rack_from_matching(gcg_parser, gcg_line, 2, game_event,
+                                      true)) {
       string_builder_destroy(move_string_builder);
       error_stack_push(
           error_stack, ERROR_STATUS_GCG_PARSE_RACK_MALFORMED,
@@ -1059,6 +1090,7 @@ static void validate_initial_racks(const GameHistory *history,
     }
     const Rack *recorded =
         game_history_player_get_last_rack_const(history, player_idx);
+    int num_unknown_recorded = 0;
     for (int event_idx = 0; event_idx < game_history_get_num_events(history);
          event_idx++) {
       const GameEvent *event = game_history_get_event(history, event_idx);
@@ -1067,10 +1099,18 @@ static void validate_initial_racks(const GameHistory *history,
           (type == GAME_EVENT_TILE_PLACEMENT_MOVE ||
            type == GAME_EVENT_EXCHANGE || type == GAME_EVENT_PASS)) {
         recorded = game_event_get_const_rack(event);
+        num_unknown_recorded = game_event_get_num_unknown_rack_tiles(event);
         break;
       }
     }
-    if (!rack_is_empty(recorded) && !racks_are_equal(initial, recorded)) {
+    // A rack with tiles the record doesn't know need only hold known tiles
+    // that the starting rack has.
+    Rack unrecorded;
+    rack_copy(&unrecorded, initial);
+    const bool conflicts = num_unknown_recorded > 0
+                               ? !rack_subtract(&unrecorded, recorded)
+                               : !racks_are_equal(initial, recorded);
+    if (!rack_is_empty(recorded) && conflicts) {
       error_stack_push(
           errors, ERROR_STATUS_GCG_PARSE_RACK_MALFORMED,
           get_formatted_string("The first recorded rack for player %d "
@@ -1260,7 +1300,7 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
     case GAME_EVENT_PASS:
     case GAME_EVENT_TILE_PLACEMENT_MOVE:
     case GAME_EVENT_EXCHANGE:
-      string_builder_add_rack(gcg_sb, rack, ld, true);
+      string_builder_add_game_event_rack(gcg_sb, event, ld, true);
       string_builder_add_char(gcg_sb, ' ');
       const ValidatedMoves *vms = game_event_get_vms(event);
       const Move *move = validated_moves_get_move(vms, 0);
@@ -1269,15 +1309,16 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
       player_on_turn = 1 - game_event_get_player_index(event);
       break;
     case GAME_EVENT_PHONY_TILES_RETURNED:
-      string_builder_add_rack(gcg_sb, rack, ld, true);
+      string_builder_add_game_event_rack(gcg_sb, event, ld, true);
       string_builder_add_formatted_string(gcg_sb, " -- -%d",
                                           equity_to_int(previous_move_score));
       break;
     case GAME_EVENT_CHALLENGE_BONUS:;
-      const Rack *challenge_bonus_rack = rack;
+      const GameEvent *challenge_bonus_rack_event = event;
       // To be compatible with other programs that read GCG files,
       // the challenge bonus rack should be nonempty if possible.
-      if (rack_is_empty(challenge_bonus_rack)) {
+      if (rack_is_empty(rack) &&
+          game_event_get_num_unknown_rack_tiles(event) == 0) {
         const int game_event_player_index = game_event_get_player_index(event);
         for (int i = event_index + 1; i < number_of_events; i++) {
           const GameEvent *future_event =
@@ -1286,14 +1327,16 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
               game_event_player_index) {
             const Rack *future_rack = game_event_get_const_rack(future_event);
             if (rack_get_dist_size(future_rack) > 0 &&
-                !rack_is_empty(future_rack)) {
-              challenge_bonus_rack = game_event_get_const_rack(future_event);
+                (!rack_is_empty(future_rack) ||
+                 game_event_get_num_unknown_rack_tiles(future_event) > 0)) {
+              challenge_bonus_rack_event = future_event;
             }
             break;
           }
         }
       }
-      string_builder_add_rack(gcg_sb, challenge_bonus_rack, ld, true);
+      string_builder_add_game_event_rack(gcg_sb, challenge_bonus_rack_event, ld,
+                                         true);
       string_builder_add_formatted_string(
           gcg_sb, " (challenge) +%d",
           equity_to_int(game_event_get_score_adjustment(event)));
@@ -1307,9 +1350,7 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
       game_is_over = true;
       break;
     case GAME_EVENT_TIME_PENALTY:
-      if (rack) {
-        string_builder_add_rack(gcg_sb, rack, ld, true);
-      }
+      string_builder_add_game_event_rack(gcg_sb, event, ld, true);
       string_builder_add_char(gcg_sb, ' ');
       string_builder_add_formatted_string(
           gcg_sb, "(time) %d",

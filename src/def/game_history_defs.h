@@ -15,4 +15,7 @@ typedef enum {
 
 enum { MAX_GAME_EVENTS = 200 };
 
+// How a game record writes a rack tile it doesn't know (">Cheryl: DEOR___").
+enum { GCG_UNKNOWN_TILE_CHAR = '_' };
+
 #endif

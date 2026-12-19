@@ -37,8 +37,15 @@ Equity game_event_get_move_score(const GameEvent *event);
 void game_event_set_cgp_move_string(GameEvent *event, char *cgp_move_string);
 const char *game_event_get_cgp_move_string(const GameEvent *event);
 
+// The rack's known tiles. A record can give some or all of a rack's tiles as
+// unknown ('_' in a GCG): the rack then holds only the known ones, and the
+// event counts the unknown ones apart.
 Rack *game_event_get_rack(GameEvent *event);
 const Rack *game_event_get_const_rack(const GameEvent *event);
+
+void game_event_set_num_unknown_rack_tiles(GameEvent *event,
+                                           int num_unknown_rack_tiles);
+int game_event_get_num_unknown_rack_tiles(const GameEvent *event);
 
 Rack *game_event_get_after_event_player_on_turn_rack(GameEvent *event);
 Rack *game_event_get_after_event_player_off_turn_rack(GameEvent *event);

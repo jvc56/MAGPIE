@@ -481,25 +481,33 @@ void string_builder_add_game_internal(
               validated_moves_get_move(game_event_get_vms(game_event), 0), ld,
               true);
           string_builder_add_string(game_string, " ");
-          string_builder_add_rack(game_string, player_rack, ld, false);
+          string_builder_add_game_event_rack(game_string, game_event, ld,
+                                             false);
           break;
         case GAME_EVENT_PASS:
           string_builder_add_string(game_string, "(pass) ");
-          string_builder_add_rack(game_string, player_rack, ld, false);
+          string_builder_add_game_event_rack(game_string, game_event, ld,
+                                             false);
           break;
         case GAME_EVENT_EXCHANGE:;
-          Rack exchanged_tiles;
-          rack_set_dist_size_and_reset(&exchanged_tiles, ld_get_size(ld));
           const Move *move =
               validated_moves_get_move(game_event_get_vms(game_event), 0);
-          const int num_exch = move_get_tiles_played(move);
-          for (int j = 0; j < num_exch; j++) {
-            rack_add_letter(&exchanged_tiles, move_get_tile(move, j));
+          if (move_is_unknown_exchange(move)) {
+            string_builder_add_formatted_string(game_string, "(exch %d) ",
+                                                move_get_tiles_played(move));
+          } else {
+            Rack exchanged_tiles;
+            rack_set_dist_size_and_reset(&exchanged_tiles, ld_get_size(ld));
+            const int num_exch = move_get_tiles_played(move);
+            for (int j = 0; j < num_exch; j++) {
+              rack_add_letter(&exchanged_tiles, move_get_tile(move, j));
+            }
+            string_builder_add_string(game_string, "(exch ");
+            string_builder_add_rack(game_string, &exchanged_tiles, ld, false);
+            string_builder_add_string(game_string, ") ");
           }
-          string_builder_add_string(game_string, "(exch ");
-          string_builder_add_rack(game_string, &exchanged_tiles, ld, false);
-          string_builder_add_string(game_string, ") ");
-          string_builder_add_rack(game_string, player_rack, ld, false);
+          string_builder_add_game_event_rack(game_string, game_event, ld,
+                                             false);
           break;
         case GAME_EVENT_PHONY_TILES_RETURNED:;
           previous_game_event =
@@ -510,9 +518,8 @@ void string_builder_add_game_internal(
                                        0),
               ld, true);
           string_builder_add_string(game_string, " ");
-          string_builder_add_rack(
-              game_string, game_event_get_const_rack(previous_game_event), ld,
-              false);
+          string_builder_add_game_event_rack(game_string, previous_game_event,
+                                             ld, false);
           string_builder_add_string(game_string, " (challenged off)");
           break;
         case GAME_EVENT_CHALLENGE_BONUS:;
@@ -529,9 +536,8 @@ void string_builder_add_game_internal(
               game_string, " + %d = %d ", score_adjustment,
               equity_to_int(game_event_get_move_score(previous_game_event)) +
                   score_adjustment);
-          string_builder_add_rack(
-              game_string, game_event_get_const_rack(previous_game_event), ld,
-              false);
+          string_builder_add_game_event_rack(game_string, previous_game_event,
+                                             ld, false);
           break;
         case GAME_EVENT_END_RACK_POINTS:
           string_builder_add_rack(game_string, player_rack, ld, false);
@@ -672,4 +678,16 @@ void string_builder_add_game_variant(StringBuilder *sb,
     break;
   }
   string_builder_add_string(sb, variant_name);
+}
+
+void string_builder_add_game_event_rack(StringBuilder *sb,
+                                        const GameEvent *event,
+                                        const LetterDistribution *ld,
+                                        bool add_blank_last) {
+  string_builder_add_rack(sb, game_event_get_const_rack(event), ld,
+                          add_blank_last);
+  const int num_unknown_tiles = game_event_get_num_unknown_rack_tiles(event);
+  for (int tile_idx = 0; tile_idx < num_unknown_tiles; tile_idx++) {
+    string_builder_add_char(sb, GCG_UNKNOWN_TILE_CHAR);
+  }
 }
