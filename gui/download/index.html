@@ -146,6 +146,37 @@
   }
   .downloads tr:last-child td { border-bottom: none; }
   .cli-intro { margin: 0 0 16px; }
+  .notes {
+    position: relative;
+    max-height: 420px;
+    overflow: hidden;
+  }
+  .notes.expanded { max-height: none; }
+  .notes:not(.expanded).overflowing::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 80px;
+    background: linear-gradient(transparent, var(--panel));
+  }
+  .notes > :first-child { margin-top: 0; }
+  .notes h3 { font-size: 17px; margin: 22px 0 8px; }
+  .notes h4 { font-size: 15px; margin: 18px 0 6px; }
+  .notes p, .notes li { font-size: 15px; }
+  .notes ul { padding-left: 22px; margin: 6px 0; }
+  .show-all {
+    margin-top: 12px;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--accent);
+    font: inherit;
+    font-size: 14px;
+    padding: 6px 14px;
+    cursor: pointer;
+  }
   .size,
   .checksum {
     color: var(--muted);
@@ -207,6 +238,15 @@
       For the terminal, the <a href="#command-line">MAGPIE command line</a> is below.
     </p>
   </section>
+
+  <div id="whats-new-section" hidden>
+    <h2 id="whats-new">What's new</h2>
+    <div class="card">
+      <div id="notes" class="notes"></div>
+      <button id="show-all" class="show-all" type="button" hidden>Show all</button>
+      <p class="meta"><a id="notes-link" href="https://github.com/jvc56/MAGPIE/releases">The release on GitHub</a></p>
+    </div>
+  </div>
 
   <h2>All downloads</h2>
   <div class="card">
@@ -457,6 +497,83 @@
       meta);
   }
 
+  // Release notes, from their Markdown, as elements (never as HTML): the
+  // headings, paragraphs, lists, bold, code, links and #123 references
+  // GitHub's notes use, up to their own list of downloads.
+  function inline(text) {
+    const nodes = [];
+    const pattern = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)]*[^\s).,;:!?])|(^|[\s(])#(\d+)\b/g;
+    let last = 0;
+    for (const match of text.matchAll(pattern)) {
+      nodes.push(text.slice(last, match.index));
+      const [whole, bold, code, label, url, bare, before, number] = match;
+      if (bold !== undefined) { nodes.push(element("strong", {}, ...inline(bold))); }
+      else if (code !== undefined) { nodes.push(element("code", {}, code)); }
+      else if (label !== undefined) { nodes.push(element("a", { href: url }, label)); }
+      else if (bare !== undefined) { nodes.push(element("a", { href: bare }, bare)); }
+      else {
+        nodes.push(before, element("a", { href: `https://github.com/${REPO}/issues/${number}` }, `#${number}`));
+      }
+      last = match.index + whole.length;
+    }
+    nodes.push(text.slice(last));
+    return nodes.filter((node) => node !== "");
+  }
+
+  function notesElements(markdown) {
+    const blocks = [];
+    let paragraph = [];
+    let list = null;
+    const flush = () => {
+      if (paragraph.length) { blocks.push(element("p", {}, ...inline(paragraph.join(" ")))); }
+      paragraph = [];
+      list = null;
+    };
+    for (const raw of (markdown || "").replace(/\r/g, "").split("\n")) {
+      const line = raw.trim();
+      const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (heading && /^downloads?$/i.test(heading[2].trim())) { break; }
+      const item = /^[-*]\s+(.*)$/.exec(line);
+      if (!line) {
+        flush();
+      } else if (heading) {
+        flush();
+        blocks.push(element(heading[1].length <= 2 ? "h3" : "h4", {}, ...inline(heading[2])));
+      } else if (item) {
+        if (paragraph.length) { flush(); }
+        if (!list) { list = element("ul"); blocks.push(list); }
+        list.append(element("li", {}, ...inline(item[1])));
+      } else if (list && /^\s/.test(raw)) {
+        list.lastChild.append(" ", ...inline(line));
+      } else {
+        list = null;
+        paragraph.push(line);
+      }
+    }
+    flush();
+    return blocks;
+  }
+
+  function showNotes(release) {
+    const notes = document.getElementById("notes");
+    const blocks = notesElements(release.body);
+    if (!blocks.length) { return; }
+    notes.replaceChildren(...blocks);
+    document.getElementById("whats-new").textContent =
+      `What's new in version ${release.tag_name.slice(1)}${release.prerelease ? " (beta)" : ""}`;
+    document.getElementById("notes-link").href = release.html_url;
+    document.getElementById("whats-new-section").hidden = false;
+    const showAll = document.getElementById("show-all");
+    if (notes.scrollHeight > notes.clientHeight + 4) {
+      notes.classList.add("overflowing");
+      showAll.hidden = false;
+      showAll.addEventListener("click", () => {
+        notes.classList.add("expanded");
+        showAll.hidden = true;
+      });
+    }
+  }
+
   function showMissing(target, table, columns, message) {
     target.replaceChildren(element("p", {}, message, " See the ",
       element("a", { href: RELEASES_PAGE }, "releases page"), "."));
@@ -502,6 +619,9 @@
     }
 
     const cli = pick(CLI, releases);
+    const offered = [app.release, cli.release].filter(Boolean)
+      .sort((left, right) => (newer(versionOf(left.tag_name), versionOf(right.tag_name)) ? -1 : 1));
+    if (offered.length) { showNotes(offered[0]); }
     if (cli.release) {
       const packages = packagesOf(CLI, cli.release);
       showAll(cliDownloads, packages, false);

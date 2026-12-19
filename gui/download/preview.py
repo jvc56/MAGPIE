@@ -55,6 +55,44 @@ CLI_FILES = [
     ("linux-arm64.tar.gz", 1_075_179),
 ]
 
+# Made-up release notes, in the Markdown GitHub's notes use, long enough to
+# be cut short with "Show all", and ending with the downloads list the page
+# leaves out.
+SAMPLE_NOTES = """MAGPIE {version} for Windows, macOS and Linux: sample notes, made up for the preview.
+
+## MAGPIEdx
+
+- **MAGPIEdx**, the desktop app, is new: download it for Windows, macOS or Linux, or use it in the browser at https://magpie.birdtest.org.
+- Play MAGPIE as at a tournament, with clocks and challenges (#1090).
+- Analyze game grades every turn of a GCG, and Share makes a link to a position.
+
+## What's new
+
+### Simulation
+
+- `sim` stops early once one play is clearly best (#1101).
+- The census rollout is faster on large racks (#1102, #1103).
+
+### Endgames
+
+- The endgame solver uses less memory with `-ttfraction` below 0.25 (#1104).
+- Fixed: a rare crash in the pre-endgame solver (#1105).
+
+### Fixes and other changes
+
+- `data fetch` resumes an interrupted download (#1106).
+- The command line's help lists every command with a one-line summary.
+- More details in [the README](https://github.com/jvc56/MAGPIE#readme).
+
+**Full Changelog**: https://github.com/jvc56/MAGPIE/compare/v0.2.0...v{version}
+
+## Downloads
+
+| File | For |
+| --- | --- |
+| magpie-{version}-windows-setup.exe | Windows |
+"""
+
 SYSTEMS = {
     "auto": ("Auto (this browser)", None, None),
     "windows": ("Windows (x64)", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -98,6 +136,7 @@ def release(version, date, prerelease, with_app=True):
         name = f"magpie-{version}-{suffix}"
         assets.append({"name": name, "size": size, "browser_download_url": f"{base}/{name}"})
     return {"tag_name": tag, "name": tag, "draft": False, "prerelease": prerelease,
+            "body": SAMPLE_NOTES.format(version=version),
             "published_at": f"{date}T18:00:00Z", "created_at": f"{date}T17:00:00Z",
             "html_url": f"https://github.com/{REPO}/releases/tag/{tag}", "assets": assets}
 
