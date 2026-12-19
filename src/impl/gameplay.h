@@ -1,6 +1,7 @@
 #ifndef GAMEPLAY_H
 #define GAMEPLAY_H
 
+#include "../def/game_history_defs.h"
 #include "../def/move_defs.h"
 #include "../ent/bag.h"
 #include "../ent/best_move_carry.h"
@@ -98,9 +99,17 @@ void game_replay_history(GameHistory *game_history, Game *game,
                          GameHistoryCallback callback, void *user_data,
                          ErrorStack *error_stack);
 // Event index 0 selects the start; N selects the position after event N.
+// Validating keeps a play's recorded score where the board gives another,
+// as GCG_SCORES_RECORDED does.
 void game_play_n_events(GameHistory *game_history, Game *game,
                         int num_events_to_play, bool validate,
                         ErrorStack *error_stack);
+// game_play_n_events, validating, with a choice of what a play whose
+// recorded score isn't the board's does: kept, or an error.
+void game_play_n_events_validating_scores(GameHistory *game_history, Game *game,
+                                          int num_events_to_play,
+                                          gcg_scores_t scores,
+                                          ErrorStack *error_stack);
 bool game_history_contains_end_rack_penalty_event(
     const GameHistory *game_history);
 

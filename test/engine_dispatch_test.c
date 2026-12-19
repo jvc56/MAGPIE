@@ -7,6 +7,7 @@
 #include "../src/impl/engine_dispatch.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
+#include "gcg_scores_test.h"
 #include "test_platform.h"
 #include "test_util.h"
 #include <assert.h>
@@ -1205,6 +1206,45 @@ static char *xs_reply_value(const char *reply) {
   return string_builder_dump_and_destroy(value, NULL);
 }
 
+// A GCG imported as the GUI imports one, with plays whose recorded scores
+// aren't the board's: the record keeps the recorded scores, and each such
+// play's position carries the board's score.
+static void test_engine_misscored_import(MagpieEngine *engine) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(sb, "{\"id\":41,\"type\":\"game\",\"action\":"
+                                "\"import\",\"lexicon\":\"CSW24\",\"gcg\":");
+  string_builder_add_json_string(sb, MISSCORED_TEST_GCG);
+  string_builder_add_char(sb, '}');
+  char *request = string_builder_dump_and_destroy(sb, NULL);
+  char *reply = engine_request(engine, request);
+  free(request);
+  if (has_substring(reply, "\"error\":") ||
+      !has_substring(reply, "13F TRIAD +23 325") ||
+      !has_substring(reply, "L1 GI.KO +40 192") ||
+      !has_substring(reply, "-- -40 152")) {
+    log_fatal("the misscored game did not import as recorded: %s", reply);
+  }
+  // Three plays are misscored, each marked on its own position: the last
+  // is TRIAD's, the game's last.
+  int marks = 0;
+  for (const char *mark = strstr(reply, "\"boardScore\":"); mark;
+       mark = strstr(mark + 1, "\"boardScore\":")) {
+    marks++;
+  }
+  assert(marks == 3);
+  assert(has_substring(reply, "\"phonies\":\"GINKO\",\"boardScore\":41}"));
+  assert(has_substring(reply, "\"boardScore\":30}"));
+  const char *last_position = strstr(reply, "\"cgp\":");
+  for (const char *next = last_position; next;
+       next = strstr(next + 1, "\"cgp\":")) {
+    last_position = next;
+  }
+  assert(last_position);
+  assert(has_substring(last_position, "\"boardScore\":24}"));
+  assert(has_substring(last_position, " 184/325 "));
+  free(reply);
+}
+
 // Share links round trip. Profile 0 needs none of the xs/english-v1 files.
 static void test_engine_xs(MagpieEngine *engine) {
   const char *cgp = "15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 "
@@ -1476,6 +1516,7 @@ void test_engine_dispatch(void) {
     test_engine_choose_and_challenge(engine);
     test_engine_played(engine);
     test_engine_xs(engine);
+    test_engine_misscored_import(engine);
     test_engine_pause(engine);
     test_engine_late_game_wordmap(engine);
     test_engine_command(engine);
