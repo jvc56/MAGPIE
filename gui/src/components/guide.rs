@@ -131,7 +131,9 @@ pub fn render_guide(markdown: &str) -> RenderedGuide {
         // apart at line breaks and between blocks.
         if let Some(heading) = headings.last_mut() {
             match &events[index] {
-                Event::Text(text) | Event::Code(text) => heading.body.push_str(&text.to_lowercase()),
+                Event::Text(text) | Event::Code(text) => {
+                    heading.body.push_str(&text.to_lowercase())
+                }
                 Event::SoftBreak | Event::HardBreak | Event::End(_) => heading.body.push(' '),
                 _ => {}
             }
@@ -142,7 +144,10 @@ pub fn render_guide(markdown: &str) -> RenderedGuide {
     html::push_html(&mut rendered, out.into_iter());
     // A link within the guide scrolls to its heading, rather than
     // navigating the app's window.
-    let rendered = rendered.replace("<a href=\"#", &format!("<a onclick=\"{GO_TO_LINK}\" href=\"#"));
+    let rendered = rendered.replace(
+        "<a href=\"#",
+        &format!("<a onclick=\"{GO_TO_LINK}\" href=\"#"),
+    );
     // Links out of the guide open in the browser, not in the app's window.
     let rendered = rendered.replace(
         "<a href=\"http",
@@ -166,7 +171,10 @@ pub fn hit_count(text: &str, words: &[String]) -> usize {
     let mut count = 0;
     let mut rest = text;
     while !rest.is_empty() {
-        match words.iter().find(|word| !word.is_empty() && rest.starts_with(word.as_str())) {
+        match words
+            .iter()
+            .find(|word| !word.is_empty() && rest.starts_with(word.as_str()))
+        {
             Some(word) => {
                 count += 1;
                 rest = &rest[word.len()..];
@@ -192,7 +200,11 @@ pub struct SearchedHeading {
 /// The headings a search for `words` finds, in the guide's order; with no
 /// words, every heading.
 pub fn search_headings(headings: &[GuideHeading], words: &[String]) -> Vec<SearchedHeading> {
-    let found = |heading: &GuideHeading| words.iter().all(|word| heading.body.contains(word.as_str()));
+    let found = |heading: &GuideHeading| {
+        words
+            .iter()
+            .all(|word| heading.body.contains(word.as_str()))
+    };
     let mut shown = Vec::new();
     for (index, heading) in headings.iter().enumerate() {
         let hits = if words.is_empty() || !found(heading) {
@@ -348,7 +360,11 @@ pub fn GuideDialog() -> Element {
             return;
         }
         let at = *current.peek();
-        let next = if forward { (at + 1) % count } else { (at + count - 1) % count };
+        let next = if forward {
+            (at + 1) % count
+        } else {
+            (at + count - 1) % count
+        };
         current.set(next);
         document::eval(&SHOW_HIT_JS.replace("INDEX", &next.to_string()));
     };
@@ -461,7 +477,10 @@ mod tests {
     fn a_search_finds_the_sections_holding_every_word() {
         let guide = render_guide(GUIDE);
         // Every heading shows with nothing searched.
-        assert_eq!(search_headings(&guide.headings, &[]).len(), guide.headings.len());
+        assert_eq!(
+            search_headings(&guide.headings, &[]).len(),
+            guide.headings.len()
+        );
         let found = search_headings(&guide.headings, &search_words("Ctrl+X exchange"));
         let sections: Vec<&str> = found
             .iter()
@@ -470,7 +489,9 @@ mod tests {
             .collect();
         assert!(sections.contains(&"Annotating a game"), "{sections:?}");
         // Its part shows above it, with no count of its own.
-        assert!(found.iter().any(|found| found.heading.text == "Journeys" && found.hits == 0));
+        assert!(found
+            .iter()
+            .any(|found| found.heading.text == "Journeys" && found.hits == 0));
         assert!(search_headings(&guide.headings, &search_words("zzyzx")).is_empty());
     }
 
@@ -485,7 +506,11 @@ mod tests {
     fn every_link_in_the_guide_goes_to_one_of_its_headings() {
         let guide = render_guide(GUIDE);
         assert!(guide.headings.len() > 10);
-        let ids: Vec<&str> = guide.headings.iter().map(|heading| heading.id.as_str()).collect();
+        let ids: Vec<&str> = guide
+            .headings
+            .iter()
+            .map(|heading| heading.id.as_str())
+            .collect();
         let mut rest = guide.html.as_str();
         let mut links = 0;
         while let Some(start) = rest.find("href=\"#") {
@@ -504,8 +529,14 @@ mod tests {
 
     #[test]
     fn headings_are_numbered_when_repeated_and_lose_their_punctuation() {
-        let guide = render_guide("## Playing against MAGPIE\n\n### Playing against MAGPIE\n\n### Pre-endgame (PEG)\n");
-        let ids: Vec<&str> = guide.headings.iter().map(|heading| heading.id.as_str()).collect();
+        let guide = render_guide(
+            "## Playing against MAGPIE\n\n### Playing against MAGPIE\n\n### Pre-endgame (PEG)\n",
+        );
+        let ids: Vec<&str> = guide
+            .headings
+            .iter()
+            .map(|heading| heading.id.as_str())
+            .collect();
         assert_eq!(
             ids,
             [
@@ -514,6 +545,8 @@ mod tests {
                 "guide-pre-endgame-peg"
             ]
         );
-        assert!(guide.html.contains("<h2 id=\"guide-playing-against-magpie\">"));
+        assert!(guide
+            .html
+            .contains("<h2 id=\"guide-playing-against-magpie\">"));
     }
 }

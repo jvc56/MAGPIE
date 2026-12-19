@@ -257,15 +257,23 @@ struct Config {
   uint64_t movegen_budget;
   uint64_t p1_movegen_budget;
   uint64_t p2_movegen_budget;
+  // The last choose command's play and its search budget in seconds, and the
+  // last decidechallenge command's verdict.
+  Move chosen_move;
+  double chosen_move_seconds;
+  bool has_chosen_move;
+  bool challenge_move_is_phony;
+  bool challenge_should_challenge;
   // Whether each player plays the opening book's best play on turn 0
   // (-book, -book1, -book2), from the book -obook loaded.
   bool use_book;
   bool p1_use_book;
   bool p2_use_book;
+  // -sbook: see opening_book.
+  bool sim_use_book;
   // The opening book -obook loaded, or NULL. A sim of the game's first move
   // shows its record instead of simulating, unless -sbook is false.
   OpeningBook *opening_book;
-  bool sim_use_book;
   // The record shown for the current position and moves, or NULL; anything
   // that resets the moves clears it.
   const OpeningBookRecord *opening_book_record;
@@ -273,13 +281,6 @@ struct Config {
   // without a clock.
   double p1_play_chooser_time_ms;
   double p2_play_chooser_time_ms;
-  // The last choose command's play and its search budget in seconds, and the
-  // last decidechallenge command's verdict.
-  Move chosen_move;
-  bool has_chosen_move;
-  double chosen_move_seconds;
-  bool challenge_move_is_phony;
-  bool challenge_should_challenge;
   double overtime_period_ms;
   double p1_utility_w_winpct;
   double p2_utility_w_winpct;
@@ -315,9 +316,9 @@ struct Config {
   // Cleared with the move list.
   SimCandidateAdjustment *sim_adjustments;
   int num_sim_adjustments;
-  EndgameCtx *endgame_ctx;
   // The bingo bonus the entries in endgame_ctx's TT were found under.
   int endgame_tt_bingo_bonus;
+  EndgameCtx *endgame_ctx;
   SimResults *sim_results;
   InferenceResults *inference_results;
   // -icarry: whether a softmax inference carries over what the opponent's
@@ -440,15 +441,15 @@ struct Config {
   bool show_mistakes;
   // The largest bag analyze solves with PEG (-apegmaxbag); 0 = none.
   int analyze_peg_max_bag;
+  // The largest bag at which analyze's sim turns use RLAMC (-arlamcbag); 0 =
+  // none.
+  int analyze_rlamc_max_bag;
   // Whether -eplies was given; until then analyze searches its endgame
   // turns to the end of the game.
   bool endgame_plies_set;
   // Whether analyze's endgame turns are solved with a full window, for their
   // exact spreads (-aegspread), rather than first-win.
   bool analyze_endgame_spread;
-  // The largest bag at which analyze's sim turns use RLAMC (-arlamcbag); 0 =
-  // none.
-  int analyze_rlamc_max_bag;
   bool use_small_plays;
   bool sim_with_inference;
   bool sim_margin_forecast;
@@ -2373,6 +2374,158 @@ static void add_player_solver_help_arg(arg_token_t arg_token,
   }
 }
 
+// The help of the pre-endgame solver's options (see help_entry_fill, which is
+// at the function size limit).
+static void add_peg_help_arg(arg_token_t arg_token, const char **usages,
+                             const char **examples, const char **text) {
+  switch (arg_token) {
+  case ARG_TOKEN_PEG_TIME_LIMIT:
+    usages[0] = "<time_limit_seconds>";
+    *text =
+        "Specifies the time limit in seconds for the pre-endgame solver. It "
+        "applies to the peg command and analyze's pre-endgame turns. A value "
+        "of "
+        "0 (the default) is unlimited. The limit picks the strategy: with "
+        "none and no -pegtopk, the solve is complete (every candidate "
+        "solved with first-win endgames -pegplies deep, cut once it cannot "
+        "reach the best, so spreads are not shown); with one, it is the "
+        "staged cascade (see -pegtopk), which always has an answer from its "
+        "last completed stage.";
+    break;
+  case ARG_TOKEN_PEG_PLIES:
+    usages[0] = "<plies|end>";
+    examples[0] = "6";
+    examples[1] = "end";
+    *text =
+        "The endgame depth of the pre-endgame solver's complete solve. That "
+        "is a solve with no -pegtlim or -pegtopk, or with -pegtopk all, in "
+        "the peg command and in "
+        "analyze's pre-endgame turns. Each endgame once the bag is empty "
+        "is searched this many plies deep, and a line still going there is "
+        "finished by a greedy playout, so its results are estimates, which "
+        "can be wrong when a line turns after that depth. end (or 0) "
+        "searches every line to the end of the game, so its results are "
+        "proven, and can take minutes at 1 in the bag. Defaults to 3.";
+    break;
+  case ARG_TOKEN_PEG_TOP_K:
+    usages[0] = "<count1>,<count2>,...";
+    examples[0] = "32,16,8,4,2";
+    examples[1] = "all";
+    *text =
+        "Per-stage SURVIVOR counts for the PEG halving stages, overriding "
+        "the "
+        "default 32,16,8,4,2. Stage 0 always greedy-evaluates EVERY "
+        "candidate "
+        "play; each count is how many top plays are then KEPT and re-ranked "
+        "at the next ply of fidelity (e.g. 32,16,8,4,2 keeps the top 32 "
+        "after "
+        "stage 0, then narrows 16/8/4/2 across the halving stages). "
+        "'default' goes back to no override, as if -pegtopk had not been "
+        "given. A single "
+        "'all' (or 0) is the EXHAUSTIVE setting: keep every candidate and "
+        "solve each in one deep stage, its endgames -pegplies deep, with "
+        "full scenario enumeration (ignores -pegstride). Realistic at "
+        "1-in-bag, "
+        "astronomically slow at higher bag counts. Each count must be "
+        "'all'/0 "
+        "or an integer >= 2.";
+    break;
+  case ARG_TOKEN_PEG_STRIDE:
+    usages[0] = "<stride>";
+    examples[0] = "7";
+    examples[1] = "1";
+    *text = "PEG scenario-sampling stride for the halving stages (bag >= 3). "
+            "Set > 1 to evaluate ~1/stride of the scenarios, reweighted to "
+            "preserve the expected aggregate (faster, approximate). Default "
+            "(<= 1) is full enumeration. Ignored for bag <= 2.";
+    break;
+  case ARG_TOKEN_PEG_NOPRUNE:
+    usages[0] = "<moves>";
+    examples[0] = "11J.MEH";
+    examples[1] = "8D.WORD,J11.BUM";
+    *text = "Removed. Give the moves to protect as the peg command's second "
+            "argument (peg leaves1 8D.WORD), which adds them to the "
+            "candidates and carries them through every stage for that one "
+            "solve.";
+    break;
+  case ARG_TOKEN_PEG_PESSIMISTIC:
+    usages[0] = "<true/false>";
+    examples[0] = "true";
+    *text = "PEG opponent model. true (the default) = pessimistic: wherever "
+            "the opponent replies, it tries every reply as if it could see "
+            "the mover's rack and the bag order and plays the worst one for "
+            "the mover, so a win% from an endgame stage is a guaranteed lower "
+            "bound; the greedy seed ranks by the rational playout. false = "
+            "rational: the opponent chooses from what it can see, and its "
+            "choice is scored on the actual racks.";
+    break;
+  case ARG_TOKEN_PEG_SPREAD:
+    usages[0] = "<true/false>";
+    examples[0] = "true";
+    *text = "PEG spread. Either way the plays rank by win%, mean spread "
+            "breaking ties. false (the default) looks only for wins: its "
+            "endgames may be solved first-win, which tells a win from a loss "
+            "but not by how much, so a tie in win% may stay unbroken. true "
+            "solves every endgame for its exact spread (never first-win) and "
+            "cuts no play early, so every play's mean spread is exact and "
+            "breaks its ties exactly, as in a game too far gone for win% to "
+            "tell the plays apart; it is slower.";
+    break;
+  case ARG_TOKEN_PEG_NESTED:
+    usages[0] = "<true/false>";
+    examples[0] = "false";
+    *text =
+        "PEG non-emptier leaf evaluation. true (default) = nested inner-peg "
+        "lookahead (solve the opponent's sub-pre-endgame; see -pegndepth, "
+        "-pegncaps and -pegnstrides for its schedule); false = flat "
+        "greedy/pessimistic rollout. Nested wins more decisions but costs "
+        "more per solve.";
+    break;
+  case ARG_TOKEN_PEG_JSON:
+    usages[0] = "<true/false>";
+    examples[0] = "true";
+    *text = "Include structured PEG progress before the text table.";
+    break;
+  case ARG_TOKEN_PEG_OUTCOMES:
+    usages[0] = "<true/false>";
+    examples[0] = "true";
+    *text =
+        "When true, adds a per-play outcomes column to the graded table. The "
+        "largest of the winning / losing / tying draw lists is implied by "
+        "the "
+        "counts and the smaller ones are shown, comma-separated with "
+        "W:/L:/T: "
+        "labels. The implied list is named (\", otherwise wins/loses/ties\") "
+        "only when the cell is otherwise ambiguous: ties are the implied "
+        "majority, or the tie list is the only one shown. A draw is a sorted "
+        "multiset (FGHI) when order is irrelevant, or a slash-joined "
+        "sequence "
+        "(F/G/H/I) when it matters; each carries an xN labeled-ordering "
+        "weight. Default true.";
+    break;
+  case ARG_TOKEN_PEG_OUT_WIDTH:
+    usages[0] = "<columns>";
+    examples[0] = "100";
+    examples[1] = "0";
+    *text = "Maximum whole-line width for the graded outcomes column "
+            "(default 200). The column wraps at token boundaries, indented "
+            "under its header; the width is clamped up so a cell always fits "
+            "its label plus one worst-case token. 0 = unbounded (no wrap).";
+    break;
+  case ARG_TOKEN_PEG_OUT_LINES:
+    usages[0] = "<lines>";
+    examples[0] = "1";
+    examples[1] = "0";
+    *text = "Maximum wrapped lines per outcomes cell (default 1); a truncated "
+            "cell ends with '...'. 0 = unlimited. When any cell is truncated, "
+            "the full untruncated chart is written to a timestamped file "
+            "under data/pegcharts/ and its path is printed above the table.";
+    break;
+  default:
+    break;
+  }
+}
+
 // Help
 // The contribute and convert commands' help, apart from help_entry_fill to
 // keep it under the function-size limit:
@@ -3351,146 +3504,18 @@ static void help_entry_fill(const Config *config, int token,
              "slightly between the two settings.";
       break;
     case ARG_TOKEN_PEG_TIME_LIMIT:
-      usages[0] = "<time_limit_seconds>";
-      text =
-          "Specifies the time limit in seconds for the pre-endgame solver. It "
-          "applies to the peg command and analyze's pre-endgame turns. A value "
-          "of "
-          "0 (the default) is unlimited. The limit picks the strategy: with "
-          "none and no -pegtopk, the solve is complete (every candidate "
-          "solved with first-win endgames -pegplies deep, cut once it cannot "
-          "reach the best, so spreads are not shown); with one, it is the "
-          "staged cascade (see -pegtopk), which always has an answer from its "
-          "last completed stage.";
-      break;
     case ARG_TOKEN_PEG_PLIES:
-      usages[0] = "<plies|end>";
-      examples[0] = "6";
-      examples[1] = "end";
-      text =
-          "The endgame depth of the pre-endgame solver's complete solve. That "
-          "is a solve with no -pegtlim or -pegtopk, or with -pegtopk all, in "
-          "the peg command and in "
-          "analyze's pre-endgame turns. Each endgame once the bag is empty "
-          "is searched this many plies deep, and a line still going there is "
-          "finished by a greedy playout, so its results are estimates, which "
-          "can be wrong when a line turns after that depth. end (or 0) "
-          "searches every line to the end of the game, so its results are "
-          "proven, and can take minutes at 1 in the bag. Defaults to 3.";
-      break;
     case ARG_TOKEN_PEG_TOP_K:
-      usages[0] = "<count1>,<count2>,...";
-      examples[0] = "32,16,8,4,2";
-      examples[1] = "all";
-      text =
-          "Per-stage SURVIVOR counts for the PEG halving stages, overriding "
-          "the "
-          "default 32,16,8,4,2. Stage 0 always greedy-evaluates EVERY "
-          "candidate "
-          "play; each count is how many top plays are then KEPT and re-ranked "
-          "at the next ply of fidelity (e.g. 32,16,8,4,2 keeps the top 32 "
-          "after "
-          "stage 0, then narrows 16/8/4/2 across the halving stages). "
-          "'default' goes back to no override, as if -pegtopk had not been "
-          "given. A single "
-          "'all' (or 0) is the EXHAUSTIVE setting: keep every candidate and "
-          "solve each in one deep stage, its endgames -pegplies deep, with "
-          "full scenario enumeration (ignores -pegstride). Realistic at "
-          "1-in-bag, "
-          "astronomically slow at higher bag counts. Each count must be "
-          "'all'/0 "
-          "or an integer >= 2.";
-      break;
     case ARG_TOKEN_PEG_STRIDE:
-      usages[0] = "<stride>";
-      examples[0] = "7";
-      examples[1] = "1";
-      text = "PEG scenario-sampling stride for the halving stages (bag >= 3). "
-             "Set > 1 to evaluate ~1/stride of the scenarios, reweighted to "
-             "preserve the expected aggregate (faster, approximate). Default "
-             "(<= 1) is full enumeration. Ignored for bag <= 2.";
-      break;
     case ARG_TOKEN_PEG_NOPRUNE:
-      usages[0] = "<moves>";
-      examples[0] = "11J.MEH";
-      examples[1] = "8D.WORD,J11.BUM";
-      text = "Removed. Give the moves to protect as the peg command's second "
-             "argument (peg leaves1 8D.WORD), which adds them to the "
-             "candidates and carries them through every stage for that one "
-             "solve.";
-      break;
     case ARG_TOKEN_PEG_PESSIMISTIC:
-      usages[0] = "<true/false>";
-      examples[0] = "true";
-      text = "PEG opponent model. true (the default) = pessimistic: wherever "
-             "the opponent replies, it tries every reply as if it could see "
-             "the mover's rack and the bag order and plays the worst one for "
-             "the mover, so a win% from an endgame stage is a guaranteed lower "
-             "bound; the greedy seed ranks by the rational playout. false = "
-             "rational: the opponent chooses from what it can see, and its "
-             "choice is scored on the actual racks.";
-      break;
     case ARG_TOKEN_PEG_SPREAD:
-      usages[0] = "<true/false>";
-      examples[0] = "true";
-      text = "PEG spread. Either way the plays rank by win%, mean spread "
-             "breaking ties. false (the default) looks only for wins: its "
-             "endgames may be solved first-win, which tells a win from a loss "
-             "but not by how much, so a tie in win% may stay unbroken. true "
-             "solves every endgame for its exact spread (never first-win) and "
-             "cuts no play early, so every play's mean spread is exact and "
-             "breaks its ties exactly, as in a game too far gone for win% to "
-             "tell the plays apart; it is slower.";
-      break;
     case ARG_TOKEN_PEG_NESTED:
-      usages[0] = "<true/false>";
-      examples[0] = "false";
-      text =
-          "PEG non-emptier leaf evaluation. true (default) = nested inner-peg "
-          "lookahead (solve the opponent's sub-pre-endgame; see -pegndepth, "
-          "-pegncaps and -pegnstrides for its schedule); false = flat "
-          "greedy/pessimistic rollout. Nested wins more decisions but costs "
-          "more per solve.";
-      break;
     case ARG_TOKEN_PEG_JSON:
-      usages[0] = "<true/false>";
-      examples[0] = "true";
-      text = "Include structured PEG progress before the text table.";
-      break;
     case ARG_TOKEN_PEG_OUTCOMES:
-      usages[0] = "<true/false>";
-      examples[0] = "true";
-      text =
-          "When true, adds a per-play outcomes column to the graded table. The "
-          "largest of the winning / losing / tying draw lists is implied by "
-          "the "
-          "counts and the smaller ones are shown, comma-separated with "
-          "W:/L:/T: "
-          "labels. The implied list is named (\", otherwise wins/loses/ties\") "
-          "only when the cell is otherwise ambiguous: ties are the implied "
-          "majority, or the tie list is the only one shown. A draw is a sorted "
-          "multiset (FGHI) when order is irrelevant, or a slash-joined "
-          "sequence "
-          "(F/G/H/I) when it matters; each carries an xN labeled-ordering "
-          "weight. Default true.";
-      break;
     case ARG_TOKEN_PEG_OUT_WIDTH:
-      usages[0] = "<columns>";
-      examples[0] = "100";
-      examples[1] = "0";
-      text = "Maximum whole-line width for the graded outcomes column "
-             "(default 200). The column wraps at token boundaries, indented "
-             "under its header; the width is clamped up so a cell always fits "
-             "its label plus one worst-case token. 0 = unbounded (no wrap).";
-      break;
     case ARG_TOKEN_PEG_OUT_LINES:
-      usages[0] = "<lines>";
-      examples[0] = "1";
-      examples[1] = "0";
-      text = "Maximum wrapped lines per outcomes cell (default 1); a truncated "
-             "cell ends with '...'. 0 = unlimited. When any cell is truncated, "
-             "the full untruncated chart is written to a timestamped file "
-             "under data/pegcharts/ and its path is printed above the table.";
+      add_peg_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_NUMBER_OF_PLAYS:
       usages[0] = "<number_of_plays>";
@@ -11023,15 +11048,17 @@ static void config_choose_auto_tables(Config *config,
       // Free beyond what is kept back, which the line names, so 0 free
       // isn't read as the machine having no memory at all.
       const bool disk = table->skip == CONTRIBUTE_TABLE_NO_DISK;
+      const char *reserve = " beyond a 1 GB reserve";
+      if (disk) {
+        reserve = " beyond the disk reserve";
+      } else if (table->skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_HOLD) {
+        reserve = " beyond the endgame search table (-ttfraction) and a 1 GB "
+                  "reserve";
+      }
       string_builder_add_formatted_string(
           skipped, "%s%s skipped: %s %s needed, %s free%s",
           string_builder_length(skipped) > 0 ? "; " : "", what, needed,
-          disk ? "of disk" : "of memory", room,
-          disk ? " beyond the disk reserve"
-          : table->skip == CONTRIBUTE_TABLE_NO_MEMORY_TO_HOLD
-              ? " beyond the endgame search table (-ttfraction) and a 1 GB "
-                "reserve"
-              : " beyond a 1 GB reserve");
+          disk ? "of disk" : "of memory", room, reserve);
       free(needed);
       free(room);
     }
