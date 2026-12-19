@@ -709,6 +709,10 @@ impl Engine {
         if let Some(native) = &self.inner.native {
             native.set_startup_lines(vec![request.to_line(0)]);
         }
+        #[cfg(all(feature = "web", target_arch = "wasm32"))]
+        if let Some(web) = &self.inner.web {
+            web.set_startup_lines(vec![request.to_line(0)]);
+        }
         self.call(request).await.map(|_| ())
     }
 

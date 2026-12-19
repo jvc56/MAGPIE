@@ -1,10 +1,11 @@
 name: Download page
 
-# MAGPIEdx's download page (gui/download/index.html), for people who aren't
-# developers, published on GitHub Pages at https://jvc56.github.io/MAGPIE/.
-# The page reads the releases from GitHub's API as it loads, so releases
-# don't redeploy it: only a change to the page does. With ?beta in the
-# address it offers the newest pre-release instead, for beta testers.
+# The download page (gui/download/index.html), for people who aren't
+# developers: MAGPIEdx and the MAGPIE command line, published on GitHub Pages
+# at https://jvc56.github.io/MAGPIE/. The page reads the releases from
+# GitHub's API as it loads, so releases don't redeploy it: only a change to
+# the page does. With ?beta in the address it offers the newest pre-release
+# instead, for beta testers. gui/download/preview.py shows it locally.
 #
 # Needs, once: Settings ▸ Pages ▸ Build and deployment ▸ Source set to
 # GitHub Actions.
@@ -36,6 +37,8 @@ jobs:
           mkdir -p site
           cp gui/download/index.html site/
           cp gui/assets/icon.png site/
+      - name: Check that preview.py can still show the page
+        run: python3 gui/download/preview.py --check
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

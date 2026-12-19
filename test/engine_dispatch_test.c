@@ -6,7 +6,9 @@
 #include "../src/ent/lexicon_languages.h"
 #include "../src/impl/engine_dispatch.h"
 #include "../src/util/io_util.h"
+#include "../src/util/json.h"
 #include "../src/util/string_util.h"
+#include "gcg_scores_test.h"
 #include "test_platform.h"
 #include "test_util.h"
 #include <assert.h>
@@ -247,6 +249,93 @@ static void test_engine_requests(MagpieEngine *engine) {
       "}");
   assert_reply_has(engine, injected, "\"error\":");
   free(injected);
+}
+
+// Whether the parts of a move's static equity the GUI shows apart, its
+// leave's value (with its pool shift, if any) and its PAT adjustment, add up
+// with its score to its equity, as they do past the opening while the bag
+// has tiles enough for no pre-endgame adjustment, and whether its raw
+// equity is its score and leave value. Notes whether either part is not 0.
+static bool equity_parts_add_up(const JsonValue *move, bool *some_leave_value,
+                                bool *some_pat) {
+  ErrorStack *error_stack = error_stack_create();
+  const double score = json_get_double(move, "score", error_stack);
+  const double equity = json_get_double(move, "equity", error_stack);
+  const double leave_value = json_get_double(move, "leaveValue", error_stack);
+  const double pat = json_get_double(move, "pat", error_stack);
+  const double raw_equity = json_get_double(move, "rawEquity", error_stack);
+  // With no pool shift, the raw equity is the score and the leave value.
+  const bool adds_up = error_stack_is_empty(error_stack) &&
+                       fabs(score + leave_value + pat - equity) <= 0.0015 &&
+                       fabs(score + leave_value - raw_equity) <= 0.0015;
+  error_stack_destroy(error_stack);
+  *some_leave_value = *some_leave_value || leave_value != 0;
+  *some_pat = *some_pat || pat != 0;
+  return adds_up;
+}
+
+// The parts of the moves' static equity that the Moves list shows apart, for
+// each move generated and for a typed one: in the midgame they and the score
+// add up to the equity, and some leave and some PAT adjustment are worth
+// something. The engine's game has no pool shift to set (the GUI sets
+// none), so the leave values are the leaves' own. In the endgame, where the
+// endgame adjustment takes their place, there are none.
+static void test_engine_equity_parts(MagpieEngine *engine) {
+  char *generate = request_with_game(
+      "{\"id\":120,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"count\":100,"
+      "\"move\":\"9C OUTSIDE\"",
+      "}");
+  char *reply = engine_request(engine, generate);
+  free(generate);
+  ErrorStack *error_stack = error_stack_create();
+  const JsonValue *parsed = json_parse(reply, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const JsonValue *moves = json_object_get(parsed, "moves");
+  const int count = json_array_length(moves);
+  bool some_leave_value = false;
+  bool some_pat = false;
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    if (!equity_parts_add_up(json_array_get(moves, move_idx), &some_leave_value,
+                             &some_pat)) {
+      log_fatal("expected the score, leave value and PAT of move %d to add "
+                "up to its equity: %s",
+                move_idx, reply);
+    }
+  }
+  if (count != 100 || !some_leave_value || !some_pat) {
+    log_fatal("expected 100 moves with leave values and PAT: %s", reply);
+  }
+  const JsonValue *typed = json_object_get(parsed, "typed");
+  if (!typed || !equity_parts_add_up(typed, &some_leave_value, &some_pat)) {
+    log_fatal("expected the typed move's parts to add up: %s", reply);
+  }
+  json_destroy(parsed);
+  error_stack_destroy(error_stack);
+  free(reply);
+
+  error_stack = error_stack_create();
+  char *gcg = get_string_from_file("testdata/gcgs/success.gcg", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  // After 22 events the bag is empty, and Tim has ACEHLRT.
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":121,\"type\":\"generate\",\"lexicon\":\"CSW21\","
+          "\"eventIndex\":22,\"rack\":\"ACEHLRT\",\"count\":20,\"gcg\":");
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  free(gcg);
+  char *endgame = string_builder_dump_and_destroy(sb, NULL);
+  reply = engine_request(engine, endgame);
+  free(endgame);
+  if (!has_substring(reply, "\"moves\":[{") ||
+      has_substring(reply, "\"leaveValue\":") ||
+      has_substring(reply, "\"pat\":") ||
+      has_substring(reply, "\"rawEquity\":")) {
+    log_fatal("expected endgame moves without leave values or PAT: %s", reply);
+  }
+  free(reply);
 }
 
 static void test_engine_sim(MagpieEngine *engine) {
@@ -609,6 +698,18 @@ static void test_engine_opponent_rack(MagpieEngine *engine) {
       "}");
   assert_reply_has(engine, unseen, "aren't all unseen");
   free(unseen);
+  // More tiles than a rack holds, though all unseen.
+  char *too_many = request_with_game(
+      "{\"id\":43,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
+      "\"iterations\":200,\"seed\":3,\"opponentRack\":\"EEEEEEEEEE\"",
+      "}");
+  assert_reply_has(engine, too_many, "a rack holds");
+  free(too_many);
+  // A word map is built only for a lexicon in the data folder.
+  assert_reply_has(engine,
+                   "{\"id\":44,\"type\":\"buildWordmap\",\"lexicon\":\"../x\"}",
+                   "needs a lexicon");
   // An empty rack deals the opponent none known.
   char *none = request_with_game(
       "{\"id\":42,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
@@ -1193,6 +1294,45 @@ static char *xs_reply_value(const char *reply) {
   return string_builder_dump_and_destroy(value, NULL);
 }
 
+// A GCG imported as the GUI imports one, with plays whose recorded scores
+// aren't the board's: the record keeps the recorded scores, and each such
+// play's position carries the board's score.
+static void test_engine_misscored_import(MagpieEngine *engine) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(sb, "{\"id\":41,\"type\":\"game\",\"action\":"
+                                "\"import\",\"lexicon\":\"CSW24\",\"gcg\":");
+  string_builder_add_json_string(sb, MISSCORED_TEST_GCG);
+  string_builder_add_char(sb, '}');
+  char *request = string_builder_dump_and_destroy(sb, NULL);
+  char *reply = engine_request(engine, request);
+  free(request);
+  if (has_substring(reply, "\"error\":") ||
+      !has_substring(reply, "13F TRIAD +23 325") ||
+      !has_substring(reply, "L1 GI.KO +40 192") ||
+      !has_substring(reply, "-- -40 152")) {
+    log_fatal("the misscored game did not import as recorded: %s", reply);
+  }
+  // Three plays are misscored, each marked on its own position: the last
+  // is TRIAD's, the game's last.
+  int marks = 0;
+  for (const char *mark = strstr(reply, "\"boardScore\":"); mark;
+       mark = strstr(mark + 1, "\"boardScore\":")) {
+    marks++;
+  }
+  assert(marks == 3);
+  assert(has_substring(reply, "\"phonies\":\"GINKO\",\"boardScore\":41}"));
+  assert(has_substring(reply, "\"boardScore\":30}"));
+  const char *last_position = strstr(reply, "\"cgp\":");
+  for (const char *next = last_position; next;
+       next = strstr(next + 1, "\"cgp\":")) {
+    last_position = next;
+  }
+  assert(last_position);
+  assert(has_substring(last_position, "\"boardScore\":24}"));
+  assert(has_substring(last_position, " 184/325 "));
+  free(reply);
+}
+
 // Share links round trip. Profile 0 needs none of the xs/english-v1 files.
 static void test_engine_xs(MagpieEngine *engine) {
   const char *cgp = "15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 "
@@ -1453,6 +1593,7 @@ void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
     test_engine_requests(engine);
+    test_engine_equity_parts(engine);
     test_engine_sim(engine);
     test_engine_sim_reuses_inference(engine);
     test_engine_opponent_rack(engine);
@@ -1464,6 +1605,7 @@ void test_engine_dispatch(void) {
     test_engine_choose_and_challenge(engine);
     test_engine_played(engine);
     test_engine_xs(engine);
+    test_engine_misscored_import(engine);
     test_engine_pause(engine);
     test_engine_late_game_wordmap(engine);
     test_engine_command(engine);

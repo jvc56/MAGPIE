@@ -73,8 +73,10 @@ impl AppState {
                 if let Some(record) = published {
                     let picture = self.board_picture(&settings, &record).await;
                     let key = (record.gcg.clone(), settings.clone(), picture);
-                    if last_written.as_ref() != Some(&key) {
-                        self.annotation_update(&settings, &key.0, key.2.as_ref());
+                    // A write that failed is tried again the next time round.
+                    if last_written.as_ref() != Some(&key)
+                        && self.annotation_update(&settings, &key.0, key.2.as_ref())
+                    {
                         last_written = Some(key);
                     }
                 }
@@ -251,13 +253,14 @@ impl AppState {
         settings: &AnnotationSettings,
         gcg: &str,
         picture: Option<&BoardPicture>,
-    ) {
+    ) -> bool {
         // The last play's definition, from the game's lexicon's.
         let definitions = crate::definitions::definitions(&self.game_lexicon())
             .map(annotate::Definitions::of)
             .unwrap_or_default();
         let result = annotate::annotate(settings, gcg, &definitions, picture);
         let mut status = self.annotation.write();
+        let written = result.is_ok();
         match result {
             Ok(annotated) => {
                 status.failed = false;
@@ -277,6 +280,7 @@ impl AppState {
                 status.message = error;
             }
         }
+        written
     }
 
     /// Whether the app shows its light theme.
@@ -797,6 +801,9 @@ mod tests {
                 score,
                 equity,
                 leave: String::new(),
+                leave_value: None,
+                pat: None,
+                raw_equity: None,
                 row: Some(7),
                 col: Some(rank as u8),
                 dir: Some(Direction::Horizontal),

@@ -219,6 +219,44 @@ void test_both_last_racks(GameHistory *game_history) {
   config_destroy(config);
 }
 
+// The message a GCG whose first play is gcg_play (ZA's at 8G, which the
+// board scores 22) is refused with, on top of a game that opens with an
+// exchange.
+static char *score_error_message(Config *config, GameHistory *game_history,
+                                 const char *gcg_play) {
+  char *gcg = get_formatted_string(
+      "#character-encoding UTF-8\n#lexicon CSW21\n"
+      "#player1 HastyBot HastyBot\n#player2 RightBehindYou RightBehindYou\n"
+      ">HastyBot: DIIIILU -IIILU +0 0\n>RightBehindYou: AAENRSZ %s\n",
+      gcg_play);
+  ErrorStack *error_stack = error_stack_create();
+  config_parse_gcg_string(config, gcg, game_history, error_stack);
+  char *message = error_stack_get_string_and_reset(error_stack);
+  error_stack_destroy(error_stack);
+  free(gcg);
+  return message;
+}
+
+// The scoring errors give scores in points, the board's (calculated) first
+// and the GCG's second. A play's recorded score that differs from the board's
+// is an error only with strict scores; a total that doesn't follow from the
+// recorded scores is one either way.
+static void test_score_error_messages(Config *config,
+                                      GameHistory *game_history) {
+  load_and_exec_config_or_die(config, "set -gcgscores strict");
+  char *message = score_error_message(config, game_history, "8G ZA +23 23");
+  assert(message != NULL);
+  assert(has_substring(message, "calculated move score (22) does not match "
+                                "the move score in the GCG (23)"));
+  free(message);
+  load_and_exec_config_or_die(config, "set -gcgscores recorded");
+  message = score_error_message(config, game_history, "8G ZA +22 25");
+  assert(message != NULL);
+  assert(has_substring(message, "calculated cumulative score (22) does not "
+                                "match the cumulative score in the GCG (25)"));
+  free(message);
+}
+
 void test_error_cases(GameHistory *game_history) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
@@ -336,6 +374,7 @@ void test_error_cases(GameHistory *game_history) {
                          ERROR_STATUS_GCG_PARSE_PREMATURE_TIME_PENALTY);
   test_single_error_case("time_penalty_duplicate", config, game_history,
                          ERROR_STATUS_GCG_PARSE_GAME_REDUNDANT_TIME_PENALTY);
+  test_score_error_messages(config, game_history);
   config_destroy(config);
 
   Config *no_lexicon_config = config_create_or_die(

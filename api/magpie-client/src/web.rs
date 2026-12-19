@@ -63,7 +63,7 @@ pub(crate) struct WebTransport {
     connection: Connection,
     worker_url: String,
     handshake: String,
-    startup_lines: Vec<String>,
+    startup_lines: RefCell<Vec<String>>,
     shared: Rc<RefCell<Shared>>,
 }
 
@@ -131,7 +131,7 @@ impl WebTransport {
             connection,
             worker_url: resolve(root, WORKER_PATH)?,
             handshake: handshake.to_string(),
-            startup_lines,
+            startup_lines: RefCell::new(startup_lines),
             shared: Rc::new(RefCell::new(Shared {
                 running: None,
                 pending: None,
@@ -140,6 +140,11 @@ impl WebTransport {
         };
         transport.start()?;
         Ok(transport)
+    }
+
+    /// The lines each worker it starts from now on gets first.
+    pub(crate) fn set_startup_lines(&self, lines: Vec<String>) {
+        *self.startup_lines.borrow_mut() = lines;
     }
 
     fn start(&self) -> Result<(), EngineError> {
@@ -184,6 +189,7 @@ impl WebTransport {
         let mut pending = vec![handshake];
         pending.extend(
             self.startup_lines
+                .borrow()
                 .iter()
                 .map(|line| JsValue::from_str(line)),
         );

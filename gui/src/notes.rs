@@ -122,6 +122,7 @@ pub fn NoteBox() -> Element {
             .unwrap_or_else(|_| event.description.clone())
     });
     let saved = note_text(record.note(index));
+    let misscore = record.board_score(play);
     let hidden = state.settings.read().hide_spoilers && play >= *state.cursor.read();
     let can_edit = state.session().is_none();
     rsx! {
@@ -137,6 +138,10 @@ pub fn NoteBox() -> Element {
             if hidden {
                 p { class: "muted small", "Hidden with the upcoming moves." }
             } else {
+                // A play the record scores otherwise than the board.
+                if let Some(board) = misscore {
+                    p { class: "small misscore-note", "Recorded {event.score}; the board scores {board}." }
+                }
                 // Kept while the note is typed, though each save changes
                 // the record: anew for another move or game. A key counts
                 // only on a list's items, so the box is the one item of a

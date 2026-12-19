@@ -18,6 +18,7 @@
 
 const PROTOCOL_VERSION = 1;
 const POLL_INTERVAL_MS = 100;
+const FETCH_TIMEOUT_MS = 30000;
 const DATA_ROOT = "data";
 // The engine's threads, plus the pool's spare workers for helpers
 // (wasmentry/warm-threads.js).
@@ -432,8 +433,12 @@ async function fetchGcg(source) {
 async function fetchText(url, options, what) {
   let response;
   try {
-    response = await fetch(url, options);
+    // A server that never answers would hold up every later request.
+    response = await fetch(url, {...options, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)});
   } catch (error) {
+    if (error.name === "TimeoutError") {
+      throw new Error(`Couldn't download ${what}: the site didn't answer.`);
+    }
     throw new Error(
         `Couldn't download ${what}: the site may not let a browser page read it. ` +
         "Download the file and open it with MAGPIEdx ▸ Open GCG…, or use the desktop app.");
@@ -485,7 +490,10 @@ async function handle(line) {
       return;
     }
     if (typeof request.lexicon === "string" && request.lexicon) {
-      await ensureLexicon(request.lexicon, request.type === "buildWordmap");
+      // A word map build reads the KWG, and solveLine loads the lexicon on
+      // an engine handle of its own, so both need its files present.
+      await ensureLexicon(request.lexicon, request.type === "buildWordmap" ||
+                                               request.type === "solveLine");
       if (request.type !== "buildWordmap") {
         await installWordmap(request.lexicon);
       }
