@@ -12,6 +12,8 @@ magpie*
 !examples/magpie.py
 !windows/magpie.iss
 !windows/magpiedx.*
+!gui/icons/MAGPIE.icon/
+!gui/icons/magpiedx.svg
 !api/magpie-*/
 !api/magpie-*/**
 dev/*.txt
