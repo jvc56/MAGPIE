@@ -246,6 +246,24 @@ static inline void move_set_as_pass(Move *move) {
                EQUITY_PASS_VALUE);
 }
 
+// An exchange that a game record gives by its count alone (">Cheryl: IO_____
+// -5 +0 182"): tiles_played is the number of tiles thrown in, and with none of
+// them known, tiles_length is 0. Only a game history holds one; the move
+// generator never makes one.
+static inline void move_set_as_unknown_exchange(Move *move,
+                                                int num_tiles_exchanged) {
+  move_set_all(move, /*strip=*/NULL, /*leftstrip=*/0, /*rightstrip=*/-1,
+               /*score=*/0, /*row_start=*/0, /*col_start=*/0,
+               num_tiles_exchanged, /*dir=*/0, GAME_EVENT_EXCHANGE,
+               /*leave_value=*/0);
+  move->tiles_length = 0;
+}
+
+static inline bool move_is_unknown_exchange(const Move *move) {
+  return move->move_type == GAME_EVENT_EXCHANGE && move->tiles_length == 0 &&
+         move->tiles_played > 0;
+}
+
 static inline Move *move_list_get_spare_move(const MoveList *ml) {
   return ml->spare_move;
 }
