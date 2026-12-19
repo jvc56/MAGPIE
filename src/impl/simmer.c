@@ -14,6 +14,7 @@
 #include "../ent/move.h"
 #include "../ent/player.h"
 #include "../ent/rack.h"
+#include "../ent/rerank_net.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/stats.h"
@@ -28,6 +29,7 @@
 #include "move_gen.h"
 #include "rack_draw.h"
 #include "random_variable.h"
+#include "rerank.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -243,6 +245,17 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
                        err_msg);
       return;
     }
+  }
+
+  const RerankNet *rerank_net = sim_args_get_rerank_net(sim_args);
+  if (rerank_net != NULL && !rerank_net_is_supported(rerank_net)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_SIM_RERANK_NET_UNSUPPORTED,
+        get_formatted_string(
+            "cannot simulate with a rerank net of %d inputs: this program "
+            "computes %d",
+            rerank_net_get_num_inputs(rerank_net), RERANK_NUM_INPUTS));
+    return;
   }
 
   // The census rollout's equities leave out PAT's term, so the two do not
