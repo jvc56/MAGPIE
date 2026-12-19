@@ -3,17 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Download MAGPIEdx</title>
-<meta name="description" content="Download MAGPIEdx, the crossword game analysis app built on the MAGPIE engine, for Windows, macOS and Linux.">
+<title>Download MAGPIE</title>
+<meta name="description" content="Download MAGPIEdx, the crossword game analysis app built on the MAGPIE engine, and the MAGPIE command line, for Windows, macOS and Linux.">
 <link rel="icon" href="icon.png">
 <!--
   The MAGPIEdx download page, published on GitHub Pages by
   .github/workflows/download-page.yml. It reads the releases from GitHub's
-  API when it loads, so a new release needs no change here: the newest
-  release that is neither a draft nor a pre-release, and has the app's
-  packages (named as release-gui.yml names them, and as the app's update
-  check looks for them: api/magpie-types/src/release.rs). With ?beta in the
-  address it offers the newest pre-release instead, for beta testers.
+  API when it loads, so a new release needs no change here: for the app,
+  the newest release that is neither a draft nor a pre-release, and has the
+  app's packages (named as release-gui.yml names them, and as the app's
+  update check looks for them: api/magpie-types/src/release.rs); for the
+  command line, the newest such release with its files (named as
+  release-windows.yml, release-macos.yml and release-linux.yml name them).
+  With ?beta in the address it offers the newest pre-release instead, for
+  beta testers. gui/download/preview.py shows the page locally, with sample
+  releases.
 -->
 <style>
   :root {
@@ -141,6 +145,7 @@
     font-size: 13px;
   }
   .downloads tr:last-child td { border-bottom: none; }
+  .cli-intro { margin: 0 0 16px; }
   .size,
   .checksum {
     color: var(--muted);
@@ -198,7 +203,8 @@
     </div>
     <p class="meta">
       Or use MAGPIEdx in your browser, with nothing to install:
-      <a href="https://magpiedx.birdtest.org">magpiedx.birdtest.org</a>.
+      <a href="https://magpie.birdtest.org">magpie.birdtest.org</a>.
+      For the terminal, the <a href="#command-line">MAGPIE command line</a> is below.
     </p>
   </section>
 
@@ -251,8 +257,34 @@
   <h2>After installing</h2>
   <p>MAGPIEdx comes with CSW24 and NWL23, so it works offline from the start. Other lexica download from <b>MAGPIEdx ▸ Lexicons…</b>, and <b>Help ▸ Using MAGPIEdx</b> walks through what it can do. When a new version is out, MAGPIEdx tells you and offers to download it.</p>
 
+  <h2 id="command-line">The MAGPIE command line</h2>
+  <section class="card" aria-live="polite">
+    <p class="cli-intro">MAGPIE itself, for the terminal and for scripts: the same analysis, plus
+    autoplay, leave generation and more. It needs nothing else installed, and downloads its
+    data (about 195 MB) the first time it runs.</p>
+    <div id="cli-choice">
+      <p>Finding the latest version…</p>
+    </div>
+  </section>
+  <div class="card" style="margin-top: 14px">
+    <table class="downloads">
+      <thead>
+        <tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Size</th></tr>
+      </thead>
+      <tbody id="cli-downloads">
+        <tr><td colspan="3" class="muted">Finding the latest version…</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">How to install and run each one:
+    <a href="https://github.com/jvc56/MAGPIE#windows">Windows</a>,
+    <a href="https://github.com/jvc56/MAGPIE#macos">macOS</a>,
+    <a href="https://github.com/jvc56/MAGPIE#linux">Linux</a>.
+    The command line's guide is the
+    <a href="https://github.com/jvc56/MAGPIE#quick-start">README</a>.</p>
+
   <footer>
-    MAGPIEdx is free software under the GNU GPL, version 3.
+    MAGPIE and MAGPIEdx are free software under the GNU GPL, version 3.
     <a href="https://github.com/jvc56/MAGPIE">Source code</a> ·
     <a href="https://github.com/jvc56/MAGPIE/releases">All releases</a> ·
     <a href="https://github.com/jvc56/MAGPIE/issues">Report a problem</a>
@@ -264,19 +296,40 @@
   const REPO = "jvc56/MAGPIE";
   const RELEASES_URL = `https://api.github.com/repos/${REPO}/releases?per_page=40`;
   const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
-  // The app's packages, as release-gui.yml names them.
-  const PACKAGES = [
-    { os: "windows", arch: "x86", system: "Windows (x64)", suffix: "windows-x86_64-setup.exe" },
-    { os: "windows", arch: "arm", system: "Windows (ARM)", suffix: "windows-aarch64-setup.exe" },
-    { os: "macos", arch: "any", system: "macOS (Apple silicon and Intel)", suffix: "macos-universal.dmg" },
-    { os: "linux", arch: "x86", system: "Linux (x86_64)", suffix: "linux-x86_64.deb" },
-    { os: "linux", arch: "arm", system: "Linux (ARM)", suffix: "linux-aarch64.deb" },
-  ];
-  const OS_NAMES = { windows: "Windows", macos: "macOS", linux: "Linux" };
+  const WEB_APP = "https://magpie.birdtest.org";
+  // MAGPIEdx's packages, as release-gui.yml names them.
+  const APP = {
+    prefix: "magpiedx",
+    packages: [
+      { os: "windows", arch: "x86", system: "Windows (x64)", suffix: "windows-x86_64-setup.exe" },
+      { os: "windows", arch: "arm", system: "Windows (ARM)", suffix: "windows-aarch64-setup.exe" },
+      { os: "macos", arch: "any", system: "macOS (Apple silicon and Intel)", suffix: "macos-universal.dmg" },
+      { os: "linux", arch: "x86", system: "Linux (x86_64)", suffix: "linux-x86_64.deb" },
+      { os: "linux", arch: "arm", system: "Linux (ARM)", suffix: "linux-aarch64.deb" },
+    ],
+  };
+  // The command line's files, as release-windows.yml, release-macos.yml and
+  // release-linux.yml name them; each system's first is the one offered.
+  const CLI = {
+    prefix: "magpie",
+    packages: [
+      { os: "windows", arch: "any", system: "Windows installer (x64 and ARM)", suffix: "windows-setup.exe",
+        button: "Download the Windows installer" },
+      { os: "windows", arch: "x86", system: "Windows (x64), without installing", suffix: "windows-x64.exe" },
+      { os: "windows", arch: "arm", system: "Windows (ARM), without installing", suffix: "windows-arm64.exe" },
+      { os: "macos", arch: "any", system: "macOS installer (Apple silicon and Intel)", suffix: "macos.pkg",
+        button: "Download the macOS installer" },
+      { os: "macos", arch: "any", system: "macOS (Apple silicon and Intel), without installing", suffix: "macos-universal.zip" },
+      { os: "linux", arch: "x86", system: "Linux (x86_64)", suffix: "linux-x64.tar.gz" },
+      { os: "linux", arch: "arm", system: "Linux (ARM)", suffix: "linux-arm64.tar.gz" },
+    ],
+  };
   const wantsBeta = new URLSearchParams(location.search).has("beta");
 
   const choice = document.getElementById("choice");
   const allDownloads = document.getElementById("all-downloads");
+  const cliChoice = document.getElementById("cli-choice");
+  const cliDownloads = document.getElementById("cli-downloads");
   const betaNote = document.getElementById("beta-note");
 
   function element(tag, attributes = {}, ...children) {
@@ -306,27 +359,27 @@
     return bytes >= 1e6 ? `${(bytes / 1e6).toFixed(0)} MB` : `${Math.ceil(bytes / 1e3)} KB`;
   }
 
-  // The release's packages, each with its file and checksum file.
-  function packagesOf(release) {
+  // The release's packages of a product, each with its file and checksum file.
+  function packagesOf(product, release) {
     const version = release.tag_name.slice(1);
     const byName = new Map(release.assets.map((asset) => [asset.name, asset]));
-    return PACKAGES.map((entry) => {
-      const name = `magpiedx-${version}-${entry.suffix}`;
+    return product.packages.map((entry) => {
+      const name = `${product.prefix}-${version}-${entry.suffix}`;
       return { ...entry, asset: byName.get(name), checksum: byName.get(`${name}.sha256`) };
     }).filter((entry) => entry.asset);
   }
 
-  // The newest release with the app's packages: a published one, or with
+  // The newest release with a product's packages: a published one, or with
   // ?beta, a pre-release newer than that.
-  function pick(releases) {
+  function pick(product, releases) {
     const usable = releases
       .filter((release) => !release.draft && versionOf(release.tag_name))
-      .filter((release) => packagesOf(release).length > 0)
+      .filter((release) => packagesOf(product, release).length > 0)
       .sort((left, right) => (newer(versionOf(left.tag_name), versionOf(right.tag_name)) ? -1 : 1));
     const stable = usable.find((release) => !release.prerelease) || null;
     const beta = usable.find((release) => release.prerelease
       && (!stable || newer(versionOf(release.tag_name), versionOf(stable.tag_name)))) || null;
-    return { stable, beta };
+    return { stable, beta, release: wantsBeta && beta ? beta : stable };
   }
 
   async function detect() {
@@ -350,34 +403,39 @@
     return { os, arch };
   }
 
-  function showAll(packages) {
-    allDownloads.replaceChildren(...packages.map((entry) => element("tr", {},
+  function showAll(table, packages, withChecksums) {
+    table.replaceChildren(...packages.map((entry) => element("tr", {},
       element("td", {}, entry.system),
       element("td", {}, element("a", { href: entry.asset.browser_download_url }, entry.asset.name)),
       element("td", { className: "size" }, sizeText(entry.asset.size)),
-      element("td", { className: "checksum" }, entry.checksum
-        ? element("a", { href: entry.checksum.browser_download_url, title: "Its SHA-256" }, "SHA-256")
-        : "—"),
+      ...(withChecksums
+        ? [element("td", { className: "checksum" }, entry.checksum
+          ? element("a", { href: entry.checksum.browser_download_url, title: "Its SHA-256" }, "SHA-256")
+          : "—")]
+        : []),
     )));
   }
 
-  function showChoice(release, packages, platform) {
-    const version = release.tag_name.slice(1);
+  function releaseMeta(release) {
     const date = new Date(release.published_at || release.created_at)
       .toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
-    const meta = element("p", { className: "meta" },
-      `Version ${version}, released ${date}. `,
+    return element("p", { className: "meta" },
+      `Version ${release.tag_name.slice(1)}${release.prerelease ? " (beta)" : ""}, released ${date}. `,
       element("a", { href: release.html_url }, "What's new"));
+  }
+
+  // The download offered for this computer, the system's others, and the
+  // release it's from.
+  function showChoice(target, release, packages, platform, onPhone) {
+    const meta = releaseMeta(release);
     if (platform.os === "mobile") {
-      choice.replaceChildren(
-        element("p", {}, "MAGPIEdx's downloads are for computers. On a phone or tablet, use it in your browser:"),
-        element("a", { className: "primary", href: "https://magpiedx.birdtest.org" }, "Open MAGPIEdx in the browser"));
+      target.replaceChildren(...onPhone, meta);
       return;
     }
     const mine = packages.filter((entry) => entry.os === platform.os);
     const best = mine.find((entry) => entry.arch === platform.arch || entry.arch === "any") || mine[0];
     if (!best) {
-      choice.replaceChildren(
+      target.replaceChildren(
         element("p", {}, "Choose the download for your computer from the list below."),
         meta);
       return;
@@ -391,22 +449,18 @@
           ]),
           ".")
       : "";
-    choice.replaceChildren(
+    target.replaceChildren(
       element("a", { className: "primary", href: best.asset.browser_download_url },
-        `Download for ${best.system}`,
+        best.button || `Download for ${best.system}`,
         element("small", {}, `${best.asset.name} · ${sizeText(best.asset.size)}`)),
       rest,
       meta);
-    const steps = document.getElementById(`install-${platform.os}`);
-    if (steps) { steps.open = true; }
   }
 
-  function showError(message) {
-    const text = element("p", {}, message, " Get MAGPIEdx from the ",
-      element("a", { href: RELEASES_PAGE }, "releases page"),
-      " instead: the files named ", element("code", {}, "magpiedx-…"), ".");
-    choice.replaceChildren(text);
-    allDownloads.replaceChildren(element("tr", {}, element("td", { colspan: "4", className: "muted" },
+  function showMissing(target, table, columns, message) {
+    target.replaceChildren(element("p", {}, message, " See the ",
+      element("a", { href: RELEASES_PAGE }, "releases page"), "."));
+    table.replaceChildren(element("tr", {}, element("td", { colspan: String(columns), className: "muted" },
       "See the releases page.")));
   }
 
@@ -417,29 +471,45 @@
       if (!response.ok) { throw new Error(`GitHub answered ${response.status}`); }
       releases = await response.json();
     } catch (error) {
-      showError("Couldn't reach GitHub to find the latest version.");
+      const message = "Couldn't reach GitHub to find the latest version.";
+      showMissing(choice, allDownloads, 4, message);
+      showMissing(cliChoice, cliDownloads, 3, message);
       return;
     }
-    const { stable, beta } = pick(releases);
-    let release = stable;
+    const platform = await detect();
+
+    const app = pick(APP, releases);
     if (wantsBeta) {
       betaNote.hidden = false;
-      if (beta) {
-        release = beta;
-        betaNote.textContent = `Beta: version ${beta.tag_name.slice(1)}, a pre-release for testing. Please report anything that goes wrong.`;
-      } else {
-        betaNote.textContent = "There is no beta right now: here is the current version.";
+      betaNote.textContent = app.beta
+        ? `Beta: version ${app.beta.tag_name.slice(1)}, a pre-release for testing. Please report anything that goes wrong.`
+        : "There is no beta right now: here is the current version.";
+      if (app.beta) {
+        document.title = `Download MAGPIE ${app.beta.tag_name.slice(1)} (beta)`;
       }
     }
-    if (!release) {
-      showError("No version of MAGPIEdx has been released yet.");
-      return;
+    if (app.release) {
+      const packages = packagesOf(APP, app.release);
+      showAll(allDownloads, packages, true);
+      showChoice(choice, app.release, packages, platform, [
+        element("p", {}, "MAGPIEdx's downloads are for computers. On a phone or tablet, use it in your browser:"),
+        element("a", { className: "primary", href: WEB_APP }, "Open MAGPIEdx in the browser"),
+      ]);
+      const steps = document.getElementById(`install-${platform.os}`);
+      if (steps) { steps.open = true; }
+    } else {
+      showMissing(choice, allDownloads, 4, "No version of MAGPIEdx has been released yet.");
     }
-    const packages = packagesOf(release);
-    showAll(packages);
-    showChoice(release, packages, await detect());
-    if (wantsBeta && release === beta) {
-      document.title = `Download MAGPIEdx ${beta.tag_name.slice(1)} (beta)`;
+
+    const cli = pick(CLI, releases);
+    if (cli.release) {
+      const packages = packagesOf(CLI, cli.release);
+      showAll(cliDownloads, packages, false);
+      showChoice(cliChoice, cli.release, packages, platform, [
+        element("p", {}, "The command line runs on computers: choose its download for yours from the list below."),
+      ]);
+    } else {
+      showMissing(cliChoice, cliDownloads, 3, "No version of the command line has been released yet.");
     }
   }
 
