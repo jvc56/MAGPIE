@@ -114,8 +114,8 @@ afterwards or as the game is played.
    letters to throw back (or Space on each tile, Tab between them). A
    letter picks one more of its tiles each time, and once all are picked
    lets go of them, so pressing it again and again cycles through them.
-   Backspace lets go of the last, Escape of all of them, and Ctrl+X
-   exchanges them. Typing `ex IUV` or `-IUV` in the move box does the same.
+   Backspace lets go of the last, Escape of all of them, and Enter or
+   Ctrl+X exchanges them. Typing `ex IUV` or `-IUV` in the move box does the same.
 4. **List or commit it.** Enter adds the play to the Moves list and
    selects it. **Ctrl+Enter** commits it to the game. Enter on a play in
    the Moves or Sim list also commits it, and Ctrl+T commits the top play.
