@@ -326,7 +326,7 @@ impl AppState {
                     .flatten()
                     .map(|outcomes| {
                         let exact = best.peg.as_ref().is_some_and(|peg| peg.spread.is_some());
-                        let mut grouped = group_outcomes(&outcomes.rows, exact);
+                        let mut grouped = group_outcomes(&outcomes, exact);
                         sort_outcomes(&mut grouped);
                         grouped
                     }),
@@ -920,10 +920,8 @@ mod tests {
             weight: 3,
             pv: "8A WE → pass".into(),
             exact: true,
-            searched: 0,
-            line_spread: None,
-            stop: None,
-            solved: false,
+            deep: true,
+            start: None,
         }];
         let picture = results_picture(
             EngineTab::Solve,

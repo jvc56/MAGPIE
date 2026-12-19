@@ -236,10 +236,24 @@ pub struct PegOutcome {
     pub stop_spread: i32,
     #[serde(default, rename = "stopMoverToMove")]
     pub stop_mover_to_move: bool,
+    /// The draw's own endgame, as a CGP: the position after the play and
+    /// the draw, the bag empty, that the solve searched this draw from;
+    /// `None` for a draw that leaves tiles in the bag (or an older engine).
+    /// The solve may have looked only for a win there, or searched only a
+    /// few moves deep: `Engine::solve_line` solves it exactly.
+    #[serde(default, rename = "startCgp")]
+    pub start_cgp: Option<String>,
+    /// The mover's spread at `start_cgp`, and whether the mover is to move
+    /// there.
+    #[serde(default, rename = "startSpread")]
+    pub start_spread: i32,
+    #[serde(default, rename = "startMoverToMove")]
+    pub start_mover_to_move: bool,
 }
 
-/// A line's rest solved exactly (`Engine::solve_line`): the endgame's best
-/// line from where a pre-endgame line's search stopped.
+/// An endgame solved exactly (`Engine::solve_line`): its best line from a
+/// pre-endgame draw's position, or from where a draw's line's search
+/// stopped.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SolvedLine {
     /// Whether the search finished (else its time ran out, and the line is

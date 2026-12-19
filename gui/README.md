@@ -683,39 +683,44 @@ first: the draws done, the time, and the draw being solved with its depth
 and first plays searched. Choosing
 a PEG play opens its draws under it, and choosing it again closes them.
 Each draw has the tiles drawn (/ between draws, letters together drawn in
-any order), the final spread, how many of the possible draws go that way
-of how many (and the share), and its line, a move a column, each
-placement with its score (L1 JA(D)E 40). A solve that
-looked only for wins finds a draw's result and not its spread (its
-endgames only prove a win, tie or loss, so the number they end on is a
-bound, and the line one that reaches the result): its draws show instead
-the spread their line ends with, an estimate marked ≈ (≈+12), and its
-plays the mean of their draws' estimates, ≈ and in italics, which the
-Spread column sorts by too. A line that the search stopped short of the
-game's end (its depth, or a position it had solved before) goes on to the
-end as the solver values the position where it stops: played out as its
-own playouts play (for score, going out, the face value of the tiles
-played, and keeping tiles back while the opponent has tiles stuck), the
-moves past the search muted, and in a draw's opened line under a note
-saying so. The spread shown is the one the whole line ends with. That
-note's Solve exactly solves the rest of the line as an endgame of its own
-(up to 10 seconds, apart from the solve, whose results stay), puts its
-line in place of the playout, and says the spread it ends with beside the
-playout's; the draw then shows that spread, without ≈. The board shows a
-line's moves with their scores in bubbles, as it does an endgame line's.
-Clicking a
-draw opens its line under it too (any number open at once), indented, a
-move a row after who makes it (the opponent first, after the play), the
-moves lined up under each other; a move in either shows the board
-through it when chosen. The best 8 draws show first, and Show all shows the rest.
-The engine keeps only its last solve's draws, so the app keeps the draws
-of the best 40 plays of each solve as it finishes (Analyze game's and the
-tab's own, the last 48 solves, until the app quits), and a turn solved
-before shows them from there. Results kept from an earlier run of the app
-have no draws until the solve runs again, and a play cut short has none. A line that ends with both players passing says
-the game ends there: the position would only repeat, so the solver scores
-it as six scoreless turns end a game, each player losing their rack's
-value.
+any order), its result or final spread, how many of the possible draws go
+that way of how many (and the share), and its line, a move a column, each
+placement with its score (L1 JA(D)E 40), where the line is the draw's best.
+A solve that looked only for wins (Ignore spread) proves each draw's result
+and nothing more: its endgames search a window around a tie, so the number
+they end on is only a bound, and their line isn't play (every move of the
+losing side fails low, so the one kept is any, and the winning side's is the
+first that proves the win, not the best). Its draws show only their result,
+win, tie or loss, with no line, and its plays no mean spread. A solve for
+spreads whose endgames stop short of the game's end (Pre-endgame depth, 3
+moves at first) values the positions where they stop by playing them out:
+its draws show its spreads, which can differ from the exact ones, and no
+line. Opening such a draw solves its endgame exactly, from the position
+after the play and the draw (the engine gives it with each draw), apart from
+the solve, whose results stay, for up to 10 seconds: Solving… while it
+runs, then the best line under a note with the spread it ends with, which
+the draw's row then shows in place of the solve's (dotted underline), and
+the line in its columns. A solve out of time says its line isn't proven,
+and one that fails says why, with Try again. Each draw is solved once: the
+app keeps what it found, by lexicon and position, until it quits. A draw
+that leaves tiles in the bag has no endgame of its own, and shows only its
+result or spread. With Ignore spread off and the depth at the game's end,
+the solve's own lines are the draws' best, and show as they are, unless the
+search's line stopped short of the game's end, when the draw is solved when
+opened too. The board shows a line's moves with their scores in bubbles, as
+it does an endgame line's. Clicking a draw opens its line under it (any
+number open at once), indented, a move a row after who makes it (the
+opponent first, after the play), the moves lined up under each other; a
+move in either shows the board through it when chosen. The best 8 draws
+show first, and Show all shows the rest. The engine keeps only its last
+solve's draws, so the app keeps the draws of the best 40 plays of each
+solve as it finishes (Analyze game's and the tab's own, the last 48 solves,
+until the app quits), and a turn solved before shows them from there.
+Results kept from an earlier run of the app have no draws until the solve
+runs again, and a play cut short has none. A line that ends with both
+players passing says the game ends there: the position would only repeat,
+so the solver scores it as six scoreless turns end a game, each player
+losing their rack's value.
 
 A sim keeps its plays' heat maps (Settings ▸ Simulation ▸ Keep heat maps,
 about 2% of its speed), Analyze game's too: the heat maps of the 10 best

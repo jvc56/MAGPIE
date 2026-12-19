@@ -1362,7 +1362,6 @@ mod tests {
         for choice in &mut solved {
             choice.peg = Some(PegChoice {
                 spread: choice.sim_equity,
-                spread_estimate: None,
                 record: String::new(),
                 depth: 1,
                 cut: false,
@@ -1409,7 +1408,6 @@ mod tests {
     fn pre_endgame_and_endgame_plays_far_down_the_plain_static_ranking_are_marked() {
         let peg = |spread: Option<f64>| PegChoice {
             spread,
-            spread_estimate: None,
             record: String::new(),
             depth: 1,
             cut: false,

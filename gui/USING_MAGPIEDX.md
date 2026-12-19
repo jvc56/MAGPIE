@@ -494,17 +494,23 @@ For most pre-endgames with 1 or 2 tiles in the bag, and a full solve with
 
 - Plays are grouped by how deep they've been solved and ranked by win %.
   Each shows its wins, ties and losses across the draws.
-- Click a play to see its draws: the tiles drawn, the final spread, how
-  many of the possible draws go that way, and the line played out.
+- Click a play to see its draws: the tiles drawn, the result or final
+  spread, how many of the possible draws go that way, and the best line,
+  when the solve found it.
 - Click a draw to open its line move by move, and choose a move to see the
-  board after it.
+  board after it. A draw whose best line the solve didn't find is solved
+  exactly when you open it, which takes a moment: you then see its exact
+  final spread and best line.
 - While it runs, the **In progress** table shows what the solve is working
   on.
 
 **Ignore spread** (on at first) makes the solve look only for wins, which
-is much faster. Spreads it shows are then estimates, marked ≈. Turn it off
-to solve every draw exactly for its spread, which helps in games that
-aren't close, where every play wins or every play loses.
+is much faster. It then proves only whether each draw wins, ties or loses,
+so that is all a draw shows until you open it. Turn it off to solve every
+draw for its spread, which helps in games that aren't close, where every
+play wins or every play loses. With endgames only a few moves deep (the
+**move endgames** chip), those spreads can differ from the exact ones,
+which opening a draw finds.
 
 ### Endgame
 

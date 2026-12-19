@@ -603,6 +603,15 @@ typedef struct PegPerScenario {
   // The mover's spread at stop_cgp, and whether the mover is to move there.
   int32_t stop_spread;
   bool stop_mover_to_move;
+  // The draw's endgame, as a CGP (the player to move first): the position
+  // after the candidate and the draw, with the bag empty, which the endgame
+  // that valued this draw searched from. Set with pv, NULL otherwise. An
+  // exact endgame from here finds the draw's best line and final spread, which
+  // a first-win solve (PegArgs.first_win) and a depth-limited one don't.
+  char *start_cgp;
+  // The mover's spread at start_cgp, and whether the mover is to move there.
+  int32_t start_spread;
+  bool start_mover_to_move;
 } PegPerScenario;
 
 void peg_scenario_rows_destroy(PegPerScenario *rows, int count);
