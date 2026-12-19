@@ -110,6 +110,7 @@ mod tests {
                 leave: String::new(),
                 leave_value: None,
                 pat: None,
+                raw_equity: None,
                 row: None,
                 col: None,
                 dir: None,

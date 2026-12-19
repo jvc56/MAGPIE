@@ -249,6 +249,11 @@ pub fn engine_need(settings: &crate::state::Settings) -> u32 {
     if margins {
         text += 31.0 + 38.0;
     }
+    // Settings ▸ Move generation ▸ Raw equity column.
+    if settings.raw_equity_column {
+        text += 44.0;
+        columns += 1.0;
+    }
     if settings.show_iterations {
         text += 40.0;
         columns += 1.0;
@@ -1351,7 +1356,11 @@ mod tests {
     fn the_engine_needs_room_for_its_columns() {
         let mut settings = crate::state::Settings::default();
         let need = engine_need(&settings);
-        assert!((440..=560).contains(&need), "{need}");
+        // With Val and PAT, which the engine reports while the bag has tiles.
+        assert!((500..=620).contains(&need), "{need}");
+        settings.raw_equity_column = true;
+        assert!(engine_need(&settings) > need + 40);
+        settings.raw_equity_column = false;
         settings.engine_text_size = 150;
         assert!(engine_need(&settings) > need + 150);
         settings.engine_text_size = 100;

@@ -444,8 +444,10 @@ static void write_error_reply(StringBuilder *reply, int64_t id,
 // for the GUI to show two parts of their static equity apart: the value of
 // each play's leave, with its pool shift, if any ("leaveValue"), and its PAT
 // adjustment ("pat"). The rest of an equity is the score and any opening or
-// pre-endgame adjustment. The exact leave values take long enough that each
-// leave's is kept: the plays of one rack keep at most 2^RACK_SIZE leaves.
+// pre-endgame adjustment. Also the plain equity a leave table alone gives,
+// the score and the leave's own value ("rawEquity"). The exact leave values
+// take long enough that each leave's is kept: the plays of one rack keep at
+// most 2^RACK_SIZE leaves.
 enum { MOVE_VALUER_MAX_LEAVES = 1 << RACK_SIZE };
 
 typedef struct MoveValuer {
@@ -498,8 +500,9 @@ static Equity move_valuer_leave_value(MoveValuer *valuer, const Rack *leave) {
   return value;
 }
 
-// Writes the move's "leaveValue" and "pat", in points: from rack, the tiles
-// it was played from.
+// Writes the move's "leaveValue" and "pat", in points, and its "rawEquity":
+// its score and its leave's own value, without pool shift or PAT. From rack,
+// the tiles it was played from.
 static void write_move_value_parts(StringBuilder *sb, MoveValuer *valuer,
                                    const Move *move, const Rack *rack,
                                    bool *first) {
@@ -524,6 +527,12 @@ static void write_move_value_parts(StringBuilder *sb, MoveValuer *valuer,
   json_write_double_field(
       sb, "pat",
       equity_to_double(pat_eval_move_penalty(&valuer->pat, move, &leave)),
+      first);
+  const KLV *klv =
+      player_get_klv(game_get_player(valuer->game, valuer->player_index));
+  json_write_double_field(
+      sb, "rawEquity",
+      equity_to_double(move_get_score(move) + klv_get_leave_value(klv, &leave)),
       first);
 }
 

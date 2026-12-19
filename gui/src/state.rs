@@ -725,6 +725,9 @@ pub struct Settings {
     /// How wide a report (a Summary tab, a player's report) is, in
     /// pixels: wider only where a table needs more to show all it holds.
     pub report_width: u32,
+    /// Whether the Moves and Sim lists show each play's raw equity: its
+    /// score and its leave's own value, without pool shift or PAT.
+    pub raw_equity_column: bool,
     /// Whether the history shows each play's rack under it.
     pub history_racks: bool,
     /// Whether, in a game against MAGPIE, the history shows MAGPIE's
@@ -1414,6 +1417,7 @@ impl Default for Settings {
             layout: crate::layout::Layout::default(),
             column_spacing: DEFAULT_COLUMN_SPACING,
             report_width: DEFAULT_REPORT_WIDTH,
+            raw_equity_column: false,
             history_racks: false,
             magpie_racks: false,
             history_scores: true,

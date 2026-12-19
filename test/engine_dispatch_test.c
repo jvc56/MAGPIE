@@ -253,8 +253,8 @@ static void test_engine_requests(MagpieEngine *engine) {
 // Whether the parts of a move's static equity the GUI shows apart, its
 // leave's value (with its pool shift, if any) and its PAT adjustment, add up
 // with its score to its equity, as they do past the opening while the bag
-// has tiles enough for no pre-endgame adjustment. Notes whether either part
-// is not 0.
+// has tiles enough for no pre-endgame adjustment, and whether its raw
+// equity is its score and leave value. Notes whether either part is not 0.
 static bool equity_parts_add_up(const JsonValue *move, bool *some_leave_value,
                                 bool *some_pat) {
   ErrorStack *error_stack = error_stack_create();
@@ -262,8 +262,11 @@ static bool equity_parts_add_up(const JsonValue *move, bool *some_leave_value,
   const double equity = json_get_double(move, "equity", error_stack);
   const double leave_value = json_get_double(move, "leaveValue", error_stack);
   const double pat = json_get_double(move, "pat", error_stack);
+  const double raw_equity = json_get_double(move, "rawEquity", error_stack);
+  // With no pool shift, the raw equity is the score and the leave value.
   const bool adds_up = error_stack_is_empty(error_stack) &&
-                       fabs(score + leave_value + pat - equity) <= 0.0015;
+                       fabs(score + leave_value + pat - equity) <= 0.0015 &&
+                       fabs(score + leave_value - raw_equity) <= 0.0015;
   error_stack_destroy(error_stack);
   *some_leave_value = *some_leave_value || leave_value != 0;
   *some_pat = *some_pat || pat != 0;
@@ -327,7 +330,8 @@ static void test_engine_equity_parts(MagpieEngine *engine) {
   free(endgame);
   if (!has_substring(reply, "\"moves\":[{") ||
       has_substring(reply, "\"leaveValue\":") ||
-      has_substring(reply, "\"pat\":")) {
+      has_substring(reply, "\"pat\":") ||
+      has_substring(reply, "\"rawEquity\":")) {
     log_fatal("expected endgame moves without leave values or PAT: %s", reply);
   }
   free(reply);

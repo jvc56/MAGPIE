@@ -129,6 +129,12 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         && choices
             .iter()
             .any(|choice| choice.mv.leave_value.is_some() || choice.mv.pat.is_some());
+    // Settings ▸ Move generation ▸ Raw equity column: each play's score and
+    // its leave's own value, without pool shift or PAT, where the engine
+    // reports it, as it does the parts.
+    let show_raw = !playing
+        && settings.raw_equity_column
+        && choices.iter().any(|choice| choice.mv.raw_equity.is_some());
     // A game where MAGPIE decides about the user's phonies marks none.
     let phonies_unmarked = state
         .session()
@@ -158,6 +164,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     utility: choice.utility,
                     leave_value: choice.mv.leave_value,
                     pat: choice.mv.pat,
+                    raw_equity: choice.mv.raw_equity.map(|raw| raw + f64::from(bonus)),
                 }
             })
             .collect();
@@ -193,7 +200,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let columns = if pre_endgame {
         5 + usize::from(peg_spreads)
     } else {
-        6 + line_cols + 2 * usize::from(show_parts)
+        6 + line_cols + 2 * usize::from(show_parts) + usize::from(show_raw)
             - 2 * usize::from(hide_ranks)
             - usize::from(hide_scores)
     };
@@ -631,6 +638,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                     SortHeader { label: "Val", column: PlaySort::LeaveValue, sort: play_sort, class: "num col-part", title: "Leave value: what the tiles kept are worth, with its pool shift, if any", high_first: true }
                                     SortHeader { label: "PAT", column: PlaySort::Pat, sort: play_sort, class: "num col-part", title: "PAT: the positional adjustment for what the play opens or blocks on the board", high_first: true }
                                 }
+                                if show_raw {
+                                    SortHeader { label: "Raw", column: PlaySort::RawEquity, sort: play_sort, class: "num col-part", title: "Raw equity: the score and the leave's own value, without pool shift or PAT", high_first: true }
+                                }
                                 if !playing {
                                     SortHeader { label: "Eq", column: PlaySort::Equity, sort: play_sort, class: "num col-equity", title: "Equity", high_first: true }
                                 }
@@ -1000,6 +1010,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     if let Some(pat) = choice.mv.pat { "{pat:+.1}" }
                                                 }
                                             }
+                                            if show_raw {
+                                                td { class: "num col-part",
+                                                    if let Some(raw) = choice.mv.raw_equity { "{raw + f64::from(bonus):.1}" }
+                                                }
+                                            }
                                             if !playing {
                                                 td { class: "num", title: if choice.sim_equity.is_some() { margin_title("Sim equity") } else { String::new() },
                                                     "{valuation:.1}"
@@ -1270,6 +1285,7 @@ enum PlaySort {
     Utility,
     LeaveValue,
     Pat,
+    RawEquity,
 }
 
 /// The Sim table's order for Settings ▸ Simulation's Order the plays by:
@@ -1284,8 +1300,9 @@ fn sim_order(sort: SimSort) -> (PlaySort, bool) {
 }
 
 /// What a play sorts by: its rank, its score and equity as shown (with
-/// any challenge bonus), its win % and its blended utility, and the two
-/// parts of its static equity the engine reports apart.
+/// any challenge bonus), its win % and its blended utility, the two parts
+/// of its static equity the engine reports apart, and its raw equity (with
+/// any challenge bonus).
 struct PlayKeys {
     rank: Option<usize>,
     score: i32,
@@ -1294,6 +1311,7 @@ struct PlayKeys {
     utility: Option<f64>,
     leave_value: Option<f64>,
     pat: Option<f64>,
+    raw_equity: Option<f64>,
 }
 
 /// The plays' indices in the order `column` puts them, high to low when
@@ -1309,6 +1327,7 @@ fn sort_plays(keys: &[PlayKeys], column: PlaySort, descending: bool) -> Vec<usiz
             PlaySort::Utility => keys.utility,
             PlaySort::LeaveValue => keys.leave_value,
             PlaySort::Pat => keys.pat,
+            PlaySort::RawEquity => keys.raw_equity,
         }
     };
     let mut order: Vec<usize> = (0..keys.len()).collect();
@@ -1979,6 +1998,7 @@ mod tests {
                 utility: Some(52.0),
                 leave_value: None,
                 pat: None,
+                raw_equity: None,
             },
             PlayKeys {
                 rank: Some(2),
@@ -1988,6 +2008,7 @@ mod tests {
                 utility: None,
                 leave_value: None,
                 pat: None,
+                raw_equity: None,
             },
             PlayKeys {
                 rank: None,
@@ -1997,6 +2018,7 @@ mod tests {
                 utility: Some(57.0),
                 leave_value: None,
                 pat: None,
+                raw_equity: None,
             },
         ];
         assert_eq!(sort_plays(&keys, PlaySort::Utility, true), [2, 0, 1]);
@@ -2019,6 +2041,7 @@ mod tests {
             utility: None,
             leave_value,
             pat,
+            raw_equity: leave_value.map(|value| value + 20.0),
         };
         // A play typed in that the engine valued without its parts (the
         // last) goes after the others, either way.
@@ -2032,6 +2055,8 @@ mod tests {
         assert_eq!(sort_plays(&keys, PlaySort::LeaveValue, false), [2, 0, 1, 3]);
         assert_eq!(sort_plays(&keys, PlaySort::Pat, true), [1, 2, 0, 3]);
         assert_eq!(sort_plays(&keys, PlaySort::Pat, false), [0, 2, 1, 3]);
+        assert_eq!(sort_plays(&keys, PlaySort::RawEquity, true), [1, 0, 2, 3]);
+        assert_eq!(sort_plays(&keys, PlaySort::RawEquity, false), [2, 0, 1, 3]);
     }
 
     #[test]
@@ -2102,6 +2127,7 @@ mod tests {
                 leave: String::new(),
                 leave_value: None,
                 pat: None,
+                raw_equity: None,
                 row: None,
                 col: None,
                 dir: None,

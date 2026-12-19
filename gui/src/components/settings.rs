@@ -762,6 +762,12 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
         SettingsSection::MoveGeneration => rsx! {
             {num_plays_setting(settings, &current)}
             {threat_count_setting(settings, &current, None)}
+            CheckSetting {
+                label: "Raw equity column",
+                title: "A Raw column beside Eq in the Moves and Sim lists: each play's score and its leave's own value, without pool shift or PAT",
+                checked: current.raw_equity_column,
+                onchange: move |checked| settings.write().raw_equity_column = checked,
+            }
         },
         SettingsSection::Simulation => rsx! {
             CheckSetting {
@@ -1999,6 +2005,18 @@ pub fn TabSettings(tab: EngineTab) -> Element {
     let chips = match tab {
         EngineTab::Moves => rsx! {
             {plays_chip(state, &current)}
+            button {
+                class: "value-chip",
+                r#type: "button",
+                "aria-pressed": current.raw_equity_column,
+                title: if current.raw_equity_column { "The Raw column shows each play's score and its leave's own value, without pool shift or PAT: click to hide it" } else { "Click to show a Raw column: each play's score and its leave's own value, without pool shift or PAT" },
+                onclick: move |_| {
+                    let now = settings.read().raw_equity_column;
+                    settings.write().raw_equity_column = !now;
+                },
+                span { class: "chip-unit", "Raw equity" }
+                span { class: "chip-value", if current.raw_equity_column { "on" } else { "off" } }
+            }
         },
         EngineTab::Sim => rsx! {
             ValueChip {
