@@ -38,6 +38,8 @@ on:
     # for tag pushes, so every tag push runs.
     paths:
       - .github/workflows/release-gui.yml
+      - gui/icons/**
+      - gui/assets/icon.png
       - gui/scripts/package_desktop.py
       - gui/scripts/build_windows.sh
       - gui/.cargo/config.toml
@@ -200,9 +202,12 @@ jobs:
           name: gui-linux-${{ matrix.arch }}
           path: packages/
 
+  # macOS 26: Icon Composer's .icon compiles only with Xcode 26's actool,
+  # whose asset catalog agent crashes on macOS 15. The builds still target
+  # macOS 11 (MACOSX_DEPLOYMENT_TARGET above).
   macos:
     needs: data
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -233,6 +238,7 @@ jobs:
             cp "$app/Contents/MacOS/magpiedx" "slices/$arch/"
             cp -R "$app/Contents/Resources/assets" "slices/$arch/"
             lipo -info "slices/$arch/magpiedx"
+            vtool -show-build "slices/$arch/magpiedx" | grep -E 'minos|platform'
           done
 
       - uses: actions/download-artifact@v4

@@ -42,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import package_web_data  # noqa: E402  (its manifest reading and file checks)
 
 ROOT = Path(__file__).resolve().parents[2]
-ICON = ROOT / "gui" / "assets" / "icon.png"
+ICONS = ROOT / "gui" / "icons"
 BUNDLED_LEXICA = ["CSW24", "NWL23"]
 # The oldest WebKitGTK the app supports (Phase 5 minimum versions).
 WEBKIT_MINIMUM = (2, 40)
@@ -146,9 +146,14 @@ def build_deb(version, arch, binary, data, out):
             "Terminal=false\n"
             "Categories=Game;BoardGame;\n"
             "StartupWMClass=magpiedx\n")
-        icons = root / "usr/share/icons/hicolor/512x512/apps"
-        icons.mkdir(parents=True)
-        shutil.copy2(ICON, icons / "magpiedx.png")
+        for size in (16, 24, 32, 512):
+            icons = root / f"usr/share/icons/hicolor/{size}x{size}/apps"
+            icons.mkdir(parents=True)
+            source = ROOT / "gui/assets/icon.png" if size == 512 else ICONS / f"linux-{size}.png"
+            shutil.copy2(source, icons / "magpiedx.png")
+        scalable = root / "usr/share/icons/hicolor/scalable/apps"
+        scalable.mkdir(parents=True)
+        shutil.copy2(ICONS / "magpiedx.svg", scalable / "magpiedx.svg")
         doc = root / "usr/share/doc/magpiedx"
         doc.mkdir(parents=True)
         shutil.copy2(ROOT / "LICENSE.md", doc / "copyright")
@@ -191,25 +196,22 @@ def build_macos(version, x86_64, aarch64, data, out):
         # Dioxus serves a macOS bundle's assets from Contents/Resources.
         for binary in (x86_64, aarch64):
             shutil.copytree(assets_of(binary), resources / "assets", dirs_exist_ok=True)
-        iconset = Path(work) / "MAGPIE.iconset"
-        iconset.mkdir()
-        for size in (16, 32, 128, 256, 512):
-            for scale in (1, 2):
-                pixels = size * scale
-                if pixels > 512:
-                    continue
-                name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
-                subprocess.run(["sips", "-z", str(pixels), str(pixels), str(ICON),
-                                "--out", str(iconset / name)], check=True, capture_output=True)
-        subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(resources / "MAGPIE.icns")],
-                       check=True)
+        # Icon Composer supplies both the layered asset catalog and an
+        # .icns for older systems. Compile before signing the bundle.
+        icon_info = Path(work) / "icon.plist"
+        subprocess.run([
+            "xcrun", "actool", "--compile", str(resources), "--platform", "macosx",
+            "--target-device", "mac", "--minimum-deployment-target", "11.0",
+            "--app-icon", "MAGPIE", "--output-partial-info-plist", str(icon_info),
+            str(ICONS / "MAGPIE.icon"),
+        ], check=True)
         with open(app / "Contents/Info.plist", "wb") as plist:
             plistlib.dump({
                 "CFBundleName": "MAGPIE",
                 "CFBundleDisplayName": "MAGPIE",
                 "CFBundleIdentifier": "io.github.jvc56.magpie",
                 "CFBundleExecutable": "magpiedx",
-                "CFBundleIconFile": "MAGPIE",
+                **plistlib.loads(icon_info.read_bytes()),
                 "CFBundlePackageType": "APPL",
                 "CFBundleShortVersionString": version,
                 "CFBundleVersion": version,
