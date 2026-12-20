@@ -238,14 +238,20 @@ static char *score_error_message(Config *config, GameHistory *game_history,
 }
 
 // The scoring errors give scores in points, the board's (calculated) first
-// and the GCG's second.
+// and the GCG's second. A play's recorded score that differs from the board's
+// is an error only with strict scores; a total that doesn't follow from the
+// recorded scores is one either way.
 static void test_score_error_messages(Config *config,
                                       GameHistory *game_history) {
+  load_and_exec_config_or_die(config, "set -gcgscores strict");
   char *message = score_error_message(config, game_history, "8G ZA +23 23");
+  assert(message != NULL);
   assert(has_substring(message, "calculated move score (22) does not match "
                                 "the move score in the GCG (23)"));
   free(message);
+  load_and_exec_config_or_die(config, "set -gcgscores recorded");
   message = score_error_message(config, game_history, "8G ZA +22 25");
+  assert(message != NULL);
   assert(has_substring(message, "calculated cumulative score (22) does not "
                                 "match the cumulative score in the GCG (25)"));
   free(message);

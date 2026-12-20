@@ -12,10 +12,13 @@
 #include "../def/equity_defs.h"
 #include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
+#include "../def/inference_defs.h"
 #include "../def/kwg_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
+#include "../def/players_data_defs.h"
 #include "../def/rack_defs.h"
+#include "../def/wmp_defs.h"
 #include "../ent/bag.h"
 #include "../ent/bit_rack.h"
 #include "../ent/board.h"
@@ -39,9 +42,9 @@
 #include "../ent/players_data.h"
 #include "../ent/rack.h"
 #include "../ent/rack_info_table.h"
+#include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/stats.h"
-#include "../ent/transposition_table.h"
 #include "../ent/validated_move.h"
 #include "../ent/wmp.h"
 #include "../ent/words.h"
@@ -871,9 +874,13 @@ static void write_book_plays(StringBuilder *sb, const Config *config,
   const MoveList *move_list = config_get_move_list(config);
   MoveValuer *valuer = move_valuer_create(game, rack);
   const int num_moves = opening_book_record_get_num_moves(record);
-  const int count = move_list && move_list_get_count(move_list) < num_moves
-                        ? move_list_get_count(move_list)
-                        : num_moves;
+  int count = 0;
+  if (move_list) {
+    count = move_list_get_count(move_list);
+    if (count > num_moves) {
+      count = num_moves;
+    }
+  }
   for (int move_idx = 0; move_idx < count; move_idx++) {
     const OpeningBookMove *book_move =
         opening_book_record_get_move(record, move_idx);
@@ -1128,12 +1135,13 @@ static void write_endgame_lines(StringBuilder *sb, const Config *config,
                           endgame_results_get_seconds_elapsed(results), first);
   json_write_double_field(sb, "elapsed", elapsed, first);
   const endgame_result_status_t status = endgame_results_get_status(results);
-  json_write_string_field(sb, "status",
-                          status == ENDGAME_RESULT_STATUS_FINISHED ? "finished"
-                          : status == ENDGAME_RESULT_STATUS_INTERRUPTED
-                              ? "interrupted"
-                              : "running",
-                          first);
+  const char *status_name = "running";
+  if (status == ENDGAME_RESULT_STATUS_FINISHED) {
+    status_name = "finished";
+  } else if (status == ENDGAME_RESULT_STATUS_INTERRUPTED) {
+    status_name = "interrupted";
+  }
+  json_write_string_field(sb, "status", status_name, first);
   const Game *start = endgame_results_get_start_game(results);
   Game *plain_game = NULL;
   MoveList *plain_moves = NULL;
@@ -1657,7 +1665,7 @@ static void request_distribution(const MagpieEngine *engine,
   LetterDistribution *ld = error_stack_is_empty(errors)
                                ? ld_create(engine->data_paths, ld_name, errors)
                                : NULL;
-  if (!error_stack_is_empty(errors)) {
+  if (!ld || !error_stack_is_empty(errors)) {
     char *message = error_stack_get_string_and_reset(errors);
     write_error_reply(reply, id, message);
     free(message);
@@ -2339,6 +2347,7 @@ static const char *analysis_wordmap_setting(const MagpieEngine *engine,
                                             const char *lexicon) {
   const bool on = strings_equal(engine->wmp, "true");
   if (!on &&
+      // cppcheck-suppress knownConditionTrueFalse
       (!search_memory_is_bounded() || !strings_equal(engine->wmp, "auto"))) {
     return engine->wmp;
   }
@@ -2456,7 +2465,7 @@ static void set_edited_scores(const Config *config, const JsonValue *request) {
   if (!scores || json_is_null(scores)) {
     return;
   }
-  Game *game = config_get_game(config);
+  const Game *game = config_get_game(config);
   for (int player_idx = 0; player_idx < 2; player_idx++) {
     const int64_t score = json_array_get_int_or(scores, player_idx, 0);
     player_set_score(game_get_player(game, player_idx),
@@ -2712,7 +2721,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
       analysis_kind_from_name(string_or_empty(request, "kind"));
   const bool endgame = kind == ANALYSIS_KIND_ENDGAME;
   const bool peg = kind == ANALYSIS_KIND_PEG;
-  const bool infer = kind == ANALYSIS_KIND_INFER;
+  const bool is_infer = kind == ANALYSIS_KIND_INFER;
   const bool challenge = kind == ANALYSIS_KIND_CHALLENGE;
   const char *lexicon = string_or_empty(request, "lexicon");
   const char *rack = string_or_empty(request, "rack");
@@ -2837,7 +2846,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   }
   free(option_arguments);
   ErrorStack *errors = error_stack_create();
-  load_analysis_position(config, request, rack, infer, errors);
+  load_analysis_position(config, request, rack, is_infer, errors);
   if (error_stack_is_empty(errors) &&
       releases_late_game_wordmap(engine, config, wordmap)) {
     // Setting the word map aside reloads the players' data, so the position
@@ -2848,13 +2857,13 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
                               "Could not set the word map aside.");
       return;
     }
-    load_analysis_position(config, request, rack, infer, errors);
+    load_analysis_position(config, request, rack, is_infer, errors);
   }
   if (error_stack_is_empty(errors) &&
       (kind == ANALYSIS_KIND_SIM || kind == ANALYSIS_KIND_PEG)) {
     set_opponent_rack(config, request, errors);
   }
-  if (error_stack_is_empty(errors) && !infer) {
+  if (error_stack_is_empty(errors) && !is_infer) {
     set_edited_scores(config, request);
   }
   if (!error_stack_is_empty(errors)) {
@@ -2999,7 +3008,7 @@ static void request_heat_map(const MagpieEngine *engine,
                              const JsonValue *request, StringBuilder *reply,
                              int64_t id) {
   const char *ucgi = string_or_empty(request, "move");
-  Config *config = cmd_api_get_config(engine->analysis);
+  const Config *config = cmd_api_get_config(engine->analysis);
   bool first = true;
   json_write_object_start(reply);
   json_write_int_field(reply, "id", id, &first);
@@ -3207,7 +3216,7 @@ static void *release_check_run(void *argument) {
       error = get_formatted_string("%s answered HTTP %ld.", check->what,
                                    response.status_code);
     } else {
-      JsonValue *parsed = json_parse(response.body, errors);
+      const JsonValue *parsed = json_parse(response.body, errors);
       if (parsed) {
         // On one line, as every reply is: JSON strings hold no raw line
         // breaks, so each one here is whitespace.
@@ -3393,9 +3402,11 @@ static void request_download(MagpieEngine *engine, const JsonValue *request,
     const char *path = json_get_string_or_null(file, "path");
     const char *source = json_get_string_or_null(file, "source");
     const char *sha256 = json_get_string_or_null(file, "sha256");
-    download->files[file_idx].path = string_duplicate(path ? path : "");
-    download->files[file_idx].source =
-        string_duplicate(source ? source : (path ? path : ""));
+    if (!path) {
+      path = "";
+    }
+    download->files[file_idx].path = string_duplicate(path);
+    download->files[file_idx].source = string_duplicate(source ? source : path);
     download->files[file_idx].sha256 = string_duplicate(sha256 ? sha256 : "");
     download->files[file_idx].bytes = json_get_int64_or(file, "bytes", 0);
     download->total_bytes += download->files[file_idx].bytes;
@@ -3507,12 +3518,16 @@ static char *wordmap_build_run(const WordmapBuild *build) {
   KWG *kwg = error_stack_is_empty(errors)
                  ? kwg_create(build->data_paths, build->lexicon, errors)
                  : NULL;
-  if (error_stack_is_empty(errors) && !bit_rack_is_compatible_with_ld(ld)) {
+  // ld and kwg are NULL only when errors says why.
+  const bool loaded = ld && kwg;
+  if (loaded && error_stack_is_empty(errors) &&
+      !bit_rack_is_compatible_with_ld(ld)) {
     message = get_formatted_string("%s can't have a word map: its alphabet is "
                                    "too large.",
                                    build->lexicon);
   }
-  if (error_stack_is_empty(errors) && !message && build->rack_info_table) {
+  if (loaded && error_stack_is_empty(errors) && !message &&
+      build->rack_info_table) {
     char *folder = get_formatted_string("%s/lexica", build->data_dir);
     if (!data_fetch_make_directories(folder)) {
       message = get_formatted_string("Couldn't create %s.", folder);
@@ -3523,7 +3538,8 @@ static char *wordmap_build_run(const WordmapBuild *build) {
     }
   }
   WMP *wmp = NULL;
-  if (error_stack_is_empty(errors) && !message && !build->rack_info_table) {
+  if (loaded && error_stack_is_empty(errors) && !message &&
+      !build->rack_info_table) {
     wmp = make_wmp_from_kwg_with_progress(kwg, ld, build->threads,
                                           build->progress);
     if (!wmp) {
@@ -3700,9 +3716,7 @@ static int import_lexicon_copy_words(const char *source, const char *target,
   int words = 0;
   char *line = NULL;
   size_t capacity = 0;
-  int64_t read;
-  while ((read = getline_ignore_carriage_return(&line, &capacity, input)) !=
-         -1) {
+  while (getline_ignore_carriage_return(&line, &capacity, input) != -1) {
     char *word = line;
     while (*word == ' ' || *word == '\t') {
       word++;
@@ -3752,7 +3766,7 @@ static char *import_lexicon_failure(const char *name, ErrorStack *errors) {
 // the leaves as <name>.klv2, and writes <name>.language, which registers
 // its letter distribution (lexicon_languages.h). Runs to the end: a word
 // list of a few hundred thousand words takes a few seconds.
-static void request_import_lexicon(MagpieEngine *engine,
+static void request_import_lexicon(const MagpieEngine *engine,
                                    const JsonValue *request,
                                    StringBuilder *reply, int64_t id) {
   const char *name = json_get_string_or_null(request, "name");
@@ -4259,7 +4273,7 @@ static void request_command_stop(const MagpieEngine *engine,
 char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
   StringBuilder *reply = string_builder_create();
   ErrorStack *errors = error_stack_create();
-  JsonValue *request = json_parse(request_json, errors);
+  const JsonValue *request = json_parse(request_json, errors);
   int64_t id = 0;
   if (request && json_is_object(request)) {
     id = json_get_int64_or(request, "id", 0);
@@ -4464,11 +4478,11 @@ static void start_pending_analyze(MagpieEngine *engine) {
   engine->pending_analyze = NULL;
   engine->pending_id = 0;
   ErrorStack *errors = error_stack_create();
-  JsonValue *request = json_parse(request_json, errors);
+  const JsonValue *request = json_parse(request_json, errors);
   StringBuilder *reply = string_builder_create();
   request_analyze(engine, request, request_json, reply, id);
   if (!analysis_is_running(engine)) {
-    JsonValue *parsed = json_parse(string_builder_peek(reply), errors);
+    const JsonValue *parsed = json_parse(string_builder_peek(reply), errors);
     const char *message =
         parsed ? json_get_string_or_null(parsed, "error") : NULL;
     queue_unstarted_event(engine, id, kind,

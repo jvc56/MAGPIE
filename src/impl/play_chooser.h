@@ -2,8 +2,10 @@
 #define PLAY_CHOOSER_H
 
 #include "../ent/game.h"
+#include "../ent/game_history.h"
 #include "../ent/game_timer.h"
 #include "../ent/inference_args.h"
+#include "../ent/inference_carry.h"
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
 #include "../ent/rlamc_args.h"
@@ -256,6 +258,19 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
 void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Game *game_before_move,
                                     const Move *move);
+
+// Tells a chooser made for one play (the choose command) the game it plays
+// in, for the next play_chooser_choose_move call: game_history, whose last
+// play is the one given to play_chooser_set_previous_move. Its inference of
+// that play then carries over from the opponent's earlier plays as a chooser
+// that lasts the game does: it brings the carry-over in carry up to date
+// from the history, inferring earlier plays again where it has to (see
+// inference_carry.h), and leaves it up to date with this play for the next
+// call. carry, NULL for no carry-over, is used instead of the chooser's own.
+// Both are borrowed until that call returns, which forgets them.
+void play_chooser_set_game_history(PlayChooser *play_chooser,
+                                   GameHistory *game_history,
+                                   InferenceCarry *carry);
 
 // Forgets what the chooser carried over from the opponent's plays. A chooser
 // whose sims infer with carry-over must be told when it is used for another
