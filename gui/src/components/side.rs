@@ -93,17 +93,7 @@ pub fn ScoresPanel() -> Element {
                     can_edit,
                     to_move: position.on_turn == player && !over && lost_on_time.is_none(),
                     clock: clocks.map(|clocks| clocks[player]),
-                    result: if let Some(loser) = lost_on_time {
-                        Some(if loser == player { GameResult::LostOnTime } else { GameResult::Won })
-                    } else if !over {
-                        None
-                    } else if spread == 0 {
-                        Some(GameResult::Tie)
-                    } else if (spread > 0) == (player == 0) {
-                        Some(GameResult::Won)
-                    } else {
-                        Some(GameResult::Lost(spread.unsigned_abs()))
-                    },
+                    result: game_result(player, lost_on_time, over, spread),
                 }
             }
         }
@@ -119,6 +109,32 @@ enum GameResult {
     Lost(u32),
     /// Out of time on the clock, whatever the scores.
     LostOnTime,
+}
+
+/// The result a player's card shows: none while the game goes on, and a
+/// loss on time whatever the scores.
+fn game_result(
+    player: usize,
+    lost_on_time: Option<usize>,
+    over: bool,
+    spread: i32,
+) -> Option<GameResult> {
+    if let Some(loser) = lost_on_time {
+        return Some(if loser == player {
+            GameResult::LostOnTime
+        } else {
+            GameResult::Won
+        });
+    }
+    if !over {
+        None
+    } else if spread == 0 {
+        Some(GameResult::Tie)
+    } else if (spread > 0) == (player == 0) {
+        Some(GameResult::Won)
+    } else {
+        Some(GameResult::Lost(spread.unsigned_abs()))
+    }
 }
 
 #[component]

@@ -720,7 +720,7 @@ mod tests {
         assert_eq!(heat_ramp(HEAT_LOW, HEAT_HIGH, 1.0), HEAT_HIGH);
         assert_eq!(heat_ramp("#000000", "#ffffff", 2.0), "#ffffff");
         let middle = heat_ramp("#000000", "#ffffff", 0.5);
-        assert!(middle > "#555555".to_string() && middle < "#777777".to_string());
+        assert!(middle.as_str() > "#555555" && middle.as_str() < "#777777");
         let mut colors = BTreeMap::new();
         colors.insert("heatHigh".to_string(), "#ff0000".to_string());
         assert_eq!(

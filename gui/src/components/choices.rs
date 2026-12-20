@@ -186,7 +186,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     };
     let active_filter = parsed_filter.clone().ok().flatten();
     let tiers = {
-        let moves: Vec<&magpie_client::types::Move> = choices.iter().map(|choice| &choice.mv).collect();
+        let moves: Vec<&magpie_client::types::Move> =
+            choices.iter().map(|choice| &choice.mv).collect();
         crate::move_filter::filter_tiers(tiers, &moves, active_filter.as_ref())
     };
     let filter_reading = match &parsed_filter {

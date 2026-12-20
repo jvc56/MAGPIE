@@ -199,7 +199,9 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
                 (Some((done, total)), Some(stage)) => {
                     chips.push(format!("stage {stage}: {done} of {total} plays solved"));
                 }
-                (Some((done, total)), None) => chips.push(format!("{done} of {total} plays solved")),
+                (Some((done, total)), None) => {
+                    chips.push(format!("{done} of {total} plays solved"))
+                }
                 _ => {}
             }
             chips.push(match thinking.depth {

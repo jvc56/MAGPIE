@@ -4972,18 +4972,20 @@ mod tests {
         assert_eq!(settings.plays_for(Some(0)), 300);
         assert_eq!(settings.plays_for(None), 100);
         // Stages in any order, sorted; the last always from an empty bag.
-        let mut settings = Settings::default();
-        settings.play_stages = vec![
-            PlayStage { bag: 10, plays: 50 },
-            PlayStage {
-                bag: 60,
-                plays: 400,
-            },
-            PlayStage {
-                bag: 30,
-                plays: 200,
-            },
-        ];
+        let settings = Settings {
+            play_stages: vec![
+                PlayStage { bag: 10, plays: 50 },
+                PlayStage {
+                    bag: 60,
+                    plays: 400,
+                },
+                PlayStage {
+                    bag: 30,
+                    plays: 200,
+                },
+            ],
+            ..Default::default()
+        };
         assert_eq!(settings.plays_for(Some(70)), 400);
         assert_eq!(settings.plays_for(Some(45)), 200);
         assert_eq!(settings.plays_for(Some(5)), 50);
@@ -5063,8 +5065,10 @@ mod tests {
         assert_eq!(chosen.upgraded().num_plays, 40);
         // Version 2: the PEG solver's old 60-second default becomes no limit.
         // Version 14: the unseen tiles' and the note's sizes go.
-        let mut split = Settings::default();
-        split.version = 13;
+        let mut split = Settings {
+            version: 13,
+            ..Default::default()
+        };
         split.layout.columns[3].slots[0].size = Some(447.0);
         split.layout.columns[3].slots[1].size = Some(422.0);
         let split = split.upgraded();

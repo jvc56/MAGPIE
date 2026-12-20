@@ -17,6 +17,7 @@
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/game_history.h"
 #include "../ent/game_timer.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"

@@ -313,19 +313,10 @@ jobs:
       - name: Build the engine worker
         run: make -f Makefile-wasm -j4 magpie_gui_worker
 
-      # Every lexicon of the data release data-release.txt names, downloaded
-      # and checked; cached by that release, whose files never change.
-      - name: Get packaged web data cache
-        uses: actions/cache@v4
-        with:
-          path: gui/public/data
-          key: gui-web-data-${{ hashFiles('data-release.txt', 'gui/scripts/package_web_data.py') }}
-
-      - name: Package the web data
-        run: python3 gui/scripts/package_web_data.py --release pinned
-
-      # The contract suite reads testdata/gcgs. Restored only: the other
-      # jobs save this key with converted lexica, which this one skips.
+      # The contract suite reads testdata/gcgs, and packaging the web data
+      # copies the share links' files from data/xs, so this comes first.
+      # Restored only: the other jobs save this key with converted lexica,
+      # which this one skips.
       - name: Get datafile cache
         id: cache-datafiles
         uses: actions/cache/restore@v4
@@ -338,6 +329,17 @@ jobs:
       - name: Download data files
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
         run: ./download_data.sh
+
+      # Every lexicon of the data release data-release.txt names, downloaded
+      # and checked; cached by that release, whose files never change.
+      - name: Get packaged web data cache
+        uses: actions/cache@v4
+        with:
+          path: gui/public/data
+          key: gui-web-data-${{ hashFiles('data-release.txt', 'gui/scripts/package_web_data.py') }}
+
+      - name: Package the web data
+        run: python3 gui/scripts/package_web_data.py --release pinned
 
       # The runner image's browsers and their drivers, which it keeps in step.
       - name: The contract suite in Chromium and Firefox

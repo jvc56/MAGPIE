@@ -835,13 +835,20 @@ mod tests {
 
     /// Every output for each case of `testdata/annotate/golden.json`,
     /// which `testdata/annotate/make_golden.py` wrote with WatchGCG's own
-    /// `Game` and `read_definitions`.
+    /// `Game` and `read_definitions`. Those files are kept out of the
+    /// repository, so the test is skipped where they are missing.
     #[test]
     fn outputs_match_watch_gcg() {
-        let golden: serde_json::Value =
-            serde_json::from_str(include_str!("../../testdata/annotate/golden.json")).unwrap();
-        let definitions =
-            read_definitions(include_str!("../../testdata/annotate/defs.csv")).unwrap();
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/annotate");
+        let (Ok(golden), Ok(definitions)) = (
+            std::fs::read_to_string(directory.join("golden.json")),
+            std::fs::read_to_string(directory.join("defs.csv")),
+        ) else {
+            eprintln!("skipped: {} is missing", directory.display());
+            return;
+        };
+        let golden: serde_json::Value = serde_json::from_str(&golden).unwrap();
+        let definitions = read_definitions(&definitions).unwrap();
         let cases = golden.as_array().unwrap();
         assert!(cases.len() > 10);
         for case in cases {

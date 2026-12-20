@@ -2989,15 +2989,16 @@ static void help_entry_fill(const Config *config, int token,
       usages[1] = "<seconds> <used_seconds> <total_seconds>";
       examples[0] = "15";
       examples[1] = "0 600 1500";
-      text = "Chooses a play for the player on turn as the play chooser does "
-             "in a game. It uses a sim while the bag is large, the pre-endgame "
-             "solver while it is small and the endgame solver once it is empty, "
-             "each "
-             "with the analysis settings, inferring the opponent's tiles from "
-             "their last play when -sinfer is true. Each search takes the "
-             "given seconds or, given a clock of total_seconds with "
-             "used_seconds used, the time the chooser budgets from it. A stop "
-             "ends the search with its best play so far.";
+      text =
+          "Chooses a play for the player on turn as the play chooser does "
+          "in a game. It uses a sim while the bag is large, the pre-endgame "
+          "solver while it is small and the endgame solver once it is empty, "
+          "each "
+          "with the analysis settings, inferring the opponent's tiles from "
+          "their last play when -sinfer is true. Each search takes the "
+          "given seconds or, given a clock of total_seconds with "
+          "used_seconds used, the time the chooser budgets from it. A stop "
+          "ends the search with its best play so far.";
       break;
     case ARG_TOKEN_CHALLENGE_DECIDE:
       usages[0] = "<move>";
