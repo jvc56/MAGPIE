@@ -3,6 +3,9 @@
 // usage: belief_net_test <weights.bin> <fixtures.bin>
 #include "../../src/ent/belief_net.h"
 #include "../../src/compat/nn_kernels.h"
+#if defined(__x86_64__) || defined(_M_X64)
+#include <xmmintrin.h>
+#endif
 
 #include <math.h>
 #include <stdio.h>
@@ -62,7 +65,15 @@ int main(int argc, char **argv) {
       return 2;
     }
   }
-  printf("kernel path: %s\n", nnk_path_name(nnk_path()));
+#if defined(__x86_64__) || defined(_M_X64)
+  // NNK_FTZ=1 flushes denormal results and inputs to zero (MXCSR FTZ and
+  // DAZ), to see whether denormals slow the networks on this CPU.
+  if (getenv("NNK_FTZ") != NULL) {
+    _mm_setcsr(_mm_getcsr() | 0x8040);
+  }
+#endif
+  printf("kernel path: %s%s\n", nnk_path_name(nnk_path()),
+         getenv("NNK_FTZ") != NULL ? ", denormals flushed" : "");
   if (argc < 3) {
     fprintf(stderr, "usage: %s <weights.bin> <fixtures.bin>\n", argv[0]);
     return 2;

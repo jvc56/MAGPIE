@@ -57,6 +57,16 @@ for path in portable neon sse2 avx2; do
   echo "== observer network, $path"
   NNK_PATH=$path $OUT/observer_test$EXE "$W/observer.bin" observer_fixtures.bin || fail=1
 done
+case "$(uname -m)" in
+  x86_64 | amd64)
+    for path in portable sse2 avx2; do
+      NNK_FTZ=1 NNK_PATH=$path $OUT/belief_test$EXE "$W/belief.bin" belief_fixtures.bin > $OUT/belief_ftz_$path.txt 2>&1
+      [ $? = 3 ] && continue
+      echo "== belief network, $path, denormals flushed"; cat $OUT/belief_ftz_$path.txt
+      echo "== observer network, $path, denormals flushed"
+      NNK_FTZ=1 NNK_PATH=$path $OUT/observer_test$EXE "$W/observer.bin" observer_fixtures.bin || fail=1
+    done ;;
+esac
 if [ "${BLAS:-0}" = 1 ]; then
   echo "== belief network, Accelerate"
   $OUT/belief_test_blas "$W/belief.bin" belief_fixtures.bin || fail=1
