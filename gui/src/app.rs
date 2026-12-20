@@ -106,6 +106,10 @@ pub fn App() -> Element {
              sheet.textContent = {style:?};"
         ));
     });
+    // The language spoken (i18n.rs): everything under the window is drawn
+    // anew when it changes, its text read again. Set before the title is
+    // made, so the title speaks it too.
+    let language = crate::i18n::speak_chosen(state.settings.read().language.as_deref());
     // The players, and `*` while the game has changes not saved.
     let title = state.window_title();
     // The window's own title bar too, which on Wayland doesn't follow the
@@ -116,12 +120,6 @@ pub fn App() -> Element {
     }
     use_effect(move || crate::platform::set_window_title(&shown_title.read()));
     let settings = state.settings.read().clone();
-    // The language spoken (i18n.rs): everything under the window is drawn
-    // anew when it changes, its text read again.
-    let language = crate::i18n::chosen_language(settings.language.as_deref());
-    if language != crate::i18n::language() {
-        crate::i18n::set_language(language);
-    }
     let tile_style = settings.tile_style.attribute();
     let column_gap = settings.column_spacing;
     let report_width = settings.report_width;

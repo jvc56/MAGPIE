@@ -131,6 +131,18 @@ pub fn set_language(language: Language) {
     CURRENT.store(language.index(), Ordering::Relaxed);
 }
 
+/// Speaks the language Settings choose from now on, and gives it. What is
+/// translated outside the window's drawing (the menu bar, the window's
+/// title) calls it before reading any text, as it may run before the
+/// window is drawn again in the new language.
+pub fn speak_chosen(setting: Option<&str>) -> Language {
+    let chosen = chosen_language(setting);
+    if chosen != language() {
+        set_language(chosen);
+    }
+    chosen
+}
+
 /// The language Settings choose: theirs, or else the system's.
 pub fn chosen_language(setting: Option<&str>) -> Language {
     setting

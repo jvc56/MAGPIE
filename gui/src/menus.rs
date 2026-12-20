@@ -520,6 +520,9 @@ pub fn use_native_menu(state: AppState) {
     });
     let menus = use_memo(move || {
         if crate::platform::NATIVE_MENU {
+            // In the language Settings choose, which this may be made in
+            // before the window is drawn in it (i18n::speak_chosen).
+            crate::i18n::speak_chosen(state.settings.read().language.as_deref());
             native_menus(&state)
         } else {
             Vec::new()
