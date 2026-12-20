@@ -206,7 +206,10 @@ fn fetch_to_file(
         let _ = std::fs::remove_file(&partial);
         return Err(error);
     }
-    let Hashing { inner: file, hasher } = hashing;
+    let Hashing {
+        inner: file,
+        hasher,
+    } = hashing;
     drop(file);
     let got: String = hasher
         .finalize()
