@@ -706,7 +706,8 @@ impl AppState {
         picks.sort_by_key(|pick| pick.index);
         let letters: Vec<String> = picks.into_iter().map(|pick| pick.letter).collect();
         self.clear_draft();
-        self.move_text.set(format!("exch {}", join_letters(&letters)));
+        self.move_text
+            .set(format!("exch {}", join_letters(&letters)));
         self.add_typed_move();
         true
     }
@@ -1181,7 +1182,9 @@ mod tests {
                 .record
                 .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
             state.rack.set("EAE".into());
-            state.rack_order.set(vec!["E".into(), "A".into(), "E".into()]);
+            state
+                .rack_order
+                .set(vec!["E".into(), "A".into(), "E".into()]);
             assert_eq!(state.rack_shown(), ["E", "A", "E"]);
             let picked = |state: &AppState| -> Vec<usize> {
                 state.held_tiles().iter().map(|tile| tile.index).collect()
@@ -1220,7 +1223,11 @@ mod tests {
                 .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
             state.rack.set("EIIUUV?".into());
             let picked = |state: &AppState| -> Vec<String> {
-                state.held_tiles().into_iter().map(|tile| tile.letter).collect()
+                state
+                    .held_tiles()
+                    .into_iter()
+                    .map(|tile| tile.letter)
+                    .collect()
             };
             assert!(state.pick_rack_key("i"));
             assert!(state.pick_rack_key("U"));
@@ -1253,7 +1260,11 @@ mod tests {
                 .record
                 .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
             state.rack.set("EIIUUVW".into());
-            state.rack_order.set(["E", "I", "I", "U", "U", "V", "W"].map(String::from).to_vec());
+            state.rack_order.set(
+                ["E", "I", "I", "U", "U", "V", "W"]
+                    .map(String::from)
+                    .to_vec(),
+            );
             for (index, letter) in [(1, "I"), (3, "U"), (5, "V")] {
                 state.tap_rack_tile(index, letter.into());
             }
@@ -1266,7 +1277,9 @@ mod tests {
 
     /// A Catalan game: tiles of several letters and Ç.
     fn catalan() -> magpie_client::types::Distribution {
-        let letters = ["?", "A", "C", "Ç", "E", "L", "L·L", "N", "NY", "QU", "S", "U"];
+        let letters = [
+            "?", "A", "C", "Ç", "E", "L", "L·L", "N", "NY", "QU", "S", "U",
+        ];
         magpie_client::types::Distribution {
             name: "catalan".into(),
             letters: letters
@@ -1308,7 +1321,10 @@ mod tests {
             // K is Ç, which the rack hasn't, nor a blank any more.
             assert!(state.type_key("K"));
             state.pick_letter();
-            assert_eq!(*state.dialog.peek(), Some(crate::state::Dialog::LetterPicker));
+            assert_eq!(
+                *state.dialog.peek(),
+                Some(crate::state::Dialog::LetterPicker)
+            );
             state.choose_blank("E");
             let letters: Vec<String> = state
                 .draft
@@ -1389,14 +1405,20 @@ mod tests {
         let limit = |text: &str| limit_rack(text, &[]);
         assert_eq!(limit("AEINRST"), ("AEINRST".to_string(), false));
         assert_eq!(limit("AEINRSTU"), ("AEINRST".to_string(), true));
-        assert_eq!(limit("A B C D E F ? G"), ("A B C D E F ?".to_string(), true));
+        assert_eq!(
+            limit("A B C D E F ? G"),
+            ("A B C D E F ?".to_string(), true)
+        );
         assert_eq!(limit("[CH]ABCDEF"), ("[CH]ABCDEF".to_string(), false));
         assert_eq!(limit("[CH]ABCDEFG"), ("[CH]ABCDEF".to_string(), true));
         // Catalan's tiles of several letters typed bare are a tile each.
         let catalan: Vec<String> = ["QU", "NY", "L·L"].map(String::from).to_vec();
         let full = "QUANYL·LEAS";
         assert_eq!(limit_rack(full, &catalan), (full.to_string(), false));
-        assert_eq!(limit_rack("QUANYL·LEASE", &catalan), (full.to_string(), true));
+        assert_eq!(
+            limit_rack("QUANYL·LEASE", &catalan),
+            (full.to_string(), true)
+        );
     }
 
     /// A key for a tile a keyboard lacks counts as that tile: W is L·L.

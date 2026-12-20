@@ -373,7 +373,7 @@ pub fn SummaryView() -> Element {
     let folder = crate::folder_run::file_name(&run.folder);
     let total = run.games.len();
     let finished = run.finished();
-    let review = state.review.read().clone();
+    let review = *state.review.read();
     let current = run
         .games
         .iter()

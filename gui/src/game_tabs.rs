@@ -221,9 +221,10 @@ impl GameTabs {
     /// or else empty; not one whose game isn't imported yet (restored from
     /// the last run, or a folder run's reused report).
     fn opened_neighbor(&self, id: TabId) -> Option<TabId> {
-        self.nearest_game(id, |kind| {
-            matches!(kind, TabKind::Game(Some(kept)) if kept.record.is_some())
-        })
+        self.nearest_game(
+            id,
+            |kind| matches!(kind, TabKind::Game(Some(kept)) if kept.record.is_some()),
+        )
         .or_else(|| self.nearest_game(id, |kind| matches!(kind, TabKind::Game(None))))
     }
 
@@ -645,7 +646,9 @@ impl AppState {
                         .as_deref()
                         .map(|path| format!(" Its file, {path}, is as it was."))
                         .unwrap_or_default();
-                    self.report(format!("Couldn't open this tab's game again: {error}.{file}"));
+                    self.report(format!(
+                        "Couldn't open this tab's game again: {error}.{file}"
+                    ));
                 }
             }
         });
@@ -751,8 +754,7 @@ impl AppState {
             return;
         }
         // The live tab's game, kept from the last run, not loaded yet.
-        if id == live && self.record.peek().is_none() && crate::persist::load_autosave().is_some()
-        {
+        if id == live && self.record.peek().is_none() && crate::persist::load_autosave().is_some() {
             self.note("Wait for the tab's game to load before closing it.");
             return;
         }
@@ -778,7 +780,11 @@ impl AppState {
             // restored from the last run is only shown once imported.
             let next = {
                 let tabs = self.game_tabs.peek();
-                let opened = if id == live { tabs.opened_neighbor(id) } else { None };
+                let opened = if id == live {
+                    tabs.opened_neighbor(id)
+                } else {
+                    None
+                };
                 opened.or_else(|| tabs.neighbor(id, games_only))
             };
             if let Some(next) = next {

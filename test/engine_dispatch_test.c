@@ -2,6 +2,7 @@
 
 #include "../src/compat/ctime.h"
 #include "../src/def/board_defs.h"
+#include "../src/def/cmd_api_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/ent/lexicon_languages.h"
 #include "../src/impl/engine_dispatch.h"
@@ -51,10 +52,21 @@ static char *json_string_after(const char *json, const char *key) {
   const char *start = strstr(json, key);
   if (!start) {
     log_fatal("no %s in %s", key, json);
+    return NULL;
   }
   const int value_start = (int)(start - json + strlen(key));
   const char *end = strchr(json + value_start, '"');
   return get_substring(json, value_start, (int)(end - json));
+}
+
+// The number that follows the first `key` in `json`.
+static double json_number_after(const char *json, const char *key) {
+  const char *start = strstr(json, key);
+  if (!start) {
+    log_fatal("no %s in %s", key, json);
+    return 0;
+  }
+  return strtod(start + strlen(key), NULL);
 }
 
 static char *request_with_game(const char *before, const char *after) {
@@ -399,15 +411,9 @@ static void test_engine_sim(MagpieEngine *engine) {
   free(timed);
   saw_snapshot = false;
   finished = poll_until_finished(engine, &saw_snapshot);
-  const char *inference_field = strstr(finished, "\"inferenceSeconds\":");
-  const char *seconds_field = strstr(finished, "\"seconds\":");
-  if (!inference_field || !seconds_field) {
-    log_fatal("a timed sim lacks its times: %s", finished);
-  }
   const double inference_seconds =
-      strtod(inference_field + strlen("\"inferenceSeconds\":"), NULL);
-  const double sim_seconds =
-      strtod(seconds_field + strlen("\"seconds\":"), NULL);
+      json_number_after(finished, "\"inferenceSeconds\":");
+  const double sim_seconds = json_number_after(finished, "\"seconds\":");
   if (sim_seconds > 1.5 || inference_seconds > sim_seconds) {
     log_fatal("inference %.2f s within %.2f s overran a 1 s limit: %s",
               inference_seconds, sim_seconds, finished);
@@ -608,6 +614,7 @@ static double sim_inference_seconds(const char *finished) {
   const char *inference_field = strstr(finished, "\"inferenceSeconds\":");
   if (!inference_field) {
     log_fatal("a sim that infers lacks its inference time: %s", finished);
+    return 0;
   }
   return strtod(inference_field + strlen("\"inferenceSeconds\":"), NULL);
 }
@@ -733,6 +740,7 @@ static double sim_equity_of_type(const char *finished, const char *type) {
   const char *equity = play ? strstr(play, "\"simEquity\":") : NULL;
   if (!equity) {
     log_fatal("no %s play's sim equity in %s", type, finished);
+    return 0;
   }
   return strtod(equity + strlen("\"simEquity\":"), NULL);
 }
@@ -953,9 +961,11 @@ static int peg_first_play_draw_orders(const char *finished) {
   const char *losses = ties ? strstr(ties, "\"losses\":") : NULL;
   if (!losses) {
     log_fatal("no draw orders in the peg result: %s", finished);
+    return 0;
   }
-  return atoi(wins + strlen("\"wins\":")) + atoi(ties + strlen("\"ties\":")) +
-         atoi(losses + strlen("\"losses\":"));
+  return (int)(strtol(wins + strlen("\"wins\":"), NULL, 10) +
+               strtol(ties + strlen("\"ties\":"), NULL, 10) +
+               strtol(losses + strlen("\"losses\":"), NULL, 10));
 }
 
 // Solves success.gcg's pre-endgame after 21 events, passing, with the tiles
@@ -1285,6 +1295,7 @@ static char *xs_reply_value(const char *reply) {
   const char *start = strstr(reply, "\"value\":\"");
   if (!start) {
     log_fatal("share link reply has no value: %s", reply);
+    return NULL;
   }
   start += strlen("\"value\":\"");
   const char *end = strchr(start, '"');
@@ -1591,6 +1602,7 @@ static void test_engine_import_lexicon(void) {
 
 void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
+  // NOLINTNEXTLINE(misc-redundant-expression)
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
     test_engine_requests(engine);
     test_engine_equity_parts(engine);

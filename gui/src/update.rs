@@ -101,10 +101,7 @@ impl AppState {
                 if asked || dismissed != release.tag_name {
                     let number = release.tag_name.trim_start_matches('v').to_string();
                     let asset_name = platform.asset_name(&number);
-                    let asset = release
-                        .assets
-                        .iter()
-                        .find(|asset| asset.name == asset_name);
+                    let asset = release.assets.iter().find(|asset| asset.name == asset_name);
                     let asset_url = asset
                         .map(|asset| asset.browser_download_url.clone())
                         .unwrap_or_default();
@@ -140,12 +137,11 @@ impl AppState {
             }
         };
         set_progress(self, UpdateProgress::Downloading(0, 0));
-        let mut events =
-            crate::platform::installer::download(
-                update.asset_url.clone(),
-                update.asset_name,
-                update.asset_sha256,
-            );
+        let mut events = crate::platform::installer::download(
+            update.asset_url.clone(),
+            update.asset_name,
+            update.asset_sha256,
+        );
         spawn_forever(async move {
             while let Some(event) = events.next().await {
                 match event {

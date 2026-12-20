@@ -21,6 +21,7 @@ perf*
 .env
 data
 testdata
+!gui/testdata/
 versioned-tarballs
 quackle
 *.gcg

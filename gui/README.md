@@ -763,8 +763,8 @@ the Moves list; its tooltip says what the exchange keeps, and with fewer
 than 7 tiles in the bag it is dimmed and says why. The move box takes an
 exchange as ex IUV or -IUV. On a focused rack tile, a letter picks a tile of it, one
 more each time until all are picked, and then none (I, I, I on two Is
-picks one, both, then neither); Space the tile itself, Backspace lets go of the last picked and Escape of all;
-Ctrl+X with none picked focuses the rack. Settings ▸
+picks one, both, then neither); Space the tile itself, Backspace lets go of the last picked, Escape of all, and
+Enter exchanges them; Ctrl+X with none picked focuses the rack. Settings ▸
 Appearance sets how empty premium squares look (filled with their bonuses'
 colors at first; filled but plain, as the other squares, and unlabelled
 while the heat map shows; or always plain) and whether they
