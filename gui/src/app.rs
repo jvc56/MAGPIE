@@ -172,19 +172,24 @@ pub fn App() -> Element {
                 let (read, failed) = read_dropped_files(files).await;
                 state.open_dropped_files(read, failed);
             },
-            Fragment { key: "{language.code()}",
-                // Zen mode (components/zen.rs) in place of the menus and panels.
-                if zen {
-                    crate::components::zen::ZenView {}
-                } else {
-                    TopBar {}
-                    crate::update::UpdateBanner {}
-                    Dock {}
-                    crate::components::summary::SummaryView {}
-                    StatusBar {}
+            // Keyed by the language, so that a new one draws everything
+            // anew: a list of one, as Dioxus heeds a key only in a list
+            // (language_tests::a_key_redraws_only_in_a_list).
+            for language in [language] {
+                Fragment { key: "{language.code()}",
+                    // Zen mode (components/zen.rs) in place of the menus and panels.
+                    if zen {
+                        crate::components::zen::ZenView {}
+                    } else {
+                        TopBar {}
+                        crate::update::UpdateBanner {}
+                        Dock {}
+                        crate::components::summary::SummaryView {}
+                        StatusBar {}
+                    }
+                    crate::toasts::Toasts {}
+                    Dialogs {}
                 }
-                crate::toasts::Toasts {}
-                Dialogs {}
             }
         }
     }
@@ -487,5 +492,50 @@ mod tests {
         ] {
             assert!(!is_game_file(name), "{name}");
         }
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    use dioxus::prelude::*;
+    use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+
+    static KEY: AtomicU8 = AtomicU8::new(0);
+    static PLAIN: AtomicUsize = AtomicUsize::new(0);
+    static LISTED: AtomicUsize = AtomicUsize::new(0);
+
+    #[component]
+    fn Plain() -> Element {
+        PLAIN.fetch_add(1, Ordering::SeqCst);
+        rsx! { div {} }
+    }
+
+    #[component]
+    fn Listed() -> Element {
+        LISTED.fetch_add(1, Ordering::SeqCst);
+        rsx! { div {} }
+    }
+
+    fn keyed() -> Element {
+        let key = KEY.load(Ordering::SeqCst);
+        rsx! {
+            Fragment { key: "{key}", Plain {} }
+            for key in [key] {
+                Fragment { key: "{key}", Listed {} }
+            }
+        }
+    }
+
+    /// Why App keys its contents by the language in a list of one: a new
+    /// key there draws them anew, which a key alone doesn't.
+    #[test]
+    fn a_key_redraws_only_in_a_list() {
+        let mut dom = VirtualDom::new(keyed);
+        dom.rebuild_in_place();
+        KEY.store(1, Ordering::SeqCst);
+        dom.mark_dirty(ScopeId::APP);
+        dom.render_immediate(&mut dioxus::dioxus_core::NoOpMutations);
+        assert_eq!(LISTED.load(Ordering::SeqCst), 2);
+        assert_eq!(PLAIN.load(Ordering::SeqCst), 1);
     }
 }
