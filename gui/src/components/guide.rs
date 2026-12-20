@@ -13,10 +13,10 @@ const GUIDE: &str = include_str!("../../USING_MAGPIEDX.md");
 /// USING_MAGPIEDX.<code>.md: the same parts and sections as the English,
 /// in the same order, its links naming its own headings. A language
 /// without one reads the English.
-const GUIDES: [(Language, &str); 1] = [(
-    Language::Dutch,
-    include_str!("../../USING_MAGPIEDX.nl.md"),
-)];
+const GUIDES: [(Language, &str); 2] = [
+    (Language::French, include_str!("../../USING_MAGPIEDX.fr.md")),
+    (Language::Dutch, include_str!("../../USING_MAGPIEDX.nl.md")),
+];
 
 /// The guide in `language`, or else in English.
 fn guide_in(language: Language) -> &'static str {
